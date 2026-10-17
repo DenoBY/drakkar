@@ -109,6 +109,8 @@ private final class MergeHeader: Surface {
     private let theirsNote = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
     private let readOnly = TextLabel("read-only", style: DesignTokens.Text.caption, color: Theme.Color.textMuted)
     private let divider = Surface(background: Theme.Color.borderDivider)
+    private var shown: (agent: String?, date: Date)?
+    private lazy var clock = AgeClock { [weak self] in self?.updateAge() }
 
     init() {
         super.init(background: Theme.Color.surfaceSidebar)
@@ -126,8 +128,23 @@ private final class MergeHeader: Surface {
     func show(agent: String?, date: Date) {
         star.isHidden = agent == nil
         theirs.stringValue = agent.map { "\($0)'s" } ?? "On disk"
-        let age = ConflictBanner.age(of: date, now: .now)
-        theirsNote.stringValue = agent == nil ? "(\(age))" : "(on disk, \(age))"
+        shown = (agent, date)
+        updateAge()
+        clock.start()
+        needsLayout = true
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { clock.stop() }
+    }
+
+    private func updateAge() {
+        guard let shown else { return }
+        let age = ConflictBanner.age(of: shown.date, now: .now)
+        let note = shown.agent == nil ? "(\(age))" : "(on disk, \(age))"
+        guard theirsNote.stringValue != note else { return }
+        theirsNote.stringValue = note
         needsLayout = true
     }
 

@@ -187,7 +187,9 @@ package final class FileSearch {
         if let open = store.tabs.first(where: { $0.copy == copy && $0.path == hit.path }), open.content == .text {
             return await Self.lines(around: hit, count: count, in: open.buffer)
         }
-        guard let data = try? await files.read(copy.appending(path: hit.path)) else { return (hit.line, [hit.text]) }
+        // A hit in a dump larger than the editor opens shows its own line, without reading the dump.
+        let snapshot = try? await files.snapshot(copy.appending(path: hit.path), readingAtMost: TextFormat.maximumBytes)
+        guard case .bytes(let data) = snapshot else { return (hit.line, [hit.text]) }
         return await Self.lines(around: hit, count: count, in: data)
     }
 

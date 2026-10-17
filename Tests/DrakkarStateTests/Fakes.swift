@@ -8,6 +8,8 @@ import Synchronization
 struct FakeRepository: Sendable {
     var isGit = true
     var hasCommits = true
+    /// The commit `status` reports as checked out.
+    var head = "abc"
     var branch = "main"
     var changes = 2
     /// Untracked paths `status` reports besides the `changes` modified files.
@@ -79,7 +81,12 @@ final class FakeGit: GitClient, Sendable {
             (0..<state.changes).map { FileChange(path: "f\($0)", kind: .modified) }
             + state.unmerged.map { FileChange(path: $0, kind: .conflicted) }
             + state.untracked.map { FileChange(path: $0, kind: .untracked) }
-        return StatusSnapshot(branch: state.branch, head: state.hasCommits ? "abc" : nil, ahead: 1, changes: changes)
+        return StatusSnapshot(
+            branch: state.branch,
+            head: state.hasCommits ? state.head : nil,
+            ahead: 1,
+            changes: changes
+        )
     }
 
     func diff(_ target: DiffTarget, paths: [String], contextLines: Int, in repository: URL) async throws -> [FileDiff] {

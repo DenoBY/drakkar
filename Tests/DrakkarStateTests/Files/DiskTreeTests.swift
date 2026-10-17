@@ -120,6 +120,28 @@ struct DiskTreeTests {
         #expect(rescan.copies[root] == .all)
     }
 
+    @Test("A folder renamed or removed touches the open files inside it, not those beside it")
+    func movedFolderTouchesTabs() async {
+        let root = URL(filePath: "/tmp/drakkar-tree-moves", directoryHint: .isDirectory)
+        let inside = (id: UUID(), path: "/tmp/drakkar-tree-moves/src/deep/a.py")
+        let beside = (id: UUID(), path: "/tmp/drakkar-tree-moves/srcs/b.py")
+        let renamed = await FilesStore.affected(
+            by: [
+                FileEvent(path: "/tmp/drakkar-tree-moves/src", flags: [.renamed, .isDirectory]),
+                FileEvent(path: "/tmp/drakkar-tree-moves/lib", flags: [.renamed, .isDirectory]),
+            ],
+            documents: [inside, beside],
+            copies: [root]
+        )
+        #expect(renamed.documents == [inside.id])
+        let modified = await FilesStore.affected(
+            by: [FileEvent(path: "/tmp/drakkar-tree-moves/src", flags: [.modified, .isDirectory])],
+            documents: [inside],
+            copies: [root]
+        )
+        #expect(modified.documents.isEmpty)
+    }
+
     @Test("The eye hides ignored entries in the shown copy only, while Drakkar runs")
     func eye() async throws {
         let (store, project) = await makeStore()

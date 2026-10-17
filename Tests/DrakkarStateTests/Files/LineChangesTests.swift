@@ -81,4 +81,48 @@ struct LineChangesTests {
         try? await Task.sleep(for: .milliseconds(100))
         #expect(document.changes?.additions == 2)
     }
+
+    @Test("A refresh of the tree reads a tab's base again only when the commit moves; a rewrite lists no files")
+    func refreshKeepsBase() async throws {
+        let harness = Harness()
+        let files = FakeProjectFiles()
+        harness.git.repository.withLock { $0.blobs = ["a.py": "one\n"] }
+        let project = await harness.open()
+        let store = FilesStore(
+            project: project,
+            services: FilesServices(files: files, languageServers: { _ in NoLanguageServers() })
+        )
+        let copy = project.main.path
+        files.put(copy.appending(path: "a.py"), "one\n")
+        await store.refresh(copy)
+        let document = store.open("a.py", in: copy)
+        try #require(await eventually { document.changes?.against == "uncommitted" })
+        await store.refresh(copy)
+        let reads = harness.git.repository.withLock { $0.blobReads }
+        let lists = files.lists.withLock { $0 }
+
+        await store.refresh(copy, names: false)
+        #expect(harness.git.repository.withLock { $0.blobReads } == reads)
+        #expect(files.lists.withLock { $0 } == lists)
+
+        harness.git.repository.withLock {
+            $0.head = "def"
+            $0.blobs = ["a.py": "one\ntwo\n"]
+        }
+        await store.refresh(copy, names: false)
+        #expect(harness.git.repository.withLock { $0.blobReads } == reads + 1)
+        #expect(document.changes?.deletions == 1)
+        withExtendedLifetime(harness) {}
+    }
+
+    @Test("Only a rewrite of a file that was there leaves git's file lists alone")
+    func eventsThatChangeNames() {
+        #expect(!FilesStore.changesNames("src/a.py", flags: .modified))
+        #expect(FilesStore.changesNames("src/a.py", flags: [.created, .modified]))
+        #expect(FilesStore.changesNames("src/a.py", flags: .renamed))
+        #expect(FilesStore.changesNames("src/a.py", flags: .removed))
+        #expect(FilesStore.changesNames("src/.gitignore", flags: .modified))
+        #expect(FilesStore.changesNames(".git/index", flags: .modified))
+        #expect(FilesStore.changesNames("src/a.py", flags: []))
+    }
 }

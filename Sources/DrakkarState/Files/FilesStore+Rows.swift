@@ -168,15 +168,16 @@ extension FilesStore {
 
     /// Reads the files inside the ignored folders of `copy` from disk, for Open file's Include ignored.
     ///
-    /// The list is capped at ``ignoredFileLimit``; a newer call replaces a read still running.
+    /// The list is capped at ``ignoredFileLimit``; a newer call for the same copy replaces a read still
+    /// running, one for another copy leaves it be.
     package func loadIgnoredFiles(in copy: URL) {
         guard let listing = listings[copy], listing.isLoaded, let tree = tree(of: copy) else { return }
         let entries = listing.ignored.filter { entry in
             !tree.hidden.contains(entry.hasSuffix("/") ? String(entry.dropLast()) : entry)
         }
         let files = filesServices.files
-        ignoredFilesTask?.cancel()
-        ignoredFilesTask = Task { [weak self] in
+        ignoredFilesTasks[copy]?.cancel()
+        ignoredFilesTasks[copy] = Task { [weak self] in
             let found = (try? await files.ignoredFiles(entries, in: copy, limit: Self.ignoredFileLimit)) ?? []
             guard !Task.isCancelled, let self else { return }
             if self.ignoredFiles[copy] != found { self.ignoredFiles[copy] = found }

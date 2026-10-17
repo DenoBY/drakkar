@@ -132,6 +132,16 @@ package struct Shortcut: Sendable, Hashable {
         return glyphs + (key.count == 1 ? key.uppercased() : key)
     }
 
+    /// Whether this press triggers `shortcut` as a menu item would.
+    ///
+    /// `⌘}` is pressed as ⇧⌘], whose Shift only types the `}`. A letter keeps its Shift apart:
+    /// ⇧⌘F is not ⌘F.
+    package func presses(_ shortcut: Shortcut) -> Bool {
+        if self == shortcut { return true }
+        guard modifiers.contains(.shift), key.count == 1, key.uppercased() == key.lowercased() else { return false }
+        return Shortcut(modifiers: modifiers.subtracting(.shift), key: key) == shortcut
+    }
+
     /// This press as other layouts or keys report it: `+` shares the `=` key and needs Shift on many
     /// layouts, so ⌘= and ⇧⌘= also press ⌘+, as they do for a menu's ⌘+.
     var equivalents: [Shortcut] {
@@ -346,6 +356,14 @@ package enum Keymap {
     /// The shortcut of a tree command as its menu item shows it, as `⌘C`.
     package static func keys(of command: TreeCommand, in keymap: [String: String]) -> String {
         Shortcut(keys(of: command.command, in: keymap))?.text ?? ""
+    }
+
+    /// Whether `event` presses the shortcut of the app menu command `id`, as the user set it.
+    package static func command(_ id: String, isPressedBy event: NSEvent, in keymap: [String: String]) -> Bool {
+        guard let command = commands.first(where: { $0.id == id }), let pressed = Shortcut(event: event),
+            let shortcut = Shortcut(keys(of: command, in: keymap))
+        else { return false }
+        return pressed.presses(shortcut)
     }
 
     /// The tree command whose shortcut `event` presses.

@@ -17,6 +17,8 @@ package final class FilesStore {
         /// Ignored entries; a folder ends with `/`.
         package var ignored: [String] = []
         package var marks: [String: GitMark] = [:]
+        /// The commit checked out, from git's status; `nil` before the first commit or the first status.
+        package var head: String?
         /// Folders read from disk for Project, by path without the trailing `/`; `""` is the root.
         package var contents: [String: FolderRead] = [:]
         /// False until git's listing arrived.
@@ -73,11 +75,13 @@ package final class FilesStore {
     @ObservationIgnored var refreshTasks: [URL: Task<Void, Never>] = [:]
     /// Folders per copy changed on disk since the last refresh.
     @ObservationIgnored var changedFolders: [URL: FolderChange] = [:]
+    /// Copies where a file came, went or was renamed since the last refresh, or git's ignore rules changed.
+    @ObservationIgnored var renamedIn: Set<URL> = []
     /// Folders per copy being read from disk now.
     @ObservationIgnored var readingFolders: [URL: Set<String>] = [:]
     /// Folders per copy asked for while they were being read: read once more when that read ends.
     @ObservationIgnored var pendingFolders: [URL: Set<String>] = [:]
-    @ObservationIgnored var ignoredFilesTask: Task<Void, Never>?
+    @ObservationIgnored var ignoredFilesTasks: [URL: Task<Void, Never>] = [:]
     @ObservationIgnored var languageServers: (any LanguageServerProvider)?
     @ObservationIgnored var languageEventsTask: Task<Void, Never>?
     /// Recent crashes of the language servers, for the restart after a crash.
@@ -111,7 +115,7 @@ package final class FilesStore {
         watchTasks.values.forEach { $0.cancel() }
         languageEventsTask?.cancel()
         refreshTasks.values.forEach { $0.cancel() }
-        ignoredFilesTask?.cancel()
+        ignoredFilesTasks.values.forEach { $0.cancel() }
     }
 
     // MARK: - Copies
@@ -220,43 +224,75 @@ package final class FilesStore {
             for document in self.tabs where affected.documents.contains(document.id) {
                 Task { await self.checkDisk(document) }
             }
-            for (copy, change) in affected.copies { self.scheduleRefresh(copy, change) }
+            for (copy, change) in affected.copies {
+                self.scheduleRefresh(copy, change, names: affected.names.contains(copy))
+            }
         }
     }
 
-    /// The open files and listed copies a batch of events touches, with the folders touched in each copy.
+    /// What a batch of changes on disk touches.
+    nonisolated struct DiskChanges: Sendable {
+        /// Open files to read again.
+        var documents: Set<UUID>
+        /// Listed copies to refresh, with the folders touched in each.
+        var copies: [URL: FolderChange]
+        /// Copies whose file names may have changed, whose lists git makes again.
+        var names: Set<URL>
+    }
+
+    /// The open files and listed copies a batch of events touches.
     @concurrent
     nonisolated static func affected(
         by events: [FileEvent],
         documents: [(id: UUID, path: String)],
         copies: [URL]
-    ) async -> (documents: Set<UUID>, copies: [URL: FolderChange]) {
+    ) async -> DiskChanges {
         let rescan = events.contains { $0.flags.contains(.mustRescan) }
-        let changed = events.map { (path: normalized($0.path), isDirectory: $0.flags.contains(.isDirectory)) }
+        let changed = events.map { (path: normalized($0.path), flags: $0.flags) }
         let paths = Set(changed.map(\.path))
+        // A folder moved or removed reports only itself, not the files inside it.
+        let gone = events.filter {
+            $0.flags.contains(.isDirectory) && !$0.flags.isDisjoint(with: [.renamed, .removed])
+        }
+        .map { normalized($0.path) + "/" }
         var touched = Set<UUID>()
-        for document in documents where rescan || paths.contains(normalized(document.path)) {
+        for document in documents {
+            let path = normalized(document.path)
+            guard rescan || paths.contains(path) || gone.contains(where: path.hasPrefix) else { continue }
             touched.insert(document.id)
         }
         var refreshed: [URL: FolderChange] = [:]
+        var names = Set<URL>()
         for copy in copies {
             let root = normalized(copy.path(percentEncoded: false))
             if rescan {
                 refreshed[copy] = .all
+                names.insert(copy)
                 continue
             }
             var folders = Set<String>()
             for item in changed {
                 if item.path == root {
                     folders.insert("")
+                    names.insert(copy)
                 } else if item.path.hasPrefix(root + "/") {
                     let relative = String(item.path.dropFirst(root.count + 1))
-                    folders.formUnion(changedFolders(at: relative, isDirectory: item.isDirectory))
+                    folders.formUnion(changedFolders(at: relative, isDirectory: item.flags.contains(.isDirectory)))
+                    if changesNames(relative, flags: item.flags) { names.insert(copy) }
                 }
             }
             if !folders.isEmpty { refreshed[copy] = .folders(folders) }
         }
-        return (touched, refreshed)
+        return DiskChanges(documents: touched, copies: refreshed, names: names)
+    }
+
+    /// Whether an event can change git's lists of a copy's files: anything but a rewrite of a file
+    /// that was there, and any change to the ignore rules or inside `.git`, as `git add -f` moves an
+    /// ignored file into the index.
+    nonisolated static func changesNames(_ relative: String, flags: FileEvent.Flags) -> Bool {
+        guard flags.contains(.modified), flags.isSubset(of: [.modified, .isDirectory]) else { return true }
+        let parts = relative.split(separator: "/")
+        return parts.last == ".gitignore" || parts.contains(".git")
     }
 
     /// Paths as FSEvents reports them: symlinks resolved, `/private` kept, no trailing `/`.
@@ -265,14 +301,16 @@ package final class FilesStore {
         return resolved.hasSuffix("/") ? String(resolved.dropLast()) : resolved
     }
 
-    private func scheduleRefresh(_ copy: URL, _ change: FolderChange) {
+    private func scheduleRefresh(_ copy: URL, _ change: FolderChange, names: Bool) {
         changedFolders[copy] = change.merged(with: changedFolders[copy])
+        if names { renamedIn.insert(copy) }
         refreshTasks[copy]?.cancel()
         refreshTasks[copy] = Task { [weak self] in
             try? await Task.sleep(for: Self.refreshDelay)
             guard !Task.isCancelled, let self else { return }
             let change = self.changedFolders.removeValue(forKey: copy) ?? .all
-            await self.refresh(copy, change: change)
+            let names = self.renamedIn.remove(copy) != nil
+            await self.refresh(copy, change: change, names: names)
         }
     }
 
@@ -281,7 +319,9 @@ package final class FilesStore {
     /// - Parameters:
     ///   - copy: Root of the copy.
     ///   - change: The folders changed on disk; only the shown ones among them are read.
-    package func refresh(_ copy: URL, change: FolderChange = .all) async {
+    ///   - names: False when the files on disk were only rewritten: git's lists of them stay, and only
+    ///     its status is read again.
+    package func refresh(_ copy: URL, change: FolderChange = .all, names: Bool = true) async {
         let shown = shownFolders(in: copy)
         let folders: Set<String> =
             switch change {
@@ -291,21 +331,15 @@ package final class FilesStore {
         // The disk shows first; git's colours follow.
         let reading = Task { await readFolders(folders, in: copy) }
         let isRepository = isRepository
-        async let listed = filesServices.files.list(in: copy, isRepository: isRepository)
-        async let status = marks(of: copy, isRepository: isRepository)
+        let lists = names || listings[copy]?.isLoaded != true
+        async let listed = list(copy, isRepository: isRepository, again: lists)
+        async let status = status(of: copy, isRepository: isRepository)
         do {
             let files = try await listed
-            let marks = await status
+            let status = await status
             // Re-check after await: a newer refresh replaced this one and lists the copy itself.
             guard !Task.isCancelled else { return }
-            var listing = listings[copy] ?? Listing()
-            let ignoredChanged = listing.ignored != files.ignored
-            listing.files = files.files
-            listing.ignored = files.ignored
-            if let marks { listing.marks = marks }
-            listing.isLoaded = true
-            if listings[copy] != listing { listings[copy] = listing }
-            if ignoredChanged, quickOpenIncludesIgnored || ignoredFiles[copy] != nil { loadIgnoredFiles(in: copy) }
+            take(files, status: status, in: copy)
         } catch {
             // A newer refresh cancelled this one; it is no failure.
             guard !Task.isCancelled else { return }
@@ -313,17 +347,68 @@ package final class FilesStore {
             if listings[copy]?.isLoaded != true { listings[copy, default: Listing()].isLoaded = true }
         }
         await reading.value
+        await refreshChangeBases(in: copy)
+    }
+
+    /// Puts git's lists and status of a copy into its listing; a `nil` keeps what the listing had.
+    private func take(_ files: FileListing?, status: (marks: [String: GitMark], head: String?)?, in copy: URL) {
+        var listing = listings[copy] ?? Listing()
+        var ignoredChanged = false
+        if let files {
+            ignoredChanged = listing.ignored != files.ignored
+            listing.files = files.files
+            listing.ignored = files.ignored
+        }
+        if let status {
+            listing.marks = status.marks
+            listing.head = status.head
+        }
+        listing.isLoaded = true
+        if listings[copy] != listing { listings[copy] = listing }
+        if ignoredChanged, quickOpenIncludesIgnored || ignoredFiles[copy] != nil { loadIgnoredFiles(in: copy) }
+    }
+
+    /// Reads the change bases of a copy's tabs again, the ones whose commits moved.
+    ///
+    /// The base is the file at a commit: while the commits stay, so does the base, and git is not
+    /// asked again for every tab on every change on disk.
+    private func refreshChangeBases(in copy: URL) async {
         for document in tabs where document.copy == copy && document.content == .text {
+            let commits = changeBaseCommits(of: document)
+            if let commits, commits == document.changeBaseCommits, document.changeBase != nil { continue }
             await refreshChanges(document)
+            document.changeBaseCommits = commits
         }
     }
 
-    /// Git's colours of a copy's files; `nil` when its status failed, so the tree keeps the colours it had
-    /// rather than losing them.
-    private func marks(of copy: URL, isRepository: Bool) async -> [String: GitMark]? {
-        guard isRepository else { return [:] }
+    /// What a tab's change base was read at: the copy's commit, the main checkout's for a workspace,
+    /// and whether git knows the file; `nil` while a commit is unknown.
+    private func changeBaseCommits(of document: EditorDocument) -> ChangeBaseCommits? {
+        guard let project, let listing = listings[document.copy], let head = listing.head else { return nil }
+        let isMain = document.copy == project.main.path
+        let mainHead = isMain ? nil : listings[project.main.path]?.head
+        guard isMain || mainHead != nil else { return nil }
+        return ChangeBaseCommits(
+            path: document.path,
+            head: head,
+            mainHead: mainHead,
+            isUntracked: listing.marks[document.path] == .untracked
+        )
+    }
+
+    /// Git's lists of a copy's files; `nil` without `again`, when the lists the tree has stand.
+    private func list(_ copy: URL, isRepository: Bool, again: Bool) async throws -> FileListing? {
+        guard again else { return nil }
+        return try await filesServices.files.list(in: copy, isRepository: isRepository)
+    }
+
+    /// Git's colours of a copy's files and its commit; `nil` when its status failed, so the tree keeps
+    /// the colours it had rather than losing them.
+    private func status(of copy: URL, isRepository: Bool) async -> (marks: [String: GitMark], head: String?)? {
+        guard isRepository else { return ([:], nil) }
         do {
-            return Self.marks(try await services.git.status(in: copy))
+            let snapshot = try await services.git.status(in: copy)
+            return (Self.marks(snapshot), snapshot.head)
         } catch {
             if !Task.isCancelled {
                 Self.log.error("Status of \(copy.lastPathComponent) failed: \(String(describing: error))")

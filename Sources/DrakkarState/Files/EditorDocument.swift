@@ -75,6 +75,8 @@ package final class EditorDocument: Identifiable {
     /// What ``changes`` compares the buffer with; `nil` outside git or when git could not say.
     @ObservationIgnored var changeBase: ChangeBase?
     @ObservationIgnored var changeBaseReads = LatestWins()
+    /// The commits a refresh of the tree last read ``changeBase`` at.
+    @ObservationIgnored var changeBaseCommits: ChangeBaseCommits?
     @ObservationIgnored var changeRuns = LatestWins()
     /// The pending diff of the buffer, coalescing a burst of keystrokes.
     @ObservationIgnored var changesTask: Task<Void, Never>?

@@ -409,8 +409,14 @@ package struct SystemProjectFiles: ProjectFiles {
         } catch {
             throw ProjectFilesError.failed(error.localizedDescription)
         }
-        guard manager.createFile(atPath: path, contents: Data()) else {
-            throw ProjectFilesError.failed("Could not create \(file.lastPathComponent)")
+        // Created only if still absent: an agent may write the file since the look above, and
+        // `FileManager.createFile` would empty it.
+        do {
+            try Data().write(to: file, options: .withoutOverwriting)
+        } catch let error as CocoaError where error.code == .fileWriteFileExists {
+            throw ProjectFilesError.alreadyExists(file.lastPathComponent)
+        } catch {
+            throw ProjectFilesError.failed(error.localizedDescription)
         }
     }
 

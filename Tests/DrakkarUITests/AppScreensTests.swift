@@ -68,6 +68,42 @@ struct AppScreensTests {
         )
     }
 
+    @Test("Menu commands match their presses as a menu does, and follow the user's keymap")
+    func menuCommandPresses() throws {
+        func press(_ characters: String, _ modifiers: NSEvent.ModifierFlags, keyCode: UInt16) throws -> NSEvent {
+            try #require(
+                NSEvent.keyEvent(
+                    with: .keyDown,
+                    location: .zero,
+                    modifierFlags: modifiers,
+                    timestamp: 0,
+                    windowNumber: 0,
+                    context: nil,
+                    characters: characters,
+                    charactersIgnoringModifiers: characters,
+                    isARepeat: false,
+                    keyCode: keyCode
+                )
+            )
+        }
+        // ⌘} is typed as ⇧⌘].
+        let next = try press("}", [.shift, .command], keyCode: 30)
+        #expect(Keymap.command("nextTab", isPressedBy: next, in: [:]))
+        #expect(!Keymap.command("previousTab", isPressedBy: next, in: [:]))
+        #expect(!Keymap.command("nextTab", isPressedBy: next, in: ["nextTab": "⌥⌘→"]))
+        let arrow = String(Character(try #require(UnicodeScalar(NSRightArrowFunctionKey))))
+        #expect(
+            Keymap.command(
+                "nextTab",
+                isPressedBy: try press(arrow, [.option, .command], keyCode: 124),
+                in: ["nextTab": "⌥⌘→"]
+            )
+        )
+        // Shift on a letter is part of the shortcut.
+        #expect(Shortcut("⇧⌘F").map { Shortcut(modifiers: [.shift, .command], key: "f").presses($0) } == true)
+        #expect(Shortcut("⌘F").map { Shortcut(modifiers: [.shift, .command], key: "f").presses($0) } == false)
+    }
+
     @Test("The keymap sets the menu items it knows and leaves the others alone")
     func keymapApplies() throws {
         let menu = NSMenu()

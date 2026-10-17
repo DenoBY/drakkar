@@ -8,6 +8,10 @@ import DrakkarState
 /// No bar stands over the code: the path, the changes and the save state live in the status bar
 /// (EditorChrome board).
 final class FilesWorkArea: FlippedView {
+    /// Pause in typing in the file before the open find bar searches it again: each search reads
+    /// the whole text.
+    static let findAfterEditDelay = Duration.milliseconds(150)
+
     let store: FilesStore
     private weak var actions: (any FilesActions)?
     private let tabStrip: FileTabStrip
@@ -22,8 +26,8 @@ final class FilesWorkArea: FlippedView {
     private var shown: NSView?
     private var deleteDialog: DialogView?
     private var matchTask: Task<Void, Never>?
-    /// The text the find bar's matches were found in.
-    private var matchedText: String?
+    /// The search the find bar's matches come from.
+    private var matched: FindSearch?
     /// Matches of the find bar in a Markdown preview: the one in focus and how many.
     private var previewMatch: (current: Int?, total: Int) = (nil, 0)
     private var loop: ObservationLoop?
@@ -123,7 +127,7 @@ final class FilesWorkArea: FlippedView {
         banner.isHidden = active?.conflict == nil || merge != nil
         mergeBar.isHidden = merge == nil
         if let active, let conflict = active.conflict, merge == nil { banner.show(conflict) }
-        if let active, let merge { mergeBar.show(merge, agentText: ConflictBanner.sentence(conflict: active.conflict)) }
+        if let active, let merge { mergeBar.show(merge, conflict: active.conflict) }
         // The agent's banner decides first; a failed write waits behind it.
         if let active, active.conflict == nil, merge == nil, case .failed(let reason) = active.saveState {
             failedBanner.show(name: active.name, reason: reason)
@@ -268,19 +272,18 @@ final class FilesWorkArea: FlippedView {
                 break
             }
         }
-        switch (key, flags) {
-        case ("w", .command):
+        if (key, flags) == ("w", .command) {
             store.closeActiveTab()
             return true
-        case ("}", [.command, .shift]), ("]", [.command, .shift]):
-            store.selectTab(by: 1)
-            return true
-        case ("{", [.command, .shift]), ("[", [.command, .shift]):
-            store.selectTab(by: -1)
-            return true
-        default:
-            return super.performKeyEquivalent(with: event)
         }
+        // Next tab and Previous tab walk the file tabs here, with the keys Settings › Keymap gives them.
+        let keymap = store.project?.app?.settings.keymap ?? [:]
+        for (id, offset) in [("nextTab", 1), ("previousTab", -1)]
+        where Keymap.command(id, isPressedBy: event, in: keymap) {
+            store.selectTab(by: offset)
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
     }
 
     override func keyDown(with event: NSEvent) {
@@ -307,7 +310,7 @@ final class FilesWorkArea: FlippedView {
         pane.preview?.clearFind()
     }
 
-    private func updateMatches(moveToNearest: Bool) {
+    private func updateMatches(moveToNearest: Bool, after delay: Duration = .zero) {
         guard let pane = activePane else { return }
         guard findBar.isOpen else {
             clearFind(in: pane)
@@ -322,10 +325,11 @@ final class FilesWorkArea: FlippedView {
         }
         pane.preview?.clearFind()
         let query = findBar.query
-        let text = pane.codeView.string
         matchTask?.cancel()
         // A user's regular expression runs off the main actor and gives up after a second.
         matchTask = Task { [weak self, weak pane] in
+            if delay > .zero { try? await Task.sleep(for: delay) }
+            guard !Task.isCancelled, let text = pane?.codeView.string else { return }
             let outcome = await query.search(in: text)
             // Re-check after await: the query, the tab or the text may have changed meanwhile.
             guard !Task.isCancelled, let self, let pane, pane === self.activePane, self.findBar.query == query,
@@ -372,7 +376,7 @@ final class FilesWorkArea: FlippedView {
 
     private func show(_ outcome: TextQuery.Outcome, in pane: EditorPane, text: String, moveToNearest: Bool) {
         let matches = matches(of: outcome)
-        matchedText = text
+        matched = FindSearch(pane: ObjectIdentifier(pane), query: findBar.query, text: text)
         pane.codeView.matches = matches
         let selection = pane.codeView.selectedRange()
         var current = pane.codeView.currentMatch.flatMap { matches.firstIndex(of: $0) }
@@ -411,9 +415,11 @@ final class FilesWorkArea: FlippedView {
         let query = findBar.query
         let template = findBar.replacement
         let text = pane.codeView.string
+        // The matches on screen are for this very query and text; while a newer search runs, nothing
+        // is replaced.
+        guard matched == FindSearch(pane: ObjectIdentifier(pane), query: query, text: text)
+        else { return }
         if all {
-            // The matches on screen are for this very text; while a newer search runs, nothing is replaced.
-            guard matchedText == text else { return }
             let matches = pane.codeView.matches
             guard !matches.isEmpty else { return }
             let whole = NSRange(location: 0, length: storage.length)
@@ -429,7 +435,9 @@ final class FilesWorkArea: FlippedView {
             updateMatches(moveToNearest: true)
             return
         }
-        guard let current = pane.codeView.currentMatch, NSMaxRange(current) <= storage.length else { return }
+        guard let current = pane.codeView.currentMatch, pane.codeView.matches.contains(current),
+            NSMaxRange(current) <= storage.length
+        else { return }
         let replacement = query.replacement(for: current, in: text, with: template)
         if pane.codeView.shouldChangeText(in: current, replacementString: replacement) {
             storage.replaceCharacters(in: current, with: replacement)
@@ -490,13 +498,20 @@ extension FilesWorkArea: EditorPaneOwner {
     }
 
     func paneTextChanged() {
-        if findBar.isOpen { updateMatches(moveToNearest: false) }
+        if findBar.isOpen { updateMatches(moveToNearest: false, after: Self.findAfterEditDelay) }
     }
 
     func paneWantsReview(of copy: URL, file: String) {
         guard let project = store.project else { return }
         actions?.review(project, copy, file: file)
     }
+}
+
+/// A find bar search: the pane, the query and the text its matches were found in.
+private struct FindSearch: Equatable {
+    var pane: ObjectIdentifier
+    var query: TextQuery
+    var text: String
 }
 
 /// Virtual key codes the editor reads directly.
