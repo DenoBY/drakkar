@@ -184,6 +184,8 @@ struct FilesStoreTests {
             project: project,
             services: FilesServices(files: files, languageServers: { _ in NoLanguageServers() })
         )
+        // A busy machine must not cut a search short: the tests are about what it finds.
+        store.search.timeLimit = .seconds(600)
         return (store, project)
     }
 

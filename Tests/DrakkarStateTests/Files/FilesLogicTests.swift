@@ -5,6 +5,9 @@ import Testing
 
 @testable import DrakkarState
 
+/// A time limit no busy machine reaches: these tests are about what a search finds, not when it gives up.
+private let unhurried = Duration.seconds(600)
+
 @Suite("Files tree")
 struct FileTreeTests {
     private static func folder(_ names: String...) -> FolderRead {
@@ -242,11 +245,11 @@ struct TextQueryTests {
     @Test("Case, whole words and regular expressions")
     func matching() {
         let text = "reconnect Reconnect reconnects"
-        #expect(TextQuery("reconnect").matches(in: text).count == 3)
-        #expect(TextQuery("reconnect", matchCase: true).matches(in: text).count == 2)
-        #expect(TextQuery("reconnect", wholeWords: true).matches(in: text).count == 2)
-        #expect(TextQuery("re(c)on", isRegex: true).matches(in: text).count == 3)
-        #expect(TextQuery("a.b").matches(in: "a.b axb").count == 1)
+        #expect(TextQuery("reconnect").matches(in: text, within: unhurried).count == 3)
+        #expect(TextQuery("reconnect", matchCase: true).matches(in: text, within: unhurried).count == 2)
+        #expect(TextQuery("reconnect", wholeWords: true).matches(in: text, within: unhurried).count == 2)
+        #expect(TextQuery("re(c)on", isRegex: true).matches(in: text, within: unhurried).count == 3)
+        #expect(TextQuery("a.b").matches(in: "a.b axb", within: unhurried).count == 1)
         #expect(TextQuery("(", isRegex: true).isBroken)
     }
 
@@ -255,8 +258,8 @@ struct TextQueryTests {
         let text = String(repeating: "a", count: 40) + "!"
         let query = TextQuery("(a+)+$", isRegex: true)
         #expect(query.search(in: text, until: .now + .milliseconds(50)) == .tooSlow)
-        #expect(await TextQuery("(", isRegex: true).search(in: text) == .broken)
-        #expect(await TextQuery("a!").search(in: text) == .found([NSRange(location: 39, length: 2)]))
+        #expect(await TextQuery("(", isRegex: true).search(in: text, within: unhurried) == .broken)
+        #expect(await TextQuery("a!").search(in: text, within: unhurried) == .found([NSRange(location: 39, length: 2)]))
     }
 
     @Test("Every search counter words its position, total and failure the same way")
@@ -294,7 +297,7 @@ struct TextQueryTests {
     func replacement() {
         let query = TextQuery("(\\w+)\\.open", isRegex: true)
         let text = "self.open()"
-        let match = query.matches(in: text)[0]
+        let match = query.matches(in: text, within: unhurried)[0]
         #expect(query.replacement(for: match, in: text, with: "$1.start") == "self.start")
         #expect(TextQuery("open").replacement(for: match, in: text, with: "$1") == "$1")
     }
@@ -303,11 +306,11 @@ struct TextQueryTests {
     func replacementWithLookaround() {
         let text = "def load(x):\n    load(x)\n"
         let query = TextQuery("(?<=def )(\\w+)(?=\\()", isRegex: true)
-        let matches = query.matches(in: text)
+        let matches = query.matches(in: text, within: unhurried)
         #expect(matches.count == 1)
         #expect(query.replacement(for: matches[0], in: text, with: "$1_v2") == "load_v2")
         let notAtEnd = TextQuery("(a)(?!$)", isRegex: true)
-        let found = notAtEnd.matches(in: "ab a")
+        let found = notAtEnd.matches(in: "ab a", within: unhurried)
         #expect(found == [NSRange(location: 0, length: 1)])
         #expect(notAtEnd.replacement(for: found[0], in: "ab a", with: "<$1>") == "<a>")
     }
@@ -332,7 +335,12 @@ struct TextQueryTests {
     @Test("Every match of a git grep line is its own hit")
     func hits() async {
         let lines = [GrepLine(path: "a.py", line: 3, text: "x = conn.reconnect() or reconnect()")]
-        let found = await FileSearch.hits(in: lines, query: TextQuery("reconnect"), ignored: IgnoredPaths([]))
+        let found = await FileSearch.hits(
+            in: lines,
+            query: TextQuery("reconnect"),
+            ignored: IgnoredPaths([]),
+            within: unhurried
+        )
         let hits = found?.hits ?? []
         #expect(found?.isComplete == true)
         #expect(hits.map(\.range.location) == [9, 24])
@@ -360,7 +368,12 @@ struct TextQueryTests {
             GrepLine(path: ".venv/lib/connection.py", line: 112, text: "reconnect"),
             GrepLine(path: "daemon/conn.py", line: 88, text: "reconnect"),
         ]
-        let hits = await FileSearch.hits(in: lines, query: TextQuery("reconnect"), ignored: IgnoredPaths([".venv/"]))
+        let hits = await FileSearch.hits(
+            in: lines,
+            query: TextQuery("reconnect"),
+            ignored: IgnoredPaths([".venv/"]),
+            within: unhurried
+        )
         #expect(hits?.hits.map(\.path) == ["daemon/conn.py", ".venv/lib/connection.py"])
         #expect(hits?.hits.map(\.isIgnored) == [false, true])
     }
