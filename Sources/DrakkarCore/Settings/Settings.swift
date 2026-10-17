@@ -70,7 +70,7 @@ package struct Settings: Sendable, Hashable, Codable {
     package var shortcutsFollowKeyPosition = true
 
     // Keymap
-    /// Command identifier → shortcut, only the ones the user changed.
+    /// Command identifier → shortcut, only the ones the user changed; an empty shortcut means none.
     package var keymap: [String: String] = [:]
 
     package init() {}

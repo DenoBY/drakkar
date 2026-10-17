@@ -146,15 +146,15 @@ package final class QuickOpenPanel: Surface, NSTextFieldDelegate, OverlayMenu {
         if matches.indices.contains(selected), matches[selected].candidate.mark?.isChange == true, store.isRepository {
             hints.append(("⌥↵", "open in review"))
         }
-        hints += [("⇥", "scope"), (openFileKeys, "include ignored"), ("Esc", "close")]
+        hints.append(("⇥", "scope"))
+        if let openFileKeys { hints.append((openFileKeys, "include ignored")) }
+        hints.append(("Esc", "close"))
         return hints
     }
 
     /// The Open file shortcut, ⌘P unless the keymap changed it: pressed here, it flips Include ignored.
-    private var openFileKeys: String {
-        let keymap = store.project?.app?.settings.keymap ?? [:]
-        let command = Keymap.commands.first { $0.id == "openFile" }
-        return command.flatMap { Shortcut(Keymap.keys(of: $0, in: keymap))?.text } ?? "⌘P"
+    private var openFileKeys: String? {
+        Keymap.keys(ofCommand: "openFile", in: store.project?.app?.settings.keymap ?? [:])
     }
 
     private func setIncludesIgnored(_ on: Bool) {
@@ -164,10 +164,7 @@ package final class QuickOpenPanel: Surface, NSTextFieldDelegate, OverlayMenu {
     }
 
     override package func performKeyEquivalent(with event: NSEvent) -> Bool {
-        let keymap = store.project?.app?.settings.keymap ?? [:]
-        if let command = Keymap.commands.first(where: { $0.id == "openFile" }),
-            Shortcut(event: event) == Shortcut(Keymap.keys(of: command, in: keymap))
-        {
+        if Keymap.command("openFile", isPressedBy: event, in: store.project?.app?.settings.keymap ?? [:]) {
             setIncludesIgnored(!includeIgnored.isOn)
             return true
         }
