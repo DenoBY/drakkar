@@ -6,8 +6,6 @@ import os
 package struct CLIGitClient: GitClient {
     /// Limit for commands that talk to a remote.
     static let networkTimeout: Duration = .seconds(120)
-    /// Tree of an empty repository: the base of diffs before the first commit.
-    static let emptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 
     static let log = Logger(subsystem: "dev.drakkar", category: "git")
 
@@ -42,12 +40,14 @@ package struct CLIGitClient: GitClient {
             throw Self.gitError(error, arguments)
         }
         guard accepting.contains(result.status) else {
-            // Some refusals go to stdout only, such as `commit`'s "nothing to commit".
+            let command = Self.commandName(arguments)
             let stderr = Self.firstLine(result.stderrText)
+            // Without a reason the message stays empty: the store names the command and its exit status.
+            let stdout = Self.refusingOnStdout.contains(command) ? Self.lastLine(result.stdoutText) : ""
             let error = GitError.commandFailed(
-                command: Self.commandName(arguments),
+                command: command,
                 status: result.status,
-                message: stderr.isEmpty ? Self.firstLine(result.stdoutText) : stderr
+                message: stderr.isEmpty ? stdout : stderr
             )
             Self.log.error("git \(Self.commandName(arguments), privacy: .public) failed: \(result.stderrText)")
             throw error
@@ -97,10 +97,22 @@ package struct CLIGitClient: GitClient {
         arguments.first { !$0.hasPrefix("-") } ?? "git"
     }
 
+    /// Commands that give the reason of a refusal on stdout only, after the status they print: `commit` ends
+    /// "On branch main …" with "nothing to commit, working tree clean".
+    private static let refusingOnStdout: Set<String> = ["commit"]
+
     static func firstLine(_ text: String) -> String {
+        messageLines(text).first ?? ""
+    }
+
+    private static func lastLine(_ text: String) -> String {
+        messageLines(text).last ?? ""
+    }
+
+    private static func messageLines(_ text: String) -> [String] {
         text.split(whereSeparator: \.isNewline)
             .map { $0.trimmingCharacters(in: .whitespaces) }
-            .first { !$0.isEmpty && !$0.hasPrefix("hint:") } ?? ""
+            .filter { !$0.isEmpty && !$0.hasPrefix("hint:") }
     }
 
     static func trimmed(_ result: ProcessResult) -> String {
@@ -137,6 +149,12 @@ package struct CLIGitClient: GitClient {
 
     package func hasCommits(in repository: URL) async throws -> Bool {
         try await git(["rev-parse", "--verify", "--quiet", "HEAD"], in: repository, accepting: [0, 1]).succeeded
+    }
+
+    /// The tree of an empty repository, the base of diffs before the first commit, in the repository's own
+    /// hash (SHA-1 or SHA-256).
+    func emptyTree(in repository: URL) async throws -> String {
+        Self.trimmed(try await git(["hash-object", "-t", "tree", "--stdin"], in: repository, input: Data()))
     }
 
     package func gitPath(_ path: String, in repository: URL) async throws -> URL {
@@ -199,7 +217,7 @@ package struct CLIGitClient: GitClient {
     func diffArguments(_ target: DiffTarget, format: [String], in repository: URL) async throws -> [String] {
         switch target {
         case .workingTree:
-            let base = try await hasCommits(in: repository) ? "HEAD" : Self.emptyTree
+            let base = try await hasCommits(in: repository) ? "HEAD" : try await emptyTree(in: repository)
             return ["diff"] + format + [base]
         case .sinceMergeBase(let base):
             return ["diff"] + format + ["--merge-base", base]

@@ -64,9 +64,45 @@ struct GitDetailsTests {
         try repo.write("mine.txt", "mine\n")
         _ = try await repo.commitAll("mine")
         _ = try await repo.git("merge", "-q", "--no-edit", "origin/other")
-        // Two pushed starts, the first commit and origin/other: the merge counts against its first parent.
+        // Two pushed starts, the first commit and origin/other, which holds it: other.txt is pushed already.
+        let merged = try await git.unpushedNumstat(of: "HEAD", in: repo.url)
+        #expect(merged == [DiffStat(path: "mine.txt", additions: 1, deletions: 0)])
+    }
+
+    @Test("Unpushed counts from starts none of which holds the others are summed, merges left out")
+    func unpushedNumstatIndependentStarts() async throws {
+        let origin = try await TempRepository(bare: true)
+        let repo = try await TempRepository()
+        try repo.write("a.txt", "a\n")
+        _ = try await repo.commitAll("a")
+        _ = try await repo.git("remote", "add", "origin", origin.url.path(percentEncoded: false))
+        _ = try await repo.git("push", "-q", "origin", "HEAD:refs/heads/main")
+        let start = try await repo.git("branch", "--show-current").trimmingCharacters(in: .whitespacesAndNewlines)
+        _ = try await repo.git("switch", "-q", "--orphan", "other")
+        try repo.write("other.txt", "other\n")
+        _ = try await repo.commitAll("other")
+        _ = try await repo.git("push", "-q", "origin", "other")
+        _ = try await repo.git("switch", "-q", start)
+        try repo.write("mine.txt", "mine\n")
+        _ = try await repo.commitAll("mine")
+        _ = try await repo.git("merge", "-q", "--no-edit", "--allow-unrelated-histories", "origin/other")
         let summed = try await git.unpushedNumstat(of: "HEAD", in: repo.url)
-        #expect(Set(summed.map(\.path)) == ["mine.txt", "other.txt"])
+        #expect(summed == [DiffStat(path: "mine.txt", additions: 1, deletions: 0)])
+    }
+
+    @Test("A commit with nothing staged fails with git's reason, not the status before it")
+    func nothingToCommit() async throws {
+        let repo = try await TempRepository()
+        try repo.write("a.txt", "a\n")
+        _ = try await repo.commitAll("a")
+        let refused = GitError.commandFailed(
+            command: "commit",
+            status: 1,
+            message: "nothing to commit, working tree clean"
+        )
+        await #expect(throws: refused) {
+            try await git.commit(message: "nothing", paths: [], amend: false, in: repo.url)
+        }
     }
 
     @Test("A missing user name is nil, not an error")

@@ -74,16 +74,24 @@ extension CLIGitClient: GitDetails {
         let listed = try await git(["rev-list", "--boundary"] + unpushed + ["--"], in: repository).stdoutText
         let lines = listed.split(whereSeparator: \.isNewline)
         // `--boundary` marks with `-` the pushed parents the unpushed commits start from.
-        let starts = lines.filter { $0.hasPrefix("-") }
+        let starts = lines.filter { $0.hasPrefix("-") }.map { String($0.dropFirst()) }
         guard lines.count > starts.count else { return [] }
-        if starts.count <= 1 {
-            let start = starts.first.map { String($0.dropFirst()) } ?? Self.emptyTree
+        // A branch that merged a pushed branch starts from both, and the merged tip holds the older start: one
+        // diff from it is what the push adds, without what the merge brought.
+        let tips =
+            starts.count > 1
+            ? try await git(["merge-base", "--independent"] + starts, in: repository).stdoutText
+                .split(whereSeparator: \.isNewline).map(String.init)
+            : starts
+        if tips.count <= 1 {
+            let start: String
+            if let first = tips.first { start = first } else { start = try await emptyTree(in: repository) }
             let arguments = ["diff"] + GitOutput.numstatArguments + [start, tip, "--"]
             return GitParser.numstat(try await git(arguments, in: repository).stdoutText)
         }
-        // `--format=` leaves only the counts, one commit after another; a merge counts against its first parent.
-        let arguments =
-            ["log", "--format=", "--diff-merges=first-parent"] + GitOutput.numstatArguments + unpushed + ["--"]
+        // Starts none of which holds the others leave no one commit to count from. `--format=` leaves only the
+        // counts, one commit after another; merges are left out, they bring what is pushed already.
+        let arguments = ["log", "--format=", "--no-merges"] + GitOutput.numstatArguments + unpushed + ["--"]
         return Self.summedByPath(GitParser.numstat(try await git(arguments, in: repository).stdoutText))
     }
 

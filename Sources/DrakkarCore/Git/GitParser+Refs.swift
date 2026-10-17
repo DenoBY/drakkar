@@ -79,16 +79,36 @@ extension GitParser {
     }
 
     /// Parses HEAD's reflog during a stopped rebase for where its last step left HEAD, when something else
-    /// moved HEAD since, such as `commit --amend` at the stop.
+    /// moved HEAD since, such as `commit` at a conflict stop.
     ///
-    /// Every move a rebase makes is logged as `rebase (pick): …`, `rebase (edit): …` and the like.
+    /// Every move of HEAD a rebase makes is logged under the action that started it: `rebase (start): …`, then
+    /// `rebase (pick): …`, `rebase: fast-forward`; a rebase that `pull` started logs `pull (pick): …` or
+    /// `pull -q (pick): …`. Only entries back to the newest start are read: older ones belong to an earlier
+    /// rebase.
     /// - Parameter output: The text git printed for ``headReflogArguments(depth:)``.
-    /// - Returns: The commit of the newest `rebase` entry when newer entries are not the rebase's; `nil` when the
-    ///   newest entry is the rebase's own, or no entry is.
+    /// - Returns: The commit of the current rebase's newest entry when newer entries are not the rebase's; `nil`
+    ///   when the newest entry is the rebase's own, or the read entries hold no start of a rebase still going.
     package static func headBeforeOwnCommits(_ output: String) -> String? {
         let tokens = nulFields(output)
         let entries = stride(from: 0, to: tokens.count - 1, by: 2).map { (commit: tokens[$0], subject: tokens[$0 + 1]) }
-        guard let step = entries.firstIndex(where: { $0.subject.hasPrefix("rebase") }), step > 0 else { return nil }
+        guard let start = entries.firstIndex(where: { rebaseAction(startedBy: $0.subject) != nil }),
+            let action = rebaseAction(startedBy: entries[start].subject)
+        else { return nil }
+        let step = entries[...start].firstIndex {
+            $0.subject.hasPrefix(action + " (") || $0.subject.hasPrefix(action + ": fast-forward")
+        }
+        // A finished start is an earlier rebase's: the current one's start is beyond the read entries.
+        guard let step, step > 0, !entries[...start].contains(where: { $0.subject.hasPrefix(action + " (finish)") })
+        else { return nil }
         return entries[step].commit
+    }
+
+    /// The action of a reflog subject that starts a rebase, such as `pull --rebase` of
+    /// `pull --rebase (start): checkout …`.
+    private static func rebaseAction(startedBy subject: String) -> String? {
+        guard let marker = subject.range(of: " (start): ") else { return nil }
+        let action = subject[..<marker.lowerBound]
+        // `commit: fix (start): …` is a commit whose message reads so.
+        return action.isEmpty || action.contains(":") ? nil : String(action)
     }
 }

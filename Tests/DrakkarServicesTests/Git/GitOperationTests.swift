@@ -266,7 +266,48 @@ struct GitOperationTests {
         #expect(try await fresh.changesSinceStop(operation, in: repo.url) == [])
     }
 
-    @Test("Only moves of HEAD after the rebase's last step name where that step left it")
+    @Test("An amend at an edit stop that changes the replayed commit's files counts them, before Drakkar looked too")
+    func changesSinceAmendOfOwnFiles() async throws {
+        let branch = try await replaying(conflicting: false)
+        let repo = branch.repo
+        try await rebase(repo, todo: "edit \(branch.replayed)\npick \(branch.next)\n")
+        try repo.write("x.txt", "amended at the stop\n")
+        try await repo.git("commit", "--quiet", "--all", "--amend", "--no-edit")
+        let fresh = CLIGitClient(runner: TempRepository.runner)
+        let operation = try #require(try await fresh.operationInProgress(in: repo.url))
+        #expect(try await fresh.changesSinceStop(operation, in: repo.url) == ["x.txt"])
+    }
+
+    @Test("A pull that rebases and stops is read on its own: an earlier finished rebase is not its last step")
+    func changesSincePullRebaseStop() async throws {
+        let origin = try await TempRepository(bare: true)
+        let repo = try await TempRepository()
+        try repo.write("f.txt", "base\n")
+        try await repo.commitAll("init")
+        try await repo.git("remote", "add", "origin", origin.url.path(percentEncoded: false))
+        try await repo.git("push", "--quiet", "-u", "origin", "HEAD")
+        let theirs = repo.sibling("theirs")
+        let originPath = origin.url.path(percentEncoded: false)
+        try await TempRepository.git(["clone", "--quiet", originPath, theirs.path()], in: repo.url)
+        try repo.write("f.txt", "theirs\n", in: theirs)
+        try await repo.commitAll("their f", in: theirs)
+        try await repo.git("push", "--quiet", in: theirs)
+
+        try await repo.git("-c", "sequence.editor=true", "rebase", "--quiet", "-i", "HEAD")
+        try repo.write("g1.txt", "g1\n")
+        try await repo.commitAll("g1")
+        try repo.write("g2.txt", "g2\n")
+        try await repo.commitAll("g2")
+        try repo.write("f.txt", "mine\n")
+        try await repo.commitAll("my f")
+        await #expect(throws: GitError.self) { try await repo.git("-c", "pull.rebase=true", "pull", "--quiet") }
+        let fresh = CLIGitClient(runner: TempRepository.runner)
+        let operation = try #require(try await fresh.operationInProgress(in: repo.url))
+        #expect(operation.unmergedPaths == ["f.txt"])
+        #expect(try await fresh.changesSinceStop(operation, in: repo.url) == [])
+    }
+
+    @Test("Only moves of HEAD after the current rebase's last step name where that step left it")
     func headBeforeOwnCommits() {
         let rebaseOnly = "b2\0rebase (edit): y\0" + "a1\0rebase (start): checkout main\0"
         #expect(GitParser.headBeforeOwnCommits(rebaseOnly) == nil)
@@ -274,6 +315,18 @@ struct GitOperationTests {
         #expect(GitParser.headBeforeOwnCommits(amended) == "b2")
         #expect(GitParser.headBeforeOwnCommits("c3\0commit: x\0") == nil)
         #expect(GitParser.headBeforeOwnCommits("") == nil)
+        let fastForward =
+            "c3\0commit (amend): y\0" + "b2\0rebase: fast-forward\0" + "a1\0rebase (start): checkout main\0"
+        #expect(GitParser.headBeforeOwnCommits(fastForward) == "b2")
+
+        let earlier = "e5\0rebase (finish): returning to refs/heads/main\0" + "e4\0rebase (start): checkout HEAD~1\0"
+        let pull = "p2\0pull -q (pick): g2\0" + "p1\0pull -q (start): checkout p0\0" + "c3\0commit: f\0"
+        #expect(GitParser.headBeforeOwnCommits(pull + earlier) == nil)
+        let committedInPull = "c4\0commit: resolved\0" + pull + earlier
+        #expect(GitParser.headBeforeOwnCommits(committedInPull) == "p2")
+        // A commit whose message reads like a start is no start.
+        #expect(GitParser.headBeforeOwnCommits("c3\0commit: x (start): y\0" + earlier) == nil)
+        #expect(GitParser.headBeforeOwnCommits("c3\0commit: x\0" + "b2\0rebase (finish): back\0") == nil)
     }
 
     @Test("A failed exec after an edit stop leaves no REBASE_HEAD: an edit before the first read counts")
