@@ -137,32 +137,70 @@ struct ReviewCompareTests {
             local("codex/fix"), local("copilot/x"),
             BranchRef(name: "origin/codex/y", fullName: "refs/remotes/origin/codex/y", kind: .remote, target: "2"),
         ]
-        let choices = ReviewStore.baseChoices(refs, branch: nil, found: nil, agentBranches: ["worktree-named"])
+        let choices = ReviewStore.baseChoices(
+            refs,
+            branch: nil,
+            found: nil,
+            busy: BusyBranches(agentCopies: ["worktree-named"])
+        )
         #expect(choices.map(\.name) == ["develop", "worktree-mine"])
+    }
+
+    private static func local(_ name: String, upstream: String? = nil) -> BranchRef {
+        BranchRef(name: name, fullName: "refs/heads/\(name)", kind: .local, target: "1", upstream: upstream)
+    }
+
+    private static func remote(_ name: String) -> BranchRef {
+        BranchRef(name: name, fullName: "refs/remotes/\(name)", kind: .remote, target: "2")
     }
 
     @Test("Base lists hide branches checked out in a workspace and their upstreams, not worktree- names")
     func busyBranchesByFact() {
-        func local(_ name: String, upstream: String? = nil) -> BranchRef {
-            BranchRef(name: name, fullName: "refs/heads/\(name)", kind: .local, target: "1", upstream: upstream)
-        }
-        func remote(_ name: String) -> BranchRef {
-            BranchRef(name: name, fullName: "refs/remotes/\(name)", kind: .remote, target: "2")
-        }
         let refs = [
-            local("main", upstream: "origin/main"), local("worktree-ssh-keys"),
-            local("feature/login", upstream: "origin/feature/login"), local("ws-3"),
-            remote("origin/HEAD"), remote("origin/main"), remote("origin/feature/login"),
-            remote("origin/worktree-old"), remote("origin/ws-3"),
+            Self.local("main", upstream: "origin/main"), Self.local("worktree-ssh-keys"),
+            Self.local("feature/login", upstream: "origin/feature/login"), Self.local("ws-3"),
+            Self.remote("origin/HEAD"), Self.remote("origin/main"), Self.remote("origin/feature/login"),
+            Self.remote("origin/worktree-old"), Self.remote("origin/ws-3"),
         ]
-        let workspaces: Set<String> = ["feature/login", "ws-3"]
-        let choices = ReviewStore.baseChoices(refs, branch: "main", found: "origin/main", workspaceBranches: workspaces)
+        let busy = BusyBranches(workspaces: ["feature/login", "ws-3"])
+        let choices = ReviewStore.baseChoices(refs, branch: "main", found: "origin/main", busy: busy)
         // ws-3 has no upstream, so a same-named origin branch is nobody's and stays.
         #expect(choices.map(\.name) == ["worktree-ssh-keys", "origin/worktree-old", "origin/ws-3"])
-        let free = ReviewStore.freeRefs(refs, workspaceBranches: workspaces, agentBranches: [])
-        let pullRequest = ReviewStore.bases(free, main: "main", excluding: "worktree-old")
+        let pullRequest = ReviewStore.pullRequestBases(refs, busy: busy, main: "main", excluding: "worktree-old")
         #expect(pullRequest.map(\.name) == ["main", "worktree-ssh-keys", "origin/main", "origin/ws-3"])
         #expect(pullRequest.map(\.isDefault) == [true, false, false, false])
+    }
+
+    @Test("A shared upstream a workspace branch tracks too stays in the base lists")
+    func sharedUpstreamStays() {
+        let refs = [
+            Self.local("main", upstream: "origin/main"), Self.local("develop"),
+            Self.local("fix", upstream: "origin/main"), Self.local("hotfix", upstream: "origin/develop"),
+            Self.local("ws-4", upstream: "origin/login-form"),
+            Self.remote("origin/main"), Self.remote("origin/develop"), Self.remote("origin/login-form"),
+        ]
+        let busy = BusyBranches(workspaces: ["fix", "hotfix", "ws-4"])
+        let choices = ReviewStore.baseChoices(refs, branch: "fix", found: nil, busy: busy)
+        // origin/main is tracked by main, origin/develop is named after develop; only ws-4 has origin/login-form.
+        #expect(choices.map(\.name) == ["main", "develop", "origin/main", "origin/develop"])
+        let pullRequest = ReviewStore.pullRequestBases(refs, busy: busy, main: "main", excluding: "fix")
+        #expect(pullRequest.map(\.name) == ["main", "develop", "origin/main", "origin/develop"])
+    }
+
+    @Test("A child workspace's pull request offers its parent's branch first, and the parent's upstream")
+    func childPullRequestBase() {
+        let refs = [
+            Self.local("main", upstream: "origin/main"),
+            Self.local("feature/auth", upstream: "origin/feature/auth"),
+            Self.local("ws-5", upstream: "origin/auth-tokens"),
+            Self.local("ws-6", upstream: "origin/other"),
+            Self.remote("origin/main"), Self.remote("origin/feature/auth"), Self.remote("origin/auth-tokens"),
+            Self.remote("origin/other"),
+        ]
+        let busy = BusyBranches(workspaces: ["feature/auth", "ws-5", "ws-6"])
+        let bases = ReviewStore.pullRequestBases(refs, busy: busy, main: "feature/auth", excluding: "auth-tokens")
+        #expect(bases.map(\.name) == ["feature/auth", "main", "origin/main", "origin/feature/auth"])
+        #expect(bases.map(\.isDefault) == [true, false, false, false])
     }
 
     // MARK: - The review

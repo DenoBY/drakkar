@@ -362,23 +362,25 @@ struct ReviewStoreTests {
     @Test("Create PR offers branches but workspace ones and their upstreams, pushes, then opens it")
     func pullRequest() async throws {
         var repository = ReviewRepository()
+        repository.workspaces = ["fix", "other"]
         repository.refs = [
             BranchRef(name: "main", fullName: "refs/heads/main", kind: .local, target: "1"),
             BranchRef(name: "dev", fullName: "refs/heads/dev", kind: .local, target: "2"),
+            BranchRef(name: "worktree-fix", fullName: "refs/heads/worktree-fix", kind: .local, target: "3"),
             BranchRef(
-                name: "worktree-fix",
-                fullName: "refs/heads/worktree-fix",
+                name: "worktree-other",
+                fullName: "refs/heads/worktree-other",
                 kind: .local,
-                target: "3",
-                upstream: "origin/worktree-fix"
+                target: "5",
+                upstream: "origin/other-pushed"
             ),
             BranchRef(name: "origin/HEAD", fullName: "refs/remotes/origin/HEAD", kind: .remote, target: "1"),
             BranchRef(name: "origin/main", fullName: "refs/remotes/origin/main", kind: .remote, target: "1"),
             BranchRef(
-                name: "origin/worktree-fix",
-                fullName: "refs/remotes/origin/worktree-fix",
+                name: "origin/other-pushed",
+                fullName: "refs/remotes/origin/other-pushed",
                 kind: .remote,
-                target: "3"
+                target: "5"
             ),
             BranchRef(
                 name: "origin/worktree-x",

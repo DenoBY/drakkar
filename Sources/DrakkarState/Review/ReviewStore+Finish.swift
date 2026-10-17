@@ -834,8 +834,6 @@ extension ReviewStore {
             let proposal = isPushed ? nil : proposedBranchName(for: workspace)
             let remote = proposal?.branch ?? remoteBranch(of: workspace, upstream: facts.status.upstream)
             let refs = await project.branchRefs()
-            let busy = checkedOutBranches(in: project)
-            let free = Self.freeRefs(refs, workspaceBranches: busy.workspaces, agentBranches: busy.agentCopies)
             let repository = await originName()
             let title =
                 project.tab(for: workspace)?.agentPane?.sessionTitle
@@ -852,7 +850,7 @@ extension ReviewStore {
                         isPushed: isPushed,
                         title: title,
                         body: ReviewNaming.pullRequestBody(commits: facts.commits),
-                        bases: Self.bases(free, main: base, excluding: remote),
+                        bases: Self.pullRequestBases(refs, busy: project.busyBranches, main: base, excluding: remote),
                         defaultBase: base,
                         repository: repository,
                         proposal: proposal
@@ -865,8 +863,23 @@ extension ReviewStore {
         }
     }
 
+    /// The base list of the Create pull request dialog: free branches (``freeRefs(_:busy:)``) with `main`.
+    ///
+    /// `main` stays even when it is busy: a child workspace's pull request goes into its parent's branch,
+    /// checked out in the parent workspace.
+    static func pullRequestBases(
+        _ refs: [BranchRef],
+        busy: BusyBranches,
+        main: String,
+        excluding remote: String
+    ) -> [BaseBranch] {
+        var busy = busy
+        busy.workspaces.remove(main)
+        return bases(freeRefs(refs, busy: busy), main: main, excluding: remote)
+    }
+
     /// Branches a pull request can go into: `main` first, other local branches, then origin's without
-    /// `remote`; busy ones are already left out of `refs` by ``freeRefs(_:workspaceBranches:agentBranches:)``.
+    /// `remote`; busy ones are already left out of `refs` by ``freeRefs(_:busy:)``.
     static func bases(_ refs: [BranchRef], main: String, excluding remote: String) -> [BaseBranch] {
         let local = refs.filter { $0.kind == .local }
         let remotes = refs.filter { ref in
