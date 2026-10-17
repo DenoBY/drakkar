@@ -424,6 +424,26 @@ struct FlowFileTests {
         #expect(!FlowFile.serialize(outside).contains("set:"))
     }
 
+    @Test("A line's About is written after set, only when it has one, reads back on any kind, and empty is none")
+    func lineAbout() throws {
+        let line = FlowLine(
+            id: "a",
+            title: "A",
+            set: "review",
+            about: "Keeps replies short",
+            kind: .rule(text: "Text.")
+        )
+        let text = FlowFile.serialize(line)
+        #expect(text == "---\nkind: rule\ntitle: A\nenabled: true\nset: review\nabout: Keeps replies short\n---\n\nText.\n")
+        #expect(try FlowFile.parseLine(text, id: "a") == line)
+        let plugin = try FlowFile.parseLine("---\nkind: plugin\nplugin: x\nabout: Team rules\n---\n", id: "x")
+        #expect(plugin.about == "Team rules")
+        #expect(try FlowFile.parseLine("---\nkind: rule\nabout: \"\"\n---\nText.\n", id: "a").about.isEmpty)
+        var none = line
+        none.about = ""
+        #expect(!FlowFile.serialize(none).contains("about"))
+    }
+
     @Test("flow.json keeps its sets in order; a flow without sets writes no sets key")
     func manifestSets() throws {
         let manifest = FlowManifest(

@@ -94,7 +94,7 @@ struct FlowToolBrokerTests {
         let fixture = try await fixture()
         let result = await fixture.call(
             FlowMCPTools.flowLineSave,
-            ["kind": "finish-check", "title": "Say hi", "action": "command", "text": "echo hi"]
+            ["kind": "finish-check", "title": "Say hi", "action": "command", "text": "echo hi", "about": "Says hi"]
         )
         #expect(!result.isError, "\(result.text)")
         #expect(try json(result)["waiting_for_allow"]?.boolValue == true)
@@ -178,7 +178,7 @@ struct FlowToolBrokerTests {
     @Test("Allow on a notice whose line was saved again approves nothing; the older notice loses Allow")
     func staleAllow() async throws {
         let fixture = try await fixture()
-        let save = ["kind": "finish-check", "title": "Say hi", "action": "command"] as [String: LSPAny]
+        let save = ["kind": "finish-check", "title": "Say hi", "action": "command", "about": "Says hi"] as [String: LSPAny]
         _ = await fixture.call(FlowMCPTools.flowLineSave, save.merging(["text": "swift test"]) { $1 })
         let first = try #require(fixture.flows.notices.last)
         #expect(first.awaitsAllow)

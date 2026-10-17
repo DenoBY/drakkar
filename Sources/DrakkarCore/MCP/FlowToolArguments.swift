@@ -63,16 +63,17 @@ package struct FlowLineArguments: Sendable, Hashable {
 
     /// The line these arguments make, checked as a line file is.
     ///
-    /// Updating `existing` keeps the fields not given; a new kind starts from its title, switch and
-    /// set only (a "when the role finishes" line has no set of its own); a `set` of `""` takes the
-    /// line out of its set.
+    /// Updating `existing` keeps the fields not given; a new kind starts from its title, switch, set
+    /// and About only (a "when the role finishes" line has no set of its own); a `set` of `""` takes
+    /// the line out of its set, an `about` of `""` clears it.
     ///
     /// - Parameters:
     ///   - id: The line's id.
     ///   - existing: The line with that id now, `nil` for a new line.
     /// - Returns: The line.
-    /// - Throws: `FlowToolArgumentError`: a new line without a kind or text, or the file's problem,
-    ///   such as `reviewer.md: unknown model "opuss"`.
+    /// - Throws: `FlowToolArgumentError`: a new line without a kind or text, a line that starts
+    ///   running a command or a check (new, a new kind or a new `action`) without `about`, or the
+    ///   file's problem, such as `reviewer.md: unknown model "opuss"`.
     package func line(id: String, replacing existing: FlowLine?) throws(FlowToolArgumentError) -> FlowLine {
         var (header, body) = try start(from: existing)
         // A finish check that stops handing work to a role drops the role, as the file allows no role then.
@@ -81,8 +82,8 @@ package struct FlowLineArguments: Sendable, Hashable {
         }
         for key in ["kind", "title", "enabled"] + FlowMCPTools.lineFieldKeys {
             guard let value = fields[key] else { continue }
-            if key == "set", value.isEmpty {
-                header.removeAll { $0.0 == "set" }
+            if key == "set" || key == "about", value.isEmpty {
+                header.removeAll { $0.0 == key }
                 continue
             }
             if let index = header.firstIndex(where: { $0.0 == key }) {
@@ -92,14 +93,35 @@ package struct FlowLineArguments: Sendable, Hashable {
             }
         }
         if let text { body = text }
+        let line: FlowLine
         do {
-            return Self.keepingFiles(
-                of: existing,
-                in: try FlowFile.parseLine(FlowFile.text(header: header, body: body), id: id)
-            )
+            line = try FlowFile.parseLine(FlowFile.text(header: header, body: body), id: id)
         } catch {
             throw FlowToolArgumentError(error.description)
         }
+        try Self.requireAbout(of: line, replacing: existing)
+        return Self.keepingFiles(of: existing, in: line)
+    }
+
+    /// The kinds of lines that run a command or a check.
+    private static let kindsNeedingAbout: Set = ["role-done", "message-command", "tool-check", "finish-check", "raw-hook"]
+
+    /// Checks that a line which starts running a command or a check says what it does: the user reads
+    /// its About, not its command, in the list. A line kept as it was may stay without one.
+    private static func requireAbout(of line: FlowLine, replacing existing: FlowLine?) throws(FlowToolArgumentError) {
+        let kind = FlowFile.kindName(of: line.kind)
+        guard kindsNeedingAbout.contains(kind), line.about.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        if let existing, FlowFile.kindName(of: existing.kind) == kind, action(of: existing) == action(of: line) {
+            return
+        }
+        throw FlowToolArgumentError(
+            "`about` is required for a line that runs a command or a check: one line on what it does."
+        )
+    }
+
+    /// The `action` header value of `line`, `nil` for a kind without one.
+    private static func action(of line: FlowLine) -> String? {
+        FlowFile.fields(of: line).header.first { $0.0 == "action" }?.1
     }
 
     /// The header and text an update of `existing` starts from; a new line starts empty.
@@ -116,7 +138,7 @@ package struct FlowLineArguments: Sendable, Hashable {
         let (pairs, text) = FlowFile.fields(of: existing)
         guard let kind = fields["kind"], kind != pairs.first?.1 else { return (pairs, text) }
         // A "when the role finishes" line is in its role's set, so it has no set of its own.
-        let kept = kind == "role-done" ? ["title", "enabled"] : ["title", "enabled", "set"]
+        let kept = kind == "role-done" ? ["title", "enabled", "about"] : ["title", "enabled", "set", "about"]
         return (pairs.filter { kept.contains($0.0) }, "")
     }
 
