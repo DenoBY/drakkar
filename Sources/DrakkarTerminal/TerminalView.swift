@@ -25,6 +25,9 @@ package final class TerminalView: NSView {
     // Kept until the surface is freed (TERM-4), although libghostty copies them today.
     private var launchStrings: LaunchStrings?
     private var pendingText: [(text: String, submit: Bool)] = []
+    /// Set when libghostty refused the surface; the view tries once more when it is put in a window again.
+    private var surfaceFailed = false
+    private static let pendingTextLimit = 16
     private var eventMonitor: Any?
     private var cursor = NSCursor.iBeam
     private var reportedVisible: Bool?
@@ -33,6 +36,8 @@ package final class TerminalView: NSView {
     private var leftPressSent = false
 
     private(set) var focused = false
+    /// Whether the program waits for a password; typing it then uses Secure Keyboard Entry.
+    private var passwordPrompt = false
     /// The size of one cell in points, for placing the input method window.
     var cellSize = NSSize.zero
 
@@ -65,6 +70,7 @@ package final class TerminalView: NSView {
 
     isolated deinit {
         if let eventMonitor { NSEvent.removeMonitor(eventMonitor) }
+        app.secureInput.remove(ObjectIdentifier(self))
         if let surface {
             ghostty_surface_free(surface)
         }
@@ -101,7 +107,13 @@ package final class TerminalView: NSView {
     ///   - submit: Press Return after the text, e.g. to send a prompt to claude.
     package func sendText(_ text: String, submit: Bool = false) {
         guard let surface else {
-            pendingText.append((text, submit))
+            // Kept across a refused surface, which is tried again in the next window; the cap keeps a
+            // pane that never gets one from collecting every prompt sent to it.
+            if pendingText.count < Self.pendingTextLimit {
+                pendingText.append((text, submit))
+            } else {
+                Self.log.error("Text for a terminal without a surface dropped")
+            }
             return
         }
         if !text.isEmpty {
@@ -174,7 +186,7 @@ package final class TerminalView: NSView {
     /// Creates the surface on the first non-zero size: a zero-sized surface renders blank (TERM-3).
     private func updateSurfaceSize() {
         guard let window, bounds.width > 0, bounds.height > 0 else { return }
-        if surface == nil { createSurface(in: window) }
+        if surface == nil, !surfaceFailed { createSurface(in: window) }
         guard let surface else { return }
         let pixels = convertToBacking(bounds).size
         ghostty_surface_set_size(surface, UInt32(pixels.width), UInt32(pixels.height))
@@ -206,7 +218,9 @@ package final class TerminalView: NSView {
         config.env_vars = strings.environment
         config.env_var_count = strings.environmentCount
         guard let surface = ghostty_surface_new(app.handle, &config) else {
+            // Retrying on every resize would only repeat the failure.
             Self.log.error("ghostty_surface_new failed")
+            surfaceFailed = true
             return
         }
         self.surface = surface
@@ -264,10 +278,13 @@ package final class TerminalView: NSView {
         let center = NotificationCenter.default
         center.removeObserver(self, name: NSWindow.didChangeOcclusionStateNotification, object: window)
         center.removeObserver(self, name: NSWindow.didChangeScreenNotification, object: window)
+        center.removeObserver(self, name: NSWindow.didBecomeKeyNotification, object: window)
+        center.removeObserver(self, name: NSWindow.didResignKeyNotification, object: window)
     }
 
     override package func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        surfaceFailed = false
         if let window {
             let center = NotificationCenter.default
             center.addObserver(
@@ -282,6 +299,9 @@ package final class TerminalView: NSView {
                 name: NSWindow.didChangeScreenNotification,
                 object: window
             )
+            for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
+                center.addObserver(self, selector: #selector(windowKeyChanged), name: name, object: window)
+            }
         }
         updateSurfaceSize()
         updateDisplay()
@@ -321,6 +341,10 @@ package final class TerminalView: NSView {
         viewDidChangeBackingProperties()
     }
 
+    @objc private func windowKeyChanged() {
+        updateSecureInput()
+    }
+
     override package func becomeFirstResponder() -> Bool {
         let accepted = super.becomeFirstResponder()
         if accepted { focusDidChange(true) }
@@ -338,6 +362,7 @@ package final class TerminalView: NSView {
         self.focused = focused
         if !focused { suppressNextLeftMouseUp = false }
         if let surface { ghostty_surface_set_focus(surface, focused) }
+        updateSecureInput()
         onEvent?(.focusChanged(focused))
     }
 
@@ -365,7 +390,16 @@ package final class TerminalView: NSView {
             updateGridSize()
         case .rendererHealthy(let healthy):
             if !healthy { Self.log.error("Terminal renderer is unhealthy") }
+        case .passwordPrompt(let prompting):
+            passwordPrompt = prompting
+            updateSecureInput()
         }
+    }
+
+    // `focused` is first responder in its own window, which may not be the one typed into.
+    private func updateSecureInput() {
+        let typedInto = focused && window?.isKeyWindow == true
+        app.secureInput.update(ObjectIdentifier(self), prompting: passwordPrompt, focused: typedInto)
     }
 
     private func remember(_ event: TerminalEvent) {
@@ -388,7 +422,11 @@ package final class TerminalView: NSView {
 
     // Command-modified keyUp events never reach the responder chain.
     private func localKeyUp(_ event: NSEvent) -> NSEvent? {
-        guard event.modifierFlags.contains(.command), focused else { return event }
+        // Every terminal view of every window monitors the app's events; only the window's own
+        // focused terminal takes the release.
+        guard event.modifierFlags.contains(.command), focused, let window, event.window === window else {
+            return event
+        }
         keyUp(with: event)
         return nil
     }

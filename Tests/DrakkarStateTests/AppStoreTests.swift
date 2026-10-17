@@ -403,6 +403,28 @@ struct ProjectStoreTests {
         #expect(await eventually { agent?.agentPane?.command?.command?.contains("--resume kept") == true })
     }
 
+    @Test("Saved settings are handed over before the saved windows come back")
+    func settingsBeforeRestore() async throws {
+        let harness = Harness()
+        _ = await harness.open()
+        let state = harness.store.snapshot()
+
+        let again = Harness()
+        again.settings.current.withLock { $0.terminalFontSize = 17 }
+        again.appState.saved.withLock { value in
+            var moved = state
+            moved.windows[0].projects[0].root = again.root
+            value = moved
+        }
+        var seen: (fontSize: Double, windows: Int)?
+        await again.store.start(launchDirectory: nil) {
+            seen = (again.store.settings.terminalFontSize, again.store.windows.count)
+        }
+        #expect(seen?.fontSize == 17)
+        #expect(seen?.windows == 0)
+        #expect(again.store.windows.count == 1)
+    }
+
     @Test("A project without saved tabs opens none, on open and at launch: the empty state offers shell or claude")
     func noSavedTabs() async throws {
         let harness = Harness()

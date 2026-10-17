@@ -109,18 +109,6 @@ package struct StoreServices: Sendable {
     }
 }
 
-/// What is at a path on disk.
-package enum FileKind: Sendable, Hashable {
-    case file
-    case folder
-}
-
-/// Looks at the file system for the stores, so tests can replace it.
-package protocol FileProbe: Sendable {
-    /// What is at `url`, `nil` when nothing is there.
-    func kind(of url: URL) -> FileKind?
-}
-
 /// Whether the project folder is a git repository.
 package enum RepositoryState: Sendable, Hashable {
     /// Not checked yet.

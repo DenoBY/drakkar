@@ -225,7 +225,7 @@ package final class TitleBarView: Surface {
 
     override package func mouseDown(with event: NSEvent) {
         if event.clickCount == 2 {
-            window?.performZoom(nil)
+            TitleBarDoubleClick.perform(on: window)
         } else {
             window?.performDrag(with: event)
         }
