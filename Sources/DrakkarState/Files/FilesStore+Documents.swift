@@ -73,27 +73,16 @@ extension FilesStore {
         let data: Data
         switch snapshot {
         case .missing: return .missing
-        case .tooLarge(let bytes): return .unreadable(tooLarge(name, bytes: bytes))
+        case .tooLarge(let bytes):
+            return .unreadable(UnreadableText.tooLarge(bytes: bytes).sentence(name: name, use: "edit"))
         case .bytes(let read): data = read
         }
         do {
             let decoded = try TextFormat.decode(data)
             return .text(decoded.text, decoded.format)
         } catch {
-            switch error {
-            case .binary:
-                return .unreadable("\(name) is a binary file")
-            case .notUTF8:
-                return .unreadable("\(name) is not UTF-8 text")
-            case .tooLarge(let bytes):
-                return .unreadable(tooLarge(name, bytes: bytes))
-            }
+            return .unreadable(error.sentence(name: name, use: "edit"))
         }
-    }
-
-    private static func tooLarge(_ name: String, bytes: Int) -> String {
-        let size = ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
-        return "\(name) is too large to edit (\(size))"
     }
 
     // MARK: - Editing and saving

@@ -1,3 +1,4 @@
+import DrakkarCore
 import DrakkarServices
 import Foundation
 
@@ -29,15 +30,9 @@ package nonisolated struct TextFormat: Sendable, Hashable {
         return "UTF-8 · \(lineEnding.rawValue) · \(indent)"
     }
 
-    /// Why bytes cannot be edited as text.
-    package enum Unreadable: Error, Sendable, Hashable {
-        /// A NUL byte near the start: an image, an archive, a compiled file.
-        case binary
-        /// Not valid UTF-8.
-        case notUTF8
-        /// Larger than the editor opens.
-        case tooLarge(bytes: Int)
-    }
+    /// Why bytes cannot be edited as text: a NUL byte near the start, not UTF-8, or larger than the
+    /// editor opens.
+    package typealias Unreadable = UnreadableText
 
     /// Files above this size are not opened: the editor and highlighter are not built for them.
     package static let maximumBytes = DiskSnapshot.largestRead

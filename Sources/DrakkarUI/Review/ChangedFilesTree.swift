@@ -589,8 +589,8 @@ private final class FileRow: TreeRow {
         self.notes =
             notes > 0 ? TextLabel("● \(notes)", style: DesignTokens.Text.monoSmall, color: Theme.Color.accentText) : nil
         self.draft = draft.map { DraftMark(hint: $0) }
-        if file.isBinary {
-            stat = TextLabel("bin", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+        if let standIn = file.countsStandIn {
+            stat = TextLabel(standIn, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
         } else {
             let color = highlight != nil ? Theme.Color.textBody : Theme.Color.textMuted
             var parts: [String] = []

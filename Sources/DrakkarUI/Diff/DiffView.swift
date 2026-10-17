@@ -622,8 +622,9 @@ package final class DiffView: NSView {
 
     private func placeholder() -> String {
         guard let document, rows.isEmpty else { return "" }
-        if document.diff.isBinary {
-            return "Binary file"
+        if let unreadable = document.diff.unreadable {
+            let name = (document.diff.change.path as NSString).lastPathComponent
+            return unreadable.sentence(name: name, use: "show")
         }
         if mode == .final, document.diff.change.kind == .deleted {
             return "The file is deleted"

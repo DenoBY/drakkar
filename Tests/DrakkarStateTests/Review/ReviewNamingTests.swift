@@ -170,7 +170,7 @@ struct ReviewTreeTests {
         )
         #expect(ReviewFile(path: "a.py", kind: .deleted, additions: 0, deletions: 1).deletedHint == "Deleted · 1 line")
         #expect(
-            ReviewFile(path: "a.png", kind: .deleted, additions: 0, deletions: 0, isBinary: true).deletedHint
+            ReviewFile(path: "a.png", kind: .deleted, additions: 0, deletions: 0, unreadable: .binary).deletedHint
                 == "Deleted"
         )
         for kind in [FileChangeKind.added, .modified, .renamed, .copied, .untracked, .conflicted] {

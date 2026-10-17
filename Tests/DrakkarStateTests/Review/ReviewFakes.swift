@@ -29,6 +29,8 @@ struct ReviewRepository: Sendable {
     var trashed: [URL] = []
     /// What every file of a working copy reads as.
     var fileText = "one\ntwo\n"
+    /// Bytes of files by name that read as something other than `fileText`.
+    var fileBytes: [String: Data] = [:]
     /// Sizes of files by name; a file not in it has no known size.
     var fileSizes: [String: Int] = [:]
     /// Names of the files read, in order.
@@ -466,7 +468,7 @@ struct ReviewHarness {
                     await held.pass(url.lastPathComponent)
                     return git.state.withLock { state in
                         state.fileReads.append(url.lastPathComponent)
-                        return Data(state.fileText.utf8)
+                        return state.fileBytes[url.lastPathComponent] ?? Data(state.fileText.utf8)
                     }
                 },
                 fileSize: { url in git.state.withLock { $0.fileSizes[url.lastPathComponent] } },

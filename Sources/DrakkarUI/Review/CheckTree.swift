@@ -209,9 +209,8 @@ final class CheckTree: FlippedView {
             )
         case .file(let file, let depth):
             let counts =
-                file.isBinary
-                ? RichText().add("bin", mono.nsFont, Theme.Color.textMuted)
-                : RichText.counts(file.additions, file.deletions, font: mono.nsFont)
+                file.countsStandIn.map { RichText().add($0, mono.nsFont, Theme.Color.textMuted) }
+                ?? RichText.counts(file.additions, file.deletions, font: mono.nsFont)
             view = CheckTreeRow(
                 depth: depth,
                 isOpen: nil,

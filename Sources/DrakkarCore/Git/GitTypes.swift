@@ -353,11 +353,19 @@ package struct Hunk: Sendable, Hashable {
 package struct FileDiff: Sendable, Hashable {
     package var change: FileChange
     package var hunks: [Hunk]
-    package var isBinary: Bool
+    /// Why the file has no lines to show; `nil` for text.
+    package var unreadable: UnreadableText?
+
+    /// True when git or Drakkar found the file binary.
+    package var isBinary: Bool { unreadable == .binary }
 
     package init(change: FileChange, hunks: [Hunk], isBinary: Bool = false) {
+        self.init(change: change, hunks: hunks, unreadable: isBinary ? .binary : nil)
+    }
+
+    package init(change: FileChange, hunks: [Hunk], unreadable: UnreadableText?) {
         self.change = change
         self.hunks = hunks
-        self.isBinary = isBinary
+        self.unreadable = unreadable
     }
 }
