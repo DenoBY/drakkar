@@ -1,0 +1,139 @@
+import AppKit
+import Testing
+
+@testable import DrakkarUI
+
+@MainActor
+@Suite("Keymap conflicts")
+struct KeymapConflictTests {
+    private func command(_ id: String) throws -> KeyCommand {
+        try #require(Keymap.commands.first { $0.id == id })
+    }
+
+    private func shortcut(_ text: String) throws -> Shortcut {
+        try #require(Shortcut(text))
+    }
+
+    private func item(_ title: String, _ action: String, _ key: String, _ modifiers: NSEvent.ModifierFlags = .command)
+        -> NSMenuItem
+    {
+        let item = NSMenuItem(title: title, action: NSSelectorFromString(action), keyEquivalent: key)
+        item.keyEquivalentModifierMask = modifiers
+        return item
+    }
+
+    @Test("The default shortcuts do not clash within a scope")
+    func defaultsDoNotClash() {
+        let shortcuts = Keymap.shortcuts(in: [:])
+        #expect(shortcuts.count == Keymap.commands.count)
+        for command in Keymap.commands {
+            let clashing = Keymap.commands.filter { other in
+                other.id != command.id && other.scope == command.scope
+                    && shortcuts[other.id].map { shortcuts[command.id]?.clashes(with: $0) == true } == true
+            }
+            #expect(clashing.isEmpty, "\(command.id)")
+        }
+    }
+
+    @Test("A shortcut another command of the window menu uses names that command")
+    func windowOwner() throws {
+        let owner = Keymap.owner(of: try shortcut("⌘K"), for: try command("push"), in: [:], fixed: [])
+        #expect(owner == .command(try command("commit")))
+        #expect(owner?.name == "Commit…")
+        // The command's own shortcut is free for it.
+        #expect(Keymap.owner(of: try shortcut("⇧⌘K"), for: try command("push"), in: [:], fixed: []) == nil)
+        // ⌘} is typed as ⇧⌘}: one press, so a clash.
+        let next = Keymap.owner(of: try shortcut("⇧⌘}"), for: try command("previousTab"), in: [:], fixed: [])
+        #expect(next == .command(try command("nextTab")))
+    }
+
+    @Test("Trees and the window menu are separate scopes")
+    func scopes() throws {
+        // ⌘C is Copy path in a tree; the window menu may use it.
+        #expect(Keymap.owner(of: try shortcut("⌘C"), for: try command("push"), in: [:], fixed: []) == nil)
+        let reference = Keymap.owner(of: try shortcut("⇧⌘C"), for: try command("treeCopyPath"), in: [:], fixed: [])
+        #expect(reference == .command(TreeCommand.copyReference.command))
+        // ⌘= presses ⌘+ Expand all.
+        let expand = Keymap.owner(of: try shortcut("⌘="), for: try command("treeCollapseAll"), in: [:], fixed: [])
+        #expect(expand == .command(TreeFoldCommand.expandAll.command))
+    }
+
+    @Test("Replace gives the shortcut over and leaves the other command with none; Reset to default brings it back")
+    func replaceAndReset() throws {
+        let push = try command("push")
+        let commit = try command("commit")
+        let replaced = Keymap.assigning(try shortcut("⌘K"), to: push, in: [:], takingFrom: commit)
+        #expect(replaced == ["push": "⌘K", "commit": ""])
+        #expect(Keymap.keys(of: commit, in: replaced) == "")
+        #expect(Keymap.keys(of: push, in: replaced) == "⌘K")
+        #expect(Keymap.keys(ofCommand: "commit", in: replaced) == nil)
+        // Its default is taken now: Reset to default asks again.
+        #expect(Keymap.owner(of: try shortcut("⌘K"), for: commit, in: replaced, fixed: []) == .command(push))
+        let back = Keymap.assigning(try shortcut("⇧⌘K"), to: push, in: replaced)
+        #expect(Keymap.owner(of: try shortcut("⌘K"), for: commit, in: back, fixed: []) == nil)
+        #expect(Keymap.assigning(try shortcut("⌘K"), to: commit, in: back) == [:])
+    }
+
+    @Test("A keymap saved with one shortcut twice keeps the user's own and drops the default")
+    func settlesOldKeymaps() throws {
+        let shortcuts = Keymap.shortcuts(in: ["push": "⌘K"])
+        #expect(shortcuts["push"] == Shortcut("⌘K"))
+        #expect(shortcuts["commit"] == nil)
+        // Two of the user's own: the first in the list keeps it.
+        let both = Keymap.shortcuts(in: ["push": "⌘J", "update": "⌘J"])
+        #expect(both["push"] == Shortcut("⌘J"))
+        #expect(both["update"] == nil)
+    }
+
+    @Test("A fixed key of the menu cannot be taken by a window command, only by a tree's")
+    func fixedKeys() throws {
+        let menu = NSMenu()
+        let edit = NSMenuItem(title: "Edit", action: nil, keyEquivalent: "")
+        edit.submenu = NSMenu(title: "Edit")
+        edit.submenu?.addItem(item("Copy", "copy:", "c"))
+        edit.submenu?.addItem(item("Close Window", "performClose:", "W"))
+        menu.addItem(edit)
+        let fixed = Keymap.fixedKeys(in: menu)
+        let expected = [
+            FixedKey(name: "Copy", shortcut: try shortcut("⌘C")),
+            FixedKey(name: "Close Window", shortcut: try shortcut("⇧⌘W")),
+        ]
+        #expect(fixed == expected)
+        let copy = try shortcut("⌘C")
+        #expect(Keymap.owner(of: copy, for: try command("push"), in: [:], fixed: fixed) == .fixed("Copy"))
+        #expect(Keymap.owner(of: copy, for: try command("treeCopyPath"), in: [:], fixed: fixed) == nil)
+        #expect(Keymap.shortcuts(in: ["push": "⇧⌘W"], fixed: fixed)["push"] == nil)
+    }
+
+    @Test("Applying a keymap never puts one key on two menu items")
+    func applyKeepsKeysApart() {
+        let menu = NSMenu()
+        let copy = item("Copy", "copy:", "c")
+        let commit = item("Commit…", "commitChanges:", "k")
+        let push = item("Push…", "pushBranch:", "K")
+        let update = item("Update Project", "updateProject:", "t", [.command, .option])
+        [copy, commit, push, update].forEach(menu.addItem)
+
+        Keymap.apply(["push": "⌘K"], to: menu)
+        #expect(commit.keyEquivalent.isEmpty)
+        #expect(push.keyEquivalent == "k")
+        #expect(push.keyEquivalentModifierMask == .command)
+
+        Keymap.apply(["update": "⌘C"], to: menu)
+        #expect(copy.keyEquivalent == "c")
+        #expect(update.keyEquivalent.isEmpty)
+        #expect(commit.keyEquivalent == "k")
+
+        Keymap.apply(["commit": ""], to: menu)
+        #expect(commit.keyEquivalent.isEmpty)
+        #expect(push.keyEquivalent == "k")
+        #expect(push.keyEquivalentModifierMask == [.shift, .command])
+    }
+
+    @Test("A menu item's uppercase key reads as Shift with it")
+    func menuItemShortcut() {
+        #expect(Shortcut(menuItem: item("Reopen", "reopen:", "T")) == Shortcut("⇧⌘T"))
+        #expect(Shortcut(menuItem: item("Next", "next:", "}")) == Shortcut("⌘}"))
+        #expect(Shortcut(menuItem: item("None", "none:", "")) == nil)
+    }
+}

@@ -4,7 +4,8 @@ import SwiftUI
 
 /// Settings › Keymap: the keyboard layout switch and the searchable list of shortcuts.
 ///
-/// A click on a row waits for the new keys; Esc keeps the old ones.
+/// A click on a row waits for the new keys; Esc keeps the old ones. Keys another command of the same
+/// scope uses are not taken at once: the row names that command, and ↵ or Replace takes them over.
 struct KeymapPage: View {
     @Bindable var model: SettingsModel
     @State private var recorder = ShortcutRecorder()
@@ -47,13 +48,7 @@ struct KeymapPage: View {
         }
         .onChange(of: model.recording) { _, id in
             if let id, let command = Keymap.commands.first(where: { $0.id == id }) {
-                recorder.start { shortcut in
-                    if let shortcut {
-                        model.assign(shortcut, to: command)
-                    } else {
-                        model.recording = nil
-                    }
-                }
+                recorder.start { model.record($0, for: command) }
             } else {
                 recorder.stop()
             }
@@ -66,6 +61,7 @@ struct KeymapPage: View {
 
     private var list: some View {
         let commands = model.keymapCommands
+        let shortcuts = model.keyShortcuts
         let groups = commands.reduce(into: [String]()) { if !$0.contains($1.group) { $0.append($1.group) } }
         return VStack(alignment: .leading, spacing: 0) {
             ForEach(groups, id: \.self) { group in
@@ -76,7 +72,7 @@ struct KeymapPage: View {
                     .padding(.horizontal, DesignTokens.Space.s10)
                     .frame(height: SettingsMetrics.keyGroupHeight)
                 ForEach(commands.filter { $0.group == group }) { command in
-                    row(command)
+                    row(command, shortcut: shortcuts[command.id])
                 }
             }
             if commands.isEmpty {
@@ -91,34 +87,60 @@ struct KeymapPage: View {
         .overlay(RoundedRectangle(cornerRadius: DesignTokens.Radius.md).strokeBorder(Theme.Color.borderDivider.color))
     }
 
-    private func row(_ command: KeyCommand) -> some View {
+    /// A command's row: its shortcut, or while recording what to press; a taken shortcut names its
+    /// owner with Replace, and a command left without a shortcut offers Reset to default.
+    private func row(_ command: KeyCommand, shortcut: Shortcut?) -> some View {
         let isRecording = model.recording == command.id
-        let keys = Keymap.keys(of: command, in: model.settings.keymap)
-        return Button {
-            model.recording = isRecording ? nil : command.id
-        } label: {
-            HStack(spacing: DesignTokens.Space.s12) {
-                Text(command.name)
-                    .font(fonts.body)
-                    .foregroundStyle((isRecording ? Theme.Color.textPrimary : Theme.Color.textBody).color)
-                    .background(model.isHighlighted("key." + command.id) ? Theme.Color.searchMatch.color : Color.clear)
-                Spacer(minLength: 0)
-                if isRecording {
-                    Text("Press new shortcut…").font(fonts.small).foregroundStyle(Theme.Color.statusWaiting.color)
-                    Text("Esc keeps \(keys)").font(fonts.monoSmall).foregroundStyle(Theme.Color.textBody.color)
-                } else {
-                    Text(keys).font(fonts.mono).foregroundStyle(Theme.Color.textBody.color)
+        let conflict = isRecording ? model.keyConflict : nil
+        let toggle = { model.recording = isRecording ? nil : command.id }
+        return HStack(spacing: DesignTokens.Space.s12) {
+            Button(action: toggle) {
+                HStack(spacing: DesignTokens.Space.s12) {
+                    Text(command.name)
+                        .font(fonts.body)
+                        .foregroundStyle((isRecording ? Theme.Color.textPrimary : Theme.Color.textBody).color)
+                        .background(
+                            model.isHighlighted("key." + command.id) ? Theme.Color.searchMatch.color : Color.clear
+                        )
+                    Spacer(minLength: 0)
+                    if let conflict {
+                        Text("\(conflict.shortcut.text) is used by \(conflict.owner.name)")
+                            .font(fonts.small)
+                            .foregroundStyle(Theme.Color.statusWaiting.color)
+                    } else if isRecording {
+                        Text("Press new shortcut…").font(fonts.small).foregroundStyle(Theme.Color.statusWaiting.color)
+                    } else if let shortcut {
+                        Text(shortcut.text).font(fonts.mono).foregroundStyle(Theme.Color.textBody.color)
+                    } else {
+                        Text("no shortcut").font(fonts.small).foregroundStyle(Theme.Color.textMuted.color)
+                    }
                 }
+                .lineLimit(1)
+                .frame(maxHeight: .infinity)
+                .contentShape(Rectangle())
             }
-            .padding(.horizontal, DesignTokens.Space.s10)
-            .frame(height: DesignTokens.Size.control)
-            .background(
-                RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
-                    .fill(isRecording ? Theme.Color.surfaceSelected.color : Color.clear)
-            )
-            .contentShape(Rectangle())
+            .settingsButtonStyle()
+            if case .command = conflict?.owner {
+                SettingsLink(title: "Replace") { model.replace() }
+            } else if !isRecording && shortcut == nil {
+                SettingsLink(title: "Reset to default") { model.resetToDefault(command) }
+            }
+            if isRecording {
+                Button(action: toggle) {
+                    Text("Esc keeps \(shortcut?.text ?? "no shortcut")")
+                        .font(fonts.monoSmall)
+                        .foregroundStyle(Theme.Color.textBody.color)
+                        .lineLimit(1)
+                }
+                .settingsButtonStyle()
+            }
         }
-        .settingsButtonStyle()
+        .padding(.horizontal, DesignTokens.Space.s10)
+        .frame(height: DesignTokens.Size.control)
+        .background(
+            RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
+                .fill(isRecording ? Theme.Color.surfaceSelected.color : Color.clear)
+        )
         .id("key." + command.id)
     }
 }
@@ -128,21 +150,21 @@ struct KeymapPage: View {
 final class ShortcutRecorder {
     @ObservationIgnored private var monitor: Any?
 
-    /// Waits for keys: `done` gets the shortcut, or `nil` for Esc.
-    func start(_ done: @escaping (Shortcut?) -> Void) {
+    /// Passes each shortcut, ↵ and Esc to `pressed` until stopped; the row stops it once the
+    /// shortcut is saved or kept.
+    func start(_ pressed: @escaping (RecordedKey) -> Void) {
         stop()
-        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             // Only keys pressed in Settings; the other windows keep their shortcuts.
             guard event.window?.windowController is SettingsWindowController else { return event }
             if event.keyCode == KeyCode.escape {
-                self?.stop()
-                done(nil)
-                return nil
+                pressed(.cancel)
+            } else if let shortcut = Shortcut(event: event) {
+                pressed(.shortcut(shortcut))
+            } else if KeyCode.returns.contains(event.keyCode) {
+                pressed(.confirm)
             }
-            // Plain keys are typing, not a shortcut: keep waiting.
-            guard let shortcut = Shortcut(event: event) else { return nil }
-            self?.stop()
-            done(shortcut)
+            // Other plain keys are typing, not a shortcut: keep waiting.
             return nil
         }
     }
@@ -154,5 +176,7 @@ final class ShortcutRecorder {
 
     private enum KeyCode {
         static let escape: UInt16 = 53
+        /// Return and the keypad's Enter.
+        static let returns: Set<UInt16> = [36, 76]
     }
 }

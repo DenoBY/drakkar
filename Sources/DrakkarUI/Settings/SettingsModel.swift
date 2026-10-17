@@ -54,7 +54,11 @@ package final class SettingsModel {
     /// The dropdown that is open, by row id.
     package var openMenu: String?
     /// The command waiting for its new shortcut.
-    package var recording: String?
+    package var recording: String? {
+        didSet { keyConflict = nil }
+    }
+    /// The taken shortcut the recording row shows, with Replace.
+    private(set) var keyConflict: KeyConflict?
     /// Where `claude` is, once looked up.
     private(set) var claude: ClaudeCheck?
     /// The command of the user's own `statusLine` in Claude Code's settings: `nil` until looked up,
@@ -292,22 +296,74 @@ package final class SettingsModel {
     var keymapCommands: [KeyCommand] {
         let needle = keymapQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !needle.isEmpty else { return Keymap.commands }
+        let shortcuts = keyShortcuts
         return Keymap.commands.filter { command in
             command.name.localizedCaseInsensitiveContains(needle)
-                || Keymap.keys(of: command, in: settings.keymap).localizedCaseInsensitiveContains(needle)
+                || (shortcuts[command.id]?.text ?? "").localizedCaseInsensitiveContains(needle)
         }
     }
 
-    /// Gives `command` a new shortcut; its default one is stored as no change.
-    func assign(_ shortcut: Shortcut, to command: KeyCommand) {
-        recording = nil
-        let keys = shortcut.text
-        update { settings in
-            if keys == Shortcut(command.defaultKeys)?.text {
-                settings.keymap[command.id] = nil
-            } else {
-                settings.keymap[command.id] = keys
-            }
+    /// Each command's shortcut as the app menu has it, by command id.
+    var keyShortcuts: [String: Shortcut] {
+        Keymap.shortcuts(in: settings.keymap, fixed: fixedKeys)
+    }
+
+    /// The keys of the app menu that Keymap does not change; the trees' commands may reuse them.
+    private var fixedKeys: [FixedKey] {
+        Keymap.fixedKeys(in: NSApp?.mainMenu)
+    }
+
+    /// Handles a key pressed while the row of `command` is recording.
+    func record(_ key: RecordedKey, for command: KeyCommand) {
+        switch key {
+        case .cancel: recording = nil
+        case .confirm: replace()
+        case .shortcut(let shortcut): offer(shortcut, to: command)
         }
     }
+
+    /// Gives `command` the shortcut when it is free; otherwise its row names what uses it and waits
+    /// for Replace, Esc or other keys.
+    func offer(_ shortcut: Shortcut, to command: KeyCommand) {
+        guard let owner = Keymap.owner(of: shortcut, for: command, in: settings.keymap, fixed: fixedKeys) else {
+            save(shortcut, to: command, takingFrom: nil)
+            return
+        }
+        if recording != command.id { recording = command.id }
+        keyConflict = KeyConflict(shortcut: shortcut, owner: owner)
+    }
+
+    /// Replace: the command being recorded takes the shortcut, and the command that had it is left without one.
+    func replace() {
+        guard let conflict = keyConflict, case .command(let owner) = conflict.owner,
+            let command = Keymap.commands.first(where: { $0.id == recording })
+        else { return }
+        save(conflict.shortcut, to: command, takingFrom: owner)
+    }
+
+    /// Reset to default of a command left without a shortcut.
+    func resetToDefault(_ command: KeyCommand) {
+        guard let shortcut = Shortcut(command.defaultKeys) else { return }
+        offer(shortcut, to: command)
+    }
+
+    private func save(_ shortcut: Shortcut, to command: KeyCommand, takingFrom owner: KeyCommand?) {
+        recording = nil
+        update { $0.keymap = Keymap.assigning(shortcut, to: command, in: $0.keymap, takingFrom: owner) }
+    }
+}
+
+/// A key pressed while a Keymap row is recording.
+enum RecordedKey {
+    case shortcut(Shortcut)
+    /// ↵: Replace when the shortcut is taken.
+    case confirm
+    /// Esc: keep the old shortcut.
+    case cancel
+}
+
+/// A shortcut the row being recorded asked for while something else uses it.
+struct KeyConflict: Equatable {
+    var shortcut: Shortcut
+    var owner: KeyOwner
 }
