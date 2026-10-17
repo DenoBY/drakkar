@@ -65,6 +65,12 @@ package final class FindBar: Surface, NSTextFieldDelegate {
     )
     private let previous = PathButton(path: FilesIcon.chevronUp, iconSize: FilesMetrics.tabIcon)
     private let next = PathButton(path: FilesIcon.chevronDown, iconSize: FilesMetrics.tabIcon)
+    /// What to do about a regex problem, after the arrows.
+    private let hint = TextLabel(
+        "",
+        font: DesignTokens.Text.caption.resized(to: FilesMetrics.findBarOptionFont),
+        color: Theme.Color.textMuted
+    )
     private let close = ChromeButton(icon: .close, style: .toolbar)
     private let replaceRow = FlippedView()
     private let replaceBox = Surface(
@@ -122,7 +128,7 @@ package final class FindBar: Surface, NSTextFieldDelegate {
         [searchIcon, field, matchCase, words, regex].forEach(fieldBox.addSubview)
         [replaceIcon, replaceField].forEach(replaceBox.addSubview)
         [replaceBox, replaceOne, replaceAll].forEach(replaceRow.addSubview)
-        [chevron, chevronRight, fieldBox, count, previous, next, close, replaceRow].forEach(addSubview)
+        [chevron, chevronRight, fieldBox, count, previous, next, hint, close, replaceRow].forEach(addSubview)
         replaceRow.isHidden = true
         updateChevron()
     }
@@ -158,22 +164,29 @@ package final class FindBar: Surface, NSTextFieldDelegate {
         target.currentEditor()?.selectAll(nil)
     }
 
-    /// Why the query found nothing, such as `Regex too slow`; `nil` when it ran.
-    var problem: String?
+    /// Why the regular expression found nothing; `nil` when it ran.
+    var problem: RegexProblem?
 
     func showCount(current: Int?, total: Int) {
-        if field.stringValue.isEmpty {
+        let isEmpty = field.stringValue.isEmpty
+        let shownProblem = isEmpty ? nil : problem
+        let failed = !isEmpty && (shownProblem != nil || total == 0)
+        if isEmpty {
             count.stringValue = ""
             fieldBox.border = Theme.Color.borderControl
-        } else if problem != nil || total == 0 {
-            count.stringValue = problem ?? "No results"
-            count.color = Theme.Color.statusError
-            fieldBox.border = Theme.Color.statusError
         } else {
-            count.stringValue = "\((current ?? 0) + 1)/\(total)"
-            count.color = Theme.Color.textBody
-            fieldBox.border = Theme.Color.accent
+            let position = total == 0 ? SearchCounter.none : SearchCounter.position(current ?? 0, of: total)
+            count.stringValue = shownProblem?.label ?? position
+            count.color = failed ? Theme.Color.statusError : Theme.Color.textBody
+            fieldBox.border = failed ? Theme.Color.statusError : Theme.Color.accent
         }
+        previous.isEnabled = !failed
+        next.isEnabled = !failed
+        hint.stringValue = shownProblem?.hint ?? ""
+        // The hint is short and a narrow window cuts it shorter; the tooltip explains in full.
+        let explanation = shownProblem?.explanation(on: .thisFile)
+        hint.toolTip = explanation
+        count.toolTip = explanation
         needsLayout = true
     }
 
@@ -239,6 +252,8 @@ package final class FindBar: Surface, NSTextFieldDelegate {
         }
         let right = bounds.width - Dims.barPadding
         close.frame = NSRect(x: right - control, y: (row - control) / 2, width: control, height: control)
+        let hintX = x + gap
+        place(hint, x: hintX, height: row, width: min(hint.fittingWidth, max(0, close.frame.minX - gap - hintX)))
         replaceRow.frame = NSRect(
             x: 0,
             y: row - DesignTokens.Space.s2,

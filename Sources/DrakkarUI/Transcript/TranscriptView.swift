@@ -74,6 +74,8 @@ package final class TranscriptView: NSView {
             document.builder.root = projectRoot?.standardizedFileURL.path
             canvas.invalidateAllRows()
             resizeCanvas()
+            // Rebuilt lines drop their matches.
+            if !searchedQuery.isEmpty { search(searchedQuery) }
         }
     }
 
@@ -96,9 +98,10 @@ package final class TranscriptView: NSView {
             restore(anchor)
         }
         updateCurrentPrompt()
-        delegate?.transcriptViewDidChangeFolding(self)
-        // The new lines may hold matches too.
+        // The new lines may hold matches too; searching before the delegate hears of them keeps
+        // it from counting the matches the new lines dropped.
         if !searchedQuery.isEmpty { search(searchedQuery) }
+        delegate?.transcriptViewDidChangeFolding(self)
     }
 
     // MARK: - Prompts
@@ -165,6 +168,7 @@ package final class TranscriptView: NSView {
     /// top of the view, without scrolling.
     package func search(_ query: String) {
         searchedQuery = query
+        isSearching = !query.isEmpty
         findTask?.cancel()
         let lines = query.isEmpty ? [] : document.searchLines
         let generation = document.linesGeneration
@@ -178,6 +182,7 @@ package final class TranscriptView: NSView {
 
     private func showMatches(_ found: [TranscriptDocument.Match], for query: String, generation: Int) {
         document.setMatches(found, for: query, generation: generation)
+        isSearching = false
         let topBlock = document.block(at: scrollView.contentView.bounds.minY) ?? 0
         let matches = document.matches
         canvas.currentMatch = matches.isEmpty ? nil : matches.firstIndex { $0.block >= topBlock } ?? 0
@@ -187,6 +192,9 @@ package final class TranscriptView: NSView {
 
     /// Number of matches of the current search.
     package var matchCount: Int { document.matches.count }
+
+    /// True from ``search(_:)`` until its matches arrive, including the search new items start.
+    package private(set) var isSearching = false
 
     /// Index of the current match, drawn solid; `nil` without matches.
     package var currentMatch: Int? { canvas.currentMatch }

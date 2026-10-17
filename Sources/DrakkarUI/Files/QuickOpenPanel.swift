@@ -424,8 +424,10 @@ package final class PanelFooter: Surface {
         fatalError("init(coder:) is not supported")
     }
 
-    func show(hints pairs: [(String, String)], trailing: String) {
+    /// Shows the hints and the trailing count; `failed` paints the count red, as `No matches`.
+    func show(hints pairs: [(String, String)], trailing: String, failed: Bool = false) {
         self.trailing = trailing
+        count.color = failed ? Theme.Color.statusError : Theme.Color.textMuted
         let font = FilesFonts.monoSmall
         let text = NSMutableAttributedString()
         for (index, pair) in pairs.enumerated() {
