@@ -18,11 +18,15 @@ final class FilesWorkArea: FlippedView {
     private let banner = ConflictBanner()
     private let mergeBar = MergeToolbar()
     private let failedBanner = SaveFailedBanner()
+    private let conflictBar = ConflictFileBar()
+    private let compareBar = ConflictCompareBar()
     let findBar = FindBar()
     private let noFile = NoFileView()
     private let unreadable = TextLabel("", style: DesignTokens.Text.body, color: Theme.Color.textMuted)
     private var panes: [UUID: EditorPane] = [:]
     private var mergeViews: [UUID: MergeView] = [:]
+    /// The read-only comparisons of conflicted files, by tab.
+    private var conflictViews: [UUID: MergeView] = [:]
     private var shown: NSView?
     private var deleteDialog: DialogView?
     private var matchTask: Task<Void, Never>?
@@ -40,7 +44,8 @@ final class FilesWorkArea: FlippedView {
         wantsLayer = true
         layer?.backgroundColor = Theme.Color.surfaceTerminal.nsColor.cgColor
         unreadable.alignment = .center
-        [tabStrip, banner, mergeBar, failedBanner, findBar, noFile, unreadable].forEach(addSubview)
+        [tabStrip, banner, mergeBar, failedBanner, conflictBar, compareBar, findBar, noFile, unreadable]
+            .forEach(addSubview)
         wireBars()
         noFile.onOpenFile = { [weak self] in
             guard let self, let project = self.store.project else { return }
@@ -100,25 +105,32 @@ final class FilesWorkArea: FlippedView {
             guard let self, let active = self.store.active else { return }
             Task { await self.store.applyComparison(active) }
         }
+        wireConflictBars()
         findBar.onChange = { [weak self] in self?.updateMatches(moveToNearest: true) }
         findBar.onMove = { [weak self] backwards in self?.paneWantsFindNext(backwards: backwards) }
         findBar.onClose = { [weak self] in self?.closeFindBar() }
         findBar.onReplace = { [weak self] all in self?.replace(all: all) }
     }
 
+    private func wireConflictBars() {
+        conflictBar.onCompare = { [weak self] in
+            guard let self, let active = self.store.active else { return }
+            Task { await self.store.compareConflicts(active) }
+        }
+        compareBar.onMove = { [weak self] offset in
+            guard let self, let active = self.store.active else { return }
+            self.store.moveConflict(by: offset, in: active)
+        }
+        compareBar.onClose = { [weak self] in
+            guard let self, let active = self.store.active else { return }
+            self.store.closeConflictComparison(active)
+        }
+    }
+
     // MARK: - Render
 
     private func render() {
-        let tabs = store.tabs
-        let alive = Set(tabs.map(\.id))
-        for (id, pane) in panes where !alive.contains(id) {
-            pane.removeFromSuperview()
-            panes[id] = nil
-        }
-        for (id, view) in mergeViews where !alive.contains(id) {
-            view.removeFromSuperview()
-            mergeViews[id] = nil
-        }
+        dropViews(keeping: Set(store.tabs.map(\.id)))
         let active = store.active
         let hasTabs = active != nil
         tabStrip.isHidden = !hasTabs
@@ -135,7 +147,9 @@ final class FilesWorkArea: FlippedView {
         } else {
             failedBanner.isHidden = true
         }
-        findBar.isHidden = !findBar.isOpen || active == nil || merge != nil || active?.content != .text
+        renderConflictBars(active)
+        let comparing = merge != nil || active?.conflictComparison != nil
+        findBar.isHidden = !findBar.isOpen || active == nil || comparing || active?.content != .text
         let view = contentView(for: active)
         let switched = shown !== view
         if switched {
@@ -155,6 +169,42 @@ final class FilesWorkArea: FlippedView {
         unreadable.isHidden = view !== unreadable
         presentDeleteDialog()
         needsLayout = true
+    }
+
+    /// Removes the editors and comparisons of closed tabs.
+    private func dropViews(keeping alive: Set<UUID>) {
+        for (id, pane) in panes where !alive.contains(id) {
+            pane.removeFromSuperview()
+            panes[id] = nil
+        }
+        for (id, view) in mergeViews where !alive.contains(id) {
+            view.removeFromSuperview()
+            mergeViews[id] = nil
+        }
+        for (id, view) in conflictViews where !alive.contains(id) {
+            view.removeFromSuperview()
+            conflictViews[id] = nil
+        }
+    }
+
+    /// The bar over a file with conflict markers while a merge or rebase is stopped, or the bar of its
+    /// comparison while that is open; the agent's comparison goes first.
+    private func renderConflictBars(_ active: EditorDocument?) {
+        let operation = active.flatMap(store.conflictOperation(of:))
+        if let active, active.content == .text, active.merge == nil, let comparison = active.conflictComparison {
+            compareBar.show(comparison)
+            compareBar.isHidden = false
+        } else {
+            compareBar.isHidden = true
+        }
+        if let active, let operation, active.content == .text, active.merge == nil,
+            active.conflictComparison == nil, !active.conflictStarts.isEmpty
+        {
+            conflictBar.show(operation, conflicts: active.conflictStarts.count)
+            conflictBar.isHidden = false
+        } else {
+            conflictBar.isHidden = true
+        }
     }
 
     /// Puts the caret into a tab just shown, unless the tree has the focus: a click in the tree
@@ -186,13 +236,22 @@ final class FilesWorkArea: FlippedView {
         case .text:
             if document.merge != nil {
                 if let view = mergeViews[document.id] { return view }
-                let view = MergeView(document: document, store: store)
+                let view = MergeView(.agent, document: document, store: store)
                 addSubview(view)
                 mergeViews[document.id] = view
                 return view
             }
             mergeViews[document.id]?.removeFromSuperview()
             mergeViews[document.id] = nil
+            if document.conflictComparison != nil {
+                if let view = conflictViews[document.id] { return view }
+                let view = MergeView(.conflicts, document: document, store: store)
+                addSubview(view)
+                conflictViews[document.id] = view
+                return view
+            }
+            conflictViews[document.id]?.removeFromSuperview()
+            conflictViews[document.id] = nil
             return pane(for: document)
         }
     }
@@ -240,7 +299,7 @@ final class FilesWorkArea: FlippedView {
             tabStrip.frame = NSRect(x: 0, y: y, width: width, height: Metrics.tabStripHeight)
             y += Metrics.tabStripHeight
         }
-        for bar in [banner, mergeBar, failedBanner] as [NSView] where !bar.isHidden {
+        for bar in [banner, mergeBar, failedBanner, conflictBar, compareBar] as [NSView] where !bar.isHidden {
             bar.frame = NSRect(x: 0, y: y, width: width, height: FilesMetrics.bannerHeight)
             y += FilesMetrics.bannerHeight
         }
@@ -252,6 +311,7 @@ final class FilesWorkArea: FlippedView {
         let content = NSRect(x: 0, y: y, width: width, height: max(0, bounds.height - y))
         for pane in panes.values { pane.frame = content }
         for view in mergeViews.values { view.frame = content }
+        for view in conflictViews.values { view.frame = content }
         let labelHeight = FilesMetrics.emptyTitleHeight
         unreadable.frame = NSRect(x: 0, y: content.midY - labelHeight / 2, width: width, height: labelHeight)
         noFile.frame = bounds
@@ -287,16 +347,21 @@ final class FilesWorkArea: FlippedView {
     }
 
     override func keyDown(with event: NSEvent) {
-        guard let active = store.active, active.merge != nil else {
+        guard let active = store.active, active.merge != nil || active.conflictComparison != nil else {
             super.keyDown(with: event)
             return
         }
         let flags = event.modifierFlags.intersection([.shift, .command, .option, .control])
-        switch Int(event.keyCode) {
-        case FilesKeyCode.f7:
-            store.moveDifference(by: flags == .shift ? -1 : 1, in: active)
-        case FilesKeyCode.escape:
+        let offset = flags == .shift ? -1 : 1
+        switch (Int(event.keyCode), active.merge != nil) {
+        case (FilesKeyCode.f7, true):
+            store.moveDifference(by: offset, in: active)
+        case (FilesKeyCode.escape, true):
             store.cancelComparison(active)
+        case (FilesKeyCode.f7, false):
+            store.moveConflict(by: offset, in: active)
+        case (FilesKeyCode.escape, false):
+            store.closeConflictComparison(active)
         default:
             super.keyDown(with: event)
         }

@@ -303,6 +303,7 @@ package struct CLIGitClient: GitClient {
             switch revision {
             case .index: ":\(path)"
             case .ref(let ref): "\(ref):\(path)"
+            case .stage(let stage): ":\(stage):\(path)"
             }
         let exists = try await git(["cat-file", "-e", object], in: repository, accepting: [0, 1, 128])
         guard exists.succeeded else { return nil }

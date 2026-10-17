@@ -19,6 +19,8 @@ package final class FilesStore {
         package var marks: [String: GitMark] = [:]
         /// The commit checked out, from git's status; `nil` before the first commit or the first status.
         package var head: String?
+        /// The merge or rebase stopped in the copy with files git could not merge; `nil` otherwise.
+        package var operation: GitOperation?
         /// Folders read from disk for Project, by path without the trailing `/`; `""` is the root.
         package var contents: [String: FolderRead] = [:]
         /// False until git's listing arrived.
@@ -366,9 +368,7 @@ package final class FilesStore {
     /// Puts git's lists and status of a copy into its listing; a `nil` keeps what the listing had.
     ///
     /// - Returns: Whether the main checkout's commit moved, which moves the fork point of every workspace.
-    private func take(_ files: FileListing?, status: (marks: [String: GitMark], head: String?)?, in copy: URL)
-        -> Bool
-    {
+    private func take(_ files: FileListing?, status: CopyStatus?, in copy: URL) -> Bool {
         var listing = listings[copy] ?? Listing()
         var ignoredChanged = false
         if let files {
@@ -380,9 +380,11 @@ package final class FilesStore {
         if let status {
             listing.marks = status.marks
             listing.head = status.head
+            listing.operation = status.operation
         }
         listing.isLoaded = true
         if listings[copy] != listing { listings[copy] = listing }
+        if status != nil { conflictStateChanged(in: copy) }
         if ignoredChanged, quickOpenIncludesIgnored || ignoredFiles[copy] != nil { loadIgnoredFiles(in: copy) }
         return copy == project?.main.path && listing.head != headBefore
     }
@@ -431,17 +433,39 @@ package final class FilesStore {
         return try await filesServices.files.list(in: copy, isRepository: isRepository)
     }
 
+    /// What git's status says of a copy: its files' colours, its commit and a stop with unmerged files.
+    private struct CopyStatus {
+        var marks: [String: GitMark]
+        var head: String?
+        var operation: GitOperation?
+    }
+
     /// Git's colours of a copy's files and its commit; `nil` when its status failed, so the tree keeps
     /// the colours it had rather than losing them.
-    private func status(of copy: URL, isRepository: Bool) async -> (marks: [String: GitMark], head: String?)? {
-        guard isRepository else { return ([:], nil) }
+    private func status(of copy: URL, isRepository: Bool) async -> CopyStatus? {
+        guard isRepository else { return CopyStatus(marks: [:]) }
         do {
             let snapshot = try await services.git.status(in: copy)
-            return (Self.marks(snapshot), snapshot.head)
+            return CopyStatus(
+                marks: Self.marks(snapshot),
+                head: snapshot.head,
+                operation: await operation(of: copy, status: snapshot)
+            )
         } catch {
             if !Task.isCancelled {
                 Self.log.error("Status of \(copy.lastPathComponent) failed: \(String(describing: error))")
             }
+            return nil
+        }
+    }
+
+    /// The stop of a copy whose status lists unmerged files; without them no file has conflicts to compare.
+    private func operation(of copy: URL, status: StatusSnapshot) async -> GitOperation? {
+        guard !status.unmerged.isEmpty else { return nil }
+        do {
+            return try await services.git.operationInProgress(in: copy, status: status)
+        } catch {
+            Self.log.error("Stop in \(copy.lastPathComponent) unreadable: \(String(describing: error))")
             return nil
         }
     }

@@ -398,6 +398,12 @@ package final class CommitStore {
         await finishOperation { project, copy in await project.continueOperation(operation, in: copy) }
     }
 
+    /// Leaves out the commit the rebase stopped on after the user confirmed it, then reads the copy again;
+    /// a refusal shows under the message.
+    package func skipOperation(_ operation: GitOperation) async {
+        await finishOperation { project, copy in await project.skipOperation(operation, in: copy) }
+    }
+
     private func finishOperation(_ run: (ProjectStore, WorkspaceModel) async -> String?) async {
         guard phase == .ready else { return }
         phase = .committing

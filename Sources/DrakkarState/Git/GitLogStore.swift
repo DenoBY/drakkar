@@ -299,4 +299,14 @@ package final class GitLogStore {
         }
         await reload()
     }
+
+    /// Leaves out the commit the rebase stopped in the main checkout is replaying, after the user confirmed
+    /// it; a refusal shows as the project's notice.
+    package func skipOperation(_ operation: GitOperation) async {
+        guard let project else { return }
+        if let failure = await project.skipOperation(operation, in: project.main) {
+            project.notice = .failure(title: "Rebase not skipped", detail: failure)
+        }
+        await reload()
+    }
 }

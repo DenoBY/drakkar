@@ -50,6 +50,8 @@ package enum Revision: Sendable, Hashable {
     case index
     /// A commit, branch or tag.
     case ref(String)
+    /// One side of an unmerged path in the index: 1 the common base, 2 HEAD's, 3 what comes in.
+    case stage(Int)
 }
 
 /// Which commits `git log` walks and how they are filtered.

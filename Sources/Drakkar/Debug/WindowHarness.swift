@@ -886,6 +886,7 @@ private actor DemoGit: GitClient {
     func changesSinceStop(_ operation: GitOperation, in repository: URL) async throws -> [String] { [] }
     func abort(_ operation: GitOperation, in repository: URL) async throws {}
     func continueOperation(_ operation: GitOperation, in repository: URL) async throws -> GitOperation? { nil }
+    func skip(_ operation: GitOperation, in repository: URL) async throws -> GitOperation? { nil }
 
     func worktrees(in repository: URL) async throws -> [Worktree] { [] }
     func addWorktree(at path: URL, newBranch branch: String, base: String, in repository: URL) async throws {}

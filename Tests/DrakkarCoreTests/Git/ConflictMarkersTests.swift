@@ -37,4 +37,14 @@ struct ConflictMarkersTests {
         lone.feed(Data(">\n".utf8))
         #expect(lone.found)
     }
+
+    @Test("Region starts are the opening lines of closed regions, a lone or reopened marker left out")
+    func regionStarts() {
+        let text = "a\n<<<<<<< HEAD\nmine\n=======\ntheirs\n>>>>>>> topic\nb\n<<<<<<< HEAD\nx\n>>>>>>> topic"
+        #expect(ConflictMarkers.regionStarts(in: text) == [1, 7])
+        #expect(ConflictMarkers.regionStarts(in: "<<<<<<< a\n<<<<<<< b\n>>>>>>> c\n") == [1])
+        #expect(ConflictMarkers.regionStarts(in: "<<<<<<< HEAD\nmine\n") == [])
+        #expect(ConflictMarkers.regionStarts(in: "x <<<<<<< y\n>>>>>>> z\n") == [])
+        #expect(ConflictMarkers.regionStarts(in: "") == [])
+    }
 }

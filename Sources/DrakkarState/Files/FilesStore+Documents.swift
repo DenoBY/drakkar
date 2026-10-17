@@ -57,6 +57,7 @@ extension FilesStore {
             document.savedSnapshot = snapshot
             document.replace(with: text)
             document.content = .text
+            countConflicts(in: document)
         case .missing:
             document.content = .unreadable("\(document.name) is not on disk")
             return
@@ -109,6 +110,7 @@ extension FilesStore {
         guard text != document.buffer else { return }
         moveDiagnostics(of: document, to: text)
         document.buffer = text
+        countConflicts(in: document)
         let dirty = text != document.savedText
         if document.isDirty != dirty { document.isDirty = dirty }
         let state: EditorDocument.SaveState
@@ -236,6 +238,7 @@ extension FilesStore {
         document.savedSnapshot = snapshot
         document.format = format
         document.replace(with: text)
+        countConflicts(in: document)
         document.saveState = .saved
         textChanged(document, startingServer: false)
         await refreshChanges(document)
@@ -275,6 +278,7 @@ extension FilesStore {
             document.format = format
         }
         document.replace(with: text, undoable: true)
+        countConflicts(in: document)
         resolve(document)
     }
 
@@ -300,6 +304,8 @@ extension FilesStore {
     /// Opens the comparison of the buffer with the version on disk (Show difference).
     package func compareWithDisk(_ document: EditorDocument) {
         guard let conflict = document.conflict, case .changed(let text) = conflict.kind else { return }
+        // One comparison at a time in place of the code: the agent's change is the one to decide now.
+        document.conflictComparison = nil
         document.merge = Self.mergeSession(
             base: document.savedText,
             mine: document.buffer,
@@ -342,6 +348,7 @@ extension FilesStore {
         adoptDiskBase(conflict, in: document)
         document.merge = nil
         document.replace(with: text, undoable: true)
+        countConflicts(in: document)
         document.isDirty = text != merge.theirs
         textChanged(document, startingServer: false)
         bufferChanged(document)

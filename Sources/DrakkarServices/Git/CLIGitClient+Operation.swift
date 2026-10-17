@@ -36,6 +36,10 @@ extension CLIGitClient {
             conflictedPaths: []
         )
         operation.incoming = try await incomingName(of: operation, in: repository)
+        if !operation.isMerge {
+            operation.replayed = try await replayedCommit(in: repository)
+            operation.isCommitted = try await amendCommit(in: repository) != nil
+        }
         let attributes = try await mergeAttributes(
             of: entries.filter(\.isContentConflict),
             stop: operation,
@@ -102,21 +106,29 @@ extension CLIGitClient {
         var committed: Bool
     }
 
+    /// HEAD as git left it at a stop after the step made its commit, as `edit`; `nil` at any other stop.
+    ///
+    /// git writes it to `rebase-merge/amend` only then, and `commit --amend` leaves it as is.
+    private func amendCommit(in repository: URL) async throws -> String? {
+        let amend = try await statePaths(in: repository)[0] + "/amend"
+        let commit = Self.trimmedText(atPath: amend)
+        return commit?.isEmpty == false ? commit : nil
+    }
+
+    /// The trimmed text of the file at `path`, `nil` when it cannot be read.
+    private static func trimmedText(atPath path: String) -> String? {
+        FileManager.default.contents(atPath: path)
+            .flatMap { String(bytes: $0, encoding: .utf8) }?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     /// How far back HEAD's reflog is read for the rebase's last step.
     private static let stopReflogDepth = 100
 
     /// Where the rebase's last step left HEAD, when that may differ from HEAD now; `nil` when it cannot, or the
     /// reflog does not reach that step.
     private func stepHead(in repository: URL) async throws -> StepHead? {
-        // git writes HEAD to `rebase-merge/amend` at a stop after a commit, and `commit --amend` leaves it as is.
-        let amend = try await statePaths(in: repository)[0] + "/amend"
-        if let commit = FileManager.default.contents(atPath: amend)
-            .flatMap({ String(bytes: $0, encoding: .utf8) })?
-            .trimmingCharacters(in: .whitespacesAndNewlines),
-            !commit.isEmpty
-        {
-            return StepHead(commit: commit, committed: true)
-        }
+        if let commit = try await amendCommit(in: repository) { return StepHead(commit: commit, committed: true) }
         // Exit status 128: HEAD has no reflog.
         let reflog = try await git(
             GitParser.headReflogArguments(depth: Self.stopReflogDepth),
@@ -162,7 +174,7 @@ extension CLIGitClient {
     /// pick that untracked files block), and deletes it before each step: during a rebase it never names an
     /// earlier step's commit. Only `rebase --quit` leaves one behind, and no rebase is in progress then.
     private func replayedFiles(in repository: URL) async throws -> Set<String> {
-        guard let replayed = try await revision("REBASE_HEAD", in: repository) else { return [] }
+        guard let replayed = try await replayedHash(in: repository) else { return [] }
         let arguments = ["diff-tree", "-r", "--root", "--no-commit-id", "--no-renames", "--name-only", "-z", replayed]
         return Set(GitParser.pathList(try await git(arguments, in: repository).stdoutText))
     }
@@ -247,6 +259,51 @@ extension CLIGitClient {
         return after
     }
 
+    package func skip(_ operation: GitOperation, in repository: URL) async throws -> GitOperation? {
+        guard let current = try await operationInProgress(in: repository) else { return nil }
+        try Self.requireSameStop(current, as: operation)
+        guard current.canSkip else { throw GitError.operationChanged(isMerge: current.isMerge) }
+        let result = try await git(["rebase", "--skip"], in: repository, accepting: [0, 1])
+        let after = try await operationInProgress(in: repository)
+        // Exit status 1 after the commit was left out is a later stop, on conflicts or not (a failed `exec`,
+        // a pick that untracked files block): only the same stop means git refused.
+        if !result.succeeded, after?.isSameStop(as: current) == true {
+            throw GitError.commandFailed(
+                command: "rebase",
+                status: result.status,
+                message: Self.firstLine(result.stderrText)
+            )
+        }
+        return after
+    }
+
+    /// The commit a stopped rebase replays, its subject read once per commit; `nil` at a step on no commit.
+    ///
+    /// `REBASE_HEAD` names it at every stop on a commit and never an earlier step's (``replayedFiles(in:)``).
+    private func replayedCommit(in repository: URL) async throws -> ReplayedCommit? {
+        guard let hash = try await replayedHash(in: repository) else { return nil }
+        if let subject = operationCache.subject(of: repository, commit: hash) {
+            return ReplayedCommit(hash: hash, subject: subject)
+        }
+        let printed = try await git(["log", "-1", "-z", "--format=%s", hash, "--"], in: repository)
+        let subject = printed.stdoutText.trimmingCharacters(in: CharacterSet(charactersIn: "\u{0}\n"))
+        operationCache.setSubject(subject, of: repository, commit: hash)
+        return ReplayedCommit(hash: hash, subject: subject)
+    }
+
+    /// The full hash of `REBASE_HEAD`, `nil` when there is none.
+    ///
+    /// Read from its file when git keeps it in one, so each status refresh of a stop starts no `rev-parse`;
+    /// asked of git otherwise, as with the reftable backend.
+    private func replayedHash(in repository: URL) async throws -> String? {
+        if let text = Self.trimmedText(atPath: try await statePaths(in: repository)[3]),
+            [40, 64].contains(text.count), text.allSatisfy(\.isHexDigit)
+        {
+            return text
+        }
+        return try await revision("REBASE_HEAD", in: repository)
+    }
+
     /// Throws when what stopped is no longer what the user looked at.
     private static func requireSameStop(_ current: GitOperation, as seen: GitOperation) throws {
         guard current.isSameStop(as: seen) else { throw GitError.operationChanged(isMerge: seen.isMerge) }
@@ -292,10 +349,11 @@ extension CLIGitClient {
         return Stopped(kind: .merge, incoming: head)
     }
 
-    /// Where git keeps `rebase-merge`, `rebase-apply` and `MERGE_HEAD` for the working copy; asked once.
+    /// Where git keeps `rebase-merge`, `rebase-apply`, `MERGE_HEAD` and `REBASE_HEAD` for the working copy;
+    /// asked once.
     private func statePaths(in repository: URL) async throws -> [String] {
         if let known = operationCache.statePaths(of: repository) { return known }
-        let names = ["rebase-merge", "rebase-apply", "MERGE_HEAD"]
+        let names = ["rebase-merge", "rebase-apply", "MERGE_HEAD", "REBASE_HEAD"]
         let printed = try await git(["rev-parse"] + names.flatMap { ["--git-path", $0] }, in: repository)
         let paths = printed.stdoutText.split(whereSeparator: \.isNewline).map { line in
             // Printed relative to the working directory when the git directory is inside it.

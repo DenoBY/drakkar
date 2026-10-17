@@ -97,6 +97,12 @@ enum CommitDialog {
                 Task { await store.abortOperation(operation) }
             }
         }
+        body.onSkip = { [weak dialog] operation, changes in
+            guard let window = dialog?.window else { return }
+            OperationSkipQuestion.ask(operation, changes: changes, in: window) {
+                Task { await store.skipOperation(operation) }
+            }
+        }
         commit.onPress = { run(false) }
         push.onPress = { run(true) }
         dialog.onDefault = {
@@ -176,7 +182,9 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
     var onResolve: ((String) -> Void)?
     /// Runs when the bar's Abort is clicked, to ask first, with the files changed since the stop.
     var onAbort: ((GitOperation, Int) -> Void)?
-    /// True while Abort counts the changes since the stop: the bar's buttons wait.
+    /// Runs when the bar's Skip is clicked, to ask first, with the files changed since the stop.
+    var onSkip: ((GitOperation, Int) -> Void)?
+    /// True while Abort or Skip counts the changes since the stop: the bar's buttons wait.
     private var isCountingChanges = false
     private let store: CommitStore
     private let operationBar = OperationBar()
@@ -204,7 +212,7 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
     private var loop: ObservationLoop?
     private var shownAmendNote = false
     private var shownError = false
-    private var shownBar = false
+    private var shownBar: CGFloat = 0
 
     init(store: CommitStore) {
         self.store = store
@@ -254,7 +262,8 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
         }
         [noteDot, note, error].forEach(addSubview)
         addSubview(operationBar)
-        operationBar.onAbort = { [weak self] in self?.countChangesThenAsk() }
+        operationBar.onAbort = { [weak self] in self?.countChangesThenAsk(.abort) }
+        operationBar.onSkip = { [weak self] in self?.countChangesThenAsk(.skip) }
         operationBar.onContinue = { [weak store] in
             guard let store, let operation = store.operation else { return }
             Task { await store.continueOperation(operation) }
@@ -265,8 +274,8 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
 
     private var listEdgeView: Surface?
 
-    /// Counts what Abort loses besides the resolutions, with the bar's buttons grey, then asks.
-    private func countChangesThenAsk() {
+    /// Counts what Abort or Skip loses besides the resolutions, with the bar's buttons grey, then asks.
+    private func countChangesThenAsk(_ exit: OperationExit) {
         guard let operation = store.operation, !isCountingChanges else { return }
         isCountingChanges = true
         render()
@@ -277,7 +286,8 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
             guard let self else { return }
             isCountingChanges = false
             render()
-            onAbort?(operation, changes)
+            guard store.operation?.isSameStop(as: operation) == true else { return }
+            (exit == .abort ? onAbort : onSkip)?(operation, changes)
         }
     }
 
@@ -331,8 +341,10 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
 
     private var showsAmendNote: Bool { store.isAmending }
 
-    /// Room the bar of a stopped merge or rebase takes above the files.
-    private var barHeight: CGFloat { store.operation == nil ? 0 : OperationBar.height }
+    /// Room the bar of a stopped merge or rebase takes above the files at `width`.
+    private func barHeight(forWidth width: CGFloat) -> CGFloat {
+        store.operation == nil ? 0 : operationBar.height(forWidth: width)
+    }
 
     private func render() {
         list.show(
@@ -395,12 +407,12 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
         error.stringValue = store.error ?? ""
         error.isHidden = store.error == nil
         onRender?()
-        if shownAmendNote != showsAmendNote || shownError != (store.error != nil)
-            || shownBar != (store.operation != nil)
-        {
+        // The bar's text wraps at the window's width: a longer sentence can make it taller.
+        let bar = barHeight(forWidth: bounds.width > 0 ? bounds.width : CommitMetrics.width)
+        if shownAmendNote != showsAmendNote || shownError != (store.error != nil) || shownBar != bar {
             shownAmendNote = showsAmendNote
             shownError = store.error != nil
-            shownBar = store.operation != nil
+            shownBar = bar
             onResize?()
         }
         needsLayout = true
@@ -416,7 +428,7 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
 
     func height(forWidth width: CGFloat) -> CGFloat {
         let inner = width - DesignTokens.Space.s16 * 2
-        var height = barHeight + splitHeight + 1 + CommitMetrics.messageTop + messageHeight
+        var height = barHeight(forWidth: width) + splitHeight + 1 + CommitMetrics.messageTop + messageHeight
         if amend != nil { height += CommitMetrics.gap + CommitMetrics.amendRow }
         if showsAmendNote {
             height +=
@@ -429,6 +441,7 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
     override func layout() {
         super.layout()
         let width = bounds.width
+        let barHeight = barHeight(forWidth: width)
         operationBar.frame = NSRect(x: 0, y: 0, width: width, height: barHeight)
         split.frame = NSRect(x: 0, y: barHeight, width: width, height: splitHeight + 1)
         let listWidth = CommitMetrics.listWidth

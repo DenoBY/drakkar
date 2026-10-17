@@ -165,6 +165,9 @@ enum FilesMetrics {
     /// The ✓ in a chosen strip button: 11 points, stroke 2.6 on the 24 grid.
     static let mergeTick: CGFloat = 11
     static let tickStroke: CGFloat = 2.6
+    /// The branch icon of the bars over a conflicted file and its comparison (`Commit.dc.html`, block
+    /// "Compare HEAD and incoming"): 13 points.
+    static let conflictBarIcon: CGFloat = 13
     /// Chevrons are stroked 2.4 on the 24 grid.
     static let chevronStroke: CGFloat = 2.4
     /// Left inset of the panels' rows: `padding: 0 9px 0 14px`.
