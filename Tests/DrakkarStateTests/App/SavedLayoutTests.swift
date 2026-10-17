@@ -136,4 +136,48 @@ struct SavedLayoutTests {
         let reopened = await harness.store.open(harness.root)
         #expect(reopened.tabs.count == 1)
     }
+
+    @Test("Tabs opened in an agent's copy or an external worktree are saved and come back")
+    func copiesTabsSaved() async throws {
+        let harness = Harness(repository: FakeRepository(workspaces: ["ws-1"]))
+        harness.addAgentCopy("agent-a", parent: harness.root)
+        let project = await harness.open()
+        let external = try #require(project.externalWorktrees.first)
+        let agentCopy = try #require(project.agentWorktrees(of: project.main).first)
+        project.addTab(in: agentCopy.path, kind: .shell, start: nil).rename("copy")
+        project.addTab(in: external.path, kind: .shell, start: nil).rename("external")
+        let saved = try #require(harness.store.snapshot().windows.first?.projects.first)
+        #expect(saved.workspaces.map(\.path) == [agentCopy.path, external.path])
+
+        harness.store.closeProject(project)
+        let reopened = await harness.store.open(harness.root)
+        #expect(Set(reopened.tabs.compactMap(\.customTitle)) == ["copy", "external"])
+    }
+
+    @Test("A tab kept running in the background is saved so and comes back out of the strip")
+    func backgroundTabSaved() async throws {
+        let harness = Harness()
+        let project = await harness.open()
+        let kept = project.newTab(.shell)
+        project.newTab(.shell)
+        project.close(kept, answer: .keepRunning)
+        let saved = try #require(harness.store.snapshot().windows.first?.projects.first?.workspaces.first)
+        #expect(saved.tabs.map(\.inBackground) == [true, nil])
+
+        harness.store.closeProject(project)
+        let reopened = await harness.store.open(harness.root)
+        #expect(reopened.tabs.map(\.isOpen) == [false, true])
+        #expect(reopened.openTabs.count == 1)
+    }
+
+    @Test("⇧⌘T brings a closed tab back with the name the user gave it")
+    func reopenKeepsName() async throws {
+        let harness = Harness()
+        let project = await harness.open()
+        let tab = project.newTab(.shell)
+        tab.rename("server")
+        project.close(tab, answer: .stop)
+        project.reopenClosedTab()
+        #expect(project.tabs.map(\.customTitle) == ["server"])
+    }
 }

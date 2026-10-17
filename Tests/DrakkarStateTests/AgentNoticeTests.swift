@@ -63,6 +63,19 @@ struct AgentNoticeTests {
         #expect(await eventually { harness.notifier.posted.withLock { $0.count } == 1 })
     }
 
+    @Test("Closing the project takes back its tabs' notifications and notices")
+    func closedProjectClears() async throws {
+        let harness = Harness()
+        let agent = try #require(await hiddenAgent(harness))
+        harness.store.keyWindowID = harness.store.window(of: agent.project)?.id
+        askPermission(harness, agent.pane)
+        #expect(harness.store.notices.count == 1)
+        harness.store.closeProject(agent.project)
+        #expect(harness.store.notices.isEmpty)
+        let id = agent.tab.id.uuidString
+        #expect(await eventually { harness.notifier.cleared.withLock { $0.contains(id) } })
+    }
+
     @Test("A tab keeps one notice, the newest on top; at most three stack in a window")
     func stacking() {
         let window = UUID()

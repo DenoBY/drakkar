@@ -493,7 +493,11 @@ package final class TabStripView: Surface {
             : (isWorkspace
                 ? "The workspace stays in the sidebar; click it to continue a session or open a new tab"
                 : "Closes without asking")
-        let close = MenuItem("Close tab", icon: .close, key: "⌘W", hint: closeHint) { [weak project] in
+        // Close pane's key closes the focused pane of the tab in front: this tab only when it is that tab
+        // and has one pane.
+        let keyClosesTab = project.activeTab === tab && tab.orderedPanes.count == 1
+        let closeKey = keyClosesTab ? Keymap.keys(ofCommand: "closep", in: project.app?.settings.keymap ?? [:]) : nil
+        let close = MenuItem("Close tab", icon: .close, key: closeKey, hint: closeHint) { [weak project] in
             project?.requestClose(tab)
         }
         let others = MenuItem("Close other tabs", hint: "Workspaces stay in the sidebar") { [weak project] in

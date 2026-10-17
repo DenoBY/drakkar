@@ -127,7 +127,8 @@ extension AppStore {
     /// Checks the links with a member in the project at `root`: is every member's worktree still listed?
     ///
     /// Open projects answer from their last inventory; the others are asked with `git worktree list`.
-    /// A project that cannot be listed, such as one that moved, has lost its members.
+    /// A project that cannot be listed because its folder is gone, such as one that moved, has lost its
+    /// members; one still in its folder keeps the last answer, as a `git` that failed once tells nothing.
     func verifyLinks(touching root: URL) async {
         let key = PathKey.normalized(root)
         let affected = Set(
@@ -139,6 +140,7 @@ extension AppStore {
             for member in link.members { roots[PathKey.normalized(member.projectRoot)] = member.projectRoot }
         }
         var lists: [URL: [Worktree]] = [:]
+        var unanswered = Set<String>()
         for projectRoot in roots.values {
             if let inventory = project(at: projectRoot)?.inventory {
                 lists[projectRoot] = inventory.entries.map(\.worktree)
@@ -148,10 +150,14 @@ extension AppStore {
                 lists[projectRoot] = try await services.git.worktrees(in: projectRoot)
             } catch {
                 Self.linkLog.error("Listing a linked project failed: \(String(describing: error), privacy: .private)")
+                if services.files.kind(of: projectRoot) == .folder {
+                    unanswered.insert(PathKey.normalized(projectRoot))
+                }
             }
         }
         // Re-check after await: links may have been added or removed meanwhile.
         for link in links where affected.contains(link.id) {
+            if link.members.contains(where: { unanswered.contains(PathKey.normalized($0.projectRoot)) }) { continue }
             let state = link.state(worktrees: Self.listsByMemberRoot(lists, of: link))
             if linkStates[link.id] != state { linkStates[link.id] = state }
         }

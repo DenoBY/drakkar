@@ -162,6 +162,16 @@ package indirect enum PaneTree: Sendable, Hashable {
         }
     }
 
+    /// The pane that takes the focus when pane `target` goes: the one of its sibling nearest to it.
+    ///
+    /// - Returns: `nil` when `target` is not in the tree or is its only pane.
+    func neighbor(of target: UUID) -> UUID? {
+        guard case .split(_, _, let first, let second) = self else { return nil }
+        if first == .pane(target) { return second.firstLeaf }
+        if second == .pane(target) { return first.leaves.last }
+        return first.neighbor(of: target) ?? second.neighbor(of: target)
+    }
+
     /// Converts to the persisted layout, looking up what each pane runs.
     func layout(_ state: (UUID) -> PaneState?) -> PaneLayout? {
         switch self {

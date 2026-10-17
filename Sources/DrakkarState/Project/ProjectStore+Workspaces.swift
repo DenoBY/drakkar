@@ -418,12 +418,11 @@ extension ProjectStore {
     /// The tabs and panes to restore on the next launch.
     func layout() -> ProjectLayout {
         if let layoutToRestore { return layoutToRestore }
-        let copies = [main] + workspaces
-        var workspaceLayouts: [WorkspaceLayout] = copies.compactMap { workspace in
+        // Agents' copies and external worktrees too: a tab the user opened there comes back as well.
+        var workspaceLayouts: [WorkspaceLayout] = ([main] + copies).compactMap { workspace in
             let workspaceTabs = orderedTabs.filter { $0.workspacePath == workspace.path && $0.content == .panes }
             let tabLayouts: [(UUID, TabLayout)] = workspaceTabs.compactMap { tab in
-                guard let content = tab.tree?.layout({ tab.panes[$0]?.persistedState }) else { return nil }
-                return (tab.id, TabLayout(title: tab.customTitle, content: content))
+                tab.savedLayout.map { (tab.id, $0) }
             }
             guard !tabLayouts.isEmpty else { return nil }
             return WorkspaceLayout(
@@ -506,6 +505,7 @@ extension ProjectStore {
             }
             tab.focusedPaneID = tab.tree?.firstLeaf
             tab.rename(tabLayout.title)
+            if tabLayout.inBackground == true { tab.setOpen(false) }
             tabs.append(tab)
             for (pane, state) in panes {
                 pane.isQuietAfterRestore = pane.kind == .claude

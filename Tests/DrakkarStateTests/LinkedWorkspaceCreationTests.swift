@@ -263,6 +263,29 @@ struct LinkedWorkspaceCreationTests {
         #expect(repos.app.linkedDirectories(for: primary).isEmpty)
     }
 
+    @Test("A closed member project git fails to list keeps the link; one whose folder is gone loses it")
+    func listingFailureKeepsLink() async throws {
+        let repos = try await TwoRepositories()
+        let (backend, frontend) = await repos.open()
+        await backend.newWorkspace(repos.request())
+        let link = try #require(repos.app.links.first)
+        let primary = try #require(linkedModel(in: backend))
+        repos.app.closeProject(frontend)
+        let gitFolder = repos.frontend.appending(path: ".git", directoryHint: .isDirectory)
+        let away = repos.base.appending(path: "frontend-git", directoryHint: .isDirectory)
+        try FileManager.default.moveItem(at: gitFolder, to: away)
+        await backend.refreshGit()
+        #expect(repos.app.state(of: link) == .linked)
+        #expect(repos.app.linkedDirectories(for: primary).map(\.lastPathComponent) == ["frontend"])
+
+        try FileManager.default.moveItem(at: away, to: gitFolder)
+        let moved = repos.base.appending(path: "frontend-moved", directoryHint: .isDirectory)
+        try FileManager.default.moveItem(at: repos.frontend, to: moved)
+        await backend.refreshGit()
+        #expect(repos.app.state(of: link) != .linked)
+        #expect(repos.app.linkedDirectories(for: primary).isEmpty)
+    }
+
     @Test("Delete both asks first when a member holds work, then removes both and the link")
     func deleteBothConfirms() async throws {
         let repos = try await TwoRepositories()

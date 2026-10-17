@@ -376,6 +376,11 @@ package final class TitleBarView: Surface {
         Task { [weak self] in
             let refs = await project.branchRefs()
             guard let self else { return }
+            // Re-check after await: the project may have closed or another one been selected meanwhile.
+            guard self.window === nsWindow, self.model.selectedProject === project else {
+                self.branchButton.isOn = false
+                return
+            }
             let entries = BranchMenu.entries(for: project, refs: refs, hooks: self.hooks)
             let menu = PopupMenu(
                 entries,
