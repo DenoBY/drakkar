@@ -90,12 +90,12 @@ struct SettingsFlowsPage: View {
             isPresented: Binding(get: { state.renamingFlow != nil }, set: { if !$0 { state.renamingFlow = nil } })
         ) {
             TextField("Name", text: Bindable(state).newName)
-            Button("Rename") { rename() }
+            Button("Rename") { state.renamingFlow.map(model.renameFlow) }
             Button("Cancel", role: .cancel) {}
         }
         .alert("Delete the flow “\(shownFlow?.name ?? "")”?", isPresented: Binding(get: { state.deletingFlow != nil }, set: { if !$0 { state.deletingFlow = nil } })
         ) {
-            Button("Delete", role: .destructive) { deleteShown() }
+            Button("Delete", role: .destructive) { state.deletingFlow.map(model.deleteFlow) }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Its projects go back to the default flow. Its files are kept in the history.")
@@ -196,22 +196,6 @@ struct SettingsFlowsPage: View {
         }
     }
 
-    private func rename() {
-        guard let flow = shownFlow else { return }
-        let name = state.newName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty, name != flow.name else { return }
-        perform("rename") { [flows] in try await flows.renameFlow(flow.slug, to: name) }
-    }
-
-    private func deleteShown() {
-        guard let flow = shownFlow, flow.slug != flows.defaultFlow?.slug else { return }
-        perform("delete") { [state, flows] in
-            try await flows.deleteFlow(flow.slug)
-            state.flow = nil
-            state.open(nil)
-        }
-    }
-
     private func perform(_ action: String, _ work: @escaping () async throws -> Void) {
         Task {
             do {
@@ -302,7 +286,7 @@ private struct FlowDetail: View {
                 set: { if !$0 { state.deletingSet = nil } }
             )
         ) {
-            Button("Delete", role: .destructive) { deleteSet() }
+            Button("Delete", role: .destructive) { state.deletingSet.map(model.deleteSet) }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Their texts stay in the history. Ungroup keeps the lines instead.")
@@ -310,7 +294,7 @@ private struct FlowDetail: View {
         .alert("Import a Claude plugin from git", isPresented: Binding(get: { state.gitImportFlow != nil }, set: { if !$0 { state.gitImportFlow = nil } })
         ) {
             TextField("URL or owner/repo", text: Bindable(state).gitSource)
-            Button("Import") { importFromGit() }
+            Button("Import") { state.gitImportFlow.map(model.importFromGit(into:)) }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("A repository with .claude-plugin/plugin.json at the top. Update pulls it again later.")
@@ -323,8 +307,8 @@ private struct FlowDetail: View {
             ),
             presenting: state.pluginQuestion
         ) { question in
-            Button("Allow") { answer(question, allowing: true) }
-            Button("Cancel", role: .cancel) { answer(question, allowing: false) }
+            Button("Allow") { model.answer(question, allowing: true) }
+            Button("Cancel", role: .cancel) { model.answer(question, allowing: false) }
         } message: { question in
             Text(question.runs + "\n\n" + question.note)
         }
@@ -718,7 +702,7 @@ private struct FlowDetail: View {
             panel.message = "A Claude plugin: a folder with .claude-plugin/plugin.json"
             guard panel.runModal() == .OK, let folder = panel.url else { return }
             let slug = flow.slug
-            stage(in: slug) { [flows] in try await flows.stagePlugin(folder: folder) }
+            model.stagePlugin(in: slug) { [flows] in try await flows.stagePlugin(folder: folder) }
         case "git":
             state.gitSource = ""
             state.gitImportFlow = flow.slug
@@ -739,68 +723,6 @@ private struct FlowDetail: View {
             }
         default:
             break
-        }
-    }
-
-    /// Clones the repository typed in the git question.
-    func importFromGit() {
-        let source = state.gitSource.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !source.isEmpty else { return }
-        state.importNote = .init(flow: flow.slug, text: "Getting \(source)…", isProblem: false)
-        stage(in: flow.slug) { [flows] in try await flows.stagePlugin(git: source) }
-    }
-
-    /// Stages a plugin, then adds it, or first asks Allow when it runs something.
-    private func stage(in slug: String, _ work: @escaping () async throws -> FlowPluginStage) {
-        Task { [state, flows] in
-            do {
-                let stage = try await work()
-                if stage.contents.needsAllow {
-                    state.importNote = nil
-                    state.pluginQuestion = FlowPluginQuestion(flow: slug, stage: stage)
-                } else {
-                    try await flows.addPlugin(stage, to: slug, allowing: false)
-                    state.importNote = .init(flow: slug, text: "Added \(stage.contents.name).", isProblem: false)
-                }
-            } catch {
-                Self.log.error("Flow import failed: \(String(describing: error), privacy: .private)")
-                state.importNote = .init(
-                    flow: slug,
-                    text: FlowsPage.importProblem(error, action: "import"),
-                    isProblem: true
-                )
-            }
-        }
-    }
-
-    /// The answer to the Allow question: add or allow, or drop the staged copy.
-    func answer(_ question: FlowPluginQuestion, allowing: Bool) {
-        state.pluginQuestion = nil
-        Task { [state, flows] in
-            do {
-                if let stage = question.stage {
-                    guard allowing else {
-                        await flows.discardPlugin(stage)
-                        return
-                    }
-                    try await flows.addPlugin(stage, to: question.flow, allowing: true)
-                    state.importNote = .init(
-                        flow: question.flow,
-                        text: "Added \(stage.contents.name).",
-                        isProblem: false
-                    )
-                } else if let plugin = question.plugin, allowing {
-                    try await flows.allowPlugin(plugin)
-                }
-            } catch {
-                Self.log.error("Flow import failed: \(String(describing: error), privacy: .private)")
-                if let stage = question.stage { await flows.discardPlugin(stage) }
-                state.importNote = .init(
-                    flow: question.flow,
-                    text: FlowsPage.importProblem(error, action: "import"),
-                    isProblem: true
-                )
-            }
         }
     }
 
@@ -878,15 +800,6 @@ private struct FlowDetail: View {
         guard flow.set(set.id) != nil else { return }
         let slug = flow.slug
         setChange("ungroup", set: set.id) { [flows] in try await flows.deleteSet(set.id, in: slug, keepLines: true) }
-    }
-
-    private func deleteSet() {
-        guard let id = state.deletingSet?.set else { return }
-        state.deletingSet = nil
-        state.removeSet(id, in: flow.slug)
-        guard flow.set(id) != nil else { return }
-        let slug = flow.slug
-        setChange("delete", set: id) { [flows] in try await flows.deleteSet(id, in: slug, keepLines: false) }
     }
 
     private func exportSet(_ set: FlowSet) {
