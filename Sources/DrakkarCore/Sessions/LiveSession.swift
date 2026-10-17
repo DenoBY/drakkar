@@ -54,6 +54,8 @@ package struct LiveSession: Sendable, Hashable {
     package var jobID: String?
     package var startedAt: Date?
     package var updatedAt: Date?
+    /// When ``status`` last changed; older Claude Code versions do not write it.
+    package var statusUpdatedAt: Date?
 
     package init(
         pid: Int32,
@@ -66,7 +68,8 @@ package struct LiveSession: Sendable, Hashable {
         entrypoint: String? = nil,
         jobID: String? = nil,
         startedAt: Date? = nil,
-        updatedAt: Date? = nil
+        updatedAt: Date? = nil,
+        statusUpdatedAt: Date? = nil
     ) {
         self.pid = pid
         self.sessionID = sessionID
@@ -79,6 +82,7 @@ package struct LiveSession: Sendable, Hashable {
         self.jobID = jobID
         self.startedAt = startedAt
         self.updatedAt = updatedAt
+        self.statusUpdatedAt = statusUpdatedAt
     }
 
     /// Decodes a registry file.
@@ -98,7 +102,8 @@ package struct LiveSession: Sendable, Hashable {
             entrypoint: raw.entrypoint,
             jobID: raw.jobID,
             startedAt: raw.startedAt.map(Self.date),
-            updatedAt: raw.updatedAt.map(Self.date)
+            updatedAt: raw.updatedAt.map(Self.date),
+            statusUpdatedAt: raw.statusUpdatedAt.map(Self.date)
         )
     }
 
@@ -118,6 +123,7 @@ package struct LiveSession: Sendable, Hashable {
         var jobID: String?
         var startedAt: Double?
         var updatedAt: Double?
+        var statusUpdatedAt: Double?
 
         init(from decoder: any Decoder) throws {
             let file = try decoder.container(keyedBy: AnyKey.self)
@@ -132,6 +138,7 @@ package struct LiveSession: Sendable, Hashable {
             jobID = file.lenient(String.self, "jobId")
             startedAt = file.lenient(Double.self, "startedAt")
             updatedAt = file.lenient(Double.self, "updatedAt")
+            statusUpdatedAt = file.lenient(Double.self, "statusUpdatedAt")
         }
     }
 }

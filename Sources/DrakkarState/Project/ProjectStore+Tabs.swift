@@ -132,10 +132,29 @@ extension ProjectStore {
             if case .resume = start { pane.hasTranscript = true }
             let start = start ?? .new(sessionID: UUID())
             Task { [weak self] in
-                await self?.app?.startClaude(in: pane, start: start)
+                guard let self else { return }
+                let start = await self.forkingRunningSession(start, of: pane)
+                await self.app?.startClaude(in: pane, start: start)
             }
         }
         app?.scheduleSave()
+    }
+
+    /// `start`, or a fork of its session when that session already runs in another pane or another
+    /// `claude`: two processes resuming one session would both write its transcript.
+    private func forkingRunningSession(_ start: ClaudeStart, of pane: PaneModel) async -> ClaudeStart {
+        guard case .resume(let session) = start else { return start }
+        let live = await services.sessions.liveSessions()
+        // Read the panes after the await: one may have started or exited meanwhile.
+        let panes = app?.projects.flatMap(\.tabs).flatMap(\.orderedPanes) ?? tabs.flatMap(\.orderedPanes)
+        let inPane = panes.contains { other in
+            other !== pane && other.kind == .claude && other.sessionID == session && other.exit == nil
+                && (other.command != nil || other.isStarting)
+        }
+        guard inPane || live.contains(where: { $0.sessionID == session }) else { return start }
+        // As for any fork: the new session has a transcript once claude reports it.
+        pane.hasTranscript = false
+        return .fork(sessionID: session, newSessionID: UUID())
     }
 
     /// The newest session in `directory` that runs nowhere, to continue it.
@@ -183,7 +202,9 @@ extension ProjectStore {
             requestClose(tab)
             return
         }
-        if pane.kind == .claude, pane.displayStatus.isBusy, app?.settings.askBeforeClosingRunningPane ?? true {
+        // A pane cannot keep running without its tab, so "Don't ask again", which keeps tabs running,
+        // must not stop a busy agent here without a word.
+        if pane.kind == .claude, pane.displayStatus.isBusy {
             dialog = .close(CloseRequest(tabIDs: [tab.id], paneID: pane.id))
         } else {
             removePane(pane, from: tab)
@@ -246,8 +267,9 @@ extension ProjectStore {
         let workspace = workspace(of: tab)
         let busy = tab.isBusy
         if answer == .keepRunning, tab.content == .panes {
-            tab.setOpen(false)
+            // The neighbour is found in the strip, which the tab leaves next.
             if activeTabID == tab.id { activateNeighbor(of: tab) }
+            tab.setOpen(false)
             app?.scheduleSave()
             return
         }

@@ -43,9 +43,11 @@ final class TabContentView: FlippedView {
         fatalError("init(coder:) is not supported")
     }
 
-    /// Gives keyboard focus to the focused pane's terminal.
+    /// Gives keyboard focus to the focused pane's terminal, while the tab is shown.
     func focus() {
-        guard let pane = tab.focusedPane, let view = paneViews[pane.id]?.terminalView else { return }
+        guard !isHiddenOrHasHiddenAncestor, let pane = tab.focusedPane,
+            let view = paneViews[pane.id]?.terminalView
+        else { return }
         window?.makeFirstResponder(view)
     }
 
@@ -108,7 +110,7 @@ final class TabContentView: FlippedView {
             builtTree = tree
             // Panes are built after the first layout, so the focus asked for when the tab was
             // shown found no terminal yet; a visible tab focuses its pane once it exists.
-            if !isHiddenOrHasHiddenAncestor { focus() }
+            focus()
         }
         guard let tree else {
             splitView?.removeFromSuperview()
@@ -147,7 +149,12 @@ final class TabContentView: FlippedView {
                 for axis in [SplitAxis.sideBySide, .stacked] where old.inserting(id, beside: target, axis: axis) == new
                 {
                     guard let targetView = paneViews[target], let newView = paneView(id) else { return false }
-                    splitView.split(targetView, direction: axis == .sideBySide ? .right : .down, adding: newView)
+                    splitView.split(
+                        targetView,
+                        direction: axis == .sideBySide ? .right : .down,
+                        adding: newView,
+                        focusing: false
+                    )
                     return true
                 }
             }
@@ -186,7 +193,7 @@ final class TabContentView: FlippedView {
         guard case .split(let axis, _, let first, let second) = node,
             let secondAnchor = paneView(second.firstLeaf)
         else { return }
-        splitView.split(anchor, direction: axis == .sideBySide ? .right : .down, adding: secondAnchor)
+        splitView.split(anchor, direction: axis == .sideBySide ? .right : .down, adding: secondAnchor, focusing: false)
         build(first, anchor: anchor, in: splitView)
         build(second, anchor: secondAnchor, in: splitView)
     }

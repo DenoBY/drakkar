@@ -41,8 +41,9 @@ package protocol HookServer: Sendable {
 
     /// Starts listening, or returns the endpoint when already listening.
     ///
-    /// When the listener fails later, the next call binds a new port: write the hook settings
-    /// again with the endpoint it returns.
+    /// When the listener fails later, the server binds the same port again; only when that cannot
+    /// be done does the next call bind a new port: write the hook settings again with the endpoint
+    /// it returns.
     ///
     /// - Returns: The URL and token to put into the hook settings and the agents' environment.
     /// - Throws: `HookServerError.listenFailed`.
@@ -151,8 +152,31 @@ package actor LocalHookServer: HookServer {
         if let endpoint {
             return endpoint
         }
+        let (listener, port) = try await listen(on: .any)
+        // Re-check after await: a concurrent start() or a stop() may have run meanwhile.
+        if stopped || endpoint != nil {
+            listener.cancel()
+            if let endpoint {
+                return endpoint
+            }
+            throw .listenFailed(reason: "stopped")
+        }
+        guard let url = URL(string: "http://127.0.0.1:\(port)\(Route.hook.rawValue)") else {
+            listener.cancel()
+            throw .listenFailed(reason: "no URL for port \(port)")
+        }
+        watch(listener)
+        let endpoint = HookEndpoint(url: url, token: token)
+        self.listener = listener
+        self.endpoint = endpoint
+        Self.log.info("Hook server listening on port \(port, privacy: .public)")
+        return endpoint
+    }
+
+    /// Binds a listener to `port` on 127.0.0.1 that serves requests, and returns it with its port once ready.
+    private func listen(on port: NWEndpoint.Port) async throws(HookServerError) -> (NWListener, UInt16) {
         let parameters = NWParameters.tcp
-        parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
+        parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: port)
         parameters.allowLocalEndpointReuse = true
         let listener: NWListener
         do {
@@ -180,30 +204,17 @@ package actor LocalHookServer: HookServer {
             HookConnection(connection: connection, handler: handler, slot: HeldSlot(slots), flowSlots: flowSlots)
                 .start(on: queue)
         }
-        let port = try await Self.waitUntilReady(listener, on: queue)
-        // Re-check after await: a concurrent start() or a stop() may have run meanwhile.
-        if stopped || endpoint != nil {
-            listener.cancel()
-            if let endpoint {
-                return endpoint
-            }
-            throw .listenFailed(reason: "stopped")
-        }
-        guard let url = URL(string: "http://127.0.0.1:\(port)\(Route.hook.rawValue)") else {
-            listener.cancel()
-            throw .listenFailed(reason: "no URL for port \(port)")
-        }
+        return (listener, try await Self.waitUntilReady(listener, on: queue))
+    }
+
+    /// Reports a failure of `listener` once it is serving.
+    private func watch(_ listener: NWListener) {
         let id = ObjectIdentifier(listener)
         listener.stateUpdateHandler = { [weak self] state in
             if case .failed(let error) = state {
                 Task { await self?.listenerFailed(id, reason: error.localizedDescription) }
             }
         }
-        let endpoint = HookEndpoint(url: url, token: token)
-        self.listener = listener
-        self.endpoint = endpoint
-        Self.log.info("Hook server listening on port \(port, privacy: .public)")
-        return endpoint
     }
 
     package func provideSessionContext(_ provider: @escaping SessionContextProvider) {
@@ -235,13 +246,37 @@ package actor LocalHookServer: HookServer {
         continuation.finish()
     }
 
-    /// Forgets a listener that failed after it was ready, so the next `start()` binds again.
-    private func listenerFailed(_ id: ObjectIdentifier, reason: String) {
-        guard let listener, ObjectIdentifier(listener) == id else { return }
+    /// Binds the port of a listener that failed after it was ready again, so the agents running with
+    /// its URL keep reporting; when the port cannot be had back, forgets the endpoint, and the next
+    /// `start()` binds a new port.
+    func listenerFailed(_ id: ObjectIdentifier, reason: String) async {
+        guard let listener, ObjectIdentifier(listener) == id, let endpoint else { return }
         Self.log.fault("Hook server stopped listening: \(reason, privacy: .public)")
         listener.cancel()
         self.listener = nil
-        endpoint = nil
+        if let number = endpoint.url.port.flatMap(UInt16.init(exactly:)), let port = NWEndpoint.Port(rawValue: number) {
+            for delay in timing.relistenDelays {
+                try? await Task.sleep(for: delay)
+                // Re-check after await: stop() may have run, or this endpoint be gone.
+                guard !stopped, self.listener == nil, self.endpoint == endpoint else { return }
+                guard let again = try? await listen(on: port).0 else { continue }
+                guard !stopped, self.listener == nil, self.endpoint == endpoint else {
+                    again.cancel()
+                    return
+                }
+                watch(again)
+                self.listener = again
+                Self.log.info("Hook server listening again on port \(number, privacy: .public)")
+                return
+            }
+        }
+        Self.log.fault("Hook server could not listen on its port again")
+        if self.endpoint == endpoint { self.endpoint = nil }
+    }
+
+    /// The listener serving now, to fail it in tests.
+    var listenerID: ObjectIdentifier? {
+        listener.map(ObjectIdentifier.init)
     }
 
     /// Starts `listener` and returns its port once it is ready.
@@ -538,10 +573,17 @@ package struct HookServerTiming: Sendable, Hashable {
     /// How much longer than its line's time limit a flow check may take to answer: the runner stops
     /// the command at the limit and then needs a moment to reply.
     package var flowCheckMargin: Duration
+    /// Pauses before each try to bind the port of a failed listener again.
+    package var relistenDelays: [Duration]
 
-    package init(requestTimeout: Duration = .seconds(10), flowCheckMargin: Duration = .seconds(5)) {
+    package init(
+        requestTimeout: Duration = .seconds(10),
+        flowCheckMargin: Duration = .seconds(5),
+        relistenDelays: [Duration] = [.milliseconds(250), .seconds(1), .seconds(4), .seconds(15)]
+    ) {
         self.requestTimeout = requestTimeout
         self.flowCheckMargin = flowCheckMargin
+        self.relistenDelays = relistenDelays
     }
 }
 

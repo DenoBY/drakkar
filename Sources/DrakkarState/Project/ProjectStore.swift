@@ -289,7 +289,7 @@ package final class ProjectStore: Identifiable {
             return noTab
         }
         guard tab.isOpen else { return noTab }
-        guard let pane = tab.agentPane ?? tab.orderedPanes.first else { return "" }
+        guard let pane = tab.statusPane ?? tab.orderedPanes.first else { return "" }
         if pane.kind == .shell { return workspace.isMerged ? "shell · merged" : "shell" }
         guard workspace.isMerged else { return "claude · \(pane.statusWord)" }
         // A finished agent's word gives way to "merged"; a busy one keeps it.
@@ -305,7 +305,7 @@ package final class ProjectStore: Identifiable {
 
     /// The second line of a workspace row with several tabs: `needs you · 2 tabs`.
     private func note(forTabs own: [TabModel], of workspace: WorkspaceModel) -> String {
-        let agents = own.compactMap(\.agentPane)
+        let agents = own.compactMap(\.statusPane)
         var parts: [String] = []
         if !agents.isEmpty {
             let status = AgentStatus.rollup(agents.map(\.displayStatus))

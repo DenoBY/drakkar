@@ -52,6 +52,17 @@ struct LiveSessionTests {
         #expect(abs(startedAt - 1_791_830_894.439) < 0.001)
     }
 
+    @Test("The time of the last status change is read; files without it have none")
+    func statusUpdatedAt() throws {
+        let json =
+            #"{"pid":7,"sessionId":"s","status":"idle","updatedAt":1792199046583,"statusUpdatedAt":1792199040000}"#
+        let session = try LiveSession(json: Data(json.utf8))
+        let changed = try #require(session.statusUpdatedAt?.timeIntervalSince1970)
+        #expect(abs(changed - 1_792_199_040) < 0.001)
+        let old = try LiveSession(json: Data(#"{"pid":7,"sessionId":"s","status":"busy"}"#.utf8))
+        #expect(old.statusUpdatedAt == nil)
+    }
+
     @Test("A waiting background session keeps what it waits for")
     func waitingBackground() throws {
         let json = #"{"pid":7,"sessionId":"s","status":"waiting","waitingFor":"permission","kind":"bg","jobId":"k3"}"#

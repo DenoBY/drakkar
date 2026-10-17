@@ -10,7 +10,8 @@ package enum ClaudeLocation: Sendable, Hashable {
 
 /// Finds the `claude` executable.
 package protocol ClaudeLocator: Sendable {
-    /// Finds `claude`: the path from Settings when set, otherwise a lookup cached until `forget()`.
+    /// Finds `claude`: the path from Settings when set, otherwise a lookup; a lookup that found it is
+    /// cached until `forget()`.
     ///
     /// - Parameter configuredPath: `Settings.claudePath`; `~` is expanded.
     /// - Returns: The executable, or why there is none.
@@ -70,14 +71,12 @@ package actor LoginShellClaudeLocator: ClaudeLocator {
             let path = (configuredPath as NSString).expandingTildeInPath
             return isExecutable(path) ? .found(URL(filePath: path)) : .notFound(configuredPath: configuredPath)
         }
-        let task: Task<URL?, Never>
-        if let lookup {
-            task = lookup
-        } else {
-            task = Task { await self.search() }
-            lookup = task
-        }
-        return await task.value.map(ClaudeLocation.found) ?? .notFound(configuredPath: nil)
+        let task = lookup ?? Task { await self.search() }
+        lookup = task
+        let found = await task.value
+        // Only a found claude is kept: one installed after a failed search is found the next time.
+        if found == nil, lookup == task { lookup = nil }
+        return found.map(ClaudeLocation.found) ?? .notFound(configuredPath: nil)
     }
 
     package func forget() {

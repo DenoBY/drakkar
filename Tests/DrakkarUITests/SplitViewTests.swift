@@ -81,3 +81,57 @@ func ratios() {
     #expect(abs(ratios[1] - 0.75) < 0.01)
     #expect(abs(first.frame.width - (splitView.bounds.width - 1) * 0.25) <= 1)
 }
+
+private final class FocusableView: NSView {
+    override var acceptsFirstResponder: Bool { true }
+}
+
+/// A split view with one focusable pane, in a window.
+private func makeWindowedSplitView() -> (window: NSWindow, splitView: SplitView) {
+    let window = NSWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 800, height: 600),
+        styleMask: [.titled],
+        backing: .buffered,
+        defer: false
+    )
+    window.isReleasedWhenClosed = false
+    let first = FocusableView()
+    let splitView = SplitView(pane: first)
+    splitView.frame = NSRect(x: 0, y: 0, width: 800, height: 600)
+    window.contentView?.addSubview(splitView)
+    return (window, splitView)
+}
+
+@Test("Splitting focuses the new pane while the split view is shown")
+func splitFocusesShown() {
+    let (window, splitView) = makeWindowedSplitView()
+    let first = splitView.panes[0]
+    let right = FocusableView()
+    splitView.split(first, direction: .right, adding: right)
+    #expect(window.firstResponder === right)
+}
+
+@Test("A hidden split view takes no focus when it splits or moves focus")
+func hiddenSplitTakesNoFocus() {
+    let (window, splitView) = makeWindowedSplitView()
+    let first = splitView.panes[0]
+    let shown = FocusableView()
+    window.contentView?.addSubview(shown)
+    window.makeFirstResponder(shown)
+    splitView.isHidden = true
+    let right = FocusableView()
+    splitView.split(first, direction: .right, adding: right)
+    splitView.focusNext()
+    splitView.focus(first)
+    #expect(window.firstResponder === shown)
+}
+
+@Test("A split that is told not to focus leaves focus where it was")
+func splitWithoutFocus() {
+    let (window, splitView) = makeWindowedSplitView()
+    let first = splitView.panes[0]
+    window.makeFirstResponder(first)
+    let right = FocusableView()
+    splitView.split(first, direction: .right, adding: right, focusing: false)
+    #expect(window.firstResponder === first)
+}

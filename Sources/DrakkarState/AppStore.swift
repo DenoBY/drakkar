@@ -156,6 +156,7 @@ package final class AppStore {
             await self?.flowChecks.reply(to: request)
         }
         listenForHooks()
+        listenForRegistry()
         listenForSettings()
         listenForNotifications()
         await restore()
@@ -491,6 +492,28 @@ package final class AppStore {
         )
     }
 
+    /// Follows the status Claude Code writes to its session registry, for what the hooks never tell.
+    private func listenForRegistry() {
+        let updates = services.sessions.liveSessionUpdates()
+        tasks.append(
+            Task { [weak self] in
+                for await live in updates {
+                    self?.adoptRegistry(live)
+                }
+            }
+        )
+    }
+
+    /// Updates the agents in panes from the running Claude Code processes; a session that two
+    /// processes run says nothing about either.
+    func adoptRegistry(_ live: [LiveSession]) {
+        let bySession = Dictionary(grouping: live, by: \.sessionID)
+        for pane in projects.flatMap(\.tabs).flatMap(\.orderedPanes) {
+            guard let session = pane.sessionID, let entries = bySession[session], entries.count == 1 else { continue }
+            pane.adopt(entries[0])
+        }
+    }
+
     /// Applies a hook event to the pane whose agent sent it.
     package func handle(_ event: HookEvent) {
         guard let agentID = event.agentID, let place = place(ofAgent: agentID) else { return }
@@ -499,7 +522,9 @@ package final class AppStore {
         let pane = place.pane
         let before = pane.displayStatus
         let wasInShell = pane.isInShell
-        if pane.admit(event) { pane.apply(event) }
+        // A hook that comes after the process ended, such as a permission request it never waited
+        // for, must not cover "exited".
+        if pane.exit == nil, pane.admit(event) { pane.apply(event) }
         if event.name == .sessionStart, !event.sessionID.isEmpty {
             recordLinkedSession(event.sessionID, in: project.workspace(of: tab))
         }
@@ -890,6 +915,7 @@ extension PaneModel {
         isStarting = false
         if let status = event.agentStatus {
             self.status = status
+            hookStatusDate = Date()
             if status == .working { isQuietAfterRestore = false }
         }
         switch event.name {
