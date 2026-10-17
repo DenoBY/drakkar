@@ -275,7 +275,8 @@ struct SettingsSegmented: View {
                         }
                         Text(option.label).foregroundStyle(
                             (option.isEnabled
-                                ? (isOn ? Theme.Color.textPrimary : Theme.Color.textBody) : Theme.Color.textFaint).color
+                                ? (isOn ? Theme.Color.textPrimary : Theme.Color.textBody) : Theme.Color.textDisabled)
+                                .color
                         )
                     }
                     .font(compact ? fonts.small : fonts.field)
@@ -544,7 +545,7 @@ struct SettingsStepper: View {
         } label: {
             Text(label)
                 .font(fonts.body)
-                .foregroundStyle((enabled ? Theme.Color.textBody : Theme.Color.textFaint).color)
+                .foregroundStyle((enabled ? Theme.Color.textBody : Theme.Color.textDisabled).color)
                 .frame(width: SettingsMetrics.stepperButton, height: DesignTokens.Size.control)
                 .contentShape(Rectangle())
         }

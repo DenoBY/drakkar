@@ -8,7 +8,6 @@ private enum ButtonMetrics {
     static let primaryPadding: CGFloat = 14
     /// Toolbar icon buttons are a little wider than tall.
     static let toolbarExtraWidth: CGFloat = 4
-    static let disabledAlpha: CGFloat = 0.5
     static let splitChevron: CGFloat = 11
     /// Icons are drawn on a 24-point grid.
     static let iconGrid: CGFloat = 24
@@ -19,6 +18,9 @@ private enum ButtonMetrics {
 /// Styles follow the boards: the accent-filled primary action, bordered secondary and destructive
 /// buttons, plain text buttons (Cancel), text links, toolbar icon buttons, and full-width rows
 /// such as "+ New workspace".
+///
+/// A disabled button is never dimmed with alpha: a filled one turns `fill-disabled` with a `text-muted`
+/// label, any other draws its label, icon and shortcut in `text-disabled`.
 package class ChromeButton: NSControl {
     /// How the button looks.
     package enum Style: Sendable {
@@ -70,8 +72,12 @@ package class ChromeButton: NSControl {
     package var textFont: NSFont? {
         didSet { contentChanged() }
     }
-    /// Overrides the text colour of the style.
+    /// Overrides the text colour of the style while enabled.
     package var textColor: RGBA? {
+        didSet { needsDisplay = true }
+    }
+    /// Fills the button with this colour instead of the style's own while enabled: the red Rollback.
+    package var fillColor: RGBA? {
         didSet { needsDisplay = true }
     }
     /// Size of the icon in points.
@@ -137,7 +143,12 @@ package class ChromeButton: NSControl {
         }
     }
 
+    private var isFilled: Bool {
+        style == .primary || fillColor != nil
+    }
+
     private var foreground: RGBA {
+        if !isEnabled { return isFilled ? Theme.Color.textMuted : Theme.Color.textDisabled }
         if let textColor { return textColor }
         switch style {
         case .primary: return Theme.Color.backdrop
@@ -199,6 +210,8 @@ package class ChromeButton: NSControl {
     }
 
     private var backgroundColor: RGBA? {
+        if isFilled, !isEnabled { return Theme.Color.fillDisabled }
+        if let fillColor { return fillColor }
         switch style {
         case .primary:
             return Theme.Color.accent
@@ -221,19 +234,18 @@ package class ChromeButton: NSControl {
     }
 
     private func drawContent() {
-        let alpha: CGFloat = isEnabled ? 1 : ButtonMetrics.disabledAlpha
         var contentWidth = titleWidth
         if icon != nil { contentWidth += iconSize + (title.isEmpty ? 0 : iconGap) }
         if keyHint != nil { contentWidth += DesignTokens.Space.s6 + hintWidth }
         var x = style == .row ? padding : max(0, (bounds.width - contentWidth) / 2)
         if let icon {
             let iconRect = NSRect(x: x, y: (bounds.height - iconSize) / 2, width: iconSize, height: iconSize)
-            drawIcon(icon, in: iconRect, alpha: alpha)
+            drawIcon(icon, in: iconRect)
             x += iconSize + (title.isEmpty ? 0 : iconGap)
         }
         if !title.isEmpty {
             let attributes: [NSAttributedString.Key: Any] = [
-                .font: titleFont, .foregroundColor: foreground.nsColor.withAlphaComponent(alpha),
+                .font: titleFont, .foregroundColor: foreground.nsColor,
             ]
             let size = (title as NSString).size(withAttributes: attributes)
             let available = bounds.width - x - padding
@@ -246,7 +258,8 @@ package class ChromeButton: NSControl {
         }
         if let keyHint {
             let attributes: [NSAttributedString.Key: Any] = [
-                .font: DesignTokens.Text.monoSmall.nsFont, .foregroundColor: Theme.Color.textMuted.nsColor,
+                .font: DesignTokens.Text.monoSmall.nsFont,
+                .foregroundColor: (isEnabled ? Theme.Color.textMuted : foreground).nsColor,
             ]
             let size = (keyHint as NSString).size(withAttributes: attributes)
             // A row keeps its shortcut at the right edge, as menu rows do.
@@ -258,14 +271,14 @@ package class ChromeButton: NSControl {
         }
     }
 
-    private func drawIcon(_ icon: Icon, in rect: NSRect, alpha: CGFloat) {
+    private func drawIcon(_ icon: Icon, in rect: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         let scale = rect.width / ButtonMetrics.iconGrid
         context.saveGState()
         context.translateBy(x: rect.minX, y: rect.minY)
         context.scaleBy(x: scale, y: scale)
         context.addPath(icon.path)
-        context.setStrokeColor(foreground.nsColor.withAlphaComponent(alpha).cgColor)
+        context.setStrokeColor(foreground.nsColor.cgColor)
         context.setLineWidth(icon.strokeWidth)
         context.setLineCap(.round)
         context.setLineJoin(.round)
@@ -306,13 +319,13 @@ package class ChromeButton: NSControl {
         super.updateTrackingAreas()
     }
 
-    // The hand must beat the I-beam of an editor under a floating button; a dim button shows the arrow.
+    // The hand must beat the I-beam of an editor under a floating button; a disabled button shows the arrow.
     override package func cursorUpdate(with event: NSEvent) {
         (isEnabled ? NSCursor.pointingHand : NSCursor.arrow).set()
     }
 
     override package func mouseEntered(with event: NSEvent) {
-        // A dim button does not light up: there is nothing to press.
+        // A disabled button does not light up: there is nothing to press.
         hovering = isEnabled
         needsDisplay = true
     }

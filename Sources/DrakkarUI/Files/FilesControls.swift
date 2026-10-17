@@ -40,7 +40,7 @@ final class PathButton: NSControl {
     override var isFlipped: Bool { true }
 
     override func draw(_ dirtyRect: NSRect) {
-        if hovering || pressing {
+        if isEnabled, hovering || pressing {
             Theme.Color.surfaceSelected.nsColor.setFill()
             let radius = CGFloat(DesignTokens.Radius.sm)
             NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
@@ -51,7 +51,7 @@ final class PathButton: NSControl {
         context.translateBy(x: (bounds.width - iconSize) / 2, y: (bounds.height - iconSize) / 2)
         context.scaleBy(x: scale, y: scale)
         context.addPath(path)
-        context.setStrokeColor(color.nsColor.withAlphaComponent(isEnabled ? 1 : 0.5).cgColor)
+        context.setStrokeColor((isEnabled ? color : Theme.Color.textDisabled).nsColor.cgColor)
         context.setLineWidth(lineWidth)
         context.setLineCap(.round)
         context.setLineJoin(.round)
@@ -82,7 +82,10 @@ final class PathButton: NSControl {
     }
 
     override var isEnabled: Bool {
-        didSet { window?.invalidateCursorRects(for: self) }
+        didSet {
+            needsDisplay = true
+            window?.invalidateCursorRects(for: self)
+        }
     }
 
     override func resetCursorRects() {

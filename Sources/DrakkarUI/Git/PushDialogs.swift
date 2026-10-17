@@ -35,7 +35,7 @@ enum PushDialogs {
         let body = PushBody(store: store)
         let title = BranchTitle()
         let cancel = ChromeButton("Cancel", style: .plain, onPress: onCancel)
-        let run = DimmablePrimaryButton("Push")
+        let run = ChromeButton("Push", style: .primary)
         run.onPress = onPush
         let dialog = DialogView(
             title: "Push",
@@ -93,7 +93,7 @@ enum PushDialogs {
         title.show(branch: store.branch ?? "HEAD", arrow: " → ", target: store.target)
         let cancel = ChromeButton("Cancel", style: .plain, onPress: onCancel)
         let updateOnly = ChromeButton("Update only", style: .secondary) { onUpdate(false) }
-        let updateAndPush = DimmablePrimaryButton("Update and push")
+        let updateAndPush = ChromeButton("Update and push", style: .primary)
         updateAndPush.onPress = { onUpdate(true) }
         let dialog = DialogView(
             title: "Push rejected",

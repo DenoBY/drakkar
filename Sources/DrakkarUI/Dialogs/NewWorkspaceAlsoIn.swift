@@ -9,8 +9,6 @@ enum AlsoInMetrics {
     static let projectWidth: CGFloat = 182
     static let hintWidth: CGFloat = 200
     static let projectMenuWidth: CGFloat = 260
-    /// The select while linked workspaces cannot be made, faded like a disabled button.
-    static let disabledAlpha: CGFloat = 0.5
 }
 
 /// The Also in row of the New workspace form: another open project gets the same workspace, from its
@@ -83,7 +81,7 @@ final class AlsoInRow: FlippedView {
     private func update() {
         let name = other?.project.name
         projectButton.show(name: name ?? "none", muted: name == nil)
-        projectButton.alphaValue = isAvailable ? 1 : AlsoInMetrics.disabledAlpha
+        projectButton.isEnabled = isAvailable
         hint.isHidden = other != nil
         baseLabel.isHidden = other == nil
         baseButton.isHidden = other == nil

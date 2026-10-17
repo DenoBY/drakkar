@@ -13,7 +13,7 @@ enum TreeControlsMetrics {
 /// The buttons at the right end of a tree's header: Select opened file (Files only), Expand all, Collapse all,
 /// and the eye that shows or hides ignored files (Files only).
 ///
-/// A button with nothing to do is dim. No tooltips: the icons are the standard ones.
+/// A button with nothing to do is disabled, in `text-disabled`. No tooltips: the icons are the standard ones.
 final class TreeControls: FlippedView {
     var onLocate: (() -> Void)?
     var onExpandAll: (() -> Void)?
@@ -58,7 +58,7 @@ final class TreeControls: FlippedView {
         return count * TreeControlsMetrics.button + (count - 1) * TreeControlsMetrics.gap
     }
 
-    /// Dims the buttons with nothing to do; the eye is crossed out while ignored files are hidden (default) and pressed while they are shown.
+    /// Disables the buttons with nothing to do; the eye is crossed out while ignored files are hidden (default) and pressed while they are shown.
     func update(_ folds: TreeFolds, canLocate: Bool = false, hidesIgnored: Bool = false) {
         if locate?.isEnabled != canLocate { locate?.isEnabled = canLocate }
         if expand.isEnabled != folds.canExpand { expand.isEnabled = folds.canExpand }

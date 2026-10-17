@@ -21,6 +21,8 @@ extension DesignTokens {
         package static let surfaceSelectedInactive = RGBA(hex: 0x36393C)
         /// Segment that is on in a segmented control.
         package static let surfacePressed = RGBA(hex: 0x45484B)
+        /// Fill of a primary button that cannot run now; its label is text-muted. Disabled controls are never dimmed with alpha.
+        package static let fillDisabled = RGBA(hex: 0x45484B)
         /// Borders of inputs, secondary buttons, swatches. Decorative 1.7:1 on surface-terminal; a control also needs its fill or label to be found.
         package static let borderControl = RGBA(hex: 0x4A4D50)
         /// Split dividers, panel edges, window outline, separators. Translucent so it reads the same on every surface.
@@ -33,8 +35,10 @@ extension DesignTokens {
         package static let textTerminal = RGBA(hex: 0xA9B7C6)
         /// Meta: paths, counts, timestamps, captions. 5.4:1 on surface-terminal, 4.8:1 on surface-chrome; fails on surface-selected (3.8:1).
         package static let textMuted = RGBA(hex: 0x9AA0A6)
-        /// Diff line numbers only. 3.0:1 on surface-terminal: fails 4.5:1, kept from the source because line numbers are secondary; never for anything you must read.
+        /// Diff line numbers, and through text-disabled everything that cannot be used now. 3.0:1 on surface-terminal, 2.7:1 on surface-chrome: fails 4.5:1, so never for anything you must read to act.
         package static let textFaint = RGBA(hex: 0x6E7379)
+        /// Anything that cannot be used now: title, icon and shortcut of a disabled menu row, label of a disabled secondary button, disabled icon buttons. Readable but quiet; disabled controls are never dimmed with alpha.
+        package static let textDisabled = RGBA(hex: 0x6E7379)
         /// The one brand hue: active tab underline, primary button fill (text on it: backdrop, 5.1:1), checked controls, selected-radio border. As text it is 4.3:1 on surface-terminal: use accent-text for words.
         package static let accent = RGBA(hex: 0xCC7832)
         /// Links and text actions. 5.2:1 on surface-terminal.
@@ -173,7 +177,7 @@ extension DesignTokens {
         package static let mdH2 = TextStyle(family: Font.sans, size: 18, lineHeight: 26, weight: 600, tracking: 0)
         /// Body text of the Markdown preview; reading lines are taller than the interface's.
         package static let mdBody = TextStyle(family: Font.sans, size: 13, lineHeight: 22, weight: 400, tracking: 0)
-        /// Terminal panes (libghostty font size).
+        /// Session transcript and mono text in chrome. The terminal pane itself takes its size from Settings › Terminal, 12px by default.
         package static let terminal = TextStyle(family: Font.mono, size: 13, lineHeight: 20.15, weight: 400, tracking: 0)
         /// Diff and code in review; 22px rows.
         package static let code = TextStyle(family: Font.mono, size: 12.5, lineHeight: 22, weight: 400, tracking: 0)
@@ -213,9 +217,9 @@ extension DesignTokens {
         package static let sm: Double = 6
         /// Swatches, prompt boxes, segmented control track.
         package static let md: Double = 8
-        /// Host sections in Workspaces.
+        /// Menus, dialogs, notices and popovers (Quick open, Find in files, Review target list).
         package static let lg: Double = 10
-        /// Window outline in mockups.
+        /// Window outline in mockups; not used in the app.
         package static let xl: Double = 12
     }
 
@@ -226,11 +230,11 @@ extension DesignTokens {
         package static let control: Double = 28
         /// Inputs, selects, radio buttons in forms.
         package static let field: Double = 34
-        /// Primary action in a form.
+        /// Not used in the app: dialog buttons are 30px (Metrics.dialogButtonHeight).
         package static let buttonLg: Double = 38
         /// Title bar with workspace tabs.
         package static let titlebar: Double = 40
-        /// Workspace list rows.
+        /// Shortest a split pane can be dragged to: its header and a few terminal rows. Workspace rows are 44px (Metrics.workspaceRowHeight).
         package static let row: Double = 52
     }
 

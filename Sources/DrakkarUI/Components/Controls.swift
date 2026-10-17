@@ -23,8 +23,6 @@ private enum ControlMetrics {
     /// Labels in segments sit a little left of the padding, as the board's text does.
     static let segmentPull: CGFloat = 2
     static let segmentTrim: CGFloat = 4
-    /// A segment that cannot be picked: `opacity: .4` on the boards.
-    static let disabledAlpha: CGFloat = 0.4
     /// Filter chip: `padding: 0 6px`, 18 points tall, × 16 points.
     static let chipPadding: CGFloat = 6
     static let chipHeight: CGFloat = 18
@@ -120,6 +118,15 @@ package final class Checkbox: FlippedView {
     }
     /// Runs after a click changed ``isOn``.
     package var onChange: ((Bool) -> Void)?
+    /// Whether a click toggles the box; a disabled one is drawn in the disabled colours.
+    package var isEnabled = true {
+        didSet {
+            showsPointingHand = isEnabled
+            label.color = isEnabled ? Theme.Color.textBody : Theme.Color.textDisabled
+            note?.color = isEnabled ? Theme.Color.textMuted : Theme.Color.textDisabled
+            box.needsDisplay = true
+        }
+    }
     private let box = CheckboxBox()
     private let label: TextLabel
     private let note: TextLabel?
@@ -169,6 +176,7 @@ package final class Checkbox: FlippedView {
     }
 
     private func toggle() {
+        guard isEnabled else { return }
         isOn.toggle()
         onChange?(isOn)
     }
@@ -178,6 +186,7 @@ package final class Checkbox: FlippedView {
     override package func accessibilityRole() -> NSAccessibility.Role? { .checkBox }
 
     override package func accessibilityPerformPress() -> Bool {
+        guard isEnabled else { return false }
         toggle()
         return true
     }
@@ -191,10 +200,11 @@ package final class Checkbox: FlippedView {
 
         override func draw(_ dirtyRect: NSRect) {
             let on = owner?.isOn ?? false
+            let enabled = owner?.isEnabled ?? true
             let radius = DesignTokens.Radius.xs
             let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: radius, yRadius: radius)
             if on {
-                Theme.Color.accent.nsColor.setFill()
+                (enabled ? Theme.Color.accent : Theme.Color.fillDisabled).nsColor.setFill()
                 path.fill()
                 let tick = NSBezierPath()
                 typealias Dims = ControlMetrics
@@ -204,7 +214,7 @@ package final class Checkbox: FlippedView {
                 tick.lineWidth = Dims.tickWidth
                 tick.lineCapStyle = .round
                 tick.lineJoinStyle = .round
-                Theme.Color.backdrop.nsColor.setStroke()
+                (enabled ? Theme.Color.backdrop : Theme.Color.textMuted).nsColor.setStroke()
                 tick.stroke()
             } else {
                 Theme.Color.borderControl.nsColor.setStroke()
@@ -318,22 +328,24 @@ package final class SegmentedControl: Surface {
         var onPress: (() -> Void)?
         var isEnabled = true {
             didSet {
-                alphaValue = isEnabled ? 1 : ControlMetrics.disabledAlpha
                 showsPointingHand = isEnabled
+                updateColors()
             }
         }
         var isSelected = false {
             didSet {
                 background = isSelected ? Theme.Color.surfacePressed : nil
-                title.color = isSelected ? Theme.Color.textPrimary : Theme.Color.textBody
+                updateColors()
             }
         }
         private let title: TextLabel
         private let glyph: TextLabel?
+        private let glyphColor: RGBA
         private let compact: Bool
 
         init(segment: Segment, compact: Bool) {
             self.compact = compact
+            glyphColor = segment.glyphColor
             let font = compact ? DesignTokens.Text.caption.resized(to: ControlMetrics.compactFont) : Typography.row
             title = TextLabel(segment.title, font: font, color: Theme.Color.textBody)
             glyph = segment.glyph.map { TextLabel($0, font: font, color: segment.glyphColor) }
@@ -349,6 +361,16 @@ package final class SegmentedControl: Surface {
         }
 
         var padding: CGFloat { compact ? ControlMetrics.compactPadding : DesignTokens.Space.s12 }
+
+        private func updateColors() {
+            guard isEnabled else {
+                title.color = Theme.Color.textDisabled
+                glyph?.color = Theme.Color.textDisabled
+                return
+            }
+            title.color = isSelected ? Theme.Color.textPrimary : Theme.Color.textBody
+            glyph?.color = glyphColor
+        }
 
         var fittingWidth: CGFloat {
             let trim = ControlMetrics.segmentTrim

@@ -17,7 +17,7 @@ final class RollbackDialog {
     private weak var store: ReviewStore?
     private let summary = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textBody)
     private let deleteAdded: Checkbox
-    private let deleteAddedRow: DimmableView
+    private let deleteAddedRow: FittedRow
     private let warning = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted).wraps()
     private let run = FilledButton("Rollback", fill: Theme.Color.statusError)
 
@@ -30,7 +30,7 @@ final class RollbackDialog {
             isOn: store.deletesAddedCopies,
             font: Typography.row
         )
-        deleteAddedRow = DimmableView(deleteAdded)
+        deleteAddedRow = FittedRow(deleteAdded)
         var items: [StackBody.Item] = [
             .init(view: tree, gapBefore: 0),
             .init(view: summary, gapBefore: DesignTokens.Space.s10),
@@ -88,8 +88,8 @@ final class RollbackDialog {
         let checked = checkedFiles
         let hasAdded = checked.contains(where: ReviewFileActions.isAdded)
         summary.stringValue = ReviewFileActions.summary(checked)
-        deleteAddedRow.isEnabled = hasAdded
-        deleteAddedRow.toolTip = hasAdded ? nil : "No added files are checked"
+        deleteAdded.isEnabled = hasAdded
+        deleteAdded.toolTip = hasAdded ? nil : "No added files are checked"
         warning.attributedStringValue = explanation(checked, hasAdded: hasAdded).value
         run.isEnabled = !checked.isEmpty
         view.bodyDidResize()
@@ -127,13 +127,9 @@ final class RollbackDialog {
     }
 }
 
-/// A view that greys its content out and lets no click through while disabled.
-private final class DimmableView: FlippedView {
+/// A row that keeps its content at its fitting width, so clicks past the label fall on nothing.
+private final class FittedRow: FlippedView {
     private let content: NSView
-
-    var isEnabled = true {
-        didSet { alphaValue = isEnabled ? 1 : ReviewMetrics.disabledAlpha }
-    }
 
     init(_ content: NSView) {
         self.content = content
@@ -149,10 +145,6 @@ private final class DimmableView: FlippedView {
     override func layout() {
         super.layout()
         content.frame = NSRect(x: 0, y: 0, width: min(bounds.width, content.fittingSize.width), height: bounds.height)
-    }
-
-    override func hitTest(_ point: NSPoint) -> NSView? {
-        isEnabled ? super.hitTest(point) : nil
     }
 }
 

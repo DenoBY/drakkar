@@ -776,21 +776,26 @@ final class MenuRowView: Surface {
     init(item: MenuItem, entryIndex: Int) {
         self.item = item
         self.entryIndex = entryIndex
+        // A disabled row is one colour from icon to shortcut, so it reads as one thing that cannot run.
+        let disabled = item.isEnabled ? nil : Theme.Color.textDisabled
         disclosure =
             item.showsDisclosure
             ? IconView(
                 item.isCollapsed ? .chevronRight : .chevronDown,
                 size: MenuMetrics.icon,
-                color: Theme.Color.textMuted
+                color: disabled ?? Theme.Color.textMuted
             )
             : nil
         let foreground =
-            item.isDestructive
-            ? Theme.Color.statusError
-            : (item.isEnabled ? item.titleColor ?? Theme.Color.textPrimary : Theme.Color.textMuted)
-        let iconColor = item.isDestructive ? Theme.Color.statusError : item.iconColor
+            disabled ?? (item.isDestructive ? Theme.Color.statusError : item.titleColor ?? Theme.Color.textPrimary)
+        let iconColor = disabled ?? (item.isDestructive ? Theme.Color.statusError : item.iconColor)
         if let icon = item.icon {
-            iconView = IconView(icon, size: MenuMetrics.icon, color: iconColor, fill: item.iconFill)
+            iconView = IconView(
+                icon,
+                size: MenuMetrics.icon,
+                color: iconColor,
+                fill: item.iconFill.map { disabled ?? $0 }
+            )
         } else if let glyph = item.glyph {
             let label = TextLabel(glyph, font: Typography.glyph, color: iconColor)
             label.alignment = .center
@@ -809,11 +814,15 @@ final class MenuRowView: Surface {
             TextLabel(
                 $0,
                 style: DesignTokens.Text.monoSmall,
-                color: item.key != nil ? Theme.Color.textMuted : item.noteColor
+                color: disabled ?? (item.key != nil ? Theme.Color.textMuted : item.noteColor)
             )
         }
-        more = item.showsMore ? TextLabel("›", style: DesignTokens.Text.body, color: Theme.Color.textMuted) : nil
-        tick = item.tick.map { TextLabel($0 ? "✓" : "", style: DesignTokens.Text.caption, color: Theme.Color.textBody) }
+        more =
+            item.showsMore
+            ? TextLabel("›", style: DesignTokens.Text.body, color: disabled ?? Theme.Color.textMuted) : nil
+        tick = item.tick.map {
+            TextLabel($0 ? "✓" : "", style: DesignTokens.Text.caption, color: disabled ?? Theme.Color.textBody)
+        }
         super.init(cornerRadius: DesignTokens.Radius.sm)
         toolTip = item.hint
         [disclosure, iconView, title, note, more, tick].compactMap(\.self).forEach(addSubview)
