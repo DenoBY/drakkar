@@ -41,6 +41,8 @@ private enum MenuMetrics {
     /// (`WelcomeMore.dc.html`, Move to group).
     static let submenuGap: CGFloat = 10
     static let submenuRise: CGFloat = 6
+    /// How long the pointer rests on a row before its submenu opens, or an open one gives way to it.
+    static let submenuHoverDelay: Duration = .milliseconds(200)
 }
 
 private enum KeyCode {
@@ -109,6 +111,9 @@ package struct MenuItem {
     package var action: (() -> Void)?
     /// Makes a menu that opens beside the item, to its left, instead of running ``action``; this menu
     /// stays open with the item highlighted, and a pick in the submenu closes both.
+    ///
+    /// A click, ↩, → or the pointer resting on the item opens it; Esc and ← close only the submenu,
+    /// a click outside both menus closes both.
     package var submenu: (() -> PopupMenu)?
     /// Runs instead of ``action`` when the item is picked with ⇧ held (⇧↩ or ⇧-click); without it
     /// ⇧ picks as usual.
@@ -197,6 +202,8 @@ package final class PopupMenu: Surface, OverlayMenu {
     private weak var parentMenu: PopupMenu?
     /// The submenu open beside one of this menu's rows.
     private weak var openSubmenu: PopupMenu?
+    /// Waits for the pointer to rest on a row before opening or swapping a submenu.
+    private var hoverTask: Task<Void, Never>?
 
     /// Creates a menu; show it with ``show(in:anchor:placement:onClose:)``.
     ///
@@ -406,17 +413,71 @@ package final class PopupMenu: Surface, OverlayMenu {
         // To the left as on the board; to the right when the window has no room there.
         let left = row.minX - MenuMetrics.submenuGap - child.menuWidth
         let x = left >= DesignTokens.Space.s8 ? left : row.maxX + MenuMetrics.submenuGap
-        // A click on this menu closes only the submenu; anywhere else closes both, as a click outside
-        // any menu does.
-        let outsideClick: () -> Void = { [weak self, weak child, weak host] in
+        // The submenu's catcher covers this menu too. A click on the submenu's own row keeps it open,
+        // on another row picks that row as if nothing covered it, elsewhere on this menu closes only
+        // the submenu; anywhere else closes both, as a click outside any menu does.
+        let owner = rows[index]
+        let outsideClick: () -> Void = { [weak self, weak child, weak host, weak owner] in
             guard let self, let child, let host, let window = self.window else { return }
-            let point = host.convert(window.mouseLocationOutsideOfEventStream, from: nil)
-            if self.frame.contains(point) { child.close() } else { self.close() }
+            let location = window.mouseLocationOutsideOfEventStream
+            guard self.frame.contains(host.convert(location, from: nil)) else {
+                self.close()
+                return
+            }
+            let row = self.row(atWindowPoint: location)
+            if row != nil, row === owner { return }
+            child.close()
+            if let row { self.pick(row) }
         }
         child.host = host
         let origin = NSPoint(x: x, y: row.minY - MenuMetrics.submenuRise)
         child.present(in: host, at: origin, height: height, onOutsideClick: outsideClick)
         if byKeyboard { child.highlight(child.rows.firstIndex { $0.item.isEnabled }) }
+    }
+
+    /// Acts on the hover once the pointer has rested on `row`.
+    ///
+    /// The wait lets the pointer cross other rows on its way to an open submenu, and pass over a row
+    /// with a submenu without opening it.
+    private func waitForHoverToRest(on row: MenuRowView) {
+        hoverTask?.cancel()
+        hoverTask = nil
+        guard row.item.submenu != nil || openSubmenu != nil else { return }
+        hoverTask = Task { [weak self, weak row] in
+            try? await Task.sleep(for: MenuMetrics.submenuHoverDelay)
+            // Re-check after the wait: the pointer may have moved on, or the menu closed.
+            guard !Task.isCancelled, let self, let row, self.isPointer(on: row),
+                let index = self.rows.firstIndex(where: { $0 === row })
+            else { return }
+            self.hoverRested(onRow: index)
+        }
+    }
+
+    /// Opens the submenu of the row at `index`, or closes the open one of another row and
+    /// highlights this one, as the pointer resting there does.
+    func hoverRested(onRow index: Int) {
+        guard host != nil, index < rows.count, rows[index].item.isEnabled else { return }
+        if let openSubmenu {
+            guard index != highlighted else { return }
+            openSubmenu.close()
+        }
+        highlight(index)
+        if let make = rows[index].item.submenu { toggleSubmenu(make, at: index, byKeyboard: false) }
+    }
+
+    /// Whether the pointer is over `row` and not over an open submenu.
+    private func isPointer(on row: MenuRowView) -> Bool {
+        guard let window else { return false }
+        let location = window.mouseLocationOutsideOfEventStream
+        if let openSubmenu, openSubmenu.bounds.contains(openSubmenu.convert(location, from: nil)) { return false }
+        return self.row(atWindowPoint: location) === row
+    }
+
+    /// The row shown at `location` in window coordinates, inside the visible part of the list.
+    private func row(atWindowPoint location: NSPoint) -> MenuRowView? {
+        guard scrollView.bounds.contains(scrollView.convert(location, from: nil)) else { return nil }
+        let point = list.convert(location, from: nil)
+        return rows.first { $0.frame.contains(point) }
     }
 
     /// The height that shows every row: the list, the search row and the padding.
@@ -445,6 +506,8 @@ package final class PopupMenu: Surface, OverlayMenu {
     /// Closes the menu without choosing, and its open submenu with it.
     package func close() {
         guard let host else { return }
+        hoverTask?.cancel()
+        hoverTask = nil
         openSubmenu?.close()
         self.host = nil
         host.dismiss(self)
@@ -528,11 +591,10 @@ package final class PopupMenu: Surface, OverlayMenu {
         row.frame = NSRect(x: 0, y: 0, width: width, height: Metrics.menuRowHeight)
         made[entryIndex] = row
         row.onHover = { [weak self, weak row] in
+            guard let self, let row, let index = self.rows.firstIndex(where: { $0 === row }) else { return }
             // The row of an open submenu stays highlighted while the pointer crosses this menu.
-            guard let self, let row, self.openSubmenu == nil,
-                let index = self.rows.firstIndex(where: { $0 === row })
-            else { return }
-            self.highlight(index)
+            if self.openSubmenu == nil { self.highlight(index) }
+            self.waitForHoverToRest(on: row)
         }
         row.onPick = { [weak self, weak row] shifted in
             guard let self, let row else { return }

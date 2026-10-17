@@ -64,4 +64,39 @@ struct PopupSubmenuTests {
         #expect(picked == ["Work"])
         #expect(third.superview == nil && parent.superview == nil)
     }
+
+    @Test("Resting on Move to group opens its submenu; resting on another row closes it, on its own row keeps it")
+    func hover() throws {
+        var children: [PopupMenu] = []
+        var move = MenuItem("Move to group")
+        move.submenu = {
+            let child = PopupMenu([.item(MenuItem("Work"))], width: 190)
+            children.append(child)
+            return child
+        }
+        var other = MenuItem("Also with a submenu")
+        other.submenu = {
+            let child = PopupMenu([.item(MenuItem("Other"))], width: 190)
+            children.append(child)
+            return child
+        }
+        let parent = PopupMenu([.item(move), .item(MenuItem("Rename…")), .item(other)], width: 210)
+        parent.show(in: window, anchor: nil, placement: .at(NSPoint(x: 600, y: 200)))
+        parent.hoverRested(onRow: 0)
+        let first = try #require(children.last)
+        #expect(first.superview != nil && parent.superview != nil)
+        #expect(first.frame.maxX <= parent.frame.minX)
+        parent.hoverRested(onRow: 0)
+        #expect(children.count == 1 && first.superview != nil)
+        parent.hoverRested(onRow: 1)
+        #expect(first.superview == nil && parent.superview != nil)
+        parent.hoverRested(onRow: 0)
+        let second = try #require(children.last)
+        #expect(second !== first && second.superview != nil)
+        parent.hoverRested(onRow: 2)
+        let third = try #require(children.last)
+        #expect(second.superview == nil && third !== second && third.superview != nil)
+        parent.close()
+        #expect(third.superview == nil && parent.superview == nil)
+    }
 }
