@@ -95,6 +95,9 @@ extension FilesStore {
 
     /// Takes the editor's text after an edit; it is saved after a pause in typing.
     package func edited(_ document: EditorDocument, text: String) {
+        // Text the store put in the editor itself, as a reload from disk: its state is set already and
+        // only a running server was told, which the typing path below would not respect.
+        guard text != document.buffer else { return }
         moveDiagnostics(of: document, to: text)
         document.buffer = text
         let dirty = text != document.savedText
@@ -271,7 +274,7 @@ extension FilesStore {
     /// It also brings back a file the agent deleted. If the disk changed again meanwhile, the
     /// banner stays with the newer version.
     package func keepMyVersion(_ document: EditorDocument) async {
-        guard let conflict = document.conflict else { return }
+        guard let conflict = document.conflict, conflict.canKeepMine else { return }
         document.saveTask?.cancel()
         adoptDiskBase(conflict, in: document)
         document.merge = nil

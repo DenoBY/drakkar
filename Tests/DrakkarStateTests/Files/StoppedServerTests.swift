@@ -136,6 +136,8 @@ struct StoppedServerTests {
         files.put(document.url, "x = 2\n")
         await store.checkDisk(document)
         #expect(document.buffer == "x = 2\n")
+        // The editor hands the reloaded text back, as its text view reports every change.
+        store.edited(document, text: "x = 2\n")
         try? await Task.sleep(for: FilesStore.syncDelay * 3)
         #expect(servers.sessions.withLock { $0.count } == 1)
         store.edited(document, text: "x = 3\n")

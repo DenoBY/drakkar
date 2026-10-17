@@ -241,6 +241,9 @@ struct FilesStoreTests {
         await store.checkDisk(document)
         #expect(document.conflict == conflict)
         #expect(files.bytesRead.withLock { $0 } == reads)
+        #expect(conflict?.canKeepMine == false)
+        await store.keepMyVersion(document)
+        #expect(files.writes.withLock { $0 } == 0)
     }
 
     @Test("A change on disk reloads a clean tab and raises the banner over unsaved edits")

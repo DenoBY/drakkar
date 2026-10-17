@@ -217,6 +217,7 @@ package final class ConflictBanner: Surface {
         show.isHidden = gone
         take.isHidden = gone
         close.isHidden = !gone
+        keep.isHidden = !conflict.canKeepMine
         take.title = conflict.agent.map { "Take \($0)'s" } ?? "Take the disk version"
         take.toolTip = "Drop your unsaved edits and load \(conflict.agent.map { "\($0)'s" } ?? "the") version"
         keep.toolTip =

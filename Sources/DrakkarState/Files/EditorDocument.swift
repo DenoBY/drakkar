@@ -170,6 +170,13 @@ package struct ExternalChange: Sendable, Hashable {
         if case .changed(let text) = kind { return text }
         return nil
     }
+
+    /// False when the file on disk was only measured, too large to read: Keep mine could never
+    /// write over it, as nothing can tell whether it changed again.
+    package var canKeepMine: Bool {
+        if case .tooLarge = snapshot { return false }
+        return true
+    }
 }
 
 /// The open comparison of your buffer with the version on disk (EditorDiff).
