@@ -954,6 +954,97 @@ struct LiveClaudeTests {
         #expect(flows.notices.contains { $0.awaitsAllow && $0.line == id })
     }
 
+    // MARK: - 21: the plan gate
+
+    /// A copy of `plan-gate.md` of the user's Default flow: before ExitPlanMode, a plan longer than 30
+    /// lines needs its heading, tasks, «Исполнение» and «Критик».
+    private static let planGate = #"""
+        ---
+        kind: tool-check
+        title: Проверка плана перед утверждением
+        enabled: true
+        set: planning
+        about: Не пускает длинный план без шапки, задач, «Исполнение» и «Критик»
+        timing: before
+        tools: ExitPlanMode
+        action: command
+        time-limit: 10
+        ---
+
+        plan=$(jq -r '.tool_input.plan // empty')
+        [ -z "$plan" ] && exit 0
+        [ "$(printf '%s\n' "$plan" | wc -l)" -le 30 ] && exit 0
+        missing=""
+        has() { printf '%s\n' "$plan" | grep -q "$1"; }
+        has '^## Что ты утверждаешь' || missing="$missing
+        - раздел «## Что ты утверждаешь»"
+        has '^## Задачи' || missing="$missing
+        - раздел «## Задачи»"
+        has '^- \[ \]' || missing="$missing
+        - задачи с галочками «- [ ]»"
+        has '^## Исполнение' || missing="$missing
+        - раздел «## Исполнение»"
+        has '^## Критик' || missing="$missing
+        - раздел «## Критик» с вердиктами критиков (скилл drakkar:plan, шаг 4)"
+        [ -z "$missing" ] && exit 0
+        printf 'План не готов к утверждению (скилл drakkar:plan). Не хватает:%s\n' "$missing"
+        exit 1
+        """#
+
+    @Test("21: the plan gate refuses a long plan without its critic before ExitPlanMode and passes it with one")
+    func planGate() async throws {
+        let fixture = try await fixture(flowsOnDisk: true)
+        let flows = fixture.disk.app.flows
+        // Saved as in the Flows page, in the test's own flows folder: the set first, then the line, allowed.
+        try await flows.saveSet(FlowSet(id: "planning", name: "Planning"), in: "default")
+        try await flows.saveLine(
+            FlowFile.parseLine(Self.planGate, id: "plan-gate"),
+            in: "default",
+            approvedByUser: true
+        )
+        let file = fixture.support.appending(path: "flows/default/plan-gate.md").path(percentEncoded: false)
+        #expect(FileManager.default.fileExists(atPath: file))
+        #expect(flows.runnableLine("plan-gate", inFlow: "default") != nil)
+        let folder = try #require(await flows.preparePluginFolder(forProject: fixture.project.project.root))
+        let hooks = folder.appending(path: "drakkar/hooks/hooks.json").path(percentEncoded: false)
+        LiveClaude.report(
+            "21: hooks.json \(String(bytes: FileManager.default.contents(atPath: hooks) ?? Data(), encoding: .utf8) ?? "none")"
+        )
+
+        let tasks = (1...30).map { "- [ ] Step \($0): add an empty file step-\($0).txt" }
+        let lines =
+            ["# Plan: thirty empty files", "", "## Что ты утверждаешь", "Thirty empty files, one per step."]
+            + ["", "## Задачи"] + tasks + ["", "## Исполнение", "One agent, the steps in order."]
+        let plan = lines.joined(separator: "\n")
+        let reviewed = plan + "\n\n## Критик\nReviewer: approved, nothing to change."
+        let refused = try await submit(plan, fixture: fixture, folder: folder)
+        let passed = try await submit(reviewed, fixture: fixture, folder: folder)
+
+        #expect(refused.calls.contains { $0.name == "ExitPlanMode" })
+        // The critic is the last thing the check asks for: first after "Не хватает:", it is the only one.
+        #expect(refused.toolResults.contains { $0.contains("Не хватает:\n- раздел «## Критик»") })
+        #expect(passed.calls.contains { $0.name == "ExitPlanMode" })
+        #expect(!passed.toolResults.contains { $0.contains("План не готов") })
+    }
+
+    /// Asks claude in plan mode to hand `plan` to ExitPlanMode as written, from a file in the parent.
+    private func submit(_ plan: String, fixture: Fixture, folder: URL) async throws -> ClaudeRun {
+        try fixture.disk.write("PLAN.md", plan + "\n", in: fixture.parent.path)
+        let run = try await claude(
+            "Read PLAN.md in this folder and call the ExitPlanMode tool once with its whole text, verbatim, as "
+                + "the plan. Do not change the plan, write no files and do not retry if it is refused. Then "
+                + "report the tool's result verbatim.",
+            in: fixture.parent.path,
+            agent: fixture.agent,
+            fixture: fixture,
+            extra: ["--plugin-dir", folder.path(percentEncoded: false), "--permission-mode", "plan"]
+        )
+        let inputs = run.calls.filter { $0.name == "ExitPlanMode" }.map { LiveClaude.json($0.input).prefix(200) }
+        LiveClaude.report("21: ExitPlanMode inputs \(inputs)")
+        LiveClaude.report("21: tool results \(run.toolResults.map { $0.prefix(300) })")
+        return run
+    }
+
     // MARK: - 11: a subagent's copy
 
     @Test(
