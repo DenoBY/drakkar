@@ -43,9 +43,9 @@ package nonisolated struct TextQuery: Sendable, Hashable {
     /// Time a find in one text may take before it gives up.
     package static let timeLimit = Duration.seconds(1)
 
-    /// UTF-16 ranges of every non-empty match in `string`; empty when it takes too long.
-    package func matches(in string: String) -> [NSRange] {
-        if case .found(let ranges) = search(in: string, until: .now + Self.timeLimit) { return ranges }
+    /// UTF-16 ranges of every non-empty match in `string`; empty when it runs past `limit`.
+    package func matches(in string: String, within limit: Duration = Self.timeLimit) -> [NSRange] {
+        if case .found(let ranges) = search(in: string, until: .now + limit) { return ranges }
         return []
     }
 
@@ -71,10 +71,10 @@ package nonisolated struct TextQuery: Sendable, Hashable {
         return timedOut ? .tooSlow : .found(ranges)
     }
 
-    /// Finds the matches off the main actor, within ``timeLimit``.
+    /// Finds the matches off the main actor, within `limit` from the start of the work.
     @concurrent
-    package func search(in string: String) async -> Outcome {
-        search(in: string, until: .now + Self.timeLimit)
+    package func search(in string: String, within limit: Duration = Self.timeLimit) async -> Outcome {
+        search(in: string, until: .now + limit)
     }
 
     /// The text that replaces `match` in `string`: the template with `$1` groups for a regular

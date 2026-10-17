@@ -12,6 +12,8 @@ package final class ReviewFileList: Surface {
         get { tree.onSelect }
         set { tree.onSelect = newValue }
     }
+    /// Whether the file ``onSelect`` reports was clicked rather than reached by the keyboard.
+    var selectedByClick: Bool { tree.selectedByClick }
     /// The menu of a file, a folder or the header (`.all`).
     var menuEntries: ((ReviewScope) -> [MenuEntry])? {
         get { tree.menuEntries }

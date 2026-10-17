@@ -184,6 +184,8 @@ struct FilesStoreTests {
             project: project,
             services: FilesServices(files: files, languageServers: { _ in NoLanguageServers() })
         )
+        // A busy machine must not cut a search short: the tests are about what it finds.
+        store.search.timeLimit = .seconds(600)
         return (store, project)
     }
 
@@ -659,7 +661,7 @@ struct FilesStoreTests {
         search.query = TextQuery("order")
         search.scope = .folder("slow")
         let slow = Task { await search.run() }
-        try? await Task.sleep(for: .milliseconds(50))
+        #expect(await eventually { search.isSearching })
         search.scope = .project
         await search.run()
         #expect(search.hits.map(\.path) == ["b.py"])

@@ -13,6 +13,8 @@ import DrakkarState
 package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
     /// A file was clicked, or reached by the keyboard when `selectsOnMove` is on.
     var onSelect: ((String) -> Void)?
+    /// Whether the file ``onSelect`` reports was clicked rather than reached by the keyboard.
+    private(set) var selectedByClick = false
     /// Whether a file reached by the keyboard is selected.
     ///
     /// Review shows it in the diff at once; elsewhere only a click or Return selects it.
@@ -160,7 +162,7 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
                     draft: shown.drafts[file.path],
                     highlight: lit
                 )
-                fileRow.onSelect = { [weak self] in self?.pick(row, select: true) }
+                fileRow.onSelect = { [weak self] in self?.pick(row, select: true, byClick: true) }
                 view = fileRow
             }
             // No autoresizing: `resize` sets the rows' width itself, and a mask would widen them a
@@ -395,10 +397,11 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
     }
 
     /// Puts the cursor on `row`; with `select`, a file is selected.
-    private func pick(_ row: ReviewTreeRow, select: Bool) {
+    private func pick(_ row: ReviewTreeRow, select: Bool, byClick: Bool = false) {
         cursor = row.key
         if select, case .file(let file, _) = row {
             picked = file.path
+            selectedByClick = byClick
             onSelect?(file.path)
         }
         rebuild()

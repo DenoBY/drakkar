@@ -51,6 +51,9 @@ package final class FileSearch {
     package internal(set) var searchedQuery: TextQuery?
     /// True when the results stopped at the limit.
     package internal(set) var isTruncated = false
+    /// Time the query may take over the found lines; tests give it longer, as a busy machine must not
+    /// decide what they find.
+    @ObservationIgnored package var timeLimit = TextQuery.timeLimit
 
     @ObservationIgnored weak var store: FilesStore?
     @ObservationIgnored private let files: any ProjectFiles
@@ -120,7 +123,7 @@ package final class FileSearch {
             return
         }
         let ignored = store.tree(of: copy)?.ignored ?? IgnoredPaths([])
-        let found = await Self.hits(in: lines, query: query, ignored: ignored)
+        let found = await Self.hits(in: lines, query: query, ignored: ignored, within: timeLimit)
         // Re-check after await: a newer search may have started, for other text, scope, mask or copy.
         guard !Task.isCancelled, current == runs else { return }
         guard let found else {
@@ -149,7 +152,7 @@ package final class FileSearch {
     /// One hit per match: git finds the lines, the query finds the matches in each; hits in ignored files
     /// come after the others.
     ///
-    /// Runs off the main actor.
+    /// Runs off the main actor; the query gives up at `deadline`, by default `limit` after the work starts.
     ///
     /// - Returns: The hits, incomplete when plain text ran past `deadline` on very long lines; `nil` when a
     ///   regular expression did, as the expression is to blame.
@@ -158,10 +161,11 @@ package final class FileSearch {
         in lines: [GrepLine],
         query: TextQuery,
         ignored: IgnoredPaths,
-        until deadline: ContinuousClock.Instant? = nil
+        until deadline: ContinuousClock.Instant? = nil,
+        within limit: Duration = TextQuery.timeLimit
     ) async -> (hits: [SearchHit], isComplete: Bool)? {
         // The clock starts here, not at the call site: the hop to this executor must not eat the budget.
-        let deadline = deadline ?? .now + TextQuery.timeLimit
+        let deadline = deadline ?? .now + limit
         var hits: [SearchHit] = []
         var ignoredHits: [SearchHit] = []
         for line in lines {
