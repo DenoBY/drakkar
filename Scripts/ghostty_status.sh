@@ -39,7 +39,7 @@ echo "pin:    $(info "$PIN")"
 echo "main:   $(info "$MAIN")"
 echo "behind: $(g rev-list --count "$PIN..$MAIN") commits"
 zig_main=$(g show "$MAIN:build.zig.zon" | sed -n 's/.*minimum_zig_version = "\(.*\)".*/\1/p')
-echo "zig:    pinned $ZIG_PIN, main needs ${zig_main:-?}$([ "$zig_main" = "$ZIG_PIN" ] || echo '  <- bump ZIG_VERSION')"
+echo "zig:    pinned $ZIG_PIN, main needs ${zig_main:-?}$([ "$zig_main" = "$ZIG_PIN" ] || echo '  <- bump ZIG_VERSION and ZIG_SHA256 (ziglang.org/download/index.json)')"
 
 echo
 echo "== $HEADER pin..main"

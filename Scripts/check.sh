@@ -5,7 +5,7 @@
 # Prints one line per step, the errors of a failed step and the test summary;
 # the whole output goes to .build/check.log (and to the console on CI).
 set -u
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 1
 
 log=.build/check.log
 mkdir -p .build
