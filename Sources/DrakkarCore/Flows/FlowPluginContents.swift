@@ -15,8 +15,9 @@ package struct FlowPluginContents: Sendable, Hashable {
     /// Files under `bin/`, by path inside it.
     package var binFiles: [String]
     package var servers: [FlowPluginServer]
-    /// Skills, commands and agents that run commands as they load (`` !`cmd` ``) or allow tools
-    /// without asking (`allowed-tools`), as `path: what`.
+    /// Skills, commands and agents that run commands as they load (`` !`cmd` ``) or whose header
+    /// runs or allows something (`allowed-tools`, `hooks`…), as `path: what`; also a `plugin.json`
+    /// that adds them in a way Drakkar does not read.
     package var runningFiles: [String]
 
     package init(
@@ -63,13 +64,26 @@ package struct FlowPluginContents: Sendable, Hashable {
         !hooks.isEmpty || !binFiles.isEmpty || !servers.isEmpty || !runningFiles.isEmpty
     }
 
-    /// What a skill, command or agent file runs by itself, `nil` for plain text: its `allowed-tools`,
-    /// or the first `` !`command` `` (or ` ```! ` block) Claude Code runs as it loads the file.
+    /// What a skill, command or agent file runs by itself, `nil` for plain text: a header key that
+    /// runs or allows something (`allowed-tools`, `hooks`, `mcpServers`, `permissionMode`) or that
+    /// Drakkar does not know, or the first `` !`command` `` (or ` ```! ` block) Claude Code runs as it
+    /// loads the file.
     package static func runs(markdown text: String) -> String? {
         let (header, body) = Frontmatter.split(text)
         if let tools = header.value("allowed-tools") { return "allowed-tools: \(tools)" }
+        // Hooks and servers are nested YAML Drakkar does not read; the key alone says it runs.
+        if let key = header.keys.first(where: { !quietHeaderKeys.contains($0) }) { return "\(key) in its header" }
         return runs(body: body)
     }
+
+    /// Header keys of skills, commands and agents that only describe the file or what claude may do
+    /// when it asks as usual; any other key, a new one included, asks Allow.
+    private static let quietHeaderKeys: Set<String> = [
+        "name", "description", "when_to_use", "argument-hint", "arguments", "disable-model-invocation",
+        "user-invocable", "model", "effort", "context", "agent", "paths", "shell", "license", "version",
+        "metadata", "compatibility", "tools", "disallowedTools", "maxTurns", "skills", "memory", "background",
+        "isolation", "color", "initialPrompt",
+    ]
 
     /// The first `` !`command` `` (or ` ```! ` block) in the text below a header, `nil` for none.
     package static func runs(body: String) -> String? {
@@ -176,6 +190,27 @@ package struct FlowPluginContents: Sendable, Hashable {
         case inline(Data)
         /// Paths relative to the plugin's folder, such as `./config/hooks.json`.
         case files([String])
+    }
+
+    /// The files and folders `plugin.json` adds for `key` (`skills`, `commands`, `agents`), relative
+    /// to the plugin without `./` or a trailing `/`, `""` for the plugin itself; `nil` when the value
+    /// is not a path or a list of them, or names something out of the plugin.
+    package static func componentPaths(_ key: String, inManifest data: Data) -> [String]? {
+        guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], let value = object[key]
+        else { return [] }
+        guard let paths = (value as? [String]) ?? (value as? String).map({ [$0] }) else { return nil }
+        var relative: [String] = []
+        for path in paths {
+            var path = path.trimmingCharacters(in: .whitespaces)
+            while path.hasPrefix("./") { path.removeFirst(2) }
+            while path.hasSuffix("/") { path.removeLast() }
+            if path == "." { path = "" }
+            guard !path.hasPrefix("/"), !path.hasPrefix("~"), !path.split(separator: "/").contains("..") else {
+                return nil
+            }
+            relative.append(path)
+        }
+        return relative
     }
 
     /// Where the manifest puts `key` (`hooks`, `mcpServers`, `lspServers`).
@@ -392,6 +427,8 @@ package enum FlowPluginError: Error, Sendable, Hashable {
     case notImported(String)
     /// What runs changed after it was shown.
     case changedSince
+    /// A symlink in the plugin, by path, points out of it, to nothing, or around in a loop.
+    case linksOut(String)
     case exportExists(String)
     case writeFailed(String)
 
@@ -408,6 +445,7 @@ package enum FlowPluginError: Error, Sendable, Hashable {
         case .notFromGit: "It came from a folder; import it again to update."
         case .notImported(let name): "“\(name)” is not imported on this Mac."
         case .changedSince: "It changed since it was shown; look at it again."
+        case .linksOut(let path): "Not imported: \(path) links to something outside the plugin."
         case .exportExists(let path): "\(path) is there already; pick another name."
         case .writeFailed(let reason): "Couldn’t write it: \(reason)"
         }

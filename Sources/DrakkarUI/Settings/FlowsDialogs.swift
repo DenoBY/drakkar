@@ -173,13 +173,18 @@ final class FlowsDialogs {
         view.show(in: window, focus: focus)
     }
 
-    /// Takes the dialog down and its flag with it, so it does not come again, then runs `action`.
+    /// Takes the dialog down and its flag with it, so it does not come again, runs `action`, then
+    /// shows the dialog waiting next.
+    ///
+    /// The waiting one is shown from here, not by the observation: while a dialog was up, only the
+    /// flags up to the first one asked for were read, so the flag cleared here may not be watched.
     private func answer(_ dialog: FlowsDialog, then action: () -> Void) {
         guard let shown, shown.dialog == dialog else { return }
         self.shown = nil
         shown.view.close()
         model.flowsPage.close(dialog)
         action()
+        update()
     }
 
     // MARK: - Parts

@@ -172,6 +172,8 @@ package actor FileFlowStore: FlowStore {
     private var watch: Task<Void, Never>?
     /// Read with the first snapshot.
     private var approvals: FlowApprovals?
+    /// What `flow-activity.json` holds, as last written.
+    private var activity: FlowActivity?
 
     /// Creates a store; nothing is read until the first `load()`.
     ///
@@ -195,7 +197,13 @@ package actor FileFlowStore: FlowStore {
         }
         createFirstFlowIfNeeded()
         let (flows, issues) = readFlows()
+        // Lines turned on while Drakkar was not running: what it knew then is in flow-activity.json.
+        if let last = FlowActivity.read(folder: folder) {
+            activity = last
+            withdrawAllowOfOutsideChanges(to: flows) { last.newlyWorking(in: $0) }
+        }
         known = Self.bySlug(flows)
+        remember(flows)
         let loaded = makeSnapshot(flows: flows, issues: issues)
         snapshot = loaded
         return loaded
@@ -837,9 +845,12 @@ package actor FileFlowStore: FlowStore {
     /// next to the store's own write, in the same file or the same 200 ms, from slipping through.
     private func refresh() {
         let (flows, issues) = readFlows()
-        withdrawAllowOfOutsideChanges(to: flows)
+        withdrawAllowOfOutsideChanges(to: flows) { [known] flow in
+            flow.needsAllowAgain(from: known[flow.slug] ?? Flow(slug: flow.slug, name: flow.name))
+        }
         markOutsideEdits(to: flows)
         known = Self.bySlug(flows)
+        remember(flows)
         let fresh = makeSnapshot(flows: flows, issues: issues)
         guard fresh != snapshot else { return }
         snapshot = fresh
@@ -907,18 +918,30 @@ package actor FileFlowStore: FlowStore {
         }
     }
 
+    /// Keeps which lines of `flows` work in `flow-activity.json`, for the next launch to compare with.
+    private func remember(_ flows: [Flow]) {
+        let now = FlowActivity(flows: flows)
+        guard now != activity else { return }
+        do {
+            try now.write(folder: folder)
+            activity = now
+        } catch {
+            Self.log.error("Keeping the flow activity failed: \(String(describing: error), privacy: .private)")
+        }
+    }
+
     /// Withdraws the Allow of every line that runs something and that an edit outside Drakkar made
-    /// work or armed (``Flow/needsAllowAgain(from:)``), as for an agent that turns one on through
-    /// the flow tools: it then waits for Allow, `changed outside Drakkar`.
+    /// work or armed (`working`: ``Flow/needsAllowAgain(from:)`` against what the store knew), as
+    /// for an agent that turns one on through the flow tools: it then waits for Allow, `changed
+    /// outside Drakkar`.
     ///
     /// Turning the line or its set on, taking it out of a set that is off, naming a set that
     /// `flow.json` gains, turning it on or moving it inside sets that are off, or doing any of that
     /// to the role of a "when the role finishes" line all count; so does a line or flow that was
     /// not there.
-    private func withdrawAllowOfOutsideChanges(to flows: [Flow]) {
+    private func withdrawAllowOfOutsideChanges(to flows: [Flow], working: (Flow) -> [FlowLine]) {
         for flow in flows {
-            let before = known[flow.slug] ?? Flow(slug: flow.slug, name: flow.name)
-            let approved = flow.needsAllowAgain(from: before).filter { line in
+            let approved = working(flow).filter { line in
                 FlowApprovals.key(for: line, inFlow: flow.slug).map(loadedApprovals().keys.contains) == true
             }
             do {

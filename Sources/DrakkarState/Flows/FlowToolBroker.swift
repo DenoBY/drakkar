@@ -173,11 +173,12 @@ final class FlowToolBroker {
         let waiting = flows.isAwaitingApproval(id, in: flow.slug)
         let undo = flows.remember(.line(flow: flow.slug, id: id, previous: existing, written: line), by: caller.agent)
         let title = FlowChangeText.lineTitle(line, previous: existing, agent: caller.agent)
-        notify(title, flow: flow, line: id, allowing: waiting ? line : nil, undo: undo, for: caller)
+        let allowing = waiting && FlowChangeText.showsAllItRuns(line) ? line : nil
+        notify(title, flow: flow, line: id, allowing: allowing, undo: undo, for: caller)
         let note =
             waiting
             ? "Saved, but it runs a command, so it waits for the user's Allow in Drakkar and does not run until then. "
-                + "Tell the user to click Allow on the notice or in Settings › Flows."
+                + "Tell the user to click Allow \(allowing == nil ? "" : "on the notice or ")in Settings › Flows."
             : "Saved. Sessions in projects on this flow follow it; Always rules from their next start."
         let json: LSPAny = [
             "flow": .string(flow.slug),
@@ -430,6 +431,19 @@ enum FlowChangeText {
     /// `<agent> <verb> a <kind> · <name>` for `line`.
     static func title(_ agent: AgentKind, _ verb: String, line: FlowLine) -> String {
         "\(agent.name) \(verb) a \(noun(of: line)) · \(subject(of: line))"
+    }
+
+    /// Whether the title shows all `line` runs, so its notice may offer Allow: a one-line command.
+    ///
+    /// A hook, a skill or a longer command is allowed in Settings › Flows, which shows all of it.
+    static func showsAllItRuns(_ line: FlowLine) -> Bool {
+        switch line.kind {
+        case .roleDone, .messageCommand, .toolCheck, .finishCheck:
+            guard let command = FlowsPage.command(of: line) else { return false }
+            return !command.trimmingCharacters(in: .whitespacesAndNewlines).contains("\n")
+        default:
+            return false
+        }
     }
 
     /// The line's title, or its id without one.

@@ -81,7 +81,7 @@ extension SettingsModel {
                 let stage = try await work()
                 if stage.contents.needsAllow {
                     state.importNote = nil
-                    state.pluginQuestion = FlowPluginQuestion(flow: slug, stage: stage)
+                    state.ask(FlowPluginQuestion(flow: slug, stage: stage))
                 } else {
                     try await flows.addPlugin(stage, to: slug, allowing: false)
                     state.importNote = .init(flow: slug, text: "Added \(stage.contents.name).", isProblem: false)

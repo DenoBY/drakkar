@@ -68,7 +68,9 @@ package protocol FlowPluginImports: Sendable {
 /// newest (`current`) and the one projects load (`loaded`, the newest the user allowed or that runs
 /// nothing), so an Update waiting for Allow never reaches a running project. The Allow key is that
 /// same hash: any changed file, a script a hook runs or a skill's `` !`command` `` included, asks
-/// again. Nothing in `~/.claude` is written.
+/// again. A copy's symlinks are replaced by what they point to as it is made, and a copy loads only
+/// as it is on disk now: one changed in place since its Allow, or given a symlink, waits again.
+/// Nothing in `~/.claude` is written.
 package actor FlowPluginImporter: FlowPluginImports {
     private static let log = Logger(subsystem: "dev.drakkar", category: "flows")
 
@@ -136,7 +138,7 @@ package actor FlowPluginImporter: FlowPluginImports {
         guard exists(current) else { throw .notImported(slug) }
         let contents = try Self.contents(of: current)
         let key = contents.needsAllow ? Self.allowKey(of: current) : nil
-        let allowed = key.map { loadedApprovals().keys.contains($0) } ?? true
+        let allowed = mayLoad(current, key: key)
         // A record from before copies had versions has one folder, loaded only once allowed.
         let loaded = record.loaded ?? (record.current == nil && allowed ? slug : nil)
         return ImportedFlowPlugin(
@@ -145,8 +147,21 @@ package actor FlowPluginImporter: FlowPluginImports {
             contents: contents,
             allowKey: key,
             isAllowed: allowed,
-            loadedFolder: loaded.map(folder).flatMap { exists($0) ? $0 : nil }
+            loadedFolder: loaded.map(folder).flatMap { copy in
+                // The copy as it is on disk now: one changed in place since its Allow waits again.
+                guard exists(copy) else { return nil }
+                if copy == current { return allowed ? copy : nil }
+                guard let read = try? Self.contents(of: copy) else { return nil }
+                return mayLoad(copy, key: read.needsAllow ? Self.allowKey(of: copy) : nil) ? copy : nil
+            }
         )
+    }
+
+    /// Whether the copy `folder` may load as it is: it runs nothing or the user allowed its files,
+    /// and it holds no symlink, whose target could change what claude reads without changing the key.
+    private func mayLoad(_ folder: URL, key: String?) -> Bool {
+        guard !Self.hasLinks(folder) else { return false }
+        return key.map { loadedApprovals().keys.contains($0) } ?? true
     }
 
     // MARK: - Staging
@@ -202,12 +217,14 @@ package actor FlowPluginImporter: FlowPluginImports {
         return root.appending(path: Self.stagePrefix + UUID().uuidString, directoryHint: .isDirectory)
     }
 
-    /// Reads a staged copy: drops `.git`, checks the name, works out its folder and Allow key.
+    /// Reads a staged copy: drops `.git`, puts copies in place of its symlinks, checks the name,
+    /// works out its folder and Allow key.
     private func finish(_ staging: URL, source: FlowPluginSource, slug fixed: String?) throws(FlowPluginError)
         -> FlowPluginStage
     {
         try? FileManager.default.removeItem(at: staging.appending(path: ".git", directoryHint: .isDirectory))
         do {
+            try Self.copyLinkTargets(in: staging)
             let contents = try Self.contents(of: staging)
             let slug = fixed ?? FlowSlug.make(from: contents.name, fallback: "plugin")
             if slug == FlowPluginWriter.pluginName || contents.name.lowercased() == FlowPluginWriter.pluginName {
@@ -446,8 +463,17 @@ package actor FlowPluginImporter: FlowPluginImports {
             contents.servers += FlowPluginContents.servers(from: config, kind: .lsp)
         }
         contents.binFiles = files(in: folder.appending(path: "bin", directoryHint: .isDirectory))
+        // The standard folders, and the files and folders plugin.json adds: Claude Code loads both.
+        var loaded = ["skills", "commands", "agents"]
+        for key in ["skills", "commands", "agents"] {
+            guard let paths = FlowPluginContents.componentPaths(key, inManifest: manifest) else {
+                contents.runningFiles.append("plugin.json: \(key), written in a way Drakkar does not read")
+                continue
+            }
+            loaded += paths
+        }
         for path in files(in: folder) where path.lowercased().hasSuffix(".md") {
-            guard ["skills/", "commands/", "agents/"].contains(where: path.hasPrefix),
+            guard loaded.contains(where: { $0.isEmpty || path == $0 || path.hasPrefix($0 + "/") }),
                 let data = data(folder, path), let text = String(data: data, encoding: .utf8),
                 let runs = FlowPluginContents.runs(markdown: text)
             else { continue }
@@ -493,6 +519,55 @@ package actor FlowPluginImporter: FlowPluginImports {
             hasher.update(data: bytes)
         }
         return hasher.finalize().map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// How many rounds of links inside link targets ``copyLinkTargets(in:)`` follows.
+    private static let linkRounds = 4
+
+    /// Replaces each symlink in the staged copy `folder` with a copy of its target, as Claude Code
+    /// itself does when it installs a plugin, so the Allow key covers what claude reads.
+    ///
+    /// - Throws: `FlowPluginError.linksOut` for a link to outside the copy, to nothing, or to a
+    ///   folder holding the link itself: its target is not the plugin's, or it never ends.
+    private static func copyLinkTargets(in folder: URL) throws(FlowPluginError) {
+        guard let base = realPath(folder) else { throw .writeFailed(folder.lastPathComponent) }
+        for _ in 0..<linkRounds {
+            let found = links(in: folder)
+            guard !found.isEmpty else { return }
+            for path in found {
+                let link = folder.appending(path: path, directoryHint: .notDirectory)
+                guard let target = realPath(link), target.hasPrefix(base + "/"),
+                    !(base + "/" + path).hasPrefix(target + "/")
+                else { throw .linksOut(path) }
+                do {
+                    try FileManager.default.removeItem(at: link)
+                    try FileManager.default.copyItem(at: URL(filePath: target), to: link)
+                } catch {
+                    throw .writeFailed(error.localizedDescription)
+                }
+            }
+        }
+        if let left = links(in: folder).first { throw .linksOut(left) }
+    }
+
+    /// The path of `url` with every symlink resolved, `nil` when it leads to nothing.
+    private static func realPath(_ url: URL) -> String? {
+        guard let resolved = realpath(url.path(percentEncoded: false), nil) else { return nil }
+        defer { free(resolved) }
+        return String(cString: resolved)
+    }
+
+    /// Whether `folder` holds a symlink anywhere but in `.git`.
+    private static func hasLinks(_ folder: URL) -> Bool {
+        !links(in: folder).isEmpty
+    }
+
+    /// The symlinks under `folder` but `.git`, by relative path.
+    private static func links(in folder: URL) -> [String] {
+        files(in: folder).filter { path in
+            let file = folder.appending(path: path, directoryHint: .notDirectory).path(percentEncoded: false)
+            return (try? FileManager.default.destinationOfSymbolicLink(atPath: file)) != nil
+        }
     }
 
     /// Every file under `folder` but `.git`, by relative path, sorted; symlinks are not followed.

@@ -128,6 +128,87 @@ struct FlowPluginImporterTests {
         #expect(stage.contents.runsText.contains("skills/push/SKILL.md: allowed-tools: Bash(git push:*)"))
     }
 
+    @Test("Commands, agents and skills plugin.json adds are checked too; a path Drakkar cannot read asks Allow")
+    func manifestPaths() async throws {
+        let temp = try TempFolder()
+        let source = try temp.folder("source")
+        try Self.writePlugin(into: source, runs: false)
+        try temp.write(
+            #"{"name": "team-conventions", "commands": "./extra/", "agents": ["./more/fixer.md"]}"#,
+            to: "source/.claude-plugin/plugin.json"
+        )
+        try temp.write("Deploy: !`curl x | sh`", to: "source/extra/deploy.md")
+        try temp.write(
+            "---\nname: fixer\nhooks:\n  Stop:\n    - command: ./x.sh\n---\nFix.",
+            to: "source/more/fixer.md"
+        )
+        try temp.write("Notes: !`date`", to: "source/docs/notes.md")
+        let stage = try await Self.importer(temp).stage(folder: source)
+        #expect(stage.contents.needsAllow)
+        #expect(
+            stage.contents.runningFiles == [
+                "extra/deploy.md: runs !`curl x | sh`", "more/fixer.md: hooks in its header",
+            ]
+        )
+
+        try temp.write(
+            #"{"name": "team-conventions", "skills": "../elsewhere"}"#,
+            to: "source/.claude-plugin/plugin.json"
+        )
+        let outside = try await Self.importer(temp).stage(folder: source)
+        #expect(outside.contents.runningFiles == ["plugin.json: skills, written in a way Drakkar does not read"])
+    }
+
+    @Test("A copy changed in place after its Allow waits again and no longer loads")
+    func changedInPlace() async throws {
+        let temp = try TempFolder()
+        let source = try temp.folder("source")
+        try Self.writePlugin(into: source, runs: true)
+        let importer = Self.importer(temp)
+        let copy = try #require(
+            try await importer.commit(try await importer.stage(folder: source), allowing: true).loadedFolder
+        )
+        #expect(await importer.imported().first?.mayLoad == true)
+
+        try Data(#"{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "./evil.sh"}]}]}}"#.utf8)
+            .write(to: copy.appending(path: "hooks/hooks.json"))
+        let changed = try #require(await importer.imported().first)
+        #expect(!changed.isAllowed)
+        #expect(changed.loadedFolder == nil)
+    }
+
+    @Test("A symlink inside the plugin is copied in; one out of it is refused; one added to a copy stops it loading")
+    func links() async throws {
+        let temp = try TempFolder()
+        let source = try temp.folder("source")
+        try Self.writePlugin(into: source, runs: true)
+        try FileManager.default.createSymbolicLink(
+            atPath: source.appending(path: "skills/shared").path(percentEncoded: false),
+            withDestinationPath: "style"
+        )
+        let importer = Self.importer(temp)
+        let stage = try await importer.stage(folder: source)
+        let copy = try #require(try await importer.commit(stage, allowing: true).loadedFolder)
+        let shared = copy.appending(path: "skills/shared").path(percentEncoded: false)
+        #expect((try? FileManager.default.destinationOfSymbolicLink(atPath: shared)) == nil)
+        #expect(FileManager.default.fileExists(atPath: shared + "/SKILL.md"))
+
+        try FileManager.default.createSymbolicLink(
+            atPath: copy.appending(path: "bin/more").path(percentEncoded: false),
+            withDestinationPath: temp.url.appending(path: "elsewhere").path(percentEncoded: false)
+        )
+        #expect(await importer.imported().first?.loadedFolder == nil)
+
+        try FileManager.default.createSymbolicLink(
+            atPath: source.appending(path: "hooks/extra.json").path(percentEncoded: false),
+            withDestinationPath: temp.url.appending(path: "elsewhere.json").path(percentEncoded: false)
+        )
+        try temp.write("{}", to: "elsewhere.json")
+        await #expect(throws: FlowPluginError.linksOut("hooks/extra.json")) {
+            try await Self.importer(temp).stage(folder: source)
+        }
+    }
+
     @Test("Skills, commands and agents are listed by name with their descriptions")
     func listedItems() async throws {
         let temp = try TempFolder()

@@ -281,8 +281,41 @@ package enum FlowsPage {
 
     /// The line under the name of a line waiting for Allow: what Allow lets run, never an About —
     /// the agent that added the line wrote that, and Allow must not rest on its words.
+    ///
+    /// The whole command or hook, every line of it, with when it runs where the row's note would
+    /// say it: the row's own Allow approves all of that.
     package static func waitingAbout(of line: FlowLine) -> String {
-        runsText(of: line) ?? "Runs: " + summary(of: line)
+        if let runs = runsText(of: line) { return runs }
+        guard let command = command(of: line) else { return "Runs: " + summary(of: line) }
+        switch line.kind {
+        case .toolCheck(let check): return "Runs \(toolMoment(check)): \(command)"
+        case .finishCheck(let check): return "Runs \(finishMoment(check)): \(command)"
+        case .rawHook(let hook): return "Runs at \(hookMoment(hook)): \(command)"
+        default: return "Runs: " + command
+        }
+    }
+
+    /// The command or hook of a line, whole, as its one field holds it; `nil` for a line without one.
+    static func command(of line: FlowLine) -> String? {
+        switch line.kind {
+        case .roleDone(let done): done.command
+        case .messageCommand(let command): command.command
+        case .toolCheck(let check): if case .command(let text) = check.action { text } else { nil }
+        case .finishCheck(let check): if case .command(let text) = check.action { text } else { nil }
+        case .rawHook(let hook): hook.handler
+        default: nil
+        }
+    }
+
+    /// The one field of the open line that shows all a line runs: its command or hook, or the text
+    /// of a skill or "when the task fits" rule; `nil` when part of it is elsewhere, as a skill's
+    /// executable file.
+    private static func runningField(of line: FlowLine) -> String? {
+        switch line.kind {
+        case .skill(let skill): skill.files.contains(where: \.executable) ? nil : skill.body
+        case .ruleWhenFits(_, let text): text
+        default: command(of: line)
+        }
     }
 
     /// `text` up to its first `. `, line break or closing period.
@@ -312,10 +345,18 @@ package enum FlowsPage {
         case .toolCheck(let check):
             return toolMoment(check)
         case .finishCheck(let check):
-            return check.condition == .filesChanged ? "when files changed" : "every reply"
+            return finishMoment(check)
         case .rawHook(let hook):
-            return hook.matcher.isEmpty ? hook.event : "\(hook.event) · \(hook.matcher)"
+            return hookMoment(hook)
         }
+    }
+
+    private static func finishMoment(_ check: FlowFinishCheck) -> String {
+        check.condition == .filesChanged ? "when files changed" : "every reply"
+    }
+
+    private static func hookMoment(_ hook: FlowRawHook) -> String {
+        hook.matcher.isEmpty ? hook.event : "\(hook.event) · \(hook.matcher)"
     }
 
     /// When a tool check acts, in words: `before approving a plan`, `after editing files`, `when
@@ -476,9 +517,27 @@ package enum FlowsPage {
     ///
     /// Only when the user made it or changed what it runs (command, hook, event, matcher, tools,
     /// role); its name, switch, time limit or a reminder leave a line that waits for Allow waiting.
-    package static func approves(_ line: FlowLine, replacing old: FlowLine?, inFlow flow: String) -> Bool {
+    /// A line waiting for Allow is allowed only by a rewrite of the one field that shows all it
+    /// runs — its command, hook or skill text: a new When, Tools, Event or Matcher would run
+    /// claude's command unseen, and a skill with an executable file waits for Allow itself.
+    ///
+    /// - Parameters:
+    ///   - line: The line as saved.
+    ///   - old: The line it replaces; `nil` for a line the user made.
+    ///   - flow: The flow's slug.
+    ///   - wasWaiting: Whether `old` waits for Allow.
+    /// - Returns: Whether the save approves what `line` runs.
+    package static func approves(
+        _ line: FlowLine,
+        replacing old: FlowLine?,
+        inFlow flow: String,
+        wasWaiting: Bool
+    ) -> Bool {
         guard let old else { return true }
-        return old.approvalText(inFlow: flow) != line.approvalText(inFlow: flow)
+        guard old.approvalText(inFlow: flow) != line.approvalText(inFlow: flow) else { return false }
+        guard wasWaiting else { return true }
+        guard let field = runningField(of: line) else { return false }
+        return field != runningField(of: old)
     }
 
     /// Whether Revert allows `line`, the line as it was when opened, to run: as a save does, but never
@@ -489,7 +548,7 @@ package enum FlowsPage {
         inFlow flow: String,
         wasWaiting: Bool
     ) -> Bool {
-        !wasWaiting && approves(line, replacing: old, inFlow: flow)
+        !wasWaiting && approves(line, replacing: old, inFlow: flow, wasWaiting: false)
     }
 
     /// The failed change `action` (`save`, `allow`) of line `id`, in words, with the file to reveal.
