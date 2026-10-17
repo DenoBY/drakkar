@@ -524,7 +524,8 @@ extension ReviewStore {
     /// when the removal stopped.
     func report(_ result: RemovalResult, name: String, undo: DeleteUndo?) -> Bool {
         var title: String?
-        var details: [String] = []
+        // After Undo the agent's edit is not where it was: it says where to look.
+        var details = result.steps.compactMap(\.setAside).map { "\($0.file) moved to \($0.folder)/." }
         var stopped: String?
         var teardownFailed = false
         for done in result.steps {
@@ -560,8 +561,13 @@ extension ReviewStore {
                 teardownFailed: teardownFailed,
                 undo: undo
             )
-        } else if let undo {
-            notice = .deleted(title: "\(name) deleted", detail: "", teardownFailed: false, undo: undo)
+        } else if undo != nil || !details.isEmpty {
+            notice = .deleted(
+                title: "\(name) deleted",
+                detail: details.joined(separator: " "),
+                teardownFailed: false,
+                undo: undo
+            )
         }
         return true
     }

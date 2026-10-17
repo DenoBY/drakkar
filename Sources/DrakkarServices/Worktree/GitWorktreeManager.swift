@@ -243,7 +243,7 @@ package struct GitWorktreeManager: WorktreeManager {
                 preferences: preferences,
                 in: CommandPlace(workspace: workspace.path, project: project, use: .setup),
                 environment: Self.scriptEnvironment(name: workspace.name, linked: linked, ports: ports)
-            )
+            ).outcome
         }
         return created
     }
@@ -259,7 +259,7 @@ package struct GitWorktreeManager: WorktreeManager {
             preferences: preferences,
             in: CommandPlace(workspace: workspace, project: project, use: .setup),
             environment: await scriptEnvironment(of: workspace)
-        )
+        ).outcome
     }
 
     private func chooseName(_ chosen: String?, in project: URL, layout: WorktreeLayout) async throws -> String {
@@ -333,33 +333,39 @@ package struct GitWorktreeManager: WorktreeManager {
     /// `.drakkar/`: the workspace's branch or its agent may have changed the scripts it calls. One from
     /// the repository runs only when that copy is exactly what was approved. Uncommitted changes there
     /// are never erased for it: setup does not run then, teardown moves them aside first.
+    ///
+    /// - Returns: How the command ended, and where the workspace's own `.drakkar/` went if it was moved aside.
     private func run(
         _ command: String,
         settings: ProjectWorkspaceSettings,
         preferences: ProjectPreferences,
         in place: CommandPlace,
         environment: [String: String]
-    ) async -> SetupOutcome {
-        let workspace = place.workspace
+    ) async -> (outcome: SetupOutcome, setAside: SetAsideScripts?) {
         var approved: WorkspaceCommands?
         if case .repository(let commands) = settings.commandSource {
             if let problem = DrakkarFolder.problem(in: commands.files) {
-                return .couldNotStart(reason: problem)
+                return (.couldNotStart(reason: problem), nil)
             }
             if let approval = settings.approvalNeeded(for: command, preferences: preferences) {
-                return approval
+                return (approval, nil)
             }
             approved = commands
         }
-        if let refusal = await scriptsRefusal(approved: approved, in: place) {
-            return refusal
+        let scripts = await prepareScripts(approved: approved, in: place)
+        if let refusal = scripts.refusal {
+            return (refusal, scripts.setAside)
         }
         let request = ProcessRequest(
             executable: shell,
             arguments: ["-l", "-c", command],
-            currentDirectory: workspace,
+            currentDirectory: place.workspace,
             environment: environment
         )
+        return (await Self.outcome(of: request, runner: runner), scripts.setAside)
+    }
+
+    private static func outcome(of request: ProcessRequest, runner: any ProcessRunner) async -> SetupOutcome {
         do {
             return .finished(try await runner.run(request))
         } catch is CancellationError {
@@ -378,22 +384,24 @@ package struct GitWorktreeManager: WorktreeManager {
     /// - Parameters:
     ///   - approved: The repository's approved commands, whose fingerprints the copy must match.
     ///   - place: Where the command runs.
-    /// - Returns: Why the command must not run, `nil` when it may.
-    private func scriptsRefusal(
+    /// - Returns: Why the command must not run, `nil` when it may, and where the workspace's own
+    ///   `.drakkar/` went if it was moved aside.
+    private func prepareScripts(
         approved: WorkspaceCommands?,
         in place: CommandPlace
-    ) async -> SetupOutcome? {
+    ) async -> (refusal: SetupOutcome?, setAside: SetAsideScripts?) {
         switch await copyDrakkarFolder(from: place.project, to: place.workspace, for: place.use) {
-        case .done:
-            guard let approved, DrakkarFolder.fingerprints(in: place.workspace) != approved.files else { return nil }
-            return .couldNotStart(
-                reason: "\(DrakkarFolder.name)/ is not the approved version (the main checkout's changed meanwhile)."
-            )
+        case .done(let setAside):
+            guard let approved, DrakkarFolder.fingerprints(in: place.workspace) != approved.files else {
+                return (nil, setAside)
+            }
+            let reason = "\(DrakkarFolder.name)/ is not the approved version (the main checkout's changed meanwhile)."
+            return (.couldNotStart(reason: reason), setAside)
         case .kept(let path):
-            return .keptChanges(path: path)
+            return (.keptChanges(path: path), nil)
         case .failed(let failures):
             let reason = failures.first.map { "\($0.path): \($0.reason)" } ?? ""
-            return .couldNotStart(reason: "\(DrakkarFolder.name)/ is not the main checkout's (\(reason)).")
+            return (.couldNotStart(reason: "\(DrakkarFolder.name)/ is not the main checkout's (\(reason))."), nil)
         }
     }
 
@@ -441,6 +449,7 @@ package struct GitWorktreeManager: WorktreeManager {
         session: inout TrashSession?
     ) async -> RemovalStepResult {
         let outcome: RemovalStepResult.Outcome
+        var setAside: SetAsideScripts?
         do {
             switch step {
             case .deleteBranch(let branch, _) where session?.deferredBranches.contains(branch) == true:
@@ -450,15 +459,15 @@ package struct GitWorktreeManager: WorktreeManager {
                 let settings = ProjectWorkspaceSettings.read(project: project, preferences: preferences)
                 if let command = settings.teardown {
                     let environment = await scriptEnvironment(of: worktree)
-                    outcome = .teardown(
-                        await run(
-                            command,
-                            settings: settings,
-                            preferences: preferences,
-                            in: CommandPlace(workspace: worktree, project: project, use: .teardown),
-                            environment: environment
-                        )
+                    let teardown = await run(
+                        command,
+                        settings: settings,
+                        preferences: preferences,
+                        in: CommandPlace(workspace: worktree, project: project, use: .teardown),
+                        environment: environment
                     )
+                    outcome = .teardown(teardown.outcome)
+                    setAside = teardown.setAside
                 } else {
                     outcome = .done
                 }
@@ -484,15 +493,15 @@ package struct GitWorktreeManager: WorktreeManager {
         } catch {
             outcome = .failed(reason: Self.reason(error))
         }
-        return RemovalStepResult(step: step, outcome: outcome)
+        return RemovalStepResult(step: step, outcome: outcome, setAside: setAside)
     }
 
     /// Moves a worktree into the trash, or removes it with git when it cannot go there.
     ///
     /// Re-checked right before, after the plan and the teardown: an agent or the teardown may have
     /// changed files since the user confirmed, and only the `confirmed` ones may go. The `.drakkar/`
-    /// Drakkar copied for the teardown is its own change; the `.drakkar.kept/` it moved aside goes to
-    /// the trash, so it stops only an erase for good.
+    /// Drakkar copied for the teardown is its own change; the `.drakkar.kept/` it moved aside, which git
+    /// does not see, goes to the trash, so it stops only an erase for good.
     private func remove(
         _ step: PlannedRemoval,
         in project: URL,
@@ -518,7 +527,7 @@ package struct GitWorktreeManager: WorktreeManager {
             session = current
             return .done
         }
-        if let first = unconfirmed.first {
+        if let first = unconfirmed.first ?? Self.setAsideFolder(in: worktree) {
             return refusal(first)
         }
         try await git.removeWorktree(at: worktree, force: step.force, in: project)

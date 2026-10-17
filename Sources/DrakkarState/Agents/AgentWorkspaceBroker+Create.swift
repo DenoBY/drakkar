@@ -27,19 +27,20 @@ extension AgentWorkspaceBroker {
         case .failure(let error): return .error(error.message)
         }
         let project = info.project
-        var requests: [ChildWorkspaceRequest] = []
-        for task in tasks {
-            requests.append(await Self.resolvingMain(Self.request(from: task), in: project))
-        }
-        let key = CreationCall.Key(agentID: agentID, parent: ObjectIdentifier(info.workspace), requests: requests)
+        let asked = tasks.map(Self.request(from:))
+        let key = CreationCall.Key(agentID: agentID, parent: ObjectIdentifier(info.workspace), requests: asked)
         forgetOldCreationCalls()
         let call: CreationCall
         if let earlier = creationCalls[key] {
             call = earlier
         } else {
             // Kept before the first await: the same call arriving meanwhile joins this one.
-            call = CreationCall(count: requests.count)
+            call = CreationCall(count: asked.count)
             creationCalls[key] = call
+            var requests: [ChildWorkspaceRequest] = []
+            for request in asked {
+                requests.append(await Self.resolvingMain(request, in: project))
+            }
             let fromParent = tasks.contains { $0.base == .parent }
             call.leftBehind = fromParent ? await uncommittedNote(of: info.workspace, in: project) : nil
             call.start(project: project, parent: info.workspace, requests: requests, asker: info.tab)

@@ -488,8 +488,22 @@ struct WorktreeManagerTests {
         )
         #expect(result.completed)
         #expect((try? String(contentsOf: mark, encoding: .utf8)) == "new\n")
+        #expect(result.steps.first?.setAside == SetAsideScripts(file: ".drakkar/teardown.sh", folder: ".drakkar.kept"))
         let trashed = try #require(result.trashed.first).trashedFolder
         #expect(project.repo.read(".drakkar.kept/teardown.sh", in: trashed)?.contains("agent") == true)
+        // An agent's `git add -A` leaves it out.
+        #expect(project.repo.read(".git/info/exclude")?.contains("/.drakkar.kept*/") == true)
+    }
+
+    @Test("Only .drakkar.kept and .drakkar.kept-<number> are folders a teardown moved aside")
+    func setAsideNames() {
+        #expect(DrakkarFolder.isSetAside(".drakkar.kept/teardown.sh"))
+        #expect(DrakkarFolder.isSetAside(".drakkar.kept-12/a"))
+        #expect(DrakkarFolder.isSetAside(".drakkar.kept"))
+        #expect(!DrakkarFolder.isSetAside(".drakkar.kept-/a"))
+        #expect(!DrakkarFolder.isSetAside(".drakkar.kept-x/a"))
+        #expect(!DrakkarFolder.isSetAside(".drakkar.keptsecret/a"))
+        #expect(!DrakkarFolder.isSetAside("src/.drakkar.kept/a"))
     }
 
     @Test("Teardown that cannot move the rewrite aside does not run and says so")

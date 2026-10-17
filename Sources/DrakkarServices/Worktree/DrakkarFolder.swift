@@ -31,10 +31,14 @@ package enum DrakkarFolder {
         path == name || path.hasPrefix(name + "/")
     }
 
-    /// Returns true for a path inside a folder a teardown moved aside, as git prints it.
+    /// Returns true for a folder a teardown moved aside, `.drakkar.kept` or `.drakkar.kept-<n>`, or a path
+    /// inside one, as git prints it.
     static func isSetAside(_ path: String) -> Bool {
-        guard let first = path.split(separator: "/").first else { return false }
-        return first == keptName || first.hasPrefix(keptName + "-")
+        guard let first = path.split(separator: "/").first, first.hasPrefix(keptName) else { return false }
+        let rest = first.dropFirst(keptName.count)
+        guard !rest.isEmpty else { return true }
+        let number = rest.dropFirst()
+        return rest.first == "-" && !number.isEmpty && number.allSatisfy { $0.isASCII && $0.isNumber }
     }
 
     /// Why commands with these fingerprints must not run, `nil` when every file was read.

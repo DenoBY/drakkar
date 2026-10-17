@@ -21,7 +21,8 @@ struct CommandPlace {
 
 /// How making a workspace's `.drakkar/` the main checkout's went.
 enum DrakkarFolderCopy: Equatable {
-    case done
+    /// The main checkout's is in place; `setAside` tells where the workspace's own went first, if anywhere.
+    case done(setAside: SetAsideScripts?)
     /// The file was changed in the workspace and stays where it is: nothing was copied.
     case kept(path: String)
     /// These files could not be copied.
@@ -43,7 +44,7 @@ extension GitWorktreeManager {
     {
         let wanted = DrakkarFolder.contents(in: project)
         let current = DrakkarFolder.contents(in: workspace)
-        guard !wanted.isEmpty, current != wanted else { return .done }
+        guard !wanted.isEmpty, current != wanted else { return .done(setAside: nil) }
         let record: URL
         let unsaved: String?
         do {
@@ -54,8 +55,12 @@ extension GitWorktreeManager {
         }
         // Re-check after await: what git was asked about must be what the copy replaces.
         guard DrakkarFolder.contents(in: workspace) == current else { return .kept(path: DrakkarFolder.name) }
+        var setAside: SetAsideScripts?
         if let unsaved {
-            guard use == .teardown, Self.setAside(in: workspace) else { return .kept(path: unsaved) }
+            guard use == .teardown else { return .kept(path: unsaved) }
+            await excludeSetAside(in: workspace)
+            guard let folder = Self.setAside(in: workspace) else { return .kept(path: unsaved) }
+            setAside = SetAsideScripts(file: unsaved, folder: folder)
         }
         let failures = await DrakkarFolder.mirror(from: project, to: workspace)
         guard failures.isEmpty else { return .failed(failures) }
@@ -65,7 +70,26 @@ extension GitWorktreeManager {
             // Without the note the next copy finds the files untracked and leaves them.
             Self.folderLog.error("Noting the copied .drakkar failed: \(String(describing: error), privacy: .private)")
         }
-        return .done
+        return .done(setAside: setAside)
+    }
+
+    /// Keeps the folders a teardown moves aside out of git, so an agent's `git add -A` does not commit them.
+    private func excludeSetAside(in workspace: URL) async {
+        do {
+            try await WorkspaceFiles.excludeSetAsideScripts(
+                excludeFile: try await git.gitPath("info/exclude", in: workspace)
+            )
+        } catch {
+            // The folder still goes aside: it shows as untracked, which costs nothing but a line in status.
+            Self.folderLog.error("Excluding .drakkar.kept failed: \(String(describing: error), privacy: .private)")
+        }
+    }
+
+    /// The first folder a teardown moved aside in `worktree`, `nil` when there is none.
+    static func setAsideFolder(in worktree: URL) -> String? {
+        // A folder that cannot be listed cannot be erased either: git fails on it the same way.
+        let entries = (try? FileManager.default.contentsOfDirectory(atPath: worktree.path(percentEncoded: false))) ?? []
+        return entries.sorted().first(where: DrakkarFolder.isSetAside)
     }
 
     /// Returns true when the workspace's `.drakkar/` is exactly what Drakkar last copied there: its
@@ -103,8 +127,8 @@ extension GitWorktreeManager {
 
     /// Moves the workspace's `.drakkar/` to a free `.drakkar.kept`, `.drakkar.kept-2`, … beside it.
     ///
-    /// - Returns: False when it could not be moved; it is left as it was then.
-    private static func setAside(in workspace: URL) -> Bool {
+    /// - Returns: The folder's new name, `nil` when it could not be moved; it is left as it was then.
+    private static func setAside(in workspace: URL) -> String? {
         let fileManager = FileManager.default
         let folder = workspace.appending(path: DrakkarFolder.name, directoryHint: .isDirectory)
         var number = 1
@@ -114,10 +138,10 @@ extension GitWorktreeManager {
             if !fileManager.fileExists(atPath: aside.path(percentEncoded: false)) {
                 do {
                     try fileManager.moveItem(at: folder, to: aside)
-                    return true
+                    return name
                 } catch {
                     folderLog.error("Moving .drakkar aside failed: \(String(describing: error), privacy: .private)")
-                    return false
+                    return nil
                 }
             }
             number += 1
