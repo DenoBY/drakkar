@@ -9,6 +9,15 @@ enum DiskVersion: Equatable {
     case unreadable(String)
 }
 
+/// What decides a tab's change base: the file, the commit of its copy, the main checkout's commit
+/// for a workspace (the fork point follows it) and whether git knows the file.
+struct ChangeBaseCommits: Equatable {
+    var path: String
+    var head: String
+    var mainHead: String?
+    var isUntracked: Bool
+}
+
 extension FilesStore {
     /// Pause in typing after which unsaved edits go to disk on their own.
     static let autosaveDelay = Duration.milliseconds(1200)

@@ -8,6 +8,12 @@ import Synchronization
 struct FakeRepository: Sendable {
     var isGit = true
     var hasCommits = true
+    /// The commit `status` reports as checked out.
+    var head = "abc"
+    /// The commit `status` reports in a folder, by folder name, where it is not `head`.
+    var heads: [String: String] = [:]
+    /// What `merge-base` answers.
+    var mergeBase: String?
     var branch = "main"
     var changes = 2
     /// Untracked paths `status` reports besides the `changes` modified files.
@@ -79,7 +85,12 @@ final class FakeGit: GitClient, Sendable {
             (0..<state.changes).map { FileChange(path: "f\($0)", kind: .modified) }
             + state.unmerged.map { FileChange(path: $0, kind: .conflicted) }
             + state.untracked.map { FileChange(path: $0, kind: .untracked) }
-        return StatusSnapshot(branch: state.branch, head: state.hasCommits ? "abc" : nil, ahead: 1, changes: changes)
+        return StatusSnapshot(
+            branch: state.branch,
+            head: state.hasCommits ? state.heads[repository.lastPathComponent] ?? state.head : nil,
+            ahead: 1,
+            changes: changes
+        )
     }
 
     func diff(_ target: DiffTarget, paths: [String], contextLines: Int, in repository: URL) async throws -> [FileDiff] {
@@ -92,7 +103,9 @@ final class FakeGit: GitClient, Sendable {
         return [DiffStat(path: "f", additions: 5, deletions: 2)]
     }
 
-    func mergeBase(_ first: String, _ second: String, in repository: URL) async throws -> String? { nil }
+    func mergeBase(_ first: String, _ second: String, in repository: URL) async throws -> String? {
+        self.repository.withLock { $0.mergeBase }
+    }
     func commitCount(_ revisions: String, in repository: URL) async throws -> Int { 0 }
     func log(_ query: LogQuery, in repository: URL) async throws -> [Commit] { self.repository.withLock { $0.commits } }
     func refs(in repository: URL) async throws -> [BranchRef] {

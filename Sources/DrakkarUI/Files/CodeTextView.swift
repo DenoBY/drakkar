@@ -502,8 +502,6 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
             commands?.codeViewSave()
         case ("f", .command):
             commands?.codeViewFind(replace: false)
-        case ("f", [.command, .option]):
-            commands?.codeViewFind(replace: true)
         case ("g", .command):
             commands?.codeViewFindNext(backwards: false)
         case ("g", [.command, .shift]):

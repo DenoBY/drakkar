@@ -177,23 +177,6 @@ package final class FilesStatusBar: Surface {
         language.isHidden = !shows || !fit.showsLanguage
         language.toolTip = fit.showsFormat ? nil : format.stringValue
 
-        var x = start
-        if !copy.isHidden {
-            place(copy, x: x, height: height, width: fit.copyWidth)
-            x += fit.copyWidth + gap
-        }
-        if shows {
-            let pathWidth = measure(fit.path)
-            place(path, x: x, height: height, width: pathWidth)
-            x += pathWidth + gap
-            if !stat.isHidden {
-                let statWidth = stat.fittingWidth
-                place(stat, x: x, height: height, width: statWidth)
-                x += statWidth + gap
-            }
-            // The dot has no text inset: it starts where the text of a label would.
-            save.frame = NSRect(x: x + DesignTokens.Space.s2, y: 0, width: save.fittingWidth, height: height)
-        }
         var right = bounds.width - padding
         if !server.isHidden {
             let width = server.fittingWidth
@@ -204,6 +187,26 @@ package final class FilesStatusBar: Surface {
             let width = label.fittingWidth
             place(label, x: right - width, height: height, width: width)
             right -= width + gap
+        }
+        var x = start
+        if !copy.isHidden {
+            place(copy, x: x, height: height, width: fit.copyWidth)
+            x += fit.copyWidth + gap
+        }
+        if shows {
+            let statWidth = stat.isHidden ? 0 : stat.fittingWidth + gap
+            // Narrower than every step of the fit, the file name gives way with a "…" rather than
+            // run under Ln, Col.
+            let room = right - x - gap - statWidth - save.fittingWidth
+            let pathWidth = max(0, min(measure(fit.path), room))
+            place(path, x: x, height: height, width: pathWidth)
+            x += pathWidth + gap
+            if !stat.isHidden {
+                place(stat, x: x, height: height, width: stat.fittingWidth)
+                x += statWidth
+            }
+            // The dot has no text inset: it starts where the text of a label would.
+            save.frame = NSRect(x: x + DesignTokens.Space.s2, y: 0, width: save.fittingWidth, height: height)
         }
     }
 }

@@ -131,12 +131,20 @@ actor LanguageServerProcess: RPCTransport {
     func stderrTail(waitingUpTo wait: Duration = .zero) async -> String {
         if wait > .zero {
             let drain = stderrDrain
-            await withTaskGroup(of: Void.self) { group in
-                group.addTask { await drain.value }
-                group.addTask { try? await Task.sleep(for: wait) }
-                await group.next()
-                group.cancelAll()
+            // `drain.value` does not end on cancellation, so a task group would wait for it past the
+            // limit, for as long as a server whose connection broke runs on with stderr open. The
+            // waiting task ends with stderr, when the process does.
+            let (ended, end) = AsyncStream.makeStream(of: Never.self)
+            Task {
+                await drain.value
+                end.finish()
             }
+            let timer = Task {
+                try? await Task.sleep(for: wait)
+                end.finish()
+            }
+            for await _ in ended {}
+            timer.cancel()
         }
         return await stderr.text()
     }
@@ -170,8 +178,11 @@ actor LanguageServerProcess: RPCTransport {
 }
 
 /// The last lines of a stream of text output.
-private actor OutputTail {
+actor OutputTail {
     private static let lineLimit = 20
+    /// Bytes of one line kept at most: a server printing progress without newlines must not grow it
+    /// for as long as it runs.
+    static let lineByteLimit = 4096
     private var lines: [String] = []
     /// Bytes after the last newline; kept raw because a chunk can end inside a UTF-8 character.
     private var partialLine = Data()
@@ -179,12 +190,22 @@ private actor OutputTail {
     func append(_ chunk: Data) {
         partialLine.append(chunk)
         while let newline = partialLine.firstIndex(of: 0x0A) {
-            lines.append(Self.decode(partialLine[partialLine.startIndex..<newline]))
+            lines.append(Self.decode(Self.ending(of: partialLine[partialLine.startIndex..<newline])))
             partialLine = Data(partialLine[partialLine.index(after: newline)...])
         }
+        if partialLine.count > Self.lineByteLimit { partialLine = Data(Self.ending(of: partialLine[...])) }
         if lines.count > Self.lineLimit {
             lines.removeFirst(lines.count - Self.lineLimit)
         }
+    }
+
+    /// The last ``lineByteLimit`` bytes of a line, starting on a character boundary.
+    static func ending(of line: Data.SubSequence) -> Data.SubSequence {
+        var ending = line.suffix(lineByteLimit)
+        while let first = ending.first, ending.count < line.count, first & 0xC0 == 0x80 {
+            ending = ending.dropFirst()
+        }
+        return ending
     }
 
     func text() -> String {

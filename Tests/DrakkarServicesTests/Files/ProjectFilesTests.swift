@@ -100,6 +100,14 @@ struct ProjectFilesTests {
         await #expect(throws: ProjectFilesError.alreadyExists("run.sh")) { try await files.createFile(script) }
         try await files.createFile(folder.url.appending(path: "new/empty.txt"))
         #expect(folder.exists("new/empty.txt"))
+        // A dangling link is invisible to a look at the path, so only an exclusive create refuses it.
+        let link = folder.url.appending(path: "link.txt")
+        try FileManager.default.createSymbolicLink(
+            atPath: link.path(percentEncoded: false),
+            withDestinationPath: "gone.txt"
+        )
+        await #expect(throws: ProjectFilesError.alreadyExists("link.txt")) { try await files.createFile(link) }
+        #expect(!folder.exists("gone.txt"))
         try await files.move(script, to: folder.url.appending(path: "start.sh"))
         #expect(folder.exists("start.sh") && !folder.exists("run.sh"))
     }

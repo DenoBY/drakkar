@@ -165,6 +165,32 @@ private final class FileTabView: Surface {
 
 // MARK: - Banner
 
+/// Calls `tick` every 5 seconds while it runs, so that "10 s ago" in a bar stays true.
+final class AgeClock {
+    private let tick: () -> Void
+    private var task: Task<Void, Never>?
+
+    init(_ tick: @escaping () -> Void) {
+        self.tick = tick
+    }
+
+    func start() {
+        guard task == nil else { return }
+        task = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(5))
+                guard let self else { return }
+                self.tick()
+            }
+        }
+    }
+
+    func stop() {
+        task?.cancel()
+        task = nil
+    }
+}
+
 /// The yellow bar when the agent changed the file under unsaved edits: three ways out.
 package final class ConflictBanner: Surface {
     var onShowDifference: (() -> Void)?
@@ -178,7 +204,7 @@ package final class ConflictBanner: Surface {
     private let keep = ChromeButton("Keep mine", style: .secondary)
     private let close = ChromeButton("Close tab", style: .secondary)
     private var conflict: ExternalChange?
-    private var clock: Task<Void, Never>?
+    private lazy var clock = AgeClock { [weak self] in self?.updateMessage() }
 
     init() {
         super.init(background: Theme.Color.promptFill)
@@ -203,12 +229,12 @@ package final class ConflictBanner: Surface {
     }
 
     override package var isHidden: Bool {
-        didSet { if isHidden { stopClock() } }
+        didSet { if isHidden { clock.stop() } }
     }
 
     override package func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window == nil { stopClock() }
+        if window == nil { clock.stop() }
     }
 
     func show(_ conflict: ExternalChange) {
@@ -225,7 +251,7 @@ package final class ConflictBanner: Surface {
             ? "Write your version back to disk" : "Save your version over the one on disk"
         star.isHidden = conflict.agent == nil
         updateMessage()
-        startClock()
+        clock.start()
         needsLayout = true
     }
 
@@ -257,22 +283,6 @@ package final class ConflictBanner: Surface {
     private func updateMessage() {
         let ending = conflict?.kind.isGone == true ? "" : " Choose which version to keep."
         message.stringValue = Self.sentence(conflict: conflict) + ending
-    }
-
-    private func startClock() {
-        guard clock == nil else { return }
-        clock = Task { [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(5))
-                guard let self else { return }
-                self.updateMessage()
-            }
-        }
-    }
-
-    private func stopClock() {
-        clock?.cancel()
-        clock = nil
     }
 
     override package func layout() {
@@ -404,6 +414,8 @@ package final class MergeToolbar: Surface {
     private let separator = Surface(background: Theme.Color.borderControl)
     private let cancel = ChromeButton("Cancel", style: .secondary)
     private let apply = ChromeButton("Apply", style: .primary)
+    private var conflict: ExternalChange?
+    private lazy var clock = AgeClock { [weak self] in self?.updateMessage() }
 
     init() {
         super.init(background: Theme.Color.promptFill)
@@ -429,9 +441,21 @@ package final class MergeToolbar: Surface {
         fatalError("init(coder:) is not supported")
     }
 
-    func show(_ session: MergeSession, agentText: String) {
+    override package var isHidden: Bool {
+        didSet { if isHidden { clock.stop() } }
+    }
+
+    override package func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { clock.stop() }
+    }
+
+    /// Shows a comparison; `conflict` is the change on disk it compares with, which the message names.
+    func show(_ session: MergeSession, conflict: ExternalChange?) {
         star.isHidden = session.agent == nil
-        message.stringValue = agentText
+        self.conflict = conflict
+        updateMessage()
+        clock.start()
         let total = session.choices.count
         count.stringValue = total == 1 ? "1 difference" : "\(total) differences"
         // Chips group like the board: the chosen ones by side, then the ones still open.
@@ -458,6 +482,10 @@ package final class MergeToolbar: Surface {
             ? "Put the chosen versions into the file and save it"
             : "Choose a side for every difference first"
         needsLayout = true
+    }
+
+    private func updateMessage() {
+        message.stringValue = ConflictBanner.sentence(conflict: conflict)
     }
 
     override package func layout() {

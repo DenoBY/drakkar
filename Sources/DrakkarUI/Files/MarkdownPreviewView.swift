@@ -28,9 +28,10 @@ final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenuItemVali
     private let base: URL
     private var isLoaded = false
     private var isSplit = true
-    /// The page to show once the first load finished, and the line to scroll it to.
+    /// The page to show once the first load finished, the line to scroll it to and whether it is split.
     private var pending: MarkdownPage?
     private var pendingLine: Double?
+    private var pendingSplit: Bool?
     private var shown: MarkdownPage?
     private let messages = MessageRelay()
     private let navigation = NavigationGuard()
@@ -109,6 +110,7 @@ final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenuItemVali
             } else {
                 pending = page
                 pendingLine = line ?? pendingLine
+                pendingSplit = split
             }
             return
         }
@@ -162,6 +164,8 @@ final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenuItemVali
         guard let page = pending ?? shown else { return }
         isLoaded = false
         pending = nil
+        isSplit = pendingSplit ?? isSplit
+        pendingSplit = nil
         load(page)
     }
 
@@ -171,8 +175,10 @@ final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenuItemVali
         if let pending {
             self.pending = nil
             let line = pendingLine
+            let split = pendingSplit ?? isSplit
             pendingLine = nil
-            show(pending, split: isSplit, line: line)
+            pendingSplit = nil
+            show(pending, split: split, line: line)
         } else if let line = pendingLine {
             pendingLine = nil
             scroll(toLine: line)
