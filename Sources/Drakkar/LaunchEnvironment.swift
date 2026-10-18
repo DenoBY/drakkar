@@ -72,6 +72,12 @@ struct LaunchEnvironment {
         return { await ClaudeHome().statusLineCommand() }
     }
 
+    /// Finds the language servers of Files and Settings › Languages: the user's `lsp.json` and caches in
+    /// their Library, a scenario's inside its data folder.
+    var languageServerLocator: LanguageServerLocator {
+        homes == nil ? .standard() : .inside(folder, home: home)
+    }
+
     /// Finds the claude new agent tabs run.
     func claudeLocator(runner: any ProcessRunner) -> any ClaudeLocator {
         guard let fakeClaude else { return LoginShellClaudeLocator(runner: runner) }

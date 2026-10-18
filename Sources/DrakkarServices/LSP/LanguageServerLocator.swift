@@ -42,6 +42,18 @@ package struct LanguageServerLocator: Sendable {
         )
     }
 
+    /// The locator for a launch that keeps everything in its own data folder, such as an end-to-end
+    /// scenario: `lsp.json` and the caches inside `folder`, `~` at `home`.
+    package static func inside(_ folder: AppSupportFolder, home: URL) -> LanguageServerLocator {
+        LanguageServerLocator(
+            environment: SessionEnvironment.current,
+            homeDirectory: (home.path(percentEncoded: false) as NSString).standardizingPath,
+            userConfigPath: folder.file("lsp.json").path(percentEncoded: false),
+            cacheDirectory: folder.url.appending(path: "Caches/lsp", directoryHint: .isDirectory)
+                .path(percentEncoded: false)
+        )
+    }
+
     /// The environment for a server: the app's, `PATH` completed with `runtimePaths`, plus `extra`.
     package func serverEnvironment(extra: [String: String] = [:]) -> [String: String] {
         var result = environment

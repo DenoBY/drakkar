@@ -133,7 +133,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             home: environment.home
         )
         let coordinator = WindowCoordinator(store: store, pool: pool, hooks: hooks, projectList: welcome)
-        let locator = LanguageServerLocator.standard()
+        let locator = environment.languageServerLocator
         installFiles(locator: locator)
         hooks.installInTerminal = { [weak coordinator] project, command in
             coordinator?.installInTerminal(command, in: project)
