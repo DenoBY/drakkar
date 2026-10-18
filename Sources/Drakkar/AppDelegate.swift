@@ -328,22 +328,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let running, NSApp.isActive { NSApp.yieldActivation(to: running) }
         let request = LaunchRequest(folders: requestedFolders.map { $0.path(percentEncoded: false) })
         Task {
-            var delivered = true
             var claimed: InstanceLock?
             do {
                 try await InstanceChannel.send(request, to: folder, waitingUpTo: .seconds(5))
             } catch {
                 log.error("Launch not handed over: \(String(describing: error), privacy: .private)")
-                delivered = false
                 // A holder that was quitting has let the folder go by now: this launch carries on.
                 if case .owner(let lock)? = try? InstanceLock.claim(folder) { claimed = lock }
             }
             let holderRunning = running.map { !$0.isTerminated } ?? false
-            switch LaunchHandover.next(
-                delivered: delivered,
-                holderRunning: holderRunning,
-                claimedFolder: claimed != nil
-            ) {
+            switch LaunchHandover.next(holderRunning: holderRunning, claimedFolder: claimed != nil) {
             case .startHere:
                 guard let claimed else { break }
                 handingOver = nil
@@ -351,7 +345,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 start(folder: folder, harness: nil)
                 return
             case .bringForwardAndQuit:
-                if let running { await bringForward(running) }
+                if let running { bringForward(running) }
             case .quit:
                 break
             }
@@ -359,18 +353,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// Asks Launch Services to activate `running`, which it does even for a launch that was never
-    /// active, such as `swift run` from a terminal; the holder's own `activate()` is only a request.
-    private func bringForward(_ running: NSRunningApplication) async {
-        // Opened by its path, a bare `swift run` executable would start once more instead.
-        guard let bundle = running.bundleURL, bundle.pathExtension == "app" else { return }
-        let configuration = NSWorkspace.OpenConfiguration()
-        configuration.activates = true
-        do {
-            _ = try await NSWorkspace.shared.openApplication(at: bundle, configuration: configuration)
-        } catch {
-            log.error("Running Drakkar not brought forward: \(String(describing: error), privacy: .private)")
-        }
+    /// Asks `running` itself to come forward, never Launch Services: Launch Services would start a new
+    /// Drakkar, without this launch's data folder, if the holder quit just before.
+    ///
+    /// Like the holder's own `activate()`, it is a request, which macOS grants while this launch is active
+    /// and gives way to it (``handOver(to:folder:)``); a launch that never was active, such as one from a
+    /// terminal, may leave the holder where it is.
+    private func bringForward(_ running: NSRunningApplication) {
+        guard !running.isTerminated else { return }
+        if !running.activate() { log.notice("Running Drakkar not brought forward") }
     }
 
     private func listenForLaunches(in folder: AppSupportFolder, holding lock: InstanceLock) {
