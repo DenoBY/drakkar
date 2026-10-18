@@ -31,6 +31,9 @@ package final class ReviewCoordinator {
         center.present = { [weak self] project in
             _ = self?.store(for: project)
         }
+        center.endAgent = { [weak self] _, pane in
+            self?.pool.existingTerminal(for: pane.id)?.hangUp()
+        }
         hooks.review = { [weak self] project, workspace in
             self?.store(for: project).review(workspace)
         }
@@ -328,7 +331,17 @@ private final class Presenter {
                 detail: (isDraft ? "Draft · " : "") + "\(remote) → \(base)",
                 actionTitle: "Open in browser"
             ) { NSWorkspace.shared.open(url) }
-        case .merged(let name, let target, let commits, let files, let deleted, let stash, let undo, let agentFiles):
+        case .merged(
+            let name,
+            let target,
+            let commits,
+            let files,
+            let deleted,
+            let stash,
+            let undo,
+            let agentFiles,
+            let later
+        ):
             // A workspace the merge deleted comes back with the same Undo as after Delete (`Git.dc.html`,
             // "Undo после Merge с удалением"); the merge stays.
             let undoLink = undo.map { undo in
@@ -342,7 +355,7 @@ private final class Presenter {
             view = NoticeView(
                 mark: .dot(.done),
                 title: "Merged \(name) into \(target)",
-                detail: Self.mergedDetail(commits: commits, files: files, deleted: deleted, stash: stash),
+                detail: Self.mergedDetail(commits: commits, files: files, deleted: deleted, later: later, stash: stash),
                 links: (undoLink.map { [$0] } ?? []) + [gitLog],
                 // The agent files the merge carried (`Git.dc.html`, agent files, section 3); none, no line.
                 footnote: agentFiles > 0 ? "Agent files updated: \(agentFiles)" : nil
@@ -454,11 +467,20 @@ private final class Presenter {
         }
     }
 
-    /// `2 commits, 3 files · workspace deleted` under "Merged … into main".
-    private static func mergedDetail(commits: Int, files: Int, deleted: Bool, stash: String?) -> String {
+    /// Returns `2 commits, 3 files · workspace deleted` under "Merged … into main".
+    ///
+    /// - Parameters:
+    ///   - commits: Commits merged.
+    ///   - files: Files they touch.
+    ///   - deleted: The workspace was deleted with the merge.
+    ///   - later: The workspace's own agent merged it with delete: it goes when the turn ends.
+    ///   - stash: The stash commit your changes stay in.
+    /// - Returns: The notice's second line.
+    private static func mergedDetail(commits: Int, files: Int, deleted: Bool, later: Bool, stash: String?) -> String {
         var detail =
             ReviewNaming.plural(commits, "commit", "commits") + ", " + ReviewNaming.plural(files, "file", "files")
         if deleted { detail += " · workspace deleted" }
+        if later { detail += " · deleted when claude’s turn ends" }
         if let stash { detail += " · your changes stay in stash \(stash.prefix(7))" }
         return detail
     }

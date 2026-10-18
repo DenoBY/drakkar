@@ -372,9 +372,9 @@ extension ReviewStore {
         var merged = MergedWorkspace()
         if facts.workspace.syncsAgentFiles { merged.agentFiles = await carryAgentFiles(of: facts.workspace) }
         if case .keptInStash(let commit) = uncommitted { merged.stash = commit }
-        // From here on a notice is the Delete's: one shown before must not pass for it.
-        if deleteAfter { notice = nil }
         if deleteAfter {
+            // From here on a notice is the Delete's: one shown before must not pass for it.
+            notice = nil
             switch await deleteAfterMerge(way, facts: facts, asker: asker) {
             case .deleted: merged.deleted = true
             case .kept(let reason): merged.kept = reason
@@ -382,13 +382,26 @@ extension ReviewStore {
         }
         if !deleteAfter || merged.deleted || notice == nil {
             // A workspace gone meanwhile leaves no notice of a Delete: the merge itself is told.
-            tellMerged(facts, deleted: merged.deleted, stash: merged.stash, agentFiles: merged.agentFiles)
+            tellMerged(
+                facts,
+                deleted: merged.deleted,
+                stash: merged.stash,
+                agentFiles: merged.agentFiles,
+                deletesAfterTurn: Self.deletesAfterTurn(facts, asker: asker)
+            )
         } else if let stash = merged.stash {
             addToKeptNotice(Self.stashSentence(stash))
         }
         await project.refreshGit()
         if target != nil { reload() }
         return merged
+    }
+
+    /// True when an agent merged its own workspace with delete, which goes once its turn ends, unless an
+    /// agent file the merge did not carry keeps it.
+    private static func deletesAfterTurn(_ facts: MergeFacts, asker: MergeAsker) -> Bool {
+        guard case .agent(_, true) = asker else { return false }
+        return facts.workspace.agentFileConflicts.isEmpty
     }
 
     /// Adds `sentence` to the notice of a Delete that did not go through: it keeps saying why, with the
@@ -406,7 +419,13 @@ extension ReviewStore {
 
     /// Says the merge went through, unless the Delete after it has something to tell (a failed teardown,
     /// a branch that stays): its notice stays, with the stash the merge left the changes in.
-    private func tellMerged(_ facts: MergeFacts, deleted: Bool, stash: String?, agentFiles: Int) {
+    private func tellMerged(
+        _ facts: MergeFacts,
+        deleted: Bool,
+        stash: String?,
+        agentFiles: Int,
+        deletesAfterTurn: Bool = false
+    ) {
         if deleted, case .deleted(let title, let detail, let teardownFailed, let output, let undo)? = notice,
             teardownFailed || !detail.isEmpty
         {
@@ -431,7 +450,8 @@ extension ReviewStore {
             workspaceDeleted: deleted,
             stash: stash,
             undo: undo,
-            agentFiles: agentFiles
+            agentFiles: agentFiles,
+            deletesAfterTurn: deletesAfterTurn
         )
     }
 
@@ -596,7 +616,15 @@ extension ReviewStore {
         guard case .success(.steps(let steps)) = removal.snapshot.plan(choice) else {
             return keep(workspace, "Agent worktrees in it hold work or are in use. Delete it from Review to see them.")
         }
-        if await executeRemoval(steps, of: workspace, snapshot: removal.snapshot, choice: choice) { return .deleted }
+        if await executeRemoval(
+            steps,
+            of: workspace,
+            snapshot: removal.snapshot,
+            choice: choice,
+            retiring: asker.caller
+        ) {
+            return .deleted
+        }
         // The removal stopped and its notice says why.
         guard case .failure(_, let detail)? = notice else { return .kept(nil) }
         return .kept(detail)
@@ -664,7 +692,7 @@ extension ReviewStore {
             // AGENT FILES in its Review shows the conflict and settles it.
             return "agent file conflict: \(files). Settle it in Review."
         }
-        guard case .agent(let caller) = asker else { return nil }
+        guard case .agent(let caller, _) = asker else { return nil }
         return await agentKeeps(workspace, caller: caller)
     }
 

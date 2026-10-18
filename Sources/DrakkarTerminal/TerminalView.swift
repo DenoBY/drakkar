@@ -101,6 +101,26 @@ package final class TerminalView: NSView {
         return pid > 0 && pid <= UInt64(Int32.max) ? Int32(pid) : nil
     }
 
+    /// How long the program may take to end after SIGHUP before its process group gets SIGKILL.
+    static let hangUpGrace = Duration.seconds(5)
+
+    /// Ends the program in the terminal as closing the terminal would, SIGHUP to its process group, and
+    /// keeps the surface: its last screen stays and the exit comes as usual.
+    ///
+    /// A program still there after ``hangUpGrace`` gets SIGKILL.
+    package func hangUp() {
+        guard !processExited, let pid = foregroundProcessID else { return }
+        let group = getpgid(pid)
+        guard group > 1 else { return }
+        killpg(group, SIGHUP)
+        Task { [weak self] in
+            try? await Task.sleep(for: Self.hangUpGrace)
+            // Re-check after the wait: the program may have gone, and its group number with it.
+            guard let self, !self.processExited, getpgid(pid) == group else { return }
+            killpg(group, SIGKILL)
+        }
+    }
+
     /// Sends text as a paste: bracketed when the program asked for bracketed paste.
     ///
     /// - Parameters:

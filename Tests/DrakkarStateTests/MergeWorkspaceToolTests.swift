@@ -94,7 +94,7 @@ struct MergeWorkspaceToolTests {
         #expect(parents.split(separator: " ").count == 3)
         #expect(fixture.disk.exists(fixture.workspace.path))
         #expect(fixture.workspace.isMerged)
-        guard case .merged(_, let target, 1, 1, false, nil, _, _)? = fixture.review.notice else {
+        guard case .merged(_, let target, 1, 1, false, nil, _, _, false)? = fixture.review.notice else {
             Issue.record("expected the merged notice, got \(String(describing: fixture.review.notice))")
             return
         }
@@ -110,7 +110,7 @@ struct MergeWorkspaceToolTests {
         #expect(!fixture.disk.exists(fixture.workspace.path))
         #expect(fixture.project.tabs(for: fixture.workspace).isEmpty)
         #expect(read("work.txt", in: fixture.repo) == "work\n")
-        guard case .merged(_, _, _, _, true, _, _, _)? = fixture.review.notice else {
+        guard case .merged(_, _, _, _, true, _, _, _, _)? = fixture.review.notice else {
             Issue.record(
                 "expected the merged notice with the deletion, got \(String(describing: fixture.review.notice))"
             )
@@ -176,26 +176,62 @@ struct MergeWorkspaceToolTests {
         #expect(read("work.txt", in: fixture.repo) == nil)
     }
 
-    @Test("Deleting its own workspace waits for the agent's turn to end, then goes")
+    @Test(
+        "Deleting its own workspace waits for the agent's turn; then the row goes, the tab stays with its last answer"
+    )
     func ownDeleteAfterTurn() async throws {
         let fixture = try await fixture()
+        let project = fixture.project
+        let tab = try #require(project.tabs(for: fixture.workspace).first)
+        let otherTab = project.addTab(in: fixture.workspace.path, kind: .shell, start: nil)
+        project.activate(tab)
+        let split = try #require(project.openShellOnTheRight())
         fixture.disk.app.handle(HookEvent(name: .userPromptSubmit, sessionID: "ws", agentID: fixture.ownAgent))
         let result = await merge(fixture, ["delete": true], by: fixture.ownAgent)
         #expect(!result.isError, "\(result.text)")
-        #expect(result.text.hasPrefix("Merged \(fixture.workspace.name) into main"))
-        #expect(result.text.hasSuffix("\(fixture.workspace.name) will be deleted when you finish this turn."))
+        #expect(
+            result.text == "Merged \(fixture.workspace.name) into main: 1 commit, 1 file. Deleted when this turn ends."
+        )
         #expect(read("work.txt", in: fixture.repo) == "work\n")
         #expect(fixture.disk.exists(fixture.workspace.path))
+        guard case .merged(_, _, _, _, false, _, _, _, true)? = fixture.review.notice else {
+            Issue.record("expected the merged notice saying when, got \(String(describing: fixture.review.notice))")
+            return
+        }
 
         fixture.disk.app.handle(HookEvent(name: .stop, sessionID: "ws", agentID: fixture.ownAgent))
         #expect(await eventuallyOnDisk { !fixture.disk.exists(fixture.workspace.path) })
+        let review = fixture.review
+        // The deletion ends with its refresh, which takes the row away.
+        #expect(await eventuallyOnDisk { !review.isRunning })
+        #expect(!project.workspaces.contains { $0 === fixture.workspace })
+        // The agent's tab stays, alone with its pane; the folder's other panes and tabs went.
+        #expect(project.tabs.contains { $0 === tab })
+        #expect(!project.tabs.contains { $0 === otherTab })
+        #expect(tab.panes[split.id] == nil)
+        let pane = try #require(tab.orderedPanes.first)
+        #expect(tab.orderedPanes.count == 1)
+        #expect(pane.agentID == fixture.ownAgent)
+        #expect(pane.retirement?.title == "\(fixture.workspace.name) merged into main and deleted")
+        #expect(pane.displayStatus == .idle)
+        #expect(pane.statusWord == "merged")
+        #expect(project.title(of: tab) == fixture.workspace.name)
+        #expect(project.counts.working == 0)
+        // No notice of its own: the strip says it. It does not come back after a restart, nor does ↵ restart it.
+        #expect(fixture.review.notice == nil)
+        #expect(tab.savedLayout == nil)
+        let generation = pane.generation
+        project.paneExited(pane, code: 1)
+        project.paneRequestedClose(pane)
+        #expect(pane.generation == generation)
+        #expect(pane.retirement != nil)
     }
 
     @Test("Its own workspace deferred to the turn's end stays when work appeared meanwhile, with a notice")
     func ownDeleteAfterTurnKept() async throws {
         let fixture = try await fixture()
         let result = await merge(fixture, ["delete": true], by: fixture.ownAgent)
-        #expect(result.text.contains("will be deleted when you finish this turn."), "\(result.text)")
+        #expect(result.text.contains("Deleted when this turn ends."), "\(result.text)")
         try fixture.disk.write("late.txt", "late\n", in: fixture.workspace.path)
         fixture.disk.app.handle(HookEvent(name: .stop, sessionID: "ws", agentID: fixture.ownAgent))
         let review = fixture.review
@@ -204,9 +240,13 @@ struct MergeWorkspaceToolTests {
             return false
         }
         #expect(kept, "\(String(describing: review.notice))")
-        guard case .failure(_, let detail)? = review.notice else { return }
+        guard case .failure(let title, let detail)? = review.notice else { return }
+        #expect(title == "Merged; \(fixture.workspace.name) kept")
         #expect(detail.contains("late.txt"))
         #expect(fixture.disk.exists(fixture.workspace.path))
+        // The tab and the row stay live.
+        let tab = try #require(fixture.project.tabs(for: fixture.workspace).first)
+        #expect(tab.retirement == nil)
     }
 
     @Test("A workspace open in Review's Merge dialog is not merged by the tool")

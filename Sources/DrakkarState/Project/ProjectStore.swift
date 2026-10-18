@@ -243,8 +243,10 @@ package final class ProjectStore: Identifiable {
     }
 
     /// The terminal tabs of a copy in strip order, open or in the background.
+    ///
+    /// A tab kept after its workspace was merged and deleted belongs to no copy any more: it holds no row.
     package func tabs(for workspace: WorkspaceModel) -> [TabModel] {
-        tabs.filter { $0.workspacePath == workspace.path && $0.content == .panes }
+        tabs.filter { $0.workspacePath == workspace.path && $0.content == .panes && $0.retirement == nil }
     }
 
     /// The working copy a tab runs in.
@@ -308,6 +310,8 @@ package final class ProjectStore: Identifiable {
     package func title(of tab: TabModel) -> String {
         if let customTitle = tab.customTitle { return customTitle }
         if case .custom(let content) = tab.content { return content.title }
+        // Its workspace is gone: the tab keeps the name it had.
+        if let retirement = tab.retirement { return tab.agentPane?.sessionTitle ?? retirement.workspace }
         let workspace = workspace(of: tab)
         if workspace.isMain { return mainName }
         return tab.agentPane?.sessionTitle ?? workspace.name

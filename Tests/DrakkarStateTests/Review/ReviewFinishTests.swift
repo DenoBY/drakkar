@@ -152,7 +152,7 @@ struct ReviewFinishTests {
         let plain = try await open(Self.withChild())
         await plain.review.beginMerge(plain.workspace)
         await plain.review.runMerge(.mergeCommit, deleteAfter: true)
-        guard case .merged(_, _, _, _, let deleted, _, _, _) = plain.review.notice else {
+        guard case .merged(_, _, _, _, let deleted, _, _, _, _) = plain.review.notice else {
             Issue.record("expected the merged notice")
             return
         }

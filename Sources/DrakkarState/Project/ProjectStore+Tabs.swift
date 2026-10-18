@@ -479,6 +479,23 @@ extension ProjectStore {
         app?.scheduleSave()
     }
 
+    /// Keeps `tab` after its own workspace was merged and deleted at its agent's request: the agent's
+    /// pane stays with its last screen under `retirement`, the tab's other panes close with the folder.
+    ///
+    /// Nothing runs there again: no Restart, no shell, and the tab is not saved for the next launch.
+    func retire(_ pane: PaneModel, in tab: TabModel, as retirement: PaneRetirement) {
+        for other in tab.orderedPanes where other !== pane {
+            dropQuestions(aboutPane: other.id)
+            app?.agentsStopped([other])
+            _ = tab.remove(other.id)
+        }
+        app?.agentsStopped([pane])
+        pane.retirement = retirement
+        pane.claudeStatus = nil
+        tab.focusedPaneID = pane.id
+        app?.scheduleSave()
+    }
+
     private func activateNeighbor(of tab: TabModel) {
         let open = openTabs
         guard let index = open.firstIndex(where: { $0 === tab }) else {
@@ -606,8 +623,9 @@ extension ProjectStore {
     package func paneRequestedClose(_ pane: PaneModel) {
         guard let tab = tabs.first(where: { $0.panes[pane.id] === pane }) else { return }
         if pane.kind == .claude, !pane.isInShell {
-            // ↵ under the exit strip means Restart, as the strip says.
-            if pane.exit != nil { restart(pane) }
+            // ↵ under the exit strip means Restart, as the strip says; under a retired agent's strip it
+            // does nothing, so a stray Return keeps the last answer.
+            if pane.exit != nil, pane.retirement == nil { restart(pane) }
             return
         }
         removePane(pane, from: tab)
@@ -624,6 +642,8 @@ extension ProjectStore {
     /// Starts claude again in the pane: the start that could not run, the same session when it has
     /// one, a new one otherwise.
     package func restart(_ pane: PaneModel) {
+        // Its folder is gone: nothing can run there.
+        guard pane.retirement == nil else { return }
         pane.kind = .claude
         let start: ClaudeStart =
             if let unlaunched = pane.unlaunchedStart {
@@ -638,6 +658,7 @@ extension ProjectStore {
 
     /// Replaces the exited agent with a shell in the same folder.
     package func openShell(in pane: PaneModel) {
+        guard pane.retirement == nil else { return }
         pane.kind = .shell
         launch(pane, start: nil)
     }

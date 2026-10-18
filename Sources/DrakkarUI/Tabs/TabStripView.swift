@@ -811,7 +811,8 @@ private final class TabButton: Surface {
         showsPointingHand = true
         dividers = [.right]
         dot.style = tab.agentPane == nil ? .hidden : tab.status.dotStyle
-        dot.toolTip = tab.statusPane?.statusWord
+        dot.toolTip =
+            tab.retirement.map { "merged into \($0.target) and deleted" } ?? tab.statusPane?.statusWord
         close.iconSize = StripMetrics.closeIcon
         close.toolTip = "Close tab"
         close.onPress = { [weak self] in self?.onClose?() }

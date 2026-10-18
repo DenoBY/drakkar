@@ -14,6 +14,10 @@ package final class ReviewCenter {
     ///
     /// The UI fills it: only the window can show them.
     @ObservationIgnored package var present: ((ProjectStore) -> Void)?
+    /// Ends the program in an agent's terminal and keeps its last screen, as when it exits by itself.
+    ///
+    /// The UI fills it: only the terminal views hold the process.
+    @ObservationIgnored package var endAgent: ((ProjectStore, PaneModel) -> Void)?
     @ObservationIgnored private var stores: [ObjectIdentifier: ReviewStore] = [:]
 
     /// Creates the center with the services Review needs beyond the project's own.

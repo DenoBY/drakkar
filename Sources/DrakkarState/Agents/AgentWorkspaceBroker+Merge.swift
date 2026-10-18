@@ -74,11 +74,13 @@ extension AgentWorkspaceBroker {
             lines.append(
                 "Merged \(name) into \(target): " + ReviewNaming.plural(commits, "commit", "commits") + ", "
                     + ReviewNaming.plural(files, "file", "files") + "."
+                    + (merge.deletesAfterTurn ? " Deleted when this turn ends." : "")
             )
         case .alreadyMerged:
             lines.append(
                 "\(name) is already merged into \(target)."
                     + (merge.carried == 0 && merge.notCarried.isEmpty ? " Nothing to merge or carry." : "")
+                    + (merge.deletesAfterTurn ? " Deleted when this turn ends." : "")
             )
         }
         if merge.carried > 0 {
@@ -94,9 +96,7 @@ extension AgentWorkspaceBroker {
         lines += notCarriedAdvice(merge)
         if merge.deleted {
             lines.append("Deleted \(name) with its branch and tab.")
-        } else if merge.deletesAfterTurn {
-            lines.append("\(name) will be deleted when you finish this turn.")
-        } else if let kept = merge.kept {
+        } else if let kept = merge.kept, !merge.deletesAfterTurn {
             lines.append("\(name) was kept, not deleted: \(kept)")
         }
         return lines.joined(separator: "\n")

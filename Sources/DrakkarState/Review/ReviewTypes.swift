@@ -834,6 +834,8 @@ package nonisolated enum ReviewNotice: Sendable, Hashable {
     /// `target` is the branch it went into. `undo` brings back a workspace the merge deleted into the
     /// trash, as Undo of a Delete does; the merge stays. `nil` when nothing was deleted or the folders
     /// were erased. `agentFiles` counts the agent files the merge carried into the target.
+    /// `deletesAfterTurn` when the workspace's own agent merged it with delete: it goes once that agent's
+    /// turn ends.
     case merged(
         name: String,
         target: String,
@@ -842,7 +844,8 @@ package nonisolated enum ReviewNotice: Sendable, Hashable {
         workspaceDeleted: Bool,
         stash: String?,
         undo: DeleteUndo? = nil,
-        agentFiles: Int = 0
+        agentFiles: Int = 0,
+        deletesAfterTurn: Bool = false
     )
     case failure(title: String, detail: String)
     /// A merge went through and kept its workspace: agent-file edits a carry left, or files it could not

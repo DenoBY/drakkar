@@ -255,10 +255,16 @@ package final class StatusBarView: Surface {
         let reviewed =
             project.mode == .review ? project.reviewPosition.flatMap { project.workspace(at: $0.target) } : nil
         let workspace = reviewed ?? tab.map(project.workspace(of:)) ?? project.main
-        locationPath = Self.locationPath(of: workspace.path, root: project.project.root, name: project.project.name)
+        // A tab whose workspace was merged and deleted keeps its path; its branch is gone.
+        let retired = reviewed == nil ? tab.flatMap { $0.retirement == nil ? nil : $0 } : nil
+        locationPath = Self.locationPath(
+            of: retired?.workspacePath ?? workspace.path,
+            root: project.project.root,
+            name: project.project.name
+        )
         // The title bar shows the main checkout's branch; the bar adds only a different one.
         branch.attributedStringValue =
-            project.repository.isGit && workspace.isMain
+            project.repository.isGit && workspace.isMain || retired != nil
             ? NSAttributedString() : branchText(project, workspace: workspace)
         let items = countItems(project.counts)
         for (index, label) in counts.enumerated() {
