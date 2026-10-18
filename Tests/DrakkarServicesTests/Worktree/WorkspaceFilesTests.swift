@@ -245,9 +245,8 @@ struct WorkspaceFilesTests {
             expecting: nil
         )
         try await WorkspaceFiles.restoreConfig(nil, in: other, expecting: created)
-        #expect(!FileManager.default.fileExists(
-            atPath: other.appending(path: WorkspaceConfig.relativePath).path(percentEncoded: false)
-        ))
+        let config = other.appending(path: WorkspaceConfig.relativePath).path(percentEncoded: false)
+        #expect(!FileManager.default.fileExists(atPath: config))
     }
 
     @Test("A workspace.json that is not a JSON object, or cannot be written, is left as it was")

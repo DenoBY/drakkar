@@ -118,8 +118,9 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
     /// A setup and teardown the user did not type, waiting for Allow; while there they stand in for
     /// ``setupCommand`` and ``teardownCommand`` and run only once approved.
     package var pendingCommands: PendingWorkspaceCommands?
-    /// True when ``setupCommand`` and ``teardownCommand`` are ones the user allowed rather than typed:
-    /// they run only while `.drakkar/`'s scripts are the ones approved with them in ``approvedCommands``.
+    /// True when ``setupCommand`` and ``teardownCommand`` are ones the user allowed rather than typed.
+    ///
+    /// They run only while `.drakkar/`'s scripts are the ones approved with them in ``approvedCommands``.
     package var commandsCheckScripts: Bool
     /// The user answered the question about setting up the project's workspaces.
     package var workspaceSetupAnswered: Bool

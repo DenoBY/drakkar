@@ -174,7 +174,8 @@ struct AppStateStoreTests {
         #expect(settings.setup == "uv sync")
         #expect(settings.commandSource == .preferences)
 
-        let checked = #"{"root": "\#(folder.url.absoluteString)", "setupCommand": "uv sync", "commandsCheckScripts": "yes"}"#
+        let root = folder.url.absoluteString
+        let checked = #"{"root": "\#(root)", "setupCommand": "uv sync", "commandsCheckScripts": "yes"}"#
         let strict = try JSONDecoder().decode(ProjectPreferences.self, from: Data(checked.utf8))
         #expect(strict.commandsCheckScripts)
         let asked = ProjectWorkspaceSettings.read(project: folder.url, preferences: strict)

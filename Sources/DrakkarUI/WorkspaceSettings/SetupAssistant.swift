@@ -49,7 +49,10 @@ enum SetupAssistant {
             "teardown": current.teardown ?? NSNull(),
             "copy": current.copy,
         ]
-        let data = try? JSONSerialization.data(withJSONObject: settings, options: [.sortedKeys, .withoutEscapingSlashes])
+        let data = try? JSONSerialization.data(
+            withJSONObject: settings,
+            options: [.sortedKeys, .withoutEscapingSlashes]
+        )
         return data.flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
     }
 

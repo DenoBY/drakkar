@@ -146,7 +146,9 @@ struct AgentWorkspaceToolsTests {
         let first = await call(fixture, DrakkarMCPTools.createWorkspaces, ["tasks": [Self.task("login-form")]])
         #expect(!first.isError)
         let note = try #require(first.text.split(separator: "\n").last.map(String.init))
-        #expect(note.hasPrefix("Workspaces of repo aren't set up: they get only the branch and agent files; not copied: vendor ("))
+        let notSetUp =
+            "Workspaces of repo aren't set up: they get only the branch and agent files; not copied: vendor ("
+        #expect(note.hasPrefix(notSetUp))
         let id = try #require(try json(first).arrayValue?.first?["workspace"]?.stringValue)
         await created(fixture)
         #expect(fixture.project.children(of: fixture.parent).count == 1)

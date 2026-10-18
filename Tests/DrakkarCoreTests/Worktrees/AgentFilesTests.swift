@@ -41,7 +41,12 @@ struct AgentFilesTests {
         #expect(AgentFileStep.plan(snapshot: old, source: link, target: Self.text("c")) == .conflict(.wholeFile))
     }
 
-    @Test("Claude's set carries CLAUDE.md, .claude and CLAUDE.local.md, never its worktrees, local settings or .DS_Store")
+    @Test(
+        """
+        Claude's set carries CLAUDE.md, .claude and CLAUDE.local.md, \
+        never its worktrees, local settings or .DS_Store
+        """
+    )
     func claudeSet() {
         let set = AgentFileSet.claude
         #expect(set.carries("CLAUDE.md"))

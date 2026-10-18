@@ -250,7 +250,12 @@ struct WorktreeManagerTests {
         #expect(record.roots == ["CLAUDE.local.md"])
     }
 
-    @Test("With .claude/ ignored, a copy list naming it leaves the folder to the agent files but copies settings.local.json")
+    @Test(
+        """
+        With .claude/ ignored, a copy list naming it leaves the folder to the agent files \
+        but copies settings.local.json
+        """
+    )
     func ignoredClaudeFolderInCopyList() async throws {
         var project = try await project()
         try project.repo.write(".gitignore", ".claude/\n")

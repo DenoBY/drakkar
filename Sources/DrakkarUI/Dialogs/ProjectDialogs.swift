@@ -278,6 +278,7 @@ enum ProjectDialogs {
     ///   - question: The question, with the New workspace that asked.
     ///   - project: The project it asks about.
     ///   - openSettings: Opens Workspace settings of the project; the closure runs after their Done.
+    /// - Returns: The question's dialog.
     static func setUpWorkspaces(
         _ question: WorkspaceSetupQuestion,
         project: ProjectStore,
