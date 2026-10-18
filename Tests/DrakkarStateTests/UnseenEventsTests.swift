@@ -1,0 +1,272 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+import Testing
+
+@testable import DrakkarState
+
+@Suite("Unseen events")
+struct UnseenEventsTests {
+    @Test("Done, needs you and the red statuses are events, red ones as error; the others are not")
+    func events() {
+        #expect(UnseenEvents.event(for: .done) == .done)
+        #expect(UnseenEvents.event(for: .needsYou) == .needsYou)
+        #expect(UnseenEvents.event(for: .error) == .error)
+        #expect(UnseenEvents.event(for: .exited(code: 1)) == .error)
+        #expect(UnseenEvents.event(for: .notFound) == .error)
+        for status in [AgentStatus.idle, .working, .stopped] {
+            #expect(UnseenEvents.event(for: status) == nil)
+        }
+    }
+
+    @Test("A newer event of an origin replaces the older; clearing one leaves the others")
+    func noteAndClear() {
+        let one = UnseenOrigin.tab(UUID())
+        let other = UnseenOrigin.copy("/copy")
+        var events = UnseenEvents()
+        let first = events.note(.needsYou, at: one)
+        let same = events.note(.needsYou, at: one)
+        let noEvent = events.note(.working, at: one)
+        let newer = events.note(.done, at: one)
+        #expect(first && !same && !noEvent && newer)
+        #expect(events.event(at: one) == .done)
+        events.note(.done, at: other)
+        let cleared = events.clear(one)
+        let again = events.clear(one)
+        #expect(cleared && !again)
+        #expect(events.event(at: one) == nil)
+        #expect(events.event(at: other) == .done)
+    }
+
+    @Test("The top event is the most important of the listed origins: error, then needs you, then done")
+    func top() {
+        let done = UnseenOrigin.tab(UUID())
+        let waiting = UnseenOrigin.tab(UUID())
+        let failed = UnseenOrigin.tab(UUID())
+        var events = UnseenEvents()
+        #expect(events.top { _ in true } == nil)
+        events.note(.done, at: done)
+        events.note(.needsYou, at: waiting)
+        #expect(events.top { _ in true } == .needsYou)
+        events.note(.exited(code: 2), at: failed)
+        #expect(events.top { _ in true } == .error)
+        #expect(events.top { $0 != failed } == .needsYou)
+        #expect(events.top { $0 == done } == .done)
+        #expect(events.top { _ in false } == nil)
+    }
+}
+
+@MainActor
+@Suite("Unseen rings and notice titles")
+struct UnseenRingTests {
+    /// A project with two claude tabs in the main checkout and a shell tab in front of them, its window key.
+    private struct Agents {
+        let project: ProjectStore
+        let first: TabModel
+        let second: TabModel
+        let shell: TabModel
+
+        func pane(_ tab: TabModel) throws -> PaneModel {
+            try #require(tab.agentPane)
+        }
+    }
+
+    private func agents(_ harness: Harness) async throws -> Agents {
+        let project = await harness.open()
+        let first = project.newTab(.claude)
+        let second = project.newTab(.claude)
+        let shell = project.newTab(.shell)
+        harness.store.keyWindowID = harness.store.window(of: project)?.id
+        for (index, tab) in [first, second].enumerated() {
+            let pane = try #require(tab.agentPane)
+            harness.store.handle(HookEvent(name: .sessionStart, sessionID: "s\(index)", agentID: pane.agentID))
+        }
+        return Agents(project: project, first: first, second: second, shell: shell)
+    }
+
+    private func send(_ harness: Harness, _ name: HookEvent.Name, to pane: PaneModel, error: String? = nil) {
+        harness.store.handle(
+            HookEvent(name: name, sessionID: pane.sessionID ?? "s", agentID: pane.agentID, error: error)
+        )
+    }
+
+    private func finish(_ harness: Harness, _ pane: PaneModel) {
+        send(harness, .userPromptSubmit, to: pane)
+        send(harness, .stop, to: pane)
+    }
+
+    @Test("An agent that finishes out of sight rings its tab and the project; one in sight does not")
+    func finishOutOfSight() async throws {
+        let harness = Harness()
+        let agents = try await agents(harness)
+        let project = agents.project
+        finish(harness, try agents.pane(agents.first))
+        #expect(project.unseenEvent(of: agents.first) == .done)
+        #expect(project.unseenEvent == .done)
+        #expect(project.unseenEvent(of: agents.second) == nil)
+
+        project.activate(agents.second)
+        #expect(project.unseenEvent(of: agents.first) == .done)
+        finish(harness, try agents.pane(agents.second))
+        #expect(project.unseenEvent(of: agents.second) == nil)
+    }
+
+    @Test("The ring stays while the agent works again, and goes when its tab is opened")
+    func clearedByOpening() async throws {
+        let harness = Harness()
+        let agents = try await agents(harness)
+        let project = agents.project
+        let pane = try agents.pane(agents.first)
+        send(harness, .userPromptSubmit, to: pane)
+        send(harness, .permissionRequest, to: pane)
+        #expect(project.unseenEvent(of: agents.first) == .needsYou)
+        send(harness, .postToolUse, to: pane)
+        #expect(pane.displayStatus == .working)
+        #expect(project.unseenEvent(of: agents.first) == .needsYou)
+        project.activate(agents.first)
+        #expect(project.unseenEvent(of: agents.first) == nil)
+        #expect(project.unseenEvent == nil)
+    }
+
+    @Test("Go to tab in the notice clears the ring; × does not")
+    func noticeLinks() async throws {
+        let harness = Harness()
+        let agents = try await agents(harness)
+        let project = agents.project
+        finish(harness, try agents.pane(agents.first))
+        let closed = try #require(harness.store.notices.first)
+        harness.store.dismissNotice(id: closed.id)
+        #expect(project.unseenEvent(of: agents.first) == .done)
+
+        finish(harness, try agents.pane(agents.second))
+        let notice = try #require(harness.store.notices.first)
+        #expect(notice.tabID == agents.second.id)
+        harness.store.openNotice(notice)
+        #expect(project.unseenEvent(of: agents.second) == nil)
+        #expect(project.unseenEvent == .done)
+    }
+
+    @Test("A window that is not key, or Drakkar in the background, does not count as seeing the tab")
+    func notKeyIsUnseen() async throws {
+        let harness = Harness()
+        let agents = try await agents(harness)
+        let project = agents.project
+        harness.store.keyWindowID = nil
+        project.activate(agents.first)
+        finish(harness, try agents.pane(agents.first))
+        #expect(project.unseenEvent(of: agents.first) == .done)
+        // The user comes back to the window that shows it.
+        harness.store.keyWindowID = harness.store.window(of: project)?.id
+        #expect(project.unseenEvent(of: agents.first) == nil)
+
+        project.activate(agents.second)
+        harness.store.isActive = false
+        project.activate(agents.second)
+        finish(harness, try agents.pane(agents.second))
+        #expect(project.unseenEvent(of: agents.second) == .done)
+        harness.store.isActive = true
+        #expect(project.unseenEvent(of: agents.second) == nil)
+    }
+
+    @Test("The project shows its most important unseen event; it goes once no ringed tab is left")
+    func projectAggregation() async throws {
+        let harness = Harness()
+        let agents = try await agents(harness)
+        let project = agents.project
+        finish(harness, try agents.pane(agents.first))
+        let failing = try agents.pane(agents.second)
+        send(harness, .userPromptSubmit, to: failing)
+        send(harness, .stopFailure, to: failing, error: "rate_limit")
+        #expect(project.unseenEvent(of: agents.second) == .error)
+        #expect(project.unseenEvent == .error)
+
+        project.activate(agents.second)
+        #expect(project.unseenEvent == .done)
+        project.activate(agents.shell)
+        project.removeTab(agents.first)
+        #expect(project.unseenEvent == nil)
+    }
+
+    @Test("An agent that exits out of sight rings red; a finish needs work before it")
+    func exitAndIdleFinish() async throws {
+        let harness = Harness()
+        let agents = try await agents(harness)
+        let project = agents.project
+        let pane = try agents.pane(agents.first)
+        // A stop without a prompt before it is no finish of work.
+        send(harness, .stop, to: pane)
+        #expect(project.unseenEvent(of: agents.first) == nil)
+        #expect(await eventually { pane.command != nil })
+        project.paneExited(pane, code: 1)
+        #expect(project.unseenEvent(of: agents.first) == .error)
+    }
+
+    @Test("A copy's row shows the ring of its only tab; with several tabs their rows do")
+    func rowOfOneTab() async throws {
+        let harness = Harness()
+        let project = await harness.open()
+        let tab = project.newTab(.claude)
+        let pane = try #require(tab.agentPane)
+        harness.store.handle(HookEvent(name: .sessionStart, sessionID: "s", agentID: pane.agentID))
+        // The window is not key: the user does not see the tab in front.
+        harness.store.keyWindowID = nil
+        finish(harness, pane)
+        #expect(project.unseenEvent(ofRow: project.main) == .done)
+        project.newTab(.shell)
+        #expect(project.unseenEvent(ofRow: project.main) == nil)
+        #expect(project.unseenEvent(of: tab) == .done)
+    }
+
+    @Test("Notice titles: project · copy, then the tab's own name or session title, else its number among several")
+    func noticeTitles() async throws {
+        let harness = Harness()
+        let agents = try await agents(harness)
+        let project = agents.project
+        let place = "\(project.project.name) · \(project.mainName)"
+        #expect(project.noticeTitle(of: agents.second) == "\(place) · tab 2")
+        project.rename(agents.first, to: "Fix login redirect")
+        #expect(project.noticeTitle(of: agents.first) == "\(place) · Fix login redirect")
+        let pane = try agents.pane(agents.second)
+        harness.store.handle(
+            HookEvent(name: .userPromptSubmit, sessionID: "s1", agentID: pane.agentID, sessionTitle: "Token refresh")
+        )
+        #expect(project.noticeTitle(of: agents.second) == "\(place) · Token refresh")
+        send(harness, .stop, to: pane)
+        #expect(harness.store.notices.first?.title == "\(place) · Token refresh")
+
+        let single = Harness()
+        let alone = await single.open()
+        let tab = alone.newTab(.claude)
+        #expect(alone.noticeTitle(of: tab) == "\(alone.project.name) · \(alone.mainName)")
+    }
+
+    @Test("An agent's error out of sight gives a red Failed notice with the error in words")
+    func failedNotice() async throws {
+        let harness = Harness()
+        let agents = try await agents(harness)
+        let pane = try agents.pane(agents.first)
+        send(harness, .userPromptSubmit, to: pane)
+        send(harness, .stopFailure, to: pane, error: "rate_limit")
+        let notice = try #require(harness.store.notices.first)
+        #expect(notice.kind == .failed)
+        #expect(notice.tabID == agents.first.id)
+        #expect(notice.body == "Failed · rate limit")
+        #expect(AppStore.notificationBody(.failed, detail: "unknown") == "Failed")
+        #expect(AppStore.notificationBody(.failed, detail: nil) == "Failed")
+        #expect(AppStore.failureReason("server_error") == "server error")
+    }
+
+    @Test("Turned off, “When an agent finishes” leaves a failure without a notice but rings it")
+    func failedNoticeFollowsTheSwitch() async throws {
+        let harness = Harness()
+        let agents = try await agents(harness)
+        var settings = harness.store.settings
+        settings.notifyWhenFinished = false
+        await harness.store.saveSettings(settings)
+        let pane = try agents.pane(agents.first)
+        send(harness, .userPromptSubmit, to: pane)
+        send(harness, .stopFailure, to: pane, error: "overloaded")
+        #expect(harness.store.notices.isEmpty)
+        #expect(agents.project.unseenEvent(of: agents.first) == .error)
+    }
+}

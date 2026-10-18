@@ -288,9 +288,11 @@ package final class TitleBarView: Surface {
         )
     }
 
-    /// The status a project's tab shows: idle while it has no tabs.
+    /// The status a project's tab shows: an event the user has not seen, over the most important
+    /// status of its tabs; idle while it has no tabs.
     fileprivate static func status(of project: ProjectStore) -> AgentStatus {
-        project.tabs.isEmpty ? .idle : project.status
+        if let unseen = project.unseenEvent { return unseen }
+        return project.tabs.isEmpty ? .idle : project.status
     }
 
     /// The ▾ of project tabs that scroll: every project of the window in tab order, the selected
@@ -572,6 +574,7 @@ private final class ProjectTabButton: Surface, NSDraggingSource {
         showsPointingHand = true
         dividers = [.right]
         dot.style = TitleBarView.status(of: project).dotStyle
+        dot.showsUnseenRing = project.unseenEvent != nil
         toolTip = project.project.root.path(percentEncoded: false)
         close.iconSize = TitleBarMetrics.closeIcon
         close.toolTip = "Close project"

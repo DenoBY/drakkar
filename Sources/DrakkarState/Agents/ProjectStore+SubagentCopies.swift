@@ -235,10 +235,14 @@ extension AppStore {
         default:
             return
         }
+        // A returned `Agent` call is its subagent's finish; one launched in the background goes on.
+        let finished =
+            event.name == .subagentStop || (event.name == .postToolUse && event.toolStatus != "async_launched")
         var found = false
         for project in projects {
             let copies = project.subagentCopies().filter { matches($0.copy, $0.marker) }.map(\.copy)
             found = found || !copies.isEmpty
+            if finished { noteFinishedSubagents(in: copies, of: project) }
             project.scheduleSubagentCopyChecks(of: copies)
         }
         // Most subagents run without a copy: only a named one is worth a refresh. A background `Agent`

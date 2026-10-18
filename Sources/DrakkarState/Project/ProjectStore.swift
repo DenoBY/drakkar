@@ -30,6 +30,8 @@ package final class ProjectStore: Identifiable {
     /// (``moveTab(_:to:)``).
     package internal(set) var tabs: [TabModel] = []
     package internal(set) var activeTabID: UUID?
+    /// What agents did while the user did not look: the rows and the project tab ring their dots.
+    var unseen = UnseenEvents()
     /// Commits the main branch is ahead of and behind its upstream.
     package internal(set) var ahead = 0
     package internal(set) var behind = 0

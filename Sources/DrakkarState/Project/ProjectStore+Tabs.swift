@@ -426,6 +426,7 @@ extension ProjectStore {
         tabs.removeAll { $0 === tab }
         if lastTabIDs[tab.workspacePath] == tab.id { lastTabIDs[tab.workspacePath] = nil }
         if renaming == .tab(tab.id) { renaming = nil }
+        markSeen(tab)
         app?.tabClosed(tab)
         app?.scheduleSave()
         // Nothing busy is left to ask about, which is when Forget does not ask at all. After the
@@ -576,11 +577,13 @@ extension ProjectStore {
         // The meter of an agent that is gone would only mislead.
         pane.claudeStatus = nil
         guard pane.kind == .claude, pane.command != nil, pane.exit == nil else { return }
+        let before = pane.displayStatus
         pane.exit = PaneExit(code: code, date: Date())
         pane.lastActivity = pane.exit?.date
         pane.isStarting = false
         // The code is often the one of the `login` wrapper, not of claude, so 0 does not mean a clean exit.
         pane.status = .exited(code: code)
+        if let tab = tab(of: pane) { app?.statusChanged(of: pane, in: tab, of: self, from: before) }
         app?.scheduleSave()
     }
 

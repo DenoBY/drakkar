@@ -89,6 +89,10 @@ package enum Metrics {
     package static let idleRingWidth: CGFloat = 1.5
     /// Width of the halo around a live working dot.
     package static let haloWidth: CGFloat = 3
+    /// The ring around a dot whose event the user has not seen: its stroke, and the gap inside it
+    /// (`outline: 1.5px solid; outline-offset: 1.5px`).
+    package static let unseenRingWidth: CGFloat = 1.5
+    package static let unseenRingGap: CGFloat = 1.5
     /// Stroke width of interface icons, in units of their 24-point grid.
     package static let iconStroke: CGFloat = 1.8
     /// Thickness of the accent line on top of the active inner tab.

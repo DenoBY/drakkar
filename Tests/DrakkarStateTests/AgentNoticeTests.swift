@@ -46,7 +46,7 @@ struct AgentNoticeTests {
         #expect(notice.windowID == window.id)
         #expect(notice.kind == .needsYou)
         #expect(notice.body == "Waiting for your confirmation · Bash")
-        #expect(notice.title.hasSuffix(" · \(project.title(of: tab))"))
+        #expect(notice.title == project.noticeTitle(of: tab))
         #expect(harness.store.notices(in: window) == [notice])
         try await Task.sleep(for: .milliseconds(50))
         #expect(harness.notifier.posted.withLock { $0.isEmpty })

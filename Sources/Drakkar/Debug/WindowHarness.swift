@@ -216,6 +216,8 @@ final class WindowHarness {
                 _ = store.statusLine(ClaudeStatusLine(model: "Opus 5.5", context: context), fromAgent: pane.agentID)
             }
         }
+        // The boards draw no events the user has not seen, but the one of the notices.
+        if state != "notices" { project.markAllSeen() }
     }
 
     private func apply(_ state: String, to project: ProjectStore) async {

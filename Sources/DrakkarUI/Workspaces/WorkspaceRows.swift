@@ -174,6 +174,13 @@ package final class WorkspaceRowView: Surface {
         needsLayout = true
     }
 
+    /// Shows `event`, one the user has not seen, on the dot after ``show(_:)``: its colour over the
+    /// rolled-up status, in a ring; `nil` shows the content's dot.
+    func showUnseen(_ event: AgentStatus?) {
+        dot.style = event?.dotStyle ?? content?.status ?? .hidden
+        dot.showsUnseenRing = event != nil
+    }
+
     private func applySelection() {
         let isSelected = content?.isCurrent == true || isMenuOpen
         name.color = isSelected ? Theme.Color.textPrimary : Theme.Color.textBody
@@ -415,8 +422,9 @@ package final class TabRowView: Surface, DepthIndented {
         fatalError("init(coder:) is not supported")
     }
 
-    /// Shows `tab` named `title`; `context` is its meter, `nil` under 50%.
-    func show(tab: TabModel, title: String, isCurrent: Bool, context: ContextMeter?) {
+    /// Shows `tab` named `title`; `context` is its meter, `nil` under 50%; `unseen`, an event of its
+    /// agent the user has not seen, rings the dot in its colour.
+    func show(tab: TabModel, title: String, isCurrent: Bool, context: ContextMeter?, unseen: AgentStatus? = nil) {
         contextMeter.isHidden = context == nil
         if let context { contextMeter.show(context) }
         let agent = tab.primaryKind == .claude
@@ -432,7 +440,7 @@ package final class TabRowView: Surface, DepthIndented {
             let status = pane.displayStatus
             let color =
                 status.isFailure ? Theme.Color.textBody : (isCurrent ? Theme.Color.textBody : Theme.Color.textMuted)
-            trailing.show(status, word: pane.statusWord, color: color)
+            trailing.show(status, word: pane.statusWord, color: color, unseen: unseen)
         } else {
             trailing.isHidden = true
         }
