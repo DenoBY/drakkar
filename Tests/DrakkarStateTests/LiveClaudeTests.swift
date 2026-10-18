@@ -62,6 +62,10 @@ final class RecordingHookServer: HookServer {
     func provideFlowChecks(_ provider: @escaping FlowCheckProvider) async {
         await server.provideFlowChecks(provider)
     }
+
+    func provideAgentCopyFiles(_ provider: @escaping AgentCopyFilesProvider) async {
+        await server.provideAgentCopyFiles(provider)
+    }
 }
 
 /// A process runner that keeps the folder of every git command it runs.

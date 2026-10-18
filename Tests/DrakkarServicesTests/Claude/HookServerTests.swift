@@ -1,5 +1,6 @@
 import DrakkarCore
 import Foundation
+import Synchronization
 import Testing
 
 @testable import DrakkarServices
@@ -16,9 +17,11 @@ struct HookServerTests {
         to endpoint: HookEndpoint,
         token: String?,
         agent: String? = "pane-1",
-        method: String = "POST"
+        method: String = "POST",
+        route: Route = .hook
     ) async throws -> (Int, Data) {
-        var request = URLRequest(url: endpoint.url)
+        let url = endpoint.url.deletingLastPathComponent().appending(path: route.rawValue.dropFirst())
+        var request = URLRequest(url: url)
         request.httpMethod = method
         request.httpBody = method == "POST" ? body : nil
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -138,6 +141,52 @@ struct HookServerTests {
         #expect(await eventually { server.openConnections == 0 })
         let (status, _) = try await post(body, to: endpoint, token: "t0k")
         #expect(status == 200)
+        await server.stop()
+    }
+
+    @Test("A copy reaches the provider with its path and pane; the empty reply waits for it, and no event comes out")
+    func agentCopy() async throws {
+        let server = LocalHookServer(token: "t0k")
+        let endpoint = try await server.start()
+        let seen = Mutex<[AgentCopyRequest]>([])
+        let finished = Mutex(false)
+        let hooks: any HookServer = server
+        await hooks.provideAgentCopyFiles { request in
+            seen.withLock { $0.append(request) }
+            try? await Task.sleep(for: .milliseconds(200))
+            finished.withLock { $0 = true }
+        }
+        let body = Data(#"{"copy":"/agents/ws 1/agent-a1"}"#.utf8)
+        let (status, reply) = try await post(body, to: endpoint, token: "t0k", route: .copy)
+        #expect(status == 200)
+        #expect(reply.isEmpty)
+        #expect(finished.withLock { $0 })
+        let copy = URL(filePath: "/agents/ws 1/agent-a1", directoryHint: .isDirectory)
+        let expected = AgentCopyRequest(agentID: "pane-1", copy: copy)
+        #expect(seen.withLock { $0 } == [expected])
+
+        // A real hook after it is the first event: the copy never reached the stream.
+        _ = try await post(self.body, to: endpoint, token: "t0k")
+        var events = server.events.makeAsyncIterator()
+        #expect(await events.next()?.name == .permissionRequest)
+        await server.stop()
+    }
+
+    @Test("A copy without the right token is 401, with no absolute path in its body 400; neither is copied")
+    func agentCopyRefused() async throws {
+        let server = LocalHookServer(token: "t0k")
+        let endpoint = try await server.start()
+        let asked = Mutex(0)
+        await server.provideAgentCopyFiles { _ in asked.withLock { $0 += 1 } }
+        let good = Data(#"{"copy":"/tmp/agent-a1"}"#.utf8)
+        #expect(try await post(good, to: endpoint, token: "wrong", route: .copy).0 == 401)
+        #expect(try await post(good, to: endpoint, token: nil, route: .copy).0 == 401)
+        for bad in [#"{"copy":"tmp/agent-a1"}"#, #"{"copy":""}"#, #"{"copy":5}"#, "{}", "{not json"] {
+            #expect(try await post(Data(bad.utf8), to: endpoint, token: "t0k", route: .copy).0 == 400, "\(bad)")
+        }
+        #expect(asked.withLock { $0 } == 0)
+        #expect(try await post(good, to: endpoint, token: "t0k", agent: nil, route: .copy).0 == 200)
+        #expect(asked.withLock { $0 } == 1)
         await server.stop()
     }
 
