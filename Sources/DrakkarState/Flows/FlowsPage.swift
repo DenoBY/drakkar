@@ -700,17 +700,18 @@ package enum FlowsPage {
         return paths.count > limit ? "\(shown) +\(paths.count - limit) more" : shown
     }
 
-    /// The tooltip of a waiting line's switch.
+    /// The tooltip of a waiting line's switch: `Allow it first` for one an agent added, who added it not
+    /// being shown, or `Allow it first: it runs a command`.
     package static func waitingSwitchHelp(_ reason: FlowWaitReason) -> String {
-        let why =
+        let why: String? =
             switch reason {
-            case .added(let agent): "\(agent.name) added it"
+            case .added: nil
             case .imported: "it was imported and runs something"
             case .runsCommand: "it runs a command"
             case .runsScript: "it runs a script"
             case .outside: "it was changed outside Drakkar"
             }
-        return "Allow it first: " + why
+        return why.map { "Allow it first: " + $0 } ?? "Allow it first"
     }
 
     /// The footnote under the Projects… list of the default flow or of another one.

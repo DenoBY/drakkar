@@ -1,7 +1,9 @@
 import AppKit
-import DrakkarState
+import DrakkarCore
+import Foundation
 import Testing
 
+@testable import DrakkarState
 @testable import DrakkarUI
 
 @MainActor
@@ -86,5 +88,37 @@ struct SidebarGridTests {
             wordStart <= width - SidebarGridMetrics.rightPadding - SidebarGridMetrics.statusColumn + 7
                 + SidebarGridMetrics.dotGap
         )
+    }
+
+    /// A tab of two panes, the first running `first`.
+    private func tab(first: AgentKind) -> TabModel {
+        let folder = URL(filePath: "/tmp/repo", directoryHint: .isDirectory)
+        let tab = TabModel(workspacePath: folder)
+        tab.add(PaneModel(kind: first, directory: folder), beside: nil, axis: .sideBySide)
+        tab.add(PaneModel(kind: .shell, directory: folder), beside: nil, axis: .sideBySide)
+        return tab
+    }
+
+    /// The frame of "2 panes" on a tab row.
+    private func countFrame(_ row: TabRowView) -> NSRect? {
+        func all(_ view: NSView) -> [NSView] { view.subviews + view.subviews.flatMap(all) }
+        return all(row).first { ($0 as? NSTextField)?.stringValue == "2 panes" && !$0.isHidden }?.frame
+    }
+
+    @Test("A shell tab's 2 panes starts where a word of the status column does; with a status, 8 before the dot")
+    func paneCount() throws {
+        typealias Grid = SidebarGridMetrics
+        let column = width - Grid.rightPadding - Grid.statusColumn
+        let shell = TabRowView()
+        shell.show(tab: tab(first: .shell), title: "shell", isCurrent: false, context: nil)
+        let shellCount = try #require(countFrame(laidOut(shell)))
+        #expect(shellCount.minX == column + 7 + Grid.dotGap)
+
+        let claude = TabRowView()
+        claude.show(tab: tab(first: .claude), title: "claude", isCurrent: false, context: nil)
+        let claudeCount = try #require(countFrame(laidOut(claude)))
+        let dot = try #require(frames(of: StatusDotView.self, in: claude).first)
+        #expect(dot.minX == column)
+        #expect(claudeCount.maxX == column - Grid.countsGap)
     }
 }

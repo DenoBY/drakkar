@@ -53,6 +53,7 @@ struct FlowWaitReasonTests {
             ]
         )
         #expect(FlowsPage.waitingSwitchHelp(.runsCommand) == "Allow it first: it runs a command")
+        #expect(FlowsPage.waitingSwitchHelp(.added(.claude)) == "Allow it first")
     }
 
     @Test("A waiting skill shows every executable file and its command, never cut to a few")

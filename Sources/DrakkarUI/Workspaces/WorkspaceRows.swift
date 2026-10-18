@@ -473,14 +473,47 @@ package final class TabRowView: Surface, DepthIndented {
         typealias Grid = SidebarGridMetrics
         let height = bounds.height
         place(glyph, x: depthIndent + Grid.iconX(level: 1), height: height, width: Grid.iconColumn)
+        let gap = DesignTokens.Space.s8
+        let hasStatus = !trailing.isHidden
         var right = bounds.width - Grid.rightPadding
-        if !trailing.isHidden {
+        if hasStatus {
             // The dot starts the status column, so the dots of tabs and copies stand one under another.
             let width = Grid.statusWidth(trailing.intrinsicContentSize.width)
             trailing.frame = NSRect(x: right - width, y: 0, width: width, height: height)
-            right -= width + DesignTokens.Space.s8
+            right -= width + Grid.countsGap
         }
         // The meter and the status keep their place in a narrow sidebar: the count and the name give way.
+        let meterWidth = contextMeter.isHidden ? 0 : contextMeter.fittingWidth + gap
+        let nameX = depthIndent + Grid.nameX(level: 1)
+        count.isHidden = true
+        if !countText.isEmpty {
+            // "2 panes" stands 8 before the dot, as `+N −M` on a copy's row; without a status it is the
+            // word of the status column, where `working` starts after the dot.
+            let dotSlot = Metrics.dotMedium + Grid.dotGap
+            func taken(_ width: CGFloat) -> CGFloat {
+                hasStatus ? width + gap : Grid.statusWidth(dotSlot + width) + gap
+            }
+            let probe = TextLabel(String(name.stringValue.prefix(3)), font: Typography.row, color: Theme.Color.textBody)
+            count.stringValue = countText
+            let full = count.fittingWidth
+            count.stringValue = shortCountText
+            let short = count.fittingWidth
+            let fit = CountFit.choose(
+                available: right - meterWidth - nameX,
+                name: name.fittingWidth,
+                minName: probe.fittingWidth,
+                full: taken(full),
+                short: taken(short)
+            )
+            if fit != .hidden {
+                let width = fit == .full ? full : short
+                count.stringValue = fit == .full ? countText : shortCountText
+                let x = hasStatus ? right - width : right - Grid.statusWidth(dotSlot + width) + dotSlot
+                place(count, x: x, height: height, width: width)
+                count.isHidden = false
+                right -= taken(width)
+            }
+        }
         if !contextMeter.isHidden {
             let width = contextMeter.fittingWidth
             let meterHeight = ContextMeterMetrics.height
@@ -490,31 +523,7 @@ package final class TabRowView: Surface, DepthIndented {
                 width: width,
                 height: meterHeight
             )
-            right -= width + DesignTokens.Space.s8
-        }
-        let nameX = depthIndent + Grid.nameX(level: 1)
-        count.isHidden = true
-        if !countText.isEmpty {
-            let gap = DesignTokens.Space.s8
-            let probe = TextLabel(String(name.stringValue.prefix(3)), font: Typography.row, color: Theme.Color.textBody)
-            count.stringValue = countText
-            let full = count.fittingWidth
-            count.stringValue = shortCountText
-            let short = count.fittingWidth
-            let fit = CountFit.choose(
-                available: right - nameX,
-                name: name.fittingWidth,
-                minName: probe.fittingWidth,
-                full: full + gap,
-                short: short + gap
-            )
-            if fit != .hidden {
-                let width = fit == .full ? full : short
-                count.stringValue = fit == .full ? countText : shortCountText
-                place(count, x: right - width, height: height, width: width)
-                count.isHidden = false
-                right -= width + gap
-            }
+            right -= meterWidth
         }
         place(name, x: nameX, height: height, width: max(0, right - nameX))
     }
