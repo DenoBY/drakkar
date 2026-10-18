@@ -4,8 +4,12 @@
 # the scenario asks for (only its window, never the screen) and collects
 # report.json, the logs and the pictures in build/scenarios/<name>/.
 #
-# Usage: Scripts/scenarios.sh [name...]   all scenarios when no name is given
+# Usage: Scripts/scenarios.sh [--shots] [name...]   all scenarios when no name is given
 #        Scripts/scenarios.sh --list      the scenarios and what each checks
+#
+# Pictures only with --shots: screencapture needs Screen Recording for the app the script
+# runs in, and macOS asks for it again after each rebuild of an ad-hoc signed Drakkar; its
+# prompt takes the window's key and closes the scenario's menus.
 #
 # Needs the window server: run it outside any sandbox. Exits 1 when a scenario
 # fails, 2 when the scenarios cannot run at all.
@@ -52,6 +56,14 @@ else
     tail -20 build/scenarios-build.log
     exit 2
 fi
+
+shots=0
+names=""
+for arg in "$@"; do
+    if [ "$arg" = "--shots" ]; then shots=1; else names="$names $arg"; fi
+done
+# shellcheck disable=SC2086 # one name per word, none with spaces
+set -- $names
 
 known=$(listing "$binary" | cut -f1)
 if [ $# -eq 0 ]; then
@@ -159,13 +171,14 @@ for name in "$@"; do
         DRAKKAR_HARNESS=scenario \
         DRAKKAR_SCENARIO="$name" \
         DRAKKAR_SCENARIO_ROOT="$root" \
+        DRAKKAR_SCENARIO_SHOTS="$shots" \
         DRAKKAR_FAKE_CLAUDE="$fake_claude" \
         GIT_CONFIG_GLOBAL=/dev/null \
         GIT_CONFIG_NOSYSTEM=1 \
         "$binary") >"$out/stdout.log" 2>"$out/stderr.log" &
     pid=$!
     while kill -0 "$pid" 2>/dev/null; do
-        take_shots "$out/stderr.log"
+        [ "$shots" = 1 ] && take_shots "$out/stderr.log"
         if [ $(($(date +%s) - started)) -ge "$time_limit" ]; then
             echo "SCENARIO $name FAIL step=launch: stopped after $time_limit s" >>"$out/stdout.log"
             stop_app

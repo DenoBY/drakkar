@@ -43,13 +43,23 @@ final class ScenarioRun {
     let scenario: Scenario
     let root: ScenarioRoot
     let environment: LaunchEnvironment
+    /// `DRAKKAR_SCENARIO_SHOTS=1` (`Scripts/scenarios.sh --shots`): without it ``ScenarioContext/shot(_:of:)``
+    /// takes nothing, so a run never needs Screen Recording.
+    let takesShots: Bool
     private let recorder: ScenarioRecorder
     private var finished = false
     private static let log = Logger(subsystem: "dev.drakkar", category: "app")
 
-    private init(scenario: Scenario, root: ScenarioRoot, fakeClaude: URL, recorder: ScenarioRecorder) {
+    private init(
+        scenario: Scenario,
+        root: ScenarioRoot,
+        fakeClaude: URL,
+        takesShots: Bool,
+        recorder: ScenarioRecorder
+    ) {
         self.scenario = scenario
         self.root = root
+        self.takesShots = takesShots
         self.recorder = recorder
         environment = .scenario(root: root.url, fakeClaude: fakeClaude)
     }
@@ -66,7 +76,13 @@ final class ScenarioRun {
             // Last: a run that cannot start leaves the root as it was.
             let root = try ScenarioRoot.prepare(environment["DRAKKAR_SCENARIO_ROOT"])
             let recorder = ScenarioRecorder(scenario: name, file: root.report)
-            return ScenarioRun(scenario: scenario, root: root, fakeClaude: fakeClaude, recorder: recorder)
+            return ScenarioRun(
+                scenario: scenario,
+                root: root,
+                fakeClaude: fakeClaude,
+                takesShots: environment["DRAKKAR_SCENARIO_SHOTS"] == "1",
+                recorder: recorder
+            )
         } catch {
             var report = ScenarioReport(scenario: name.isEmpty ? "unnamed" : name, startedAt: Date())
             report.failRun(step: "launch", message: ScenarioOutput.describe(error), at: Date())
@@ -88,7 +104,7 @@ final class ScenarioRun {
     /// Runs the scenario on the launched app, then ends the process.
     func perform(on app: ScenarioApp) async {
         watchTheClock()
-        let context = ScenarioContext(app: app, root: root, recorder: recorder)
+        let context = ScenarioContext(app: app, root: root, takesShots: takesShots, recorder: recorder)
         do {
             try await context.step("Drakkar starts") {
             } expect: {
