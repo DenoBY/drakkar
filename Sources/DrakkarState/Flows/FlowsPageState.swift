@@ -343,8 +343,17 @@ package final class FlowsPageState {
     /// The line to write for a save made on the page, `nil` when it must not be written.
     ///
     /// A new line gets its file name from its title on its first save, also when it closed before
-    /// its fields saved; later saves keep that name.
+    /// its fields saved; later saves keep that name. The open line moved into a set by its Set field
+    /// stays in sight: the set shows its lines.
     package func lineToSave(_ line: FlowLine, in flow: Flow) -> FlowLine? {
+        let saved = resolved(line, in: flow)
+        if let saved, saved.id == openLine, let set = saved.set, flow.line(saved.id)?.set != set {
+            expandedSets.insert(Self.key(set, in: flow.slug))
+        }
+        return saved
+    }
+
+    private func resolved(_ line: FlowLine, in flow: Flow) -> FlowLine? {
         if let removed, removed.flow == flow.slug, removed.line == line.id { return nil }
         if let draft, draft.flow == flow.slug, draft.line.id == line.id || line.id == FlowsPage.draftID {
             let saved = named(line, as: draft, in: flow)

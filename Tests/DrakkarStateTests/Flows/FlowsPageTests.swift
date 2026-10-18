@@ -501,6 +501,30 @@ struct FlowsPageTests {
         #expect(saved.set == "planning")
     }
 
+    @Test("The open line moved into a hidden set by its Set field shows in it; other saves leave sets as they are")
+    func openLineMovedIntoSet() throws {
+        let rule = FlowLine(id: "rule", title: "Rule", kind: .rule(text: "x"))
+        let sets = [FlowSet(id: "review", name: "Review"), FlowSet(id: "plan", name: "Plan")]
+        let flow = Flow(slug: "work", name: "Work", lines: [rule], sets: sets)
+        let page = FlowsPageState()
+        page.open("rule")
+        var moved = rule
+        moved.title = "Renamed"
+        #expect(page.lineToSave(moved, in: flow) == moved)
+        #expect(!page.isExpanded("review", in: "work"))
+        moved.set = "review"
+        #expect(page.lineToSave(moved, in: flow) == moved)
+        #expect(page.isExpanded("review", in: "work"))
+        #expect(!page.isExpanded("plan", in: "work"))
+
+        // A line that is not open moves without opening its set.
+        page.open(nil)
+        var other = rule
+        other.set = "plan"
+        #expect(page.lineToSave(other, in: flow) == other)
+        #expect(!page.isExpanded("plan", in: "work"))
+    }
+
     @Test("A new line whose title is typed and closed with Done is saved under that title")
     func titleThenDone() async throws {
         let flowStore = FakeFlowStore([Flow(slug: "work", name: "Work")])
