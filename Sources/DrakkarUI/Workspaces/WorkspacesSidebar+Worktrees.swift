@@ -7,7 +7,7 @@ private enum UnlockDialogMetrics {
     static let width: CGFloat = 480
 }
 
-/// The rows of agents' copies, missing folders and external worktrees, kept between renders by path.
+/// The rows of agents' copies and external worktrees, kept between renders by path.
 final class WorktreeRowCache {
     var groups: [URL: WorktreeGroupRow] = [:]
     var copies: [URL: AgentCopyRow] = [:]
@@ -211,7 +211,7 @@ extension WorkspacesSidebar {
     // MARK: - Abandoned copies
 
     private func abandonedActions(for copy: WorkspaceModel, parent: WorkspaceModel, project: ProjectStore) -> Slot {
-        let row = worktreeRows.actions[copy.path] ?? makeActions(for: copy.path, indent: .copy)
+        let row = worktreeRows.actions[copy.path] ?? makeActions(for: copy.path)
         let hooks = self.hooks
         let target = claudePane(in: parent, project: project)
         let parentName = parent.isMain ? project.mainName : parent.name
@@ -284,7 +284,8 @@ extension WorkspacesSidebar {
 
     // MARK: - Missing workspaces
 
-    /// A workspace whose folder is gone: red ring, `missing · folder not found`, no ± chip.
+    /// A workspace whose folder is gone: red ring, `missing · folder not found`, no ± chip and no
+    /// context meter.
     func missingContent(_ content: WorkspaceRowContent) -> WorkspaceRowContent {
         var missing = content
         missing.status = .idle
@@ -292,15 +293,15 @@ extension WorkspacesSidebar {
         missing.note = "missing · folder not found"
         missing.noteColor = Theme.Color.statusError
         missing.diff = nil
+        missing.context = nil
         return missing
     }
 
-    /// Forget · Show in Finder under a missing workspace.
-    func missingActions(for workspace: WorkspaceModel, project: ProjectStore) -> Slot {
-        let row = worktreeRows.actions[workspace.path] ?? makeActions(for: workspace.path, indent: .workspace)
+    /// Forget · Show where it was, on the third line of a missing workspace's block.
+    func missingLinks(for workspace: WorkspaceModel, project: ProjectStore) -> [RowAction] {
         let shown = project.folderToReveal(of: workspace)
         let display = (shown.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath
-        row.show([
+        return [
             RowAction(
                 title: "Forget",
                 hint: "Close its tabs, drop git's record of the folder and remove the row"
@@ -308,22 +309,14 @@ extension WorkspacesSidebar {
                 guard let project, let workspace else { return }
                 project.requestForget(workspace)
             },
-            RowAction(title: "Show in Finder", hint: "The nearest folder still there: \(display)") {
+            RowAction(title: "Show where it was", hint: "The nearest folder still there: \(display)") {
                 NSWorkspace.shared.activateFileViewerSelecting([shown])
             },
-        ])
-        return Slot(row, row.height(forWidth: bounds.width), 0)
+        ]
     }
 
-    private enum ActionsIndent {
-        case copy
-        case workspace
-    }
-
-    private func makeActions(for path: URL, indent: ActionsIndent) -> RowActionsView {
-        let row = RowActionsView(
-            indent: indent == .copy ? WorktreeRowMetrics.copyActionIndent : WorktreeRowMetrics.workspaceActionIndent
-        )
+    private func makeActions(for path: URL) -> RowActionsView {
+        let row = RowActionsView(indent: WorktreeRowMetrics.copyActionIndent)
         worktreeRows.actions[path] = row
         return row
     }

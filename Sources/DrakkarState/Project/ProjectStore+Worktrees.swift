@@ -597,8 +597,8 @@ extension ProjectStore {
         dialog = .close(CloseRequest(tabIDs: busy.map(\.id), forgetting: copy.path))
     }
 
-    /// The folder Show in Finder reveals for a copy: its own, or the nearest one above it that is
-    /// still there when the copy's folder is gone.
+    /// The folder Show where it was and Reveal in Finder show for a copy: its own, or the nearest one
+    /// above it that is still there when the copy's folder is gone.
     package func folderToReveal(of copy: WorkspaceModel) -> URL {
         nearestFolder(to: copy.path)
     }

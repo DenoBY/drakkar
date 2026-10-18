@@ -145,6 +145,7 @@ enum WorkspaceScenario {
             try s.check(row.toolTip == nil, "no tooltip on the row", got: row.toolTip ?? "")
         }
         await s.shot("agent-workspace", of: window)
+        try await forgetMissing(agentMade, project: project, window: window, s: s)
 
         try await s.step("Right-click the \(name) row") {
             try s.user.rightClick(try s.ui.workspaceRow(name, in: window))
@@ -185,6 +186,72 @@ enum WorkspaceScenario {
             try await requireTrashed(made.path, branch: branch, repo: repo, commonDir: commonDir, s: s)
         }
         await s.shot("deleted", of: window)
+    }
+
+    /// The folder of `name` deleted outside Drakkar: one block of name, `missing · folder not found` and
+    /// Forget · Show where it was, its tab folded into it; Forget removes the row and closes the tab.
+    private static func forgetMissing(
+        _ name: String,
+        project: ProjectStore,
+        window: NSWindow,
+        s: ScenarioContext
+    ) async throws {
+        let workspace = try s.found(
+            project.workspaces.first { $0.branch?.hasSuffix(name) == true },
+            "the workspace \(name)"
+        )
+        try await s.prepare("Delete the folder of \(name) in Finder") {
+            try s.requireInsideRoot(workspace.path, "the workspace folder")
+            try FileManager.default.removeItem(at: workspace.path)
+            await project.refreshGit()
+        }
+        try await s.step("Look at the \(name) row", within: .seconds(30)) {
+        } expect: {
+            try s.check(workspace.availability == .missing, "\(name) missing", got: "present")
+            let row = try s.ui.workspaceRow(name, in: window)
+            let texts = UIProbe.subtree(row).compactMap { ($0 as? NSTextField)?.stringValue }
+            try s.check(
+                texts.contains("missing · folder not found"),
+                "“missing · folder not found” on the row",
+                got: texts.joined(separator: ", ")
+            )
+            let links = UIProbe.subtree(row).compactMap { $0 as? ChromeButton }.map(\.title)
+            try ScenarioCheckFailure.requireEqual(links, ["Forget", "Show where it was"], "the links in the block")
+            let nameX = try s.found(nameLabel(name, in: row), "the name on the row").frame.minX
+            let forget = try s.ui.button("Forget", in: window, inside: row)
+            try ScenarioCheckFailure.requireEqual(
+                forget.convert(forget.bounds, to: row).minX,
+                nameX,
+                "the links' left edge, the name's"
+            )
+            try ScenarioCheckFailure.requireEqual(row.frame.height, 62, "the height of the block")
+            try s.check(project.tab(for: workspace) != nil, "its tab still open", got: "closed")
+            let tabRows = s.ui.views(in: window).filter { $0 is TabRowView }
+            try s.check(tabRows.isEmpty, "no tab rows in the sidebar", got: "\(tabRows.count)")
+        }
+        await s.shot("missing", of: window)
+
+        try await s.step("Click Forget in the \(name) block") {
+            let row = try s.ui.workspaceRow(name, in: window)
+            try s.user.press(try s.ui.button("Forget", in: window, inside: row))
+        } expect: {
+            let asked = s.ui.dialog("Forget", in: window) != nil
+            let gone = (try? s.ui.workspaceRow(name, in: window)) == nil
+            try s.check(asked || gone, "the Forget dialog or the row gone", got: "the row, no dialog")
+        }
+        if let dialog = s.ui.dialog("Forget", in: window) {
+            try await s.step("Click Stop claude") {
+                try s.user.press(try s.ui.button("Stop claude", in: window, inside: dialog))
+            } expect: {
+                try s.check(s.ui.dialog("Forget", in: window) == nil, "the dialog closed", got: "still open")
+            }
+        }
+        try await s.step("Look at the WORKSPACES section after Forget") {
+        } expect: {
+            try s.check((try? s.ui.workspaceRow(name, in: window)) == nil, "no \(name) row", got: "the row")
+            try s.check(!project.workspaces.contains { $0 === workspace }, "\(name) forgotten", got: "still listed")
+            try s.check(project.tab(for: workspace) == nil, "its tab closed", got: "still open")
+        }
     }
 
     /// The YOUR BRANCH row.

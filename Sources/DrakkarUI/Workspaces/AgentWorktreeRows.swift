@@ -399,7 +399,7 @@ struct RowAction {
 }
 
 /// Accent links under a row, wrapping onto a second line in a narrow sidebar:
-/// `Review  Send to claude  Delete…`, `Forget  Show in Finder`.
+/// `Review  Send to claude  Delete…`, `Forget  Show where it was`.
 final class RowActionsView: FlippedView, DepthIndented {
     private let baseIndent: CGFloat
     var depthIndent: CGFloat = 0 {
