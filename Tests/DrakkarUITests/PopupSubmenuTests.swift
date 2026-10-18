@@ -50,17 +50,17 @@ struct PopupSubmenuTests {
         parent.keyDown(with: try key(124))
         let first = try #require(children.last)
         #expect(first.superview != nil && parent.superview != nil)
-        #expect(first.frame.maxX <= parent.frame.minX)
-        first.keyDown(with: try key(53, "\u{1b}"))
+        #expect(try onScreen(first).maxX <= onScreen(parent).minX)
+        parent.keyDown(with: try key(53, "\u{1b}"))
         #expect(first.superview == nil && parent.superview != nil)
         parent.keyDown(with: try key(36, "\r"))
         let second = try #require(children.last)
         #expect(second !== first && second.superview != nil)
-        second.keyDown(with: try key(123))
+        parent.keyDown(with: try key(123))
         #expect(second.superview == nil && parent.superview != nil)
         parent.keyDown(with: try key(36, "\r"))
         let third = try #require(children.last)
-        third.keyDown(with: try key(36, "\r"))
+        parent.keyDown(with: try key(36, "\r"))
         #expect(picked == ["Work"])
         #expect(third.superview == nil && parent.superview == nil)
     }
@@ -85,7 +85,7 @@ struct PopupSubmenuTests {
         parent.hoverRested(onRow: 0)
         let first = try #require(children.last)
         #expect(first.superview != nil && parent.superview != nil)
-        #expect(first.frame.maxX <= parent.frame.minX)
+        #expect(try onScreen(first).maxX <= onScreen(parent).minX)
         parent.hoverRested(onRow: 0)
         #expect(children.count == 1 && first.superview != nil)
         parent.hoverRested(onRow: 1)
@@ -136,48 +136,56 @@ struct PopupSubmenuTests {
         return Opened(parent: parent, child: try #require(children.last)) { picked }
     }
 
-    @Test("While the submenu is open, a click on its own row keeps it, on padding closes only it, outside closes both")
-    func clickWhileOpen() throws {
-        let opened = try openMoveToGroup()
-        let (parent, child) = (opened.parent, opened.child)
-        parent.parentClicked(
-            atWindowPoint: try point(onRow: "Move to group", of: parent),
-            type: .leftMouseDown,
-            modifiers: []
-        )
-        #expect(child.superview != nil && parent.superview != nil)
-        let padding = parent.convert(NSPoint(x: 2, y: 2), to: nil)
-        parent.parentClicked(atWindowPoint: padding, type: .leftMouseDown, modifiers: [])
-        #expect(child.superview == nil && parent.superview != nil)
-        parent.hoverRested(onRow: 0)
-        let outside = parent.superview?.convert(NSPoint(x: 10, y: 10), to: nil) ?? .zero
-        parent.parentClicked(atWindowPoint: outside, type: .leftMouseDown, modifiers: [])
-        #expect(parent.superview == nil)
-        #expect(opened.picked().isEmpty)
+    /// The frame of `menu` on screen.
+    private func onScreen(_ menu: PopupMenu) throws -> NSRect {
+        let window = try #require(menu.window)
+        return window.convertToScreen(menu.convert(menu.bounds, to: nil))
     }
 
-    @Test("With the submenu open, a click on another row picks it, ⇧ included; a right-click only closes the submenu")
+    @Test("The submenu has a child window of its own that never becomes key; closing the menu takes it away")
+    func childWindow() throws {
+        let opened = try openMoveToGroup()
+        let panel = try #require(opened.child.window as? SubmenuPanel)
+        #expect(panel !== window && panel.parent === window && !panel.canBecomeKey)
+        #expect(window.childWindows?.contains(panel) == true)
+        opened.parent.close()
+        #expect(opened.child.superview == nil && window.childWindows?.contains(panel) != true)
+    }
+
+    @Test("Folding a group closes the open submenu, whose row moves; the menu stays")
+    func foldCloses() throws {
+        var children: [PopupMenu] = []
+        var group = MenuItem("Local")
+        group.isCollapsible = true
+        var branch = MenuItem("main")
+        branch.indent = 8
+        branch.submenu = {
+            let child = PopupMenu([.item(MenuItem("Checkout"))], width: 190)
+            children.append(child)
+            return child
+        }
+        let parent = PopupMenu([.item(group), .item(branch)], width: 210)
+        parent.show(in: window, anchor: nil, placement: .at(NSPoint(x: 300, y: 200)))
+        parent.hoverRested(onRow: 1)
+        let child = try #require(children.last)
+        try #require(rows(in: parent).first { $0.item.title == "Local" }).onPick?(false)
+        #expect(child.superview == nil && parent.superview != nil)
+    }
+
+    @Test("The window resizing under an open submenu closes both menus")
+    func resizeCloses() throws {
+        let opened = try openMoveToGroup()
+        window.setContentSize(NSSize(width: 880, height: 600))
+        #expect(opened.child.superview == nil && opened.parent.superview == nil)
+    }
+
+    @Test("With the submenu open, a click on another row picks it, ⇧ included, and closes both")
     func pickWhileOpen() throws {
-        let right = try openMoveToGroup()
-        right.parent.parentClicked(
-            atWindowPoint: try point(onRow: "Rename…", of: right.parent),
-            type: .rightMouseDown,
-            modifiers: []
-        )
-        #expect(right.child.superview == nil && right.parent.superview != nil && right.picked().isEmpty)
         let shifted = try openMoveToGroup()
-        shifted.parent.parentClicked(
-            atWindowPoint: try point(onRow: "Rename…", of: shifted.parent),
-            type: .leftMouseDown,
-            modifiers: .shift
-        )
-        #expect(shifted.picked() == ["⇧Rename"] && shifted.parent.superview == nil)
+        try #require(rows(in: shifted.parent).first { $0.item.title == "Rename…" }).onPick?(true)
+        #expect(shifted.picked() == ["⇧Rename"] && shifted.parent.superview == nil && shifted.child.superview == nil)
         let plain = try openMoveToGroup()
-        plain.parent.parentClicked(
-            atWindowPoint: try point(onRow: "Rename…", of: plain.parent),
-            type: .leftMouseDown,
-            modifiers: []
-        )
+        try #require(rows(in: plain.parent).first { $0.item.title == "Rename…" }).onPick?(false)
         #expect(plain.picked() == ["Rename"] && plain.parent.superview == nil)
     }
 

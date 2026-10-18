@@ -45,10 +45,10 @@ struct UIProbe {
 
     // MARK: - Views
 
-    /// Every view on screen in `window`, overlays included.
+    /// Every view on screen in `window`, overlays and the submenus in its child windows included.
     func views(in window: NSWindow) -> [NSView] {
-        guard let content = window.contentView else { return [] }
-        return Self.subtree(content).filter(Self.isOnScreen)
+        let contents = ([window] + (window.childWindows ?? [])).compactMap(\.contentView)
+        return contents.flatMap(Self.subtree).filter(Self.isOnScreen)
     }
 
     /// Text views on screen in `window` that read exactly `text`.

@@ -525,6 +525,7 @@ package final class TitleBarView: Surface {
                 width: Metrics.branchMenuWidth,
                 searchPlaceholder: "Search branches and actions"
             )
+            menu.submenuPlacement = .overlappingRight
             let anchor = self.branchButton.convert(self.branchButton.bounds, to: nil)
             menu.show(in: nsWindow, anchor: anchor, placement: .belowTrailing) { [weak self] in
                 self?.branchButton.isOn = false
@@ -842,9 +843,11 @@ enum BranchMenu {
         let inWorkspace = project.branchHolders
         func branchRow(_ ref: BranchRef, depth: Int, title: String, inRecent: Bool) -> MenuEntry {
             var item = MenuItem(title, icon: .branch)
-            item.menuAction = { [weak project] placement in
-                guard let project else { return }
-                hooks.branchActions?(project, ref, placement)
+            item.submenu = { [weak project, weak hooks] in
+                guard let project, let actions = hooks?.branchActions else {
+                    return PopupMenu([], width: Metrics.rowMenuWidth)
+                }
+                return actions(project, ref)
             }
             item.searchText = ref.name
             item.indent = CGFloat(depth) * TitleBarMetrics.menuIndent
