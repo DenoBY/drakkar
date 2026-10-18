@@ -328,19 +328,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let running, NSApp.isActive { NSApp.yieldActivation(to: running) }
         let request = LaunchRequest(folders: requestedFolders.map { $0.path(percentEncoded: false) })
         Task {
+            var delivered = true
+            var claimed: InstanceLock?
             do {
                 try await InstanceChannel.send(request, to: folder, waitingUpTo: .seconds(5))
             } catch {
                 log.error("Launch not handed over: \(String(describing: error), privacy: .private)")
+                delivered = false
                 // A holder that was quitting has let the folder go by now: this launch carries on.
-                if case .owner(let lock)? = try? InstanceLock.claim(folder) {
-                    handingOver = nil
-                    hold(lock, folder: folder)
-                    start(folder: folder, harness: nil)
-                    return
-                }
+                if case .owner(let lock)? = try? InstanceLock.claim(folder) { claimed = lock }
             }
-            if let running { await bringForward(running) }
+            let holderRunning = running.map { !$0.isTerminated } ?? false
+            switch LaunchHandover.next(
+                delivered: delivered,
+                holderRunning: holderRunning,
+                claimedFolder: claimed != nil
+            ) {
+            case .startHere:
+                guard let claimed else { break }
+                handingOver = nil
+                hold(claimed, folder: folder)
+                start(folder: folder, harness: nil)
+                return
+            case .bringForwardAndQuit:
+                if let running { await bringForward(running) }
+            case .quit:
+                break
+            }
             NSApp.terminate(nil)
         }
     }
