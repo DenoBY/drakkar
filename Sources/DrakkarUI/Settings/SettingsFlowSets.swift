@@ -38,7 +38,7 @@ struct FlowSetBlockView: View {
     private var set: FlowSet { block.set }
     private var isDraft: Bool { flow.set(set.id) == nil }
     private var isOpen: Bool { state.openSet == set.id }
-    private var isExpanded: Bool { state.isExpanded(set.id, in: flow.slug) }
+    private var isExpanded: Bool { state.isExpanded(set.id, in: flow) }
     private var menu: String { FlowBlockMenu.prefix + set.id }
     private var addMenu: String { menu + FlowBlockMenu.addSuffix }
     private var isMenuOpen: Bool { model.openMenu == menu || model.openMenu == addMenu }
@@ -107,10 +107,10 @@ struct FlowSetBlockView: View {
             .accessibilityAddTraits(.isToggle)
             .accessibilityValue(set.enabled ? "on" : "off")
             HStack(spacing: DesignTokens.Space.s8) {
-                FlowChevron(isExpanded: isExpanded) { state.toggleExpanded(set.id, in: flow.slug) }
+                FlowChevron(isExpanded: isExpanded) { state.toggleExpanded(set.id, in: flow) }
                 Button {
                     model.openMenu = nil
-                    state.toggleExpanded(set.id, in: flow.slug)
+                    state.toggleExpanded(set.id, in: flow)
                 } label: {
                     Text(set.name.isEmpty ? "New set — give it a name" : set.name)
                         .font(fonts.body)
@@ -136,7 +136,7 @@ struct FlowSetBlockView: View {
                         .lineLimit(1)
                 }
                 if !isDraft {
-                    FlowMoreButton(isOpen: isMenuOpen) { model.openMenu = isMenuOpen ? nil : menu }
+                    FlowMoreButton(isOpen: isMenuOpen, owner: set.name) { model.openMenu = isMenuOpen ? nil : menu }
                         .help("Add to it, export it, ungroup or delete it")
                         .settingsMenu(
                             isOpen: isMenuOpen,
@@ -294,7 +294,7 @@ struct FlowPluginBlockView: View {
     private var isOn: Bool { line.enabled && !isWaiting }
     /// Expanded plugins share the page's expanded sets under a key no set id can be.
     private var expandKey: String { "plugin:" + line.id }
-    private var isExpanded: Bool { state.isExpanded(expandKey, in: flow.slug) }
+    private var isExpanded: Bool { state.isPluginExpanded(line.id, in: flow.slug) }
     private var menu: String { FlowBlockMenu.prefix + expandKey }
     private var isMenuOpen: Bool { model.openMenu == menu }
 
@@ -346,10 +346,10 @@ struct FlowPluginBlockView: View {
             .accessibilityAddTraits(.isToggle)
             .accessibilityValue(isOn ? "on" : "off")
             HStack(spacing: DesignTokens.Space.s8) {
-                FlowChevron(isExpanded: isExpanded) { state.toggleExpanded(expandKey, in: flow.slug) }
+                FlowChevron(isExpanded: isExpanded) { state.togglePlugin(line.id, in: flow.slug) }
                 Button {
                     model.openMenu = nil
-                    state.toggleExpanded(expandKey, in: flow.slug)
+                    state.togglePlugin(line.id, in: flow.slug)
                 } label: {
                     HStack(spacing: DesignTokens.Space.s8) {
                         Text(status?.plugin?.contents.name ?? line.title)
@@ -383,15 +383,17 @@ struct FlowPluginBlockView: View {
                         .help("Shows what it runs first; then claude loads it in every project with this flow")
                         .fixedSize()
                 }
-                FlowMoreButton(isOpen: isMenuOpen) { model.openMenu = isMenuOpen ? nil : menu }
-                    .help(isGit ? "Update or remove it" : "Remove it")
-                    .settingsMenu(
-                        isOpen: isMenuOpen,
-                        alignment: .topTrailing,
-                        below: FlowsSettingsMetrics.moreSize.height
-                    ) {
-                        SettingsMenu(items: menuItems, width: FlowsSettingsMetrics.setMenuWidth, pick: act)
-                    }
+                FlowMoreButton(isOpen: isMenuOpen, owner: status?.plugin?.contents.name ?? line.title) {
+                    model.openMenu = isMenuOpen ? nil : menu
+                }
+                .help(isGit ? "Update or remove it" : "Remove it")
+                .settingsMenu(
+                    isOpen: isMenuOpen,
+                    alignment: .topTrailing,
+                    below: FlowsSettingsMetrics.moreSize.height
+                ) {
+                    SettingsMenu(items: menuItems, width: FlowsSettingsMetrics.setMenuWidth, pick: act)
+                }
             }
             .font(fonts.small)
         }
@@ -566,9 +568,16 @@ private struct FlowChevron: View {
 }
 
 /// The ⋯ of a set or plugin row.
-private struct FlowMoreButton: View {
+struct FlowMoreButton: View {
     var isOpen: Bool
+    /// The name of the set or plugin, for VoiceOver: the button shows only the icon.
+    var owner: String
     var toggle: () -> Void
+
+    /// What VoiceOver calls the button.
+    static func label(of owner: String) -> String {
+        "More for \(owner)"
+    }
 
     var body: some View {
         Button(action: toggle) {
@@ -590,6 +599,7 @@ private struct FlowMoreButton: View {
                 .contentShape(Rectangle())
         }
         .settingsButtonStyle()
+        .accessibilityLabel(Self.label(of: owner))
     }
 }
 

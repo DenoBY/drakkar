@@ -437,12 +437,13 @@ struct FlowsPageTests {
 
     @Test("A set's name only expands it; Rename… opens its fields; a line closes the set")
     func setOpening() {
+        let flow = Flow(slug: "work", name: "Work", sets: [FlowSet(id: "plan", name: "Plan")])
         let page = FlowsPageState()
-        page.toggleExpanded("plan", in: "work")
+        page.toggleExpanded("plan", in: flow)
         #expect(page.isExpanded("plan", in: "work"))
         #expect(!page.isExpanded("plan", in: "other"))
         #expect(page.openSet == nil)
-        page.toggleExpanded("plan", in: "work")
+        page.toggleExpanded("plan", in: flow)
         page.rename("plan", in: "work")
         #expect(page.isExpanded("plan", in: "work"))
         #expect(page.openSet == "plan")
@@ -454,7 +455,7 @@ struct FlowsPageTests {
         #expect(page.openLine == "rule")
         page.openSet("plan", in: "work")
         #expect(page.openLine == nil)
-        page.toggleExpanded("plan", in: "work")
+        page.toggleExpanded("plan", in: flow)
         #expect(!page.isExpanded("plan", in: "work"))
         #expect(page.openSet == nil)
     }
@@ -499,6 +500,88 @@ struct FlowsPageTests {
         let saved = try #require(page.lineToSave(skill, in: Flow(slug: "work", name: "Work")))
         #expect(saved.id == "plan")
         #expect(saved.set == "planning")
+    }
+
+    @Test("The open line moved into a hidden set by its Set field shows in it; other saves leave sets as they are")
+    func openLineMovedIntoSet() throws {
+        let rule = FlowLine(id: "rule", title: "Rule", kind: .rule(text: "x"))
+        let sets = [FlowSet(id: "review", name: "Review"), FlowSet(id: "plan", name: "Plan")]
+        let flow = Flow(slug: "work", name: "Work", lines: [rule], sets: sets)
+        let page = FlowsPageState()
+        page.open("rule")
+        var moved = rule
+        moved.title = "Renamed"
+        #expect(page.lineToSave(moved, in: flow) == moved)
+        #expect(!page.isExpanded("review", in: "work"))
+        moved.set = "review"
+        #expect(page.lineToSave(moved, in: flow) == moved)
+        #expect(page.isExpanded("review", in: "work"))
+        #expect(!page.isExpanded("plan", in: "work"))
+
+        // A line that is not open moves without opening its set.
+        page.open(nil)
+        var other = rule
+        other.set = "plan"
+        #expect(page.lineToSave(other, in: flow) == other)
+        #expect(!page.isExpanded("plan", in: "work"))
+    }
+
+    @Test("Show on a notice opens a line of a collapsed set in sight; once it closes the set is as it was")
+    func shownLineInSet() {
+        var rule = FlowLine(id: "rule", title: "Rule", kind: .rule(text: "x"))
+        rule.set = "review"
+        let flow = Flow(slug: "work", name: "Work", lines: [rule], sets: [FlowSet(id: "review", name: "Review")])
+        let page = FlowsPageState()
+        #expect(!page.isExpanded("review", in: flow))
+        page.show(flow: "work", line: "rule")
+        #expect(page.isExpanded("review", in: flow))
+        page.open(nil)
+        #expect(!page.isExpanded("review", in: flow))
+    }
+
+    @Test("An open line an agent moves into a collapsed set, or a role's finish line, keeps its set expanded")
+    func movedOrFinishLineInSet() {
+        let sets = [FlowSet(id: "review", name: "Review")]
+        var rule = FlowLine(id: "rule", title: "Rule", kind: .rule(text: "x"))
+        let page = FlowsPageState()
+        page.open("rule")
+        #expect(!page.isExpanded("review", in: Flow(slug: "work", name: "Work", lines: [rule], sets: sets)))
+        rule.set = "review"
+        #expect(page.isExpanded("review", in: Flow(slug: "work", name: "Work", lines: [rule], sets: sets)))
+
+        var worker = Self.role("worker", "Worker")
+        worker.set = "review"
+        let done = FlowLine(id: "done", title: "", kind: .roleDone(FlowRoleDone(role: "worker", command: "x")))
+        page.open("done")
+        #expect(page.isExpanded("review", in: Flow(slug: "work", name: "Work", lines: [worker, done], sets: sets)))
+    }
+
+    @Test("A plugin block expands and collapses on its own key; expand only ever shows a set")
+    func pluginAndExpand() {
+        let page = FlowsPageState()
+        page.togglePlugin("team", in: "work")
+        #expect(page.isPluginExpanded("team", in: "work"))
+        #expect(!page.isExpanded("team", in: "work"))
+        page.togglePlugin("team", in: "work")
+        #expect(!page.isPluginExpanded("team", in: "work"))
+        page.expand("review", in: "work")
+        page.expand("review", in: "work")
+        #expect(page.isExpanded("review", in: "work"))
+    }
+
+    @Test("Collapsing the set of the open line closes the line; the set then stays collapsed")
+    func collapseWithOpenLine() {
+        var rule = FlowLine(id: "rule", title: "Rule", kind: .rule(text: "x"))
+        rule.set = "review"
+        let flow = Flow(slug: "work", name: "Work", lines: [rule], sets: [FlowSet(id: "review", name: "Review")])
+        let page = FlowsPageState()
+        page.toggleExpanded("review", in: flow)
+        page.open("rule")
+        page.toggleExpanded("review", in: flow)
+        #expect(page.openLine == nil)
+        #expect(!page.isExpanded("review", in: flow))
+        page.toggleExpanded("review", in: flow)
+        #expect(page.isExpanded("review", in: flow))
     }
 
     @Test("A new line whose title is typed and closed with Done is saved under that title")

@@ -232,14 +232,57 @@ package final class FlowsPageState {
         expandedSets.contains(Self.key(id, in: flow))
     }
 
-    /// Shows or hides the lines of set `id`; hiding them closes its Name and About too.
-    package func toggleExpanded(_ id: String, in flow: String) {
-        let key = Self.key(id, in: flow)
-        if expandedSets.remove(key) == nil {
-            expandedSets.insert(key)
-        } else if openSet == id {
-            openSet(nil, in: flow)
+    /// Whether set `id` of the shown `flow` shows its lines: the user expanded it, or the open line is
+    /// one of them.
+    ///
+    /// The open line always stays in sight, however it got into the set: Show on a notice, its Set field,
+    /// an agent moving it.
+    package func isExpanded(_ id: String, in flow: Flow) -> Bool {
+        isExpanded(id, in: flow.slug) || setOfOpenLine(in: flow) == id
+    }
+
+    /// Shows or hides the lines of set `id` of the shown `flow`; hiding them closes its Name and About,
+    /// and the open line when it is one of them.
+    package func toggleExpanded(_ id: String, in flow: Flow) {
+        guard isExpanded(id, in: flow) else {
+            expandedSets.insert(Self.key(id, in: flow.slug))
+            return
         }
+        if setOfOpenLine(in: flow) == id { open(nil) }
+        expandedSets.remove(Self.key(id, in: flow.slug))
+        if openSet == id { openSet(nil, in: flow.slug) }
+    }
+
+    /// The set of the open line of `flow`, a new one included.
+    private func setOfOpenLine(in flow: Flow) -> String? {
+        guard let openLine else { return nil }
+        let line = openLine == FlowsPage.draftID ? draft.map(\.line) : flow.line(openLine)
+        return line.flatMap(flow.setOf)
+    }
+
+    /// Shows the lines of set `id` of `flow`; it never hides them, so it never hides the open line.
+    package func expand(_ id: String, in flow: String) {
+        expandedSets.insert(Self.key(id, in: flow))
+    }
+
+    /// Whether the imported plugin of line `id` of `flow` shows what it holds.
+    package func isPluginExpanded(_ id: String, in flow: String) -> Bool {
+        isExpanded(Self.pluginKey(id), in: flow)
+    }
+
+    /// Shows or hides what the imported plugin of line `id` holds.
+    ///
+    /// Its rows never open, so nothing open goes out of sight. Sets go through
+    /// ``toggleExpanded(_:in:)``, which knows the open line.
+    package func togglePlugin(_ id: String, in flow: String) {
+        let key = Self.key(Self.pluginKey(id), in: flow)
+        if expandedSets.remove(key) == nil { expandedSets.insert(key) }
+    }
+
+    /// The plugin's key among the expanded blocks; a set id never starts with `plugin:`, which is
+    /// not kebab-case.
+    private static func pluginKey(_ id: String) -> String {
+        "plugin:" + id
     }
 
     /// Rename… of set `id`: its lines show and its Name and About open.
@@ -343,8 +386,17 @@ package final class FlowsPageState {
     /// The line to write for a save made on the page, `nil` when it must not be written.
     ///
     /// A new line gets its file name from its title on its first save, also when it closed before
-    /// its fields saved; later saves keep that name.
+    /// its fields saved; later saves keep that name. A set the user moves the open line into with its
+    /// Set field stays expanded after the line closes, as one made with New set… does.
     package func lineToSave(_ line: FlowLine, in flow: Flow) -> FlowLine? {
+        let saved = resolved(line, in: flow)
+        if let saved, saved.id == openLine, let set = saved.set, flow.line(saved.id)?.set != set {
+            expandedSets.insert(Self.key(set, in: flow.slug))
+        }
+        return saved
+    }
+
+    private func resolved(_ line: FlowLine, in flow: Flow) -> FlowLine? {
         if let removed, removed.flow == flow.slug, removed.line == line.id { return nil }
         if let draft, draft.flow == flow.slug, draft.line.id == line.id || line.id == FlowsPage.draftID {
             let saved = named(line, as: draft, in: flow)

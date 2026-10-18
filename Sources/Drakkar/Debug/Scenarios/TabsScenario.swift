@@ -1,0 +1,281 @@
+import AppKit
+import DrakkarCore
+import DrakkarState
+import DrakkarUI
+import Foundation
+
+/// The tabs of a project window: open, rename, close, Reopen Closed Tab, Close other tabs with a
+/// program running, and more tabs than the strip holds (skill `design`, "Много табов": tabs keep their
+/// width, the strip scrolls, ▾ after a line lists every tab, "+" after it).
+///
+/// Where a reopened tab goes back in the strip is not decided yet: the scenario checks that it comes
+/// back, not its place.
+enum TabsScenario {
+    static let renamed = "notes"
+    /// More tabs than this and the strip of a scenario's window would have to be far wider than a screen.
+    static let tabLimit = 40
+
+    static let scenario = Scenario(
+        summary:
+            "Three shell tabs: the middle one closed comes back with ⇧⌘T; Close other tabs asks about sleep 300; "
+            + "a full strip scrolls and ▾ lists every tab"
+    ) { s in
+        let repo = try await s.prepare("Make the repository shop on main") {
+            try await s.disk.makeRepository("shop")
+        }
+        let window = try await s.openProject(repo)
+        let project = try s.ui.project(at: repo)
+        try await s.step("Look at the tabs of the new project") {
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(project.openTabs.count, 0, "the open tabs")
+        }
+
+        try await s.step("Press ⌘T") {
+            try s.user.press("t", .command, in: window)
+        } expect: {
+            _ = try s.ui.menuItem("Shell", in: window)
+        }
+        try await s.step("Click Shell", within: .seconds(30)) {
+            try s.user.press(try s.ui.menuItem("Shell", in: window))
+        } expect: {
+            try requireShellInFront(count: 1, project: project, window: window, s: s)
+        }
+        let first = try s.found(project.activeTab, "the first tab")
+
+        var sleeper: Int32?
+        try await s.step("Type sleep 300 in the first tab") {
+            s.user.type("sleep 300\n", in: window)
+        } expect: {
+            guard case .program(let pid?) = s.app.pool.foregroundOfFocusedPane(in: project) else {
+                throw ScenarioCheckFailure(expected: "a program in front of the shell", actual: "the prompt")
+            }
+            let command = s.disk.commandLine(of: pid)
+            try s.check(command.hasSuffix("sleep 300"), "sleep 300 running", got: "pid \(pid): \(command)")
+            sleeper = pid
+        }
+        let sleep = try s.found(sleeper, "the pid of sleep")
+
+        for count in 2...3 {
+            try await s.step("Choose File › New Shell Tab (tab \(count))", within: .seconds(30)) {
+                try s.user.choose("File", "New Shell Tab", in: window)
+            } expect: {
+                try requireShellInFront(count: count, project: project, window: window, s: s)
+            }
+        }
+        let third = try s.found(project.activeTab, "the third tab")
+        let middle = try s.found(project.openTabs.dropFirst().first, "the middle tab")
+        let usual = project.title(of: middle)
+        var tabWidth: CGFloat = 0
+        try await s.step("Look at the strip") {
+        } expect: {
+            let strip = try s.ui.tabStrip(in: window)
+            try ScenarioCheckFailure.requireEqual(strip.tabs.map(s.ui.title), [usual, usual, usual], "the tabs")
+            try s.check(!strip.overflows, "every tab in sight, no ▾", got: "▾ shows")
+            tabWidth = strip.tabs[2].frame.width
+        }
+
+        try await s.step("Right-click the middle tab") {
+            try s.user.rightClick(try s.ui.tabStrip(in: window).tabs[1])
+        } expect: {
+            _ = try s.ui.menuItem("Rename tab…", in: window)
+        }
+        try await s.step("Click Rename tab…") {
+            try s.user.press(try s.ui.menuItem("Rename tab…", in: window))
+        } expect: {
+            try s.check(
+                window.firstResponder is NSTextView,
+                "the name field focused",
+                got: "\(window.firstResponder as Any)"
+            )
+        }
+        try await s.step("Type \(renamed) and press Return") {
+            s.user.type("\(renamed)\n", in: window)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(project.title(of: middle), renamed, "the middle tab's title")
+            let strip = try s.ui.tabStrip(in: window)
+            try ScenarioCheckFailure.requireEqual(strip.tabs.map(s.ui.title), [usual, renamed, usual], "the tabs")
+        }
+
+        try await s.step("Right-click \(renamed)") {
+            try s.user.rightClick(try tab(renamed, in: window, s: s))
+        } expect: {
+            let close = try s.ui.menuItem("Close tab", in: window)
+            try s.check(close.isAccessibilityEnabled(), "Close tab enabled", got: "disabled")
+        }
+        try await s.step("Click Close tab") {
+            try s.user.press(try s.ui.menuItem("Close tab", in: window))
+        } expect: {
+            try s.check(project.dialog == nil, "closed without a question", got: "\(project.dialog as Any)")
+            try s.check(
+                project.openTabs.map(\.id) == [first.id, third.id],
+                "the first and the third tab left",
+                got: project.openTabs.map(project.title).joined(separator: ", ")
+            )
+            let strip = try s.ui.tabStrip(in: window)
+            try ScenarioCheckFailure.requireEqual(strip.tabs.map(s.ui.title), [usual, usual], "the tabs")
+        }
+
+        var reopened: TabModel?
+        try await s.step("Press ⇧⌘T (Reopen Closed Tab)", within: .seconds(30)) {
+            try s.user.press("T", .command, in: window)
+        } expect: {
+            let tab = try s.found(
+                project.openTabs.first { project.title(of: $0) == renamed },
+                "a tab named \(renamed)",
+                got: project.openTabs.map(project.title).joined(separator: ", ")
+            )
+            try ScenarioCheckFailure.requireEqual(project.openTabs.count, 3, "the open tabs")
+            try s.check(tab.primaryKind == .shell, "a shell tab", got: "a \(tab.primaryKind) tab")
+            try s.check(project.activeTabID == tab.id, "\(renamed) in front", got: "another tab")
+            try s.check(
+                s.app.pool.foregroundOfFocusedPane(in: project) == .prompt,
+                "its shell at the prompt",
+                got: "the shell still starting"
+            )
+            let titles = try s.ui.tabStrip(in: window).tabs.map(s.ui.title)
+            try s.check(titles.contains(renamed), "\(renamed) in the strip", got: titles.joined(separator: ", "))
+            reopened = tab
+        }
+        let notes = try s.found(reopened, "the reopened tab")
+
+        try await s.step("Right-click \(renamed)") {
+            try s.user.rightClick(try tab(renamed, in: window, s: s))
+        } expect: {
+            _ = try s.ui.menuItem("Close other tabs", in: window)
+        }
+        let question = "Close 1 tab with a running program?"
+        try await s.step("Click Close other tabs") {
+            try s.user.press(try s.ui.menuItem("Close other tabs", in: window))
+        } expect: {
+            _ = try s.ui.requireDialog(question, in: window)
+            // The board asks once, with the list; whether the idle tab goes before the answer is not drawn.
+            let open = Set(project.openTabs.map(\.id))
+            try s.check(
+                open.isSuperset(of: [first.id, notes.id]) && open.isSubset(of: [first.id, notes.id, third.id]),
+                "\(renamed) and the tab running sleep still open, waiting for the answer",
+                got: project.openTabs.map(project.title).joined(separator: ", ")
+            )
+            try s.check(s.disk.isRunning(sleep), "sleep still running", got: "it ended")
+        }
+        await s.shot("close-others", of: window)
+
+        try await s.step("Click Close") {
+            let dialog = try s.ui.requireDialog(question, in: window)
+            try s.user.press(try s.ui.button("Close", in: window, inside: dialog))
+        } expect: {
+            try s.check(s.ui.dialog(question, in: window) == nil, "the question answered", got: "still open")
+            try s.check(
+                project.openTabs.map(\.id) == [notes.id],
+                "only \(renamed) left",
+                got: project.openTabs.map(project.title).joined(separator: ", ")
+            )
+            try s.check(!s.disk.isRunning(sleep), "sleep ended", got: "pid \(sleep) still running")
+            try ScenarioCheckFailure.requireEqual(try s.ui.tabStrip(in: window).tabs.count, 1, "the tabs in the strip")
+        }
+
+        var full = false
+        var count = 1
+        while !full {
+            count += 1
+            guard count <= tabLimit else {
+                throw ScenarioCheckFailure(expected: "the strip full by \(tabLimit) tabs", actual: "room left")
+            }
+            try await s.step("Choose File › New Shell Tab (tab \(count))", within: .seconds(30)) {
+                try s.user.choose("File", "New Shell Tab", in: window)
+            } expect: {
+                try ScenarioCheckFailure.requireEqual(project.openTabs.count, count, "the open tabs")
+                let strip = try s.ui.tabStrip(in: window)
+                try ScenarioCheckFailure.requireEqual(strip.tabs.count, count, "the tabs in the strip")
+                full = strip.overflows
+            }
+        }
+
+        try await s.step("Look at the full strip") {
+        } expect: {
+            let strip = try s.ui.tabStrip(in: window)
+            for (index, tab) in strip.tabs.enumerated() where s.ui.title(of: tab) == usual {
+                try ScenarioCheckFailure.requireEqual(tab.frame.width, tabWidth, "the width of tab \(index + 1)")
+            }
+            let last = try s.found(strip.tabs.last, "the last tab")
+            try s.check(project.activeTab === project.openTabs.last, "the newest tab in front", got: "another one")
+            try s.check(
+                strip.shows(last),
+                "the tab in front scrolled into sight",
+                got: "\(strip.visible) of \(last.frame)"
+            )
+            try s.check(strip.offset > 0, "the strip scrolled to its end", got: "at its start")
+            let line = strip.scroller.frame.maxX
+            try s.check(strip.overflow.frame.minX > line, "▾ after the strip's line", got: "\(strip.overflow.frame)")
+            try s.check(strip.newTab.frame.minX >= strip.overflow.frame.maxX, "+ after ▾", got: "\(strip.newTab.frame)")
+        }
+        await s.shot("strip-full", of: window)
+
+        var before: CGFloat = 0
+        try await s.step("Scroll the strip back with the wheel") {
+            let strip = try s.ui.tabStrip(in: window)
+            before = strip.offset
+            try s.user.scrollWheel(over: strip.scroller, lines: 3)
+        } expect: {
+            let strip = try s.ui.tabStrip(in: window)
+            try s.check(
+                strip.offset < before,
+                "the strip moved towards its start",
+                got: "offset \(strip.offset) of \(before)"
+            )
+            let widths = Set(strip.tabs.filter { s.ui.title(of: $0) == usual }.map(\.frame.width))
+            try ScenarioCheckFailure.requireEqual(widths, [tabWidth], "the widths of the tabs")
+        }
+
+        try await s.step("Click ▾") {
+            try s.user.press(try s.ui.tabStrip(in: window).overflow)
+        } expect: {
+            let items = s.ui.menuItems(in: window)
+            try ScenarioCheckFailure.requireEqual(items.count, project.openTabs.count, "the tabs ▾ lists")
+            try ScenarioCheckFailure.requireEqual(items.first?.accessibilityLabel(), renamed, "the first row of ▾")
+            let selected = items.indices.filter { items[$0].isAccessibilitySelected() }
+            try ScenarioCheckFailure.requireEqual(selected, [items.count - 1], "the row of the tab in front")
+        }
+        await s.shot("tabs-menu", of: window)
+
+        try await s.step("Choose \(renamed) in ▾") {
+            try s.user.press(try s.ui.menuItem(renamed, in: window))
+        } expect: {
+            try s.check(s.ui.menuItems(in: window).isEmpty, "▾ closed", got: "still open")
+            try s.check(project.activeTabID == notes.id, "\(renamed) in front", got: "another tab")
+            let strip = try s.ui.tabStrip(in: window)
+            let shown = try tab(renamed, in: window, s: s)
+            try s.check(strip.shows(shown), "\(renamed) scrolled into sight", got: "\(strip.visible) of \(shown.frame)")
+        }
+    }
+
+    /// Waits for `count` open tabs with a new shell in front, at its prompt.
+    private static func requireShellInFront(
+        count: Int,
+        project: ProjectStore,
+        window: NSWindow,
+        s: ScenarioContext
+    ) throws {
+        try ScenarioCheckFailure.requireEqual(project.openTabs.count, count, "the open tabs")
+        let tab = try s.found(project.activeTab, "a tab in front")
+        try s.check(project.openTabs.last === tab, "the new tab in front", got: "another tab")
+        try s.check(tab.primaryKind == .shell, "a shell tab", got: "a \(tab.primaryKind) tab")
+        let pane = try s.found(tab.focusedPane, "a focused pane")
+        try s.requireTyping(into: pane, in: window)
+        // The shell marks its prompt (OSC 133) once its startup files ran: typing before that may be lost.
+        try s.check(
+            s.app.pool.foregroundOfFocusedPane(in: project) == .prompt,
+            "the shell at its prompt",
+            got: "the shell still starting"
+        )
+    }
+
+    /// The tab of the strip named `title`.
+    private static func tab(_ title: String, in window: NSWindow, s: ScenarioContext) throws -> NSView {
+        let strip = try s.ui.tabStrip(in: window)
+        return try s.found(
+            strip.tabs.first { s.ui.title(of: $0) == title },
+            "a tab named \(title)",
+            got: strip.tabs.map(s.ui.title).joined(separator: ", ")
+        )
+    }
+}

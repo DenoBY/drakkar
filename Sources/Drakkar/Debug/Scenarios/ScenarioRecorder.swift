@@ -52,6 +52,8 @@ nonisolated struct ScenarioRoot: Sendable {
             contents = []
         }
         guard contents.isEmpty || manager.fileExists(atPath: markerPath) else { throw .notAHarnessFolder(path) }
+        // Before the folder goes: a second launch left by a run that crashed would take it anew.
+        ScenarioChildren.endLeftBehind(in: url)
         do {
             // The folder itself stays: the script that made it may be standing in it.
             for item in contents { try manager.removeItem(at: item) }

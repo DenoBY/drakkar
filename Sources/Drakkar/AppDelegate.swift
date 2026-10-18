@@ -88,10 +88,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Runs the end-to-end scenario `DRAKKAR_SCENARIO` on the app as ``launch(terminalApp:settingsStore:environment:)``
     /// builds it, everything under the scenario's root; exits with 1 when it cannot run.
     ///
-    /// Like the other harnesses it holds no data folder: it never meets the user's Drakkar.
+    /// It holds its own data folder under the scenario's root and listens there for later launches, as
+    /// the user's launch does: it never meets the user's Drakkar.
     private func runScenario(terminalApp: TerminalApp) {
         // The FAIL line says why; a run that did not start must not look like a pass.
-        guard let run = ScenarioRun.requested() else { ScenarioRun.quit(1) }
+        guard let run = ScenarioRun.requested(), let lock = run.holdFolder() else { ScenarioRun.quit(1) }
+        hold(lock, folder: run.environment.folder)
         // Before the shell environment is read: the resolving shell and every pane inherit it.
         for (name, value) in run.environment.processVariables { setenv(name, value, 1) }
         Task {
@@ -326,35 +328,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let running, NSApp.isActive { NSApp.yieldActivation(to: running) }
         let request = LaunchRequest(folders: requestedFolders.map { $0.path(percentEncoded: false) })
         Task {
+            var claimed: InstanceLock?
             do {
                 try await InstanceChannel.send(request, to: folder, waitingUpTo: .seconds(5))
             } catch {
                 log.error("Launch not handed over: \(String(describing: error), privacy: .private)")
                 // A holder that was quitting has let the folder go by now: this launch carries on.
-                if case .owner(let lock)? = try? InstanceLock.claim(folder) {
-                    handingOver = nil
-                    hold(lock, folder: folder)
-                    start(folder: folder, harness: nil)
-                    return
-                }
+                if case .owner(let lock)? = try? InstanceLock.claim(folder) { claimed = lock }
             }
-            if let running { await bringForward(running) }
+            let holderRunning = running.map { !$0.isTerminated } ?? false
+            switch LaunchHandover.next(holderRunning: holderRunning, claimedFolder: claimed != nil) {
+            case .startHere:
+                guard let claimed else { break }
+                handingOver = nil
+                hold(claimed, folder: folder)
+                start(folder: folder, harness: nil)
+                return
+            case .bringForwardAndQuit:
+                if let running { bringForward(running) }
+            case .quit:
+                break
+            }
             NSApp.terminate(nil)
         }
     }
 
-    /// Asks Launch Services to activate `running`, which it does even for a launch that was never
-    /// active, such as `swift run` from a terminal; the holder's own `activate()` is only a request.
-    private func bringForward(_ running: NSRunningApplication) async {
-        // Opened by its path, a bare `swift run` executable would start once more instead.
-        guard let bundle = running.bundleURL, bundle.pathExtension == "app" else { return }
-        let configuration = NSWorkspace.OpenConfiguration()
-        configuration.activates = true
-        do {
-            _ = try await NSWorkspace.shared.openApplication(at: bundle, configuration: configuration)
-        } catch {
-            log.error("Running Drakkar not brought forward: \(String(describing: error), privacy: .private)")
-        }
+    /// Asks `running` itself to come forward, never Launch Services: Launch Services would start a new
+    /// Drakkar, without this launch's data folder, if the holder quit just before.
+    ///
+    /// Like the holder's own `activate()`, it is a request, which macOS grants while this launch is active
+    /// and gives way to it (``handOver(to:folder:)``); a launch that never was active, such as one from a
+    /// terminal, may leave the holder where it is.
+    private func bringForward(_ running: NSRunningApplication) {
+        guard !running.isTerminated else { return }
+        if !running.activate() { log.notice("Running Drakkar not brought forward") }
     }
 
     private func listenForLaunches(in folder: AppSupportFolder, holding lock: InstanceLock) {

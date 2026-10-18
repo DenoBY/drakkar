@@ -41,6 +41,17 @@ struct MenuRowAccessibilityTests {
         #expect(!disabled.isAccessibilityEnabled())
     }
 
+    @Test("The current row of a list, such as the active tab in ▾, reads as selected; the others do not")
+    func current() throws {
+        var active = MenuItem("notes") {}
+        active.isCurrent = true
+        let found = rows([.item(MenuItem("main") {}), .item(active)])
+        let current = try #require(found.first { $0.item.title == "notes" })
+        let other = try #require(found.first { $0.item.title == "main" })
+        #expect(current.isAccessibilitySelected())
+        #expect(!other.isAccessibilitySelected())
+    }
+
     @Test("Pressing an enabled row picks it; a disabled one refuses and runs nothing")
     func press() throws {
         var picked: [String] = []
