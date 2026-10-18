@@ -14,6 +14,10 @@
 # Needs the window server: run it outside any sandbox. Exits 1 when a scenario
 # fails, 2 when the scenarios cannot run at all.
 set -u
+# Under `git bisect run` in a linked worktree (or a git hook) GIT_DIR names this checkout's git
+# directory: every git of the app and the probes would use it, and the scenario's `git init` and
+# first commit would land in this repository instead of the scratch one.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
 cd "$(dirname "$0")/.." || exit 2
 here=$(pwd)
 
