@@ -214,8 +214,8 @@ extension AppStore {
     /// subagent's own after `SubagentStop`, the one an `Agent` call names in its `PostToolUse`, every
     /// one after `SessionEnd`.
     ///
-    /// A copy an `Agent` call names that no project lists yet is found by the refresh this asks for,
-    /// whose counts check it.
+    /// A copy an `Agent` call or a `SubagentStop` in it names that no project lists yet is found by the
+    /// refresh this asks for, whose counts check it.
     func followSubagentCopies(_ event: HookEvent) {
         subagentActivity.record(event)
         let matches: (WorkspaceModel, DrakkarWorktreeMarker) -> Bool
@@ -239,8 +239,11 @@ extension AppStore {
             found = found || !copies.isEmpty
             project.scheduleSubagentCopyChecks(of: copies)
         }
-        // Most subagents run without a copy: only a named one is worth a refresh.
-        if !found, event.toolWorktreePath != nil, let agentID = event.agentID {
+        // Most subagents run without a copy: only a named one is worth a refresh. A background `Agent`
+        // call's `PostToolUse` names none (Claude Code 2.1.302), but its subagent's `SubagentStop` runs in it.
+        let stoppedInCopy =
+            event.name == .subagentStop && event.subagentID.map { SubagentCopy.isCopy(event.cwd, of: $0) } == true
+        if !found, event.toolWorktreePath != nil || stoppedInCopy, let agentID = event.agentID {
             place(ofAgent: agentID)?.project.scheduleRefresh()
         }
     }
@@ -344,7 +347,7 @@ extension ProjectStore {
             let busy = await services.occupancy.busyReasons(of: [entry], own: .tabProcesses).values.joined()
             // Re-check after await: the subagent, a tab or a process may have come back to the copy,
             // or it may be gone. `worktree remove` without `--force` still refuses new changes, and
-            // `branch -d` new commits.
+            // `deleteBranch` keeps a branch that got new commits.
             guard !Task.isCancelled, busy.isEmpty, agentWorktrees.values.joined().contains(where: { $0 === copy }),
                 tabs(for: copy).isEmpty, subagentMarker(of: copy) == marker, copy.branch == marker.branch,
                 status.branch == marker.branch,

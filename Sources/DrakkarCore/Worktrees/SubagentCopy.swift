@@ -26,6 +26,13 @@ package enum SubagentCopy {
         return name.hasPrefix(workflowPrefix) && name.count > workflowPrefix.count
     }
 
+    /// Returns whether `folder` has the name Claude Code gives the copy of the subagent `agentID`, or of
+    /// a workflow's agent, whose name says nothing of its id.
+    package static func isCopy(_ folder: URL?, of agentID: String) -> Bool {
+        guard let name = folder?.lastPathComponent else { return false }
+        return name == self.name(agentID: agentID) || isWorkflowName(name)
+    }
+
     /// Returns whether removing a copy loses nothing: no uncommitted changes, and no commits beyond
     /// the one it was made from that its parent's branch does not hold.
     ///

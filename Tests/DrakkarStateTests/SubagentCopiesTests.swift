@@ -307,6 +307,22 @@ struct SubagentCopiesTests {
         #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: path)) })
     }
 
+    @Test("A background subagent's copy no refresh has listed goes on its SubagentStop, whose cwd is the copy")
+    func unlistedCopyGoesOnStopInIt() async throws {
+        let fixture = try await fixture()
+        // As claude 2.1.302 runs a background Agent: its PostToolUse names no copy, no folder watcher refreshed.
+        send(fixture, .postToolUse, subagent: "a10", tool: "Agent", status: "async_launched")
+        let path = try await makeCopy(fixture, name: "agent-a10")
+        send(fixture, .subagentStart, subagent: "a10", cwd: path)
+        #expect(await settled(fixture))
+        #expect(copy(fixture, at: path) == nil)
+
+        send(fixture, .subagentStop, subagent: "a10", cwd: path)
+        #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: path)) })
+        #expect(await settled(fixture))
+        #expect(try await !branchExists(fixture, "drakkar/agent-a10"))
+    }
+
     @Test("A clean copy whose session no pane runs is swept; one of a live session waits for SessionEnd")
     func orphansSwept() async throws {
         let fixture = try await fixture()
