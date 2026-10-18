@@ -66,8 +66,8 @@ package enum Metrics {
     package static let dialogTitleHeight: CGFloat = 44
     /// Height of buttons in dialog footers.
     package static let dialogButtonHeight: CGFloat = 30
-    /// Width of the in-app notice.
-    package static let noticeWidth: CGFloat = 340
+    /// Width of every in-app notice, so the stack at the bottom right keeps one edge.
+    package static let noticeWidth: CGFloat = 400
     /// Distance of a notice from the window's right edge and from the status bar above which it sits.
     package static let noticeInset: CGFloat = 16
     /// Space between stacked notices.

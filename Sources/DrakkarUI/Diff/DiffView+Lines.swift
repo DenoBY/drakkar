@@ -407,7 +407,7 @@ extension DiffView {
         put(
             pick.excerpt.code(newFileLines: document.newFileLines),
             title: "Copied the code of \(pick.excerpt.label)",
-            detail: CopyNotice.detail(for: pick.excerpt.reference, width: copyNoticeWidth)
+            detail: CopyNotice.detail(for: pick.excerpt.reference)
         )
         endPick(on: pick.rows.last?.id)
     }
@@ -447,7 +447,7 @@ extension DiffView {
         guard let window else { return }
         copyNotice?.close()
         let notice = NoticeView(dot: .done, title: title, detail: detail)
-        notice.show(in: window, width: copyNoticeWidth, lifetime: DiffMetrics.copyNoticeLifetime)
+        notice.show(in: window, lifetime: DiffMetrics.copyNoticeLifetime)
         copyNotice = notice
     }
 

@@ -306,11 +306,9 @@ private final class Presenter {
     private func show(_ notice: ReviewNotice, project: ProjectStore, store: ReviewStore) {
         guard let window = ReviewCoordinator.window(of: project) else { return }
         let view: NoticeView
-        var width = Metrics.noticeWidth
         var lifetime = Metrics.noticeLifetime
         switch notice {
         case .pushed(let remote, let local, let path):
-            width = ReviewMetrics.wideNotice
             view = NoticeView(
                 dot: .done,
                 title: "Pushed \(remote) to origin",
@@ -321,7 +319,6 @@ private final class Presenter {
                 Task { await store.beginPullRequest(workspace) }
             }
         case .pullRequestOpened(let number, let url, let remote, let base, let isDraft):
-            width = ReviewMetrics.wideNotice
             view = NoticeView(
                 dot: .done,
                 title: "Opened PR #\(number) on GitHub",
@@ -329,7 +326,6 @@ private final class Presenter {
                 actionTitle: "Open in browser"
             ) { NSWorkspace.shared.open(url) }
         case .merged(let name, let target, let commits, let files, let deleted, let stash, let undo, let agentFiles):
-            width = deleted || stash != nil ? ReviewMetrics.wideNotice : Metrics.noticeWidth
             // A workspace the merge deleted comes back with the same Undo as after Delete (`Git.dc.html`,
             // "Undo после Merge с удалением"); the merge stays.
             let undoLink = undo.map { undo in
@@ -360,17 +356,15 @@ private final class Presenter {
         case .rolledBack(let title, let detail):
             view = NoticeView(dot: .done, title: title, detail: detail)
             // A short confirmation: it fades as soon as the "Copied …" notice, 3 s on ReviewHunkRollback.
-            width = ReviewMetrics.wideNotice
             lifetime = DiffMetrics.copyNoticeLifetime
         case .changedOnDisk(let path):
-            width = ReviewMetrics.wideNotice
             view = NoticeView(
                 dot: .waiting,
                 title: "File changed on disk — diff refreshed",
                 detail: "nothing rolled back · \(path)"
             )
         }
-        view.show(in: window, width: width, lifetime: lifetime)
+        view.show(in: window, lifetime: lifetime)
     }
 
     /// Shows the notices of a removal: `ws-3 deleted`, or `Merged; ws-2 kept` for one a merge kept.
@@ -378,7 +372,7 @@ private final class Presenter {
         switch notice {
         case .keptAgentFiles(let title, let detail, let path, let file):
             keptAgentFilesNotice(title: title, detail: detail, workspace: path, file: file, store: store)
-                .show(in: window, width: ReviewMetrics.wideNotice, lifetime: Metrics.noticeLifetime)
+                .show(in: window, lifetime: Metrics.noticeLifetime)
         case .deleted(let title, let detail, let teardownFailed, let output, let undo):
             showDeleted(
                 DeletedNotice(title: title, detail: detail, teardownFailed: teardownFailed, output: output, undo: undo),
@@ -437,7 +431,7 @@ private final class Presenter {
             notice.teardownFailed
             ? ReviewMetrics.teardownNoticeLifetime
             : notice.undo == nil ? Metrics.noticeLifetime : ReviewMetrics.undoNoticeLifetime
-        view.show(in: window, width: ReviewMetrics.wideNotice, lifetime: lifetime)
+        view.show(in: window, lifetime: lifetime)
     }
 
     /// Show full output on the Deleted notice: the detail keeps the teardown's last line, the rest of

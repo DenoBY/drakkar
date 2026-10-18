@@ -70,7 +70,6 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         wantsLayer = true
         layer?.backgroundColor = Theme.Color.surfaceTerminal.nsColor.cgColor
         diffView.delegate = self
-        diffView.copyNoticeWidth = ReviewMetrics.copyNotice
         diffView.mode = openMode.openingMode
         emptyLine.alignment = .center
         emptyLine.isHidden = true

@@ -233,7 +233,7 @@ func noticeLinkKeepsNotice() throws {
             NoticeLink("Undo") { undone += 1 },
         ]
     )
-    notice.show(in: window, width: 380)
+    notice.show(in: window)
     let buttons = notice.subviews.compactMap { $0 as? ChromeButton }
     let output = try #require(buttons.first { $0.title == "Show full output" })
     let undo = try #require(buttons.first { $0.title == "Undo" })

@@ -137,10 +137,6 @@ enum ReviewMetrics {
 
     // MARK: - Notices
 
-    /// Push and pull request notices are wider than the default.
-    static let wideNotice: CGFloat = 400
-    /// "Copied @path#L47-49": `width: 380px` on `ReviewNavigation.dc.html`.
-    static let copyNotice: CGFloat = 380
     /// "Deleted ws-4 · teardown failed" stays until it is closed (`ReviewRollback.dc.html`); a day stands in for that.
     static let teardownNoticeLifetime: Duration = .seconds(24 * 60 * 60)
     /// "ws-3 deleted · Undo" lasts as long as Undo does (`ReviewRollback.dc.html`, `TrashKeeper.undoWindow`).
