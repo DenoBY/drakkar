@@ -63,11 +63,13 @@ enum FilesEditorScenario {
             let names = s.ui.treeRowNames(in: window)
             let expected = shown.visible + shown.ignored.map { "\($0) · ignored" }
             try ScenarioCheckFailure.requireEqual(names.sorted(), expected.sorted(), "the tree's rows with ignored")
+            // The eye is a toggle: pressed now, it says it hides them.
+            _ = try s.ui.treeButton("Hide ignored files", in: window)
         }
         await s.shot("ignored-shown", of: window)
 
-        try await s.step("Click the eye again") {
-            try s.user.press(try s.ui.treeButton("Show ignored files", in: window))
+        try await s.step("Click the eye again (Hide ignored files)") {
+            try s.user.press(try s.ui.treeButton("Hide ignored files", in: window))
         } expect: {
             try ScenarioCheckFailure.requireEqual(
                 s.ui.treeRowNames(in: window).sorted(),

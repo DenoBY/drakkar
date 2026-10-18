@@ -259,7 +259,8 @@ package final class FilesSidebarView: FlippedView {
         render()
     }
 
-    /// A press from VoiceOver, as a click on the row does: a file opens, a folder opens or closes.
+    /// A press from VoiceOver: a file opens as a click opens it; a folder opens or closes, as a click on its
+    /// chevron does (a click elsewhere on a folder only selects it).
     private func pressed(_ row: FileTreeRow) {
         cursor = row.id
         if window?.firstResponder !== table { window?.makeFirstResponder(table) }
@@ -610,7 +611,7 @@ extension FilesSidebarView: NSTableViewDataSource, NSTableViewDelegate {
 final class TreeCell: Surface {
     static let editingHeight: CGFloat = 44
     var onMenu: ((NSPoint) -> Void)?
-    /// What a click on the row does; a note or a name field has none and is no button.
+    /// What VoiceOver's press does; a note or a name field has none and is no button.
     var onPress: (() -> Void)?
     private var spokenName: String?
     private(set) var field: InlineRenameField?
@@ -776,7 +777,7 @@ final class TreeCell: Surface {
 
     override func accessibilityLabel() -> String? { spokenName }
 
-    /// Opens the file or folder as a click does.
+    /// Opens the file as a click does, or opens or closes the folder as its chevron does.
     override func accessibilityPerformPress() -> Bool {
         guard field == nil, let onPress else { return false }
         onPress()
