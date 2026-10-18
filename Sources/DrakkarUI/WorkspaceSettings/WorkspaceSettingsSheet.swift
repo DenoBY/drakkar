@@ -3,11 +3,15 @@ import DrakkarCore
 import DrakkarState
 import SwiftUI
 
-/// The Workspace settings of a project, as a card over its window (`Settings.dc.html`, picture 2).
+/// The Workspace settings of a project, as a card over its window (`WorkspaceSettings.dc.html`; the
+/// same card drawn static in `Settings.dc.html`, section 2).
 ///
-/// Drakkar's own settings are saved when the card closes, by Done or Ask claude to set up; Cancel and Esc discard the edits.
-/// Edits `.drakkar/workspace.json` took over from keep the card open with Reload. While the card is
-/// open, ``ProjectStore/workspaceSettingsOpenCount`` counts it: an agent's save shows no notice then.
+/// Drakkar's own settings are saved when the card closes, by Done or Ask claude to set up; Cancel and
+/// Esc discard the edits. Done (Close in Project) also marks the project set up and runs `onDone`, such
+/// as the New workspace that "Set up workspaces for …?" held back. Project → This Mac asks "Move
+/// settings back to this Mac?" over the card first. Edits `.drakkar/workspace.json` took over from keep
+/// the card open with Reload. While the card is open, ``ProjectStore/workspaceSettingsOpenCount`` counts
+/// it: an agent's save shows no notice then, and the card reads it again, with Waiting for Allow.
 @MainActor
 final class WorkspaceSettingsSheet {
     private let form: WorkspaceSettingsForm
@@ -66,7 +70,7 @@ final class WorkspaceSettingsSheet {
             form.setup, form.teardown, form.copy, form.snapshot, form.matches, form.agentRoots,
             form.languageServersAllowed
         )
-        let ideal = NSHostingView(rootView: view(scrolls: false)).fittingSize.height
+        let ideal = NSHostingView(rootView: view(scrolls: false)).fittingSize.height.rounded(.up)
         let height = min(ideal, host.bounds.height - WorkspaceSettingsMetrics.windowMargin)
         let width = min(WorkspaceSettingsMetrics.width, host.bounds.width - WorkspaceSettingsMetrics.windowMargin)
         if hosting == nil {

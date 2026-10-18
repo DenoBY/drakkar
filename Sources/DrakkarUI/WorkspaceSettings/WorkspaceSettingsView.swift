@@ -59,7 +59,12 @@ struct WorkspaceSettingsView: View {
             Theme.Color.borderDivider.color.frame(height: 1)
             if form.isOverridden { overriddenLine }
             if scrolls {
-                ScrollView { content }
+                // Only a body taller than the card scrolls: a scroll view whose content is as tall as it
+                // is may still show a legacy scroller, which narrows the body and wraps it taller.
+                ViewThatFits(in: .vertical) {
+                    content
+                    ScrollView { content }
+                }
             } else {
                 content
             }

@@ -15,10 +15,16 @@ struct WorkspaceCopyRow: Identifiable, Hashable {
     var id: String { (isAgentFile ? "agent:" : "copy:") + pattern }
 }
 
-/// What the Workspace settings window edits: the project's setup, teardown and copy list.
+/// What the Workspace settings sheet edits: the project's setup, teardown and copy list
+/// (`WorkspaceSettings.dc.html`).
 ///
-/// Stored in This Mac: Drakkar's own settings, saved when the window closes. Stored in Project:
-/// `.drakkar/workspace.json`, shown, not edited; only Committed / Kept local changes there.
+/// Stored in This Mac: Drakkar's own settings, saved by Done. Stored in Project:
+/// `.drakkar/workspace.json`, shown, not edited; only Committed / Kept local changes there. This Mac →
+/// Project writes the file (``saveToRepository()``), Project → This Mac moves it back and deletes it
+/// (``moveToThisMac()``). Commands an agent saved, or moved from a file nobody approved, wait for Allow
+/// (``allowCommands()``) apart from the user's own; editing them makes them the user's. The copy list
+/// shows what a new folder gets: the agent roots git ignores first, then the default rules that find
+/// something, then the rest.
 @Observable
 final class WorkspaceSettingsForm {
     @ObservationIgnored weak var project: ProjectStore?
