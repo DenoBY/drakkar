@@ -6,12 +6,15 @@ import DrakkarCore
 ///
 /// It never becomes key: the window under the menus stays key and keeps them open, and the menu the
 /// submenu opened from hands its keys on.
+///
+/// It has no window shadow: in dark appearance macOS draws a light rim with it, over the menu's own
+/// `border-control` edge, and the submenu would stand out from the menu it opened from.
 final class SubmenuPanel: NSPanel {
     init(frame: NSRect, appearance: NSAppearance?) {
         super.init(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         isOpaque = false
         backgroundColor = .clear
-        hasShadow = true
+        hasShadow = false
         isReleasedWhenClosed = false
         self.appearance = appearance
         contentView = FlippedView(frame: NSRect(origin: .zero, size: frame.size))

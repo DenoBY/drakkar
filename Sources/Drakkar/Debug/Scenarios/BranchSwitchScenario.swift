@@ -84,7 +84,14 @@ enum BranchSwitchScenario {
             _ = try s.ui.menuItem(row, in: window)
         }
 
-        try await openActions(of: branch, row: row, star: favourite ? "Add to favourites" : nil, window: window, s: s)
+        try await openActions(
+            of: branch,
+            row: row,
+            star: favourite ? "Add to favourites" : nil,
+            window: window,
+            s: s,
+            shot: favourite ? "branch-actions" : nil
+        )
         if favourite {
             try await s.step("Click Add to favourites") {
                 try s.user.press(try s.ui.menuItem("Add to favourites", in: window))
@@ -99,6 +106,20 @@ enum BranchSwitchScenario {
                     starred.contains { $0.hasSuffix("/\(branch)") },
                     "\(branch) a favourite",
                     got: starred.sorted().joined(separator: ", ")
+                )
+            }
+            try await openActions(of: branch, row: row, star: "Remove from favourites", window: window, s: s)
+            try await s.step("Click main in the branch menu") {
+                try s.user.press(try s.ui.menuItem("main", in: window))
+            } expect: {
+                // A click on another branch moves the submenu to it; resting the pointer there does not.
+                let menus = openMenus(in: window, s: s)
+                try s.check(menus == 2, "the branch menu and its submenu", got: "\(menus) menus")
+                _ = try s.ui.menuItem("New branch from main…", in: window)
+                try s.check(
+                    (try? s.ui.menuItem("New branch from \(branch)…", in: window)) == nil,
+                    "the submenu of \(branch) closed",
+                    got: "still open"
                 )
             }
             try await openActions(of: branch, row: row, star: "Remove from favourites", window: window, s: s)
@@ -136,13 +157,14 @@ enum BranchSwitchScenario {
 
     /// Clicks the branch's row in the open branch menu: its actions open as a submenu in a window of their
     /// own beside the branch menu, which stays open, the submenu's header level with the row. `star` is the
-    /// favourites item the submenu should show, when it matters.
+    /// favourites item the submenu should show, when it matters; `shot` names a picture of the submenu's window.
     private static func openActions(
         of branch: String,
         row: String,
         star: String?,
         window: NSWindow,
-        s: ScenarioContext
+        s: ScenarioContext,
+        shot: String? = nil
     ) async throws {
         try await s.step("Click \(branch) in the branch menu") {
             try s.user.press(try s.ui.menuItem(row, in: window))
@@ -171,6 +193,11 @@ enum BranchSwitchScenario {
                 "the submenu's header level with the row",
                 got: "\(actions), row \(branchRow)"
             )
+        }
+        if let shot {
+            // `shot` of the main window leaves the submenu out: it has a window of its own.
+            await s.shot("\(shot)-menu", of: window)
+            await s.shot(shot, of: try s.ui.menuItem("Checkout", in: window).window)
         }
     }
 

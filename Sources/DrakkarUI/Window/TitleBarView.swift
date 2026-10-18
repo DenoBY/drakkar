@@ -526,6 +526,8 @@ package final class TitleBarView: Surface {
                 searchPlaceholder: "Search branches and actions"
             )
             menu.submenuPlacement = .overlappingRight
+            // A branch's actions open on a click only: the pointer crosses many branches on its way.
+            menu.opensSubmenusOnHover = false
             let anchor = self.branchButton.convert(self.branchButton.bounds, to: nil)
             menu.show(in: nsWindow, anchor: anchor, placement: .belowTrailing) { [weak self] in
                 self?.branchButton.isOn = false

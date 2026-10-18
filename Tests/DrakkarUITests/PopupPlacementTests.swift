@@ -89,6 +89,7 @@ struct PopupPlacementTests {
             }
             let menu = PopupMenu(rows, width: 400, searchPlaceholder: "Search branches and actions")
             menu.submenuPlacement = .overlappingRight
+            menu.opensSubmenusOnHover = false
             menu.show(in: window, anchor: nil, placement: .at(NSPoint(x: 100, y: 500)))
             menu.layoutSubtreeIfNeeded()
             self.menu = menu
@@ -183,13 +184,18 @@ struct PopupPlacementTests {
         #expect(icon.icon == .star && icon.color == Theme.Color.accentText)
     }
 
-    @Test("Resting on another branch moves the actions to it; Esc in the search closes them before the menu")
-    func hover() throws {
+    @Test("Resting on a branch opens nothing and moves nothing; a click on another branch moves the actions")
+    func clickOnly() throws {
         let branches = Branches(in: window)
         let menu = branches.menu
         menu.hoverRested(onRow: 0)
+        #expect(branches.children.isEmpty)
+        try row("main", of: menu).onPick?(false)
         let first = try #require(branches.children.last)
         menu.hoverRested(onRow: 1)
+        #expect(branches.children.count == 1 && first.superview != nil)
+        #expect(try row("main", of: menu).isHighlighted)
+        try row("feature/x", of: menu).onPick?(false)
         let second = try #require(branches.children.last)
         #expect(first.superview == nil && second !== first && second.superview != nil)
         #expect(try row("feature/x", of: menu).isHighlighted)
