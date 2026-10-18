@@ -47,6 +47,12 @@ enum ReviewRollbackScenario {
             let diff = try s.ui.diffView(in: window)
             let shown = try s.found(diff.document, "a file in the diff")
             try ScenarioCheckFailure.requireEqual(shown.diff.change.path, notes, "the file in the diff")
+            // As after a click, the keyboard is in the tree: arrows and Return work from there.
+            try s.check(
+                window.firstResponder is ChangedFilesTree,
+                "CHANGED FILES focused",
+                got: "\(s.ui.focus(in: window)) focused"
+            )
         }
         await s.shot("review", of: window)
 
@@ -54,7 +60,7 @@ enum ReviewRollbackScenario {
             s.user.type("\n", in: window)
         } expect: {
             let diff = try s.ui.diffView(in: window)
-            try s.check(diff.hasKeyboard, "the diff has the keyboard", got: "\(focus(in: window)) has it")
+            try s.check(diff.hasKeyboard, "the diff has the keyboard", got: "\(s.ui.focus(in: window)) has it")
             let rows = try s.found(diff.pick, "the cursor on a line").rows
             try s.check(
                 rows.contains { $0.change != nil && ["line 2", "line two"].contains($0.text) },
@@ -63,22 +69,21 @@ enum ReviewRollbackScenario {
             )
         }
 
+        // The notice lives three seconds; the counts come after the reload, which may take longer under load.
+        var sawNotice = false
         try await s.step("Press ⌥⌘Z (Rollback this change)") {
-            s.user.keyDown("z", keyCode: 6, [.command, .option], in: window)
+            s.user.pressInFocus("z", [.command, .option], in: window)
         } expect: {
+            if !s.ui.labels("Change rolled back", in: window).isEmpty { sawNotice = true }
             try ScenarioCheckFailure.requireEqual(
                 try s.disk.read(notes, in: repo),
                 firstBlockBack,
                 "\(notes) with its first block back"
             )
             try ScenarioCheckFailure.requireEqual(try s.disk.read(todo, in: repo), todoEdited, "\(todo) untouched")
-            _ = try s.ui.label("Change rolled back", in: window)
+            try s.check(sawNotice, "the notice “Change rolled back”", got: "none yet")
             _ = try s.ui.label("+2 −1", in: window)
         }
         await s.shot("rolled-back", of: window)
-    }
-
-    private static func focus(in window: NSWindow) -> String {
-        window.firstResponder.map { String(describing: type(of: $0)) } ?? "nothing"
     }
 }

@@ -86,25 +86,27 @@ extension DiskProbe {
 // MARK: - What the windows show
 
 extension UIProbe {
+    /// How the bar's sentence starts (`OperationText.summary`).
+    private static let operationLeads = ["Merge of ", "Rebase onto "]
+
     /// The branch widget of the title bar and what it reads, such as `main · merging`.
     func titleBranch(in window: NSWindow) throws(ScenarioCheckFailure) -> (button: ChromeButton, text: String) {
-        let bars = views(in: window).compactMap { $0 as? TitleBarView }
-        // The only button of the title bar with text of its own: the others are icons.
-        let found = bars.flatMap { GitViews.subtree($0) }.compactMap { $0 as? ChromeButton }.lazy.map { button in
-            (button, GitViews.texts(in: button).joined(separator: " "))
+        let button = views(in: window).compactMap { $0 as? ChromeButton }.first { button in
+            button.accessibilityIdentifier() == TitleBarView.branchIdentifier
         }
-        .first { !$0.1.isEmpty }
-        guard let found else {
+        guard let button else {
             throw ScenarioCheckFailure(expected: "the branch in the title bar", actual: summary(of: window))
         }
-        return found
+        let texts = Self.subtree(button).compactMap { $0 as? NSTextField }
+            .filter { !$0.isHiddenOrHasHiddenAncestor && !$0.stringValue.isEmpty }.map(\.stringValue)
+        return (button, texts.joined(separator: " "))
     }
 
     /// The text of the yellow bar of a merge or rebase in progress, and the bar; `nil` when none is on
     /// screen.
     func operationBar(in window: NSWindow) -> (bar: NSView, text: String)? {
         let label = views(in: window).compactMap { $0 as? NSTextField }.first { label in
-            GitViews.operationLeads.contains { label.stringValue.hasPrefix($0) }
+            Self.operationLeads.contains { label.stringValue.hasPrefix($0) }
         }
         guard let label, let bar = label.superview else { return nil }
         return (bar, label.stringValue)
@@ -135,7 +137,7 @@ extension UIProbe {
     /// The CHANGED FILES row of the file at `path`, found by what VoiceOver reads: `notes.txt · modified`.
     func changedFileRow(_ path: String, in window: NSWindow) throws(ScenarioCheckFailure) -> NSView {
         let trees = views(in: window).compactMap { $0 as? ChangedFilesTree }
-        let rows = trees.flatMap { GitViews.subtree($0) }.filter { $0.accessibilityRole() == .button }
+        let rows = trees.flatMap { Self.subtree($0) }.filter { $0.accessibilityRole() == .button }
         guard let row = rows.first(where: { $0.accessibilityLabel()?.hasPrefix("\(path) · ") == true }) else {
             throw ScenarioCheckFailure(
                 expected: "a CHANGED FILES row for \(path)",
@@ -151,47 +153,5 @@ extension UIProbe {
             throw ScenarioCheckFailure(expected: "a diff on screen", actual: summary(of: window))
         }
         return diff
-    }
-}
-
-/// Lookups the Git probes share.
-private enum GitViews {
-    /// How the bar's sentence starts (`OperationText.summary`).
-    static let operationLeads = ["Merge of ", "Rebase onto "]
-
-    static func subtree(_ view: NSView) -> [NSView] {
-        [view] + view.subviews.flatMap(subtree)
-    }
-
-    /// The non-empty texts shown inside `view`, in view order.
-    static func texts(in view: NSView) -> [String] {
-        subtree(view).compactMap { $0 as? NSTextField }
-            .filter { !$0.isHiddenOrHasHiddenAncestor && !$0.stringValue.isEmpty }.map(\.stringValue)
-    }
-}
-
-// MARK: - Keys the menu bar does not have
-
-extension UserInput {
-    /// Presses a key combination with no menu item, such as the diff's ⌥⌘Z: the key goes down and up in
-    /// `window`, to its focused view, as a keyboard sends it.
-    func keyDown(_ key: String, keyCode: UInt16, _ modifiers: NSEvent.ModifierFlags, in window: NSWindow) {
-        for type in [NSEvent.EventType.keyDown, .keyUp] {
-            guard
-                let event = NSEvent.keyEvent(
-                    with: type,
-                    location: .zero,
-                    modifierFlags: modifiers,
-                    timestamp: ProcessInfo.processInfo.systemUptime,
-                    windowNumber: window.windowNumber,
-                    context: nil,
-                    characters: key,
-                    charactersIgnoringModifiers: key,
-                    isARepeat: false,
-                    keyCode: keyCode
-                )
-            else { continue }
-            window.sendEvent(event)
-        }
     }
 }

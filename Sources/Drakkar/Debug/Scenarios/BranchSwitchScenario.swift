@@ -30,7 +30,7 @@ enum BranchSwitchScenario {
             try s.user.press(try s.ui.menuItem("New branch…", in: window))
         } expect: {
             _ = try s.ui.requireDialog("New branch", in: window)
-            try s.check(window.firstResponder is NSTextView, "the name field focused", got: "\(focus(in: window))")
+            try s.check(window.firstResponder is NSTextView, "the name field focused", got: "\(s.ui.focus(in: window))")
         }
 
         try await s.step("Type \(branch) and untick Checkout branch") {
@@ -113,9 +113,5 @@ enum BranchSwitchScenario {
             try ScenarioCheckFailure.requireEqual(project.main.branch, branch, "the branch of the main checkout")
             try ScenarioCheckFailure.requireEqual(try s.ui.titleBranch(in: window).text, branch, "the title bar")
         }
-    }
-
-    private static func focus(in window: NSWindow) -> String {
-        window.firstResponder.map { String(describing: type(of: $0)) } ?? "nothing"
     }
 }
