@@ -76,15 +76,6 @@ package protocol AgentFilesSyncing: Sendable {
 
     /// The snapshot's, the copy's and the base's version of one agent file of `copy`.
     func versions(of path: String, copy: URL) async -> AgentFileVersions?
-
-    /// Saves what `copy` changed in its agent files since the snapshot, outside the project, before the
-    /// copy is removed: edits not carried (unmerged, conflicted, squashed in a terminal) are never lost.
-    ///
-    /// - Parameters:
-    ///   - copy: The copy about to go.
-    ///   - repository: The project's name, the folder the saved edits go under.
-    /// - Returns: Where they went and what they are; `nil` when nothing was left or saving is off.
-    func keep(_ copy: URL, repository: String) async -> AgentFilesKept?
 }
 
 /// ``AgentFilesSyncing`` on the record and snapshot ``AgentFileCopies`` leaves in each copy's gitdir.
@@ -108,13 +99,8 @@ package struct AgentFilesSync: AgentFilesSyncing {
     static let lockName = "drakkar-agent-files.lock"
     /// Tries, 100 ms apart, to take the lock another Drakkar holds: a removal waits for the check.
     static let lockTries = 20
-    /// Folder of the agent-file edits saved from copies removed before they were carried, under the
-    /// user's `~/.drakkar`.
-    static let keptFolderName = "agent-files-kept"
 
     private let git: any GitClient
-    /// Where ``keep(_:repository:)`` saves; `nil` saves nothing.
-    private let keptRoot: URL?
     /// One carry or check at a time in this Drakkar (the same FIFO gate `git worktree add` uses).
     private let gate = WorktreeAddGate()
     private let memory = Memory()
@@ -127,8 +113,6 @@ package struct AgentFilesSync: AgentFilesSyncing {
         let seen = Mutex<[String: (Seen, AgentFilesCheck)]>([:])
         /// Trial merges, by base commit and copy commit.
         let held = Mutex<[String: Bool]>([:])
-        /// The edits last saved from each copy, by its path.
-        let kept = Mutex<[String: [String]]>([:])
     }
 
     private struct Seen: Hashable {
@@ -138,17 +122,8 @@ package struct AgentFilesSync: AgentFilesSyncing {
         var mergedTip: String?
     }
 
-    /// - Parameters:
-    ///   - git: Client for the git commands.
-    ///   - keptRoot: Where edits of copies removed before they were carried are saved; `nil` saves none.
-    package init(git: any GitClient, keptRoot: URL? = nil) {
+    package init(git: any GitClient) {
         self.git = git
-        self.keptRoot = keptRoot
-    }
-
-    /// The kept folder under `home`: `~/.drakkar/agent-files-kept`.
-    package static func keptRoot(home: URL) -> URL {
-        home.appending(path: ".drakkar/\(keptFolderName)", directoryHint: .isDirectory)
     }
 
     // MARK: - Reading
@@ -190,106 +165,6 @@ package struct AgentFilesSync: AgentFilesSyncing {
             copy: AgentFileTree.contents(of: path, in: copy),
             base: AgentFileTree.contents(of: path, in: base)
         )
-    }
-
-    // MARK: - Keeping
-
-    package func keep(_ copy: URL, repository: String) async -> AgentFilesKept? {
-        guard let keptRoot else { return nil }
-        return await gate.run { () async -> AgentFilesKept? in
-            guard let store = try? await storeFolder(of: copy), let record = Self.readRecord(in: store) else {
-                return nil
-            }
-            let set = Self.fileSet(of: record)
-            let old = (try? AgentFileTree.scan(Self.snapshot(in: store), roots: record.roots, set: set)) ?? [:]
-            let new: [String: AgentFileState]
-            do {
-                new = try AgentFileTree.scan(copy, roots: record.roots, set: set)
-            } catch {
-                Self.log.error(
-                    "Agent files of a removed copy not saved: \(String(describing: error), privacy: .private)"
-                )
-                return nil
-            }
-            let changes = AgentFileChange.changes(from: old, to: new)
-            guard !changes.isEmpty else { return nil }
-            // A removal that stopped and runs again saves the same edits once.
-            let key = Self.realPath(copy)
-            let signature = changes.map { "\($0.path) \(new[$0.path]?.digest ?? "-")" }
-            guard memory.kept.withLock({ $0[key] }) != signature else { return nil }
-            memory.kept.withLock { kept in
-                if kept.count >= 256 { kept.removeAll() }
-                kept[key] = signature
-            }
-            let folder = Self.keptFolder(in: keptRoot, repository: repository, copy: copy)
-            let staging = folder.appending(path: ".staging", directoryHint: .isDirectory)
-            defer { try? FileManager.default.removeItem(at: staging) }
-            for change in changes where change.kind != .deleted {
-                do {
-                    let content = try AgentFileTree.stage(
-                        change.path,
-                        from: copy,
-                        expecting: new[change.path],
-                        into: staging
-                    )
-                    try AgentFileTree.put(content, at: change.path, in: folder, expecting: .anything)
-                } catch {
-                    Self.log.error(
-                        "An agent file of a removed copy not saved: \(String(describing: error), privacy: .private)"
-                    )
-                }
-            }
-            Self.writeManifest(of: changes, copy: copy, base: record.base, in: folder)
-            Self.log.info(
-                "Saved \(changes.count) agent files of a removed copy to \(folder.path(percentEncoded: false), privacy: .private)"
-            )
-            return AgentFilesKept(folder: folder, files: changes)
-        }
-    }
-
-    /// `<root>/<repository>/<copy>-<time>`, with `-2`, `-3`… when that is taken.
-    private static func keptFolder(in root: URL, repository: String, copy: URL) -> URL {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyyMMdd-HHmmss"
-        let name = copy.lastPathComponent + "-" + formatter.string(from: Date())
-        let parent = root.appending(path: safeName(repository), directoryHint: .isDirectory)
-        var folder = parent.appending(path: name, directoryHint: .isDirectory)
-        var number = 2
-        while FileManager.default.fileExists(atPath: folder.path(percentEncoded: false)) {
-            folder = parent.appending(path: "\(name)-\(number)", directoryHint: .isDirectory)
-            number += 1
-        }
-        return folder
-    }
-
-    private static func safeName(_ name: String) -> String {
-        let safe = name.map { $0 == "/" || $0 == ":" ? "-" : $0 }
-        return safe.isEmpty || name == "." || name == ".." ? "project" : String(safe)
-    }
-
-    /// `kept.json` beside the saved files: which copy, its base, and every change, deletions included.
-    private static func writeManifest(of changes: [AgentFileChange], copy: URL, base: String, in folder: URL) {
-        let files = changes.map { change -> [String: String] in
-            let kind =
-                switch change.kind {
-                case .added: "added"
-                case .modified: "modified"
-                case .deleted: "deleted"
-                }
-            return ["path": change.path, "change": kind]
-        }
-        let manifest: [String: Any] = [
-            "copy": copy.path(percentEncoded: false), "base": base,
-            "saved": ISO8601DateFormatter().string(from: Date()), "files": files,
-        ]
-        do {
-            try AgentFileTree.makeFolder(folder)
-            let data = try JSONSerialization.data(withJSONObject: manifest, options: [.prettyPrinted, .sortedKeys])
-            try data.write(to: folder.appending(path: "kept.json", directoryHint: .notDirectory))
-        } catch {
-            log.error("The list of saved agent files not written: \(String(describing: error), privacy: .private)")
-        }
     }
 
     // MARK: - Checking

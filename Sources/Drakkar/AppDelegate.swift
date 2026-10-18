@@ -467,8 +467,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             ownStatusLine: environment.ownStatusLine,
             flowStore: FileFlowStore(folder: folder, watcher: watcher),
             flowPlugins: FlowPluginWriter(folder: folder),
-            flowImports: FlowPluginImporter(folder: folder, git: git, claudeHome: environment.claudeHome.root),
-            agentFiles: AgentFilesSync(git: git, keptRoot: AgentFilesSync.keptRoot(home: home))
+            flowImports: FlowPluginImporter(folder: folder, git: git, claudeHome: environment.claudeHome.root)
         )
     }
 

@@ -22,11 +22,10 @@ struct AgentFilesSyncTests {
         let sync: AgentFilesSync
         let layout: WorktreeLayout
         var base: AgentFilesBase { AgentFilesBase(folder: repo.url, ref: "main") }
-        var kept: URL { repo.sibling("kept") }
 
         init() async throws {
             repo = try await TempRepository()
-            sync = AgentFilesSync(git: CLIGitClient(runner: counter), keptRoot: repo.sibling("kept"))
+            sync = AgentFilesSync(git: CLIGitClient(runner: counter))
             try repo.write(".gitignore", "CLAUDE.md\n.claude/\n")
             try repo.write("README.md", "readme\n")
             try await repo.commitAll("init")
@@ -482,34 +481,6 @@ struct AgentFilesSyncTests {
         #expect(await project.check(workspace) == .failed)
         #expect(project.counter.processes == before)
         #expect(project.read(".claude/agents/reviewer.md") == "reviewer\n")
-    }
-
-    @Test("Edits not carried are saved outside the project before a removal, once")
-    func keepsUncarried() async throws {
-        let project = try await Project()
-        let workspace = try await project.workspace()
-        try project.repo.write(Self.skill, Self.edited("two", to: "unmerged"), in: workspace.path)
-        try FileManager.default.removeItem(at: workspace.path.appending(path: ".claude/agents/reviewer.md"))
-        let kept = try #require(await project.sync.keep(workspace.path, repository: "repo"))
-        #expect(kept.folder.path(percentEncoded: false).hasPrefix(project.kept.path(percentEncoded: false)))
-        #expect(project.read(Self.skill, in: kept.folder) == Self.edited("two", to: "unmerged"))
-        #expect(
-            kept.files == [
-                AgentFileChange(path: ".claude/agents/reviewer.md", kind: .deleted),
-                AgentFileChange(path: Self.skill, kind: .modified),
-            ]
-        )
-        #expect(project.repo.exists("kept.json", in: kept.folder))
-        #expect(await project.sync.keep(workspace.path, repository: "repo") == nil)
-        #expect(project.read(Self.skill) == Self.lines)
-    }
-
-    @Test("A workspace without agent-file edits saves nothing")
-    func keepsNothingUnchanged() async throws {
-        let project = try await Project()
-        let workspace = try await project.workspace()
-        #expect(await project.sync.keep(workspace.path, repository: "repo") == nil)
-        #expect(!FileManager.default.fileExists(atPath: project.kept.path(percentEncoded: false)))
     }
 
     @Test("A base without agent files gives the copy nothing: no record, no folder, no process later")
