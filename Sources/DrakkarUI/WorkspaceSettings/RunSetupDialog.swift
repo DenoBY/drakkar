@@ -60,8 +60,9 @@ final class RunSetupSheet {
 /// Builds "Run this setup?" for ``ProjectStore/setupApproval`` and the Show output window.
 @MainActor
 enum RunSetupDialog {
-    /// "Run this setup?": setup and teardown the user did not type (the repository's, an agent's, or
-    /// moved from the repository's file), Run or Skip; one question for every workspace of a batch.
+    /// "Run this setup?": setup and teardown the user did not type (the repository's, an agent's,
+    /// moved from the repository's file, or allowed with scripts since changed), Run or Skip; one
+    /// question for every workspace of a batch.
     static func make(_ approval: SetupApproval, project: ProjectStore) -> RunSetupSheet {
         let intro = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textBody).wraps()
         let batch = DialogBox(padding: RunSetupMetrics.batchInsets)
@@ -139,12 +140,7 @@ enum RunSetupDialog {
             isBatch
             ? " Drakkar runs them in each new workspace before its claude starts, and the teardown before Delete."
             : " Drakkar runs them in \(name) \(when), and the teardown before Delete."
-        let file = WorkspaceConfig.relativePath
-        intro.attributedStringValue =
-            switch approval.origin {
-            case .repository: introText("These commands come from ", file, " in the repository, not from you." + runs)
-            case .agent, .projectFile: introText("Check these commands before they run." + runs)
-            }
+        intro.attributedStringValue = introText(for: approval, runs: runs)
         accessory.stringValue = "\(project.project.name) · " + (isBatch ? "\(count) new workspaces" : name)
         accessory.font = DesignTokens.Text.monoSmall.resized(to: DesignTokens.Text.small.size)
         batch.isHidden = !isBatch
@@ -193,6 +189,20 @@ enum RunSetupDialog {
         dialog.onDefault = dismiss
         dialog.onCancel = dismiss
         return dialog
+    }
+
+    /// The intro's first sentence, naming the file only when the commands are read from it, then `runs`.
+    static func introText(for approval: SetupApproval, runs: String) -> NSAttributedString {
+        switch approval.origin {
+        case .repository:
+            introText(
+                "These commands come from ",
+                WorkspaceConfig.relativePath,
+                " in the repository, not from you." + runs
+            )
+        case .agent, .projectFile, .thisMac:
+            introText("Check these commands before they run." + runs)
+        }
     }
 
     /// `before`, then `path` in mono, then `after`, in the intro's style.

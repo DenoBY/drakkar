@@ -31,7 +31,8 @@ package struct ProjectWorkspaceSettings: Sendable, Hashable {
             switch self {
             case .awaitingAllow(_, .agent(let agent)): .agent(agent)
             case .awaitingAllow(_, .projectFile): .projectFile
-            case .repository, .checked, .preferences: .repository
+            case .checked: .thisMac
+            case .repository, .preferences: .repository
             }
         }
     }

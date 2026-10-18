@@ -159,6 +159,8 @@ package enum SetupOrigin: Sendable, Hashable {
     case agent(AgentKind)
     /// They were moved from `.drakkar/workspace.json` to this Mac before the user approved them.
     case projectFile
+    /// The user allowed them on this Mac, and the scripts in `.drakkar/` changed since.
+    case thisMac
 }
 
 /// How a setup or teardown command ended.

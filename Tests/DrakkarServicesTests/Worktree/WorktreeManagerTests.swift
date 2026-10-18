@@ -438,7 +438,7 @@ struct WorktreeManagerTests {
 
         try project.repo.write(".drakkar/setup.sh", "touch changed.txt\n")
         let changed = try await create(in: project)
-        guard case .needsApproval(_, let again, .repository) = changed.setup else {
+        guard case .needsApproval(_, let again, .thisMac) = changed.setup else {
             Issue.record("expected a question")
             return
         }

@@ -67,7 +67,8 @@ package struct SetupApproval: Sendable, Hashable {
     package var agent: AgentKind
     /// False for Run setup now in a workspace whose agent already runs: the answer starts no agent.
     package var startsAgent = true
-    /// Who wrote the commands: the repository's file, an agent, or the file they were moved from.
+    /// Who wrote the commands: the repository's file, an agent, the file they were moved from, or the
+    /// user who allowed them on this Mac.
     package var origin: SetupOrigin = .repository
     /// Files under `.drakkar/` that differ from what the user approved last, for "Changed since you approved".
     package var changedFiles: [String] = []
@@ -151,8 +152,9 @@ extension ProjectStore {
     /// what it is now, so editing only the teardown leaves a setup waiting for Allow waiting, as does
     /// a Done that only edits the copy list, a command an agent put in place of the shown one since
     /// included. A command the user allowed and left as shown keeps being checked against the scripts
-    /// of `.drakkar/` (``ProjectPreferences/commandsCheckScripts``) beside the one typed: at worst
-    /// "Run this setup?" asks about the new pair.
+    /// of `.drakkar/` (``ProjectPreferences/commandsCheckScripts``) beside the one typed. The new pair
+    /// is approved when the pair as shown is approved with the scripts as they are now; otherwise
+    /// "Run this setup?" asks about it.
     ///
     /// - Parameters:
     ///   - setup: Run in each new workspace; blank clears it.
@@ -168,7 +170,8 @@ extension ProjectStore {
         copy: [String],
         shown: WorkspaceSettingsSnapshot
     ) -> Bool {
-        guard workspaceSettings().source == .drakkar else { return false }
+        let current = workspaceSettings()
+        guard current.source == .drakkar else { return false }
         let setup = WorkspaceConfig.normalizedCommand(setup)
         let teardown = WorkspaceConfig.normalizedCommand(teardown)
         // Against what the card showed, not what is kept now: commands swapped since are not the user's.
@@ -178,6 +181,13 @@ extension ProjectStore {
                 return !Self.sameText(command.pick(setup: setup, teardown: teardown), shownText)
             }
         )
+        let editedPair = Self.allowedPair(current, shown: shown, typed: typed).map { allowed in
+            WorkspaceCommands(
+                setup: typed.contains(.setup) ? setup : allowed.setup,
+                teardown: typed.contains(.teardown) ? teardown : allowed.teardown,
+                files: allowed.files
+            )
+        }
         updatePreferences { entry in
             entry.workspaceSetupAnswered = true
             if !typed.isEmpty {
@@ -189,6 +199,9 @@ extension ProjectStore {
                 entry.commandsCheckScripts = entry.commandsCheckScripts && allowedLeft
                 entry.pendingCommands = entry.pendingCommands?.without(typed)
             }
+            if entry.commandsCheckScripts, let editedPair, !entry.approvedCommands.contains(editedPair) {
+                entry.approvedCommands.append(editedPair)
+            }
             if typed.contains(.setup) { entry.setupCommand = setup }
             if typed.contains(.teardown) { entry.teardownCommand = teardown }
             entry.copyPaths = copy == WorkspaceConfig.defaultCopy ? nil : copy
@@ -198,6 +211,21 @@ extension ProjectStore {
         // A setup typed here is the project's setup as much as one from the file: strips offer it.
         promoteSharedDatabaseStrips()
         return true
+    }
+
+    /// The pair the user allowed, when Done edits one of them and it may carry the approval over to
+    /// the new pair: approved with the scripts of `.drakkar/` as they are now, shown as it is kept now,
+    /// and no command waiting for Allow, so the one left is approved and the other is the user's text.
+    private static func allowedPair(
+        _ current: WorkspaceSettingsSnapshot,
+        shown: WorkspaceSettingsSnapshot,
+        typed: Set<PendingWorkspaceCommands.Command>
+    ) -> WorkspaceCommands? {
+        guard !typed.isEmpty, current.pending == nil, shown.pending == nil, current.isApproved,
+            let allowed = current.approvable,
+            sameText(current.setup, shown.setup), sameText(current.teardown, shown.teardown)
+        else { return nil }
+        return allowed
     }
 
     /// Done in Workspace settings with nothing edited: the question about setting up workspaces is answered.

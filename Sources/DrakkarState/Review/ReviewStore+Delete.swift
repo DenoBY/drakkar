@@ -645,7 +645,7 @@ extension ReviewStore {
         return printed.isEmpty ? nil : TeardownOutput(workspace: workspace, text: printed)
     }
 
-    private static func teardownMessage(_ outcome: SetupOutcome) -> String {
+    static func teardownMessage(_ outcome: SetupOutcome) -> String {
         let anyway = "the folder, the branch and the tab were removed anyway."
         switch outcome {
         case .finished(let result):
@@ -665,6 +665,8 @@ extension ReviewStore {
             return "Teardown waits for Allow, so it did not run."
         case .needsApproval(_, _, .projectFile):
             return "Teardown moved from .drakkar/workspace.json waits for Allow, so it did not run."
+        case .needsApproval(_, _, .thisMac):
+            return "Teardown is not approved, so it did not run."
         }
     }
 

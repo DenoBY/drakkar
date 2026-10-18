@@ -135,11 +135,11 @@ extension WorkspaceSettingsTests {
         #expect(settings.pending == nil && settings.approvable == nil && settings.isApproved)
     }
 
-    @Test("Done that edits one command of an allowed pair keeps the other checked; editing both drops the check")
-    func doneKeepsAllowedChecked() async throws {
-        let harness = Harness(root: try projectFolder(scripts: ["setup.sh": "echo one\n"]))
+    @Test("Done that edits one command of a pair allowed with the scripts as they are approves the new pair")
+    func doneCarriesApproval() async throws {
+        let root = try projectFolder(scripts: ["setup.sh": "echo one\n"])
+        let harness = Harness(root: root)
         let project = await harness.open()
-        let root = project.project.root
         project.updatePreferences {
             $0.pendingCommands = PendingWorkspaceCommands(
                 by: .agent(.claude),
@@ -153,15 +153,77 @@ extension WorkspaceSettingsTests {
         #expect(project.saveWorkspaceSettings(setup: "sh .drakkar/setup.sh", teardown: "make down", copy: [".env"]))
         var saved = harness.store.preferences(for: root)
         #expect(saved.commandsCheckScripts)
-        // The new pair was never approved: "Run this setup?" asks before the allowed setup runs beside it.
         var settings = project.workspaceSettings()
-        #expect(settings.approvable?.teardown == "make down" && !settings.isApproved)
+        #expect(settings.approvable?.teardown == "make down" && settings.isApproved)
+        #expect(saved.approvedCommands.contains(try #require(settings.approvable)))
+
+        // Still checked: a script changed since asks again, as allowed on this Mac, and a teardown typed
+        // meanwhile carries no approval over.
+        try write(".drakkar/setup.sh", "echo two\n", in: root)
+        settings = project.workspaceSettings()
+        #expect(!settings.isApproved && settings.origin == .thisMac)
+        #expect(project.saveWorkspaceSettings(setup: "sh .drakkar/setup.sh", teardown: "make bye", copy: [".env"]))
+        settings = project.workspaceSettings()
+        #expect(settings.approvable?.teardown == "make bye" && !settings.isApproved)
 
         #expect(project.saveWorkspaceSettings(setup: "make up", teardown: "make my down", copy: [".env"]))
         saved = harness.store.preferences(for: root)
         #expect(!saved.commandsCheckScripts)
         settings = project.workspaceSettings()
         #expect(settings.approvable == nil && settings.isApproved)
+    }
+
+    @Test("Done carries no approval over when the scripts or the pair changed since the card read them")
+    func doneCarriesNoStaleApproval() async throws {
+        let root = try projectFolder(scripts: ["setup.sh": "echo one\n"])
+        let harness = Harness(root: root)
+        let project = await harness.open()
+        project.updatePreferences {
+            $0.pendingCommands = PendingWorkspaceCommands(
+                by: .agent(.claude),
+                setup: "sh .drakkar/setup.sh",
+                teardown: nil,
+                waiting: [.setup]
+            )
+        }
+        let shownWaiting = project.workspaceSettings()
+        #expect(await project.allowWorkspaceCommands(shown: try #require(shownWaiting.pending).commands))
+
+        // Shown while the setup waited for Allow: the card never showed it approved.
+        #expect(
+            project.saveWorkspaceSettings(
+                setup: "sh .drakkar/setup.sh",
+                teardown: "make a",
+                copy: [],
+                shown: shownWaiting
+            )
+        )
+        #expect(!project.workspaceSettings().isApproved)
+
+        // Approved when shown, the script changed before Done.
+        project.updatePreferences { $0.teardownCommand = nil }
+        let shown = project.workspaceSettings()
+        #expect(shown.isApproved)
+        try write(".drakkar/setup.sh", "echo two\n", in: root)
+        #expect(
+            project.saveWorkspaceSettings(setup: "sh .drakkar/setup.sh", teardown: "make b", copy: [], shown: shown)
+        )
+        let settings = project.workspaceSettings()
+        #expect(settings.approvable?.teardown == "make b" && !settings.isApproved)
+        #expect(harness.store.preferences(for: root).approvedCommands.count == 1)
+    }
+
+    @Test("Commands allowed on this Mac and not approved again name no file in a linked member's problem or Delete")
+    func thisMacTextsNameNoFile() {
+        let outcome = SetupOutcome.needsApproval(
+            command: "make up",
+            commands: WorkspaceCommands(setup: "make up", teardown: "make down"),
+            origin: .thisMac
+        )
+        let workspace = Workspace(name: "ws-1", path: URL(filePath: "/tmp/ws-1"), branch: "ws-1", isMain: false)
+        let created = CreatedWorkspace(workspace: workspace, setup: outcome)
+        #expect(ProjectStore.setupProblem(of: created) == "its setup is not approved, so it did not run")
+        #expect(ReviewStore.teardownMessage(outcome) == "Teardown is not approved, so it did not run.")
     }
 
     @Test("Done with nothing edited marks the question answered and changes nothing else")

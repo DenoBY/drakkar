@@ -337,6 +337,56 @@ struct SetupApprovalEndToEndTests {
         #expect(read("ran.txt", in: workspace.path) == "agent\n")
     }
 
+    @Test("Done that edits only the teardown of an allowed pair: the next workspace runs the setup without asking")
+    func editedTeardownOfAllowedPairRuns() async throws {
+        let disk = try await DiskWorkspaces()
+        let repo = disk.repo()
+        try disk.write(".drakkar/setup.sh", "echo agent > ran.txt\n", in: repo)
+        let project = try await allowedSetup(in: disk)
+        #expect(project.saveWorkspaceSettings(setup: "sh .drakkar/setup.sh", teardown: "echo bye", copy: []))
+
+        let workspace = try await disk.newWorkspace(in: project)
+        #expect(project.setupApprovals.isEmpty)
+        #expect(read("ran.txt", in: workspace.path) == "agent\n")
+    }
+
+    @Test("Done that edits the teardown after a script changed: Run this setup? asks, as allowed on this Mac")
+    func editedTeardownAfterScriptChangeAsks() async throws {
+        let disk = try await DiskWorkspaces()
+        let repo = disk.repo()
+        try disk.write(".drakkar/setup.sh", "echo agent > ran.txt\n", in: repo)
+        let project = try await allowedSetup(in: disk)
+        let shown = project.workspaceSettings()
+        try disk.write(".drakkar/setup.sh", "echo changed > ran.txt\n", in: repo)
+        #expect(
+            project.saveWorkspaceSettings(setup: "sh .drakkar/setup.sh", teardown: "echo bye", copy: [], shown: shown)
+        )
+
+        let workspace = try await disk.newWorkspace(in: project)
+        let question = try #require(project.setupApproval)
+        #expect(question.origin == .thisMac)
+        #expect(question.changedFiles == [".drakkar/setup.sh"])
+        #expect(question.commands.teardown == "echo bye")
+        #expect(!disk.exists(workspace.path.appending(path: "ran.txt")))
+        await project.approveSetup(hash: question.hash)
+        #expect(read("ran.txt", in: workspace.path) == "changed\n")
+    }
+
+    @Test("Commands allowed on this Mac whose script changed ask Run this setup? as allowed on this Mac")
+    func allowedCommandsAskAfterScriptChange() async throws {
+        let disk = try await DiskWorkspaces()
+        let repo = disk.repo()
+        try disk.write(".drakkar/setup.sh", "echo agent > ran.txt\n", in: repo)
+        let project = try await allowedSetup(in: disk)
+        try disk.write(".drakkar/setup.sh", "echo changed > ran.txt\n", in: repo)
+
+        let workspace = try await disk.newWorkspace(in: project)
+        let question = try #require(project.setupApproval)
+        #expect(question.origin == .thisMac)
+        #expect(question.changedFiles == [".drakkar/setup.sh"])
+        #expect(!disk.exists(workspace.path.appending(path: "ran.txt")))
+    }
+
     @Test("Moved to this Mac unapproved, the commands wait as moved from the file")
     func movedUnapprovedWait() async throws {
         let disk = try await DiskWorkspaces()
@@ -372,6 +422,21 @@ struct SetupApprovalEndToEndTests {
     }
 
     // MARK: - Helpers
+
+    /// Opens the repository with `sh .drakkar/setup.sh` saved by claude and allowed on the sheet.
+    private func allowedSetup(in disk: DiskWorkspaces) async throws -> ProjectStore {
+        let project = await disk.open(disk.repo())
+        project.updatePreferences { entry in
+            entry.pendingCommands = PendingWorkspaceCommands(
+                by: .agent(.claude),
+                setup: "sh .drakkar/setup.sh",
+                teardown: nil
+            )
+        }
+        let shown = try #require(project.workspaceSettings().pending).commands
+        #expect(await project.allowWorkspaceCommands(shown: shown))
+        return project
+    }
 
     /// Writes `.drakkar/workspace.json` with the commands and the scripts next to it in the main checkout.
     private func configure(
