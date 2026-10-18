@@ -136,7 +136,7 @@ struct FlowSetBlockView: View {
                         .lineLimit(1)
                 }
                 if !isDraft {
-                    FlowMoreButton(isOpen: isMenuOpen) { model.openMenu = isMenuOpen ? nil : menu }
+                    FlowMoreButton(isOpen: isMenuOpen, owner: set.name) { model.openMenu = isMenuOpen ? nil : menu }
                         .help("Add to it, export it, ungroup or delete it")
                         .settingsMenu(
                             isOpen: isMenuOpen,
@@ -383,15 +383,17 @@ struct FlowPluginBlockView: View {
                         .help("Shows what it runs first; then claude loads it in every project with this flow")
                         .fixedSize()
                 }
-                FlowMoreButton(isOpen: isMenuOpen) { model.openMenu = isMenuOpen ? nil : menu }
-                    .help(isGit ? "Update or remove it" : "Remove it")
-                    .settingsMenu(
-                        isOpen: isMenuOpen,
-                        alignment: .topTrailing,
-                        below: FlowsSettingsMetrics.moreSize.height
-                    ) {
-                        SettingsMenu(items: menuItems, width: FlowsSettingsMetrics.setMenuWidth, pick: act)
-                    }
+                FlowMoreButton(isOpen: isMenuOpen, owner: status?.plugin?.contents.name ?? line.title) {
+                    model.openMenu = isMenuOpen ? nil : menu
+                }
+                .help(isGit ? "Update or remove it" : "Remove it")
+                .settingsMenu(
+                    isOpen: isMenuOpen,
+                    alignment: .topTrailing,
+                    below: FlowsSettingsMetrics.moreSize.height
+                ) {
+                    SettingsMenu(items: menuItems, width: FlowsSettingsMetrics.setMenuWidth, pick: act)
+                }
             }
             .font(fonts.small)
         }
@@ -566,9 +568,16 @@ private struct FlowChevron: View {
 }
 
 /// The ⋯ of a set or plugin row.
-private struct FlowMoreButton: View {
+struct FlowMoreButton: View {
     var isOpen: Bool
+    /// The name of the set or plugin, for VoiceOver: the button shows only the icon.
+    var owner: String
     var toggle: () -> Void
+
+    /// What VoiceOver calls the button.
+    static func label(of owner: String) -> String {
+        "More for \(owner)"
+    }
 
     var body: some View {
         Button(action: toggle) {
@@ -590,6 +599,7 @@ private struct FlowMoreButton: View {
                 .contentShape(Rectangle())
         }
         .settingsButtonStyle()
+        .accessibilityLabel(Self.label(of: owner))
     }
 }
 

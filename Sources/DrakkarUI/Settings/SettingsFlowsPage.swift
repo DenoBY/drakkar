@@ -403,6 +403,7 @@ private struct FlowDetail: View {
                         .frame(width: DesignTokens.Size.controlSm)
                 }
                 .help("Rename, duplicate, default, export, delete")
+                .accessibilityLabel(FlowMoreButton.label(of: flow.name))
                 .settingsMenu(
                     isOpen: isOpen(Menu.actions),
                     alignment: .topTrailing,
