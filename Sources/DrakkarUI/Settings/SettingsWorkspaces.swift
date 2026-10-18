@@ -177,13 +177,14 @@ struct ProjectWorkspaceList: View {
         )
     }
 
-    /// `from .drakkar/workspace.json`, `saved in Drakkar` or `nothing set`.
+    /// Where the settings are stored, as Stored in of Workspace settings names it: `Project`, `This Mac`,
+    /// or `nothing set`.
     static func source(of settings: WorkspaceSettingsSnapshot) -> (text: String, color: RGBA) {
-        if settings.source == .repoFile { return ("from " + WorkspaceConfig.relativePath, Theme.Color.textBody) }
+        if settings.source == .repoFile { return ("Project", Theme.Color.textBody) }
         let isEmpty =
             settings.setup == nil && settings.teardown == nil && !settings.copyFromRepository
             && settings.copy == WorkspaceConfig.defaultCopy
-        return isEmpty ? ("nothing set", Theme.Color.textMuted) : ("saved in Drakkar", Theme.Color.textBody)
+        return isEmpty ? ("nothing set", Theme.Color.textMuted) : ("This Mac", Theme.Color.textBody)
     }
 }
 

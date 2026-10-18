@@ -107,7 +107,7 @@ extension ProjectStore {
     /// Starts the agent of a workspace whose setup ended, or keeps it waiting.
     ///
     /// A failed setup opens a shell tab in place of the agent with the Setup failed strip; a setup
-    /// from the repository that needs approval waits in ``setupApprovals``.
+    /// the user did not type that needs approval waits in ``setupApprovals``.
     ///
     /// - Parameters:
     ///   - outcome: How the setup ended; `nil` when the project has none.
@@ -117,9 +117,9 @@ extension ProjectStore {
     func finishSetup(_ outcome: SetupOutcome?, in path: URL, agent: AgentKind, agentRuns: Bool) {
         let shellPaneID = currentFailure(at: path)?.shellPaneID
         switch outcome {
-        case .needsApproval(let command, let commands):
+        case .needsApproval(let command, let commands, let origin):
             let waiter = SetupWaiter(workspace: path, agent: agent, startsAgent: !agentRuns)
-            askApproval(command, commands: commands, for: waiter)
+            askApproval(command, commands: commands, origin: origin, for: waiter)
             if agentRuns { setSetupStatus(.skipped(SkippedSetup(command: command)), at: path) }
         case .finished(let result) where !result.succeeded:
             let output = Self.tail(result.stdoutText + result.stderrText)
@@ -138,7 +138,7 @@ extension ProjectStore {
 
     /// Puts a workspace in line for "Run this setup?": it joins the question already open for the same
     /// commands, else a new question waits behind the others.
-    func askApproval(_ command: String, commands: WorkspaceCommands, for waiter: SetupWaiter) {
+    func askApproval(_ command: String, commands: WorkspaceCommands, origin: SetupOrigin, for waiter: SetupWaiter) {
         let key = PathKey.normalized(waiter.workspace)
         guard let index = setupApprovals.firstIndex(where: { $0.commands == commands }) else {
             setupApprovals.append(
@@ -148,6 +148,7 @@ extension ProjectStore {
                     commands: commands,
                     agent: waiter.agent,
                     startsAgent: waiter.startsAgent,
+                    origin: origin,
                     changedFiles: changedFiles(of: commands)
                 )
             )
@@ -250,11 +251,12 @@ extension ProjectStore {
         // A skip happens only when the agent starts, and v1 starts only claude.
         let agent = AgentKind.claude
         let settings = workspaceSettings()
-        // Run setup now is not "Run this setup?": the repository's commands are asked about again.
-        if settings.source == .repoFile, let commands = settings.repositoryCommands, !settings.isApproved {
+        // Run setup now is not "Run this setup?": commands the user did not type are asked about again.
+        if let commands = settings.approvable, !settings.isApproved {
             askApproval(
                 settings.setup ?? skipped.command,
                 commands: commands,
+                origin: settings.origin,
                 for: SetupWaiter(workspace: path, agent: agent, startsAgent: false)
             )
             return

@@ -1,15 +1,27 @@
 import AppKit
 import DrakkarCore
 import DrakkarState
+import Foundation
 
 /// Ask claude to set up: a new claude tab in the main checkout that starts with the request sent.
 @MainActor
 enum SetupAssistant {
-    /// The request claude starts with.
-    static let prompt =
-        "Set up Drakkar workspaces for this project. Write \(WorkspaceConfig.relativePath) with \"setup\" "
+    /// The request claude starts with, ending with the settings the project has now.
+    ///
+    /// - Parameter current: The project's workspace settings as Workspace settings show them.
+    /// - Returns: The request.
+    static func prompt(current: WorkspaceSettingsSnapshot) -> String {
+        request + " Current settings: " + settingsJSON(current)
+    }
+
+    private static let request =
+        "Set up Drakkar workspaces for this project. Save them with Drakkar's "
+        + "\(WorkspaceSettingsMCPTools.saveWorkspaceSettings) tool, not by writing a file: \"setup\" "
         + "(make a fresh worktree ready to run: dependencies, .env from its example), \"teardown\" and \"copy\" "
         + "(untracked files to copy from the main checkout, gitignore patterns). "
+        + "Put dependency folders such as vendor/ and node_modules/ in \"copy\": they are cloned in seconds, "
+        + "and agent copies (the folders subagents work in) get \"copy\" but never run setup. "
+        + "Setup may still run the install to catch up with the lock file. "
         + "Reuse the services the main checkout already runs (docker containers, database server, Redis, queues); "
         + "do not start a second copy of the stack unless the project cannot share it. "
         + "Give each workspace its own database and test database on the shared server, named from "
@@ -30,8 +42,22 @@ enum SetupAssistant {
         + "test config such as phpunit.xml, Redis flushes or prefixes, fixed ports), list the exact changes and ask "
         + "before editing application code. Put helper scripts in .drakkar/."
 
+    /// `{"copy":[".env*"],"setup":null,"teardown":null}`: the arguments the tool takes, as they are now.
+    private static func settingsJSON(_ current: WorkspaceSettingsSnapshot) -> String {
+        let settings: [String: Any] = [
+            "setup": current.setup ?? NSNull(),
+            "teardown": current.teardown ?? NSNull(),
+            "copy": current.copy,
+        ]
+        let data = try? JSONSerialization.data(
+            withJSONObject: settings,
+            options: [.sortedKeys, .withoutEscapingSlashes]
+        )
+        return data.flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+    }
+
     /// Opens the tab; it takes focus like any new tab.
     static func ask(in project: ProjectStore) {
-        project.startSetupAssistant(prompt: prompt)
+        project.startSetupAssistant(prompt: prompt(current: project.workspaceSettings()))
     }
 }

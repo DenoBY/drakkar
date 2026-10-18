@@ -26,6 +26,8 @@ enum Scenarios {
         ("tab-rows", TabRowsScenario.scenario),
         ("language-server", LanguageServerScenario.scenario),
         ("unseen-ring", UnseenRingScenario.scenario),
+        ("workspace-settings", WorkspaceSettingsScenario.scenario),
+        ("agent-copy-files", AgentCopyFilesScenario.scenario),
         ("merge-tool", MergeToolScenario.scenario),
     ])
 

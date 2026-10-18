@@ -1,5 +1,6 @@
 import DrakkarCore
 import Foundation
+import Synchronization
 import Testing
 
 @testable import DrakkarServices
@@ -58,7 +59,8 @@ struct WorktreeHooksTests {
             name: String,
             cwd: URL? = nil,
             agentWorktrees: URL? = nil,
-            pane: String? = nil
+            pane: String? = nil,
+            hook: HookEndpoint? = nil
         ) async throws -> ProcessResult {
             let input = TranscriptLines.json([
                 "session_id": "3a651bcb-7015-4a40-884c-756d61ef59d2",
@@ -73,6 +75,10 @@ struct WorktreeHooksTests {
             }
             if let pane {
                 environment[ClaudeEnvironment.agentID] = pane
+            }
+            if let hook {
+                environment[ClaudeEnvironment.hookURL] = hook.url.absoluteString
+                environment[ClaudeEnvironment.token] = hook.token
             }
             return try await runner.run(
                 ProcessRequest(
@@ -616,6 +622,66 @@ struct WorktreeHooksTests {
         #expect((try? String(contentsOfFile: copy + "/CLAUDE.md", encoding: .utf8)) == "Project rules\n")
         #expect(!Self.isLink(copy + "/CLAUDE.md"))
         #expect(!FileManager.default.fileExists(atPath: copy + "/.claude"))
+    }
+
+    // MARK: - Copy list
+
+    @Test("A new copy gets the copy list from Drakkar before its agent files; a reused one is not asked again")
+    func asksForCopyList() async throws {
+        let setup = try await Setup()
+        try await Self.ignoreClaudeFiles(in: setup)
+        let server = LocalHookServer(token: "t0k")
+        let endpoint = try await server.start()
+        let asked = Mutex<[AgentCopyRequest]>([])
+        let agentFilesFirst = Mutex(false)
+        await server.provideAgentCopyFiles { request in
+            asked.withLock { $0.append(request) }
+            let copy = request.copy.path(percentEncoded: false)
+            agentFilesFirst.withLock { $0 = FileManager.default.fileExists(atPath: copy + "CLAUDE.md") }
+            try? FileManager.default.createDirectory(
+                at: request.copy.appending(path: ".claude"),
+                withIntermediateDirectories: true
+            )
+            try? Data("copied\n".utf8).write(to: request.copy.appending(path: ".claude/settings.local.json"))
+            try? Data("lib\n".utf8).write(to: request.copy.appending(path: "vendor.txt"))
+        }
+        let folder = setup.temp.url.appending(path: "agents/main", directoryHint: .isDirectory)
+        let made = try await setup.create(name: "agent-p1", agentWorktrees: folder, pane: "pane-1", hook: endpoint)
+        #expect(made.succeeded, "\(made.stderrText)")
+        let path = Self.lastLine(made)
+        #expect(made.stdoutText == path + "\n")
+        #expect(asked.withLock { $0.map(\.agentID) } == ["pane-1"])
+        #expect(asked.withLock { $0.map { plainPath($0.copy) } } == [path])
+        #expect(!agentFilesFirst.withLock { $0 })
+
+        let copy = URL(filePath: path, directoryHint: .isDirectory)
+        #expect(Self.read("vendor.txt", in: copy) == "lib\n")
+        // The agent files came after and left the copied file alone.
+        #expect(Self.read("CLAUDE.md", in: copy) == "Project rules\n")
+        #expect(Self.read(".claude/skills/build/SKILL.md", in: copy) == "skill\n")
+        #expect(Self.read(".claude/settings.local.json", in: copy) == "copied\n")
+        Self.expectMainIntact(setup)
+
+        let again = try await setup.create(name: "agent-p1", agentWorktrees: folder, pane: "pane-1", hook: endpoint)
+        #expect(Self.lastLine(again) == path)
+        #expect(asked.withLock { $0.count } == 1)
+        await server.stop()
+    }
+
+    @Test("Without Drakkar's address, or with nothing listening there, the copy is made and stdout is its path")
+    func copyListWithoutDrakkar() async throws {
+        let setup = try await Setup()
+        let folder = setup.temp.url.appending(path: "agents/main", directoryHint: .isDirectory)
+        let server = LocalHookServer(token: "t0k")
+        let gone = try await server.start()
+        await server.stop()
+        let hooks: [(String, HookEndpoint?)] = [("agent-q1", nil), ("agent-q2", gone)]
+        for (name, hook) in hooks {
+            let made = try await setup.create(name: name, agentWorktrees: folder, hook: hook)
+            #expect(made.succeeded, "\(made.stderrText)")
+            #expect(made.stdoutText == plainPath(folder) + "/\(name)\n")
+            #expect(try await setup.marker(of: Self.lastLine(made)).createdBy == .subagent)
+        }
     }
 
     @Test("A copy of a repository that tracks CLAUDE.md keeps the checked-out file")

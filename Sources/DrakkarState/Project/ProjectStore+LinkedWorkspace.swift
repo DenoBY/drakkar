@@ -262,14 +262,22 @@ extension ProjectStore {
     }
 
     /// What went wrong with the copy or setup of a member whose project is not open to show it.
-    private static func setupProblem(of created: CreatedWorkspace) -> String? {
+    static func setupProblem(of created: CreatedWorkspace) -> String? {
         var problems: [String] = []
         if !created.failedCopies.isEmpty {
             problems.append("not copied: " + created.failedCopies.map(\.path).joined(separator: ", "))
         }
         switch created.setup {
-        case .needsApproval:
-            problems.append("its setup from .drakkar/workspace.json is not approved, so it did not run")
+        case .needsApproval(_, _, .repository):
+            problems.append("its setup from \(WorkspaceConfig.relativePath) is not approved, so it did not run")
+        case .needsApproval(_, _, .agent):
+            problems.append("its setup waits for Allow, so it did not run")
+        case .needsApproval(_, _, .projectFile):
+            problems.append(
+                "its setup moved from \(WorkspaceConfig.relativePath) waits for Allow, so it did not run"
+            )
+        case .needsApproval(_, _, .thisMac):
+            problems.append("its setup is not approved, so it did not run")
         case .finished(let result) where !result.succeeded:
             problems.append("its setup exited with code \(result.status)")
         case .couldNotStart(let reason):

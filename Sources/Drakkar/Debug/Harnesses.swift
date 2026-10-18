@@ -44,7 +44,35 @@ enum Harnesses {
         }
         open.append(harness)
         shortenWindows()
+        snapshotWindow()
         return true
+    }
+
+    /// Draws the largest window into the file `DRAKKAR_HARNESS_SNAPSHOT=<file.png>` names.
+    ///
+    /// It waits `DRAKKAR_HARNESS_SNAPSHOT_AFTER` seconds first, 8 by default. For when screencapture has
+    /// no Screen Recording permission; the window's own drawing only: terminals and other Metal layers
+    /// come out empty or stale.
+    private static func snapshotWindow() {
+        let environment = ProcessInfo.processInfo.environment
+        guard let path = environment["DRAKKAR_HARNESS_SNAPSHOT"] else { return }
+        let delay = environment["DRAKKAR_HARNESS_SNAPSHOT_AFTER"].flatMap(Double.init) ?? 8
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(delay))
+            let area = { (window: NSWindow) in window.frame.width * window.frame.height }
+            let largest = NSApp.windows.filter(\.isVisible).max { area($0) < area($1) }
+            guard let view = largest?.contentView, let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds)
+            else {
+                log.error("No window to snapshot")
+                return
+            }
+            view.cacheDisplay(in: view.bounds, to: bitmap)
+            do {
+                try bitmap.representation(using: .png, properties: [:])?.write(to: URL(filePath: path))
+            } catch {
+                log.error("Snapshot not written: \(String(describing: error), privacy: .private)")
+            }
+        }
     }
 
     /// `DRAKKAR_WINDOW_HEIGHT=<points>`: the harness windows get that height once they are up, so

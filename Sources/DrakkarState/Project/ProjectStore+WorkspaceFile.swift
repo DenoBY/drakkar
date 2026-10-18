@@ -34,11 +34,14 @@ extension ProjectStore {
         }
     }
 
-    /// Save as .drakkar/workspace.json…: writes Drakkar's own setup, teardown and copy list to the
+    /// Save as .drakkar/workspace.json…: writes Drakkar's setup, teardown and copy list to the
     /// repository.
     ///
-    /// The commands are the user's own, so their hash is approved at once and the next workspace
-    /// does not ask about them.
+    /// A command waiting for Allow goes to the file in place of the user's own and keeps waiting: the
+    /// preferences keep it and its author, and the file's pair, the user's other command included,
+    /// runs once allowed. Otherwise the commands are the user's own, so their text is approved at once
+    /// and the next workspace does not ask about them; allowed ones only while `.drakkar/`'s scripts
+    /// are still the ones allowed.
     ///
     /// - Returns: False, with a notice, when the file exists or could not be written.
     @discardableResult
@@ -58,15 +61,109 @@ extension ProjectStore {
             notice = .failure(title: "Not saved", detail: Self.fileMessage(of: error))
             return false
         }
+        guard settings.pending == nil, settings.isApproved else { return true }
         let commands = WorkspaceCommands(
             setup: config.setup,
             teardown: config.teardown,
             files: DrakkarFolder.fingerprints(in: project.root)
         )
+        // The scripts are read again after the write: allowed commands must still be what runs.
+        if let allowed = settings.approvable, allowed.files != commands.files { return true }
         updatePreferences { entry in
             if !entry.approvedCommands.contains(commands) { entry.approvedCommands.append(commands) }
         }
         return true
+    }
+
+    /// Moves the settings of `.drakkar/workspace.json` to this Mac and deletes the file.
+    ///
+    /// The file's copy list becomes Drakkar's. Its commands become the project's own when the user
+    /// approved them as they are, still checked against `.drakkar/`'s scripts. Otherwise each command
+    /// stays the user's only when it is the user's own text kept on this Mac, checked as it was; any
+    /// other waits for Allow, never runs as the user's. The file is deleted only while it holds the
+    /// bytes read.
+    ///
+    /// - Returns: False, with a notice and the preferences as they were, when the file could not be
+    ///   read or deleted or changed meanwhile.
+    @discardableResult
+    package func moveWorkspaceSettingsToThisMac() async -> Bool {
+        let bytes: Data
+        let config: WorkspaceConfig
+        do {
+            guard let read = try await WorkspaceFiles.readConfig(in: project.root) else { return false }
+            bytes = read
+            config = try WorkspaceConfig.decode(bytes)
+        } catch {
+            notice = .failure(title: "Not moved", detail: Self.fileMessage(of: error))
+            return false
+        }
+        let before = app?.preferences(for: project.root) ?? ProjectPreferences(root: project.root)
+        let files = DrakkarFolder.fingerprints(in: project.root)
+        let setup = WorkspaceConfig.normalizedCommand(config.setup)
+        let teardown = WorkspaceConfig.normalizedCommand(config.teardown)
+        let isApproved = before.approvedCommands.contains(
+            WorkspaceCommands(setup: config.setup, teardown: config.teardown, files: files)
+        )
+        // Unapproved, a command is still the user's when it is their text: Save as… wrote it there.
+        let own = PendingWorkspaceCommands.Command.allCases.filter { command in
+            let text = command.pick(setup: setup, teardown: teardown)
+            let kept = command.pick(setup: before.setupCommand, teardown: before.teardownCommand)
+            return text == nil || text == WorkspaceConfig.normalizedCommand(kept)
+        }
+        updatePreferences { entry in
+            if let copy = config.copy { entry.copyPaths = copy == WorkspaceConfig.defaultCopy ? nil : copy }
+            entry.setupCommand = nil
+            entry.teardownCommand = nil
+            entry.pendingCommands = nil
+            entry.commandsCheckScripts = false
+            guard setup != nil || teardown != nil else { return }
+            if isApproved {
+                entry.setupCommand = setup
+                entry.teardownCommand = teardown
+                entry.commandsCheckScripts = true
+                // Approved as the file wrote them; Drakkar keeps them trimmed.
+                let kept = WorkspaceCommands(setup: setup, teardown: teardown, files: files)
+                if !entry.approvedCommands.contains(kept) { entry.approvedCommands.append(kept) }
+            } else {
+                if own.contains(.setup) { entry.setupCommand = setup }
+                if own.contains(.teardown) { entry.teardownCommand = teardown }
+                // Allowed rather than typed, the user's command is checked against the scripts as before.
+                entry.commandsCheckScripts =
+                    before.commandsCheckScripts && (entry.setupCommand != nil || entry.teardownCommand != nil)
+                entry.pendingCommands = PendingWorkspaceCommands(
+                    by: .projectFile,
+                    setup: setup,
+                    teardown: teardown,
+                    waiting: Set(PendingWorkspaceCommands.Command.allCases).subtracting(own)
+                )
+            }
+        }
+        do {
+            try await WorkspaceFiles.removeConfig(in: project.root, expecting: bytes)
+        } catch {
+            updatePreferences { entry in
+                entry.copyPaths = before.copyPaths
+                entry.setupCommand = before.setupCommand
+                entry.teardownCommand = before.teardownCommand
+                entry.pendingCommands = before.pendingCommands
+                entry.commandsCheckScripts = before.commandsCheckScripts
+                entry.approvedCommands = before.approvedCommands
+            }
+            notice = .failure(title: "Not moved", detail: Self.fileMessage(of: error))
+            return false
+        }
+        setupCommand = app?.preferences(for: project.root).setupCommand
+        workspaceConfigRevision += 1
+        return true
+    }
+
+    /// The agent roots of the project git ignores, such as `CLAUDE.md` and `.claude`, in the agents' order.
+    ///
+    /// The agent files bring these into every workspace and agent copy, so the copy list of Workspace
+    /// settings shows them apart and leaves them out.
+    package func ignoredAgentRoots() async -> [String] {
+        let ignored = await services.workspaceFiles.ignoredAgentRoots(in: project.root)
+        return AgentFileSet.all.flatMap(\.roots).filter(ignored.contains)
     }
 
     /// What each copy pattern finds in the main checkout, for the list of Workspace settings.
@@ -87,6 +184,12 @@ extension ProjectStore {
     }
 
     private static func fileMessage(of error: any Error) -> String {
+        if case WorkspaceFilesError.changedMeanwhile = error {
+            return "\(WorkspaceConfig.relativePath) changed meanwhile, so it was left as it is."
+        }
+        if error is DecodingError {
+            return "\(WorkspaceConfig.relativePath) is not a JSON object, so it was left as it is."
+        }
         if case WorkspaceFilesError.writeFailed(let path, let reason) = error {
             return "Could not write \((path as NSString).abbreviatingWithTildeInPath): \(reason)"
         }

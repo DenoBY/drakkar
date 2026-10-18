@@ -1,0 +1,289 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+import Testing
+
+@testable import DrakkarState
+
+@Suite("Workspace settings tool")
+@MainActor
+struct WorkspaceSettingsToolTests {
+    private struct Fixture {
+        let harness: Harness
+        let project: ProjectStore
+        let tools: DrakkarTools
+        /// The pane of the calling agent.
+        let agent: String
+
+        var app: AppStore { harness.store }
+        var root: URL { project.project.root }
+        var preferences: ProjectPreferences { app.preferences(for: root) }
+
+        func save(_ arguments: [String: LSPAny], agent: String? = nil) async -> MCPToolResult {
+            await tools.call(
+                tool: WorkspaceSettingsMCPTools.saveWorkspaceSettings,
+                arguments: arguments,
+                agentID: agent ?? self.agent
+            )
+        }
+    }
+
+    private func fixture(root: URL) async throws -> Fixture {
+        let harness = Harness(root: root)
+        let project = await harness.open()
+        let pane = try #require(project.newTab(.claude).orderedPanes.first)
+        return Fixture(harness: harness, project: project, tools: DrakkarTools(app: harness.store), agent: pane.agentID)
+    }
+
+    @Test("The tool is listed beside the workspace and flow tools")
+    func listed() async throws {
+        let fixture = try await fixture(root: try projectFolder())
+        let names = Set(await fixture.tools.tools().map(\.name))
+        #expect(names.contains(WorkspaceSettingsMCPTools.saveWorkspaceSettings))
+        #expect(names.isSuperset(of: FlowMCPTools.names) && names.isSuperset(of: DrakkarMCPTools.names))
+    }
+
+    @Test(
+        "On this Mac the agent's commands wait for Allow beside the user's; the copy list applies; a notice offers Undo"
+    )
+    func thisMac() async throws {
+        let fixture = try await fixture(root: try projectFolder())
+        fixture.project.updatePreferences { entry in
+            entry.setupCommand = "make mine"
+            entry.teardownCommand = "make down"
+        }
+        let revision = fixture.project.workspaceConfigRevision
+        let result = await fixture.save(["setup": "npm ci\n", "copy": [".env*", "vendor/"]])
+        #expect(!result.isError, "\(result.text)")
+        #expect(
+            try json(result)["note"]?.stringValue
+                == "Saved on this Mac. The copy list applies now; setup and teardown wait for the user's Allow."
+        )
+        #expect(try json(result)["dropped"] == nil)
+
+        let saved = fixture.preferences
+        #expect(saved.setupCommand == "make mine")
+        #expect(saved.teardownCommand == "make down")
+        // Only the setup the agent sent waits; the user's teardown does not.
+        #expect(
+            saved.pendingCommands
+                == PendingWorkspaceCommands(by: .agent(.claude), setup: "npm ci", teardown: nil, waiting: [.setup])
+        )
+        #expect(saved.copyPaths == [".env*", "vendor/"])
+        #expect(saved.workspaceSetupAnswered)
+        #expect(fixture.project.workspaceConfigRevision == revision + 1)
+        let settings = fixture.project.workspaceSettings()
+        #expect(settings.setup == "npm ci" && settings.pending?.by == .agent(.claude) && !settings.isApproved)
+        #expect(settings.teardown == "make down")
+
+        let notice = try #require(fixture.app.workspaceNotices.first)
+        let name = fixture.project.project.name
+        #expect(notice.title == "Workspaces set up · \(name)")
+        #expect(notice.detail == "\(name) · \(fixture.project.mainName)")
+        #expect(notice.agent == .claude && PathKey.normalized(notice.project) == PathKey.normalized(fixture.root))
+        let window = try #require(fixture.app.window(of: fixture.project))
+        #expect(fixture.app.workspaceNotices(in: window) == [notice])
+    }
+
+    @Test("With .worktreeinclude and no project file the answer says the copy list is read from it")
+    func worktreeInclude() async throws {
+        let root = try projectFolder()
+        try write(WorkspaceConfig.worktreeIncludePath, "vendor/\n", in: root)
+        let fixture = try await fixture(root: root)
+        let result = await fixture.save(["setup": "npm ci", "copy": [".env"]])
+        #expect(!result.isError, "\(result.text)")
+        #expect(
+            try json(result)["note"]?.stringValue
+                == "Saved on this Mac. The copy list is read from .worktreeinclude; edit that file to change it. "
+                + "Setup and teardown wait for the user's Allow."
+        )
+        #expect(fixture.preferences.copyPaths == [".env"])
+        #expect(fixture.project.workspaceSettings().copy == ["vendor/"])
+        #expect(fixture.preferences.pendingCommands?.setup == "npm ci")
+    }
+
+    @Test("A field left out stays; a command back to the user's own waits for nothing")
+    func leftOut() async throws {
+        let fixture = try await fixture(root: try projectFolder())
+        fixture.project.updatePreferences { entry in
+            entry.setupCommand = "make mine"
+            entry.copyPaths = ["vendor/"]
+        }
+        _ = await fixture.save(["teardown": "make down"])
+        var saved = fixture.preferences
+        #expect(
+            saved.pendingCommands
+                == PendingWorkspaceCommands(
+                    by: .agent(.claude),
+                    setup: nil,
+                    teardown: "make down",
+                    waiting: [.teardown]
+                )
+        )
+        #expect(saved.copyPaths == ["vendor/"])
+
+        _ = await fixture.save(["copy": [".env"]])
+        saved = fixture.preferences
+        #expect(saved.pendingCommands?.teardown == "make down")
+        #expect(saved.copyPaths == [".env"])
+
+        _ = await fixture.save(["teardown": ""])
+        saved = fixture.preferences
+        #expect(saved.pendingCommands == nil)
+        #expect(saved.setupCommand == "make mine" && saved.teardownCommand == nil)
+
+        let again = await fixture.save(["setup": "make mine"])
+        #expect(try json(again)["note"]?.stringValue == "Nothing changed.")
+    }
+
+    @Test("A command sent as the user's own text does not wait; the other one the agent changed still does")
+    func ownTextDoesNotWait() async throws {
+        let fixture = try await fixture(root: try projectFolder())
+        fixture.project.updatePreferences { $0.setupCommand = "make mine" }
+        _ = await fixture.save(["setup": "npm ci", "teardown": "make down"])
+        #expect(fixture.preferences.pendingCommands?.waiting == [.setup, .teardown])
+
+        _ = await fixture.save(["setup": "make mine\n", "teardown": "make down"])
+        let saved = fixture.preferences
+        #expect(
+            saved.pendingCommands
+                == PendingWorkspaceCommands(
+                    by: .agent(.claude),
+                    setup: nil,
+                    teardown: "make down",
+                    waiting: [.teardown]
+                )
+        )
+        #expect(saved.setupCommand == "make mine")
+        let settings = fixture.project.workspaceSettings()
+        #expect(settings.setup == "make mine" && settings.teardown == "make down" && settings.pending != nil)
+    }
+
+    @Test(
+        "In the project's file the commands change there and wait for Allow, other keys stay; Undo puts the bytes back"
+    )
+    func projectFile() async throws {
+        let original = "{\n  \"setup\": \"make up\",\n  \"custom\": 1\n}\n"
+        let root = try projectFolder(config: original)
+        let fixture = try await fixture(root: root)
+        let result = await fixture.save(["setup": "npm ci", "copy": ["vendor/"]])
+        #expect(!result.isError, "\(result.text)")
+        #expect(
+            try json(result)["note"]?.stringValue
+                == "Saved to .drakkar/workspace.json. The copy list applies now; setup and teardown wait for the "
+                + "user's Allow."
+        )
+        let file = root.appending(path: WorkspaceConfig.relativePath)
+        let written = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any]
+        #expect(written?["setup"] as? String == "npm ci")
+        #expect(written?["copy"] as? [String] == ["vendor/"])
+        #expect(written?["custom"] as? Int == 1)
+        #expect(
+            fixture.preferences.pendingCommands
+                == PendingWorkspaceCommands(by: .agent(.claude), setup: "npm ci", teardown: nil, waiting: [.setup])
+        )
+        #expect(fixture.preferences.setupCommand == nil)
+        let settings = fixture.project.workspaceSettings()
+        #expect(settings.source == .repoFile && settings.setup == "npm ci")
+        #expect(settings.pending?.by == .agent(.claude) && !settings.isApproved)
+
+        let revision = fixture.project.workspaceConfigRevision
+        let notice = try #require(fixture.app.workspaceNotices.first)
+        await fixture.app.undoWorkspaceSettings(notice)
+        #expect(try Data(contentsOf: file) == Data(original.utf8))
+        #expect(fixture.preferences.pendingCommands == nil)
+        #expect(fixture.project.workspaceConfigRevision == revision + 1)
+        #expect(fixture.app.workspaceNotices.isEmpty)
+    }
+
+    @Test("Agent roots git ignores are left out of the copy list and named in the answer")
+    func agentFilesDropped() async throws {
+        let root = try projectFolder()
+        try await git(["init", "-q"], in: root)
+        try write(".gitignore", "CLAUDE.md\n.claude/\nvendor/\n", in: root)
+        try write("CLAUDE.md", "rules\n", in: root)
+        try write(".claude/settings.json", "{}\n", in: root)
+        let fixture = try await fixture(root: root)
+        let result = await fixture.save(["copy": ["CLAUDE.md", ".claude/", ".claude/settings.local.json", "vendor/"]])
+        #expect(!result.isError, "\(result.text)")
+        #expect(try json(result)["dropped"]?.arrayValue?.compactMap(\.stringValue) == ["CLAUDE.md", ".claude/"])
+        #expect(fixture.preferences.copyPaths == [".claude/settings.local.json", "vendor/"])
+    }
+
+    @Test("An unknown pane and bad arguments give errors; nothing changes")
+    func errors() async throws {
+        let fixture = try await fixture(root: try projectFolder())
+        let stranger = await fixture.save(["setup": "make"], agent: "pane-x")
+        #expect(stranger.isError && stranger.text.contains("no pane pane-x"))
+        let bad = await fixture.save(["copy": ["../x"]])
+        #expect(bad.isError && bad.text.contains("`..`"), "\(bad.text)")
+        #expect(fixture.preferences.pendingCommands == nil && fixture.preferences.copyPaths == nil)
+        #expect(!fixture.preferences.workspaceSetupAnswered)
+        #expect(fixture.app.workspaceNotices.isEmpty)
+    }
+
+    @Test("Undo puts this Mac's settings back; after a change since it refuses and says so")
+    func undo() async throws {
+        let fixture = try await fixture(root: try projectFolder())
+        fixture.project.updatePreferences { $0.setupCommand = "make mine" }
+        _ = await fixture.save(["setup": "npm ci", "copy": ["vendor/"]])
+        let revision = fixture.project.workspaceConfigRevision
+        await fixture.app.undoWorkspaceSettings(try #require(fixture.app.workspaceNotices.first))
+        var saved = fixture.preferences
+        #expect(saved.pendingCommands == nil && saved.copyPaths == nil && saved.setupCommand == "make mine")
+        #expect(fixture.project.workspaceConfigRevision == revision + 1)
+        #expect(fixture.app.workspaceNotices.isEmpty)
+
+        _ = await fixture.save(["setup": "npm ci"])
+        let notice = try #require(fixture.app.workspaceNotices.first)
+        // The user's Done with a setup of their own.
+        fixture.project.saveWorkspaceSettings(setup: "make yours", teardown: nil, copy: WorkspaceConfig.defaultCopy)
+        await fixture.app.undoWorkspaceSettings(notice)
+        saved = fixture.preferences
+        #expect(saved.setupCommand == "make yours" && saved.pendingCommands == nil)
+        let problem = try #require(fixture.app.workspaceNotices.first)
+        #expect(problem.kind == .undoFailed && problem.title == "Couldn’t undo: it changed since")
+        #expect(fixture.app.workspaceNotices.count == 1)
+    }
+
+    @Test("With Workspace settings open there is no notice; the sheet reads the agent's commands waiting for Allow")
+    func sheetOpen() async throws {
+        let fixture = try await fixture(root: try projectFolder())
+        fixture.project.workspaceSettingsOpenCount += 1
+        let revision = fixture.project.workspaceConfigRevision
+        _ = await fixture.save(["setup": "npm ci"])
+        #expect(fixture.app.workspaceNotices.isEmpty)
+        #expect(fixture.project.workspaceConfigRevision == revision + 1)
+        let settings = fixture.project.workspaceSettings()
+        #expect(settings.setup == "npm ci" && settings.pending?.by == .agent(.claude))
+    }
+
+    // MARK: - Helpers
+
+    private func json(_ result: MCPToolResult) throws -> LSPAny {
+        try JSONDecoder().decode(LSPAny.self, from: Data(result.text.utf8))
+    }
+
+    /// A project folder, with `.drakkar/workspace.json` when `config` is given.
+    private func projectFolder(config: String? = nil) throws -> URL {
+        let root = FileManager.default.temporaryDirectory
+            .appending(path: "drakkar-ws-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        if let config { try write(WorkspaceConfig.relativePath, config, in: root) }
+        return root
+    }
+
+    private func write(_ path: String, _ text: String, in root: URL) throws {
+        let file = root.appending(path: path)
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(text.utf8).write(to: file)
+    }
+
+    private func git(_ arguments: [String], in folder: URL) async throws {
+        let runner = SystemProcessRunner(environment: DiskWorkspaces.environment)
+        let result = try await runner.run(
+            ProcessRequest(executable: "git", arguments: arguments, currentDirectory: folder)
+        )
+        #expect(result.succeeded, "\(result.stderrText)")
+    }
+}

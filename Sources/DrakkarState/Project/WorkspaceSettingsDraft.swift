@@ -30,7 +30,13 @@ package struct WorkspaceSettingsDraft: Sendable, Hashable {
 
     /// True when a field differs from the settings last read.
     package var isEdited: Bool {
-        setup != (snapshot.setup ?? "") || teardown != (snapshot.teardown ?? "") || copy != snapshot.copy
+        areCommandsEdited || copy != snapshot.copy
+    }
+
+    /// True when setup or teardown differs from the settings last read: Done makes the edited one the
+    /// user's own, so Allow would approve a pair no longer shown.
+    package var areCommandsEdited: Bool {
+        setup != (snapshot.setup ?? "") || teardown != (snapshot.teardown ?? "")
     }
 
     /// Takes the settings read again after a change on disk.

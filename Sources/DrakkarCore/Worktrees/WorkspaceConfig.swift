@@ -59,6 +59,14 @@ package struct WorkspaceConfig: Sendable, Hashable, Codable {
         WorkspaceCommands(setup: setup, teardown: teardown)
     }
 
+    /// Returns a setup or teardown as Drakkar keeps and compares it: trimmed, `nil` when blank.
+    ///
+    /// Every command saved in Drakkar goes through it, so `"npm ci\n"` and `"npm ci"` are one command.
+    package static func normalizedCommand(_ text: String?) -> String? {
+        guard let trimmed = text?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
+        return trimmed
+    }
+
     /// Returns a short key for a setup and teardown pair; a changed command gets a new key.
     ///
     /// Only an id for a pending question: a 64-bit hash can be forged, so approvals compare the text.
@@ -67,6 +75,15 @@ package struct WorkspaceConfig: Sendable, Hashable, Codable {
         let setup = setup ?? ""
         return FNV1a.hex64("\(setup.utf8.count):\(setup)\(teardown ?? "")")
     }
+}
+
+/// What a save does to one key of the workspace settings.
+package enum WorkspaceConfigChange<Value: Sendable & Hashable>: Sendable, Hashable {
+    /// The key keeps what it has, or stays missing.
+    case unchanged
+    case set(Value)
+    /// The key is removed.
+    case clear
 }
 
 /// The setup and teardown of `.drakkar/workspace.json` exactly as the user saw them in "Run this setup?".
@@ -117,5 +134,109 @@ package struct WorkspaceCommands: Sendable, Hashable, Codable {
         return Set(files.keys).union(previous.files.keys)
             .filter { files[$0] != previous.files[$0] }
             .sorted()
+    }
+}
+
+/// A setup or teardown saved in Drakkar that the user did not type, waiting for the user's Allow.
+///
+/// Kept apart from the user's own commands, never in their place with a mark of the author: an entry
+/// that fails to read is then simply gone, and the user's commands run as before, while a lost mark
+/// would make the other author's commands run as the user's. Each command waits on its own: the one
+/// that does not wait is the user's, as typed or allowed before.
+package struct PendingWorkspaceCommands: Sendable, Hashable, Codable {
+    /// Who wrote the commands.
+    package enum Author: Sendable, Hashable, Codable {
+        /// An agent saved them with Drakkar's tool.
+        case agent(AgentKind)
+        /// They came from `.drakkar/workspace.json` when the settings moved to this Mac, not approved.
+        case projectFile
+    }
+
+    /// One of the two commands of workspace settings.
+    package enum Command: String, Sendable, Hashable, Codable, CaseIterable {
+        case setup, teardown
+
+        /// The value of `setup` or of `teardown`, whichever this command is.
+        package func pick<Value>(setup: Value, teardown: Value) -> Value {
+            switch self {
+            case .setup: setup
+            case .teardown: teardown
+            }
+        }
+    }
+
+    package var by: Author
+    /// The commands that wait, never none.
+    package private(set) var waiting: Set<Command>
+    /// The setup while it waits; `nil` both when it does not and when it clears the user's.
+    package private(set) var setup: String?
+    /// The teardown while it waits; `nil` both when it does not and when it clears the user's.
+    package private(set) var teardown: String?
+
+    /// Makes the commands that wait, both unless `waiting` says otherwise.
+    ///
+    /// - Returns: `nil` when `waiting` is empty: nothing waits.
+    package init?(by: Author, setup: String?, teardown: String?, waiting: Set<Command> = [.setup, .teardown]) {
+        guard !waiting.isEmpty else { return nil }
+        self.init(by: by, waiting: waiting, setup: setup, teardown: teardown)
+    }
+
+    private init(by: Author, waiting: Set<Command>, setup: String?, teardown: String?) {
+        self.by = by
+        self.waiting = waiting
+        self.setup = waiting.contains(.setup) ? setup : nil
+        self.teardown = waiting.contains(.teardown) ? teardown : nil
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case by, waiting, setup, teardown
+    }
+
+    package init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        let waiting = try values.decode(Set<Command>.self, forKey: .waiting)
+        guard
+            let pending = PendingWorkspaceCommands(
+                by: try values.decode(Author.self, forKey: .by),
+                setup: try values.decodeIfPresent(String.self, forKey: .setup),
+                teardown: try values.decodeIfPresent(String.self, forKey: .teardown),
+                waiting: waiting
+            )
+        else {
+            throw DecodingError.dataCorruptedError(forKey: .waiting, in: values, debugDescription: "Nothing waits.")
+        }
+        self = pending
+    }
+
+    /// True when `command` waits for Allow.
+    package func waits(_ command: Command) -> Bool {
+        waiting.contains(command)
+    }
+
+    /// What stands for `command` now: its text while it waits, else `own`, the user's.
+    package func command(_ command: Command, else own: String?) -> String? {
+        waits(command) ? command.pick(setup: setup, teardown: teardown) : own
+    }
+
+    /// `pending` with `command` waiting as `text`, now by `author`; the other command waits as it did.
+    package static func waiting(
+        _ command: Command,
+        as text: String?,
+        by author: Author,
+        besides pending: PendingWorkspaceCommands?
+    ) -> PendingWorkspaceCommands {
+        PendingWorkspaceCommands(
+            by: author,
+            waiting: (pending?.waiting ?? []).union([command]),
+            setup: command == .setup ? text : pending?.setup,
+            teardown: command == .teardown ? text : pending?.teardown
+        )
+    }
+
+    /// These commands without `commands`, which no longer wait.
+    ///
+    /// - Returns: `nil` when nothing is left waiting.
+    package func without(_ commands: Set<Command>) -> PendingWorkspaceCommands? {
+        PendingWorkspaceCommands(by: by, setup: setup, teardown: teardown, waiting: waiting.subtracting(commands))
     }
 }

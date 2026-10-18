@@ -6,9 +6,13 @@ import Foundation
 ///
 /// `worktree-create` replaces Claude Code's own `git worktree add`: it adds the copy under
 /// `DRAKKAR_AGENT_WORKTREES` on `drakkar/<name>` from the workspace HEAD and leaves a marker with
-/// `createdBy: subagent` in its gitdir, so the inventory shows it under its workspace, and gives it
-/// its own copy of the ignored `CLAUDE.md` and `.claude/` of the checkout it is made from, with the
-/// snapshot Drakkar carries their edits against (``AgentFileCopies``). Without the
+/// `createdBy: subagent` in its gitdir, so the inventory shows it under its workspace. A new copy, not
+/// a reused one, then gets the project's copy list from the checkout it is made from: the script posts
+/// its path to Drakkar's `POST /copy` (``LocalHookServer``) with the token on a curl config, never in
+/// the argument list, and waits up to `HookServerTiming.copyDeadline`; without Drakkar it goes without
+/// them. Last it gets its own copy of the ignored `CLAUDE.md` and `.claude/` of that checkout, with the
+/// snapshot Drakkar carries their edits against (``AgentFileCopies``), which leaves alone what the copy
+/// list brought, as for a workspace. Without the
 /// variable, or when that fails, it falls back to Claude Code's place `<main>/.claude/worktrees/<name>`
 /// on `worktree-<name>`. Claude Code takes the last line of stdout as the path, and a failed hook
 /// fails the whole `Agent` call, so the script prints only the path and fails only when no copy could
@@ -31,6 +35,8 @@ package enum WorktreeHooks {
     static let createTimeout = 600
     /// Seconds Claude Code waits for `worktree-remove`.
     static let removeTimeout = 120
+    /// Seconds `worktree-create` waits for Drakkar to copy the copy list, as long as the server lets it.
+    static let copyTimeout = HookServerTiming().copyDeadline.components.seconds
 
     /// The scripts inside `folder`.
     package static func paths(in folder: AppSupportFolder) -> Paths {
@@ -192,6 +198,19 @@ package enum WorktreeHooks {
           } >"$gitdir/drakkar.json.tmp" && mv -f "$gitdir/drakkar.json.tmp" "$gitdir/drakkar.json"
         }
 
+        # Asks Drakkar to copy the project's copy list into the new copy at $path from $top. Never fails and
+        # prints nothing: without Drakkar, or when it is busy, the copy goes without those files.
+        copy_workspace_files() {
+          [ -n "${\#(ClaudeEnvironment.hookURL)-}" ] || return 0
+          printf '{"copy":%s}' "$(json "$path")" | curl -s -f --connect-timeout 1 -m \#(copyTimeout) -X POST \
+            -H 'Content-Type: application/json' -K /dev/fd/3 --data-binary @- \
+            "${\#(ClaudeEnvironment.hookURL)%/*}\#(Route.copy.rawValue)" >/dev/null 2>&1 3<<DRAKKAR_HEADERS
+        header = "\#(HookSettings.tokenHeader): ${\#(ClaudeEnvironment.token)-}"
+        header = "\#(HookSettings.agentHeader): $pane"
+        DRAKKAR_HEADERS
+          return 0
+        }
+
         \#(AgentFileCopies.shellFunction)
 
         made=
@@ -214,6 +233,8 @@ package enum WorktreeHooks {
           add || fail "git worktree add failed"
         fi
         mark || printf 'drakkar worktree-create: marker not written\n' >&2
+        # The copy list first, as for a workspace: a copied .claude/settings.local.json stays the copy's own.
+        [ -n "$reuse" ] || copy_workspace_files
         provide_agent_files "$top" "$path" >&2
         printf '%s\n' "$path"
 

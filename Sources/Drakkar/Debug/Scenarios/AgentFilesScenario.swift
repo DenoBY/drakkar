@@ -17,8 +17,9 @@ enum AgentFilesScenario {
 
     static let scenario = Scenario(
         summary:
-            "A workspace edits its own CLAUDE.md: Review lists it under AGENT FILES, one closed row beside code until "
-            + "clicked; Carry agent files takes it to main; "
+            "⌘N asks Set up workspaces for shop?, Nothing to set up makes it; the workspace edits its own CLAUDE.md: "
+            + "Review lists it under AGENT FILES, one closed row beside code until clicked; Carry agent files takes it "
+            + "to main; "
             + "Delete of a new edit needs the tick; Merge with Delete keeps a workspace whose agent files cannot be read"
     ) { s in
         let repo = try await s.prepare("Make shop that keeps \(file) out of git, with a \(file)") {
@@ -30,9 +31,22 @@ enum AgentFilesScenario {
         let window = try await s.openProject(repo)
         let project = try s.ui.project(at: repo)
 
-        var workspace: WorkspaceModel?
-        try await s.step("Press ⌘N (claude in a new workspace)", within: .seconds(30)) {
+        try await s.step("Press ⌘N (claude in a new workspace)") {
             try s.user.press("n", .command, in: window)
+        } expect: {
+            // Never set up: the first New workspace asks first. git ignores nothing new workspaces miss,
+            // only the agent files, which they get.
+            let dialog = try s.ui.requireDialog(question, in: window)
+            let missing = s.ui.views(in: window).compactMap { $0 as? NSTextField }.filter {
+                $0.isDescendant(of: dialog) && $0.stringValue.hasPrefix("Not copied yet")
+            }
+            try s.check(missing.isEmpty, "no “Not copied yet” line", got: missing.map(\.stringValue).joined())
+        }
+
+        var workspace: WorkspaceModel?
+        try await s.step("Click Nothing to set up", within: .seconds(30)) {
+            let dialog = try s.ui.requireDialog(question, in: window)
+            try s.user.press(try s.ui.button("Nothing to set up", in: window, inside: dialog))
         } expect: {
             let made = try s.found(project.workspaces.first, "a workspace", got: "none")
             try s.check(made.syncsAgentFiles, "its own agent files, synced", got: "not synced yet")
@@ -243,4 +257,7 @@ enum AgentFilesScenario {
             try ScenarioCheckFailure.requireEqual(try s.disk.read(file, in: repo), edited, "main's \(file)")
         }
     }
+
+    /// The question before the first workspace of a project never set up.
+    private static let question = "Set up workspaces for shop?"
 }

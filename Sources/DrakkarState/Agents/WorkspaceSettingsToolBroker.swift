@@ -1,0 +1,246 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+
+/// Answers `save_workspace_settings` of Drakkar's MCP server (`WorkspaceSettingsMCPTools`).
+///
+/// The caller is only the pane named by `X-Drakkar-Agent` (`AppStore.place(ofAgent:)`); an unknown
+/// pane gets an error result. The settings are those of that pane's project, saved where the project
+/// keeps them. An agent's setup and teardown never become the user's own commands: on this Mac they go
+/// to ``ProjectPreferences/pendingCommands``, each on its own, while one the agent left out or sent as
+/// the user's text stays the user's; in `.drakkar/workspace.json` they run only once approved,
+/// as the file's always do; either way they wait for Allow in Workspace settings. The copy list applies
+/// at once, without the agent roots git ignores, which the agent files bring. Each save is remembered
+/// for Undo and shown as a notice, unless Workspace settings of the project are open and show it.
+@MainActor
+final class WorkspaceSettingsToolBroker {
+    weak var app: AppStore?
+
+    init(app: AppStore) {
+        self.app = app
+    }
+
+    /// Where the calling agent runs, and which agent it is.
+    private struct Caller {
+        let project: ProjectStore
+        let tab: TabModel
+        let agent: AgentKind
+        var root: URL { project.project.root }
+    }
+
+    /// What a save changed: the Undo, `nil` when nothing changed, and the answer for the agent.
+    private struct Saved {
+        let undo: WorkspaceSettingsUndo?
+        let note: String
+    }
+
+    /// Runs workspace settings tool `tool` for the agent in pane `agentID`.
+    func call(tool: String, arguments: [String: LSPAny], agentID: String) async -> MCPToolResult {
+        guard let app, let place = app.place(ofAgent: agentID), place.tab.retirement == nil else {
+            return .error("Drakkar has no pane \(agentID); this agent cannot use Drakkar's tools.")
+        }
+        guard tool == WorkspaceSettingsMCPTools.saveWorkspaceSettings else {
+            return .error("Drakkar has no tool \(tool).")
+        }
+        let parsed: WorkspaceSettingsArguments
+        switch WorkspaceSettingsArguments.parse(arguments) {
+        case .success(let value): parsed = value
+        case .failure(let error): return .error(error.message)
+        }
+        let caller = Caller(project: place.project, tab: place.tab, agent: place.pane.kind)
+        return await save(parsed, app: app, for: caller)
+    }
+
+    private func save(_ arguments: WorkspaceSettingsArguments, app: AppStore, for caller: Caller) async
+        -> MCPToolResult
+    {
+        var arguments = arguments
+        var dropped: [String] = []
+        if case .set(let patterns) = arguments.copy {
+            let ignored = await app.services.workspaceFiles.ignoredAgentRoots(in: caller.root)
+            dropped = patterns.filter { Self.isAgentFile($0, ignored: ignored) }
+            arguments.copy = .set(patterns.filter { !dropped.contains($0) })
+        }
+        let saved: Saved
+        do {
+            // As `ProjectWorkspaceSettings.read`: a file that is a JSON object holds the settings.
+            let bytes = try await WorkspaceFiles.readConfig(in: caller.root)
+            if let bytes, let config = try? WorkspaceConfig.decode(bytes) {
+                saved = try await saveToFile(arguments, config: config, bytes: bytes, app: app, for: caller)
+            } else {
+                saved = saveOnThisMac(arguments, app: app, for: caller)
+            }
+        } catch {
+            return .error(Self.text(of: error))
+        }
+        var json: [String: LSPAny] = ["note": .string(saved.note)]
+        if !dropped.isEmpty { json["dropped"] = .array(dropped.map(LSPAny.string)) }
+        if let undo = saved.undo {
+            caller.project.workspaceConfigRevision += 1
+            let change = app.rememberWorkspaceSettings(undo, in: caller.root)
+            notify(change, app: app, for: caller)
+        }
+        return MCPToolResult(text: AgentWorkspaceBroker.text(of: .object(json)))
+    }
+
+    /// Saves in the preferences: each command the agent changed waits in
+    /// ``ProjectPreferences/pendingCommands``, beside the user's own, which stay as they are; the copy
+    /// list replaces the user's.
+    private func saveOnThisMac(_ arguments: WorkspaceSettingsArguments, app: AppStore, for caller: Caller) -> Saved {
+        let before = app.preferences(for: caller.root)
+        var after = before
+        after.workspaceSetupAnswered = true
+        for command in PendingWorkspaceCommands.Command.allCases {
+            let own = WorkspaceConfig.normalizedCommand(
+                command.pick(setup: before.setupCommand, teardown: before.teardownCommand)
+            )
+            // The command in use now, as `ProjectWorkspaceSettings.read` picks it: one left out keeps
+            // waiting or stays the user's.
+            var current = own
+            if let pending = before.pendingCommands {
+                current = WorkspaceConfig.normalizedCommand(pending.command(command, else: own))
+            }
+            let text = Self.applied(command.pick(setup: arguments.setup, teardown: arguments.teardown), to: current)
+            guard text != current else { continue }
+            // Back to the user's own text the command no longer waits; any other text is the agent's.
+            after.pendingCommands =
+                text == own
+                ? after.pendingCommands?.without([command])
+                : .waiting(command, as: text, by: .agent(caller.agent), besides: after.pendingCommands)
+        }
+        if case .set(let copy) = arguments.copy {
+            after.copyPaths = copy == WorkspaceConfig.defaultCopy ? nil : copy
+        }
+        caller.project.updatePreferences { $0 = after }
+        let previous = WorkspaceSettingsFields(before)
+        let written = WorkspaceSettingsFields(after)
+        guard previous != written else { return Saved(undo: nil, note: Self.unchanged) }
+        // Without the project file a repository's copy list is `.worktreeinclude`'s: `copyPaths` waits behind it.
+        let note =
+            caller.project.workspaceSettings().copyFromRepository
+            ? Self.savedBesideWorktreeInclude : Self.savedOnThisMac
+        return Saved(undo: .preferences(previous: previous, written: written), note: note)
+    }
+
+    /// Changes `.drakkar/workspace.json`, only while it holds `bytes`; each changed command is named as
+    /// the agent's in the preferences until the user allows them.
+    private func saveToFile(
+        _ arguments: WorkspaceSettingsArguments,
+        config: WorkspaceConfig,
+        bytes: Data,
+        app: AppStore,
+        for caller: Caller
+    ) async throws -> Saved {
+        // A command the file already has, newline aside, stays as written: its approval still holds.
+        let setup = Self.change(arguments.setup, of: config.setup)
+        let teardown = Self.change(arguments.teardown, of: config.teardown)
+        var copy = arguments.copy
+        if case .set(let patterns) = copy, patterns == config.copy { copy = .unchanged }
+        if setup == .unchanged, teardown == .unchanged, copy == .unchanged {
+            return Saved(undo: nil, note: Self.unchanged)
+        }
+        let written = try await WorkspaceFiles.replaceConfig(
+            setup: setup,
+            teardown: teardown,
+            copy: copy,
+            in: caller.root,
+            expecting: bytes
+        )
+        // Read after the await: the preferences may have changed meanwhile.
+        let pendingBefore = app.preferences(for: caller.root).pendingCommands
+        var pendingWritten = pendingBefore
+        for command in PendingWorkspaceCommands.Command.allCases {
+            let change = command.pick(setup: setup, teardown: teardown)
+            guard change != .unchanged else { continue }
+            let current = WorkspaceConfig.normalizedCommand(
+                command.pick(setup: config.setup, teardown: config.teardown)
+            )
+            pendingWritten = .waiting(
+                command,
+                as: Self.applied(change, to: current),
+                by: .agent(caller.agent),
+                besides: pendingWritten
+            )
+        }
+        caller.project.updatePreferences { entry in
+            entry.pendingCommands = pendingWritten
+            entry.workspaceSetupAnswered = true
+        }
+        return Saved(
+            undo: .file(
+                previous: bytes,
+                written: written,
+                pendingBefore: pendingBefore,
+                pendingWritten: pendingWritten
+            ),
+            note: Self.savedToFile
+        )
+    }
+
+    /// Shows the save in the window of the caller's project, unless its Workspace settings are open.
+    private func notify(_ change: UUID, app: AppStore, for caller: Caller) {
+        guard caller.project.workspaceSettingsOpenCount == 0,
+            let window = app.window(of: caller.project)
+        else { return }
+        // The workspace (its branch's name), not the tab: a tab may be titled "workspace setup".
+        let workspace = caller.project.workspace(of: caller.tab)
+        let name = workspace.isMain ? caller.project.mainName : workspace.name
+        let project = caller.project.project.name
+        app.showWorkspaceNotice(
+            WorkspaceNotice(
+                windowID: window.id,
+                project: caller.root,
+                agent: caller.agent,
+                kind: .agentSaved(change: change),
+                title: "Workspaces set up · \(project)",
+                detail: "\(project) · \(name)"
+            )
+        )
+    }
+
+    /// True when `pattern` names an agent root git ignores: the agent files bring it into every copy.
+    private static func isAgentFile(_ pattern: String, ignored: Set<String>) -> Bool {
+        AgentFileSet.all.contains { files in files.agentRoot(ofPattern: pattern).map(ignored.contains) == true }
+    }
+
+    /// The command `change` leaves of `current`, both normalized.
+    private static func applied(_ change: WorkspaceConfigChange<String>, to current: String?) -> String? {
+        switch change {
+        case .unchanged: current
+        case .set(let command): command
+        case .clear: nil
+        }
+    }
+
+    /// `change` of a command the file holds as `current`; `.unchanged` when it would keep its text.
+    private static func change(_ change: WorkspaceConfigChange<String>, of current: String?)
+        -> WorkspaceConfigChange<String>
+    {
+        applied(change, to: WorkspaceConfig.normalizedCommand(current)) == WorkspaceConfig.normalizedCommand(current)
+            ? .unchanged : change
+    }
+
+    private static let savedOnThisMac =
+        "Saved on this Mac. The copy list applies now; setup and teardown wait for the user's Allow."
+    private static let savedBesideWorktreeInclude =
+        "Saved on this Mac. The copy list is read from \(WorkspaceConfig.worktreeIncludePath); edit that file to "
+        + "change it. Setup and teardown wait for the user's Allow."
+    private static let savedToFile =
+        "Saved to \(WorkspaceConfig.relativePath). The copy list applies now; setup and teardown wait for the "
+        + "user's Allow."
+    private static let unchanged = "Nothing changed."
+
+    private static func text(of error: any Error) -> String {
+        let file = WorkspaceConfig.relativePath
+        switch error {
+        case WorkspaceFilesError.changedMeanwhile:
+            return "\(file) changed meanwhile, so nothing was saved; call save_workspace_settings again."
+        case WorkspaceFilesError.readFailed(_, let reason):
+            return "\(file) cannot be read, so nothing was saved: \(reason)"
+        case WorkspaceFilesError.writeFailed(_, let reason):
+            return "Could not write \(file): \(reason)"
+        default:
+            return "Could not save the workspace settings: \(error.localizedDescription)"
+        }
+    }
+}

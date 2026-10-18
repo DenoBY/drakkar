@@ -108,12 +108,22 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
     package var root: URL
     /// Command run in each new workspace, typed in Drakkar, such as `uv sync`.
     ///
-    /// Used when the repository has no `.drakkar/workspace.json`; it runs without asking.
+    /// Used when the repository has no `.drakkar/workspace.json` and no setup waits in ``pendingCommands``;
+    /// it runs without asking unless ``commandsCheckScripts``.
     package var setupCommand: String?
     /// Command run in a workspace before it is removed, typed in Drakkar.
     package var teardownCommand: String?
     /// Patterns of untracked files copied into a new workspace, `nil` for the defaults.
     package var copyPaths: [String]?
+    /// A setup or teardown the user did not type, or both, waiting for Allow; while there each stands in
+    /// for ``setupCommand`` or ``teardownCommand`` and the pair runs only once approved.
+    package var pendingCommands: PendingWorkspaceCommands?
+    /// True when ``setupCommand`` and ``teardownCommand`` are ones the user allowed rather than typed.
+    ///
+    /// They run only while `.drakkar/`'s scripts are the ones approved with them in ``approvedCommands``.
+    package var commandsCheckScripts: Bool
+    /// The user answered the question about setting up the project's workspaces.
+    package var workspaceSetupAnswered: Bool
     /// Each setup and teardown pair from the repository the user allowed to run, as exact text.
     package var approvedCommands: [WorkspaceCommands]
     /// Each pair from the repository the user answered with Skip, as exact text: neither runs, and
@@ -155,6 +165,7 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
         case root, setupCommand, teardownCommand, copyPaths, approvedCommands, skippedCommands
         case workspaceNames, favouriteSessions, favouritesOnly, lastBranchType, hideSharedDatabaseWarning, flow
         case languageServersAllowed, favouriteBranches, unstarredBranches
+        case pendingCommands, commandsCheckScripts, workspaceSetupAnswered
     }
 
     package init(
@@ -162,6 +173,9 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
         setupCommand: String? = nil,
         teardownCommand: String? = nil,
         copyPaths: [String]? = nil,
+        pendingCommands: PendingWorkspaceCommands? = nil,
+        commandsCheckScripts: Bool = false,
+        workspaceSetupAnswered: Bool = false,
         approvedCommands: [WorkspaceCommands] = [],
         skippedCommands: [WorkspaceCommands] = [],
         workspaceNames: [String: String] = [:],
@@ -178,6 +192,9 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
         self.setupCommand = setupCommand
         self.teardownCommand = teardownCommand
         self.copyPaths = copyPaths
+        self.pendingCommands = pendingCommands
+        self.commandsCheckScripts = commandsCheckScripts
+        self.workspaceSetupAnswered = workspaceSetupAnswered
         self.approvedCommands = approvedCommands
         self.skippedCommands = skippedCommands
         self.workspaceNames = workspaceNames
@@ -198,6 +215,15 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
         // Workspace settings are easy to enter again: a bad value drops one, not the project's entry.
         teardownCommand = try? container.decodeIfPresent(String.self, forKey: .teardownCommand)
         copyPaths = try? container.decodeIfPresent([String].self, forKey: .copyPaths)
+        // Unreadable, the commands waiting for Allow are gone and the user's own run: nothing runs
+        // that the user did not type or allow.
+        pendingCommands = try? container.decodeIfPresent(PendingWorkspaceCommands.self, forKey: .pendingCommands)
+        // Present but unreadable, the scripts are still checked: at worst the user is asked again.
+        commandsCheckScripts =
+            (try? container.decodeIfPresent(Bool.self, forKey: .commandsCheckScripts))
+            ?? container.contains(.commandsCheckScripts)
+        workspaceSetupAnswered =
+            (try? container.decodeIfPresent(Bool.self, forKey: .workspaceSetupAnswered)) ?? false
         approvedCommands = (try? container.decodeIfPresent([WorkspaceCommands].self, forKey: .approvedCommands)) ?? []
         skippedCommands = (try? container.decodeIfPresent([WorkspaceCommands].self, forKey: .skippedCommands)) ?? []
         workspaceNames = (try? container.decodeIfPresent([String: String].self, forKey: .workspaceNames)) ?? [:]
@@ -218,7 +244,8 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
 
     /// True when there is nothing to keep.
     package var isEmpty: Bool {
-        setupCommand == nil && teardownCommand == nil && copyPaths == nil && approvedCommands.isEmpty
+        setupCommand == nil && teardownCommand == nil && copyPaths == nil && pendingCommands == nil
+            && !commandsCheckScripts && !workspaceSetupAnswered && approvedCommands.isEmpty
             && skippedCommands.isEmpty && workspaceNames.isEmpty && favouriteSessions.isEmpty && !favouritesOnly
             && lastBranchType == nil && !hideSharedDatabaseWarning && flow == nil && !languageServersAllowed
             && favouriteBranches.isEmpty && unstarredBranches.isEmpty

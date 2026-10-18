@@ -1,0 +1,148 @@
+import Foundation
+
+/// The workspace settings tool of Drakkar's MCP server: save what a new workspace runs and copies.
+///
+/// The caller is the agent of a Drakkar pane, whichever agent it is; the settings are those of that
+/// pane's project. The tool saves where the project keeps them now, on this Mac or in
+/// `.drakkar/workspace.json`. The copy list applies at once; setup and teardown are kept apart from
+/// the user's own commands and do not run until the user allows them in Drakkar.
+package enum WorkspaceSettingsMCPTools {
+    package static let saveWorkspaceSettings = "save_workspace_settings"
+
+    /// Every tool name, for checking a `tools/call` before it reaches the handler.
+    package static let names: Set<String> = [saveWorkspaceSettings]
+
+    /// Returns the tool definitions for `tools/list`.
+    package static func definitions() -> [MCPTool] {
+        [
+            MCPTool(
+                name: saveWorkspaceSettings,
+                description: "Save this project's Drakkar workspace settings: the setup command run in each new "
+                    + "workspace, the teardown command run before a workspace is deleted, and the list of untracked "
+                    + "files and folders copied into new workspaces and agent copies. Use only when the user asks "
+                    + "you, the agent, to set up workspaces for this project, or Drakkar's workspace setup request "
+                    + "does. Saves where the project keeps its workspace settings: on this Mac or in "
+                    + ".drakkar/workspace.json. The copy list applies at once; setup and teardown wait for the "
+                    + "user's Allow in Drakkar before they run. A field you leave out stays as it is.",
+                inputSchema: [
+                    "type": "object",
+                    "properties": [
+                        "setup": [
+                            "type": "string",
+                            "description": .string(
+                                "Shell command run in each new workspace's folder, such as `npm ci`; "
+                                    + "\"\" for none."
+                            ),
+                        ],
+                        "teardown": [
+                            "type": "string",
+                            "description": "Shell command run before a workspace is deleted; \"\" for none.",
+                        ],
+                        "copy": [
+                            "type": "array",
+                            "items": ["type": "string"],
+                            "description": .string(
+                                "The whole copy list, replacing the current one: gitignore patterns relative to "
+                                    + "the project root, such as `.env*` or `vendor/`. CLAUDE.md, .claude/ and "
+                                    + "CLAUDE.local.md that git ignores are left out: Drakkar brings them itself."
+                            ),
+                        ],
+                    ],
+                    "additionalProperties": false,
+                ]
+            )
+        ]
+    }
+}
+
+/// The arguments of a `save_workspace_settings` call: what to change, checked for shape.
+package struct WorkspaceSettingsArguments: Sendable, Hashable {
+    /// The setup command, normalized as Drakkar keeps commands.
+    package var setup: WorkspaceConfigChange<String>
+    /// The teardown command, normalized as Drakkar keeps commands.
+    package var teardown: WorkspaceConfigChange<String>
+    /// The new copy list, trimmed, without repeats; never `.clear`.
+    package var copy: WorkspaceConfigChange<[String]>
+
+    package init(
+        setup: WorkspaceConfigChange<String> = .unchanged,
+        teardown: WorkspaceConfigChange<String> = .unchanged,
+        copy: WorkspaceConfigChange<[String]> = .unchanged
+    ) {
+        self.setup = setup
+        self.teardown = teardown
+        self.copy = copy
+    }
+
+    /// What is wrong with the arguments, in one sentence for the agent.
+    package struct ParseError: Error, Sendable, Hashable {
+        package var message: String
+
+        init(_ message: String) {
+            self.message = message
+        }
+    }
+
+    /// Reads the arguments of a `save_workspace_settings` call.
+    ///
+    /// A field left out, or `null`, is `.unchanged`; a blank setup or teardown is `.clear`.
+    ///
+    /// - Parameter arguments: The call's `arguments` as the agent sent them.
+    /// - Returns: The changes, or what is wrong with them.
+    package static func parse(_ arguments: [String: LSPAny]) -> Result<WorkspaceSettingsArguments, ParseError> {
+        let known: Set = ["setup", "teardown", "copy"]
+        if let unknown = arguments.keys.sorted().first(where: { !known.contains($0) }) {
+            return .failure(ParseError("`\(unknown)` is not a workspace setting: pass setup, teardown or copy."))
+        }
+        do {
+            let parsed = WorkspaceSettingsArguments(
+                setup: try command("setup", in: arguments),
+                teardown: try command("teardown", in: arguments),
+                copy: try copyList(arguments["copy"])
+            )
+            if parsed == WorkspaceSettingsArguments() {
+                return .failure(ParseError("Pass at least one of setup, teardown or copy."))
+            }
+            return .success(parsed)
+        } catch {
+            return .failure(error)
+        }
+    }
+
+    private static func command(_ key: String, in arguments: [String: LSPAny]) throws(ParseError)
+        -> WorkspaceConfigChange<String>
+    {
+        guard let value = arguments[key], !value.isNull else { return .unchanged }
+        guard let text = value.stringValue else { throw ParseError("`\(key)` must be a string, \"\" for none.") }
+        return WorkspaceConfig.normalizedCommand(text).map { .set($0) } ?? .clear
+    }
+
+    private static func copyList(_ value: LSPAny?) throws(ParseError) -> WorkspaceConfigChange<[String]> {
+        guard let value, !value.isNull else { return .unchanged }
+        guard let items = value.arrayValue else {
+            throw ParseError("`copy` must be an array of patterns, such as [\".env*\", \"vendor/\"].")
+        }
+        var patterns: [String] = []
+        for (index, item) in items.enumerated() {
+            guard let text = item.stringValue else { throw ParseError("copy[\(index)] must be a string.") }
+            let pattern = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            try check(pattern, place: "copy[\(index)]")
+            if !patterns.contains(pattern) { patterns.append(pattern) }
+        }
+        return .set(patterns)
+    }
+
+    private static func check(_ pattern: String, place: String) throws(ParseError) {
+        guard !pattern.isEmpty else { throw ParseError("\(place) is empty.") }
+        if pattern.hasPrefix("/") || pattern.hasPrefix("~") {
+            throw ParseError("\(place) must be relative to the project root, such as `vendor/`.")
+        }
+        if pattern.split(separator: "/").contains("..") {
+            throw ParseError("\(place) must stay inside the project: `..` is not allowed.")
+        }
+        // A copy pattern reaches git's arguments, where a word starting with `-` must never read as an option.
+        if pattern.hasPrefix("-") {
+            throw ParseError("\(place) must be a pattern, not an option starting with `-`.")
+        }
+    }
+}

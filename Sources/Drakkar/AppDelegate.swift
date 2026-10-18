@@ -469,7 +469,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             ownStatusLine: environment.ownStatusLine,
             flowStore: FileFlowStore(folder: folder, watcher: watcher),
             flowPlugins: FlowPluginWriter(folder: folder),
-            flowImports: FlowPluginImporter(folder: folder, git: git, claudeHome: environment.claudeHome.root)
+            flowImports: FlowPluginImporter(folder: folder, git: git, claudeHome: environment.claudeHome.root),
+            asksFirstWorkspaceSetup: true
         )
     }
 

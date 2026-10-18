@@ -21,13 +21,29 @@ package struct WorkspaceSettingsSnapshot: Sendable, Hashable {
     package var copyFromRepository: Bool
     /// The repository's commands as written in its file; `nil` for Drakkar's own.
     package var repositoryCommands: WorkspaceCommands?
-    /// True when the repository's commands are approved.
+    /// True when the commands may run without asking: the user's own, or approved exactly as they are now.
     package var isApproved: Bool
     /// True when the user answered "Run this setup?" with Skip: the commands are not run and not asked again.
     package var isSkipped: Bool
+    /// The setup and teardown as shown while either, saved by someone other than the user, waits for
+    /// Allow; `setup` and `teardown` show the one that waits in place of the user's.
+    package var pending: WorkspaceCommandsAwaitingAllow?
+    /// The commands with the fingerprints of `.drakkar/` that run only once approved: the
+    /// repository's, those waiting for Allow and those the user allowed; `nil` for the user's own.
+    package var approvable: WorkspaceCommands?
+    /// Who wrote ``approvable``, for "Run this setup?".
+    package var origin: SetupOrigin = .repository
 
     /// An id of the repository's commands for display; `nil` for Drakkar's own.
     package var commandHash: String? { repositoryCommands?.hash }
+}
+
+/// A setup or teardown saved by someone other than the user, or both, waiting for the user's Allow.
+package struct WorkspaceCommandsAwaitingAllow: Sendable, Hashable {
+    package var by: PendingWorkspaceCommands.Author
+    /// The pair with the fingerprints of `.drakkar/`, the user's own command beside one that waits:
+    /// Allow approves them only while they are still exactly these.
+    package var commands: WorkspaceCommands
 }
 
 /// A workspace waiting for the answer to "Run this setup?"; its agent starts after it.
@@ -38,7 +54,7 @@ package struct SetupWaiter: Sendable, Hashable {
     package var startsAgent = true
 }
 
-/// A repository setup waiting for "Run this setup?", with every workspace that waits for the answer.
+/// A setup the user did not type waiting for "Run this setup?", with every workspace that waits for the answer.
 ///
 /// One question stands for one exact set of commands: workspaces made while it is open with the
 /// same commands join it, and its answer covers them all.
@@ -51,6 +67,9 @@ package struct SetupApproval: Sendable, Hashable {
     package var agent: AgentKind
     /// False for Run setup now in a workspace whose agent already runs: the answer starts no agent.
     package var startsAgent = true
+    /// Who wrote the commands: the repository's file, an agent, the file they were moved from, or the
+    /// user who allowed them on this Mac.
+    package var origin: SetupOrigin = .repository
     /// Files under `.drakkar/` that differ from what the user approved last, for "Changed since you approved".
     package var changedFiles: [String] = []
     /// Workspaces that asked the same question after the first, in order.
@@ -87,6 +106,7 @@ extension ProjectStore {
     package func workspaceSettings() -> WorkspaceSettingsSnapshot {
         let preferences = app?.preferences(for: project.root) ?? ProjectPreferences(root: project.root)
         let settings = ProjectWorkspaceSettings.read(project: project.root, preferences: preferences)
+        let approvable = settings.commandSource.approvable
         var snapshot = WorkspaceSettingsSnapshot(
             source: .drakkar,
             setup: settings.setup,
@@ -94,14 +114,27 @@ extension ProjectStore {
             copy: settings.copy,
             copyFromRepository: settings.copyFromRepository,
             repositoryCommands: nil,
-            isApproved: true,
-            isSkipped: false
+            isApproved: approvable.map(preferences.approvedCommands.contains) ?? true,
+            isSkipped: approvable.map(preferences.skippedCommands.contains) ?? false,
+            approvable: approvable,
+            origin: settings.commandSource.origin
         )
-        if case .repository(let commands) = settings.commandSource {
+        switch settings.commandSource {
+        case .repository(let commands):
             snapshot.source = .repoFile
             snapshot.repositoryCommands = commands
-            snapshot.isApproved = preferences.approvedCommands.contains(commands)
-            snapshot.isSkipped = preferences.skippedCommands.contains(commands)
+            // Written to the file by Save as… or an agent while they waited: the author stays named
+            // until they are allowed, as long as the file still holds their text.
+            if let pending = preferences.pendingCommands, !snapshot.isApproved,
+                Self.sameText(pending.command(.setup, else: commands.setup), commands.setup),
+                Self.sameText(pending.command(.teardown, else: commands.teardown), commands.teardown)
+            {
+                snapshot.pending = WorkspaceCommandsAwaitingAllow(by: pending.by, commands: commands)
+            }
+        case .awaitingAllow(let commands, let author):
+            snapshot.pending = WorkspaceCommandsAwaitingAllow(by: author, commands: commands)
+        case .checked, .preferences:
+            break
         }
         return snapshot
     }
@@ -112,32 +145,141 @@ extension ProjectStore {
         return commands.changedFiles(since: approved)
     }
 
-    /// Keeps the commands and the copy list typed in Drakkar.
+    /// Done in Workspace settings: keeps the commands and the copy list in Drakkar.
+    ///
+    /// Each command on its own: a setup or teardown that differs from what the card showed is the
+    /// user's own text, no longer waits for Allow and runs without asking. One left as shown stays
+    /// what it is now, so editing only the teardown leaves a setup waiting for Allow waiting, as does
+    /// a Done that only edits the copy list, a command an agent put in place of the shown one since
+    /// included. A command the user allowed and left as shown keeps being checked against the scripts
+    /// of `.drakkar/` (``ProjectPreferences/commandsCheckScripts``) beside the one typed. The new pair
+    /// is approved when the pair as shown is approved with the scripts as they are now; otherwise
+    /// "Run this setup?" asks about it.
     ///
     /// - Parameters:
     ///   - setup: Run in each new workspace; blank clears it.
     ///   - teardown: Run before a workspace is removed; blank clears it.
     ///   - copy: Patterns of the untracked files copied; the default list is kept as "not changed".
+    ///   - shown: The settings the card read and showed the fields from.
     /// - Returns: False, nothing saved, when the repository's file supplies the commands: the card
     ///   holding the edits says so (``WorkspaceSettingsDraft/isOverridden``).
     @discardableResult
-    package func saveWorkspaceSettings(setup: String?, teardown: String?, copy: [String]) -> Bool {
-        guard workspaceSettings().source == .drakkar else { return false }
-        let setup = Self.command(setup)
+    package func saveWorkspaceSettings(
+        setup: String?,
+        teardown: String?,
+        copy: [String],
+        shown: WorkspaceSettingsSnapshot
+    ) -> Bool {
+        let current = workspaceSettings()
+        guard current.source == .drakkar else { return false }
+        let setup = WorkspaceConfig.normalizedCommand(setup)
+        let teardown = WorkspaceConfig.normalizedCommand(teardown)
+        // Against what the card showed, not what is kept now: commands swapped since are not the user's.
+        let typed = Set(
+            PendingWorkspaceCommands.Command.allCases.filter { command in
+                let shownText = command.pick(setup: shown.setup, teardown: shown.teardown)
+                return !Self.sameText(command.pick(setup: setup, teardown: teardown), shownText)
+            }
+        )
+        let editedPair = Self.allowedPair(current, shown: shown, typed: typed).map { allowed in
+            WorkspaceCommands(
+                setup: typed.contains(.setup) ? setup : allowed.setup,
+                teardown: typed.contains(.teardown) ? teardown : allowed.teardown,
+                files: allowed.files
+            )
+        }
         updatePreferences { entry in
-            entry.setupCommand = setup
-            entry.teardownCommand = Self.command(teardown)
+            entry.workspaceSetupAnswered = true
+            if !typed.isEmpty {
+                // An allowed command left as it was is still checked, now beside the typed one.
+                let allowedLeft = PendingWorkspaceCommands.Command.allCases.contains { command in
+                    let own = command.pick(setup: entry.setupCommand, teardown: entry.teardownCommand)
+                    return !typed.contains(command) && WorkspaceConfig.normalizedCommand(own) != nil
+                }
+                entry.commandsCheckScripts = entry.commandsCheckScripts && allowedLeft
+                entry.pendingCommands = entry.pendingCommands?.without(typed)
+            }
+            if entry.commandsCheckScripts, let editedPair, !entry.approvedCommands.contains(editedPair) {
+                entry.approvedCommands.append(editedPair)
+            }
+            if typed.contains(.setup) { entry.setupCommand = setup }
+            if typed.contains(.teardown) { entry.teardownCommand = teardown }
             entry.copyPaths = copy == WorkspaceConfig.defaultCopy ? nil : copy
         }
-        setupCommand = setup
+        if typed.contains(.setup) { setupCommand = setup }
+        workspaceConfigRevision += 1
         // A setup typed here is the project's setup as much as one from the file: strips offer it.
         promoteSharedDatabaseStrips()
         return true
     }
 
-    private static func command(_ text: String?) -> String? {
-        guard let trimmed = text?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
-        return trimmed
+    /// The pair the user allowed, when Done edits one of them and it may carry the approval over to
+    /// the new pair: approved with the scripts of `.drakkar/` as they are now, shown as it is kept now,
+    /// and no command waiting for Allow, so the one left is approved and the other is the user's text.
+    private static func allowedPair(
+        _ current: WorkspaceSettingsSnapshot,
+        shown: WorkspaceSettingsSnapshot,
+        typed: Set<PendingWorkspaceCommands.Command>
+    ) -> WorkspaceCommands? {
+        guard !typed.isEmpty, current.pending == nil, shown.pending == nil, current.isApproved,
+            let allowed = current.approvable,
+            sameText(current.setup, shown.setup), sameText(current.teardown, shown.teardown)
+        else { return nil }
+        return allowed
+    }
+
+    /// Done in Workspace settings with nothing edited: the question about setting up workspaces is answered.
+    package func markWorkspaceSetupAnswered() {
+        guard app?.preferences(for: project.root).workspaceSetupAnswered == false else { return }
+        updatePreferences { $0.workspaceSetupAnswered = true }
+    }
+
+    /// Allow in Workspace settings: approves the commands waiting for it, exactly as the card showed them.
+    ///
+    /// The pair shown, a command that waited and the user's own beside it alike, is approved. Commands
+    /// kept in Drakkar become the project's setup and teardown, still checked against the
+    /// scripts of `.drakkar/` they were allowed with; those in `.drakkar/workspace.json` stay there. A
+    /// "Run this setup?" for the same commands is answered with Run.
+    ///
+    /// - Parameter shown: ``WorkspaceSettingsSnapshot/pending`` as the card showed it.
+    /// - Returns: False, nothing allowed, when the commands or the scripts changed since they were shown.
+    @discardableResult
+    package func allowWorkspaceCommands(shown: WorkspaceCommands) async -> Bool {
+        let settings = workspaceSettings()
+        guard let pending = settings.pending, Self.normalized(pending.commands) == Self.normalized(shown) else {
+            return false
+        }
+        let commands = pending.commands
+        let keptInDrakkar = settings.source == .drakkar
+        updatePreferences { entry in
+            if keptInDrakkar {
+                entry.setupCommand = commands.setup
+                entry.teardownCommand = commands.teardown
+                entry.commandsCheckScripts = true
+            }
+            entry.pendingCommands = nil
+            entry.skippedCommands.removeAll { $0 == commands }
+            if !entry.approvedCommands.contains(commands) { entry.approvedCommands.append(commands) }
+        }
+        if keptInDrakkar { setupCommand = commands.setup }
+        workspaceConfigRevision += 1
+        if let question = setupApprovals.first(where: { $0.commands == commands }) {
+            await approveSetup(hash: question.hash)
+        }
+        return true
+    }
+
+    /// True when two commands are one once normalized: `"npm ci\n"` is `"npm ci"`.
+    private static func sameText(_ one: String?, _ other: String?) -> Bool {
+        WorkspaceConfig.normalizedCommand(one) == WorkspaceConfig.normalizedCommand(other)
+    }
+
+    private static func normalized(_ commands: WorkspaceCommands) -> WorkspaceCommands {
+        WorkspaceCommands(
+            setup: WorkspaceConfig.normalizedCommand(commands.setup),
+            teardown: WorkspaceConfig.normalizedCommand(commands.teardown),
+            files: commands.files
+        )
     }
 
     /// Answers "Run this setup?" with Run: approves the exact commands that question showed.

@@ -84,6 +84,8 @@ final class AgentWorkspaceBroker: MCPToolHandler {
         let workspace: WorkspaceModel
         /// The caller's tab.
         let tab: TabModel
+        /// The caller's agent.
+        let agent: AgentKind
         /// `ws-3`, or `main` for the project's own checkout.
         let workspaceName: String
         let environment: [String: String]
@@ -101,6 +103,7 @@ final class AgentWorkspaceBroker: MCPToolHandler {
             project: place.project,
             workspace: workspace,
             tab: place.tab,
+            agent: place.pane.kind,
             workspaceName: name,
             environment: environment,
             linked: linked

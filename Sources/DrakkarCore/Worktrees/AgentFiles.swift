@@ -6,7 +6,7 @@ import Foundation
 package struct AgentFileSet: Sendable, Hashable {
     /// The agent the files belong to, such as `claude`.
     package var agent: String
-    /// Top-level files and folders, relative to the checkout: `CLAUDE.md`, `.claude`.
+    /// Top-level files and folders, relative to the checkout: `CLAUDE.md`, `.claude`, `CLAUDE.local.md`.
     package var roots: [String]
     /// Paths inside the roots that stay where they are: never copied, compared or carried.
     package var neverCarried: [String]
@@ -20,14 +20,14 @@ package struct AgentFileSet: Sendable, Hashable {
         self.ignoredNames = ignoredNames
     }
 
-    /// Claude Code's: `CLAUDE.md` and `.claude/`, without the per-workspace `settings.local.json` and
-    /// the runtime state Claude Code keeps there.
+    /// Claude Code's: `CLAUDE.md`, `.claude/` and `CLAUDE.local.md`, without the per-workspace
+    /// `settings.local.json` and the runtime state Claude Code keeps there.
     ///
     /// That state is what Claude Code 2.1.302 adds to `info/exclude` under `# claude-code-runtime`
     /// (its worktrees, `/loop`'s scheduled tasks, checkpoints…): it is the copy's own, never an edit.
     package static let claude = AgentFileSet(
         agent: "claude",
-        roots: ["CLAUDE.md", ".claude"],
+        roots: ["CLAUDE.md", ".claude", "CLAUDE.local.md"],
         neverCarried: [
             ".claude/worktrees", ".claude/settings.local.json", ".claude/scheduled_tasks.lock",
             ".claude/scheduled_tasks.json", ".claude/routines/.state", ".claude/checkpoints", ".claude/mailbox",
@@ -51,6 +51,33 @@ package struct AgentFileSet: Sendable, Hashable {
         guard components.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." }) else { return false }
         if let name = components.last, ignoredNames.contains(String(name)) { return false }
         return !neverCarried.contains { path == $0 || path.hasPrefix($0 + "/") }
+    }
+
+    /// The root a copy-list pattern names, such as `.claude` for `.claude/skills/`; `nil` for a pattern
+    /// that names no root or only what the set never carries.
+    ///
+    /// A glob counts only past a root named literally (`.claude/*.json`): `*.md` is not `CLAUDE.md`'s
+    /// pattern. A negation (`!CLAUDE.md`) names nothing to copy.
+    package func agentRoot(ofPattern pattern: String) -> String? {
+        guard !pattern.hasPrefix("!") else { return nil }
+        var path = pattern.hasPrefix("/") ? String(pattern.dropFirst()) : pattern
+        while true {
+            if path.hasSuffix("/") {
+                path.removeLast()
+            } else if path.hasSuffix("/**") {
+                path.removeLast(3)
+            } else {
+                break
+            }
+        }
+        guard path.contains(where: { "*?[".contains($0) }) else {
+            return carries(path) ? path.split(separator: "/").first.map(String.init) : nil
+        }
+        let components = path.split(separator: "/", omittingEmptySubsequences: false)
+        guard let first = components.first.map(String.init), roots.contains(first),
+            components.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." })
+        else { return nil }
+        return neverCarried.contains { path == $0 || path.hasPrefix($0 + "/") } ? nil : first
     }
 
     /// True when `content` is text a line merge may join: no NUL in its first bytes and not too large.

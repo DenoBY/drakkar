@@ -335,9 +335,10 @@ package struct GitWorktreeManager: WorktreeManager {
     /// Runs a setup or teardown command in a workspace, unless it needs an approval it lacks.
     ///
     /// Every command, the repository's and those typed in Drakkar, runs with the main checkout's
-    /// `.drakkar/`: the workspace's branch or its agent may have changed the scripts it calls. One from
-    /// the repository runs only when that copy is exactly what was approved. Uncommitted changes there
-    /// are never erased for it: setup does not run then, teardown moves them aside first.
+    /// `.drakkar/`: the workspace's branch or its agent may have changed the scripts it calls. One the
+    /// user did not type (the repository's, one waiting for Allow, one allowed) runs only when that copy
+    /// is exactly what was approved. Uncommitted changes there are never erased for it: setup does not
+    /// run then, teardown moves them aside first.
     ///
     /// - Returns: How the command ended, and where the workspace's own `.drakkar/` went if it was moved aside.
     private func run(
@@ -348,7 +349,7 @@ package struct GitWorktreeManager: WorktreeManager {
         environment: [String: String]
     ) async -> (outcome: SetupOutcome, setAside: SetAsideScripts?) {
         var approved: WorkspaceCommands?
-        if case .repository(let commands) = settings.commandSource {
+        if let commands = settings.commandSource.approvable {
             if let problem = DrakkarFolder.problem(in: commands.files) {
                 return (.couldNotStart(reason: problem), nil)
             }

@@ -125,6 +125,210 @@ struct WorkspaceFilesTests {
         }
     }
 
+    @Test("Replacing workspace.json changes only setup, teardown and copy, other keys stay")
+    func replaceConfig() async throws {
+        let project = try folder()
+        let file = project.appending(path: WorkspaceConfig.relativePath)
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let original = Data(#"{"setup": "make up", "teardown": "make down", "ports": {"web": 3000}}"#.utf8)
+        try original.write(to: file)
+
+        let written = try await WorkspaceFiles.replaceConfig(
+            setup: .set("npm ci"),
+            teardown: .clear,
+            copy: .set(["vendor/", ".env*"]),
+            in: project,
+            expecting: original
+        )
+        #expect(try Data(contentsOf: file) == written)
+        #expect(try WorkspaceConfig.decode(written) == WorkspaceConfig(setup: "npm ci", copy: ["vendor/", ".env*"]))
+        let object = try #require(JSONSerialization.jsonObject(with: written) as? [String: Any])
+        #expect((object["ports"] as? [String: Int]) == ["web": 3000])
+
+        let again = try await WorkspaceFiles.replaceConfig(
+            setup: .unchanged,
+            teardown: .set("make down"),
+            copy: .unchanged,
+            in: project,
+            expecting: written
+        )
+        #expect(
+            try WorkspaceConfig.decode(again)
+                == WorkspaceConfig(setup: "npm ci", teardown: "make down", copy: ["vendor/", ".env*"])
+        )
+    }
+
+    @Test("Replacing creates workspace.json when no file was read and none is there")
+    func replaceCreates() async throws {
+        let project = try folder()
+        let written = try await WorkspaceFiles.replaceConfig(
+            setup: .set("make up"),
+            teardown: .unchanged,
+            copy: .clear,
+            in: project,
+            expecting: nil
+        )
+        let file = project.appending(path: WorkspaceConfig.relativePath)
+        #expect(try Data(contentsOf: file) == written)
+        #expect(try WorkspaceConfig.decode(written) == WorkspaceConfig(setup: "make up"))
+    }
+
+    @Test("A workspace.json that changed since it was read is never replaced, removed or restored")
+    func changedMeanwhile() async throws {
+        let project = try folder()
+        let file = project.appending(path: WorkspaceConfig.relativePath)
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let read = Data(#"{"setup": "make up"}"#.utf8)
+        let edited = Data(#"{"setup": "make up && make seed"}"#.utf8)
+        try edited.write(to: file)
+
+        await #expect(throws: WorkspaceFilesError.changedMeanwhile) {
+            try await WorkspaceFiles.replaceConfig(
+                setup: .set("npm ci"),
+                teardown: .unchanged,
+                copy: .unchanged,
+                in: project,
+                expecting: read
+            )
+        }
+        await #expect(throws: WorkspaceFilesError.changedMeanwhile) {
+            try await WorkspaceFiles.replaceConfig(
+                setup: .set("npm ci"),
+                teardown: .unchanged,
+                copy: .unchanged,
+                in: project,
+                expecting: nil
+            )
+        }
+        await #expect(throws: WorkspaceFilesError.changedMeanwhile) {
+            try await WorkspaceFiles.removeConfig(in: project, expecting: read)
+        }
+        await #expect(throws: WorkspaceFilesError.changedMeanwhile) {
+            try await WorkspaceFiles.restoreConfig(nil, in: project, expecting: read)
+        }
+        #expect(try Data(contentsOf: file) == edited)
+    }
+
+    @Test("Of two replaces at once that read the same workspace.json, one is written and the other changed meanwhile")
+    func replacesAtOnce() async throws {
+        let project = try folder()
+        let file = project.appending(path: WorkspaceConfig.relativePath)
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let read = Data(#"{"setup": "make up"}"#.utf8)
+        try read.write(to: file)
+
+        let outcomes = await withTaskGroup(of: Result<Data, WorkspaceFilesError>.self) { group in
+            for setup in ["npm ci", "yarn install"] {
+                group.addTask {
+                    do {
+                        return .success(
+                            try await WorkspaceFiles.replaceConfig(
+                                setup: .set(setup),
+                                teardown: .unchanged,
+                                copy: .unchanged,
+                                in: project,
+                                expecting: read
+                            )
+                        )
+                    } catch let error as WorkspaceFilesError {
+                        return .failure(error)
+                    } catch {
+                        return .failure(.writeFailed(path: "", reason: String(describing: error)))
+                    }
+                }
+            }
+            return await group.reduce(into: []) { $0.append($1) }
+        }
+        let written = outcomes.compactMap { try? $0.get() }
+        let failures = outcomes.compactMap { outcome -> WorkspaceFilesError? in
+            guard case .failure(let error) = outcome else { return nil }
+            return error
+        }
+        #expect(written.count == 1)
+        #expect(failures == [.changedMeanwhile])
+        #expect(try Data(contentsOf: file) == written.first)
+    }
+
+    @Test("Removing workspace.json keeps the .drakkar/ folder and its scripts")
+    func removeConfig() async throws {
+        let project = try folder()
+        let file = project.appending(path: WorkspaceConfig.relativePath)
+        let drakkar = file.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: drakkar, withIntermediateDirectories: true)
+        let bytes = Data(#"{"setup": "./.drakkar/setup.sh"}"#.utf8)
+        try bytes.write(to: file)
+        try Data("#!/bin/sh\n".utf8).write(to: drakkar.appending(path: "setup.sh"))
+
+        try await WorkspaceFiles.removeConfig(in: project, expecting: bytes)
+        #expect(!FileManager.default.fileExists(atPath: file.path(percentEncoded: false)))
+        #expect(FileManager.default.fileExists(atPath: drakkar.appending(path: "setup.sh").path(percentEncoded: false)))
+    }
+
+    @Test("Undo puts back the exact bytes of workspace.json, or deletes the file a save created")
+    func restoreConfig() async throws {
+        let project = try folder()
+        let file = project.appending(path: WorkspaceConfig.relativePath)
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let original = Data("{\n    \"setup\": \"make up\" // hand-written\n}".utf8)
+        try original.write(to: file)
+        try await WorkspaceFiles.removeConfig(in: project, expecting: original)
+
+        try await WorkspaceFiles.restoreConfig(original, in: project, expecting: nil)
+        #expect(try Data(contentsOf: file) == original)
+
+        let other = try folder()
+        let created = try await WorkspaceFiles.replaceConfig(
+            setup: .set("npm ci"),
+            teardown: .unchanged,
+            copy: .unchanged,
+            in: other,
+            expecting: nil
+        )
+        try await WorkspaceFiles.restoreConfig(nil, in: other, expecting: created)
+        let config = other.appending(path: WorkspaceConfig.relativePath).path(percentEncoded: false)
+        #expect(!FileManager.default.fileExists(atPath: config))
+    }
+
+    @Test("A workspace.json that is not a JSON object, or cannot be written, is left as it was")
+    func replaceFails() async throws {
+        let project = try folder()
+        let file = project.appending(path: WorkspaceConfig.relativePath)
+        let drakkar = file.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: drakkar, withIntermediateDirectories: true)
+        let list = Data(#"["make up"]"#.utf8)
+        try list.write(to: file)
+        await #expect(throws: WorkspaceFilesError.self) {
+            try await WorkspaceFiles.replaceConfig(
+                setup: .set("npm ci"),
+                teardown: .unchanged,
+                copy: .unchanged,
+                in: project,
+                expecting: list
+            )
+        }
+        #expect(try Data(contentsOf: file) == list)
+
+        let bytes = Data(#"{"setup": "make up"}"#.utf8)
+        try bytes.write(to: file)
+        let path = drakkar.path(percentEncoded: false)
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path) }
+        let error = await #expect(throws: WorkspaceFilesError.self) {
+            try await WorkspaceFiles.replaceConfig(
+                setup: .set("npm ci"),
+                teardown: .unchanged,
+                copy: .unchanged,
+                in: project,
+                expecting: bytes
+            )
+        }
+        guard case .writeFailed = error else {
+            Issue.record("Expected writeFailed, got \(String(describing: error))")
+            return
+        }
+        #expect(try Data(contentsOf: file) == bytes)
+    }
+
     @Test("Copy patterns show how many root files a glob finds, folders and missing paths")
     func preview() async throws {
         let project = try folder()

@@ -443,11 +443,11 @@ extension ProjectStore {
         )
     }
 
-    /// True when a new workspace's setup comes from the repository and is not approved, so it waits
-    /// for "Run this setup?".
+    /// True when a new workspace's setup is one the user did not type and is not approved as it is
+    /// now, so it waits for "Run this setup?".
     private func setupNeedsApproval() -> Bool {
         let settings = workspaceSettings()
-        return settings.source == .repoFile && settings.setup != nil && !settings.isApproved
+        return settings.setup != nil && !settings.isApproved
     }
 
     private func child(_ model: WorkspaceModel, request: NewWorkspaceRequest) -> ChildWorkspace {

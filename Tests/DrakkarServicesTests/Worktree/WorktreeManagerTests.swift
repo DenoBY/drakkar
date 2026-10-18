@@ -234,6 +234,46 @@ struct WorktreeManagerTests {
         #expect(created.copied.files == 4)
     }
 
+    @Test("A CLAUDE.local.md git ignores comes as the workspace's agent file, not as a copy")
+    func ignoredLocalInstructionsAreAgentFiles() async throws {
+        let project = try await project()
+        try project.repo.write(".gitignore", "CLAUDE.local.md\n")
+        try await project.repo.commitAll("ignore")
+        try project.repo.write(".env", "SECRET=1\n")
+        try project.repo.write("CLAUDE.local.md", "notes\n")
+
+        let created = try await create(in: project)
+        let path = created.workspace.path
+        #expect(project.repo.read("CLAUDE.local.md", in: path) == "notes\n")
+        #expect(created.copied.files == 1)
+        let record = try #require(await AgentFilesSync(git: TempRepository.client).record(of: path))
+        #expect(record.roots == ["CLAUDE.local.md"])
+    }
+
+    @Test(
+        """
+        With .claude/ ignored, a copy list naming it leaves the folder to the agent files \
+        but copies settings.local.json
+        """
+    )
+    func ignoredClaudeFolderInCopyList() async throws {
+        var project = try await project()
+        try project.repo.write(".gitignore", ".claude/\n")
+        try await project.repo.commitAll("ignore")
+        try project.repo.write(".claude/settings.local.json", "{}\n")
+        try project.repo.write(".claude/skills/build/SKILL.md", "skill\n")
+        project.preferences.copyPaths = [".claude/"]
+
+        let created = try await create(in: project)
+        let path = created.workspace.path
+        #expect(project.repo.read(".claude/settings.local.json", in: path) == "{}\n")
+        #expect(project.repo.read(".claude/skills/build/SKILL.md", in: path) == "skill\n")
+        #expect(created.copied.files == 1)
+        #expect(created.failedCopies.isEmpty)
+        let record = try #require(await AgentFilesSync(git: TempRepository.client).record(of: path))
+        #expect(record.roots == [".claude"])
+    }
+
     @Test("A folder is copied whole with progress; the project's list wins over the defaults")
     func copyFolderWithProgress() async throws {
         var project = try await project()
@@ -334,7 +374,7 @@ struct WorktreeManagerTests {
         // An approval from before fingerprints existed has none: it asks again.
         project.preferences.approvedCommands = [WorkspaceCommands(setup: "sh .drakkar/setup.sh", teardown: nil)]
         let old = try await create(in: project)
-        guard case .needsApproval(_, let asked) = old.setup else {
+        guard case .needsApproval(_, let asked, _) = old.setup else {
             Issue.record("expected a question")
             return
         }
@@ -348,7 +388,57 @@ struct WorktreeManagerTests {
 
         try project.repo.write(".drakkar/setup.sh", "touch changed.txt\n")
         let changed = try await create(in: project)
-        guard case .needsApproval(_, let again) = changed.setup else {
+        guard case .needsApproval(_, let again, _) = changed.setup else {
+            Issue.record("expected a question")
+            return
+        }
+        #expect(again.changedFiles(since: project.preferences.approvedCommands) == [".drakkar/setup.sh"])
+        #expect(!project.repo.exists("changed.txt", in: changed.workspace.path))
+    }
+
+    @Test("Commands waiting for Allow stand in for the user's and ask before they run; approved, they run")
+    func pendingCommandsAsk() async throws {
+        var project = try await project()
+        project.preferences.setupCommand = "touch mine.txt"
+        project.preferences.pendingCommands = PendingWorkspaceCommands(
+            by: .agent(.claude),
+            setup: "touch agent.txt\n",
+            teardown: nil
+        )
+        let commands = WorkspaceCommands(setup: "touch agent.txt", teardown: nil)
+
+        let first = try await create(in: project)
+        #expect(first.setup == .needsApproval(command: "touch agent.txt", commands: commands, origin: .agent(.claude)))
+        #expect(!project.repo.exists("agent.txt", in: first.workspace.path))
+        #expect(!project.repo.exists("mine.txt", in: first.workspace.path))
+
+        project.preferences.approvedCommands = [commands]
+        let second = try await create(in: project)
+        #expect(second.setup?.succeeded == true)
+        #expect(project.repo.exists("agent.txt", in: second.workspace.path))
+        #expect(!project.repo.exists("mine.txt", in: second.workspace.path))
+    }
+
+    @Test("Allowed commands kept in Drakkar run only with the scripts in .drakkar/ they were approved with")
+    func checkedCommandsCoverScripts() async throws {
+        var project = try await project()
+        try project.repo.write(".drakkar/setup.sh", "touch ran.txt\n")
+        project.preferences.setupCommand = "sh .drakkar/setup.sh"
+        project.preferences.commandsCheckScripts = true
+        let commands = WorkspaceCommands(
+            setup: "sh .drakkar/setup.sh",
+            teardown: nil,
+            files: DrakkarFolder.fingerprints(in: project.url)
+        )
+        project.preferences.approvedCommands = [commands]
+
+        let approved = try await create(in: project)
+        #expect(approved.setup?.succeeded == true)
+        #expect(project.repo.exists("ran.txt", in: approved.workspace.path))
+
+        try project.repo.write(".drakkar/setup.sh", "touch changed.txt\n")
+        let changed = try await create(in: project)
+        guard case .needsApproval(_, let again, .thisMac) = changed.setup else {
             Issue.record("expected a question")
             return
         }

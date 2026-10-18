@@ -488,11 +488,12 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
         return text
     }
 
-    /// Where setup and teardown come from, at the right of the Workspace settings line.
+    /// Where setup and teardown are stored, as Stored in of Workspace settings names it, at the right of
+    /// the Workspace settings line.
     private static func sourceText(_ settings: WorkspaceSettingsSnapshot) -> String {
         switch settings.source {
-        case .repoFile: "from .drakkar/workspace.json"
-        case .drakkar: settings.setup == nil && settings.teardown == nil ? "no setup yet" : "saved in Drakkar"
+        case .repoFile: "Project"
+        case .drakkar: settings.setup == nil && settings.teardown == nil ? "no setup yet" : "This Mac"
         }
     }
 

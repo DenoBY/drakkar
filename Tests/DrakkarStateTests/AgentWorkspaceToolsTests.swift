@@ -136,6 +136,47 @@ struct AgentWorkspaceToolsTests {
         #expect(fixture.project.children(of: fixture.parent).count == 4)
     }
 
+    @Test("create_workspaces in a project never set up makes the children, says what they miss, and notices once")
+    func notSetUp() async throws {
+        let fixture = try await parentOnDisk()
+        let repo = fixture.disk.repo()
+        try fixture.disk.write(".gitignore", "vendor/\n", in: repo)
+        try fixture.disk.write("vendor/lib.php", "<?php\n", in: repo)
+        let app = fixture.disk.app
+        let first = await call(fixture, DrakkarMCPTools.createWorkspaces, ["tasks": [Self.task("login-form")]])
+        #expect(!first.isError)
+        let note = try #require(first.text.split(separator: "\n").last.map(String.init))
+        let notSetUp =
+            "Workspaces of repo aren't set up: they get only the branch and agent files; not copied: vendor ("
+        #expect(note.hasPrefix(notSetUp))
+        let id = try #require(try json(first).arrayValue?.first?["workspace"]?.stringValue)
+        await created(fixture)
+        #expect(fixture.project.children(of: fixture.parent).count == 1)
+        let notice = try #require(app.workspaceNotices.first)
+        #expect(app.workspaceNotices.count == 1)
+        #expect(notice.title == "Workspaces of repo aren’t set up")
+        #expect(notice.detail == "\(id) was made without setup.")
+        guard case .notSetUp(let notCopied) = notice.kind else {
+            Issue.record("expected the not set up notice")
+            return
+        }
+        #expect(notCopied.map(\.name) == ["vendor"])
+
+        // Closed with ×: the next call still says so, but no notice comes back.
+        app.dismissWorkspaceNotice(id: notice.id)
+        let second = await call(fixture, DrakkarMCPTools.createWorkspaces, ["tasks": [Self.task("token-refresh")]])
+        #expect(second.text.contains("aren't set up"))
+        #expect(app.workspaceNotices.isEmpty)
+        await created(fixture)
+
+        fixture.project.markWorkspaceSetupAnswered()
+        let third = await call(fixture, DrakkarMCPTools.createWorkspaces, ["tasks": [Self.task("sidebar")]])
+        #expect(!third.isError)
+        #expect(!third.text.contains("aren't set up"))
+        await created(fixture)
+        #expect(fixture.project.children(of: fixture.parent).count == 3)
+    }
+
     @Test("A create_workspaces that made nothing is not kept: the same call again tries again")
     func failedCallIsRetried() async throws {
         let fixture = try await parentOnDisk()
@@ -185,6 +226,8 @@ struct AgentWorkspaceToolsTests {
     @Test("Uncommitted changes in the parent add a line naming them and the commit the children start from")
     func uncommittedParent() async throws {
         let fixture = try await parentOnDisk()
+        // Set up, so no line about it follows.
+        fixture.project.markWorkspaceSetupAnswered()
         try fixture.disk.write("a.txt", "a\n", in: fixture.parent.path)
         try fixture.disk.write("redirect.txt", "changed\n", in: fixture.parent.path)
         let head = try await fixture.disk.git("rev-parse", "--short=7", "HEAD", in: fixture.parent.path)

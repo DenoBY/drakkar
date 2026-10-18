@@ -34,6 +34,23 @@ package struct FlowCheckRequest: Sendable, Hashable {
 /// Runs the check of a flow line and returns the hook's JSON output, `nil` for an empty reply.
 package typealias FlowCheckProvider = @Sendable (FlowCheckRequest) async -> Data?
 
+/// An agent's copy Drakkar's `worktree-create` hook just made, posted to `/copy` for the project's
+/// copy list.
+package struct AgentCopyRequest: Sendable, Hashable {
+    /// The pane from `X-Drakkar-Agent`, `nil` when the request named none.
+    package var agentID: String?
+    /// The new copy, an absolute path from the body; nothing has checked yet that it is one.
+    package var copy: URL
+
+    package init(agentID: String?, copy: URL) {
+        self.agentID = agentID
+        self.copy = copy
+    }
+}
+
+/// Copies the project's copy list into an agent's copy; the hook waits until it returns.
+package typealias AgentCopyFilesProvider = @Sendable (AgentCopyRequest) async -> Void
+
 /// Receives Claude Code hook events from the agents Drakkar started.
 package protocol HookServer: Sendable {
     /// Events in arrival order; one consumer.
@@ -80,6 +97,10 @@ package protocol HookServer: Sendable {
 
     /// Sets who runs the checks of flow lines posted to `/flow`; until then the reply is empty.
     func provideFlowChecks(_ provider: @escaping FlowCheckProvider) async
+
+    /// Sets who copies the copy list into the agents' copies posted to `/copy`; until then the reply is
+    /// empty and the copy goes without them.
+    func provideAgentCopyFiles(_ provider: @escaping AgentCopyFilesProvider) async
 }
 
 extension HookServer {
@@ -90,6 +111,9 @@ extension HookServer {
     package func listenAgain() async throws(HookServerError) -> HookEndpoint {
         try await start()
     }
+
+    /// A server no hook script reaches, such as a fake in a harness, has no copies to fill.
+    package func provideAgentCopyFiles(_ provider: @escaping AgentCopyFilesProvider) async {}
 }
 
 /// Why the hook server is not running.
@@ -112,6 +136,11 @@ package enum HookServerError: Error, Sendable, Hashable {
 /// suite, so such a request waits up to its line's limit plus 5 s instead of the 10 s of the others,
 /// and once its head is read it moves to a pool of its own: busy checks never take the slots status
 /// hooks need.
+///
+/// `POST /copy` with `{"copy": "<absolute path>"}` comes from `worktree-create` (``WorktreeHooks``):
+/// the reply, empty, waits until the project's copy list is in the new agent copy
+/// (`AgentCopyFilesProvider`), up to `HookServerTiming.copyDeadline`. Copying a large folder takes a
+/// while, so it shares the flow checks' pool, and it is not a hook event either.
 package actor LocalHookServer: HookServer {
     private static let log = Logger(subsystem: "dev.drakkar", category: "hooks")
 
@@ -122,11 +151,12 @@ package actor LocalHookServer: HookServer {
     /// Replaced by ``listenAgain()``; a listener checks the token it was bound with.
     private var token: String
     private let slots: ConnectionSlots
-    private let flowSlots: ConnectionSlots
+    private let longSlots: ConnectionSlots
     private let contexts = SessionContextSource()
     private let mcpTools = MCPToolSource()
     private let statusLines = StatusLineSource()
     private let flowChecks = FlowCheckSource()
+    private let agentCopies = AgentCopySource()
     private let timing: HookServerTiming
     private let version: String
     private let queue = DispatchQueue(label: "dev.drakkar.hooks")
@@ -139,13 +169,14 @@ package actor LocalHookServer: HookServer {
     /// - Parameters:
     ///   - token: Secret the requests must carry; a fresh random one by default.
     ///   - maxConnections: Connections served at once; more are closed as they arrive.
-    ///   - maxFlowChecks: Flow checks answered at once, apart from `maxConnections`; more get 503.
+    ///   - maxLongRequests: Flow checks and copies answered at once, apart from `maxConnections`; more
+    ///     get 503.
     ///   - version: Drakkar's version, which the MCP server reports.
     ///   - timing: How long requests and answers may take.
     package init(
         token: String = LocalHookServer.makeToken(),
         maxConnections: Int = 32,
-        maxFlowChecks: Int = 16,
+        maxLongRequests: Int = 16,
         version: String = "0.0.0",
         timing: HookServerTiming = HookServerTiming()
     ) {
@@ -153,7 +184,7 @@ package actor LocalHookServer: HookServer {
         self.version = version
         self.timing = timing
         slots = ConnectionSlots(limit: maxConnections)
-        flowSlots = ConnectionSlots(limit: maxFlowChecks)
+        longSlots = ConnectionSlots(limit: maxLongRequests)
         (events, continuation) = AsyncStream.makeStream(of: HookEvent.self, bufferingPolicy: .bufferingNewest(1024))
         (outages, outageSink) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
     }
@@ -230,18 +261,19 @@ package actor LocalHookServer: HookServer {
             contexts: contexts,
             statusLines: statusLines,
             flowChecks: flowChecks,
+            agentCopies: agentCopies,
             mcp: MCPResponder(tools: mcpTools, serverVersion: version),
             timing: timing
         )
         let queue = self.queue
         let slots = self.slots
-        let flowSlots = self.flowSlots
+        let longSlots = self.longSlots
         listener.newConnectionHandler = { connection in
             guard slots.acquire() else {
                 connection.cancel()
                 return
             }
-            HookConnection(connection: connection, handler: handler, slot: HeldSlot(slots), flowSlots: flowSlots)
+            HookConnection(connection: connection, handler: handler, slot: HeldSlot(slots), longSlots: longSlots)
                 .start(on: queue)
         }
         return (listener, try await Self.waitUntilReady(listener, on: queue))
@@ -273,9 +305,15 @@ package actor LocalHookServer: HookServer {
         flowChecks.set(provider)
     }
 
-    /// Flow checks being answered now.
-    nonisolated var openFlowChecks: Int {
-        flowSlots.count
+    // Async as the requirement is: a synchronous one loses to the protocol extension's empty default
+    // when called from outside the actor.
+    package func provideAgentCopyFiles(_ provider: @escaping AgentCopyFilesProvider) async {
+        agentCopies.set(provider)
+    }
+
+    /// Flow checks and copies being answered now.
+    nonisolated var openLongRequests: Int {
+        longSlots.count
     }
 
     package func stop() {
@@ -368,11 +406,18 @@ enum Route: String, Sendable {
     case mcp = "/mcp"
     case statusLine = "/statusline"
     case flow = "/flow"
+    case copy = "/copy"
 
     /// The route of a request target, the query left out; `nil` for any other path.
     init?(target: String) {
         let path = target.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false).first ?? ""
         self.init(rawValue: String(path))
+    }
+
+    /// Whether its answer may take minutes, so it holds a slot of the long requests' pool instead of
+    /// one status hooks need.
+    var waitsLong: Bool {
+        self == .flow || self == .copy
     }
 }
 
@@ -385,6 +430,7 @@ struct RequestHandler: Sendable {
     let contexts: SessionContextSource
     let statusLines: StatusLineSource
     let flowChecks: FlowCheckSource
+    let agentCopies: AgentCopySource
     let mcp: MCPResponder
     let timing: HookServerTiming
 
@@ -393,6 +439,8 @@ struct RequestHandler: Sendable {
         case status(HTTPStatus)
         /// A flow line's check; the reply is its decision, given within `deadline`.
         case flow(FlowCheckRequest, deadline: Duration)
+        /// An agent's copy to give the copy list; the empty reply comes once it is copied, within `deadline`.
+        case copy(AgentCopyRequest, deadline: Duration)
         /// A session or subagent started in the pane `agentID` (`event` is `.sessionStart` or
         /// `.subagentStart`); the reply may carry context for it.
         case sessionStart(agentID: String, event: HookEvent.Name)
@@ -425,6 +473,10 @@ struct RequestHandler: Sendable {
         if route == .flow {
             // Not a hook event of the agent: the line's own hook, so `events` never sees it.
             return flowCheck(request, agentID: agent)
+        }
+        if route == .copy {
+            guard let copy = Self.agentCopy(in: request.body) else { return .status(.badRequest) }
+            return .copy(AgentCopyRequest(agentID: agent, copy: copy), deadline: timing.copyDeadline)
         }
         if route == .statusLine {
             guard let status = try? ClaudeStatusLine(json: request.body) else { return .status(.badRequest) }
@@ -464,6 +516,18 @@ struct RequestHandler: Sendable {
             FlowCheckRequest(agentID: agentID, flow: flow, line: line, body: request.body),
             deadline: (limit ?? FlowLine.defaultTimeLimit) + timing.flowCheckMargin
         )
+    }
+
+    /// The copy a `/copy` body names: `{"copy": "<absolute path>"}`; `nil` for anything else.
+    static func agentCopy(in body: Data) -> URL? {
+        guard let path = try? JSONDecoder().decode(AgentCopyBody.self, from: body).copy,
+            path.hasPrefix("/"), !path.contains("\0")
+        else { return nil }
+        return URL(filePath: path, directoryHint: .isDirectory)
+    }
+
+    private struct AgentCopyBody: Decodable {
+        let copy: String
     }
 
     /// The reply to a `SessionStart` or `SubagentStart` in the pane `agentID`: the context as the
@@ -538,6 +602,21 @@ final class FlowCheckSource: Sendable {
     }
 }
 
+/// The agent copy provider, set once the app store is ready and read by every connection.
+final class AgentCopySource: Sendable {
+    private let provider = Mutex<AgentCopyFilesProvider?>(nil)
+
+    func set(_ provider: @escaping AgentCopyFilesProvider) {
+        self.provider.withLock { $0 = provider }
+    }
+
+    /// Copies the copy list into `request.copy`; does nothing until a provider is set.
+    func copy(_ request: AgentCopyRequest) async {
+        guard let provider = provider.withLock({ $0 }) else { return }
+        await provider(request)
+    }
+}
+
 /// The provider of session context, set once the app store is ready and read by every connection.
 final class SessionContextSource: Sendable {
     private let provider = Mutex<SessionContextProvider?>(nil)
@@ -583,7 +662,8 @@ final class ConnectionSlots: Sendable {
     }
 }
 
-/// The slot one connection holds: in the general pool until a `/flow` head moves it to the checks' pool.
+/// The slot one connection holds: in the general pool until a `/flow` or `/copy` head moves it to the
+/// long requests' pool.
 final class HeldSlot: Sendable {
     private let pool: Mutex<ConnectionSlots>
 
@@ -612,21 +692,28 @@ final class HeldSlot: Sendable {
 package struct HookServerTiming: Sendable, Hashable {
     /// How long after the connection opened a request must be read in full and answered.
     ///
-    /// A hook's reply not sent by then is dropped too; MCP calls and flow checks have deadlines of their own.
+    /// A hook's reply not sent by then is dropped too; MCP calls, flow checks and copies have deadlines
+    /// of their own.
     package var requestTimeout: Duration
     /// How much longer than its line's time limit a flow check may take to answer: the runner stops
     /// the command at the limit and then needs a moment to reply.
     package var flowCheckMargin: Duration
+    /// How long copying the copy list into an agent's copy may take.
+    ///
+    /// The curl of `worktree-create` gives up then too, and the copy goes without the rest.
+    package var copyDeadline: Duration
     /// Pauses before each try to bind the port of a failed listener again.
     package var relistenDelays: [Duration]
 
     package init(
         requestTimeout: Duration = .seconds(10),
         flowCheckMargin: Duration = .seconds(5),
+        copyDeadline: Duration = .seconds(300),
         relistenDelays: [Duration] = [.milliseconds(250), .seconds(1), .seconds(4), .seconds(15)]
     ) {
         self.requestTimeout = requestTimeout
         self.flowCheckMargin = flowCheckMargin
+        self.copyDeadline = copyDeadline
         self.relistenDelays = relistenDelays
     }
 }
@@ -641,20 +728,20 @@ private final class HookConnection: Sendable {
     private let handler: RequestHandler
     private let slot: HeldSlot
     private let reader: Mutex<HTTPRequestReader>
-    /// Set once an MCP request or a flow check is read, so the request timeout leaves its answer to
-    /// the deadline of its own.
+    /// Set once an MCP request, a flow check or a copy is read, so the request timeout leaves its answer
+    /// to the deadline of its own.
     private let answeringLong = Mutex(false)
 
-    init(connection: NWConnection, handler: RequestHandler, slot: HeldSlot, flowSlots: ConnectionSlots) {
+    init(connection: NWConnection, handler: RequestHandler, slot: HeldSlot, longSlots: ConnectionSlots) {
         self.connection = connection
         self.handler = handler
         self.slot = slot
         reader = Mutex(
             HTTPRequestReader(check: { head in
                 if let refused = handler.check(head) { return refused }
-                // Checked and authorised: a flow check gives its general slot back for one of its pool.
-                guard Route(target: head.path) == .flow else { return nil }
-                return slot.move(to: flowSlots) ? nil : .serviceUnavailable
+                // Checked and authorised: a long request gives its general slot back for one of its pool.
+                guard Route(target: head.path)?.waitsLong == true else { return nil }
+                return slot.move(to: longSlots) ? nil : .serviceUnavailable
             })
         )
     }
@@ -693,41 +780,7 @@ private final class HookConnection: Sendable {
                 case .incomplete:
                     break
                 case .complete(let request):
-                    switch self.handler.handle(request) {
-                    case .status(let status):
-                        self.respond(status.response)
-                    case .sessionStart(let agentID, let event):
-                        let handler = self.handler
-                        Task {
-                            let reply = await handler.sessionStartResponse(agentID: agentID, event: event)
-                            self.respond(reply)
-                        }
-                    case .statusLine(let agentID, let status):
-                        let source = self.handler.statusLines
-                        Task {
-                            self.respond(await source.response(agentID: agentID, status: status))
-                        }
-                    case .mcp(let request):
-                        self.answeringLong.withLock { $0 = true }
-                        queue.asyncAfter(deadline: .now() + Self.toolTimeout) { [weak self] in
-                            self?.connection.cancel()
-                        }
-                        let responder = self.handler.mcp
-                        Task {
-                            self.respond(await responder.response(to: request))
-                        }
-                    case .flow(let request, let deadline):
-                        self.answeringLong.withLock { $0 = true }
-                        let source = self.handler.flowChecks
-                        let check = Task {
-                            self.respond(await source.response(to: request))
-                        }
-                        // Past the deadline Claude Code is about to give up: stop the check's command too.
-                        queue.asyncAfter(deadline: .now() + Self.dispatchInterval(deadline)) { [weak self] in
-                            check.cancel()
-                            self?.connection.cancel()
-                        }
-                    }
+                    self.answer(self.handler.handle(request), on: queue)
                     return
                 case .failed(let status):
                     self.respond(status.response)
@@ -739,6 +792,59 @@ private final class HookConnection: Sendable {
             } else {
                 self.receive(on: queue)
             }
+        }
+    }
+
+    private func answer(_ reply: RequestHandler.Reply, on queue: DispatchQueue) {
+        switch reply {
+        case .status(let status):
+            respond(status.response)
+        case .sessionStart(let agentID, let event):
+            let handler = self.handler
+            Task {
+                let reply = await handler.sessionStartResponse(agentID: agentID, event: event)
+                self.respond(reply)
+            }
+        case .statusLine(let agentID, let status):
+            let source = handler.statusLines
+            Task {
+                self.respond(await source.response(agentID: agentID, status: status))
+            }
+        case .mcp(let request):
+            answeringLong.withLock { $0 = true }
+            queue.asyncAfter(deadline: .now() + Self.toolTimeout) { [weak self] in
+                self?.connection.cancel()
+            }
+            let responder = handler.mcp
+            Task {
+                self.respond(await responder.response(to: request))
+            }
+        case .flow(let request, let deadline):
+            let source = handler.flowChecks
+            answerLong(within: deadline, on: queue) { await source.response(to: request) }
+        case .copy(let request, let deadline):
+            let source = handler.agentCopies
+            answerLong(within: deadline, on: queue) {
+                await source.copy(request)
+                return HTTPStatus.ok.response
+            }
+        }
+    }
+
+    /// Answers with what `work` returns, or drops the connection and cancels `work` past `deadline`.
+    private func answerLong(
+        within deadline: Duration,
+        on queue: DispatchQueue,
+        _ work: @escaping @Sendable () async -> Data
+    ) {
+        answeringLong.withLock { $0 = true }
+        let task = Task {
+            self.respond(await work())
+        }
+        // Past the deadline the caller is about to give up: stop the check's command or the copy too.
+        queue.asyncAfter(deadline: .now() + Self.dispatchInterval(deadline)) { [weak self] in
+            task.cancel()
+            self?.connection.cancel()
         }
     }
 

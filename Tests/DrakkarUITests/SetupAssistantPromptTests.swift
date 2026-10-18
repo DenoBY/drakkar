@@ -2,19 +2,54 @@ import DrakkarCore
 import Foundation
 import Testing
 
+@testable import DrakkarState
 @testable import DrakkarUI
 
 @MainActor
 @Suite("Ask claude to set up: the request")
 struct SetupAssistantPromptTests {
-    private let prompt = SetupAssistant.prompt
+    private static func settings(setup: String?, copy: [String]) -> WorkspaceSettingsSnapshot {
+        WorkspaceSettingsSnapshot(
+            source: .drakkar,
+            setup: setup,
+            teardown: nil,
+            copy: copy,
+            copyFromRepository: false,
+            repositoryCommands: nil,
+            isApproved: true,
+            isSkipped: false
+        )
+    }
 
-    @Test("The request asks for the workspace file with the keys Drakkar reads")
-    func workspaceFile() {
-        #expect(prompt.contains("Write \(WorkspaceConfig.relativePath)"))
+    private let prompt = SetupAssistant.prompt(current: Self.settings(setup: nil, copy: WorkspaceConfig.defaultCopy))
+
+    @Test("The request saves through Drakkar's tool with the arguments it takes, not by writing a file")
+    func savesThroughTool() {
+        #expect(prompt.contains("Save them with Drakkar's \(WorkspaceSettingsMCPTools.saveWorkspaceSettings) tool"))
+        #expect(prompt.contains("not by writing a file"))
+        #expect(!prompt.contains("Write \(WorkspaceConfig.relativePath)"))
         for key in ["setup", "teardown", "copy"] {
             #expect(prompt.contains("\"\(key)\""), "missing key \(key)")
         }
+    }
+
+    @Test("The request puts dependency folders in copy: agent copies get it and never run setup")
+    func dependenciesInCopy() {
+        #expect(prompt.contains("Put dependency folders such as vendor/ and node_modules/ in \"copy\""))
+        #expect(prompt.contains("agent copies (the folders subagents work in) get \"copy\" but never run setup"))
+        #expect(prompt.contains("Setup may still run the install to catch up with the lock file."))
+    }
+
+    @Test("The request ends with the settings the project has now, as JSON")
+    func endsWithCurrentSettings() throws {
+        let current = SetupAssistant.prompt(current: Self.settings(setup: "npm ci", copy: [".env*", "vendor/"]))
+        let marker = "Current settings: "
+        let range = try #require(current.range(of: marker, options: .backwards))
+        let json = try #require(current[range.upperBound...].data(using: .utf8))
+        let object = try #require(try JSONSerialization.jsonObject(with: json) as? [String: Any])
+        #expect(object["setup"] as? String == "npm ci")
+        #expect(object["teardown"] is NSNull)
+        #expect(object["copy"] as? [String] == [".env*", "vendor/"])
     }
 
     @Test("The request shares the main checkout's services and gives each workspace its own database")

@@ -1,0 +1,199 @@
+import DrakkarCore
+import Foundation
+import os
+
+/// A folder or file of the main checkout a new workspace does not get: git ignores it and the copy
+/// list does not name it.
+package struct NotCopiedEntry: Sendable, Hashable {
+    /// The name as it is on disk, such as `Vendor`.
+    package var name: String
+    package var isFolder: Bool
+    /// The size of its files, `nil` when they could not be counted in time.
+    package var bytes: Int64?
+
+    package init(name: String, isFolder: Bool, bytes: Int64?) {
+        self.name = name
+        self.isFolder = isFolder
+        self.bytes = bytes
+    }
+}
+
+/// An agent's copy to give the project's copy list, from the workspace the copy was made from.
+package struct AgentCopyFiles: Sendable, Hashable {
+    /// The copy Drakkar's `worktree-create` hook made.
+    package var copy: URL
+    /// Root of the main checkout of the project whose agent asked for the copy.
+    package var project: URL
+    /// The project's copy list, in gitignore syntax.
+    package var patterns: [String]
+
+    package init(copy: URL, project: URL, patterns: [String]) {
+        self.copy = copy
+        self.project = project
+        self.patterns = patterns
+    }
+}
+
+/// What copying the copy list into an agent's copy did.
+package struct CopiedFiles: Sendable, Hashable {
+    package var copied: CopyProgress
+    package var failures: [FailedCopy]
+
+    package init(copied: CopyProgress = CopyProgress(), failures: [FailedCopy] = []) {
+        self.copied = copied
+        self.failures = failures
+    }
+}
+
+/// Looks at the files a project's workspaces get, for the Workspace settings sheet, the first-workspace
+/// question and the agent's tool, and copies them into agents' copies.
+package protocol WorkspaceFileTools: Sendable {
+    /// Returns the agent roots, such as `CLAUDE.md` and `.claude`, the project has and git ignores.
+    ///
+    /// The agent files bring these into every copy; the copy list leaves them out. When git cannot tell
+    /// what it ignores, none is, as the copy then takes them too.
+    func ignoredAgentRoots(in project: URL) async -> Set<String>
+
+    /// Returns the usual heavy untracked folders and files (`vendor`, `node_modules`, `.env`, `.venv`)
+    /// the project has, git ignores and `copy` does not name, with their sizes when counted in time.
+    ///
+    /// - Parameters:
+    ///   - project: Root of the main checkout.
+    ///   - copy: The project's copy list.
+    /// - Returns: The entries in that order; none when git cannot tell.
+    func notCopied(in project: URL, copy: [String]) async -> [NotCopiedEntry]
+
+    /// Copies the files `request.patterns` names from the workspace an agent's copy was made from into it.
+    ///
+    /// - Returns: What was copied and what failed.
+    /// - Throws: `WorktreeError.notAWorkspace` when the folder is not a copy Drakkar's hook made in this
+    ///   project: a linked worktree whose marker says `subagent`, sharing git's data with the marker's
+    ///   parent and the project.
+    func copyIntoAgentCopy(_ request: AgentCopyFiles) async throws -> CopiedFiles
+}
+
+/// ``WorkspaceFileTools`` on the local disk, with git.
+package struct LocalWorkspaceFileTools: WorkspaceFileTools {
+    /// The names looked for at the project's root, matched without case.
+    static let candidates = ["vendor", "node_modules", ".env", ".venv"]
+
+    private static let log = Logger(subsystem: "dev.drakkar", category: "worktree")
+
+    private let copier: WorkspaceCopier
+    private let git: CLIGitClient
+    /// How long counting the sizes of ``notCopied(in:copy:)`` may take in all.
+    private let sizeBudget: Duration
+
+    package init(runner: any ProcessRunner, sizeBudget: Duration = .seconds(2)) {
+        copier = WorkspaceCopier(runner: runner)
+        git = CLIGitClient(runner: runner)
+        self.sizeBudget = sizeBudget
+    }
+
+    package func ignoredAgentRoots(in project: URL) async -> Set<String> {
+        let roots = Set(AgentFileSet.all.flatMap(\.roots)).filter { Self.exists($0, in: project) }
+        guard !roots.isEmpty else { return [] }
+        do {
+            return try await copier.ignored(roots.sorted(), in: project)
+        } catch {
+            Self.log.error("Cannot tell which agent roots git ignores: \(String(describing: error), privacy: .private)")
+            return []
+        }
+    }
+
+    package func notCopied(in project: URL, copy: [String]) async -> [NotCopiedEntry] {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: project.path(percentEncoded: false))) ?? []
+        let found = Self.candidates.flatMap { candidate in
+            names.filter { name in
+                name.lowercased() == candidate
+                    && !AgentFileSet.all.contains { $0.agentRoot(ofPattern: name) != nil }
+            }
+        }
+        guard !found.isEmpty else { return [] }
+        let missing: [String]
+        do {
+            let ignored = try await copier.ignored(found, in: project)
+            let covered = Set(copy.isEmpty ? [] : try await copier.matchingUntracked(copy, in: project))
+            missing = found.filter { ignored.contains($0) && !covered.contains($0) && !covered.contains($0 + "/") }
+        } catch {
+            Self.log.error("Cannot tell what new workspaces miss: \(String(describing: error), privacy: .private)")
+            return []
+        }
+        return await Self.measure(missing, in: project, budget: sizeBudget)
+    }
+
+    package func copyIntoAgentCopy(_ request: AgentCopyFiles) async throws -> CopiedFiles {
+        let parent = try await parent(of: request.copy, in: request.project)
+        let result = await copier.copy(request.patterns, from: parent, to: request.copy, progress: nil)
+        return CopiedFiles(copied: result.copied, failures: result.failures)
+    }
+
+    /// Returns the workspace a copy was made from, as the hook's marker names it, once the copy proves to
+    /// be the hook's in this project.
+    private func parent(of copy: URL, in project: URL) async throws -> URL {
+        guard let gitdir = AgentFilesSync.linkedGitdir(of: copy),
+            let marker = WorktreeMarkerStore.read(gitdir: gitdir), marker.createdBy == .subagent,
+            let parentPath = marker.parent,
+            Self.registers(copy, gitdir: gitdir)
+        else { throw WorktreeError.notAWorkspace(copy) }
+        let parent = URL(filePath: parentPath, directoryHint: .isDirectory)
+        guard GitWorktreeInventory.canonical(parent) != GitWorktreeInventory.canonical(copy),
+            let common = try? await git.commonDir(in: copy),
+            let parentCommon = try? await git.commonDir(in: parent),
+            let projectCommon = try? await git.commonDir(in: project),
+            Set([common, parentCommon, projectCommon].map(GitWorktreeInventory.canonical)).count == 1
+        else { throw WorktreeError.notAWorkspace(copy) }
+        return parent
+    }
+
+    /// True when the gitdir names `copy` as its worktree: a `.git` file copied or written elsewhere
+    /// points to a gitdir that does not name it back.
+    private static func registers(_ copy: URL, gitdir: URL) -> Bool {
+        let file = gitdir.appending(path: "gitdir", directoryHint: .notDirectory).path(percentEncoded: false)
+        guard
+            let named = FileManager.default.contents(atPath: file)
+                .flatMap({ String(data: $0, encoding: .utf8) })?.trimmingCharacters(in: .whitespacesAndNewlines),
+            named.hasPrefix("/")
+        else { return false }
+        let worktree = URL(filePath: named, directoryHint: .notDirectory).deletingLastPathComponent()
+        return GitWorktreeInventory.canonical(worktree) == GitWorktreeInventory.canonical(copy)
+    }
+
+    private static func exists(_ relative: String, in project: URL) -> Bool {
+        var info = stat()
+        return lstat(project.appending(path: relative).path(percentEncoded: false), &info) == 0
+    }
+
+    /// Counts the sizes of `names`; the ones not counted when `budget` runs out have none.
+    @concurrent
+    private static func measure(_ names: [String], in project: URL, budget: Duration) async -> [NotCopiedEntry] {
+        let deadline = ContinuousClock.now + budget
+        return names.map { name in
+            let path = project.appending(path: name).path(percentEncoded: false)
+            var info = stat()
+            let isFolder = lstat(path, &info) == 0 && (info.st_mode & S_IFMT) == S_IFDIR
+            return NotCopiedEntry(name: name, isFolder: isFolder, bytes: size(of: path, until: deadline))
+        }
+    }
+
+    /// Adds up the sizes of the files at and under `path` without following links; `nil` past `deadline`.
+    private static func size(of path: String, until deadline: ContinuousClock.Instant) -> Int64? {
+        var total: Int64 = 0
+        var pending = [path]
+        while let next = pending.popLast() {
+            guard ContinuousClock.now < deadline, !Task.isCancelled else { return nil }
+            var info = stat()
+            guard lstat(next, &info) == 0 else { continue }
+            switch info.st_mode & S_IFMT {
+            case S_IFDIR:
+                let names = (try? FileManager.default.contentsOfDirectory(atPath: next)) ?? []
+                pending += names.map { next + "/" + $0 }
+            case S_IFREG:
+                total += Int64(info.st_size)
+            default:
+                break
+            }
+        }
+        return total
+    }
+}

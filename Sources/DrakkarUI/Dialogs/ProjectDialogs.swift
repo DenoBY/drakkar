@@ -5,11 +5,14 @@ import DrakkarState
 /// Sizes of the project dialogs from their boards.
 ///
 /// The close dialog of `Main.dc.html` is 640 wide, Close the pane and Close the tab of
-/// `AppDialogs.dc.html` 480 and the first-commit dialog of `NoGit.dc.html` 520.
+/// `AppDialogs.dc.html` 480, the first-commit dialog of `NoGit.dc.html` 520 and "Set up workspaces
+/// for …?" of `NewWorkspace.dc.html` 480 with its lines 6 apart.
 private enum ProjectDialogMetrics {
     static let closeWidth: CGFloat = 640
     static let closePaneWidth: CGFloat = 480
     static let firstCommitWidth: CGFloat = 520
+    static let setUpWidth: CGFloat = 480
+    static let setUpSpacing: CGFloat = 6
     /// One line of the close dialog: 18 points, 400 wide before the dialog sizes it.
     static let lineHeight: CGFloat = 18
     static let lineWidth: CGFloat = 400
@@ -264,6 +267,79 @@ enum ProjectDialogs {
         commit.onPress = runCommit
         dialog.onCancel = { [weak project] in project?.cancelFirstCommit() }
         dialog.onDefault = runCommit
+        return dialog
+    }
+
+    /// "Set up workspaces for drakkar?" before the first workspace of a project never set up: Nothing
+    /// to set up makes it now, Ask claude starts the setup assistant and makes none, Set up… opens
+    /// Workspace settings and makes it after their Done; Esc makes none.
+    ///
+    /// - Parameters:
+    ///   - question: The question, with the New workspace that asked.
+    ///   - project: The project it asks about.
+    ///   - openSettings: Opens Workspace settings of the project; the closure runs after their Done.
+    /// - Returns: The question's dialog.
+    static func setUpWorkspaces(
+        _ question: WorkspaceSetupQuestion,
+        project: ProjectStore,
+        openSettings: @escaping (_ onDone: @escaping () -> Void) -> Void
+    ) -> DialogView {
+        let lead = TextLabel(
+            "New workspaces get only your branch and agent files.",
+            style: DesignTokens.Text.body,
+            color: Theme.Color.textBody
+        )
+        .wraps()
+        var parts: [NSView] = [lead]
+        if !question.notCopied.isEmpty {
+            let missing = RichText()
+                .add("Not copied yet: ", DesignTokens.Text.small.nsFont, Theme.Color.textMuted)
+                .add(question.notCopied.listed, CodeFont.field, Theme.Color.textPrimary)
+                .label()
+                .wraps()
+            parts.append(missing)
+        }
+        let body = TextDialogBody(parts, spacing: ProjectDialogMetrics.setUpSpacing)
+
+        let nothing = ChromeButton("Nothing to set up", style: .plain)
+        nothing.toolTip = "Creates the workspace now; Drakkar will not ask again for this project"
+        let ask = ChromeButton("Ask ✻ claude", style: .secondary)
+        ask.accentsAgentMark = true
+        ask.toolTip = "Starts claude in a setup tab; no workspace is created"
+        let setUp = ChromeButton("Set up…", style: .primary)
+        setUp.toolTip = "Opens Workspace settings; the workspace is created after Done"
+        let dialog = DialogView(
+            title: "Set up workspaces for \(project.project.name)?",
+            width: ProjectDialogMetrics.setUpWidth,
+            body: body,
+            hint: "↵ set up · Esc cancel",
+            buttons: [ask, setUp],
+            leadingButtons: [nothing]
+        )
+        // Answered once: a second click before the dialog closes must not open a second tab or sheet.
+        var answered = false
+        let answer: (WorkspaceSetupAnswer, @escaping (ProjectStore) -> Void) -> Void = { [weak project] answer, then in
+            guard !answered, let project, case .setUpWorkspaces = project.dialog else { return }
+            answered = true
+            Task {
+                await project.answerWorkspaceSetup(answer)
+                then(project)
+            }
+        }
+        let request = question.request
+        let runSetUp = {
+            answer(.setUp) { project in
+                openSettings { [weak project] in
+                    guard let project else { return }
+                    Task { await project.newWorkspace(request) }
+                }
+            }
+        }
+        nothing.onPress = { answer(.nothing) { _ in } }
+        ask.onPress = { answer(.askAgent) { project in SetupAssistant.ask(in: project) } }
+        setUp.onPress = runSetUp
+        dialog.onDefault = runSetUp
+        dialog.onCancel = { [weak project] in project?.cancelWorkspaceSetupQuestion() }
         return dialog
     }
 }

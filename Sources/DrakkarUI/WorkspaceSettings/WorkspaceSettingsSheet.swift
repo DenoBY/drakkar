@@ -3,10 +3,15 @@ import DrakkarCore
 import DrakkarState
 import SwiftUI
 
-/// The Workspace settings of a project, as a card over its window (`Settings.dc.html`, picture 2).
+/// The Workspace settings of a project, as a card over its window (`WorkspaceSettings.dc.html`; the
+/// same card drawn static in `Settings.dc.html`, section 2).
 ///
-/// Drakkar's own settings are saved when the card closes, by Done or Ask claude to set up; Cancel and Esc discard the edits.
-/// Edits `.drakkar/workspace.json` took over from keep the card open with Reload.
+/// Drakkar's own settings are saved when the card closes, by Done or Ask claude to set up; Cancel and
+/// Esc discard the edits. Done (Close in Project) also marks the project set up and runs `onDone`, such
+/// as the New workspace that "Set up workspaces for …?" held back. Project → This Mac asks "Move
+/// settings back to this Mac?" over the card first. Edits `.drakkar/workspace.json` took over from keep
+/// the card open with Reload. While the card is open, ``ProjectStore/workspaceSettingsOpenCount`` counts
+/// it: an agent's save shows no notice then, and the card reads it again, with Waiting for Allow.
 @MainActor
 final class WorkspaceSettingsSheet {
     private let form: WorkspaceSettingsForm
@@ -18,16 +23,22 @@ final class WorkspaceSettingsSheet {
     /// The caller does not hold the sheet, yet its buttons run through it until it closes.
     private var openSelf: WorkspaceSettingsSheet?
     private let askClaude: (ProjectStore) -> Void
+    private let onDone: (() -> Void)?
+    /// The project counted in ``ProjectStore/workspaceSettingsOpenCount`` while the card is open.
+    private weak var counted: ProjectStore?
 
     /// Creates the card for `project`.
     ///
     /// - Parameters:
     ///   - project: The project whose settings it edits.
     ///   - askClaude: Types the setup request into the project's claude; the card has closed by then.
-    init(project: ProjectStore, askClaude: @escaping (ProjectStore) -> Void) {
+    ///   - onDone: Runs after Done (Close in Project) saved and closed the card, such as making the
+    ///     workspace the user asked for before setting up; Cancel, Esc and Ask claude do not run it.
+    init(project: ProjectStore, askClaude: @escaping (ProjectStore) -> Void, onDone: (() -> Void)? = nil) {
         form = WorkspaceSettingsForm(project: project)
         card = WorkspaceSettingsCard()
         self.askClaude = askClaude
+        self.onDone = onDone
         card.onCancel = { [weak self] in self?.close(saving: false) }
     }
 
@@ -36,6 +47,10 @@ final class WorkspaceSettingsSheet {
         guard let host = OverlayHost.of(window) else { return }
         self.host = host
         openSelf = self
+        if let project = form.project {
+            project.workspaceSettingsOpenCount += 1
+            counted = project
+        }
         host.present(card, scrim: true, dismissOnOutsideClick: nil, focus: card)
         // The card grows with the copy list and shrinks to fit a short window.
         loop = ObservationLoop { [weak self] in self?.render() }
@@ -51,8 +66,11 @@ final class WorkspaceSettingsSheet {
         guard let host else { return }
         // A copy of the content that does not scroll tells the height it wants; reading the form here
         // makes the loop run again when a line or a pattern is added.
-        _ = (form.setup, form.teardown, form.copy, form.snapshot, form.matches, form.languageServersAllowed)
-        let ideal = NSHostingView(rootView: view(scrolls: false)).fittingSize.height
+        _ = (
+            form.setup, form.teardown, form.copy, form.snapshot, form.matches, form.agentRoots,
+            form.languageServersAllowed
+        )
+        let ideal = NSHostingView(rootView: view(scrolls: false)).fittingSize.height.rounded(.up)
         let height = min(ideal, host.bounds.height - WorkspaceSettingsMetrics.windowMargin)
         let width = min(WorkspaceSettingsMetrics.width, host.bounds.width - WorkspaceSettingsMetrics.windowMargin)
         if hosting == nil {
@@ -75,23 +93,86 @@ final class WorkspaceSettingsSheet {
             WorkspaceSettingsView(
                 form: form,
                 scrolls: scrolls,
-                done: { [weak self] in self?.close(saving: true) },
+                done: { [weak self] in self?.done() },
                 cancel: { [weak self] in self?.close(saving: false) },
                 askClaude: { [weak self] in self?.ask() },
                 addFiles: { [weak self] in self?.addFiles() },
+                moveToThisMac: { [weak self] in self?.confirmMove() },
                 reload: { [weak self] in self?.form.reloadFromFile() }
             )
         )
     }
 
-    private func close(saving: Bool) {
-        // The repository's file took over: the card stays open and says so.
-        if saving, !form.save() { return }
+    /// Done, or Close in Project: the settings are kept and the project counts as set up, edited or not.
+    private func done() {
+        let project = form.project
+        guard close(saving: true) else { return }
+        project?.markWorkspaceSetupAnswered()
+        onDone?()
+    }
+
+    /// Closes the card, saving the edits first when `saving`.
+    ///
+    /// - Returns: False when the card stays open: the repository's file took over, and the card says so.
+    @discardableResult
+    private func close(saving: Bool) -> Bool {
+        if saving, !form.save() { return false }
         loop = nil
         reloadLoop = nil
         host?.dismiss(card)
         host = nil
+        counted?.workspaceSettingsOpenCount -= 1
+        counted = nil
         openSelf = nil
+        return true
+    }
+
+    /// Project → This Mac: "Move settings back to this Mac?" over the card; Move deletes the file.
+    private func confirmMove() {
+        guard let window = card.window else { return }
+        let deleted = TextLabel().wraps()
+        deleted.attributedStringValue = Self.deletedText
+        let kept = TextLabel(
+            "Setup, teardown and the copy list stay as they are.",
+            style: DesignTokens.Text.small,
+            color: Theme.Color.textMuted
+        )
+        .wraps()
+        let cancel = ChromeButton("Cancel", style: .plain)
+        let move = ChromeButton("Move", style: .primary)
+        move.toolTip = "Keeps the settings in Drakkar and deletes the file"
+        let dialog = DialogView(
+            title: "Move settings back to this Mac?",
+            width: WorkspaceSettingsMetrics.moveWidth,
+            body: TextDialogBody([deleted, kept], spacing: DesignTokens.Space.s6),
+            hint: "↵ move · Esc cancel",
+            buttons: [cancel, move]
+        )
+        let close: () -> Void = { [weak dialog] in dialog?.close() }
+        let confirm: () -> Void = { [weak self, weak dialog] in
+            dialog?.close()
+            self?.form.moveToThisMac()
+        }
+        cancel.onPress = close
+        dialog.onCancel = close
+        move.onPress = confirm
+        dialog.onDefault = confirm
+        dialog.show(in: window)
+    }
+
+    /// `.drakkar/workspace.json is deleted from the project.`, the path in mono.
+    private static var deletedText: NSAttributedString {
+        let text = NSMutableAttributedString(
+            string: WorkspaceConfig.relativePath,
+            attributes: [.font: DesignTokens.Text.code.nsFont, .foregroundColor: Theme.Color.textPrimary.nsColor]
+        )
+        text.append(
+            NSAttributedString(
+                string: " is deleted from the project.",
+                attributes: [.font: DesignTokens.Text.body.nsFont, .foregroundColor: Theme.Color.textBody.nsColor]
+            )
+        )
+        return text
     }
 
     private func ask() {

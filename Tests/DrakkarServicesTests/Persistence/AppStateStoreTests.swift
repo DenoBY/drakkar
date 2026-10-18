@@ -141,6 +141,64 @@ struct AppStateStoreTests {
         #expect(!unreadable.languageServersAllowed)
     }
 
+    @Test("Commands waiting for Allow and the workspace setup flags survive a save and load; old entries have none")
+    func workspaceSetupState() throws {
+        let entry = ProjectPreferences(
+            root: Self.root,
+            pendingCommands: PendingWorkspaceCommands(
+                by: .agent(.claude),
+                setup: "npm ci",
+                teardown: nil,
+                waiting: [.setup]
+            ),
+            commandsCheckScripts: true,
+            workspaceSetupAnswered: true
+        )
+        #expect(!entry.isEmpty)
+        let decoded = try JSONDecoder().decode(ProjectPreferences.self, from: try JSONEncoder().encode(entry))
+        #expect(decoded == entry)
+
+        let old = #"{"root": "file:///Users/dev/Projects/sundial/", "setupCommand": "uv sync"}"#
+        let migrated = try JSONDecoder().decode(ProjectPreferences.self, from: Data(old.utf8))
+        #expect(migrated.pendingCommands == nil)
+        #expect(!migrated.commandsCheckScripts)
+        #expect(!migrated.workspaceSetupAnswered)
+        #expect(migrated.setupCommand == "uv sync")
+    }
+
+    @Test("Unreadable commands waiting for Allow are dropped and the user's own run; an unreadable check stays on")
+    func unreadablePendingCommands() throws {
+        let folder = try TempFolder()
+        let text = #"""
+            {"root": "\#(folder.url.absoluteString)", "setupCommand": "uv sync",
+             "pendingCommands": {"by": "someone", "setup": "npm ci"}}
+            """#
+        let entry = try JSONDecoder().decode(ProjectPreferences.self, from: Data(text.utf8))
+        #expect(entry.pendingCommands == nil)
+        let settings = ProjectWorkspaceSettings.read(project: folder.url, preferences: entry)
+        #expect(settings.setup == "uv sync")
+        #expect(settings.commandSource == .preferences)
+
+        // An entry that does not say which commands wait, or says none, is unreadable too.
+        let pending = try #require(PendingWorkspaceCommands(by: .agent(.claude), setup: "npm ci", teardown: nil))
+        var object = try #require(
+            try JSONSerialization.jsonObject(with: JSONEncoder().encode(pending)) as? [String: Any]
+        )
+        object.removeValue(forKey: "waiting")
+        let pair = try JSONSerialization.data(withJSONObject: object)
+        #expect((try? JSONDecoder().decode(PendingWorkspaceCommands.self, from: pair)) == nil)
+        object["waiting"] = [String]()
+        let none = try JSONSerialization.data(withJSONObject: object)
+        #expect((try? JSONDecoder().decode(PendingWorkspaceCommands.self, from: none)) == nil)
+
+        let root = folder.url.absoluteString
+        let checked = #"{"root": "\#(root)", "setupCommand": "uv sync", "commandsCheckScripts": "yes"}"#
+        let strict = try JSONDecoder().decode(ProjectPreferences.self, from: Data(checked.utf8))
+        #expect(strict.commandsCheckScripts)
+        let asked = ProjectWorkspaceSettings.read(project: folder.url, preferences: strict)
+        #expect(asked.approvalNeeded(for: "uv sync", preferences: strict) != nil)
+    }
+
     @Test("Tabs of closed projects survive a save and load")
     func closedProjects() async throws {
         let folder = try TempFolder()

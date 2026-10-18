@@ -273,6 +273,8 @@ struct SettingsSegment: Identifiable {
     var markColor: RGBA = Theme.Color.textMuted
     /// False greys the label out and ignores clicks, such as Mine without a status line of the user's.
     var isEnabled = true
+    /// What the choice means, shown on hover.
+    var hint: String?
 }
 
 /// A segmented control: the chosen segment pressed-grey in a dark track.
@@ -312,6 +314,7 @@ struct SettingsSegmented: View {
                 }
                 .settingsButtonStyle(enabled: option.isEnabled)
                 .disabled(!option.isEnabled)
+                .help(option.hint ?? "")
                 .accessibilityAddTraits(isOn ? .isSelected : [])
             }
         }

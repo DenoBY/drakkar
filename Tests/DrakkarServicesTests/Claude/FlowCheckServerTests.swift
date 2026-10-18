@@ -80,7 +80,7 @@ struct FlowCheckServerTests {
 
     @Test("A busy check pool refuses more checks with 503, while /hook still answers")
     func separatePool() async throws {
-        let server = LocalHookServer(token: "t0k", maxConnections: 4, maxFlowChecks: 2)
+        let server = LocalHookServer(token: "t0k", maxConnections: 4, maxLongRequests: 2)
         let endpoint = try await server.start()
         let gate = Gate()
         await server.provideFlowChecks { _ in
@@ -90,7 +90,7 @@ struct FlowCheckServerTests {
         let url = endpoint.flowURL(flow: "work", line: "tests", limit: .seconds(60))
         let first = Task { try await post(url, token: "t0k") }
         let second = Task { try await post(url, token: "t0k") }
-        #expect(await waitUntil { server.openFlowChecks == 2 })
+        #expect(await waitUntil { server.openLongRequests == 2 })
         // Both moved out of the general pool once their heads were read.
         #expect(await waitUntil { server.openConnections == 0 })
 
@@ -102,7 +102,28 @@ struct FlowCheckServerTests {
         await gate.release()
         #expect(try await first.value.0 == 200)
         #expect(try await second.value.0 == 200)
-        #expect(await waitUntil { server.openFlowChecks == 0 })
+        #expect(await waitUntil { server.openLongRequests == 0 })
+        await server.stop()
+    }
+
+    @Test("A copy takes a slot of the checks' pool for as long as it copies; a check finds it full")
+    func copyTakesLongSlot() async throws {
+        let server = LocalHookServer(token: "t0k", maxConnections: 4, maxLongRequests: 1)
+        let endpoint = try await server.start()
+        let gate = Gate()
+        await server.provideAgentCopyFiles { _ in await gate.wait() }
+        let copyURL = endpoint.url.deletingLastPathComponent().appending(path: "copy")
+        let copy = Task { try await post(copyURL, token: "t0k", body: Data(#"{"copy":"/tmp/agent-a1"}"#.utf8)) }
+        #expect(await waitUntil { server.openLongRequests == 1 })
+        #expect(await waitUntil { server.openConnections == 0 })
+
+        let check = endpoint.flowURL(flow: "work", line: "tests", limit: .seconds(1))
+        #expect(try await post(check, token: "t0k").0 == 503)
+        #expect(try await post(endpoint.url, token: "t0k").0 == 200)
+
+        await gate.release()
+        #expect(try await copy.value == (200, Data()))
+        #expect(await waitUntil { server.openLongRequests == 0 })
         await server.stop()
     }
 

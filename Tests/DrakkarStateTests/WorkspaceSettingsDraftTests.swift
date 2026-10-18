@@ -80,6 +80,16 @@ struct WorkspaceSettingsDraftTests {
         #expect(draft.isEdited)
     }
 
+    @Test("An edit of the copy list leaves the commands unedited, so Allow stays possible")
+    func copyEditKeepsCommands() {
+        var draft = WorkspaceSettingsDraft(Self.drakkar())
+        draft.copy.append("vendor/")
+        #expect(draft.isEdited)
+        #expect(!draft.areCommandsEdited)
+        draft.teardown = "make down"
+        #expect(draft.areCommandsEdited)
+    }
+
     @Test("Saved in Drakkar changed elsewhere keeps the fields typed and takes the others")
     func drakkarChangeKeepsTyped() {
         var draft = WorkspaceSettingsDraft(Self.drakkar())

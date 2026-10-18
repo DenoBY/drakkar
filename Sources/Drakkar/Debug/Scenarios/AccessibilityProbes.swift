@@ -51,12 +51,10 @@ struct AccessibleElement {
     var description: String {
         "\(role?.rawValue ?? "?") “\(name)”"
     }
-}
 
-extension UIProbe {
     /// Has SwiftUI build its accessibility tree, as it does once VoiceOver or another assistive app
     /// asks for it; before that a hosting view has no children.
-    func exposeSwiftUIAccessibility() {
+    static func exposeSwiftUI() {
         // The attribute VoiceOver sets on an app; `accessibilitySetValue(_:forAttribute:)` is the only
         // setter AppKit has for it, deprecated, so it is sent by selector.
         let attribute = "AXEnhancedUserInterface" as NSString
@@ -68,7 +66,7 @@ extension UIProbe {
     }
 
     /// Every element of the accessibility tree of `window` in reading order, SwiftUI's included.
-    func accessibleElements(in window: NSWindow) -> [AccessibleElement] {
+    static func all(in window: NSWindow) -> [AccessibleElement] {
         guard let content = window.contentView else { return [] }
         var found: [AccessibleElement] = []
         var seen = Set<ObjectIdentifier>()
@@ -80,6 +78,18 @@ extension UIProbe {
         }
         walk(content, depth: 0)
         return found
+    }
+}
+
+extension UIProbe {
+    /// Has SwiftUI build its accessibility tree (``AccessibleElement/exposeSwiftUI()``).
+    func exposeSwiftUIAccessibility() {
+        AccessibleElement.exposeSwiftUI()
+    }
+
+    /// Every element of the accessibility tree of `window` in reading order, SwiftUI's included.
+    func accessibleElements(in window: NSWindow) -> [AccessibleElement] {
+        AccessibleElement.all(in: window)
     }
 
     /// The buttons of `window` that read `name`, SwiftUI's included, in reading order.

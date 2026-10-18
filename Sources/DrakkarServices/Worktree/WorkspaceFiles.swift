@@ -5,6 +5,8 @@ import Foundation
 package enum WorkspaceFilesError: Error, Sendable, Hashable {
     /// `.drakkar/workspace.json` appeared meanwhile; it is never overwritten.
     case configExists
+    /// `.drakkar/workspace.json` no longer holds the bytes the caller read; it is left as it is.
+    case changedMeanwhile
     /// Writing a file failed.
     case writeFailed(path: String, reason: String)
     /// A file that exists could not be read as text; it is left as it was.
@@ -134,19 +136,184 @@ package enum WorkspaceFiles {
     package static func createConfig(_ config: WorkspaceConfig, in project: URL) async throws {
         let file = project.appending(path: WorkspaceConfig.relativePath)
         let path = file.path(percentEncoded: false)
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        do {
-            try FileManager.default.createDirectory(
-                at: file.deletingLastPathComponent(),
-                withIntermediateDirectories: true
+        try await configGate.run {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+            do {
+                try FileManager.default.createDirectory(
+                    at: file.deletingLastPathComponent(),
+                    withIntermediateDirectories: true
+                )
+                var data = try encoder.encode(config)
+                data.append(Data("\n".utf8))
+                // `withoutOverwriting` makes the check and the write one step: a file made meanwhile wins.
+                try data.write(to: file, options: .withoutOverwriting)
+            } catch CocoaError.fileWriteFileExists {
+                throw WorkspaceFilesError.configExists
+            } catch {
+                throw WorkspaceFilesError.writeFailed(path: path, reason: error.localizedDescription)
+            }
+        }
+    }
+
+    /// Changes the setup, teardown and copy list of `.drakkar/workspace.json`, keeping every other key.
+    ///
+    /// The file is replaced atomically, and only while it still holds the bytes the caller read: an edit
+    /// made since wins. Drakkar's changes of the file run one at a time, so of two that read the same
+    /// bytes only the first is written. With no file read, a missing file is created.
+    ///
+    /// - Parameters:
+    ///   - setup: What to do with the `setup` key.
+    ///   - teardown: What to do with the `teardown` key.
+    ///   - copy: What to do with the `copy` key.
+    ///   - project: The repository root.
+    ///   - expected: The file's bytes as the caller read them, `nil` when there was no file.
+    /// - Returns: The bytes written, what an Undo expects to find.
+    /// - Throws: `WorkspaceFilesError.changedMeanwhile` when the file is not `expected`, `readFailed` when
+    ///   it is not a JSON object, `writeFailed` when it cannot be read or written.
+    @concurrent
+    @discardableResult
+    package static func replaceConfig(
+        setup: WorkspaceConfigChange<String>,
+        teardown: WorkspaceConfigChange<String>,
+        copy: WorkspaceConfigChange<[String]>,
+        in project: URL,
+        expecting expected: Data?
+    ) async throws -> Data {
+        let file = project.appending(path: WorkspaceConfig.relativePath)
+        // `make` always returns bytes here, so the file is written, never deleted.
+        return try await replace(file, expecting: expected) { current in
+            var object: [String: Any] = [:]
+            if let current {
+                guard let read = try? JSONSerialization.jsonObject(with: current) as? [String: Any] else {
+                    throw WorkspaceFilesError.readFailed(
+                        path: file.path(percentEncoded: false),
+                        reason: "it is not a JSON object"
+                    )
+                }
+                object = read
+            }
+            apply(setup, to: "setup", of: &object)
+            apply(teardown, to: "teardown", of: &object)
+            apply(copy, to: "copy", of: &object)
+            var written = try JSONSerialization.data(
+                withJSONObject: object,
+                options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
             )
-            var data = try encoder.encode(config)
-            data.append(Data("\n".utf8))
-            // `withoutOverwriting` makes the check and the write one step: a file made meanwhile wins.
-            try data.write(to: file, options: .withoutOverwriting)
-        } catch CocoaError.fileWriteFileExists {
-            throw WorkspaceFilesError.configExists
+            written.append(Data("\n".utf8))
+            return written
+        } ?? Data()
+    }
+
+    /// Reads `.drakkar/workspace.json` as it is on disk, for a change that must find it unchanged.
+    ///
+    /// - Parameter project: The repository root.
+    /// - Returns: The file's bytes, `nil` when there is no file.
+    /// - Throws: `WorkspaceFilesError.readFailed` when the file is there but cannot be read.
+    @concurrent
+    package static func readConfig(in project: URL) async throws -> Data? {
+        let target = project.appending(path: WorkspaceConfig.relativePath).resolvingSymlinksInPath()
+        do {
+            return try Data(contentsOf: target)
+        } catch CocoaError.fileReadNoSuchFile {
+            return nil
+        } catch {
+            throw WorkspaceFilesError.readFailed(
+                path: target.path(percentEncoded: false),
+                reason: error.localizedDescription
+            )
+        }
+    }
+
+    /// Deletes `.drakkar/workspace.json` if it still holds the bytes the caller read; `.drakkar/` stays.
+    ///
+    /// - Parameters:
+    ///   - project: The repository root.
+    ///   - expected: The file's bytes as the caller read them.
+    /// - Throws: `WorkspaceFilesError.changedMeanwhile` when the file is not `expected`, `writeFailed`
+    ///   when it cannot be read or deleted.
+    @concurrent
+    package static func removeConfig(in project: URL, expecting expected: Data) async throws {
+        try await replace(project.appending(path: WorkspaceConfig.relativePath), expecting: expected) { _ in nil }
+    }
+
+    /// Puts back `.drakkar/workspace.json` as it was before a change, for Undo.
+    ///
+    /// - Parameters:
+    ///   - previous: The bytes to restore, `nil` to delete the file that was not there.
+    ///   - project: The repository root.
+    ///   - expected: The bytes the change left, `nil` when it deleted the file.
+    /// - Throws: `WorkspaceFilesError.changedMeanwhile` when the file changed since, `writeFailed` when it
+    ///   cannot be read or written.
+    @concurrent
+    package static func restoreConfig(_ previous: Data?, in project: URL, expecting expected: Data?) async throws {
+        try await replace(project.appending(path: WorkspaceConfig.relativePath), expecting: expected) { _ in previous }
+    }
+
+    private static func apply<Value>(
+        _ change: WorkspaceConfigChange<Value>,
+        to key: String,
+        of object: inout [String: Any]
+    ) {
+        switch change {
+        case .unchanged: break
+        case .set(let value): object[key] = value
+        case .clear: object[key] = nil
+        }
+    }
+
+    /// Lets one change of `.drakkar/workspace.json` read, compare and write at a time, in the order they
+    /// asked (the same FIFO gate `git worktree add` uses).
+    ///
+    /// Two changes that read the same bytes would otherwise both pass the compare, and the later write
+    /// would wipe out the earlier one. One gate serves every project: a change takes a moment.
+    private static let configGate = WorktreeAddGate()
+
+    /// Replaces a file with what `make` returns for its bytes, `nil` to delete it, while it holds `expected`.
+    ///
+    /// A symlinked file is written at its target, with the target's permissions; deleting takes the link.
+    ///
+    /// - Returns: What `make` returned: the bytes written, `nil` when the file was deleted.
+    @discardableResult
+    private static func replace(
+        _ file: URL,
+        expecting expected: Data?,
+        with make: @Sendable (Data?) throws -> Data?
+    ) async throws -> Data? {
+        try await configGate.run {
+            try replaceNow(file, expecting: expected, with: make)
+        }
+    }
+
+    private static func replaceNow(
+        _ file: URL,
+        expecting expected: Data?,
+        with make: (Data?) throws -> Data?
+    ) throws -> Data? {
+        let target = file.resolvingSymlinksInPath()
+        let path = target.path(percentEncoded: false)
+        let fileManager = FileManager.default
+        do {
+            let current: Data?
+            do {
+                current = try Data(contentsOf: target)
+            } catch CocoaError.fileReadNoSuchFile {
+                current = nil
+            }
+            guard current == expected else { throw WorkspaceFilesError.changedMeanwhile }
+            guard let data = try make(current) else {
+                if current != nil { try fileManager.removeItem(at: file) }
+                return nil
+            }
+            try fileManager.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let permissions = try? fileManager.attributesOfItem(atPath: path)[.posixPermissions]
+            try data.write(to: target, options: .atomic)
+            if let permissions {
+                try fileManager.setAttributes([.posixPermissions: permissions], ofItemAtPath: path)
+            }
+            return data
+        } catch let error as WorkspaceFilesError {
+            throw error
         } catch {
             throw WorkspaceFilesError.writeFailed(path: path, reason: error.localizedDescription)
         }

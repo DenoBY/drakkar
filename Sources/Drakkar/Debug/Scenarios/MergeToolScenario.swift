@@ -24,9 +24,17 @@ enum MergeToolScenario {
         let window = try await s.openProject(repo)
         let project = try s.ui.project(at: repo)
 
-        var made: (workspace: WorkspaceModel, pane: PaneModel)?
-        try await s.step("Press ⌘N (claude in a new workspace)", within: .seconds(30)) {
+        try await s.step("Press ⌘N (claude in a new workspace)") {
             try s.user.press("n", .command, in: window)
+        } expect: {
+            // shop was never set up: the first New workspace asks first.
+            _ = try s.ui.requireDialog(WorkspaceSettingsScenario.question, in: window)
+        }
+
+        var made: (workspace: WorkspaceModel, pane: PaneModel)?
+        try await s.step("Click Nothing to set up", within: .seconds(30)) {
+            let dialog = try s.ui.requireDialog(WorkspaceSettingsScenario.question, in: window)
+            try s.user.press(try s.ui.button("Nothing to set up", in: window, inside: dialog))
         } expect: {
             let workspace = try s.found(project.workspaces.first, "a workspace", got: "none")
             let pane = try s.runningClaude(in: project)
