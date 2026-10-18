@@ -7,7 +7,8 @@ import Foundation
 /// The caller is only the pane named by `X-Drakkar-Agent` (`AppStore.place(ofAgent:)`); an unknown
 /// pane gets an error result. The settings are those of that pane's project, saved where the project
 /// keeps them. An agent's setup and teardown never become the user's own commands: on this Mac they go
-/// to ``ProjectPreferences/pendingCommands``, in `.drakkar/workspace.json` they run only once approved,
+/// to ``ProjectPreferences/pendingCommands``, each on its own, while one the agent left out or sent as
+/// the user's text stays the user's; in `.drakkar/workspace.json` they run only once approved,
 /// as the file's always do; either way they wait for Allow in Workspace settings. The copy list applies
 /// at once, without the agent roots git ignores, which the agent files bring. Each save is remembered
 /// for Undo and shown as a notice, unless Workspace settings of the project are open and show it.
@@ -82,30 +83,30 @@ final class WorkspaceSettingsToolBroker {
         return MCPToolResult(text: AgentWorkspaceBroker.text(of: .object(json)))
     }
 
-    /// Saves in the preferences: the commands wait in ``ProjectPreferences/pendingCommands``, beside the
-    /// user's own, which stay as they are; the copy list replaces the user's.
+    /// Saves in the preferences: each command the agent changed waits in
+    /// ``ProjectPreferences/pendingCommands``, beside the user's own, which stay as they are; the copy
+    /// list replaces the user's.
     private func saveOnThisMac(_ arguments: WorkspaceSettingsArguments, app: AppStore, for caller: Caller) -> Saved {
         let before = app.preferences(for: caller.root)
-        let own = (
-            WorkspaceConfig.normalizedCommand(before.setupCommand),
-            WorkspaceConfig.normalizedCommand(before.teardownCommand)
-        )
-        // The commands in use now, as `ProjectWorkspaceSettings.read` picks them: an argument left out
-        // keeps its command.
-        let current =
-            before.pendingCommands.map {
-                (WorkspaceConfig.normalizedCommand($0.setup), WorkspaceConfig.normalizedCommand($0.teardown))
-            } ?? own
-        let setup = Self.applied(arguments.setup, to: current.0)
-        let teardown = Self.applied(arguments.teardown, to: current.1)
         var after = before
         after.workspaceSetupAnswered = true
-        if setup != current.0 || teardown != current.1 {
-            // Back to the user's own commands nothing waits; any other text is the agent's.
+        for command in PendingWorkspaceCommands.Command.allCases {
+            let own = WorkspaceConfig.normalizedCommand(
+                command.pick(setup: before.setupCommand, teardown: before.teardownCommand)
+            )
+            // The command in use now, as `ProjectWorkspaceSettings.read` picks it: one left out keeps
+            // waiting or stays the user's.
+            var current = own
+            if let pending = before.pendingCommands {
+                current = WorkspaceConfig.normalizedCommand(pending.command(command, else: own))
+            }
+            let text = Self.applied(command.pick(setup: arguments.setup, teardown: arguments.teardown), to: current)
+            guard text != current else { continue }
+            // Back to the user's own text the command no longer waits; any other text is the agent's.
             after.pendingCommands =
-                setup == own.0 && teardown == own.1
-                ? nil
-                : PendingWorkspaceCommands(by: .agent(caller.agent), setup: setup, teardown: teardown)
+                text == own
+                ? after.pendingCommands?.without([command])
+                : .waiting(command, as: text, by: .agent(caller.agent), besides: after.pendingCommands)
         }
         if case .set(let copy) = arguments.copy {
             after.copyPaths = copy == WorkspaceConfig.defaultCopy ? nil : copy
@@ -121,7 +122,7 @@ final class WorkspaceSettingsToolBroker {
         return Saved(undo: .preferences(previous: previous, written: written), note: note)
     }
 
-    /// Changes `.drakkar/workspace.json`, only while it holds `bytes`; changed commands are named as
+    /// Changes `.drakkar/workspace.json`, only while it holds `bytes`; each changed command is named as
     /// the agent's in the preferences until the user allows them.
     private func saveToFile(
         _ arguments: WorkspaceSettingsArguments,
@@ -148,11 +149,17 @@ final class WorkspaceSettingsToolBroker {
         // Read after the await: the preferences may have changed meanwhile.
         let pendingBefore = app.preferences(for: caller.root).pendingCommands
         var pendingWritten = pendingBefore
-        if setup != .unchanged || teardown != .unchanged {
-            pendingWritten = PendingWorkspaceCommands(
+        for command in PendingWorkspaceCommands.Command.allCases {
+            let change = command.pick(setup: setup, teardown: teardown)
+            guard change != .unchanged else { continue }
+            let current = WorkspaceConfig.normalizedCommand(
+                command.pick(setup: config.setup, teardown: config.teardown)
+            )
+            pendingWritten = .waiting(
+                command,
+                as: Self.applied(change, to: current),
                 by: .agent(caller.agent),
-                setup: Self.applied(setup, to: WorkspaceConfig.normalizedCommand(config.setup)),
-                teardown: Self.applied(teardown, to: WorkspaceConfig.normalizedCommand(config.teardown))
+                besides: pendingWritten
             )
         }
         caller.project.updatePreferences { entry in

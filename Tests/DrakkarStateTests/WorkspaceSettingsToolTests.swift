@@ -64,15 +64,17 @@ struct WorkspaceSettingsToolTests {
         let saved = fixture.preferences
         #expect(saved.setupCommand == "make mine")
         #expect(saved.teardownCommand == "make down")
+        // Only the setup the agent sent waits; the user's teardown does not.
         #expect(
             saved.pendingCommands
-                == PendingWorkspaceCommands(by: .agent(.claude), setup: "npm ci", teardown: "make down")
+                == PendingWorkspaceCommands(by: .agent(.claude), setup: "npm ci", teardown: nil, waiting: [.setup])
         )
         #expect(saved.copyPaths == [".env*", "vendor/"])
         #expect(saved.workspaceSetupAnswered)
         #expect(fixture.project.workspaceConfigRevision == revision + 1)
         let settings = fixture.project.workspaceSettings()
         #expect(settings.setup == "npm ci" && settings.pending?.by == .agent(.claude) && !settings.isApproved)
+        #expect(settings.teardown == "make down")
 
         let notice = try #require(fixture.app.workspaceNotices.first)
         let name = fixture.project.project.name
@@ -111,7 +113,12 @@ struct WorkspaceSettingsToolTests {
         var saved = fixture.preferences
         #expect(
             saved.pendingCommands
-                == PendingWorkspaceCommands(by: .agent(.claude), setup: "make mine", teardown: "make down")
+                == PendingWorkspaceCommands(
+                    by: .agent(.claude),
+                    setup: nil,
+                    teardown: "make down",
+                    waiting: [.teardown]
+                )
         )
         #expect(saved.copyPaths == ["vendor/"])
 
@@ -127,6 +134,29 @@ struct WorkspaceSettingsToolTests {
 
         let again = await fixture.save(["setup": "make mine"])
         #expect(try json(again)["note"]?.stringValue == "Nothing changed.")
+    }
+
+    @Test("A command sent as the user's own text does not wait; the other one the agent changed still does")
+    func ownTextDoesNotWait() async throws {
+        let fixture = try await fixture(root: try projectFolder())
+        fixture.project.updatePreferences { $0.setupCommand = "make mine" }
+        _ = await fixture.save(["setup": "npm ci", "teardown": "make down"])
+        #expect(fixture.preferences.pendingCommands?.waiting == [.setup, .teardown])
+
+        _ = await fixture.save(["setup": "make mine\n", "teardown": "make down"])
+        let saved = fixture.preferences
+        #expect(
+            saved.pendingCommands
+                == PendingWorkspaceCommands(
+                    by: .agent(.claude),
+                    setup: nil,
+                    teardown: "make down",
+                    waiting: [.teardown]
+                )
+        )
+        #expect(saved.setupCommand == "make mine")
+        let settings = fixture.project.workspaceSettings()
+        #expect(settings.setup == "make mine" && settings.teardown == "make down" && settings.pending != nil)
     }
 
     @Test(
@@ -150,7 +180,7 @@ struct WorkspaceSettingsToolTests {
         #expect(written?["custom"] as? Int == 1)
         #expect(
             fixture.preferences.pendingCommands
-                == PendingWorkspaceCommands(by: .agent(.claude), setup: "npm ci", teardown: nil)
+                == PendingWorkspaceCommands(by: .agent(.claude), setup: "npm ci", teardown: nil, waiting: [.setup])
         )
         #expect(fixture.preferences.setupCommand == nil)
         let settings = fixture.project.workspaceSettings()

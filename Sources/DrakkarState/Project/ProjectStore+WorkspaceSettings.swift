@@ -25,8 +25,8 @@ package struct WorkspaceSettingsSnapshot: Sendable, Hashable {
     package var isApproved: Bool
     /// True when the user answered "Run this setup?" with Skip: the commands are not run and not asked again.
     package var isSkipped: Bool
-    /// The setup and teardown someone other than the user saved, while they wait for Allow; `setup`
-    /// and `teardown` show them.
+    /// The setup and teardown as shown while either, saved by someone other than the user, waits for
+    /// Allow; `setup` and `teardown` show the one that waits in place of the user's.
     package var pending: WorkspaceCommandsAwaitingAllow?
     /// The commands with the fingerprints of `.drakkar/` that run only once approved: the
     /// repository's, those waiting for Allow and those the user allowed; `nil` for the user's own.
@@ -38,11 +38,11 @@ package struct WorkspaceSettingsSnapshot: Sendable, Hashable {
     package var commandHash: String? { repositoryCommands?.hash }
 }
 
-/// A setup and teardown saved by someone other than the user, waiting for the user's Allow.
+/// A setup or teardown saved by someone other than the user, or both, waiting for the user's Allow.
 package struct WorkspaceCommandsAwaitingAllow: Sendable, Hashable {
     package var by: PendingWorkspaceCommands.Author
-    /// The commands with the fingerprints of `.drakkar/`: Allow approves them only while they are
-    /// still exactly these.
+    /// The pair with the fingerprints of `.drakkar/`, the user's own command beside one that waits:
+    /// Allow approves them only while they are still exactly these.
     package var commands: WorkspaceCommands
 }
 
@@ -124,10 +124,11 @@ extension ProjectStore {
             snapshot.repositoryCommands = commands
             // Written to the file by Save as… or an agent while they waited: the author stays named
             // until they are allowed, as long as the file still holds their text.
-            if let waiting = preferences.pendingCommands, !snapshot.isApproved,
-                Self.sameText(waiting.setup, commands.setup), Self.sameText(waiting.teardown, commands.teardown)
+            if let pending = preferences.pendingCommands, !snapshot.isApproved,
+                Self.sameText(pending.command(.setup, else: commands.setup), commands.setup),
+                Self.sameText(pending.command(.teardown, else: commands.teardown), commands.teardown)
             {
-                snapshot.pending = WorkspaceCommandsAwaitingAllow(by: waiting.by, commands: commands)
+                snapshot.pending = WorkspaceCommandsAwaitingAllow(by: pending.by, commands: commands)
             }
         case .awaitingAllow(let commands, let author):
             snapshot.pending = WorkspaceCommandsAwaitingAllow(by: author, commands: commands)
@@ -145,10 +146,13 @@ extension ProjectStore {
 
     /// Done in Workspace settings: keeps the commands and the copy list in Drakkar.
     ///
-    /// A setup or teardown that differs from what the card showed is the user's own text: it replaces
-    /// what waited for Allow and runs without asking. Commands left as shown stay what they are now,
-    /// so a Done that only edits the copy list leaves commands waiting for Allow waiting, those an
-    /// agent put in place of the shown ones since included.
+    /// Each command on its own: a setup or teardown that differs from what the card showed is the
+    /// user's own text, no longer waits for Allow and runs without asking. One left as shown stays
+    /// what it is now, so editing only the teardown leaves a setup waiting for Allow waiting, as does
+    /// a Done that only edits the copy list, a command an agent put in place of the shown one since
+    /// included. A command the user allowed and left as shown keeps being checked against the scripts
+    /// of `.drakkar/` (``ProjectPreferences/commandsCheckScripts``) beside the one typed: at worst
+    /// "Run this setup?" asks about the new pair.
     ///
     /// - Parameters:
     ///   - setup: Run in each new workspace; blank clears it.
@@ -168,18 +172,28 @@ extension ProjectStore {
         let setup = WorkspaceConfig.normalizedCommand(setup)
         let teardown = WorkspaceConfig.normalizedCommand(teardown)
         // Against what the card showed, not what is kept now: commands swapped since are not the user's.
-        let isTyped = !Self.sameText(setup, shown.setup) || !Self.sameText(teardown, shown.teardown)
+        let typed = Set(
+            PendingWorkspaceCommands.Command.allCases.filter { command in
+                let shownText = command.pick(setup: shown.setup, teardown: shown.teardown)
+                return !Self.sameText(command.pick(setup: setup, teardown: teardown), shownText)
+            }
+        )
         updatePreferences { entry in
             entry.workspaceSetupAnswered = true
-            if isTyped {
-                entry.setupCommand = setup
-                entry.teardownCommand = teardown
-                entry.pendingCommands = nil
-                entry.commandsCheckScripts = false
+            if !typed.isEmpty {
+                // An allowed command left as it was is still checked, now beside the typed one.
+                let allowedLeft = PendingWorkspaceCommands.Command.allCases.contains { command in
+                    let own = command.pick(setup: entry.setupCommand, teardown: entry.teardownCommand)
+                    return !typed.contains(command) && WorkspaceConfig.normalizedCommand(own) != nil
+                }
+                entry.commandsCheckScripts = entry.commandsCheckScripts && allowedLeft
+                entry.pendingCommands = entry.pendingCommands?.without(typed)
             }
+            if typed.contains(.setup) { entry.setupCommand = setup }
+            if typed.contains(.teardown) { entry.teardownCommand = teardown }
             entry.copyPaths = copy == WorkspaceConfig.defaultCopy ? nil : copy
         }
-        if isTyped { setupCommand = setup }
+        if typed.contains(.setup) { setupCommand = setup }
         workspaceConfigRevision += 1
         // A setup typed here is the project's setup as much as one from the file: strips offer it.
         promoteSharedDatabaseStrips()
@@ -194,7 +208,8 @@ extension ProjectStore {
 
     /// Allow in Workspace settings: approves the commands waiting for it, exactly as the card showed them.
     ///
-    /// Commands kept in Drakkar become the project's setup and teardown, still checked against the
+    /// The pair shown, a command that waited and the user's own beside it alike, is approved. Commands
+    /// kept in Drakkar become the project's setup and teardown, still checked against the
     /// scripts of `.drakkar/` they were allowed with; those in `.drakkar/workspace.json` stay there. A
     /// "Run this setup?" for the same commands is answered with Run.
     ///

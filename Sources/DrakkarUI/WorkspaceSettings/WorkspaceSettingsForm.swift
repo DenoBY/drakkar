@@ -22,7 +22,7 @@ struct WorkspaceCopyRow: Identifiable, Hashable {
 /// `.drakkar/workspace.json`, shown, not edited; only Committed / Kept local changes there. This Mac →
 /// Project writes the file (``saveToRepository()``), Project → This Mac moves it back and deletes it
 /// (``moveToThisMac()``). Commands an agent saved, or moved from a file nobody approved, wait for Allow
-/// (``allowCommands()``) apart from the user's own; editing them makes them the user's. The copy list
+/// (``allowCommands()``) apart from the user's own; editing one makes it the user's. The copy list
 /// shows what a new folder gets: the agent roots git ignores first, then the default rules that find
 /// something, then the rest.
 @Observable
@@ -72,7 +72,7 @@ final class WorkspaceSettingsForm {
     /// True when the copy list can be changed here.
     var canEditCopy: Bool { !isReadOnly && !snapshot.copyFromRepository }
 
-    /// True while setup or teardown is edited: Done makes them the user's own, and Allow waits.
+    /// True while setup or teardown is edited: Done makes the edited one the user's own, and Allow waits.
     var areCommandsEdited: Bool { draft.areCommandsEdited }
 
     /// The lines of the copy list: agent files first, then the default rules that find something,

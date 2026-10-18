@@ -311,6 +311,32 @@ struct SetupApprovalEndToEndTests {
         #expect(read("ran.txt", in: second.path) == "agent\n")
     }
 
+    @Test("Done that edits only the teardown: claude's setup still asks Run this setup?, with the user's teardown")
+    func editedTeardownLeavesSetupAsking() async throws {
+        let disk = try await DiskWorkspaces()
+        let repo = disk.repo()
+        try disk.write(".drakkar/setup.sh", "echo agent > ran.txt\n", in: repo)
+        let project = await disk.open(repo)
+        project.updatePreferences { entry in
+            entry.setupCommand = "echo mine > mine.txt"
+            entry.pendingCommands = PendingWorkspaceCommands(
+                by: .agent(.claude),
+                setup: "sh .drakkar/setup.sh",
+                teardown: "echo agent"
+            )
+        }
+        #expect(project.saveWorkspaceSettings(setup: "sh .drakkar/setup.sh", teardown: "echo bye", copy: []))
+
+        let workspace = try await disk.newWorkspace(in: project)
+        let question = try #require(project.setupApproval)
+        #expect(question.origin == .agent(.claude))
+        #expect(question.commands.setup == "sh .drakkar/setup.sh" && question.commands.teardown == "echo bye")
+        #expect(!disk.exists(workspace.path.appending(path: "ran.txt")))
+        #expect(!disk.exists(workspace.path.appending(path: "mine.txt")))
+        await project.approveSetup(hash: question.hash)
+        #expect(read("ran.txt", in: workspace.path) == "agent\n")
+    }
+
     @Test("Moved to this Mac unapproved, the commands wait as moved from the file")
     func movedUnapprovedWait() async throws {
         let disk = try await DiskWorkspaces()

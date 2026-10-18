@@ -145,7 +145,12 @@ struct AppStateStoreTests {
     func workspaceSetupState() throws {
         let entry = ProjectPreferences(
             root: Self.root,
-            pendingCommands: PendingWorkspaceCommands(by: .agent(.claude), setup: "npm ci", teardown: nil),
+            pendingCommands: PendingWorkspaceCommands(
+                by: .agent(.claude),
+                setup: "npm ci",
+                teardown: nil,
+                waiting: [.setup]
+            ),
             commandsCheckScripts: true,
             workspaceSetupAnswered: true
         )
@@ -173,6 +178,18 @@ struct AppStateStoreTests {
         let settings = ProjectWorkspaceSettings.read(project: folder.url, preferences: entry)
         #expect(settings.setup == "uv sync")
         #expect(settings.commandSource == .preferences)
+
+        // An entry that does not say which commands wait, or says none, is unreadable too.
+        let pending = try #require(PendingWorkspaceCommands(by: .agent(.claude), setup: "npm ci", teardown: nil))
+        var object = try #require(
+            try JSONSerialization.jsonObject(with: JSONEncoder().encode(pending)) as? [String: Any]
+        )
+        object.removeValue(forKey: "waiting")
+        let pair = try JSONSerialization.data(withJSONObject: object)
+        #expect((try? JSONDecoder().decode(PendingWorkspaceCommands.self, from: pair)) == nil)
+        object["waiting"] = [String]()
+        let none = try JSONSerialization.data(withJSONObject: object)
+        #expect((try? JSONDecoder().decode(PendingWorkspaceCommands.self, from: none)) == nil)
 
         let root = folder.url.absoluteString
         let checked = #"{"root": "\#(root)", "setupCommand": "uv sync", "commandsCheckScripts": "yes"}"#

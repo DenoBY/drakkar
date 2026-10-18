@@ -8,8 +8,8 @@ package struct ProjectWorkspaceSettings: Sendable, Hashable {
     package enum CommandSource: Sendable, Hashable {
         /// `.drakkar/workspace.json`: the commands run only once the user approves exactly this text.
         case repository(WorkspaceCommands)
-        /// ``ProjectPreferences/pendingCommands``: saved in Drakkar by someone else, they run only once
-        /// the user approves exactly this text, as the repository's do.
+        /// ``ProjectPreferences/pendingCommands``: one or both saved in Drakkar by someone else, the pair
+        /// runs only once the user approves exactly this text, as the repository's do.
         case awaitingAllow(WorkspaceCommands, by: PendingWorkspaceCommands.Author)
         /// Drakkar's own commands the user allowed rather than typed (``ProjectPreferences/commandsCheckScripts``):
         /// they run only with the scripts in `.drakkar/` they were approved with.
@@ -63,7 +63,7 @@ package struct ProjectWorkspaceSettings: Sendable, Hashable {
     /// Reads the settings of a project.
     ///
     /// With `.drakkar/workspace.json` present its commands are the project's, even when it leaves one
-    /// out; else the commands waiting for Allow, else Drakkar's own. The copy list is the file's `copy`,
+    /// out; else each command waiting for Allow in place of the user's, else Drakkar's own. The copy list is the file's `copy`,
     /// else `.worktreeinclude`, else the preferences' list, else `WorkspaceConfig.defaultCopy`.
     ///
     /// - Parameters:
@@ -91,7 +91,12 @@ package struct ProjectWorkspaceSettings: Sendable, Hashable {
                 )
             )
         } else if let pending = preferences.pendingCommands {
-            let commands = checkedCommands(pending.setup, pending.teardown, in: project)
+            // The command that does not wait is the user's, approved as one pair with the one that does.
+            let commands = checkedCommands(
+                pending.command(.setup, else: preferences.setupCommand),
+                pending.command(.teardown, else: preferences.teardownCommand),
+                in: project
+            )
             settings.setup = commands.setup
             settings.teardown = commands.teardown
             settings.commandSource = .awaitingAllow(commands, by: pending.by)

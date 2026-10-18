@@ -37,10 +37,11 @@ extension ProjectStore {
     /// Save as .drakkar/workspace.json…: writes Drakkar's setup, teardown and copy list to the
     /// repository.
     ///
-    /// Commands waiting for Allow go to the file in place of the user's own and keep waiting: the
-    /// preferences keep their author. Otherwise the commands are the user's own, so their text is
-    /// approved at once and the next workspace does not ask about them; allowed ones only while
-    /// `.drakkar/`'s scripts are still the ones allowed.
+    /// A command waiting for Allow goes to the file in place of the user's own and keeps waiting: the
+    /// preferences keep it and its author, and the file's pair, the user's other command included,
+    /// runs once allowed. Otherwise the commands are the user's own, so their text is approved at once
+    /// and the next workspace does not ask about them; allowed ones only while `.drakkar/`'s scripts
+    /// are still the ones allowed.
     ///
     /// - Returns: False, with a notice, when the file exists or could not be written.
     @discardableResult
@@ -76,9 +77,11 @@ extension ProjectStore {
 
     /// Moves the settings of `.drakkar/workspace.json` to this Mac and deletes the file.
     ///
-    /// The file's copy list becomes Drakkar's. Its commands become the project's own only when the user
-    /// approved them as they are, still checked against `.drakkar/`'s scripts; others wait for Allow,
-    /// never run as the user's. The file is deleted only while it holds the bytes read.
+    /// The file's copy list becomes Drakkar's. Its commands become the project's own when the user
+    /// approved them as they are, still checked against `.drakkar/`'s scripts. Otherwise each command
+    /// stays the user's only when it is the user's own text kept on this Mac, checked as it was; any
+    /// other waits for Allow, never runs as the user's. The file is deleted only while it holds the
+    /// bytes read.
     ///
     /// - Returns: False, with a notice and the preferences as they were, when the file could not be
     ///   read or deleted or changed meanwhile.
@@ -101,6 +104,12 @@ extension ProjectStore {
         let isApproved = before.approvedCommands.contains(
             WorkspaceCommands(setup: config.setup, teardown: config.teardown, files: files)
         )
+        // Unapproved, a command is still the user's when it is their text: Save as… wrote it there.
+        let own = PendingWorkspaceCommands.Command.allCases.filter { command in
+            let text = command.pick(setup: setup, teardown: teardown)
+            let kept = command.pick(setup: before.setupCommand, teardown: before.teardownCommand)
+            return text == nil || text == WorkspaceConfig.normalizedCommand(kept)
+        }
         updatePreferences { entry in
             if let copy = config.copy { entry.copyPaths = copy == WorkspaceConfig.defaultCopy ? nil : copy }
             entry.setupCommand = nil
@@ -116,7 +125,17 @@ extension ProjectStore {
                 let kept = WorkspaceCommands(setup: setup, teardown: teardown, files: files)
                 if !entry.approvedCommands.contains(kept) { entry.approvedCommands.append(kept) }
             } else {
-                entry.pendingCommands = PendingWorkspaceCommands(by: .projectFile, setup: setup, teardown: teardown)
+                if own.contains(.setup) { entry.setupCommand = setup }
+                if own.contains(.teardown) { entry.teardownCommand = teardown }
+                // Allowed rather than typed, the user's command is checked against the scripts as before.
+                entry.commandsCheckScripts =
+                    before.commandsCheckScripts && (entry.setupCommand != nil || entry.teardownCommand != nil)
+                entry.pendingCommands = PendingWorkspaceCommands(
+                    by: .projectFile,
+                    setup: setup,
+                    teardown: teardown,
+                    waiting: Set(PendingWorkspaceCommands.Command.allCases).subtracting(own)
+                )
             }
         }
         do {

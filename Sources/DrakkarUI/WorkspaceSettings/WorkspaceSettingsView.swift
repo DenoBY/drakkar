@@ -219,7 +219,8 @@ struct WorkspaceSettingsView: View {
     }
 
     /// `Waiting for Allow` over Setup, `Moved from .drakkar/workspace.json · waiting for Allow` for
-    /// commands moved from the file: one Allow for both commands, as "Run this setup?" asks about both.
+    /// commands moved from the file, while either command waits: one Allow for the pair, as "Run this
+    /// setup?" asks about both.
     private func pendingLine(_ pending: WorkspaceCommandsAwaitingAllow) -> some View {
         let text =
             switch pending.by {

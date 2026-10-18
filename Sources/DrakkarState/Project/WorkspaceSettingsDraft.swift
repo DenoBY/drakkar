@@ -33,8 +33,8 @@ package struct WorkspaceSettingsDraft: Sendable, Hashable {
         areCommandsEdited || copy != snapshot.copy
     }
 
-    /// True when setup or teardown differs from the settings last read: Done makes them the user's
-    /// own, so Allow has nothing left to approve.
+    /// True when setup or teardown differs from the settings last read: Done makes the edited one the
+    /// user's own, so Allow would approve a pair no longer shown.
     package var areCommandsEdited: Bool {
         setup != (snapshot.setup ?? "") || teardown != (snapshot.teardown ?? "")
     }

@@ -108,15 +108,15 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
     package var root: URL
     /// Command run in each new workspace, typed in Drakkar, such as `uv sync`.
     ///
-    /// Used when the repository has no `.drakkar/workspace.json` and nothing waits in ``pendingCommands``;
+    /// Used when the repository has no `.drakkar/workspace.json` and no setup waits in ``pendingCommands``;
     /// it runs without asking unless ``commandsCheckScripts``.
     package var setupCommand: String?
     /// Command run in a workspace before it is removed, typed in Drakkar.
     package var teardownCommand: String?
     /// Patterns of untracked files copied into a new workspace, `nil` for the defaults.
     package var copyPaths: [String]?
-    /// A setup and teardown the user did not type, waiting for Allow; while there they stand in for
-    /// ``setupCommand`` and ``teardownCommand`` and run only once approved.
+    /// A setup or teardown the user did not type, or both, waiting for Allow; while there each stands in
+    /// for ``setupCommand`` or ``teardownCommand`` and the pair runs only once approved.
     package var pendingCommands: PendingWorkspaceCommands?
     /// True when ``setupCommand`` and ``teardownCommand`` are ones the user allowed rather than typed.
     ///
