@@ -861,9 +861,11 @@ private final class ReviewHeader: Surface {
         dot.isHidden = dot.style == .idle || dot.style == .hidden
         dot.showsHalo = dot.style == .working
         name.stringValue = store.name(of: target)
-        // An agent's copy names the copy it was made from; a workspace shows only its name, child or not
-        // (`Git.dc.html`, "Агенты создают воркспейсы").
-        let madeFrom = target.ownerName != nil ? target.parentPath.flatMap(project.workspace(at:)) : nil
+        // An agent's copy names the copy it was made from; a child workspace its parent, `in login-redirect`,
+        // whoever made it (`Git.dc.html`, "Агенты создают воркспейсы").
+        let madeFrom =
+            target.ownerName != nil
+            ? target.parentPath.flatMap(project.workspace(at:)) : project.mergeParent(of: target)
         parent.stringValue = madeFrom.map { "in " + store.name(of: $0) } ?? ""
         parent.isHidden = madeFrom == nil
         let base = store.compareBase

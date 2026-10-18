@@ -222,6 +222,8 @@ package final class WorkspaceModel: Identifiable {
     var markerParentID: UUID?
     /// The id of its own marker, `nil` until the inventory lists it.
     var markerID: UUID?
+    /// The branch its marker says it was made on, `nil` without a marker.
+    package internal(set) var markerBranch: String?
     /// The branch of the parent when the workspace was made, from its marker.
     package internal(set) var parentBranch: String?
     /// What the workspace was made to do, from its marker.
@@ -373,15 +375,19 @@ package final class WorkspaceModel: Identifiable {
         if !isWorkspace, parentPath != parent { parentPath = parent }
         if lock != entry.lock { lock = entry.lock }
         if self.availability != availability { self.availability = availability }
-        if let marker = entry.marker {
-            if linkID != marker.linkID { linkID = marker.linkID }
-            if let block = marker.ports { update(ports: block) }
-            if markerID != marker.id { markerID = marker.id }
-            if markerParentID != marker.parentID { markerParentID = marker.parentID }
-            let requester = CopyRequester(pane: marker.paneID, session: marker.sessionID)
-            if self.requester != requester { self.requester = requester }
-            update(origin: WorkspaceOrigin(marker: marker))
-        }
+        if let marker = entry.marker { update(marker: marker) }
+    }
+
+    /// Takes what its marker records: link, ports, ids, the branch it was made on, who asked, its origin.
+    private func update(marker: DrakkarWorktreeMarker) {
+        if linkID != marker.linkID { linkID = marker.linkID }
+        if let block = marker.ports { update(ports: block) }
+        if markerID != marker.id { markerID = marker.id }
+        if markerBranch != marker.branch { markerBranch = marker.branch }
+        if markerParentID != marker.parentID { markerParentID = marker.parentID }
+        let requester = CopyRequester(pane: marker.paneID, session: marker.sessionID)
+        if self.requester != requester { self.requester = requester }
+        update(origin: WorkspaceOrigin(marker: marker))
     }
 
     /// Takes the block of ports its marker holds, or was just given.

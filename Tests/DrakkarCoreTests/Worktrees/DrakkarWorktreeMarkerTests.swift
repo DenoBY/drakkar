@@ -127,15 +127,26 @@ struct DrakkarWorktreeMarkerTests {
         #expect(SubagentCopy.agentID(name: "wf_27dbab16-c23-1") == nil)
     }
 
-    @Test("A copy's row is named by its own branch; the hook's branch or a detached HEAD keep the folder")
+    @Test("A copy's row is named by a branch other than the one it was made on; else, or detached, the folder")
     func copyRowName() {
-        #expect(SubagentCopy.rowName(branch: "fix/io", folder: "agent-a19") == "fix/io")
-        #expect(SubagentCopy.rowName(branch: "drakkar/agent-a19", folder: "agent-a19") == "agent-a19")
+        func name(_ branch: String?, madeOn: String?, folder: String = "agent-a19") -> String {
+            SubagentCopy.rowName(branch: branch, madeOn: madeOn, folder: folder)
+        }
+        // With a marker: its branch decides.
+        #expect(name("fix/io", madeOn: "drakkar/agent-a19") == "fix/io")
+        #expect(name("drakkar/agent-a19", madeOn: "drakkar/agent-a19") == "agent-a19")
+        #expect(name("drakkar/fix-login", madeOn: "drakkar/fix-login", folder: "fix-login") == "fix-login")
+        #expect(name("drakkar/agent-a19", madeOn: "drakkar/fix-login") == "drakkar/agent-a19")
+        #expect(name(nil, madeOn: "drakkar/agent-a19") == "agent-a19")
+        #expect(name("", madeOn: nil) == "agent-a19")
+        // Without one: the branches the hook and Claude Code make keep the folder.
+        #expect(name("drakkar/agent-a19", madeOn: nil) == "agent-a19")
+        #expect(name("drakkar/fix-login", madeOn: nil, folder: "fix-login") == "fix-login")
+        #expect(name("worktree-fix-login", madeOn: nil, folder: "fix-login") == "fix-login")
         let workflow = "wf_27dbab16-c23-1"
-        #expect(SubagentCopy.rowName(branch: "drakkar/" + workflow, folder: workflow) == workflow)
-        #expect(SubagentCopy.rowName(branch: nil, folder: "agent-a19") == "agent-a19")
-        #expect(SubagentCopy.rowName(branch: "", folder: "agent-a19") == "agent-a19")
-        #expect(SubagentCopy.rowName(branch: "drakkar/feature", folder: "agent-a19") == "drakkar/feature")
+        #expect(name("drakkar/" + workflow, madeOn: nil, folder: workflow) == workflow)
+        #expect(name("drakkar/feature", madeOn: nil) == "drakkar/feature")
+        #expect(name("fix/io", madeOn: nil) == "fix/io")
     }
 
     @Test("A folder may be a subagent's copy when it or a parent bears that copy's name or a workflow copy's")

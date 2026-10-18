@@ -36,13 +36,21 @@ package enum SubagentCopy {
     ///
     /// - Parameters:
     ///   - branch: The branch the copy is on; `nil` on a detached HEAD.
+    ///   - madeOn: The branch its marker says it was made on; `nil` without a marker.
     ///   - folder: The copy's folder name, such as `agent-a19`.
-    /// - Returns: `fix/io` for a branch of the agent's own; `folder` on the hook's `drakkar/agent-…` or
-    ///   `drakkar/wf_…` branch, which says no more than the folder, and on a detached HEAD.
-    package static func rowName(branch: String?, folder: String) -> String {
-        guard let branch, !branch.isEmpty, !isCopyBranch(branch) else { return folder }
-        return branch
+    /// - Returns: `fix/io` for a branch other than the one it was made on; `folder` while it is still on
+    ///   that branch, which says no more than the folder, and on a detached HEAD. Without a marker, the
+    ///   branches the hook and Claude Code make count as that one: `drakkar/<folder>`,
+    ///   `worktree-<folder>`, `drakkar/agent-…`, `drakkar/wf_…`.
+    package static func rowName(branch: String?, madeOn: String?, folder: String) -> String {
+        guard let branch, !branch.isEmpty else { return folder }
+        if let madeOn { return branch == madeOn ? folder : branch }
+        let made = [branchPrefix + folder, claudeBranchPrefix + folder]
+        return made.contains(branch) || isCopyBranch(branch) ? folder : branch
     }
+
+    /// Claude Code's own branch for a worktree it makes without the hook: `worktree-<name>`.
+    package static let claudeBranchPrefix = "worktree-"
 
     /// Returns whether a copy name is one Claude Code gives a workflow's agent.
     package static func isWorkflowName(_ name: String?) -> Bool {
