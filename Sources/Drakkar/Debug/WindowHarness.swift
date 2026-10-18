@@ -19,8 +19,13 @@ import Foundation
 /// worktrees (agents' copies, a missing workspace and EXTERNAL, closed),
 /// worktrees-open (the same, every group open), worktrees-many (thirty copies under docs-update, two of
 /// them with work; main holds one tab of claude and a shell, docs-update two tabs), worktrees-cleanup
-/// (the same with Clean up's confirmation open), wssettings, wssettings-repo, runsetup, setupskipped,
-/// setupfailed, shareddb-dialog and shareddb-strip (a `.env` that names a database, no setup),
+/// (the same with Clean up's confirmation open), wssettings, wssettings-repo, wssettings-agent (claude saved
+/// setup, teardown and the copy list with `save_workspace_settings` while the sheet was open: Waiting for
+/// Allow), wssettings-project (the settings in `.drakkar/workspace.json`), wssettings-moveback (the same
+/// with This Mac pressed: Move settings back to this Mac?), setupquestion (⌘N in a project never set up
+/// with an ignored `vendor/`: Set up workspaces for drakkar?), notices-wssetup (claude's
+/// `create_workspaces` in that project, then its `save_workspace_settings`: both notices), runsetup,
+/// setupskipped, setupfailed, shareddb-dialog and shareddb-strip (a `.env` that names a database, no setup),
 /// rowmenu (docs-update's tab closed, its row clicked: sessions to continue) and rowmenu-main (the
 /// main checkout's tabs closed, its row clicked: no sessions), context (status line updates: ring-buffer's
 /// claude at 81% of its context, fix-reattach's at 58%, docs-update's at 7%), notstarted (fix-reattach's
@@ -52,7 +57,8 @@ final class WindowHarness {
             withCopies: state.hasPrefix("worktrees"),
             manyCopies: manyCopies,
             withSessions: state.hasPrefix("rowmenu"),
-            realCommandLines: state == "closepane-live"
+            realCommandLines: state == "closepane-live",
+            asksFirstWorkspaceSetup: state == "setupquestion"
         )
         store = AppStore(services: demo.services)
         if let width = environment["DRAKKAR_HARNESS_SIDEBAR"].flatMap(Double.init) { store.resizeSidebar(to: width) }
@@ -619,6 +625,19 @@ final class WindowHarness {
 
     // MARK: - Workspace settings and setup
 
+    /// The setup of the backend (Laravel) example of `WorkspaceSettings.dc.html`.
+    private static let backendSetup = "composer install\n.drakkar/workspace-db.sh create\nphp artisan migrate --force"
+    private static let backendTeardown = ".drakkar/workspace-db.sh drop"
+    /// Its copy list: `.env*`, and the dependencies claude added.
+    private static let backendCopy = [".env*", "vendor/", "node_modules/"]
+
+    /// True for the states of the workspace settings boards that draw `vendor/` and the agent file
+    /// `CLAUDE.local.md` (`WorkspaceSettings.dc.html`, `NewWorkspace.dc.html`, `AppDialogs.dc.html`).
+    private var showsAgentFileAndVendor: Bool {
+        ["wssettings-agent", "wssettings-project", "wssettings-moveback", "setupquestion", "notices-wssetup"]
+            .contains(state)
+    }
+
     /// The demo project's `.drakkar/workspace.json` and the files its copy list finds.
     private func prepareWorkspaceFiles() {
         let manager = FileManager.default
@@ -632,12 +651,24 @@ final class WindowHarness {
             )
         }
         try? manager.createDirectory(at: path("drakkar/node_modules"), withIntermediateDirectories: true)
+        // The demo's git ignores what `DemoWorkspaceFiles` says it does: these, while they are there.
+        let agentFile = path("drakkar/CLAUDE.local.md")
+        let vendor = path("drakkar/vendor")
+        if showsAgentFileAndVendor {
+            manager.createFile(atPath: agentFile.path(percentEncoded: false), contents: Data("# Local notes\n".utf8))
+            try? manager.createDirectory(at: vendor, withIntermediateDirectories: true)
+        } else {
+            try? manager.removeItem(at: agentFile)
+            try? manager.removeItem(at: vendor)
+        }
         let json: String? =
             switch state {
             case "wssettings-repo": #"{"setup": "uv sync\ncp .env.example .env"}"#
             case "runsetup", "setupskipped":
                 #"{"setup": "uv sync\ncp .env.example .env", "#
                     + #""teardown": "docker compose -p drakkar-$DRAKKAR_WORKSPACE_INDEX down"}"#
+            case "wssettings-project", "wssettings-moveback":
+                Self.json(["setup": Self.backendSetup, "teardown": Self.backendTeardown, "copy": Self.backendCopy])
             default: nil
             }
         guard let json else { return }
@@ -648,8 +679,15 @@ final class WindowHarness {
         )
     }
 
+    /// `object` as JSON text, keys sorted.
+    private static func json(_ object: [String: Any]) -> String? {
+        guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]) else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
     /// Workspace settings, "Run this setup?" and the setup strips; false for other states.
     private func showSetup(_ drakkar: ProjectStore) async -> Bool {
+        if await showWorkspaceSetup(drakkar) { return true }
         switch state {
         case "wssettings", "wssettings-repo":
             if state == "wssettings" {
@@ -683,6 +721,60 @@ final class WindowHarness {
             return false
         }
         return true
+    }
+
+    /// The sheet with an agent's commands or the project file, the first-workspace question and the
+    /// workspace settings notices; false for other states.
+    private func showWorkspaceSetup(_ drakkar: ProjectStore) async -> Bool {
+        switch state {
+        case "wssettings-agent", "wssettings-project", "wssettings-moveback":
+            guard let controller = coordinator.frontController ?? anyController() else { return true }
+            controller.showWorkspaceSettings(for: drakkar)
+            await settle()
+            switch state {
+            case "wssettings-agent":
+                // Saved while the sheet is open: no notice, the sheet reads the save again.
+                let copy = LSPAny.array(Self.backendCopy.map(LSPAny.string))
+                let arguments: [String: LSPAny] = [
+                    "setup": .string(Self.backendSetup), "teardown": .string(Self.backendTeardown), "copy": copy,
+                ]
+                await callTool(WorkspaceSettingsMCPTools.saveWorkspaceSettings, arguments, from: drakkar)
+            case "wssettings-moveback":
+                await pressAccessible("This Mac", in: controller.window)
+            default:
+                break
+            }
+        case "setupquestion":
+            await drakkar.newWorkspace(agent: .claude)
+        case "notices-wssetup":
+            // Not set up yet when the agent makes workspaces; set up by its save after.
+            let task: LSPAny = ["task": "Redirect to the login page", "name": "login-redirect", "type": "feature"]
+            await callTool(DrakkarMCPTools.createWorkspaces, ["tasks": [task]], from: drakkar)
+            await callTool(
+                WorkspaceSettingsMCPTools.saveWorkspaceSettings,
+                ["copy": .array([".env*", "vendor/"])],
+                from: drakkar
+            )
+        default:
+            return false
+        }
+        return true
+    }
+
+    /// Calls Drakkar's MCP tool `tool` as the claude in the main checkout's tab does.
+    private func callTool(_ tool: String, _ arguments: [String: LSPAny], from project: ProjectStore) async {
+        guard let pane = project.mainTabs.lazy.compactMap(\.agentPane).first else { return }
+        _ = await demo.callTool(tool, arguments, agentID: pane.agentID)
+    }
+
+    /// Presses the SwiftUI button of `window` that reads `name`, as VoiceOver would: the Workspace
+    /// settings sheet has no AppKit button to press.
+    private func pressAccessible(_ name: String, in window: NSWindow?) async {
+        guard let window else { return }
+        AccessibleElement.exposeSwiftUI()
+        await settle(0.5)
+        let button = AccessibleElement.all(in: window).first { $0.role == .button && $0.reads(name) }
+        _ = button?.press()
     }
 
     private func anyController() -> ProjectWindowController? {
@@ -723,6 +815,7 @@ private final class DemoServices: Sendable {
     private let git: DemoGit
     private let locator: DemoLocator
     private let worktrees: DemoWorktrees
+    private let hookServer: DemoHookServer
 
     init(
         root: URL,
@@ -730,16 +823,18 @@ private final class DemoServices: Sendable {
         withCopies: Bool,
         manyCopies: Bool = false,
         withSessions: Bool,
-        realCommandLines: Bool = false
+        realCommandLines: Bool = false,
+        asksFirstWorkspaceSetup: Bool = false
     ) {
         git = DemoGit(root: root)
         locator = DemoLocator(claude: claude)
         worktrees = DemoWorktrees(root: root, git: git, withCopies: withCopies, manyCopies: manyCopies)
+        hookServer = DemoHookServer()
         services = StoreServices(
             git: git,
             worktrees: worktrees,
             claudeLocator: locator,
-            hookServer: DemoHookServer(),
+            hookServer: hookServer,
             sessions: DemoSessions(
                 rowMenuFolder: withSessions ? root.appending(path: "drakkar/.worktrees/docs-update") : nil
             ),
@@ -752,8 +847,15 @@ private final class DemoServices: Sendable {
             inventory: worktrees,
             occupancy: DemoOccupancy(),
             ownStatusLine: SandboxHomes(root: root).ownStatusLine,
-            commandLines: realCommandLines ? SystemProcessCommandLines() : DemoCommandLines()
+            commandLines: realCommandLines ? SystemProcessCommandLines() : DemoCommandLines(),
+            workspaceFiles: DemoWorkspaceFiles(),
+            asksFirstWorkspaceSetup: asksFirstWorkspaceSetup
         )
+    }
+
+    /// Runs Drakkar's MCP tool `tool` as the agent in pane `agentID`; `nil` before the app provided them.
+    func callTool(_ tool: String, _ arguments: [String: LSPAny], agentID: String) async -> MCPToolResult? {
+        await hookServer.callTool(tool, arguments, agentID: agentID)
     }
 
     func markMissing(_ name: String) async {
@@ -1119,8 +1221,11 @@ private actor DemoLocator: ClaudeLocator {
     func forget() async {}
 }
 
-private struct DemoHookServer: HookServer {
-    var events: AsyncStream<HookEvent> { AsyncStream { _ in } }
+/// A hook server nothing reaches; it keeps the app's MCP tools so the harness can call them as an agent.
+private actor DemoHookServer: HookServer {
+    private var tools: (any MCPToolHandler)?
+
+    nonisolated var events: AsyncStream<HookEvent> { AsyncStream { _ in } }
 
     func start() async throws(HookServerError) -> HookEndpoint {
         HookEndpoint(url: URL(string: "http://127.0.0.1:9/hook") ?? URL(filePath: "/"), token: "demo")
@@ -1128,9 +1233,32 @@ private struct DemoHookServer: HookServer {
 
     func stop() async {}
     func provideSessionContext(_ provider: @escaping SessionContextProvider) async {}
-    func provideMCPTools(_ handler: any MCPToolHandler) async {}
+    func provideMCPTools(_ handler: any MCPToolHandler) async { tools = handler }
     func provideStatusLine(_ provider: @escaping StatusLineProvider) async {}
     func provideFlowChecks(_ provider: @escaping FlowCheckProvider) async {}
+
+    func callTool(_ tool: String, _ arguments: [String: LSPAny], agentID: String) async -> MCPToolResult? {
+        await tools?.call(tool: tool, arguments: arguments, agentID: agentID)
+    }
+}
+
+/// What the demo project's git would say about its files: the agent roots on disk are ignored, and an
+/// ignored `vendor/` of 133 MB is not copied unless the copy list names it (`NewWorkspace.dc.html`).
+private struct DemoWorkspaceFiles: WorkspaceFileTools {
+    func ignoredAgentRoots(in project: URL) async -> Set<String> {
+        Set(AgentFileSet.claude.roots.filter { Self.exists($0, in: project) })
+    }
+
+    func notCopied(in project: URL, copy: [String]) async -> [NotCopiedEntry] {
+        guard Self.exists("vendor", in: project), !copy.contains(where: { $0.hasPrefix("vendor") }) else { return [] }
+        return [NotCopiedEntry(name: "vendor", isFolder: true, bytes: 133_000_000)]
+    }
+
+    func copyIntoAgentCopy(_ request: AgentCopyFiles) async throws -> CopiedFiles { CopiedFiles() }
+
+    private static func exists(_ name: String, in project: URL) -> Bool {
+        FileManager.default.fileExists(atPath: project.appending(path: name).path(percentEncoded: false))
+    }
 }
 
 private struct DemoSessions: SessionStore {

@@ -6,6 +6,9 @@ import Foundation
 
 /// A workspace from the New workspace form, then deleted from its row's menu.
 ///
+/// The first New workspace of the project asks "Set up workspaces for shop?"; Nothing to set up makes
+/// the workspace and marks the project, so the last ⌘N makes one without asking.
+///
 /// Delete moves the worktree folder to the trash: git keeps the entry, marked `drakkar-trashed` and
 /// prunable, and the branch until the trash is purged (Undo lasts two minutes), so the scenario checks
 /// the trash rather than waiting for the purge.
@@ -14,8 +17,9 @@ enum WorkspaceScenario {
 
     static let scenario = Scenario(
         summary:
-            "New workspace fix-login from the form: worktree, branch, row, tab; the lit row, no tooltip; an agent's "
-            + "workspace listed in WORKSPACES; Delete moves fix-login to the trash"
+            "New workspace fix-login from the form: Set up workspaces for shop? answered Nothing to set up; worktree, "
+            + "branch, row, tab; the lit row, no tooltip; an agent's workspace listed in WORKSPACES; Delete moves "
+            + "fix-login to the trash; the next ⌘N does not ask"
     ) { s in
         let repo = try await s.prepare("Make the repository shop on main") {
             try await s.disk.makeRepository("shop")
@@ -54,11 +58,25 @@ enum WorkspaceScenario {
         }
         await s.shot("new-workspace", of: window)
 
-        var workspace: WorkspaceModel?
-        try await s.step("Click Create workspace", within: .seconds(30)) {
+        try await s.step("Click Create workspace") {
             let dialog = try s.ui.requireDialog("New workspace", in: window)
             try s.user.press(try s.ui.button("Create workspace", in: window, inside: dialog))
         } expect: {
+            // shop was never set up: the first New workspace asks first (`NewWorkspace.dc.html`).
+            let dialog = try s.ui.requireDialog(question, in: window)
+            _ = try s.ui.label("New workspaces get only your branch and agent files.", in: window, inside: dialog)
+            _ = try s.ui.button("Nothing to set up", in: window, inside: dialog)
+            _ = try s.ui.button("Set up…", in: window, inside: dialog)
+            try s.check(project.workspaces.isEmpty, "no workspace made before the answer", got: "one made")
+        }
+        await s.shot("setup-question", of: window)
+
+        var workspace: WorkspaceModel?
+        try await s.step("Click Nothing to set up", within: .seconds(30)) {
+            let dialog = try s.ui.requireDialog(question, in: window)
+            try s.user.press(try s.ui.button("Nothing to set up", in: window, inside: dialog))
+        } expect: {
+            try s.check(s.ui.dialog(question, in: window) == nil, "the question closed", got: "still open")
             let made = try s.found(
                 project.workspaces.first { isFixLogin($0.branch) },
                 "a workspace on a \(name) branch",
@@ -186,7 +204,18 @@ enum WorkspaceScenario {
             try await requireTrashed(made.path, branch: branch, repo: repo, commonDir: commonDir, s: s)
         }
         await s.shot("deleted", of: window)
+
+        try await s.step("Press ⌘N: the answered project does not ask again", within: .seconds(30)) {
+            try s.user.press("n", .command, in: window)
+        } expect: {
+            try s.check(s.ui.dialog(question, in: window) == nil, "no question", got: "“\(question)” asked again")
+            let made = project.workspaces.filter { !isFixLogin($0.branch) && $0.branch?.hasSuffix(agentMade) != true }
+            try s.check(made.count == 1, "a workspace made at once", got: "\(made.count)")
+        }
     }
+
+    /// The question before the first workspace of a project never set up.
+    private static let question = "Set up workspaces for shop?"
 
     /// The folder of `name` deleted outside Drakkar: one block of name, `missing · folder not found` and
     /// Forget · Show where it was, its tab folded into it; Forget removes the row and closes the tab.

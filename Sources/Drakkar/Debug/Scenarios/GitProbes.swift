@@ -16,9 +16,11 @@ extension DiskProbe {
         return repo
     }
 
-    /// Writes `text` to the file at `path` in `repo`, as an editor or an agent would.
+    /// Writes `text` to the file at `path` in `repo`, as an editor or an agent would, making its folders.
     func write(_ text: String, to path: String, in repo: URL) throws {
-        try Data(text.utf8).write(to: repo.appending(path: path))
+        let file = repo.appending(path: path)
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(text.utf8).write(to: file)
     }
 
     /// The text of the file at `path` in `repo`.
