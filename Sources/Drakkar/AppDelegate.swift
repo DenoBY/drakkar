@@ -21,7 +21,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var channel: InstanceChannel?
     /// Folders asked for before the windows were restored: the command line, Finder, a later launch.
     private var requestedFolders: [URL] = []
-    private var launched = false
+    /// True once the saved windows are restored: folders asked for from then on open at once.
+    private(set) var launched = false
     /// The Drakkar this launch hands over to and gives way to while it quits.
     private var handingOver: NSRunningApplication?
     /// Requested folders still opening: Welcome waits for them.
@@ -64,6 +65,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         NSApp.mainMenu = MainMenu.make()
+        if harness == ScenarioRun.harness {
+            runScenario(terminalApp: terminalApp)
+            return
+        }
         if let harness {
             // A harness that did not open quits: the app itself would run on the user's real state.
             guard Harnesses.show(harness, terminalApp: terminalApp) else {
@@ -76,24 +81,54 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Task {
             // Before any service, terminal or language server starts: children inherit this environment.
             await ShellEnvironment.load()
-            launch(terminalApp: terminalApp, settingsStore: settingsStore, folder: folder)
+            launch(terminalApp: terminalApp, settingsStore: settingsStore, environment: .user(folder: folder))
+        }
+    }
+
+    /// Runs the end-to-end scenario `DRAKKAR_SCENARIO` on the app as ``launch(terminalApp:settingsStore:environment:)``
+    /// builds it, everything under the scenario's root; exits with 1 when it cannot run.
+    ///
+    /// Like the other harnesses it holds no data folder: it never meets the user's Drakkar.
+    private func runScenario(terminalApp: TerminalApp) {
+        // The FAIL line says why; a run that did not start must not look like a pass.
+        guard let run = ScenarioRun.requested() else { ScenarioRun.quit(1) }
+        // Before the shell environment is read: the resolving shell and every pane inherit it.
+        for (name, value) in run.environment.processVariables { setenv(name, value, 1) }
+        Task {
+            await ShellEnvironment.load()
+            let environment = run.environment
+            let app = launch(
+                terminalApp: terminalApp,
+                settingsStore: FileSettingsStore(folder: environment.folder),
+                environment: environment
+            )
+            await run.perform(on: ScenarioApp(delegate: self, launched: app))
         }
     }
 
     /// Creates the stores and windows and restores the saved projects.
-    private func launch(terminalApp: TerminalApp, settingsStore: FileSettingsStore, folder: AppSupportFolder) {
-        let store = AppStore(services: Self.makeServices(folder: folder, settings: settingsStore))
+    ///
+    /// - Returns: The stores and terminals it made, which a scenario drives.
+    @discardableResult
+    private func launch(
+        terminalApp: TerminalApp,
+        settingsStore: FileSettingsStore,
+        environment: LaunchEnvironment
+    ) -> LaunchedApp {
+        let folder = environment.folder
+        let store = AppStore(services: Self.makeServices(environment: environment, settings: settingsStore))
         git.install(in: hooks)
         let pool = TerminalPool(app: terminalApp, store: store)
         hooks.sessions = SessionsMode()
         let welcome = WelcomeStore(
             app: store,
             finder: ClaudeProjectScanner(
-                home: ClaudeHome(),
-                worktreesRoot: { @MainActor [store] in
-                    store.settings.worktreesRoot(home: FileManager.default.homeDirectoryForCurrentUser)
+                home: environment.claudeHome,
+                worktreesRoot: { @MainActor [store, environment] in
+                    store.settings.worktreesRoot(home: environment.home)
                 }
-            )
+            ),
+            home: environment.home
         )
         let coordinator = WindowCoordinator(store: store, pool: pool, hooks: hooks, projectList: welcome)
         let locator = LanguageServerLocator.standard()
@@ -165,9 +200,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let folders = requestedFolders
             requestedFolders = []
             if !folders.isEmpty { await openRequested(folders, in: store) }
-            updates.start()
+            if environment.checksForUpdates { updates.start() }
         }
         NSApp.activate()
+        return LaunchedApp(store: store, pool: pool, coordinator: coordinator)
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -381,7 +417,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private nonisolated static let shellLog = Logger(subsystem: "dev.drakkar", category: "terminal")
 
-    private static func makeServices(folder: AppSupportFolder, settings: FileSettingsStore) -> StoreServices {
+    private static func makeServices(environment: LaunchEnvironment, settings: FileSettingsStore) -> StoreServices {
+        let folder = environment.folder
         let runner = SystemProcessRunner()
         let git = CLIGitClient(runner: runner)
         let watcher = SystemFileWatcher()
@@ -400,13 +437,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         return StoreServices(
             git: git,
-            worktrees: GitWorktreeManager(git: git, runner: runner, shell: shell),
-            claudeLocator: LoginShellClaudeLocator(runner: runner),
+            worktrees: environment.worktrees(git: git, runner: runner, shell: shell),
+            claudeLocator: environment.claudeLocator(runner: runner),
             hookServer: LocalHookServer(version: version),
-            sessions: ClaudeSessionStore(home: ClaudeHome(), watcher: watcher),
+            sessions: ClaudeSessionStore(home: environment.claudeHome, watcher: watcher),
             settings: settings,
             appState: FileAppStateStore(folder: folder),
-            notifier: UserNotifier(playSound: playAlert),
+            notifier: environment.notifier(playSound: playAlert),
             fileWatcher: watcher,
             files: SystemFileProbe(),
             writeHookSettings: { endpoint in try HookFiles.write(for: endpoint, in: folder, shim: integration) },
@@ -414,11 +451,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // Without its .zshenv, a zsh pointed at the folder would skip the user's rc files.
             shellIntegration: integrationReady ? integration : nil,
             sleepGuard: SystemSleepGuard(),
-            inventory: GitWorktreeInventory(git: git, claudeHome: ClaudeHome()),
+            inventory: environment.inventory(git: git),
             occupancy: SystemWorktreeOccupancy(runner: runner),
+            ownStatusLine: environment.ownStatusLine,
             flowStore: FileFlowStore(folder: folder, watcher: watcher),
             flowPlugins: FlowPluginWriter(folder: folder),
-            flowImports: FlowPluginImporter(folder: folder, git: git, claudeHome: ClaudeHome().root)
+            flowImports: FlowPluginImporter(folder: folder, git: git, claudeHome: environment.claudeHome.root)
         )
     }
 

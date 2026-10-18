@@ -1,0 +1,12 @@
+#!/bin/sh
+# Stands in for claude in the end-to-end scenarios (Scripts/scenarios.sh): an
+# interactive program that prints a prompt, reads lines and answers each with
+# the same text, and runs until its terminal goes away. No network, no hooks;
+# the arguments Drakkar passes (--session-id, --settings, ...) are ignored.
+#
+# The scenarios look for these two texts (FakeClaude in
+# Sources/Drakkar/Debug/Scenarios/Scenarios.swift); change both together.
+printf '\033[38;5;173m*\033[0m Fake claude is ready\n> '
+while IFS= read -r line; do
+    printf 'Fake claude: done.\n> '
+done

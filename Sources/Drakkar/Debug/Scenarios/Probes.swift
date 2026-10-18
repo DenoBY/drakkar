@@ -1,0 +1,266 @@
+import AppKit
+import DrakkarCore
+import DrakkarServices
+import DrakkarState
+import DrakkarTerminal
+import DrakkarUI
+import Foundation
+
+/// What the app's windows show, read the way a user would look for it: by window, text and title.
+///
+/// Each lookup throws ``ScenarioCheckFailure`` with what it found instead, so a step's `expect` can
+/// simply call it.
+struct UIProbe {
+    let app: ScenarioApp
+
+    // MARK: - Windows
+
+    /// The open project rooted at `root`.
+    func project(at root: URL) throws(ScenarioCheckFailure) -> ProjectStore {
+        guard let project = app.store.project(at: root) else {
+            let open = app.store.projects.map(\.project.name)
+            throw ScenarioCheckFailure(
+                expected: "\(root.lastPathComponent) open as a project",
+                actual: open.isEmpty ? "no project open" : "open: \(open.joined(separator: ", "))"
+            )
+        }
+        return project
+    }
+
+    /// The visible project window that shows the project rooted at `root`.
+    func projectWindow(of root: URL) throws(ScenarioCheckFailure) -> NSWindow {
+        let project = try project(at: root)
+        let window = NSApp.windows.first { window in
+            window.isVisible && (window.windowController as? ProjectWindowController)?.project === project
+        }
+        guard let window else {
+            let visible = NSApp.windows.filter(\.isVisible).map { $0.title.isEmpty ? "untitled" : $0.title }
+            throw ScenarioCheckFailure(
+                expected: "a project window showing \(root.lastPathComponent)",
+                actual: visible.isEmpty ? "no window on screen" : "windows: \(visible.joined(separator: ", "))"
+            )
+        }
+        return window
+    }
+
+    // MARK: - Views
+
+    /// Every view on screen in `window`, overlays included.
+    func views(in window: NSWindow) -> [NSView] {
+        guard let content = window.contentView else { return [] }
+        return Self.subtree(content).filter(Self.isOnScreen)
+    }
+
+    /// Text views on screen in `window` that read exactly `text`.
+    func labels(_ text: String, in window: NSWindow) -> [NSTextField] {
+        views(in: window).compactMap { $0 as? NSTextField }.filter { $0.stringValue == text }
+    }
+
+    /// The first text on screen in `window` that reads `text`, searched inside `container` when given.
+    func label(_ text: String, in window: NSWindow, inside container: NSView? = nil) throws(ScenarioCheckFailure)
+        -> NSTextField
+    {
+        let found = labels(text, in: window).first { label in container.map { label.isDescendant(of: $0) } ?? true }
+        guard let found else {
+            throw ScenarioCheckFailure(expected: "“\(text)” on screen", actual: summary(of: window))
+        }
+        return found
+    }
+
+    /// The enabled-or-not button on screen in `window` titled `title`, inside `container` when given.
+    func button(_ title: String, in window: NSWindow, inside container: NSView? = nil) throws(ScenarioCheckFailure)
+        -> ChromeButton
+    {
+        let found = views(in: window).compactMap { $0 as? ChromeButton }.first { button in
+            button.title == title && (container.map { button.isDescendant(of: $0) } ?? true)
+        }
+        guard let found else {
+            throw ScenarioCheckFailure(expected: "a “\(title)” button on screen", actual: summary(of: window))
+        }
+        return found
+    }
+
+    /// The dialog on screen in `window` whose title reads `title`.
+    func dialog(_ title: String, in window: NSWindow) -> DialogView? {
+        views(in: window).compactMap { $0 as? DialogView }.first { dialog in
+            Self.subtree(dialog).contains { ($0 as? NSTextField)?.stringValue == title }
+        }
+    }
+
+    /// The dialog titled `title`, or a failure naming the dialogs there are.
+    func requireDialog(_ title: String, in window: NSWindow) throws(ScenarioCheckFailure) -> DialogView {
+        guard let dialog = dialog(title, in: window) else {
+            throw ScenarioCheckFailure(expected: "the dialog “\(title)”", actual: dialogSummary(in: window))
+        }
+        return dialog
+    }
+
+    /// The sidebar row of the workspace whose name reads `name`.
+    func workspaceRow(_ name: String, in window: NSWindow) throws(ScenarioCheckFailure) -> WorkspaceRowView {
+        let row = views(in: window).compactMap { $0 as? WorkspaceRowView }.first { row in
+            Self.subtree(row).contains { ($0 as? NSTextField)?.stringValue == name }
+        }
+        guard let row else {
+            throw ScenarioCheckFailure(expected: "a sidebar row named “\(name)”", actual: summary(of: window))
+        }
+        return row
+    }
+
+    /// The item of an open pop-up menu in `window` titled `title`, found by its accessibility label.
+    func menuItem(_ title: String, in window: NSWindow) throws(ScenarioCheckFailure) -> NSView {
+        let menus = views(in: window).compactMap { $0 as? PopupMenu }
+        guard !menus.isEmpty else { throw ScenarioCheckFailure(expected: "a menu open", actual: "no menu") }
+        let items = menus.flatMap { Self.subtree($0) }.filter {
+            $0.accessibilityRole() == .menuItem && Self.isOnScreen($0)
+        }
+        guard let item = items.first(where: { $0.accessibilityLabel() == title }) else {
+            throw ScenarioCheckFailure(
+                expected: "“\(title)” in the menu",
+                actual: "menu items: \(items.compactMap { $0.accessibilityLabel() }.joined(separator: " | "))"
+            )
+        }
+        return item
+    }
+
+    // MARK: - Terminals
+
+    /// The terminal of `pane`, once the pool made one.
+    func terminal(of pane: PaneModel) throws(ScenarioCheckFailure) -> TerminalView {
+        guard let terminal = app.pool.existingTerminal(for: pane.id) else {
+            throw ScenarioCheckFailure(expected: "a terminal for the pane", actual: "none yet")
+        }
+        return terminal
+    }
+
+    /// The text on screen in the terminal of `pane`.
+    func screen(of pane: PaneModel) throws(ScenarioCheckFailure) -> String {
+        try terminal(of: pane).readVisibleText() ?? ""
+    }
+
+    // MARK: - Failure texts
+
+    /// The texts on screen in `window`, cut short, for a failure message.
+    func summary(of window: NSWindow) -> String {
+        let texts = views(in: window).compactMap { ($0 as? NSTextField)?.stringValue }.filter { !$0.isEmpty }
+        let unique = texts.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+        let shown = unique.prefix(40).joined(separator: " | ")
+        return unique.isEmpty ? "no text on screen" : "on screen: \(shown)"
+    }
+
+    private func dialogSummary(in window: NSWindow) -> String {
+        let dialogs = views(in: window).compactMap { $0 as? DialogView }
+        guard !dialogs.isEmpty else { return "no dialog" }
+        return dialogs.map { dialog in
+            Self.subtree(dialog).compactMap { ($0 as? NSTextField)?.stringValue }.first { !$0.isEmpty } ?? "untitled"
+        }.joined(separator: ", ")
+    }
+
+    private static func subtree(_ view: NSView) -> [NSView] {
+        [view] + view.subviews.flatMap(subtree)
+    }
+
+    private static func isOnScreen(_ view: NSView) -> Bool {
+        !view.isHiddenOrHasHiddenAncestor && view.window != nil && !view.visibleRect.isEmpty
+    }
+}
+
+/// What is on disk: the scenario's repositories and the processes the panes run.
+struct DiskProbe {
+    /// Where the scenario's repositories go.
+    let repos: URL
+    private let runner = SystemProcessRunner()
+    /// Neither the user's global git config nor the system's: their hooks, signing and templates stay out.
+    private static let isolation = ["GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"]
+    private static let identity = ["-c", "user.name=Drakkar Scenario", "-c", "user.email=scenario@drakkar.dev"]
+
+    /// Makes `repos/<name>` on branch `main` with one commit, as a user's project would be.
+    func makeRepository(_ name: String) async throws -> URL {
+        let folder = repos.appending(path: name, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data("# \(name)\n".utf8).write(to: folder.appending(path: "README.md"))
+        try await git(["init", "-q", "-b", "main"], in: folder)
+        try await git(["add", "-A"], in: folder)
+        try await git(Self.identity + ["commit", "-q", "-m", "Start \(name)"], in: folder)
+        // Resolved as git prints it: /var/folders is /private/var/folders.
+        return try await URL(filePath: git(["rev-parse", "--show-toplevel"], in: folder), directoryHint: .isDirectory)
+    }
+
+    /// Runs git in `folder` and returns its output without the last newline.
+    ///
+    /// - Throws: ``ScenarioCheckFailure`` with git's message when it fails.
+    @discardableResult
+    func git(_ arguments: [String], in folder: URL) async throws -> String {
+        let result = try await runner.run(
+            ProcessRequest(
+                executable: "/usr/bin/git",
+                arguments: arguments,
+                currentDirectory: folder,
+                environment: Self.isolation,
+                timeout: .seconds(20)
+            )
+        )
+        let output = String(bytes: result.stdout, encoding: .utf8) ?? ""
+        guard result.status == 0 else {
+            let message = String(bytes: result.stderr, encoding: .utf8) ?? ""
+            throw ScenarioCheckFailure(
+                expected: "git \(arguments.joined(separator: " ")) to succeed",
+                actual: "status \(result.status): \(message.trimmingCharacters(in: .whitespacesAndNewlines))"
+            )
+        }
+        return output.hasSuffix("\n") ? String(output.dropLast()) : output
+    }
+
+    /// The worktrees git lists for the repository at `folder`, the main checkout first.
+    func worktrees(of folder: URL) async throws -> [Worktree] {
+        GitParser.worktrees(try await git(["worktree", "list", "--porcelain", "-z"], in: folder), relativeTo: folder)
+    }
+
+    /// The local branches of the repository at `folder`.
+    func branches(of folder: URL) async throws -> [String] {
+        try await git(["branch", "--format=%(refname:short)"], in: folder).split(separator: "\n").map(String.init)
+    }
+
+    /// The repository's common git directory.
+    func commonDir(of folder: URL) async throws -> URL {
+        let path = try await git(["rev-parse", "--path-format=absolute", "--git-common-dir"], in: folder)
+        return URL(filePath: path, directoryHint: .isDirectory)
+    }
+
+    /// True while `pid` is a live process.
+    func isRunning(_ pid: Int32) -> Bool {
+        kill(pid, 0) == 0 || errno == EPERM
+    }
+
+    /// The command line `pid` runs, words joined by spaces; empty when it is gone.
+    func commandLine(of pid: Int32) -> String {
+        SystemProcessCommandLines().arguments(of: pid)?.joined(separator: " ") ?? ""
+    }
+
+    /// True when `url` exists.
+    func exists(_ url: URL) -> Bool {
+        FileManager.default.fileExists(atPath: url.path(percentEncoded: false))
+    }
+
+    /// The user's own `~/.zsh_history`, from the user database: the scenario's `HOME` is its own.
+    var userShellHistory: URL {
+        let home = getpwuid(getuid()).flatMap { $0.pointee.pw_dir.map { String(cString: $0) } } ?? NSHomeDirectory()
+        return URL(filePath: home, directoryHint: .isDirectory).appending(path: ".zsh_history")
+    }
+
+    /// Size and modification time of `url`, read without opening it; `nil` when there is no such file.
+    func stamp(of url: URL) -> FileStamp? {
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path(percentEncoded: false)),
+            let size = attributes[.size] as? Int,
+            let modified = attributes[.modificationDate] as? Date
+        else { return nil }
+        return FileStamp(size: size, modified: modified)
+    }
+}
+
+/// What a file looked like, to tell that nothing wrote to it.
+struct FileStamp: Equatable, CustomStringConvertible {
+    let size: Int
+    let modified: Date
+
+    var description: String { "\(size) bytes, modified \(modified.ISO8601Format())" }
+}

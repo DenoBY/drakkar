@@ -1190,6 +1190,21 @@ final class MenuRowView: Surface {
     }
 
     override func mouseDown(with event: NSEvent) {}
+
+    override func isAccessibilityElement() -> Bool { true }
+
+    override func accessibilityRole() -> NSAccessibility.Role? { .menuItem }
+
+    override func accessibilityLabel() -> String? { item.title }
+
+    override func isAccessibilityEnabled() -> Bool { item.isEnabled }
+
+    /// Picks the item as a click without ⇧ does.
+    override func accessibilityPerformPress() -> Bool {
+        guard item.isEnabled, let onPick else { return false }
+        onPick(false)
+        return true
+    }
 }
 
 extension MenuRowView: NSViewToolTipOwner {

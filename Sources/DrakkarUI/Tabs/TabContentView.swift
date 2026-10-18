@@ -106,8 +106,12 @@ final class TabContentView: FlippedView {
     private func reconcile() {
         let tree = tab.tree
         guard tree != builtTree, !bounds.isEmpty else { return }
+        // A pane moved into a new split leaves the window and takes its focus back, which reports it
+        // focused again; the pane the tab chose, such as the new pane of Split right, stays focused.
+        let chosen = tab.focusedPaneID
         defer {
             builtTree = tree
+            if let chosen, tab.panes[chosen] != nil { tab.focusedPaneID = chosen }
             // Panes are built after the first layout, so the focus asked for when the tab was
             // shown found no terminal yet; a visible tab focuses its pane once it exists.
             focus()

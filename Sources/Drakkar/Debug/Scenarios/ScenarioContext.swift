@@ -1,0 +1,170 @@
+import AppKit
+import DrakkarCore
+import Foundation
+
+/// An end-to-end scenario: steps a user takes in the real app, each checked before the next.
+struct Scenario {
+    /// One sentence for `--list`.
+    let summary: String
+    let body: @MainActor (ScenarioContext) async throws -> Void
+}
+
+/// The step that failed; the report already holds its message.
+struct ScenarioStepFailed: Error {
+    let step: String
+}
+
+/// The steps of a scenario as it reads: ``prepare(_:_:)``, ``step(_:within:_:expect:)`` and ``shot(_:of:)``.
+///
+/// ```swift
+/// let repo = try await s.prepare("Make the shop repository") { try await s.disk.makeRepository("shop") }
+/// var window: NSWindow?
+/// try await s.step("Open shop as Finder hands it over") {
+///     s.user.openFromFinder(repo)
+/// } expect: {
+///     window = try s.ui.projectWindow(of: repo)
+/// }
+/// await s.shot("opened", of: window)
+/// ```
+final class ScenarioContext {
+    /// How long a step waits for what its action leads to, unless it says otherwise.
+    static let stepLimit = Duration.seconds(15)
+    /// How long a shot waits for the script's picture.
+    static let shotLimit = Duration.seconds(10)
+
+    let app: ScenarioApp
+    let root: ScenarioRoot
+    /// What the user does: the menu bar, the keyboard, the pointer.
+    let user: UserInput
+    /// What the windows show.
+    let ui: UIProbe
+    /// What is on disk: git and files.
+    let disk: DiskProbe
+    private let recorder: ScenarioRecorder
+    private var shots = 0
+
+    init(app: ScenarioApp, root: ScenarioRoot, recorder: ScenarioRecorder) {
+        self.app = app
+        self.root = root
+        self.recorder = recorder
+        user = UserInput(app: app)
+        ui = UIProbe(app: app)
+        disk = DiskProbe(repos: root.repos)
+    }
+
+    // MARK: - Steps
+
+    /// Sets up what the user has no window for, such as a repository on disk, and returns it.
+    ///
+    /// - Throws: ``ScenarioStepFailed`` when `body` throws.
+    func prepare<Value>(_ title: String, _ body: () async throws -> Value) async throws -> Value {
+        let index = recorder.begin(title, kind: .prepare)
+        do {
+            let value = try await body()
+            recorder.pass(index)
+            return value
+        } catch {
+            recorder.fail(index, message: ScenarioOutput.describe(error))
+            throw ScenarioStepFailed(step: title)
+        }
+    }
+
+    /// Does `action` as the user does it, then waits up to `limit` for `expect` to hold.
+    ///
+    /// - Parameters:
+    ///   - title: What the user does, for the report: `Press ⌘W`.
+    ///   - limit: How long `expect` may take to hold.
+    ///   - action: The user's action; it runs once.
+    ///   - expect: Throws ``ScenarioCheckFailure`` (``check(_:_:got:)``) while what should follow is not
+    ///     there yet; it runs again until it passes or the time is up.
+    /// - Throws: ``ScenarioStepFailed`` when the action throws or `expect` never holds.
+    func step(
+        _ title: String,
+        within limit: Duration = stepLimit,
+        _ action: () async throws -> Void,
+        expect: () async throws -> Void
+    ) async throws {
+        let index = recorder.begin(title, kind: .step)
+        do {
+            try await action()
+        } catch {
+            recorder.fail(index, message: "the action failed: \(ScenarioOutput.describe(error))")
+            throw ScenarioStepFailed(step: title)
+        }
+        if let failure = await ScenarioWait.until(within: limit, expect) {
+            recorder.fail(index, message: ScenarioOutput.describe(failure))
+            throw ScenarioStepFailed(step: title)
+        }
+        recorder.pass(index)
+    }
+
+    /// Asks `Scripts/scenarios.sh` for a picture of `window` and waits for it; one that does not come
+    /// is a note in the report, not a failure.
+    ///
+    /// The request is `shots/<n>-<name>.request` holding the window number, the picture
+    /// `shots/<n>-<name>.png`. Only that window is taken, never the screen.
+    func shot(_ name: String, of window: NSWindow?) async {
+        shots += 1
+        let stem = ScenarioShot.stem(index: shots, name: name)
+        let index = recorder.begin("Screenshot \(stem)", kind: .shot)
+        guard let window, window.isVisible else {
+            recorder.miss(index, message: "no window on screen to take")
+            return
+        }
+        // Terminals draw nothing while their window is covered: the window comes in front of the other
+        // apps' windows for the picture, without the keyboard. On a Space that is not on screen (another
+        // app full screen) it stays covered, and the picture shows its terminals empty.
+        window.orderFrontRegardless()
+        window.displayIfNeeded()
+        let covered = await ScenarioWait.until(within: .seconds(1)) {
+            try check(window.occlusionState.contains(.visible), "the window uncovered", got: "covered")
+        }
+        if covered != nil {
+            recorder.note("\(stem): the window is not on screen (another Space?); its terminals show empty")
+        }
+        let request = root.shots.appending(path: "\(stem).request")
+        let picture = root.shots.appending(path: "\(stem).png")
+        do {
+            // Written whole under another name first: the script must never read half a number.
+            let partial = root.shots.appending(path: "\(stem).request.partial")
+            try Data("\(window.windowNumber)\n".utf8).write(to: partial)
+            try FileManager.default.moveItem(at: partial, to: request)
+        } catch {
+            recorder.miss(index, message: "request not written: \(ScenarioOutput.describe(error))")
+            return
+        }
+        let missing = await ScenarioWait.until(within: Self.shotLimit, every: .milliseconds(200)) {
+            try check(
+                FileManager.default.fileExists(atPath: picture.path(percentEncoded: false)),
+                "\(picture.lastPathComponent)",
+                got: "no picture"
+            )
+        }
+        if missing == nil {
+            recorder.pass(index, file: picture.lastPathComponent)
+        } else {
+            recorder.miss(index, message: "no picture within \(Self.shotLimit.components.seconds) s")
+        }
+    }
+
+    // MARK: - Checks
+
+    /// Throws unless `condition` holds; `actual` says what there is instead.
+    func check(
+        _ condition: Bool,
+        _ expected: @autoclosure () -> String,
+        got actual: @autoclosure () -> String
+    ) throws(ScenarioCheckFailure) {
+        try ScenarioCheckFailure.require(condition, expected(), got: actual())
+    }
+
+    /// Returns `value`, or throws when there is none.
+    func found<Value>(
+        _ value: Value?,
+        _ expected: @autoclosure () -> String,
+        got actual: @autoclosure () -> String = "none"
+    ) throws(ScenarioCheckFailure) -> Value {
+        guard let value else { throw ScenarioCheckFailure(expected: expected(), actual: actual()) }
+        return value
+    }
+}
