@@ -260,14 +260,29 @@ package final class FlowsPageState {
         return line.flatMap(flow.setOf)
     }
 
-    /// Shows or hides the lines of set `id`; hiding them closes its Name and About too.
-    package func toggleExpanded(_ id: String, in flow: String) {
-        let key = Self.key(id, in: flow)
-        if expandedSets.remove(key) == nil {
-            expandedSets.insert(key)
-        } else if openSet == id {
-            openSet(nil, in: flow)
-        }
+    /// Shows the lines of set `id` of `flow`; it never hides them, so it never hides the open line.
+    package func expand(_ id: String, in flow: String) {
+        expandedSets.insert(Self.key(id, in: flow))
+    }
+
+    /// Whether the imported plugin of line `id` of `flow` shows what it holds.
+    package func isPluginExpanded(_ id: String, in flow: String) -> Bool {
+        isExpanded(Self.pluginKey(id), in: flow)
+    }
+
+    /// Shows or hides what the imported plugin of line `id` holds.
+    ///
+    /// Its rows never open, so nothing open goes out of sight. Sets go through
+    /// ``toggleExpanded(_:in:)``, which knows the open line.
+    package func togglePlugin(_ id: String, in flow: String) {
+        let key = Self.key(Self.pluginKey(id), in: flow)
+        if expandedSets.remove(key) == nil { expandedSets.insert(key) }
+    }
+
+    /// The plugin's key among the expanded blocks; a set id never starts with `plugin:`, which is
+    /// not kebab-case.
+    private static func pluginKey(_ id: String) -> String {
+        "plugin:" + id
     }
 
     /// Rename… of set `id`: its lines show and its Name and About open.

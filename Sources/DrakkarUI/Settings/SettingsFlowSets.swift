@@ -294,7 +294,7 @@ struct FlowPluginBlockView: View {
     private var isOn: Bool { line.enabled && !isWaiting }
     /// Expanded plugins share the page's expanded sets under a key no set id can be.
     private var expandKey: String { "plugin:" + line.id }
-    private var isExpanded: Bool { state.isExpanded(expandKey, in: flow.slug) }
+    private var isExpanded: Bool { state.isPluginExpanded(line.id, in: flow.slug) }
     private var menu: String { FlowBlockMenu.prefix + expandKey }
     private var isMenuOpen: Bool { model.openMenu == menu }
 
@@ -346,10 +346,10 @@ struct FlowPluginBlockView: View {
             .accessibilityAddTraits(.isToggle)
             .accessibilityValue(isOn ? "on" : "off")
             HStack(spacing: DesignTokens.Space.s8) {
-                FlowChevron(isExpanded: isExpanded) { state.toggleExpanded(expandKey, in: flow.slug) }
+                FlowChevron(isExpanded: isExpanded) { state.togglePlugin(line.id, in: flow.slug) }
                 Button {
                     model.openMenu = nil
-                    state.toggleExpanded(expandKey, in: flow.slug)
+                    state.togglePlugin(line.id, in: flow.slug)
                 } label: {
                     HStack(spacing: DesignTokens.Space.s8) {
                         Text(status?.plugin?.contents.name ?? line.title)

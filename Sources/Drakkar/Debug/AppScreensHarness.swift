@@ -339,9 +339,9 @@ final class AppScreensHarness {
         case "settings-flows-sets", "settings-flows-set-open", "settings-flows-plugin", "settings-flows-unread":
             model.flowsPage.flow = "strict-review"
             if state == "settings-flows-plugin" {
-                model.flowsPage.toggleExpanded("plugin:team", in: "strict-review")
+                model.flowsPage.togglePlugin("team", in: "strict-review")
             } else {
-                model.flowsPage.toggleExpanded("swift", in: "strict-review")
+                model.flowsPage.expand("swift", in: "strict-review")
             }
             if state == "settings-flows-set-open" {
                 model.flowsPage.openSet("swift", in: "strict-review")
