@@ -25,9 +25,13 @@ package enum DrakkarMCPTools {
             MCPTool(
                 name: createWorkspaces,
                 description: "Create Drakkar workspaces to work on tasks in parallel. Each workspace is a new git "
-                    + "worktree on its own branch `type/name` with its own Claude agent that starts working on the "
-                    + "task immediately. Use when the user asks to split work into tasks, do things in parallel, or "
-                    + "hand a task off to a separate workspace. Pass ALL tasks in a single call.",
+                    + "worktree under the current one, on its own branch `type/name` with its own Claude agent that "
+                    + "starts working on the task immediately; the user reviews it against the current branch and "
+                    + "merges it from Drakkar's sidebar. Use when the user asks to split work into tasks, do things "
+                    + "in parallel, or hand a task off to a separate workspace, and for any task whose result is a "
+                    + "branch of its own to review and merge, a sub-task of the current one included. Scratch work "
+                    + "whose result comes back into the current branch fits a subagent's worktree instead. Pass ALL "
+                    + "tasks in a single call.",
                 inputSchema: [
                     "type": "object",
                     "properties": [
