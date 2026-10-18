@@ -34,6 +34,25 @@ package struct PaneExit: Sendable, Hashable {
     package var date: Date
 }
 
+/// An agent pane whose own workspace was merged and deleted at its request: its claude ended, the last
+/// screen stays until the tab is closed (`Errors.dc.html`, "Вкладка после удаления своего воркспейса").
+package struct PaneRetirement: Sendable, Hashable {
+    /// The workspace's name, `ring-buffer`.
+    package var workspace: String
+    /// The branch it went into, `main`.
+    package var target: String
+    package var date: Date
+
+    package init(workspace: String, target: String, date: Date) {
+        self.workspace = workspace
+        self.target = target
+        self.date = date
+    }
+
+    /// `ring-buffer merged into main and deleted`, the strip's title.
+    package var title: String { "\(workspace) merged into \(target) and deleted" }
+}
+
 /// Why `claude` could not start in a pane.
 package struct ClaudeMissing: Sendable, Hashable {
     /// The path from Settings when that one is wrong; `nil` when the login shell found nothing.
@@ -96,6 +115,8 @@ package final class PaneModel: Identifiable {
     package internal(set) var exit: PaneExit?
     /// When the terminal last refused to start in the pane; `nil` while it runs or has not tried yet.
     package internal(set) var startFailure: Date?
+    /// Set once the pane's own workspace was merged and deleted: nothing runs or starts here again.
+    package internal(set) var retirement: PaneRetirement?
     /// True while a `claude` the user typed in the pane's shell reports through the hooks: the pane
     /// shows an agent, but its process is still the shell.
     package internal(set) var isInShell = false
@@ -128,6 +149,8 @@ package final class PaneModel: Identifiable {
     /// Status for dots and rollups: an agent whose terminal was refused is an error, a starting one
     /// counts as working.
     package var displayStatus: AgentStatus {
+        // Not an error and nothing to wait for: an idle ring, outside the counters.
+        if retirement != nil { return .idle }
         if claudeMissing != nil { return .notFound }
         if isRefusedAgent { return .error }
         return isStarting ? .working : status
@@ -141,6 +164,7 @@ package final class PaneModel: Identifiable {
 
     /// The word next to the dot.
     package var statusWord: String {
+        if retirement != nil { return "merged" }
         if claudeMissing != nil { return displayStatus.word }
         if isRefusedAgent { return "not started" }
         return isStarting ? "starting" : displayStatus.word

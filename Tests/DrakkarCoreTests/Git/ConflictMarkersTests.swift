@@ -47,4 +47,14 @@ struct ConflictMarkersTests {
         #expect(ConflictMarkers.regionStarts(in: "x <<<<<<< y\n>>>>>>> z\n") == [])
         #expect(ConflictMarkers.regionStarts(in: "") == [])
     }
+
+    @Test("A whole conflict needs <<<<<<<, ======= and >>>>>>> lines in order; a quoted marker is none")
+    func wholeConflict() {
+        #expect(ConflictMarkers.wholeConflict(in: "a\n<<<<<<< ws-3\nmine\n=======\ntheirs\n>>>>>>> main\n"))
+        #expect(ConflictMarkers.wholeConflict(in: "<<<<<<<\r\nx\r\n=======\r\ny\r\n>>>>>>>\r\n"))
+        #expect(!ConflictMarkers.wholeConflict(in: "Git writes:\n<<<<<<< HEAD\n"))
+        #expect(!ConflictMarkers.wholeConflict(in: "<<<<<<< HEAD\nx\n>>>>>>> topic\n"))
+        #expect(!ConflictMarkers.wholeConflict(in: ">>>>>>> a\n=======\n<<<<<<< b\n"))
+        #expect(!ConflictMarkers.wholeConflict(in: "<<<<<<<x\n=======\n>>>>>>>\n"))
+    }
 }

@@ -12,6 +12,24 @@ package enum ConflictMarkers {
         return scanner.found
     }
 
+    /// Returns true when `text` holds a whole conflict as `git merge-file` writes it: a `<<<<<<<` line, a
+    /// `=======` line after it and a `>>>>>>>` line after that.
+    ///
+    /// Stricter than ``present(in:)``: an agent file quoting `<<<<<<< HEAD`, or both ends, is no conflict.
+    package static func wholeConflict(in text: String) -> Bool {
+        var seen = 0
+        let markers = ["<<<<<<<", "=======", ">>>>>>>"]
+        // `\r\n` is one Character in Swift: split on any newline, not on `\n`.
+        for line in text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) {
+            let marker = markers[seen]
+            // `=======` stands alone; the other two may carry a label after a space.
+            guard seen == 1 ? line == marker : line == marker || line.hasPrefix(marker + " ") else { continue }
+            seen += 1
+            if seen == markers.count { return true }
+        }
+        return false
+    }
+
     /// Returns the zero-based lines of `text` that open a conflict region: a `<<<<<<<` line with a
     /// `>>>>>>>` line after it, before the next `<<<<<<<`.
     ///

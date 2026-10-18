@@ -182,7 +182,8 @@ extension ProjectStore {
     /// Adds a shell or claude pane next to the focused pane of the active tab, in the same copy.
     @discardableResult
     package func split(_ axis: SplitAxis, kind: AgentKind, in tab: TabModel? = nil) -> PaneModel? {
-        guard let tab = tab ?? activeTab, tab.content == .panes else { return nil }
+        // A retired tab's folder is gone: nothing new runs there.
+        guard let tab = tab ?? activeTab, tab.content == .panes, tab.retirement == nil else { return nil }
         let pane = PaneModel(kind: kind, directory: tab.workspacePath)
         tab.add(pane, beside: tab.focusedPane?.id, axis: axis)
         launch(pane, start: kind == .claude ? .new(sessionID: UUID()) : nil)
@@ -195,7 +196,7 @@ extension ProjectStore {
     ///
     /// - Returns: The new shell pane.
     package func openShellOnTheRight() -> PaneModel? {
-        if let tab = activeTab, tab.content == .panes {
+        if let tab = activeTab, tab.content == .panes, tab.retirement == nil {
             let pane = PaneModel(kind: .shell, directory: tab.workspacePath)
             tab.addRight(pane)
             launch(pane, start: nil)
@@ -422,6 +423,7 @@ extension ProjectStore {
     func removeTab(_ tab: TabModel) {
         let forgetting = dropFromCloseQuestions(tab)
         app?.agentsStopped(tab.orderedPanes)
+        for pane in tab.orderedPanes { review?.dropDeferredDelete(of: pane.agentID, tells: false) }
         if activeTabID == tab.id { activateNeighbor(of: tab) }
         tabs.removeAll { $0 === tab }
         if lastTabIDs[tab.workspacePath] == tab.id { lastTabIDs[tab.workspacePath] = nil }
@@ -470,12 +472,30 @@ extension ProjectStore {
         // Its shell exited, or its agent, while a question about it was open: nothing is left to ask about.
         dropQuestions(aboutPane: pane.id)
         app?.agentsStopped([pane])
+        review?.dropDeferredDelete(of: pane.agentID, tells: false)
         if !tab.remove(pane.id) {
             if !workspace(of: tab).isMain, pane.kind == .claude {
                 workspace(of: tab).lastSessionID = pane.hasTranscript ? pane.sessionID : nil
             }
             removeTab(tab)
         }
+        app?.scheduleSave()
+    }
+
+    /// Keeps `tab` after its own workspace was merged and deleted at its agent's request: the agent's
+    /// pane stays with its last screen under `retirement`, the tab's other panes close with the folder.
+    ///
+    /// Nothing runs there again: no Restart, no shell, and the tab is not saved for the next launch.
+    func retire(_ pane: PaneModel, in tab: TabModel, as retirement: PaneRetirement) {
+        for other in tab.orderedPanes where other !== pane {
+            dropQuestions(aboutPane: other.id)
+            app?.agentsStopped([other])
+            _ = tab.remove(other.id)
+        }
+        app?.agentsStopped([pane])
+        pane.retirement = retirement
+        pane.claudeStatus = nil
+        tab.focusedPaneID = pane.id
         app?.scheduleSave()
     }
 
@@ -573,13 +593,16 @@ extension ProjectStore {
 
     /// The agent ended; its last screen stays with Restart and Open shell here under it.
     package func paneExited(_ pane: PaneModel, code: Int32) {
-        if pane.isInShell {
+        // A retired agent typed in a shell stays the agent its strip names.
+        if pane.isInShell, pane.retirement == nil {
             commandFinished(in: pane)
             return
         }
         // The meter of an agent that is gone would only mislead.
         pane.claudeStatus = nil
         guard pane.kind == .claude, pane.command != nil, pane.exit == nil else { return }
+        // Its turn ended with the process: a deletion waiting for its Stop waits no more.
+        review?.dropDeferredDelete(of: pane.agentID)
         let before = pane.displayStatus
         pane.exit = PaneExit(code: code, date: Date())
         pane.lastActivity = pane.exit?.date
@@ -604,10 +627,12 @@ extension ProjectStore {
 
     /// The terminal asks to close the pane: a shell exited, or a key was pressed after claude exited.
     package func paneRequestedClose(_ pane: PaneModel) {
-        guard let tab = tabs.first(where: { $0.panes[pane.id] === pane }) else { return }
+        // The shell a retired claude was typed in exits too: the strip stays until Close tab.
+        guard pane.retirement == nil, let tab = tabs.first(where: { $0.panes[pane.id] === pane }) else { return }
         if pane.kind == .claude, !pane.isInShell {
-            // ↵ under the exit strip means Restart, as the strip says.
-            if pane.exit != nil { restart(pane) }
+            // ↵ under the exit strip means Restart, as the strip says; under a retired agent's strip it
+            // does nothing, so a stray Return keeps the last answer.
+            if pane.exit != nil, pane.retirement == nil { restart(pane) }
             return
         }
         removePane(pane, from: tab)
@@ -616,7 +641,7 @@ extension ProjectStore {
     /// A command in the pane's shell finished: a `claude` typed there is gone even if it never said
     /// goodbye (killed, crashed), so the pane is a shell again.
     package func commandFinished(in pane: PaneModel) {
-        guard pane.isInShell else { return }
+        guard pane.isInShell, pane.retirement == nil else { return }
         pane.leaveShell()
         app?.scheduleSave()
     }
@@ -624,6 +649,9 @@ extension ProjectStore {
     /// Starts claude again in the pane: the start that could not run, the same session when it has
     /// one, a new one otherwise.
     package func restart(_ pane: PaneModel) {
+        // Its folder is gone: nothing can run there.
+        guard pane.retirement == nil else { return }
+        review?.dropDeferredDelete(of: pane.agentID)
         pane.kind = .claude
         let start: ClaudeStart =
             if let unlaunched = pane.unlaunchedStart {
@@ -638,6 +666,7 @@ extension ProjectStore {
 
     /// Replaces the exited agent with a shell in the same folder.
     package func openShell(in pane: PaneModel) {
+        guard pane.retirement == nil else { return }
         pane.kind = .shell
         launch(pane, start: nil)
     }
