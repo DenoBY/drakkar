@@ -278,53 +278,44 @@ package enum WorktreeHooks {
 
         store=$gitdir/\#(AgentFilesRecord.folderName)
         snapshot=$store/\#(AgentFilesRecord.snapshotFolder)
+        record=$store/\#(AgentFilesRecord.fileName)
 
-        # True when the copy's entry $1 differs from the snapshot's, or only one of them has it.
-        entry_changed() {
-          case $1 in
-            \#(AgentFileCopies.neverCopied)) return 1 ;;
-          esac
-          mine=$path/$1
-          agreed=$snapshot/$1
-          if [ ! -e "$mine" ] && [ ! -L "$mine" ]; then
-            [ -e "$agreed" ] || [ -L "$agreed" ]
-            return
-          fi
-          [ -e "$agreed" ] || [ -L "$agreed" ] || return 0
-          if [ -L "$mine" ] || [ -L "$agreed" ]; then
-            [ -L "$mine" ] && [ -L "$agreed" ] || return 0
-            [ "$(/usr/bin/readlink "$mine")" != "$(/usr/bin/readlink "$agreed")" ]
-            return
-          fi
-          if [ -d "$mine" ] || [ -d "$agreed" ]; then
-            [ -d "$mine" ] && [ -d "$agreed" ] || return 0
-            ! /usr/bin/diff -rq -x .DS_Store "$mine" "$agreed" >/dev/null 2>&1
-            return
-          fi
-          ! /usr/bin/cmp -s "$mine" "$agreed"
-        }
+        # Lists, sorted, the agent files under the folder $1 that the find tests after it match: links
+        # are never followed, the entries never carried are left out. Fails when find does.
+        agent_files_in() (
+          cd "$1" 2>/dev/null || exit 0
+          shift
+          for root in $roots; do
+            [ -e "$root" ] || [ -L "$root" ] || continue
+            found=$(/usr/bin/find "$root" \( \#(neverCompared) \) -prune -o "$@" -print) || exit 1
+            [ -z "$found" ] || printf '%s\n' "$found" | /usr/bin/sort
+          done
+        )
 
         # True when the agent files git ignores differ from what the copy started with or last carried:
-        # each root the record names, a folder root entry by entry, so its never-carried ones stay out.
+        # other files or links, a file's bytes or a link's target; folders count by what they hold, as in
+        # Drakkar. A failed read counts as a change.
         agent_files_changed() {
-          record=$store/\#(AgentFilesRecord.fileName)
           [ -f "$record" ] || return 1
+          roots=
           n=0
           while root=$(/usr/bin/plutil -extract "roots.$n" raw -o - "$record" 2>/dev/null); do
+            roots="$roots $root"
             n=$((n + 1))
-            if [ ! -d "$snapshot/$root" ] || [ -L "$snapshot/$root" ]; then
-              entry_changed "$root" && return 0
-              continue
-            fi
-            [ -d "$path/$root" ] && [ ! -L "$path/$root" ] || return 0
-            for entry in "$path/$root"/* "$path/$root"/.[!.]* "$path/$root"/..?*; do
-              [ -e "$entry" ] || [ -L "$entry" ] || continue
-              entry_changed "$root/${entry##*/}" && return 0
-            done
-            for entry in "$snapshot/$root"/* "$snapshot/$root"/.[!.]* "$snapshot/$root"/..?*; do
-              [ -e "$entry" ] || [ -L "$entry" ] || continue
-              [ -e "$path/$root/${entry##*/}" ] || [ -L "$path/$root/${entry##*/}" ] || return 0
-            done
+          done
+          for kind in '-type l' '! -type d ! -type l'; do
+            # Word splitting makes the find tests of the kind.
+            mine=$(agent_files_in "$path" $kind) || return 0
+            agreed=$(agent_files_in "$snapshot" $kind) || return 0
+            [ "$mine" = "$agreed" ] || return 0
+            [ -n "$mine" ] || continue
+            printf '%s\n' "$mine" | while IFS= read -r name; do
+              if [ "$kind" = '-type l' ]; then
+                [ "$(/usr/bin/readlink "$path/$name")" = "$(/usr/bin/readlink "$snapshot/$name")" ] || exit 1
+              else
+                /usr/bin/cmp -s "$path/$name" "$snapshot/$name" || exit 1
+              fi
+            done || return 0
           done
           return 1
         }
@@ -341,4 +332,12 @@ package enum WorktreeHooks {
         exit 0
 
         """#
+
+    /// `find` operands that match the agent files never compared: the never-carried paths and names.
+    private static var neverCompared: String {
+        let files = AgentFileSet.claude
+        let paths = files.neverCarried.map { "-path '\($0)'" }
+        let names = files.ignoredNames.sorted().map { "-name '\($0)'" }
+        return (paths + names).joined(separator: " -o ")
+    }
 }

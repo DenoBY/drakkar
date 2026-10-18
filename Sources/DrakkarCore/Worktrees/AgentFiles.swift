@@ -20,12 +20,20 @@ package struct AgentFileSet: Sendable, Hashable {
         self.ignoredNames = ignoredNames
     }
 
-    /// Claude Code's: `CLAUDE.md` and `.claude/`, without its own worktrees and the per-workspace
-    /// `settings.local.json`.
+    /// Claude Code's: `CLAUDE.md` and `.claude/`, without the per-workspace `settings.local.json` and
+    /// the runtime state Claude Code keeps there.
+    ///
+    /// That state is what Claude Code 2.1.302 adds to `info/exclude` under `# claude-code-runtime`
+    /// (its worktrees, `/loop`'s scheduled tasks, checkpoints…): it is the copy's own, never an edit.
     package static let claude = AgentFileSet(
         agent: "claude",
         roots: ["CLAUDE.md", ".claude"],
-        neverCarried: [".claude/worktrees", ".claude/settings.local.json"]
+        neverCarried: [
+            ".claude/worktrees", ".claude/settings.local.json", ".claude/scheduled_tasks.lock",
+            ".claude/scheduled_tasks.json", ".claude/routines/.state", ".claude/checkpoints", ".claude/mailbox",
+            ".claude/agent-registry.json", ".claude/agent-memory-local", ".claude/first-run",
+            ".claude/assistant-daemon-state.json",
+        ]
     )
 
     /// The files of every agent Drakkar runs.

@@ -509,7 +509,7 @@ struct SubagentCopiesTests {
         #expect(try await !branchExists(fixture, "drakkar/agent-a16"))
     }
 
-    @Test("A copy with agent files it did not edit goes when its subagent stops, as before")
+    @Test("A copy with agent files it did not edit goes when its subagent stops, Claude Code's runtime state and all")
     func uneditedAgentFilesGo() async throws {
         let fixture = try await fixture()
         try await ignoreAgentFiles(fixture)
@@ -517,6 +517,9 @@ struct SubagentCopiesTests {
         let path = try await makeCopy(fixture, name: "agent-a17")
         let folder = URL(filePath: path, directoryHint: .isDirectory)
         #expect(read(Self.skill, in: folder) == "one\n")
+        // As `/loop` leaves them: the copy's own, never an edit.
+        try fixture.disk.write(".claude/scheduled_tasks.json", "[]\n", in: folder)
+        try fixture.disk.write(".claude/routines/.state/run.json", "{}\n", in: folder)
         await fixture.project.refreshGit()
         send(fixture, .subagentStop, subagent: "a17")
         #expect(await eventuallyOnDisk { !fixture.disk.exists(folder) })

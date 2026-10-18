@@ -177,7 +177,7 @@ enum AgentFileCopies {
     private static var roots: String { files.roots.joined(separator: " ") }
 
     /// `case` patterns of the entries a folder root's copy leaves out.
-    static var neverCopied: String {
+    private static var neverCopied: String {
         (files.neverCarried + files.ignoredNames.sorted().map { "*/" + $0 }).joined(separator: " | ")
     }
 

@@ -133,11 +133,15 @@ extension ProjectStore {
     /// when its agent files are not synced, 1 when they are but could not be read.
     ///
     /// Git holds none of them, so they keep an agent's copy from going clean until they are carried or
-    /// the copy is deleted.
+    /// the copy is deleted. Only the copy and its snapshot are read: the base has no say in what the
+    /// copy would lose.
     func uncarriedAgentFiles(of copy: WorkspaceModel) async -> Int {
-        if let summary = await agentFilesSummary(of: copy) { return summary.copyChanges.count }
-        // A failed scan must not pass for no edits.
-        return await services.agentFiles.record(of: copy.path) == nil ? 0 : 1
+        do {
+            return try await services.agentFiles.copyChanges(of: copy.path)?.count ?? 0
+        } catch {
+            // Edits may be there unread: keeping the copy loses nothing, removing it might.
+            return 1
+        }
     }
 
     /// The snapshot's, the copy's and the base's version of one agent file of `copy`.

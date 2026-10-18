@@ -500,10 +500,37 @@ struct WorktreeHooksTests {
         try setup.temp.write(#"{"agent": true}"#, to: "agents/main/agent-u2/.claude/settings.local.json")
         try setup.temp.write("nested\n", to: "agents/main/agent-u2/.claude/worktrees/x/file.txt")
         try setup.temp.write("", to: "agents/main/agent-u2/.claude/skills/.DS_Store")
+        // Claude Code's own runtime state, as `/loop` leaves it.
+        try setup.temp.write("[]\n", to: "agents/main/agent-u2/.claude/scheduled_tasks.json")
+        try setup.temp.write("{}\n", to: "agents/main/agent-u2/.claude/routines/.state/run.json")
         let result = try await setup.remove(local)
         #expect(result.succeeded, "\(result.stderrText)")
         #expect(!setup.exists(local), "\(result.stderrText)")
         Self.expectMainIntact(setup)
+    }
+
+    @Test("Remove keeps a copy whose nested link points elsewhere, even at the same bytes: links are not followed")
+    func removeKeepsRetargetedLink() async throws {
+        let setup = try await Setup()
+        try await Self.ignoreClaudeFiles(in: setup)
+        try setup.temp.write("skill\n", to: "my repo/.claude/skills/build/same.md")
+        let link = setup.repo.appending(path: ".claude/skills/build/notes.md").path(percentEncoded: false)
+        try FileManager.default.createSymbolicLink(atPath: link, withDestinationPath: "SKILL.md")
+        let folder = setup.temp.url.appending(path: "agents/main", directoryHint: .isDirectory)
+        let paths = [
+            Self.lastLine(try await setup.create(name: "agent-k1", agentWorktrees: folder)),
+            Self.lastLine(try await setup.create(name: "agent-k2", agentWorktrees: folder)),
+        ]
+        for (path, target) in zip(paths, ["same.md", "../../../../outside.md"]) {
+            let copied = path + "/.claude/skills/build/notes.md"
+            #expect(Self.isLink(copied))
+            try FileManager.default.removeItem(atPath: copied)
+            try FileManager.default.createSymbolicLink(atPath: copied, withDestinationPath: target)
+            let result = try await setup.remove(path)
+            #expect(result.succeeded)
+            #expect(result.stderrText.contains("its agent files changed"), "\(target): \(result.stderrText)")
+            #expect(setup.exists(path))
+        }
     }
 
     @Test("A copy from a workspace with a record takes the workspace's own files and goes back to it")
