@@ -11,6 +11,10 @@ enum Scenarios {
         ("open-project", OpenProjectScenario.scenario),
         ("workspace", WorkspaceScenario.scenario),
         ("split-close", SplitCloseScenario.scenario),
+        ("branch-switch", BranchSwitchScenario.scenario),
+        ("merge-in-progress", MergeInProgressScenario.scenario),
+        ("rebase-in-progress", RebaseInProgressScenario.scenario),
+        ("review-rollback", ReviewRollbackScenario.scenario),
     ])
 
     /// The value of `DRAKKAR_SCENARIO` that prints ``listing`` instead of running a scenario.
