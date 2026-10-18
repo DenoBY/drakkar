@@ -114,7 +114,11 @@ final class WorkspaceSettingsToolBroker {
         let previous = WorkspaceSettingsFields(before)
         let written = WorkspaceSettingsFields(after)
         guard previous != written else { return Saved(undo: nil, note: Self.unchanged) }
-        return Saved(undo: .preferences(previous: previous, written: written), note: Self.savedOnThisMac)
+        // Without the project file a repository's copy list is `.worktreeinclude`'s: `copyPaths` waits behind it.
+        let note =
+            caller.project.workspaceSettings().copyFromRepository
+            ? Self.savedBesideWorktreeInclude : Self.savedOnThisMac
+        return Saved(undo: .preferences(previous: previous, written: written), note: note)
     }
 
     /// Changes `.drakkar/workspace.json`, only while it holds `bytes`; changed commands are named as
@@ -211,6 +215,9 @@ final class WorkspaceSettingsToolBroker {
 
     private static let savedOnThisMac =
         "Saved on this Mac. The copy list applies now; setup and teardown wait for the user's Allow."
+    private static let savedBesideWorktreeInclude =
+        "Saved on this Mac. The copy list is read from \(WorkspaceConfig.worktreeIncludePath); edit that file to "
+        + "change it. Setup and teardown wait for the user's Allow."
     private static let savedToFile =
         "Saved to \(WorkspaceConfig.relativePath). The copy list applies now; setup and teardown wait for the "
         + "user's Allow."

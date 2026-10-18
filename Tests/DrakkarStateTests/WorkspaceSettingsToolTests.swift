@@ -83,6 +83,23 @@ struct WorkspaceSettingsToolTests {
         #expect(fixture.app.workspaceNotices(in: window) == [notice])
     }
 
+    @Test("With .worktreeinclude and no project file the answer says the copy list is read from it")
+    func worktreeInclude() async throws {
+        let root = try projectFolder()
+        try write(WorkspaceConfig.worktreeIncludePath, "vendor/\n", in: root)
+        let fixture = try await fixture(root: root)
+        let result = await fixture.save(["setup": "npm ci", "copy": [".env"]])
+        #expect(!result.isError, "\(result.text)")
+        #expect(
+            try json(result)["note"]?.stringValue
+                == "Saved on this Mac. The copy list is read from .worktreeinclude; edit that file to change it. "
+                + "Setup and teardown wait for the user's Allow."
+        )
+        #expect(fixture.preferences.copyPaths == [".env"])
+        #expect(fixture.project.workspaceSettings().copy == ["vendor/"])
+        #expect(fixture.preferences.pendingCommands?.setup == "npm ci")
+    }
+
     @Test("A field left out stays; a command back to the user's own waits for nothing")
     func leftOut() async throws {
         let fixture = try await fixture(root: try projectFolder())
