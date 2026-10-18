@@ -102,7 +102,8 @@ extension TerminalView: NSTextInputClient {
 
     /// Handles Command and Control keys before the menu sees them.
     ///
-    /// Terminal bindings (⌘C, ⌘V, ⌘+…) run here. Other ⌘/⌃ keys go to the menu
+    /// Terminal bindings (⌘C, ⌘V, ⌘+…) run here; ⌘V with only an image on the
+    /// clipboard sends ⌃V (`pasteImageAsControlV`). Other ⌘/⌃ keys go to the menu
     /// first; when nothing takes them, AppKit calls doCommand and the key is sent
     /// back through `NSApp.sendEvent` so keyDown can encode it. The event timestamp
     /// identifies that second pass.
@@ -110,6 +111,7 @@ extension TerminalView: NSTextInputClient {
         guard event.type == .keyDown, focused, let surface else { return false }
 
         if isBinding(event, surface: surface) {
+            if isPasteKey(event), pasteImageAsControlV() { return true }
             keyDown(with: event)
             return true
         }
@@ -307,6 +309,12 @@ extension TerminalView: NSTextInputClient {
             key.text = pointer
             return ghostty_surface_key_is_binding(surface, key, &flags)
         }
+    }
+
+    /// Whether a bound key is ⌘V, by character or by position: Settings can bind it either way.
+    private func isPasteKey(_ event: NSEvent) -> Bool {
+        let vKeyCode: UInt16 = 0x09  // kVK_ANSI_V
+        return event.charactersIgnoringModifiers == "v" || event.keyCode == vKeyCode
     }
 
     @discardableResult

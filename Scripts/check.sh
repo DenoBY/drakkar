@@ -7,6 +7,10 @@
 set -u
 cd "$(dirname "$0")/.." || exit 1
 
+# Run from a Drakkar tab, the tests would inherit its hook address and agent copies folder
+# and reach the running app and ~/.drakkar.
+for name in $(env | sed -n 's/^\(DRAKKAR_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$name"; done
+
 log=.build/check.log
 mkdir -p .build
 : >"$log"
