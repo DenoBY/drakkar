@@ -70,6 +70,9 @@ package final class ProjectStore: Identifiable {
     package var isGitLogOpen = false
     /// Counts changes of the files that hold workspace settings; open Workspace settings reload on it.
     package internal(set) var workspaceConfigRevision = 0
+    /// How many Workspace settings sheets of the project are open; the UI counts them as they show
+    /// and close. An agent's save shows no notice while one is: the sheet shows the change itself.
+    @ObservationIgnored package var workspaceSettingsOpenCount = 0
     package internal(set) var renaming: RenameTarget?
     /// Workspaces being created, in the order they were asked for; each has a "creating…" row.
     package internal(set) var creatingWorkspaces: [PendingWorkspace] = []

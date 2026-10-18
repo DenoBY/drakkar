@@ -1,0 +1,204 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+import os
+
+/// A notice about a project's workspace settings, shown in the window of the project.
+///
+/// `✻ claude set up workspaces · backend` with Show and Undo after an agent saved them; `Workspaces of
+/// drakkar aren’t set up` after `create_workspaces` made workspaces in a project never set up; or a
+/// follow-up saying an Undo could not be done.
+package struct WorkspaceNotice: Identifiable, Sendable, Hashable {
+    package enum Kind: Sendable, Hashable {
+        /// An agent saved the settings with `save_workspace_settings`: Show opens Workspace settings,
+        /// where its setup and teardown wait for Allow; Undo reverts the change, an
+        /// ``AgentWorkspaceSettingsChange`` id.
+        case agentSaved(change: UUID)
+        /// Workspaces were made in a project never set up: the usual heavy untracked folders and files
+        /// they did not get.
+        case notSetUp(notCopied: [NotCopiedEntry])
+        /// An Undo that could not be done; it offers only Show.
+        case undoFailed
+    }
+
+    package let id: UUID
+    /// The window of the project.
+    package let windowID: UUID
+    /// Root of the project whose settings the notice is about; Show opens its Workspace settings.
+    package let project: URL
+    /// The agent the notice is about, whose mark it shows; `nil` for none.
+    package let agent: AgentKind?
+    package let kind: Kind
+    package let title: String
+    /// `claude in backend · main`; `look at it again` on a follow-up.
+    package let detail: String
+
+    package init(
+        id: UUID = UUID(),
+        windowID: UUID,
+        project: URL,
+        agent: AgentKind?,
+        kind: Kind,
+        title: String,
+        detail: String
+    ) {
+        self.id = id
+        self.windowID = windowID
+        self.project = project
+        self.agent = agent
+        self.kind = kind
+        self.title = title
+        self.detail = detail
+    }
+}
+
+/// The workspace settings kept on this Mac that an agent's save may change, as one value to compare
+/// and put back.
+struct WorkspaceSettingsFields: Sendable, Hashable {
+    var setupCommand: String?
+    var teardownCommand: String?
+    var pendingCommands: PendingWorkspaceCommands?
+    var copyPaths: [String]?
+    var commandsCheckScripts: Bool
+
+    init(_ preferences: ProjectPreferences) {
+        setupCommand = preferences.setupCommand
+        teardownCommand = preferences.teardownCommand
+        pendingCommands = preferences.pendingCommands
+        copyPaths = preferences.copyPaths
+        commandsCheckScripts = preferences.commandsCheckScripts
+    }
+
+    /// Writes these fields into `preferences`, leaving the rest as it is.
+    func apply(to preferences: inout ProjectPreferences) {
+        preferences.setupCommand = setupCommand
+        preferences.teardownCommand = teardownCommand
+        preferences.pendingCommands = pendingCommands
+        preferences.copyPaths = copyPaths
+        preferences.commandsCheckScripts = commandsCheckScripts
+    }
+}
+
+/// What Undo restores after an agent's save of workspace settings, with what the save left, so Undo
+/// never overwrites a later change.
+enum WorkspaceSettingsUndo: Sendable, Hashable {
+    /// Settings kept on this Mac, before and after the save.
+    case preferences(previous: WorkspaceSettingsFields, written: WorkspaceSettingsFields)
+    /// `.drakkar/workspace.json` before the save (`nil` when there was none) and after it, and the
+    /// commands waiting in the preferences that name their author.
+    case file(
+        previous: Data?,
+        written: Data,
+        pendingBefore: PendingWorkspaceCommands?,
+        pendingWritten: PendingWorkspaceCommands?
+    )
+}
+
+/// An agent's save of a project's workspace settings, for Undo.
+struct AgentWorkspaceSettingsChange: Sendable, Hashable {
+    let id: UUID
+    /// Root of the project.
+    let project: URL
+    let undo: WorkspaceSettingsUndo
+}
+
+extension AppStore {
+    /// How many agent saves Undo can still revert.
+    static let workspaceUndoLimit = 20
+
+    /// The workspace settings notices shown in `window`, oldest first.
+    package func workspaceNotices(in window: WindowModel) -> [WorkspaceNotice] {
+        workspaceNotices.filter { $0.windowID == window.id }
+    }
+
+    /// Removes a workspace settings notice: closed, faded or acted on.
+    ///
+    /// Its Undo is kept until newer saves push it out.
+    package func dismissWorkspaceNotice(id: UUID) {
+        guard workspaceNotices.contains(where: { $0.id == id }) else { return }
+        workspaceNotices.removeAll { $0.id == id }
+    }
+
+    /// Undo on a notice of an agent's save: puts the settings back as they were before it, unless they
+    /// changed since; a failure gets a follow-up.
+    package func undoWorkspaceSettings(_ notice: WorkspaceNotice) async {
+        dismissWorkspaceNotice(id: notice.id)
+        guard case .agentSaved(let change) = notice.kind else { return }
+        do {
+            try await revertWorkspaceSettings(change)
+        } catch {
+            Self.workspaceNoticeLog.error(
+                "Workspace settings undo failed: \(String(describing: error), privacy: .private)"
+            )
+            let changed: Bool
+            if case WorkspaceFilesError.changedMeanwhile = error { changed = true } else { changed = false }
+            showWorkspaceNotice(
+                WorkspaceNotice(
+                    windowID: notice.windowID,
+                    project: notice.project,
+                    agent: notice.agent,
+                    kind: .undoFailed,
+                    title: changed
+                        ? "Couldn’t undo: it changed since"
+                        : "Couldn’t undo: \(WorkspaceConfig.relativePath) could not be written",
+                    detail: "look at it again"
+                )
+            )
+        }
+    }
+
+    /// Shows `notice` in its window; an older notice of an agent's save in the same project goes, as
+    /// its Undo would find the settings changed since.
+    func showWorkspaceNotice(_ notice: WorkspaceNotice) {
+        if case .agentSaved = notice.kind {
+            workspaceNotices.removeAll { old in
+                guard case .agentSaved = old.kind else { return false }
+                return PathKey.normalized(old.project) == PathKey.normalized(notice.project)
+            }
+        }
+        workspaceNotices.append(notice)
+    }
+
+    /// Keeps an agent's save of the workspace settings of the project at `root` for a later Undo.
+    ///
+    /// - Returns: The change's id, for the notice.
+    func rememberWorkspaceSettings(_ undo: WorkspaceSettingsUndo, in root: URL) -> UUID {
+        let change = AgentWorkspaceSettingsChange(id: UUID(), project: root, undo: undo)
+        workspaceSettingsChanges.append(change)
+        if workspaceSettingsChanges.count > Self.workspaceUndoLimit {
+            workspaceSettingsChanges.removeFirst(workspaceSettingsChanges.count - Self.workspaceUndoLimit)
+        }
+        return change.id
+    }
+
+    /// Puts back what the change `id` replaced; a change already undone or pushed out does nothing.
+    ///
+    /// - Throws: `WorkspaceFilesError.changedMeanwhile` when the settings are no longer as the agent
+    ///   left them; other `WorkspaceFilesError`s when the file cannot be written.
+    func revertWorkspaceSettings(_ id: UUID) async throws {
+        guard let change = workspaceSettingsChanges.first(where: { $0.id == id }) else { return }
+        let root = change.project
+        switch change.undo {
+        case .preferences(let previous, let written):
+            var entry = preferences(for: root)
+            guard WorkspaceSettingsFields(entry) == written else { throw WorkspaceFilesError.changedMeanwhile }
+            previous.apply(to: &entry)
+            remember(entry)
+        case .file(let previous, let written, let pendingBefore, let pendingWritten):
+            try await WorkspaceFiles.restoreConfig(previous, in: root, expecting: written)
+            // Read after the await: the user may have allowed the commands meanwhile, which stays.
+            var entry = preferences(for: root)
+            if entry.pendingCommands == pendingWritten {
+                entry.pendingCommands = pendingBefore
+                remember(entry)
+            }
+        }
+        workspaceSettingsChanges.removeAll { $0.id == id }
+        if let project = project(at: root) {
+            project.setupCommand = preferences(for: root).setupCommand
+            project.workspaceConfigRevision += 1
+        }
+    }
+
+    private static let workspaceNoticeLog = Logger(subsystem: "dev.drakkar", category: "worktree")
+}

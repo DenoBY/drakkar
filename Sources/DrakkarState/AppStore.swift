@@ -66,6 +66,10 @@ package final class AppStore {
     package internal(set) var windowToFocus: UUID?
     /// Agent notices shown inside Drakkar while it is in front, newest first.
     package internal(set) var notices: [AgentNotice] = []
+    /// Notices about projects' workspace settings, oldest first: an agent's save, a project never set up.
+    package internal(set) var workspaceNotices: [WorkspaceNotice] = []
+    /// Agents' saves of workspace settings Undo can still revert, oldest first.
+    @ObservationIgnored var workspaceSettingsChanges: [AgentWorkspaceSettingsChange] = []
     /// The hook server lost its port, or listens again on a new one; one window shows it.
     package internal(set) var hookNotice: HookServerNotice?
     /// A click on a sidebar row handed to the project that lists the row, which takes it with
