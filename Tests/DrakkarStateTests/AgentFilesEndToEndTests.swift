@@ -292,9 +292,11 @@ struct AgentFilesEndToEndTests {
         #expect(disk.exists(disk.repo().appending(path: "work.txt")))
         #expect(
             review.notice
-                == .failure(
+                == .keptAgentFiles(
                     title: "Merged; \(workspace.name) kept",
-                    detail: "Agent files could not be read. See them in Review."
+                    detail: "Agent files could not be read.",
+                    workspace: workspace.path,
+                    file: nil
                 )
         )
     }

@@ -7,6 +7,9 @@ import Foundation
 /// A workspace's own edit of an agent file git ignores (`CLAUDE.md`): Review lists it under AGENT FILES,
 /// apart from CHANGED FILES, and Carry agent files copies it into the main checkout with the notice
 /// "Agent files updated: 1" (`Git.dc.html`, "Агентские файлы идут с merge").
+///
+/// A new edit not carried waits for "Delete this work too" in Delete; a Merge with Delete of a workspace
+/// whose agent files cannot be read keeps it, and its notice opens it in Review.
 enum AgentFilesScenario {
     static let file = "CLAUDE.md"
     static let original = "# Shop\n\n## Tests\n- Run the tests before you say done.\n"
@@ -14,7 +17,8 @@ enum AgentFilesScenario {
 
     static let scenario = Scenario(
         summary:
-            "A workspace edits its own CLAUDE.md: Review lists it under AGENT FILES; Carry agent files takes it to main"
+            "A workspace edits its own CLAUDE.md: Review lists it under AGENT FILES; Carry agent files takes it to main; "
+            + "Delete of a new edit needs the tick; Merge with Delete keeps a workspace whose agent files cannot be read"
     ) { s in
         let repo = try await s.prepare("Make shop that keeps \(file) out of git, with a \(file)") {
             let repo = try await s.disk.makeGitRepository("shop")
@@ -69,6 +73,90 @@ enum AgentFilesScenario {
         await s.shot("carried", of: window)
 
         try await deleteWithEdits(made, repo: repo, window: window, s: s)
+        try await keptAfterMerge(repo: repo, window: window, project: project, s: s)
+    }
+
+    static let skill = ".claude/skills/build/SKILL.md"
+
+    /// Merge with Delete of a workspace whose agent files cannot be read: the merge goes through, the
+    /// workspace stays, and Open in Review on "Merged; ws-2 kept" shows it in Review.
+    private static func keptAfterMerge(repo: URL, window: NSWindow, project: ProjectStore, s: ScenarioContext)
+        async throws
+    {
+        try await s.prepare("shop keeps a skill in .claude") {
+            try FileManager.default.createDirectory(
+                at: repo.appending(path: skill).deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
+            try s.disk.write("Build it.\n", to: skill, in: repo)
+        }
+        var workspace: WorkspaceModel?
+        try await s.step("Press ⌘N (claude in a new workspace)", within: .seconds(30)) {
+            try s.user.press("n", .command, in: window)
+        } expect: {
+            // The deleted one may still be listed until the next refresh: the new one has a folder.
+            let fresh = project.workspaces.first { s.disk.exists($0.path) }
+            let made = try s.found(fresh, "a new workspace", got: "none")
+            try s.check(made.syncsAgentFiles, "its own agent files, synced", got: "not synced yet")
+            workspace = made
+        }
+        let made = try s.found(workspace, "the new workspace")
+        let skills = made.path.appending(path: skill).deletingLastPathComponent()
+        try await s.prepare("claude commits its work; its skills folder becomes unreadable") {
+            try await s.disk.commit("Add the cart", writing: ["cart.txt": "cart\n"], in: made.path)
+            try FileManager.default.setAttributes(
+                [.posixPermissions: 0],
+                ofItemAtPath: skills.path(percentEncoded: false)
+            )
+        }
+        // The scenario's root is emptied after the run: the folder gets its permissions back either way.
+        defer {
+            try? FileManager.default.setAttributes(
+                [.posixPermissions: 0o755],
+                ofItemAtPath: skills.path(percentEncoded: false)
+            )
+        }
+
+        try await s.step("Press ⌘3 (Review of the workspace)") {
+            try s.user.press("3", .command, in: window)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(project.mode, .review, "the mode")
+            // On once Review has read the commit the workspace is ahead with.
+            let merge = try s.ui.button("Merge into main…", in: window)
+            try s.check(merge.isEnabled, "Merge into main… enabled", got: "disabled")
+        }
+
+        try await s.step("Click Merge into main…") {
+            try s.user.press(try s.ui.button("Merge into main…", in: window))
+        } expect: {
+            _ = try s.ui.requireDialog("Merge into", in: window)
+        }
+
+        try await s.step("Tick Delete workspace after merge and click Merge", within: .seconds(30)) {
+            let dialog = try s.ui.requireDialog("Merge into", in: window)
+            try s.user.press(try s.ui.checkbox("Delete workspace after merge", in: window, inside: dialog))
+            try s.user.press(try s.ui.button("Merge", in: window, inside: dialog))
+        } expect: {
+            _ = try s.ui.label("Merged; \(made.name) kept", in: window)
+            _ = try s.ui.label("Agent files could not be read.", in: window)
+            _ = try s.ui.button("Open in Review", in: window)
+            try s.check(s.disk.exists(made.path), "the workspace kept", got: "deleted")
+            try s.check(s.disk.exists(repo.appending(path: "cart.txt")), "the merge in main", got: "not merged")
+        }
+        await s.shot("kept-after-merge", of: window)
+
+        try await s.step("Press ⌘1 (Workspaces)") {
+            try s.user.press("1", .command, in: window)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
+            _ = try s.ui.button("Open in Review", in: window)
+        }
+
+        try await s.step("Click Open in Review on the notice") {
+            try s.user.press(try s.ui.button("Open in Review", in: window))
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(project.mode, .review, "the mode")
+        }
     }
 
     static let editedAgain = "# Shop\n\n## Tests\n- Run the tests twice.\n"

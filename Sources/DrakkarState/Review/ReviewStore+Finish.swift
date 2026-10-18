@@ -584,9 +584,11 @@ extension ReviewStore {
             let lost = removal.lostAgentFiles.map { lost in
                 lost.summary + (lost.paths.isEmpty ? "" : ": " + lost.paths.joined(separator: ", ")) + "."
             }
-            notice = .failure(
+            notice = .keptAgentFiles(
                 title: "Merged; \(workspace.name) kept",
-                detail: (lost + ["See them in Review."]).joined(separator: " ")
+                detail: lost.joined(separator: " "),
+                workspace: workspace.path,
+                file: removal.lostAgentFiles.first(where: \.isTarget)?.paths.first
             )
             return false
         }
