@@ -476,7 +476,7 @@ private final class RetiredStrip: Surface {
     init() {
         super.init(background: Theme.Color.surfaceChrome)
         dividers = [.top]
-        close.toolTip = "Closes the tab; the session stays in Sessions"
+        close.toolTip = "Closes this tab; the session stays in Sessions"
         close.onPress = { [weak self] in self?.onClose?() }
         [dot, title, time, note, close].forEach(addSubview)
     }

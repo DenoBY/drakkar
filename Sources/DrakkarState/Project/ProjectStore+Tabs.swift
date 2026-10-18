@@ -422,6 +422,7 @@ extension ProjectStore {
     func removeTab(_ tab: TabModel) {
         let forgetting = dropFromCloseQuestions(tab)
         app?.agentsStopped(tab.orderedPanes)
+        for pane in tab.orderedPanes { review?.dropDeferredDelete(of: pane.agentID, tells: false) }
         if activeTabID == tab.id { activateNeighbor(of: tab) }
         tabs.removeAll { $0 === tab }
         if lastTabIDs[tab.workspacePath] == tab.id { lastTabIDs[tab.workspacePath] = nil }
@@ -470,6 +471,7 @@ extension ProjectStore {
         // Its shell exited, or its agent, while a question about it was open: nothing is left to ask about.
         dropQuestions(aboutPane: pane.id)
         app?.agentsStopped([pane])
+        review?.dropDeferredDelete(of: pane.agentID, tells: false)
         if !tab.remove(pane.id) {
             if !workspace(of: tab).isMain, pane.kind == .claude {
                 workspace(of: tab).lastSessionID = pane.hasTranscript ? pane.sessionID : nil
@@ -597,6 +599,8 @@ extension ProjectStore {
         // The meter of an agent that is gone would only mislead.
         pane.claudeStatus = nil
         guard pane.kind == .claude, pane.command != nil, pane.exit == nil else { return }
+        // Its turn ended with the process: a deletion waiting for its Stop waits no more.
+        review?.dropDeferredDelete(of: pane.agentID)
         let before = pane.displayStatus
         pane.exit = PaneExit(code: code, date: Date())
         pane.lastActivity = pane.exit?.date
@@ -644,6 +648,7 @@ extension ProjectStore {
     package func restart(_ pane: PaneModel) {
         // Its folder is gone: nothing can run there.
         guard pane.retirement == nil else { return }
+        review?.dropDeferredDelete(of: pane.agentID)
         pane.kind = .claude
         let start: ClaudeStart =
             if let unlaunched = pane.unlaunchedStart {

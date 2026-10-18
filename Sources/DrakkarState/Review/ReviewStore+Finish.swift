@@ -401,7 +401,8 @@ extension ReviewStore {
     /// agent file the merge did not carry keeps it.
     private static func deletesAfterTurn(_ facts: MergeFacts, asker: MergeAsker) -> Bool {
         guard case .agent(_, true) = asker else { return false }
-        return facts.workspace.agentFileConflicts.isEmpty
+        // The same files the agent's answer counts as not carried.
+        return !facts.workspace.agentFileConflicts.contains { $0.direction == .toBase }
     }
 
     /// Adds `sentence` to the notice of a Delete that did not go through: it keeps saying why, with the
@@ -692,8 +693,12 @@ extension ReviewStore {
             // AGENT FILES in its Review shows the conflict and settles it.
             return "agent file conflict: \(files). Settle it in Review."
         }
-        guard case .agent(let caller, _) = asker else { return nil }
-        return await agentKeeps(workspace, caller: caller)
+        switch asker {
+        case .dialog: return nil
+        case .agent(let caller, _): return await agentKeeps(workspace, caller: caller)
+        // The agent's turn is over: it counts like any other agent there, should it work again.
+        case .turnEnded: return await agentKeeps(workspace, caller: nil)
+        }
     }
 
     /// Returns why a Delete an agent asked for after its merge keeps the workspace.
@@ -703,9 +708,10 @@ extension ReviewStore {
     ///
     /// - Parameters:
     ///   - workspace: The merged workspace.
-    ///   - caller: The pane of the agent that asked: its working is the call itself.
+    ///   - caller: The pane of the agent that asks now: its working is the call itself; `nil` counts every
+    ///     agent.
     /// - Returns: One sentence; `nil` when the workspace may go.
-    private func agentKeeps(_ workspace: WorkspaceModel, caller: String) async -> String? {
+    private func agentKeeps(_ workspace: WorkspaceModel, caller: String?) async -> String? {
         guard let project else { return nil }
         if project.app?.link(of: workspace) != nil {
             return "It is a linked workspace: delete it from Review, where its repositories go together."
@@ -714,10 +720,7 @@ extension ReviewStore {
         if notes > 0 {
             return "It has " + ReviewNaming.plural(notes, "unsent review note", "unsent review notes") + "."
         }
-        let others = project.tabs(for: workspace).flatMap(\.orderedPanes).filter { $0.agentID != caller }
-        if others.contains(where: { $0.kind == .claude && $0.displayStatus.isBusy }) {
-            return "An agent in it is working."
-        }
+        if hasWorkingAgent(in: workspace, besides: caller) { return "An agent in it is working." }
         do {
             let nested = project.inventory.map { project.nested(in: $0, of: workspace.path) } ?? []
             let status = try await project.services.git.status(in: workspace.path).excluding(nested: nested)

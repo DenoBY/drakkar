@@ -618,15 +618,24 @@ package final class AppStore {
         }
         // An agent's child that stopped working may be merged into its parent already.
         if event.name == .stop { project.scheduleMergeChecks(after: [project.workspace(of: tab)]) }
-        // A workspace its own agent merged with `delete` goes once that agent's turn is over.
-        if event.name == .stop || event.name == .stopFailure, let review = project.review,
-            review.deferredDeletes[agentID] != nil
-        {
-            Task { await review.runDeferredDelete(afterTurnOf: agentID) }
-        }
+        followDeferredDelete(event, agentID: agentID, in: project)
         followSubagentCopies(event)
         if wasInShell != pane.isInShell { scheduleSave() }
         statusChanged(of: pane, in: tab, of: project, from: before)
+    }
+
+    /// Deletes a workspace its own agent merged with `delete` once that agent's turn is over (Stop,
+    /// StopFailure); a new prompt or the end of the session first means the turn ended otherwise.
+    private func followDeferredDelete(_ event: HookEvent, agentID: String, in project: ProjectStore) {
+        guard let review = project.review, review.deferredDeletes[agentID] != nil else { return }
+        switch event.name {
+        case .stop, .stopFailure:
+            Task { await review.runDeferredDelete(afterTurnOf: agentID) }
+        case .userPromptSubmit, .sessionEnd:
+            review.dropDeferredDelete(of: agentID)
+        default:
+            break
+        }
     }
 
     /// Notifies a status that needs it, and rings the dots of an event the user does not see, after a

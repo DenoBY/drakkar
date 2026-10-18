@@ -249,6 +249,50 @@ struct MergeWorkspaceToolTests {
         #expect(tab.retirement == nil)
     }
 
+    @Test("A new prompt before the turn's Stop, or right after it, keeps the workspace: a later Stop deletes nothing")
+    func ownDeleteDroppedByNewTurn() async throws {
+        let fixture = try await fixture()
+        let agent = fixture.ownAgent
+        let result = await merge(fixture, ["delete": true], by: agent)
+        #expect(result.text.contains("Deleted when this turn ends."), "\(result.text)")
+        // Esc, then a new prompt: that turn never sent Stop.
+        fixture.disk.app.handle(HookEvent(name: .userPromptSubmit, sessionID: "ws", agentID: agent))
+        guard case .failure(let title, _)? = fixture.review.notice else {
+            Issue.record("expected the kept notice, got \(String(describing: fixture.review.notice))")
+            return
+        }
+        #expect(title == "Merged; \(fixture.workspace.name) kept")
+        fixture.disk.app.handle(HookEvent(name: .stop, sessionID: "ws", agentID: agent))
+        _ = await eventuallyOnDisk { !fixture.review.isRunning }
+        #expect(fixture.disk.exists(fixture.workspace.path))
+
+        // Merged again at once; Stop, and the user types before the deletion starts.
+        try fixture.disk.write("more.txt", "more\n", in: fixture.workspace.path)
+        try await fixture.disk.commitAll("more", in: fixture.workspace.path)
+        await refresh(fixture.project)
+        let again = await merge(fixture, ["delete": true], by: agent)
+        #expect(again.text.contains("Deleted when this turn ends."), "\(again.text)")
+        fixture.disk.app.handle(HookEvent(name: .stop, sessionID: "ws", agentID: agent))
+        fixture.disk.app.handle(HookEvent(name: .userPromptSubmit, sessionID: "ws", agentID: agent))
+        _ = await eventuallyOnDisk { !fixture.review.isRunning }
+        #expect(fixture.disk.exists(fixture.workspace.path))
+        #expect(fixture.project.tabs(for: fixture.workspace).first?.retirement == nil)
+    }
+
+    @Test("A retired pane's agent gets no tools: its workspace is gone")
+    func retiredPaneHasNoTools() async throws {
+        let fixture = try await fixture()
+        _ = await merge(fixture, ["delete": true], by: fixture.ownAgent)
+        fixture.disk.app.handle(HookEvent(name: .stop, sessionID: "ws", agentID: fixture.ownAgent))
+        #expect(await eventuallyOnDisk { !fixture.disk.exists(fixture.workspace.path) })
+        let list = await fixture.broker.call(
+            tool: DrakkarMCPTools.listWorkspaces,
+            arguments: [:],
+            agentID: fixture.ownAgent
+        )
+        #expect(list.isError)
+    }
+
     @Test("A workspace open in Review's Merge dialog is not merged by the tool")
     func refusedUnderOpenDialog() async throws {
         let fixture = try await fixture()
@@ -287,11 +331,12 @@ struct MergeWorkspaceToolTests {
         #expect(read("shared.txt", in: fixture.repo) == "main's\n")
         #expect(disk.exists(fixture.workspace.path))
         #expect(fixture.review.dialog == nil)
-        guard case .failure(let title, _)? = fixture.review.notice else {
+        guard case .failure(let title, let detail)? = fixture.review.notice else {
             Issue.record("expected a notice, got \(String(describing: fixture.review.notice))")
             return
         }
-        #expect(title == "\(fixture.workspace.name) not merged")
+        #expect(title == "Not merged: \(fixture.workspace.name) can’t merge cleanly into main")
+        #expect(detail == "Conflicts: shared.txt (1 conflict).")
     }
 
     @Test("An agent-file conflict merges nothing and marks the file; settled, the next call merges and carries it")

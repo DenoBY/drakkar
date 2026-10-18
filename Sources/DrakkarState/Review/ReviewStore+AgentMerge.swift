@@ -11,11 +11,18 @@ enum MergeAsker {
     /// `caller` is the id of its pane (`X-Drakkar-Agent`): its own working is the call itself.
     /// `deletesAfterTurn` when it merges its own workspace with delete, which goes once its turn ends.
     case agent(caller: String, deletesAfterTurn: Bool = false)
+    /// The Delete an agent asked for with its own workspace's merge, once its turn in `pane` ended: that
+    /// agent counts as working again should it be.
+    case turnEnded(pane: String)
 
-    /// The calling agent's pane; `nil` for the dialog.
+    /// The pane of the agent the deletion is for, whose tab stays when its own workspace goes; `nil` for
+    /// the dialog.
     var caller: String? {
-        if case .agent(let caller, _) = self { return caller }
-        return nil
+        switch self {
+        case .dialog: nil
+        case .agent(let caller, _): caller
+        case .turnEnded(let pane): pane
+        }
     }
 }
 
@@ -45,6 +52,16 @@ enum DeleteAfterMerge {
     case deleted
     /// Kept, for the reason given; `nil` when the workspace went meanwhile.
     case kept(String?)
+}
+
+extension ConflictFile {
+    /// `src/a.swift (2 conflicts)`, `CLAUDE.md (agent file)`: how the conflict notice and the agent's
+    /// answer list it.
+    var label: String {
+        if isAgentFile { return "\(path) (agent file)" }
+        guard let conflicts else { return path }
+        return "\(path) (" + ReviewNaming.plural(conflicts, "conflict", "conflicts") + ")"
+    }
 }
 
 /// What `merge_workspace` did, for the agent's answer.
@@ -138,8 +155,8 @@ extension ReviewStore {
         return await mergeClaimed(workspace, deleteAfter: deleteAfter, caller: caller, report: report)
     }
 
-    /// True when a claude pane of `workspace` other than the caller's works or waits.
-    func hasWorkingAgent(in workspace: WorkspaceModel, besides caller: String) -> Bool {
+    /// True when a claude pane of `workspace` other than the caller's works or waits; `nil` counts all.
+    func hasWorkingAgent(in workspace: WorkspaceModel, besides caller: String?) -> Bool {
         guard let project else { return false }
         return project.tabs(for: workspace).flatMap(\.orderedPanes).contains { pane in
             pane.agentID != caller && pane.kind == .claude && pane.displayStatus.isBusy
@@ -276,16 +293,11 @@ extension ReviewStore {
         if !agentFiles.isEmpty, !conflict.files.contains(where: { !$0.isAgentFile }) {
             report.markers = await joinIntoWorkspace(agentFiles, of: conflict.workspace)
         }
-        let names = conflict.files.map(\.path).joined(separator: ", ")
-        var detail = "Can't merge cleanly into \(conflict.target): \(names)."
-        if report.markers.isEmpty {
-            detail += " Nothing changed."
-        } else {
-            detail +=
-                " Nothing was merged; \(conflict.target)'s lines went into " + report.markers.joined(separator: ", ")
-                + " between conflict markers."
-        }
-        notice = .failure(title: "\(conflict.workspace.name) not merged", detail: detail)
+        // As on the board (`AppDialogs.dc.html`, "Агентские файлы в уведомлениях Merge и Delete", picture 3).
+        notice = .failure(
+            title: "Not merged: \(conflict.workspace.name) can’t merge cleanly into \(conflict.target)",
+            detail: "Conflicts: " + conflict.files.map(\.label).joined(separator: ", ") + "."
+        )
         return report
     }
 
@@ -332,7 +344,8 @@ extension ReviewStore {
     private func deleteMerged(_ facts: MergeFacts, caller: String, afterTurn: Bool = false) async -> DeleteAfterMerge {
         let workspace = facts.workspace
         notice = nil
-        let result = await deleteAfterMerge(.mergeCommit, facts: facts, asker: .agent(caller: caller))
+        let asker: MergeAsker = afterTurn ? .turnEnded(pane: caller) : .agent(caller: caller)
+        let result = await deleteAfterMerge(.mergeCommit, facts: facts, asker: asker)
         if case .deleted = result {
             if afterTurn, case .deleted(let title, let detail, let teardownFailed, let output, _)? = notice {
                 let plain = !teardownFailed && detail.isEmpty
@@ -377,6 +390,22 @@ extension ReviewStore {
             project.finishingByUser.remove(key)
         }
         _ = await deleteMerged(facts, caller: paneID, afterTurn: true)
+    }
+
+    /// Forgets the deletion waiting for the turn of `paneID` to end: the turn ended otherwise (a new
+    /// prompt after Esc, the session or the pane ended, Restart), and a later Stop is another turn's.
+    ///
+    /// The workspace stays merged; a notice says so unless its tab went too.
+    ///
+    /// - Parameters:
+    ///   - paneID: The agent's pane.
+    ///   - tells: Shows "Merged; ws kept" with why.
+    func dropDeferredDelete(of paneID: String, tells: Bool = true) {
+        guard let facts = deferredDeletes.removeValue(forKey: paneID), tells, isCurrent(facts.workspace) else { return }
+        notice = .failure(
+            title: "Merged; \(facts.workspace.name) kept",
+            detail: "Its claude's turn ended without finishing. Delete it from Review."
+        )
     }
 
     /// Lists the agent files a carry into the target left open, and gives those both sides changed in

@@ -91,7 +91,8 @@ final class AgentWorkspaceBroker: MCPToolHandler {
     }
 
     private func info(forAgent agentID: String) -> AgentInfo? {
-        guard let app, let place = app.place(ofAgent: agentID) else { return nil }
+        // A retired pane's workspace is gone: nothing there may act, as main's agent least of all.
+        guard let app, let place = app.place(ofAgent: agentID), place.pane.retirement == nil else { return nil }
         let workspace = place.project.workspace(of: place.tab)
         let environment = place.project.workspaceEnvironment(of: place.tab)
         let name = workspace.isMain ? "main" : environment[WorkspaceEnvironment.workspace] ?? workspace.folderName

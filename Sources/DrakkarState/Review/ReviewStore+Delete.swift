@@ -541,6 +541,12 @@ extension ReviewStore {
         // Read before anything goes: the target is the parent's branch while the parent is listed.
         let mergedInto = snapshot.forcesVerifiedTip(choice) ? mergeTarget(of: workspace).branch : nil
         let keys = Set(snapshot.members.map { PathKey.normalized($0.path) })
+        // An agent's Delete has no dialog that agreed to stop one: read right before the tabs close, as
+        // a prompt typed since the checks would start a turn there.
+        if caller != nil, Self.hasWorkingAgent(in: project.tabs, at: keys) {
+            notice = .failure(title: "Merged; \(workspace.name) kept", detail: "An agent in it is working.")
+            return false
+        }
         let retired = closeTabs(in: keys, of: workspace, retiring: caller)
         for copy in project.copies where keys.contains(PathKey.normalized(copy.path)) {
             if target === copy { pick(project.main) }
@@ -565,6 +571,13 @@ extension ReviewStore {
         // The folder stayed: the agent's pane is an exited claude there, which Restart brings back.
         if !gone { retired?.retirement = nil }
         return gone
+    }
+
+    /// True when a claude pane of the tabs in the folders `keys` works or waits.
+    private static func hasWorkingAgent(in tabs: [TabModel], at keys: Set<String>) -> Bool {
+        tabs.filter { keys.contains(PathKey.normalized($0.workspacePath)) }.flatMap(\.orderedPanes).contains {
+            $0.kind == .claude && $0.displayStatus.isBusy
+        }
     }
 
     /// Closes the tabs in the folders a removal takes: agents must not keep running in folders that are

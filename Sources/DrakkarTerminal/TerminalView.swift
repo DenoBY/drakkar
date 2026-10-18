@@ -104,20 +104,21 @@ package final class TerminalView: NSView {
     /// How long the program may take to end after SIGHUP before its process group gets SIGKILL.
     static let hangUpGrace = Duration.seconds(5)
 
-    /// Ends the program in the terminal as closing the terminal would, SIGHUP to its process group, and
-    /// keeps the surface: its last screen stays and the exit comes as usual.
+    /// Ends what runs in the terminal as closing the terminal would, SIGHUP to the program in front and to
+    /// the session around it (a shell a `claude` was typed in), and keeps the surface: its last screen
+    /// stays and the exit comes as usual.
     ///
-    /// A program still there after ``hangUpGrace`` gets SIGKILL.
+    /// Groups still there after ``hangUpGrace`` get SIGKILL. Drakkar's own session is never signalled.
     package func hangUp() {
         guard !processExited, let pid = foregroundProcessID else { return }
-        let group = getpgid(pid)
-        guard group > 1 else { return }
-        killpg(group, SIGHUP)
+        let session = getsid(pid)
+        let groups = Set([getpgid(pid), session]).filter { $0 > 1 && $0 != getsid(0) && $0 != getpgrp() }
+        for group in groups { killpg(group, SIGHUP) }
         Task { [weak self] in
             try? await Task.sleep(for: Self.hangUpGrace)
-            // Re-check after the wait: the program may have gone, and its group number with it.
-            guard let self, !self.processExited, getpgid(pid) == group else { return }
-            killpg(group, SIGKILL)
+            // Re-check after the wait: the program may have gone, and its group numbers with it.
+            guard let self, !self.processExited, getsid(pid) == session else { return }
+            for group in groups { killpg(group, SIGKILL) }
         }
     }
 

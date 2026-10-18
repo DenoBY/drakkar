@@ -67,7 +67,7 @@ extension AgentWorkspaceBroker {
         case .conflict(let files, let withUncommitted):
             let changed = merge.markers.isEmpty ? "Nothing changed." : "Nothing was merged."
             lines.append("Not merged: \(name) can't merge cleanly into \(target). \(changed)")
-            lines.append("Conflicts: " + files.map(conflictLabel).joined(separator: ", ") + ".")
+            lines.append("Conflicts: " + files.map(\.label).joined(separator: ", ") + ".")
             lines += conflictAdvice(merge, files: files, withUncommitted: withUncommitted)
             return lines.joined(separator: "\n")
         case .merged(let commits, let files):
@@ -100,13 +100,6 @@ extension AgentWorkspaceBroker {
             lines.append("\(name) was kept, not deleted: \(kept)")
         }
         return lines.joined(separator: "\n")
-    }
-
-    /// `src/a.swift (2 conflicts)`, `CLAUDE.md (agent file)`.
-    private static func conflictLabel(_ file: ConflictFile) -> String {
-        if file.isAgentFile { return "\(file.path) (agent file)" }
-        guard let count = file.conflicts else { return file.path }
-        return "\(file.path) (" + ReviewNaming.plural(count, "conflict", "conflicts") + ")"
     }
 
     /// What resolves the conflicts of a merge that did not run.
