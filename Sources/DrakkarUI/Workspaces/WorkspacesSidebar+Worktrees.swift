@@ -7,9 +7,68 @@ private enum UnlockDialogMetrics {
     static let width: CGFloat = 480
 }
 
+/// One `⑂ N agent worktrees` row: the copies of a parent that one tab's claude asked for, or the
+/// parent's own row with the others.
+package struct CopyGroupKey: Hashable {
+    /// The copy the agents' copies were made from: the main checkout or a workspace.
+    package var parentPath: URL
+    /// The tab the row stands under; `nil` for the row under the parent.
+    package var tab: UUID?
+
+    package init(parentPath: URL, tab: UUID? = nil) {
+        self.parentPath = parentPath
+        self.tab = tab
+    }
+
+    /// The row under the parent itself.
+    var parentRow: CopyGroupKey { CopyGroupKey(parentPath: parentPath) }
+}
+
+/// Which `⑂ N agent worktrees` rows are open; all start closed.
+///
+/// A tab's row takes the state of its parent's own row the first time it shows: when a second tab
+/// appears, the copies its claude asked for move out of the parent's row into it, and an open row
+/// starting closed would look as if they vanished.
+package struct CopyGroupOpenness {
+    private var open: Set<CopyGroupKey> = []
+    /// The tabs' rows shown at least once.
+    private var seen: Set<CopyGroupKey> = []
+
+    package init() {}
+
+    /// Notes that the row `key` shows and returns whether it is open.
+    package mutating func show(_ key: CopyGroupKey) -> Bool {
+        if key.tab != nil, seen.insert(key).inserted, open.contains(key.parentRow) {
+            open.insert(key)
+        }
+        return open.contains(key)
+    }
+
+    /// Opens a closed row or closes an open one; returns true when it opened.
+    @discardableResult
+    package mutating func toggle(_ key: CopyGroupKey) -> Bool {
+        if open.remove(key) != nil { return false }
+        open.insert(key)
+        return true
+    }
+
+    /// Opens exactly the rows `keys`.
+    package mutating func open(only keys: some Sequence<CopyGroupKey>) {
+        open = Set(keys)
+        seen.formUnion(open.filter { $0.tab != nil })
+    }
+
+    /// Forgets the rows of tabs other than `tabs`, which no longer exist.
+    package mutating func keepTabs(_ tabs: Set<UUID>) {
+        let gone: (CopyGroupKey) -> Bool = { key in key.tab.map { !tabs.contains($0) } ?? false }
+        open = open.filter { !gone($0) }
+        seen = seen.filter { !gone($0) }
+    }
+}
+
 /// The rows of agents' copies and external worktrees, kept between renders by path.
 final class WorktreeRowCache {
-    var groups: [URL: WorktreeGroupRow] = [:]
+    var groups: [CopyGroupKey: WorktreeGroupRow] = [:]
     var copies: [URL: AgentCopyRow] = [:]
     var actions: [URL: RowActionsView] = [:]
     /// Show where it was · Dismiss under a linked workspace whose other copy is gone.
@@ -25,7 +84,10 @@ final class WorktreeRowCache {
         external = Self.pruned(external, keeping: shown)
     }
 
-    private static func pruned<View: NSView>(_ rows: [URL: View], keeping shown: Set<ObjectIdentifier>) -> [URL: View] {
+    private static func pruned<Key: Hashable, View: NSView>(
+        _ rows: [Key: View],
+        keeping shown: Set<ObjectIdentifier>
+    ) -> [Key: View] {
         rows.filter { _, row in
             if shown.contains(ObjectIdentifier(row)) { return true }
             row.removeFromSuperview()
@@ -37,28 +99,39 @@ final class WorktreeRowCache {
 extension WorkspacesSidebar {
     // MARK: - Agents' copies
 
-    /// Appends `⑂ N agent worktrees` under `parent` and, while it is open, a row per copy, with
-    /// Review · Send to claude · Delete… under the selected one when it is abandoned.
+    /// Appends `⑂ N agent worktrees` under `parent`, or under its tab `tab` with the copies that tab's
+    /// claude asked for, and, while it is open, a row per copy, with Review · Send to claude · Delete…
+    /// under the selected one when it is abandoned.
     ///
-    /// The board shows the links on the selected row only: under every abandoned copy they nearly
-    /// doubled each row of a long list, and the right-click menu holds the same actions.
-    func appendAgentCopies(of parent: WorkspaceModel, project: ProjectStore, into order: inout [Slot]) {
-        let copies = project.agentWorktrees(of: parent)
+    /// Under a tab the rows sit one step in (`Main.dc.html`, "Worktrees", copies under their tab). The
+    /// board shows the links on the selected row only: under every abandoned copy they nearly doubled
+    /// each row of a long list, and the right-click menu holds the same actions.
+    func appendAgentCopies(
+        of parent: WorkspaceModel,
+        madeBy tab: TabModel?,
+        project: ProjectStore,
+        into order: inout [Slot]
+    ) {
+        let copies = project.agentWorktrees(under: parent.path, tab: tab?.id)
         guard !copies.isEmpty else { return }
-        let isOpen = openGroups.contains(parent.path)
-        let group = worktreeRows.groups[parent.path] ?? makeGroupRow(for: parent.path)
+        let key = CopyGroupKey(parentPath: parent.path, tab: tab?.id)
+        let tabIndent = tab == nil ? 0 : WorktreeRowMetrics.tabStep
+        let isOpen = openGroups.show(key)
+        let group = worktreeRows.groups[key] ?? makeGroupRow(for: key)
+        group.tabIndent = tabIndent
         // "N clean · Clean up" shows whenever there are clean copies, open or closed (`Details.dc.html`,
         // clean copies at once); a closed row keeps telling first who works or what is left.
         group.show(
             count: copies.count,
             isOpen: isOpen,
             rollup: isOpen ? nil : Self.rollup(of: copies, in: project),
-            clean: project.cleanCopyCount(under: parent.path)
+            clean: project.cleanCopyCount(under: parent.path, tab: tab?.id)
         )
         order.append(Slot(group, Metrics.subRowHeight, 0))
         guard isOpen else { return }
         for copy in copies {
             let row = worktreeRows.copies[copy.path] ?? makeCopyRow(for: copy)
+            row.tabIndent = tabIndent
             let display = CopyStateDisplay(copy, in: project)
             let mergedHint = "Its changes are already in \(parent.branch ?? parent.name)"
             row.show(
@@ -71,7 +144,9 @@ extension WorkspacesSidebar {
             row.background = isSelected ? Theme.Color.surfaceSelected : nil
             order.append(Slot(row, Metrics.subRowHeight, 0))
             if isSelected, display == .state(.abandoned) {
-                order.append(abandonedActions(for: copy, parent: parent, project: project))
+                let actions = abandonedActions(for: copy, parent: parent, project: project)
+                (actions.view as? RowActionsView)?.tabIndent = tabIndent
+                order.append(actions)
             }
         }
     }
@@ -90,12 +165,12 @@ extension WorkspacesSidebar {
         return "\(owner) · click to review it against \(parentName)"
     }
 
-    private func makeGroupRow(for parentPath: URL) -> WorktreeGroupRow {
+    private func makeGroupRow(for key: CopyGroupKey) -> WorktreeGroupRow {
         let row = WorktreeGroupRow()
-        row.onToggle = { [weak self] in self?.toggleGroup(parentPath) }
-        row.onCleanUp = { [weak self] in self?.confirmCleanup(under: parentPath) }
-        row.onMenu = { [weak self] point in self?.showGroupMenu(for: parentPath, at: point) }
-        worktreeRows.groups[parentPath] = row
+        row.onToggle = { [weak self] in self?.toggleGroup(key) }
+        row.onCleanUp = { [weak self] in self?.confirmCleanup(under: key.parentPath, tab: key.tab) }
+        row.onMenu = { [weak self] point in self?.showGroupMenu(for: key, at: point) }
+        worktreeRows.groups[key] = row
         return row
     }
 
@@ -115,18 +190,21 @@ extension WorkspacesSidebar {
 
     /// Opening a group checks who works in its copies: that walks the user's processes, so it is not
     /// done on every refresh.
-    private func toggleGroup(_ parentPath: URL) {
-        if openGroups.remove(parentPath) == nil {
-            openGroups.insert(parentPath)
-            refreshBusy()
-        }
+    private func toggleGroup(_ key: CopyGroupKey) {
+        if openGroups.toggle(key) { refreshBusy() }
         render()
     }
 
     /// Opens every `⑂ agent worktrees` row and EXTERNAL, as the open pictures of the board show them.
     package func openWorktreeGroups() {
         guard let project else { return }
-        openGroups = Set(project.agentWorktrees.keys)
+        openGroups.open(
+            only: project.agentWorktrees.keys.flatMap { parentPath in
+                let tabs = project.tabs.filter { $0.workspacePath == parentPath }
+                return [CopyGroupKey(parentPath: parentPath)]
+                    + tabs.map { CopyGroupKey(parentPath: parentPath, tab: $0.id) }
+            }
+        )
         isExternalOpen = true
         refreshBusy()
         render()
@@ -145,15 +223,15 @@ extension WorkspacesSidebar {
     // MARK: - Clean up
 
     /// The menu of `⑂ N agent worktrees`: Delete clean copies (N)…, Show folder in Finder.
-    private func showGroupMenu(for parentPath: URL, at point: NSPoint) {
+    private func showGroupMenu(for key: CopyGroupKey, at point: NSPoint) {
         guard let window, let project else { return }
-        let copies = project.agentWorktrees[parentPath] ?? []
-        let clean = project.cleanCopyCount(under: parentPath)
+        let copies = project.agentWorktrees(under: key.parentPath, tab: key.tab)
+        let clean = project.cleanCopyCount(under: key.parentPath, tab: key.tab)
         var delete = MenuItem(
             clean.map { "Delete clean copies (\($0))…" } ?? "Delete clean copies…",
             hint: "The copies with no uncommitted changes whose commits are all in their parent; asks first"
         ) { [weak self] in
-            self?.confirmCleanup(under: parentPath)
+            self?.confirmCleanup(under: key.parentPath, tab: key.tab)
         }
         delete.isEnabled = clean != 0
         let folder = Self.copiesFolder(copies.map(\.path)).map(project.nearestFolder(to:))
@@ -175,15 +253,16 @@ extension WorkspacesSidebar {
         paths.first?.deletingLastPathComponent()
     }
 
-    /// Reads the copies under `parentPath` afresh and asks before Clean up removes the clean ones.
+    /// Reads the copies of the row under `parentPath` (under its tab `tab`) afresh and asks before Clean
+    /// up removes the clean ones.
     ///
     /// One at a time: a second dialog would plan the same copies, and its Delete would find them gone.
-    package func confirmCleanup(under parentPath: URL) {
+    package func confirmCleanup(under parentPath: URL, tab: UUID? = nil) {
         guard let project, !isAskingCleanup else { return }
         isAskingCleanup = true
         Task { @MainActor [weak self, weak project] in
             // Without an overlay host the dialog would not show, and nothing would clear the flag.
-            guard let project, let plan = await project.planCleanup(under: parentPath), !plan.going.isEmpty,
+            guard let project, let plan = await project.planCleanup(under: parentPath, tab: tab), !plan.going.isEmpty,
                 let self, let window = self.window, OverlayHost.of(window) != nil
             else {
                 self?.isAskingCleanup = false

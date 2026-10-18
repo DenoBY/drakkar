@@ -13,6 +13,9 @@ enum WorktreeRowMetrics {
     static let chevronGap: CGFloat = 4
     /// A copy's row: `padding-left: 44px`.
     static let copyIndent: CGFloat = 44
+    /// Under a tab's row the group and its copies sit one step in, the `⑂` under the tab's name:
+    /// `padding-left` 52 and 66 against 30 and 44 (`Main.dc.html`, "Worktrees").
+    static let tabStep: CGFloat = 22
     /// The `⑂` icon: 13 points in a 14-point column.
     static let iconColumn: CGFloat = 14
     static let iconSize: CGFloat = 13
@@ -161,8 +164,8 @@ final class CopyStateView: FlippedView {
     }
 }
 
-/// `⑂ N agent worktrees` under a workspace or YOUR BRANCH: a chevron, the count and either the most
-/// important state of the copies (closed) or `28 clean · Clean up`.
+/// `⑂ N agent worktrees` under a workspace, YOUR BRANCH or one of their tabs: a chevron, the count and
+/// either the most important state of the copies (closed) or `28 clean · Clean up`.
 final class WorktreeGroupRow: Surface, DepthIndented {
     var onToggle: (() -> Void)?
     /// Clean up: asks before removing the clean copies.
@@ -171,6 +174,10 @@ final class WorktreeGroupRow: Surface, DepthIndented {
     var onMenu: ((NSPoint) -> Void)?
     var depthIndent: CGFloat = 0 {
         didSet { if depthIndent != oldValue { needsLayout = true } }
+    }
+    /// ``WorktreeRowMetrics/tabStep`` under a tab's row, 0 under the workspace's.
+    var tabIndent: CGFloat = 0 {
+        didSet { if tabIndent != oldValue { needsLayout = true } }
     }
     private let chevron = IconView(.chevronRight, size: WorktreeRowMetrics.chevronSize)
     private let icon = IconView(.worktree, size: WorktreeRowMetrics.iconSize)
@@ -224,7 +231,7 @@ final class WorktreeGroupRow: Surface, DepthIndented {
         typealias Dims = WorktreeRowMetrics
         let height = bounds.height
         let chevronTop = (height - Dims.chevronSize) / 2
-        let chevronX = depthIndent + Dims.chevronX
+        let chevronX = depthIndent + tabIndent + Dims.chevronX
         chevron.frame = NSRect(x: chevronX, y: chevronTop, width: Dims.chevronSize, height: Dims.chevronSize)
         let iconX = chevronX + Dims.chevronSize + Dims.chevronGap + Dims.gap
         let iconTop = (height - Dims.iconSize) / 2
@@ -306,6 +313,10 @@ final class AgentCopyRow: Surface, DepthIndented {
     var depthIndent: CGFloat = 0 {
         didSet { if depthIndent != oldValue { needsLayout = true } }
     }
+    /// ``WorktreeRowMetrics/tabStep`` under a tab's row, 0 under the workspace's.
+    var tabIndent: CGFloat = 0 {
+        didSet { if tabIndent != oldValue { needsLayout = true } }
+    }
     /// Opens the row menu at a point in window coordinates.
     var onMenu: ((NSPoint) -> Void)?
     private let icon = IconView(.worktree, size: WorktreeRowMetrics.iconSize)
@@ -343,7 +354,7 @@ final class AgentCopyRow: Surface, DepthIndented {
         typealias Dims = WorktreeRowMetrics
         let height = bounds.height
         let inset = (Dims.iconColumn - Dims.iconSize) / 2
-        let copyIndent = depthIndent + Dims.copyIndent
+        let copyIndent = depthIndent + tabIndent + Dims.copyIndent
         icon.frame = NSRect(
             x: copyIndent + inset,
             y: (height - Dims.iconSize) / 2,
@@ -405,6 +416,10 @@ final class RowActionsView: FlippedView, DepthIndented {
     var depthIndent: CGFloat = 0 {
         didSet { if depthIndent != oldValue { needsLayout = true } }
     }
+    /// ``WorktreeRowMetrics/tabStep`` under a copy listed under a tab's row.
+    var tabIndent: CGFloat = 0 {
+        didSet { if tabIndent != oldValue { needsLayout = true } }
+    }
     private var buttons: [ChromeButton] = []
 
     init(indent: CGFloat) {
@@ -439,7 +454,7 @@ final class RowActionsView: FlippedView, DepthIndented {
     /// The links' frames from the left edge, wrapped at `width`.
     private func frames(forWidth width: CGFloat) -> [NSRect] {
         typealias Dims = WorktreeRowMetrics
-        let indent = depthIndent + baseIndent
+        let indent = depthIndent + tabIndent + baseIndent
         var x = indent
         var y: CGFloat = 0
         return buttons.map { button in

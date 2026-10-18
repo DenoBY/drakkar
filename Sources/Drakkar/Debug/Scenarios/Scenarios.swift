@@ -23,6 +23,7 @@ enum Scenarios {
         ("sessions", SessionsScenario.scenario),
         ("settings", SettingsScenario.scenario),
         ("agent-copies", AgentCopiesScenario.scenario),
+        ("tab-rows", TabRowsScenario.scenario),
         ("language-server", LanguageServerScenario.scenario),
     ])
 

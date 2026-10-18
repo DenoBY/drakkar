@@ -42,6 +42,10 @@ package struct DrakkarWorktreeMarker: Sendable, Hashable, Codable {
     package var agentName: String?
     /// The Claude Code session whose agent asked for a subagent's copy.
     package var sessionID: String?
+    /// The Drakkar pane (`DRAKKAR_AGENT_ID`) whose agent asked for a subagent's copy.
+    ///
+    /// Unlike ``sessionID`` it outlives `/clear`. Markers written before the field have none.
+    package var paneID: String?
     /// The first port of the workspace's block; markers written before ports have none.
     package var portBase: Int?
     /// How many ports the block holds.
@@ -67,6 +71,7 @@ package struct DrakkarWorktreeMarker: Sendable, Hashable, Codable {
         createdBy: WorkspaceCreator = .user,
         agentName: String? = nil,
         sessionID: String? = nil,
+        paneID: String? = nil,
         ports: PortBlock? = nil
     ) {
         self.version = version
@@ -83,6 +88,7 @@ package struct DrakkarWorktreeMarker: Sendable, Hashable, Codable {
         self.createdBy = createdBy
         self.agentName = agentName
         self.sessionID = sessionID
+        self.paneID = paneID
         portBase = ports?.base
         portCount = ports?.count
     }
@@ -103,6 +109,7 @@ package struct DrakkarWorktreeMarker: Sendable, Hashable, Codable {
         createdBy = try container.decodeIfPresent(WorkspaceCreator.self, forKey: .createdBy) ?? .user
         agentName = try container.decodeIfPresent(String.self, forKey: .agentName)
         sessionID = try container.decodeIfPresent(String.self, forKey: .sessionID)
+        paneID = try container.decodeIfPresent(String.self, forKey: .paneID)
         portBase = try container.decodeIfPresent(Int.self, forKey: .portBase)
         portCount = try container.decodeIfPresent(Int.self, forKey: .portCount)
     }

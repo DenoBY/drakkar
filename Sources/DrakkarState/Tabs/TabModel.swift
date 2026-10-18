@@ -192,6 +192,14 @@ struct WorkspaceOrigin: Equatable {
     }
 }
 
+/// The `claude` that asked for an agent's copy, as the copy's marker names it.
+struct CopyRequester: Equatable {
+    /// Its pane's ``PaneModel/agentID``; markers written before Drakkar recorded it have none.
+    var pane: String?
+    /// Its session when it asked; `/clear` starts another one in the same pane.
+    var session: String?
+}
+
 /// A working copy shown in the sidebar: the project's own checkout, a workspace, an agent's copy or
 /// another worktree of the repository.
 @Observable
@@ -220,6 +228,8 @@ package final class WorkspaceModel: Identifiable {
     package internal(set) var task: String?
     /// Who asked for the workspace; the user for any other copy.
     package internal(set) var createdBy: WorkspaceCreator = .user
+    /// The `claude` that asked for an agent's copy, from its marker.
+    var requester = CopyRequester()
     /// The lock git keeps on the worktree, `nil` when it is not locked.
     package internal(set) var lock: WorktreeLock?
     /// What keeps the worktree busy, Drakkar's tabs included; `nil` until ``ProjectStore/refreshBusy()``
@@ -364,6 +374,8 @@ package final class WorkspaceModel: Identifiable {
             if let block = marker.ports { update(ports: block) }
             if markerID != marker.id { markerID = marker.id }
             if markerParentID != marker.parentID { markerParentID = marker.parentID }
+            let requester = CopyRequester(pane: marker.paneID, session: marker.sessionID)
+            if self.requester != requester { self.requester = requester }
             update(origin: WorkspaceOrigin(marker: marker))
         }
     }

@@ -58,8 +58,7 @@ struct WorkspaceRowContent: Equatable {
     var byAgent = false
     /// The project a child lives in when it is only there: dimmed, a tag in place of the counts.
     var elsewhere: String?
-    /// `▬ context 81%` on a line under the note: a claude of the row has half its context window or
-    /// more in use.
+    /// `▬ 81%` on a line under the note: a claude of the row has half its context window or more in use.
     var context: ContextMeter?
 
     /// How far in the rows under a workspace at `depth` sit: as far as its own dot.
@@ -252,12 +251,13 @@ package final class WorkspaceRowView: Surface {
             links.frame = NSRect(x: 0, y: linksY, width: bounds.width, height: links.height(forWidth: bounds.width))
         }
         if !contextMeter.isHidden {
-            // Its own line under the note, the bar lined up with the note's text.
+            // Its own line under the note, the bar lined up with the note's text; no wider than it
+            // reads, so its tooltip shows on the meter only.
             let inset = ContextMeterMetrics.labelInset
             contextMeter.frame = NSRect(
                 x: textX + inset,
                 y: top + nameHeight + noteHeight,
-                width: max(0, textWidth - inset),
+                width: min(contextMeter.fittingWidth, max(0, textWidth - inset)),
                 height: meterHeight
             )
         }
@@ -387,7 +387,7 @@ protocol DepthIndented: AnyObject {
     var depthIndent: CGFloat { get set }
 }
 
-/// A tab row under YOUR BRANCH: `❯ shell  2 panes`, `✻ claude  ● working`.
+/// A tab row under YOUR BRANCH: `❯ shell  2 panes`, `✻ claude  ▬ 53%  ● working`.
 package final class TabRowView: Surface, DepthIndented {
     var onOpen: (() -> Void)?
     var depthIndent: CGFloat = 0 {
@@ -397,6 +397,8 @@ package final class TabRowView: Surface, DepthIndented {
     private let name = TextLabel("", font: Typography.row, color: Theme.Color.textBody)
     private let trailing = StatusWordView(diameter: Metrics.dotMedium)
     private let count = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+    /// The tab's context meter, before the status word.
+    private let contextMeter = ContextMeterView()
     private var countText = ""
     private var shortCountText = ""
 
@@ -404,7 +406,8 @@ package final class TabRowView: Surface, DepthIndented {
         super.init(cornerRadius: DesignTokens.Radius.sm)
         glyph.alignment = .center
         showsPointingHand = true
-        [glyph, name, trailing, count].forEach(addSubview)
+        contextMeter.isHidden = true
+        [glyph, name, trailing, count, contextMeter].forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -412,7 +415,10 @@ package final class TabRowView: Surface, DepthIndented {
         fatalError("init(coder:) is not supported")
     }
 
-    func show(tab: TabModel, title: String, isCurrent: Bool) {
+    /// Shows `tab` named `title`; `context` is its meter, `nil` under 50%.
+    func show(tab: TabModel, title: String, isCurrent: Bool, context: ContextMeter?) {
+        contextMeter.isHidden = context == nil
+        if let context { contextMeter.show(context) }
         let agent = tab.primaryKind == .claude
         glyph.stringValue = agent ? "✻" : "❯"
         glyph.color = agent ? Theme.Color.accent : Theme.Color.textMuted
@@ -444,6 +450,18 @@ package final class TabRowView: Surface, DepthIndented {
         if !trailing.isHidden {
             let width = trailing.intrinsicContentSize.width
             trailing.frame = NSRect(x: right - width, y: 0, width: width, height: height)
+            right -= width + DesignTokens.Space.s8
+        }
+        // The meter and the status keep their place in a narrow sidebar: the count and the name give way.
+        if !contextMeter.isHidden {
+            let width = contextMeter.fittingWidth
+            let meterHeight = ContextMeterMetrics.height
+            contextMeter.frame = NSRect(
+                x: right - width,
+                y: (height - meterHeight) / 2,
+                width: width,
+                height: meterHeight
+            )
             right -= width + DesignTokens.Space.s8
         }
         let nameX = tabIndent + Dims.glyphWidth + DesignTokens.Space.s8
