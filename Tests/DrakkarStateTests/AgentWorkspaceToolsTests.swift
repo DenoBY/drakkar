@@ -257,6 +257,12 @@ struct AgentWorkspaceToolsTests {
             instructions.contains("in \(fixture.parent.folderName) of project repo on branch feature/login-redirect")
         )
         #expect(instructions.contains("Its parent is main on branch main"))
+        #expect(
+            instructions.contains(
+                "Drakkar's tools create workspaces, each with its own agent, when the user asks to split work or "
+                    + "hand a task off, and show how each one gets on."
+            )
+        )
     }
 
     // MARK: - Merged children

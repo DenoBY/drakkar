@@ -65,6 +65,30 @@ struct WorktreeEdgeCaseTests {
         #expect(summary.entries.contains { $0.worktree.lastPathComponent == "agent-c2" && $0.lostCommits == 1 })
     }
 
+    @Test("Delete of an agent's copy takes its merged drakkar/agent- branch even with branch deletion off")
+    func copyBranchGoesWithCopy() async throws {
+        let disk = try await DiskWorkspaces()
+        var settings = Settings()
+        settings.deleteBranchWhenMerged = false
+        await disk.app.saveSettings(settings)
+        let repo = disk.repo()
+        let project = await disk.open(repo)
+        let copy = repo.appending(path: ".claude/worktrees/agent-d1", directoryHint: .isDirectory)
+        let folder = copy.path(percentEncoded: false)
+        try await disk.git("worktree", "add", "--quiet", "-b", "drakkar/agent-d1", folder, in: repo)
+        await project.refreshGit()
+        let model = try #require(project.agentWorktrees(of: project.main).first)
+
+        let review = disk.center.store(for: project)
+        await review.beginDelete(model)
+        let facts = try review.deleteDialog()
+        #expect(facts.defaultChoice.deleteBranch == .ifMerged)
+        await review.runDelete(choice: facts.defaultChoice)
+        #expect(!disk.exists(copy))
+        await disk.app.trash.purgeWaiting()
+        #expect(try await disk.git("branch", "--list", "drakkar/agent-d1", in: repo).isEmpty)
+    }
+
     @Test("A squash-merged workspace goes with its branch at the squashed tip")
     func squashMergeDeletes() async throws {
         let disk = try await DiskWorkspaces()

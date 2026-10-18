@@ -39,6 +39,9 @@ package struct TrashedWorktree: Sendable, Hashable, Codable {
     /// parent, a merged child Drakkar removed by itself. `nil` when the user chose the deletion, and in
     /// records written before the field.
     package var mergedInto: String?
+    /// The folder whose HEAD `git branch -d` checks the branch against, such as the workspace an agent's
+    /// copy was made from; `nil` checks in ``projectRoot``, as do records written before the field.
+    package var branchCheckFolder: String?
     package var deletedAt: Date
     /// Shared by everything one Delete trashed: Undo brings them back together.
     package var batch: UUID
@@ -65,11 +68,13 @@ package struct TrashedWorktree: Sendable, Hashable, Codable {
         branchTip: String?,
         deleteBranch: BranchDeletion?,
         mergedInto: String? = nil,
+        branchCheckFolder: String? = nil,
         deletedAt: Date,
         batch: UUID,
         sequence: Int
     ) {
         self.mergedInto = mergedInto
+        self.branchCheckFolder = branchCheckFolder
         version = Self.currentVersion
         self.entry = entry
         self.originalPath = originalPath

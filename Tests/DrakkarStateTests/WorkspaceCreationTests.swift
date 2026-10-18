@@ -402,6 +402,51 @@ struct QuitCopiesTests {
         #expect(harness.store.workingCopies.map(\.name) == ["agent-a4"])
     }
 
+    @Test("A copy's row says working while its subagent runs, and after Esc as Clean up has it; not once it stopped")
+    func copyRowWhileSubagentRuns() async throws {
+        let harness = Harness()
+        let (project, pane) = try #require(await subagentCopy(harness, id: "a6"))
+        let copy = try #require(project.agentWorktrees(of: project.main).first)
+        // Its session is live and Drakkar has not heard of the subagent yet: it may work there.
+        #expect(project.copyState(of: copy) == .working)
+        let runs = harness.store.subagentRuns
+        start(harness, "a6", in: pane)
+        #expect(harness.store.subagentRuns > runs)
+        #expect(project.copyState(of: copy) == .working)
+        harness.store.handle(HookEvent(name: .subagentStop, sessionID: "s1", agentID: pane.agentID, subagentID: "a6"))
+        #expect(project.copyState(of: copy) != .working)
+
+        let other = Harness()
+        let (second, secondPane) = try #require(await subagentCopy(other, id: "a7"))
+        let secondCopy = try #require(second.agentWorktrees(of: second.main).first)
+        start(other, "a7", in: secondPane)
+        #expect(second.copyState(of: secondCopy) == .working)
+        // Esc sends no SubagentStop: the subagent may still work there, so the copy stays out of Clean up.
+        other.store.handle(HookEvent(name: .userPromptSubmit, sessionID: "s1", agentID: secondPane.agentID))
+        #expect(second.copyState(of: secondCopy) == .working)
+    }
+
+    @Test("A background subagent whose SubagentStart comes after its Agent call returned keeps its copy working")
+    func lateStartOfBackgroundSubagent() async throws {
+        let harness = Harness()
+        let (project, pane) = try #require(await subagentCopy(harness, id: "a8"))
+        let copy = try #require(project.agentWorktrees(of: project.main).first)
+        harness.store.handle(
+            HookEvent(
+                name: .postToolUse,
+                sessionID: "s1",
+                agentID: pane.agentID,
+                toolName: "Agent",
+                toolAgentID: "a8",
+                toolStatus: "async_launched"
+            )
+        )
+        start(harness, "a8", in: pane)
+        // The main agent's turn ends; the subagent goes on in the background.
+        harness.store.handle(HookEvent(name: .stop, sessionID: "s1", agentID: pane.agentID))
+        #expect(project.copyState(of: copy) == .working)
+    }
+
     @Test("Without the setting there is no question; without copies there is nothing to check")
     func quiet() async {
         let harness = Harness()

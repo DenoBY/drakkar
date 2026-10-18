@@ -96,6 +96,8 @@ package struct MenuItem {
     package var showsDisclosure = false
     /// Text the search matches instead of the title, such as `feature/bots` for a row titled `bots`.
     package var searchText: String?
+    /// Shown only while a search matches it, such as the branch of an agent's copy.
+    package var isSearchOnly = false
     /// Title in mono, as branch names are.
     package var monoTitle = false
     /// Makes the view of the left column in place of an icon or glyph, such as a project's status
@@ -683,11 +685,11 @@ package final class PopupMenu: Surface, OverlayMenu {
     }
 
     /// The entries shown, top to bottom: while searching, the matching items and the groups and
-    /// folders they sit in; otherwise every entry outside a folded group.
+    /// folders they sit in; otherwise every entry outside a folded group but the search-only ones.
     private func visibleEntries(query: String) -> [Int] {
         let parents = foldingParents()
         guard !query.isEmpty else {
-            return entries.indices.filter { !parents[$0].contains(where: isCollapsed) }
+            return entries.indices.filter { !parents[$0].contains(where: isCollapsed) && !isSearchOnly($0) }
         }
         let matches = searchMatches(query, parents: parents)
         return entries.indices.filter { matches.contains($0) }
@@ -763,6 +765,11 @@ package final class PopupMenu: Surface, OverlayMenu {
     private func isCollapsed(_ index: Int) -> Bool {
         guard case .item(let item) = entries[index] else { return false }
         return item.isCollapsed
+    }
+
+    private func isSearchOnly(_ index: Int) -> Bool {
+        guard case .item(let item) = entries[index] else { return false }
+        return item.isSearchOnly
     }
 
     /// Folds or unfolds a group, keeping it highlighted and the menu's top where it is.

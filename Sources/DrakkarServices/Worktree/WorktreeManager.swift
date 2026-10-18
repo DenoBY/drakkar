@@ -287,11 +287,16 @@ package struct TrashRequest: Sendable, Hashable {
     /// tips were verified merged (a squash, a merge into a parent, Drakkar's own removal of a merged
     /// child): the purge deletes a branch only while this one still holds its tip.
     package var mergedInto: String?
+    /// The folder whose HEAD `git branch -d` checks the branches against at the purge: the parent of
+    /// agents' copies, which may be a workspace on another branch than the main checkout's. `nil`
+    /// checks in the main checkout.
+    package var branchCheckFolder: URL?
 
-    package init(root: URL?, batch: UUID, mergedInto: String? = nil) {
+    package init(root: URL?, batch: UUID, mergedInto: String? = nil, branchCheckFolder: URL? = nil) {
         self.root = root
         self.batch = batch
         self.mergedInto = mergedInto
+        self.branchCheckFolder = branchCheckFolder
     }
 }
 

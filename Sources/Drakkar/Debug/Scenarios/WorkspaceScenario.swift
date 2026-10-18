@@ -13,13 +13,24 @@ enum WorkspaceScenario {
     static let name = "fix-login"
 
     static let scenario = Scenario(
-        summary: "New workspace fix-login from the form: worktree, branch, row, tab; Delete moves it to the trash"
+        summary:
+            "New workspace fix-login from the form: worktree, branch, row, tab; the lit row, no tooltip; an agent's "
+            + "workspace listed in WORKSPACES; Delete moves fix-login to the trash"
     ) { s in
         let repo = try await s.prepare("Make the repository shop on main") {
             try await s.disk.makeRepository("shop")
         }
         let window = try await s.openProject(repo)
         let project = try s.ui.project(at: repo)
+
+        try await s.step("Choose File › New Claude Tab") {
+            try s.user.choose("File", "New Claude Tab", in: window)
+        } expect: {
+            _ = try s.runningClaude(in: project)
+            try ScenarioCheckFailure.requireEqual(project.mainTabs.count, 1, "the tabs of your branch")
+            // Its only tab is in front: the YOUR BRANCH row is lit as a workspace row is.
+            try s.check(try mainRow(in: window, s: s).isAccessibilitySelected(), "the main row lit", got: "not lit")
+        }
 
         try await s.step("Press ⇧⌘N (New Workspace with Options…)") {
             try s.user.press("N", .command, in: window)
@@ -76,6 +87,65 @@ enum WorkspaceScenario {
         let made = try s.found(workspace, "the new workspace")
         let branch = try s.found(made.branch, "the workspace's branch")
 
+        try await s.step("Look at the \(name) row") {
+        } expect: {
+            let row = try s.ui.workspaceRow(name, in: window)
+            try s.check(row.isAccessibilitySelected(), "the \(name) row lit, its tab in front", got: "not lit")
+            try s.check(!(try mainRow(in: window, s: s).isAccessibilitySelected()), "the main row not lit", got: "lit")
+            // No tooltip on a workspace row (`Main.dc.html`, "Агенты создают воркспейсы", section 4).
+            try s.check(row.toolTip == nil, "no tooltip on the row", got: row.toolTip ?? "")
+        }
+
+        try await s.step("Click the main row under YOUR BRANCH") {
+            try s.user.press(try mainRow(in: window, s: s))
+        } expect: {
+            let tab = try s.found(project.activeTab, "an active tab")
+            try s.check(same(tab.workspacePath, project.main.path), "the tab of your branch in front", got: "another")
+            try s.check(try mainRow(in: window, s: s).isAccessibilitySelected(), "the main row lit", got: "not lit")
+            let row = try s.ui.workspaceRow(name, in: window)
+            try s.check(!row.isAccessibilitySelected(), "\(name) not lit", got: "lit")
+        }
+        await s.shot("main-lit", of: window)
+
+        let agentMade = "order-history"
+        try await s.prepare("The claude in your branch asks Drakkar for a workspace \(agentMade)") {
+            let request = ChildWorkspaceRequest(task: "Show the order history", name: agentMade, type: "feature")
+            let results = await project.newChildWorkspaces(parent: project.main, requests: [request], notifies: false)
+            try s.check(results.count == 1, "one result", got: "\(results.count)")
+        }
+        try await s.step("Look at the WORKSPACES section", within: .seconds(30)) {
+        } expect: {
+            // Made and started: its agent's tab opens in the background, the rows stop moving.
+            try s.check(project.creatingWorkspaces.isEmpty, "nothing being created", got: "still creating")
+            let child = try s.found(
+                project.workspaces.first { $0.branch?.hasSuffix(agentMade) == true },
+                "the workspace \(agentMade)"
+            )
+            try s.check(!project.isPreparing(child), "\(agentMade) set up", got: "still preparing")
+            try s.check(project.tab(for: child) != nil, "a tab of \(agentMade)", got: "none yet")
+            let front = project.activeTab.map { same($0.workspacePath, project.main.path) } ?? false
+            try s.check(front, "your branch still in front", got: "another tab")
+            let row = try s.ui.workspaceRow(agentMade, in: window)
+            let texts = UIProbe.subtree(row).compactMap { ($0 as? NSTextField)?.stringValue }
+            try s.check(texts.contains("by claude"), "“by claude” on the row", got: texts.joined(separator: ", "))
+            // Listed in WORKSPACES like fix-login, not under YOUR BRANCH.
+            let title = try s.found(sectionTitle("WORKSPACES", in: window, s: s), "the WORKSPACES title")
+            let sidebar = try s.found(title.enclosingScrollView?.documentView, "the sidebar")
+            let titleY = title.convert(title.bounds, to: sidebar).minY
+            let rowY = row.convert(row.bounds, to: sidebar).minY
+            try s.check(rowY > titleY, "\(agentMade) under the WORKSPACES title", got: "above it")
+            let agentName = try s.found(nameLabel(agentMade, in: row), "the name on the row")
+            let fixLogin = try s.ui.workspaceRow(name, in: window)
+            let fixName = try s.found(nameLabel(name, in: fixLogin), "the name on the \(name) row")
+            try ScenarioCheckFailure.requireEqual(
+                agentName.convert(agentName.bounds, to: sidebar).minX,
+                fixName.convert(fixName.bounds, to: sidebar).minX,
+                "the indent of \(agentMade), the same as \(name)'s"
+            )
+            try s.check(row.toolTip == nil, "no tooltip on the row", got: row.toolTip ?? "")
+        }
+        await s.shot("agent-workspace", of: window)
+
         try await s.step("Right-click the \(name) row") {
             try s.user.rightClick(try s.ui.workspaceRow(name, in: window))
         } expect: {
@@ -115,6 +185,26 @@ enum WorkspaceScenario {
             try await requireTrashed(made.path, branch: branch, repo: repo, commonDir: commonDir, s: s)
         }
         await s.shot("deleted", of: window)
+    }
+
+    /// The YOUR BRANCH row.
+    private static func mainRow(in window: NSWindow, s: ScenarioContext) throws -> WorkspaceRowView {
+        let row = s.ui.views(in: window).compactMap { $0 as? WorkspaceRowView }.first {
+            $0.accessibilityIdentifier() == WorkspacesSidebar.mainRowIdentifier
+        }
+        return try s.found(row, "the YOUR BRANCH row")
+    }
+
+    /// The section label of the Workspaces sidebar that reads `title`, such as `WORKSPACES`.
+    private static func sectionTitle(_ title: String, in window: NSWindow, s: ScenarioContext) -> NSView? {
+        s.ui.views(in: window).first { view in
+            view is SectionLabel && UIProbe.subtree(view).contains { ($0 as? NSTextField)?.stringValue == title }
+        }
+    }
+
+    /// The text field on `row` that reads `name`.
+    private static func nameLabel(_ name: String, in row: NSView) -> NSTextField? {
+        UIProbe.subtree(row).compactMap { $0 as? NSTextField }.first { $0.stringValue == name }
     }
 
     private static func isFixLogin(_ branch: String?) -> Bool {

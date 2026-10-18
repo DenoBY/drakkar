@@ -15,7 +15,7 @@ import Foundation
 /// A `claude -w` or EnterWorktree copy has no subagent: its own session works in it. `/clear` and
 /// `/resume` end that session but not the `claude` in the copy, so such an end does not count; the
 /// sessions one pane ran end together when its `claude` really ends.
-struct SubagentActivity {
+struct SubagentActivity: Equatable {
     /// Subagents that started or reported and have not stopped, by `agent_id`.
     private(set) var running: Set<String> = []
     /// Subagents that stopped, by `agent_id`.
@@ -217,7 +217,9 @@ extension AppStore {
     /// A copy an `Agent` call or a `SubagentStop` in it names that no project lists yet is found by the
     /// refresh this asks for, whose counts check it.
     func followSubagentCopies(_ event: HookEvent) {
+        let before = subagentActivity
         subagentActivity.record(event)
+        if subagentActivity != before { subagentRuns += 1 }
         let matches: (WorkspaceModel, DrakkarWorktreeMarker) -> Bool
         switch event.name {
         case .subagentStop:
@@ -258,6 +260,28 @@ extension ProjectStore {
         agentWorktrees.values.joined().compactMap { copy in
             subagentMarker(of: copy).map { (copy, $0) }
         }
+    }
+
+    /// True while a subagent or workflow agent Drakkar's hooks follow may still work in `copy`: it
+    /// started and has not stopped, or its session may still ask for it
+    /// (``SubagentActivity/mayWork(in:at:liveSessions:)``); its row says `working` and Clean up leaves it.
+    ///
+    /// The same rule as the automatic removal's: a subagent its `claude` still runs (Quit's
+    /// ``AppStore/isAlive(_:)``) is always among these, so Clean up keeps every copy it kept before.
+    package func runsAgent(_ copy: WorkspaceModel) -> Bool {
+        guard let app else { return false }
+        // Observed: the hooks' news reaches the rows through it.
+        _ = app.subagentRuns
+        let activity = app.subagentActivity
+        guard let marker = subagentMarker(of: copy) else { return activity.runsWorkflowAgent(at: copy.path) }
+        return activity.mayWork(in: marker, at: copy.path, liveSessions: app.liveClaudeSessions)
+    }
+
+    /// The state of an agent's copy as its row shows it: `working` while its agent works there, whatever
+    /// it holds; `nil` for any other worktree.
+    package func copyState(of copy: WorkspaceModel) -> AgentCopyState? {
+        guard let state = copy.copyState else { return nil }
+        return runsAgent(copy) ? .working : state
     }
 
     /// The marker of a subagent's copy as last read; `nil` for any other copy.

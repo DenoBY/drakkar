@@ -166,6 +166,26 @@ func menuSearchReusesRows() throws {
 }
 
 @MainActor
+@Test("A search-only row shows only while a search matches it")
+func menuSearchOnlyRow() throws {
+    var hidden = MenuItem("drakkar/agent-a1")
+    hidden.isSearchOnly = true
+    let menu = PopupMenu([.item(MenuItem("main")), .item(hidden)], width: 320, searchPlaceholder: "Search branches")
+    let field = try #require(menu.subviews.compactMap { $0 as? NSTextField }.first)
+    let list = try #require(menu.subviews.compactMap { $0 as? NSScrollView }.first?.documentView)
+    func type(_ text: String) -> Int {
+        field.stringValue = text
+        menu.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: field))
+        return list.subviews.count { !$0.isHidden }
+    }
+    #expect(type("") == 1)
+    #expect(type("agent") == 1)
+    #expect(type("main") == 1)
+    #expect(type("a") == 2)
+    #expect(type("") == 1)
+}
+
+@MainActor
 @Test("A notice's link stays inside the card: after a short detail, under a long one that wraps")
 func noticeLinkInside() throws {
     let width = Metrics.noticeWidth
