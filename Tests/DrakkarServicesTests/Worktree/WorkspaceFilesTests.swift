@@ -209,6 +209,46 @@ struct WorkspaceFilesTests {
         #expect(try Data(contentsOf: file) == edited)
     }
 
+    @Test("Of two replaces at once that read the same workspace.json, one is written and the other changed meanwhile")
+    func replacesAtOnce() async throws {
+        let project = try folder()
+        let file = project.appending(path: WorkspaceConfig.relativePath)
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let read = Data(#"{"setup": "make up"}"#.utf8)
+        try read.write(to: file)
+
+        let outcomes = await withTaskGroup(of: Result<Data, WorkspaceFilesError>.self) { group in
+            for setup in ["npm ci", "yarn install"] {
+                group.addTask {
+                    do {
+                        return .success(
+                            try await WorkspaceFiles.replaceConfig(
+                                setup: .set(setup),
+                                teardown: .unchanged,
+                                copy: .unchanged,
+                                in: project,
+                                expecting: read
+                            )
+                        )
+                    } catch let error as WorkspaceFilesError {
+                        return .failure(error)
+                    } catch {
+                        return .failure(.writeFailed(path: "", reason: String(describing: error)))
+                    }
+                }
+            }
+            return await group.reduce(into: []) { $0.append($1) }
+        }
+        let written = outcomes.compactMap { try? $0.get() }
+        let failures = outcomes.compactMap { outcome -> WorkspaceFilesError? in
+            guard case .failure(let error) = outcome else { return nil }
+            return error
+        }
+        #expect(written.count == 1)
+        #expect(failures == [.changedMeanwhile])
+        #expect(try Data(contentsOf: file) == written.first)
+    }
+
     @Test("Removing workspace.json keeps the .drakkar/ folder and its scripts")
     func removeConfig() async throws {
         let project = try folder()

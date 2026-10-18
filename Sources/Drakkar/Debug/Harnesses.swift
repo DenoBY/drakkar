@@ -70,7 +70,7 @@ enum Harnesses {
             do {
                 try bitmap.representation(using: .png, properties: [:])?.write(to: URL(filePath: path))
             } catch {
-                log.error("Snapshot not written: \(String(describing: error), privacy: .public)")
+                log.error("Snapshot not written: \(String(describing: error), privacy: .private)")
             }
         }
     }

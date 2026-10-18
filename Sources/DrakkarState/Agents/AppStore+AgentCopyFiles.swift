@@ -31,7 +31,7 @@ extension AppStore {
             }
         } catch {
             Self.agentCopyLog.error(
-                "No copy list for \(copy, privacy: .private): \(String(describing: error), privacy: .public)"
+                "No copy list for \(copy, privacy: .private): \(String(describing: error), privacy: .private)"
             )
         }
     }

@@ -96,7 +96,7 @@ package struct LocalWorkspaceFileTools: WorkspaceFileTools {
         do {
             return try await copier.ignored(roots.sorted(), in: project)
         } catch {
-            Self.log.error("Cannot tell which agent roots git ignores: \(String(describing: error), privacy: .public)")
+            Self.log.error("Cannot tell which agent roots git ignores: \(String(describing: error), privacy: .private)")
             return []
         }
     }
@@ -116,7 +116,7 @@ package struct LocalWorkspaceFileTools: WorkspaceFileTools {
             let covered = Set(copy.isEmpty ? [] : try await copier.matchingUntracked(copy, in: project))
             missing = found.filter { ignored.contains($0) && !covered.contains($0) && !covered.contains($0 + "/") }
         } catch {
-            Self.log.error("Cannot tell what new workspaces miss: \(String(describing: error), privacy: .public)")
+            Self.log.error("Cannot tell what new workspaces miss: \(String(describing: error), privacy: .private)")
             return []
         }
         return await Self.measure(missing, in: project, budget: sizeBudget)
