@@ -49,14 +49,7 @@ final class AgentWorkspaceBroker: MCPToolHandler {
             lines.append("Other projects open in Drakkar (for also_in): \(others.joined(separator: ", ")).")
         }
         lines.append(
-            "Drakkar's tools create workspaces under this one, each on its own branch with its own agent; the user "
-                + "sees them in the sidebar, reviews each against this branch and merges it here."
-        )
-        // Otherwise agents put whole deliverables into subagent worktrees the user can't review or merge.
-        lines.append(
-            "A task whose result is a branch of its own for the user to review and merge, a sub-task of this one "
-                + "included, goes to a workspace. A subagent's worktree (isolation, claude -w, EnterWorktree) is only "
-                + "for scratch work whose result comes back into this branch; Drakkar removes it once clean or merged."
+            "Drakkar's tools create workspaces, each with its own agent, for tasks to do in parallel, and report on them."
         )
         return lines.joined(separator: "\n")
     }
