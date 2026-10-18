@@ -75,8 +75,8 @@ enum ReviewMetrics {
     static let targetRowRight: CGFloat = 8
     static let targetRowGap: CGFloat = 10
     static let targetNoteLine: CGFloat = 16
-    /// A child workspace sits one step in, `padding-left: 28px` against 8, with "by claude" 8 before the
-    /// counts (`Git.dc.html`, "Агенты создают воркспейсы", block 1).
+    /// A child workspace sits one step in, `padding-left: 28px` against 8 (`Git.dc.html`, "Агенты создают
+    /// воркспейсы", block 1).
     static let targetChildIndent: CGFloat = 20
     /// An agent's copy: one line, ⑂ 12 then 8 to its name; the clean-copies line under them.
     static let targetCopyHeight: CGFloat = 36
@@ -85,7 +85,6 @@ enum ReviewMetrics {
     /// The clean-copies line: `padding: 2px 8px 6px 50px`, 16-point line.
     static let targetCopyNoteHeight: CGFloat = 24
     static let targetCopyNoteTop: CGFloat = 2
-    static let targetByAgentGap: CGFloat = 8
     /// The `+N −M` chip of a row: 24 tall, `padding: 0 6px`.
     static let targetStatHeight: CGFloat = 24
     static let targetStatPadding: CGFloat = 6
@@ -138,10 +137,6 @@ enum ReviewMetrics {
 
     // MARK: - Notices
 
-    /// Push and pull request notices are wider than the default.
-    static let wideNotice: CGFloat = 400
-    /// "Copied @path#L47-49": `width: 380px` on `ReviewNavigation.dc.html`.
-    static let copyNotice: CGFloat = 380
     /// "Deleted ws-4 · teardown failed" stays until it is closed (`ReviewRollback.dc.html`); a day stands in for that.
     static let teardownNoticeLifetime: Duration = .seconds(24 * 60 * 60)
     /// "ws-3 deleted · Undo" lasts as long as Undo does (`ReviewRollback.dc.html`, `TrashKeeper.undoWindow`).

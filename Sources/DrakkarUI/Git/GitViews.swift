@@ -24,9 +24,7 @@ enum GitMetrics {
     static let dashInset: CGFloat = 0.27
     /// Small icons of chips and links.
     static let smallIcon: CGFloat = 12
-    /// "Updated main · your changes stay in stash …": `width: 400px` on `BranchActions.dc.html` (block D4).
-    static let stashNoticeWidth: CGFloat = 400
-    /// That notice stays until it is closed; a day stands in for that.
+    /// "Updated main · your changes stay in stash …" (`BranchActions.dc.html`, block D4) stays until it is closed; a day stands in for that.
     static let stashNoticeLifetime: Duration = .seconds(24 * 60 * 60)
 }
 

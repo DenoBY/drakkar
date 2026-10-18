@@ -3,29 +3,17 @@ import DrakkarCore
 import DrakkarState
 
 /// Sizes of the worktree rows, from `Main.dc.html`, block
-/// "Worktree: копии агентов, пропавшие папки, External, связанные воркспейсы".
+/// "Worktree: копии агентов, пропавшие папки, External, связанные воркспейсы"; the group's and the copies'
+/// columns follow ``SidebarGridMetrics``.
 enum WorktreeRowMetrics {
-    /// `⑂ N agent worktrees`: `padding-left: 30px`, the chevron hangs 14 to the left of it.
-    static let groupIndent: CGFloat = 30
-    static let chevronX: CGFloat = 16
     static let chevronSize: CGFloat = 10
-    /// The chevron's `margin-right: 4px`.
-    static let chevronGap: CGFloat = 4
-    /// A copy's row: `padding-left: 44px`.
-    static let copyIndent: CGFloat = 44
-    /// Under a tab's row the group and its copies sit one step in, the `⑂` under the tab's name:
-    /// `padding-left` 52 and 66 against 30 and 44 (`Main.dc.html`, "Worktrees").
-    static let tabStep: CGFloat = 22
-    /// The `⑂` icon: 13 points in a 14-point column.
-    static let iconColumn: CGFloat = 14
+    /// The `⑂` icon: 13 points in the grid's 14-point column.
     static let iconSize: CGFloat = 13
-    /// Gap between the icon, the name and the state (`gap: 8px`), and the right padding.
+    /// Gap between the state, `28 clean ·` and Clean up (`gap: 8px`), and the right padding.
     static let gap: CGFloat = 8
     static let rightPadding: CGFloat = 10
-    /// The copy's folder name, mono 12.
+    /// The copy's name, mono 12.
     static let nameFont: Double = 12
-    /// Dot and word of a state: 7-point dot, `gap: 6px`.
-    static let stateGap: CGFloat = 6
     /// The links under a row: 11.5 points on 18-point lines, `gap: 2px 10px`, `padding-bottom: 4px`.
     static let actionFont: Double = 11.5
     static let actionLine: CGFloat = 18
@@ -50,15 +38,23 @@ enum CopyStateDisplay: Equatable {
     case state(AgentCopyState)
     /// `+24 −3 working`: an agent works in a copy that holds lines its parent lacks.
     case workingWithChanges(additions: Int, deletions: Int)
+    /// `2 agent files` in place of `unmerged`: agent-file edits not carried are all the copy holds.
+    case agentFiles(Int)
     case missing
 
     /// `working` while its subagent runs, whatever the copy holds, with its counts; once it stopped
-    /// the usual state: `unmerged`, `clean` when nothing is left.
+    /// the usual state: `unmerged` (`2 agent files` when they are all it holds), `clean` when nothing is
+    /// left.
     init(_ copy: WorkspaceModel, in project: ProjectStore) {
-        if copy.availability == .missing {
+        guard copy.availability != .missing else {
             self = .missing
+            return
+        }
+        let state = project.copyState(of: copy) ?? .clean
+        if case .unmerged = state, copy.copyWork.holdsOnlyAgentFiles, let count = copy.agentFileEdits.count {
+            self = .agentFiles(count)
         } else {
-            self = Self(project.copyState(of: copy) ?? .clean, additions: copy.additions, deletions: copy.deletions)
+            self = Self(state, additions: copy.additions, deletions: copy.deletions)
         }
     }
 
@@ -72,9 +68,13 @@ enum CopyStateDisplay: Equatable {
     }
 }
 
-/// A copy's state at the end of its row: `● working`, `+24 −3 unmerged`, `○ abandoned`,
-/// `no agent running`, `○ merged`, `○ clean`, `○ missing`.
+/// A copy's state at the end of its row, in the sidebar's status column: `● working`, `+24 −3 · unmerged`,
+/// `2 agent files`, `○ abandoned`, `no agent running`, `○ merged`, `○ clean`, `○ missing`.
+///
+/// The dot starts the column and the word follows it; a state without a dot keeps the dot's place
+/// empty, so every word starts in one column. `+N −M` stands before the column.
 final class CopyStateView: FlippedView {
+    private let counts = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let dot = StatusDotView(diameter: Metrics.dotMedium)
     private let word = TextLabel("", style: DesignTokens.Text.caption, color: Theme.Color.textMuted)
     private var display: CopyStateDisplay?
@@ -82,8 +82,8 @@ final class CopyStateView: FlippedView {
 
     init() {
         super.init(frame: .zero)
-        addSubview(dot)
-        addSubview(word)
+        counts.isHidden = true
+        [counts, dot, word].forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -91,8 +91,10 @@ final class CopyStateView: FlippedView {
         fatalError("init(coder:) is not supported")
     }
 
-    /// The state in words, as the row shows it: `working`, `+1 unmerged`.
-    var spokenWord: String { word.stringValue }
+    /// The state in words, as the row shows it: `working`, `+1  unmerged`.
+    var spokenWord: String {
+        counts.isHidden ? word.stringValue : counts.stringValue + "  " + word.stringValue
+    }
 
     /// Shows `display`; `unseen` puts a done dot in a ring before it: a subagent finished in the copy and
     /// the user has not looked at it in Review.
@@ -104,6 +106,19 @@ final class CopyStateView: FlippedView {
         dot.ringColor = Theme.Color.statusIdle
         word.use(DesignTokens.Text.caption)
         word.color = Theme.Color.textMuted
+        showCounts(additions: 0, deletions: 0)
+        style(display)
+        dot.showsUnseenRing = unseen
+        if unseen {
+            dot.isHidden = false
+            dot.style = .done
+        }
+        invalidateIntrinsicContentSize()
+        needsLayout = true
+    }
+
+    /// Sets the dot, the word and the counts of `display`.
+    private func style(_ display: CopyStateDisplay) {
         switch display {
         case .missing:
             dot.style = .idle
@@ -115,7 +130,8 @@ final class CopyStateView: FlippedView {
             word.stringValue = "working"
         case .workingWithChanges(let additions, let deletions):
             dot.style = .working
-            word.attributedStringValue = Self.counted("working", additions: additions, deletions: deletions)
+            showCounts(additions: additions, deletions: deletions)
+            showMono("working")
         case .state(.abandoned):
             dot.style = .idle
             dot.ringColor = Theme.Color.statusWaiting
@@ -123,7 +139,11 @@ final class CopyStateView: FlippedView {
             word.stringValue = "abandoned"
         case .state(.unmerged(let additions, let deletions)):
             dot.isHidden = true
-            word.attributedStringValue = Self.counted("unmerged", additions: additions, deletions: deletions)
+            showCounts(additions: additions, deletions: deletions)
+            showMono("unmerged")
+        case .agentFiles(let count):
+            dot.isHidden = true
+            showMono(count == 1 ? "1 agent file" : "\(count) agent files")
         case .state(.noAgentRunning):
             dot.isHidden = true
             word.stringValue = "no agent running"
@@ -134,17 +154,17 @@ final class CopyStateView: FlippedView {
             dot.style = .idle
             word.stringValue = "clean"
         }
-        dot.showsUnseenRing = unseen
-        if unseen {
-            dot.isHidden = false
-            dot.style = .done
-        }
-        invalidateIntrinsicContentSize()
-        needsLayout = true
     }
 
-    /// `+24 −3 unmerged`, `+24 −3 working` in mono: the counts green and red, the word muted.
-    private static func counted(_ word: String, additions: Int, deletions: Int) -> NSAttributedString {
+    /// The word of a state with counts, in mono like them.
+    private func showMono(_ text: String) {
+        word.use(DesignTokens.Text.monoSmall)
+        word.color = Theme.Color.textMuted
+        word.stringValue = text
+    }
+
+    /// `+24 −3` in mono, green and red; none hides them.
+    private func showCounts(additions: Int, deletions: Int) {
         let font = DesignTokens.Text.monoSmall.nsFont
         let text = NSMutableAttributedString()
         func append(_ string: String, _ color: RGBA) {
@@ -152,14 +172,18 @@ final class CopyStateView: FlippedView {
         }
         if additions > 0 { append("+\(additions)", Theme.Color.statusDone) }
         if deletions > 0 { append((additions > 0 ? " " : "") + "−\(deletions)", Theme.Color.statusError) }
-        // The board's `gap: 6px` between the counts and the word, as two spaces of mono 11.
-        append(text.length > 0 ? "  \(word)" : word, Theme.Color.textMuted)
-        return text
+        counts.attributedStringValue = text
+        counts.isHidden = text.length == 0
+    }
+
+    /// Width of the status column: the dot's place, its gap and the word, at least the grid's 64.
+    private var columnWidth: CGFloat {
+        SidebarGridMetrics.statusWidth(Metrics.dotMedium + SidebarGridMetrics.dotGap + word.fittingWidth)
     }
 
     override var intrinsicContentSize: NSSize {
-        let dotWidth = dot.isHidden ? 0 : Metrics.dotMedium + WorktreeRowMetrics.stateGap
-        return NSSize(width: dotWidth + word.fittingWidth, height: word.fittingSize.height)
+        let countsWidth = counts.isHidden ? 0 : counts.fittingWidth + SidebarGridMetrics.countsGap
+        return NSSize(width: countsWidth + columnWidth, height: word.fittingSize.height)
     }
 
     override var fittingSize: NSSize { intrinsicContentSize }
@@ -167,9 +191,14 @@ final class CopyStateView: FlippedView {
     override func layout() {
         super.layout()
         let size = Metrics.dotMedium
-        dot.frame = NSRect(x: 0, y: (bounds.height - size) / 2, width: size, height: size)
-        let x = dot.isHidden ? 0 : size + WorktreeRowMetrics.stateGap
-        place(word, x: x, height: bounds.height, width: bounds.width - x)
+        let columnX = bounds.width - columnWidth
+        dot.frame = NSRect(x: columnX, y: (bounds.height - size) / 2, width: size, height: size)
+        let wordX = columnX + size + SidebarGridMetrics.dotGap
+        place(word, x: wordX, height: bounds.height, width: bounds.width - wordX)
+        if !counts.isHidden {
+            let width = counts.fittingWidth
+            place(counts, x: columnX - SidebarGridMetrics.countsGap - width, height: bounds.height, width: width)
+        }
     }
 }
 
@@ -184,7 +213,7 @@ final class WorktreeGroupRow: Surface, DepthIndented {
     var depthIndent: CGFloat = 0 {
         didSet { if depthIndent != oldValue { needsLayout = true } }
     }
-    /// ``WorktreeRowMetrics/tabStep`` under a tab's row, 0 under the workspace's.
+    /// ``SidebarGridMetrics/levelStep`` under a tab's row, 0 under the workspace's.
     var tabIndent: CGFloat = 0 {
         didSet { if tabIndent != oldValue { needsLayout = true } }
     }
@@ -240,15 +269,18 @@ final class WorktreeGroupRow: Surface, DepthIndented {
     override func layout() {
         super.layout()
         typealias Dims = WorktreeRowMetrics
+        typealias Grid = SidebarGridMetrics
         let height = bounds.height
+        // Level 1 under a workspace or main, its `⑂` in the column of the tabs' glyphs; one step in
+        // under a tab.
+        let indent = depthIndent + tabIndent
         let chevronTop = (height - Dims.chevronSize) / 2
-        let chevronX = depthIndent + tabIndent + Dims.chevronX
+        let chevronX = indent + Grid.chevronX(level: 1)
         chevron.frame = NSRect(x: chevronX, y: chevronTop, width: Dims.chevronSize, height: Dims.chevronSize)
-        let iconX = chevronX + Dims.chevronSize + Dims.chevronGap + Dims.gap
         let iconTop = (height - Dims.iconSize) / 2
-        let iconInset = (Dims.iconColumn - Dims.iconSize) / 2
-        icon.frame = NSRect(x: iconX + iconInset, y: iconTop, width: Dims.iconSize, height: Dims.iconSize)
-        let titleX = iconX + Dims.iconColumn + Dims.gap
+        let iconX = indent + Grid.iconX(level: 1) + (Grid.iconColumn - Dims.iconSize) / 2
+        icon.frame = NSRect(x: iconX, y: iconTop, width: Dims.iconSize, height: Dims.iconSize)
+        let titleX = indent + Grid.nameX(level: 1)
         var right = bounds.width - Dims.rightPadding
         let stateWidth = state.isHidden ? 0 : state.intrinsicContentSize.width
         if !cleanUp.isHidden {
@@ -258,10 +290,10 @@ final class WorktreeGroupRow: Surface, DepthIndented {
             let countWidth = cleanCount.fittingWidth
             // The title and the state outrank `28 clean ·`: a narrow row keeps only the link, its
             // tooltip the count.
-            let keepsCount = ByAgentFit.keeps(
+            let keepsCount = OptionalTextFit.keeps(
                 name: title.fittingWidth,
                 others: width + Dims.gap + (state.isHidden ? 0 : stateWidth + Dims.gap),
-                byAgent: countWidth + Dims.gap,
+                optional: countWidth + Dims.gap,
                 available: bounds.width - Dims.rightPadding - titleX
             )
             if keepsCount {
@@ -318,13 +350,14 @@ final class WorktreeGroupRow: Surface, DepthIndented {
     }
 }
 
-/// One agent's copy under an open `⑂` row: icon, folder name in mono, state.
+/// One agent's copy under an open `⑂` row: icon, its name in mono (the branch of its own or the folder),
+/// state.
 final class AgentCopyRow: Surface, DepthIndented {
     var onOpen: (() -> Void)?
     var depthIndent: CGFloat = 0 {
         didSet { if depthIndent != oldValue { needsLayout = true } }
     }
-    /// ``WorktreeRowMetrics/tabStep`` under a tab's row, 0 under the workspace's.
+    /// ``SidebarGridMetrics/levelStep`` under a tab's row, 0 under the workspace's.
     var tabIndent: CGFloat = 0 {
         didSet { if tabIndent != oldValue { needsLayout = true } }
     }
@@ -340,7 +373,7 @@ final class AgentCopyRow: Surface, DepthIndented {
         let font = DesignTokens.Text.code.resized(to: WorktreeRowMetrics.nameFont)
         name = TextLabel("", font: font, color: Theme.Color.textBody)
         super.init(cornerRadius: DesignTokens.Radius.sm)
-        // Copies share a prefix (`agent-`, `wf_`) and differ at the end, which a cut keeps.
+        // Copies share a prefix (`agent-`, `wf_`, `feat/`) and differ at the end, which a cut keeps.
         name.lineBreakMode = .byTruncatingMiddle
         showsPointingHand = true
         [icon, name, state].forEach(addSubview)
@@ -371,19 +404,20 @@ final class AgentCopyRow: Surface, DepthIndented {
     override func layout() {
         super.layout()
         typealias Dims = WorktreeRowMetrics
+        typealias Grid = SidebarGridMetrics
         let height = bounds.height
-        let inset = (Dims.iconColumn - Dims.iconSize) / 2
-        let copyIndent = depthIndent + tabIndent + Dims.copyIndent
+        // Level 2, one step in from its group; level 3 under a tab.
+        let indent = depthIndent + tabIndent
         icon.frame = NSRect(
-            x: copyIndent + inset,
+            x: indent + Grid.iconX(level: 2) + (Grid.iconColumn - Dims.iconSize) / 2,
             y: (height - Dims.iconSize) / 2,
             width: Dims.iconSize,
             height: Dims.iconSize
         )
         let width = state.intrinsicContentSize.width
-        let right = bounds.width - Dims.rightPadding
+        let right = bounds.width - Grid.rightPadding
         state.frame = NSRect(x: right - width, y: 0, width: width, height: height)
-        let nameX = copyIndent + Dims.iconColumn + Dims.gap
+        let nameX = indent + Grid.nameX(level: 2)
         place(name, x: nameX, height: height, width: max(0, right - width - Dims.gap - nameX))
     }
 
@@ -397,7 +431,7 @@ final class AgentCopyRow: Surface, DepthIndented {
 
     override func accessibilityRole() -> NSAccessibility.Role? { .button }
 
-    /// The copy's folder name, as the row reads.
+    /// The copy's name, as the row reads.
     override func accessibilityLabel() -> String? { name.stringValue }
 
     /// Opens the copy in Review, as a click does.
@@ -435,7 +469,7 @@ final class RowActionsView: FlippedView, DepthIndented {
     var depthIndent: CGFloat = 0 {
         didSet { if depthIndent != oldValue { needsLayout = true } }
     }
-    /// ``WorktreeRowMetrics/tabStep`` under a copy listed under a tab's row.
+    /// ``SidebarGridMetrics/levelStep`` under a copy listed under a tab's row.
     var tabIndent: CGFloat = 0 {
         didSet { if tabIndent != oldValue { needsLayout = true } }
     }

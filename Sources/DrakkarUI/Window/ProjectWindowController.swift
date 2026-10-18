@@ -266,7 +266,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         }
         let view = NoticeView(dot: .done, title: title, detail: detail, links: [undoLink])
         view.pausesOnHover = true
-        view.show(in: window, width: ReviewMetrics.wideNotice, lifetime: ReviewMetrics.undoNoticeLifetime)
+        view.show(in: window, lifetime: ReviewMetrics.undoNoticeLifetime)
     }
 
     /// Opens Commit: a first commit in the main checkout, else in the copy of the current context.

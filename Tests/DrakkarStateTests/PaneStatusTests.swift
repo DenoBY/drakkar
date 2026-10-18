@@ -234,6 +234,6 @@ struct TabCloseStatusTests {
             HookEvent(name: .permissionRequest, sessionID: "b", agentID: second.agentID, toolName: "Bash")
         )
         #expect(tab.statusPane === second)
-        #expect(project.note(for: workspace) == "claude · needs you")
+        #expect(project.note(for: workspace) == "needs you")
     }
 }

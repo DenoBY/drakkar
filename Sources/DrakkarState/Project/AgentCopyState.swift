@@ -1,6 +1,26 @@
 import DrakkarCore
 import Foundation
 
+/// The agent-file edits a copy has not carried to its base, as the last read found them: git holds none
+/// of them, so only the copy does.
+nonisolated package enum AgentFileEdits: Sendable, Hashable {
+    /// The edited files by path, the shallow first; empty when there are none or the copy's agent files
+    /// are not synced.
+    case files([String])
+    /// The files or their snapshot could not be read: edits may be there.
+    case unreadable
+
+    package static let none = Self.files([])
+
+    /// True when they keep the copy: edits, or files that could not be read and may hold some.
+    package var keepsCopy: Bool { self != .none }
+
+    /// How many files were edited; `nil` when they could not be read.
+    package var count: Int? {
+        if case .files(let paths) = self { paths.count } else { nil }
+    }
+}
+
 /// What an agent's copy holds that its parent does not.
 nonisolated package struct CopyWork: Sendable, Hashable {
     /// Files with uncommitted changes; `nil` until read.
@@ -12,9 +32,8 @@ nonisolated package struct CopyWork: Sendable, Hashable {
     /// True when the parent's branch has the changes of those commits anyway: they were squashed or
     /// cherry-picked into it, and merging the copy would change no file.
     package var changesInParent: Bool
-    /// Agent files changed since they last agreed with the parent's and not carried there: git does not
-    /// hold them, so only the copy does.
-    package var agentFileEdits: Int
+    /// Agent files changed since they last agreed with the parent's and not carried there.
+    package var agentFileEdits: AgentFileEdits
     /// Lines added and removed against the parent's branch, uncommitted ones included.
     package var additions: Int
     package var deletions: Int
@@ -24,7 +43,7 @@ nonisolated package struct CopyWork: Sendable, Hashable {
         uniqueCommits: Int? = nil,
         commitsAhead: Int? = nil,
         changesInParent: Bool = false,
-        agentFileEdits: Int = 0,
+        agentFileEdits: AgentFileEdits = .none,
         additions: Int = 0,
         deletions: Int = 0
     ) {
@@ -42,9 +61,19 @@ nonisolated package struct CopyWork: Sendable, Hashable {
     /// With its changes in the parent, only uncommitted files and agent-file edits count: its commits and
     /// lines are there.
     package var exists: Bool {
-        if changesInParent { return (uncommitted ?? 0) > 0 || agentFileEdits > 0 }
-        return (uncommitted ?? 0) > 0 || agentFileEdits > 0 || (uniqueCommits ?? 0) > 0 || (commitsAhead ?? 0) > 0
-            || additions > 0 || deletions > 0
+        if changesInParent { return (uncommitted ?? 0) > 0 || agentFileEdits.keepsCopy }
+        return (uncommitted ?? 0) > 0 || agentFileEdits.keepsCopy || (uniqueCommits ?? 0) > 0
+            || (commitsAhead ?? 0) > 0 || additions > 0 || deletions > 0
+    }
+
+    /// True when agent-file edits not carried are all the copy holds: no code keeps it, so its row names
+    /// them in place of `unmerged` (`Main.dc.html`, "Worktrees").
+    ///
+    /// Files that could not be read name nothing: the row keeps `unmerged`.
+    package var holdsOnlyAgentFiles: Bool {
+        var code = self
+        code.agentFileEdits = .none
+        return (agentFileEdits.count ?? 0) > 0 && !code.exists
     }
 }
 

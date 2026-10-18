@@ -287,7 +287,11 @@ struct AgentCopyStateTests {
 
     private nonisolated static let work = CopyWork(uncommitted: 1, uniqueCommits: 2, additions: 24, deletions: 3)
     private nonisolated static let none = CopyWork(uncommitted: 0, uniqueCommits: 0)
-    private nonisolated static let agentFilesOnly = CopyWork(uncommitted: 0, uniqueCommits: 0, agentFileEdits: 1)
+    private nonisolated static let agentFilesOnly = CopyWork(
+        uncommitted: 0,
+        uniqueCommits: 0,
+        agentFileEdits: .files(["CLAUDE.md"])
+    )
 
     nonisolated static let cases: [Case] = [
         Case(owner: claude, busy: [.claudeLock(alive: true)], work: none, expected: .working),
@@ -306,7 +310,13 @@ struct AgentCopyStateTests {
         Case(
             owner: claude,
             busy: [],
-            work: CopyWork(uncommitted: 0, uniqueCommits: 0, commitsAhead: 1, changesInParent: true, agentFileEdits: 1),
+            work: CopyWork(
+                uncommitted: 0,
+                uniqueCommits: 0,
+                commitsAhead: 1,
+                changesInParent: true,
+                agentFileEdits: .unreadable
+            ),
             expected: .unmerged(additions: 0, deletions: 0)
         ),
     ]
@@ -314,6 +324,54 @@ struct AgentCopyStateTests {
     @Test("The state follows activity first, then the work left", arguments: cases)
     func derive(_ item: Case) {
         #expect(AgentCopyState(owner: item.owner, busy: item.busy, work: item.work) == item.expected)
+    }
+
+    @Test("Agent-file edits are all a copy holds only when no code keeps it")
+    func holdsOnlyAgentFiles() {
+        #expect(Self.agentFilesOnly.holdsOnlyAgentFiles)
+        let two = AgentFileEdits.files(["CLAUDE.md", ".claude/skills/build/SKILL.md"])
+        #expect(CopyWork(commitsAhead: 1, changesInParent: true, agentFileEdits: two).holdsOnlyAgentFiles)
+        #expect(!CopyWork(uncommitted: 1, agentFileEdits: two).holdsOnlyAgentFiles)
+        #expect(!CopyWork(agentFileEdits: two, additions: 5, deletions: 1).holdsOnlyAgentFiles)
+        #expect(!CopyWork(uniqueCommits: 1, agentFileEdits: two).holdsOnlyAgentFiles)
+        #expect(!Self.none.holdsOnlyAgentFiles)
+        // Files that could not be read keep the copy, but name nothing: the row says unmerged.
+        let unread = CopyWork(uncommitted: 0, uniqueCommits: 0, agentFileEdits: .unreadable)
+        #expect(unread.exists && !unread.holdsOnlyAgentFiles)
+    }
+
+    @Test("No clean agent worktrees names agent files not carried after the code, or alone; without them as before")
+    @MainActor
+    func whyStaying() {
+        func why(_ additions: Int, _ deletions: Int, uncommitted: Int = 0, commits: Int = 0, agentFiles: Int?)
+            -> String
+        {
+            let reason = StayingCopy.Reason.work(
+                additions: additions,
+                deletions: deletions,
+                uncommitted: uncommitted,
+                commits: commits,
+                agentFiles: agentFiles.map { count in .files((0..<count).map { "f\($0)" }) } ?? .unreadable
+            )
+            return ProjectStore.whyStaying([StayingCopy(name: "agent-a19", reason: reason)], parentBranch: "main")
+        }
+        #expect(why(0, 0, agentFiles: 2) == "agent-a19: 2 agent files not carried to main.")
+        #expect(why(0, 0, agentFiles: 1) == "agent-a19: 1 agent file not carried to main.")
+        #expect(
+            why(5, 1, uncommitted: 1, agentFiles: 2) == "agent-a19: 1 uncommitted file and 2 agent files not carried."
+        )
+        #expect(
+            why(0, 0, commits: 2, agentFiles: 1) == "agent-a19: 2 commits not in main and 1 agent file not carried."
+        )
+        #expect(why(5, 1, agentFiles: 2) == "agent-a19: +5 −1 not in main and 2 agent files not carried.")
+        #expect(why(5, 1, uncommitted: 1, agentFiles: 0) == "agent-a19: 1 uncommitted file.")
+        #expect(why(0, 0, commits: 2, agentFiles: 0) == "agent-a19: 2 commits not in main.")
+        #expect(why(0, 0, agentFiles: 0) == "agent-a19: +0 −0 not in main.")
+        #expect(why(0, 0, agentFiles: nil) == "agent-a19: its agent files could not be read.")
+        #expect(
+            why(0, 0, uncommitted: 2, agentFiles: nil)
+                == "agent-a19: 2 uncommitted files; its agent files could not be read."
+        )
     }
 
     @Test("A closed row shows working first, then abandoned, then unmerged")

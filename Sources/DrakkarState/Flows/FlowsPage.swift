@@ -660,21 +660,22 @@ package enum FlowsPage {
         return flow.lines.contains(where: flow.isActive) ? "not used" : "empty"
     }
 
-    /// The detail of a line waiting for Allow: `added by claude · waiting for Allow`,
-    /// `imported · …`, `runs a command · …` or `changed outside Drakkar · …`.
+    /// The detail of a line waiting for Allow: `waiting for Allow` for one an agent added, who added it
+    /// not being shown, or `imported · …`, `runs a command · …`, `changed outside Drakkar · …`.
     ///
     /// - Parameter reason: Why it waits, from ``FlowsStore/waitReason(of:in:)``.
     /// - Returns: The detail shown right of the line.
     package static func waitingText(_ reason: FlowWaitReason) -> String {
+        let waiting = "waiting for Allow"
         let why =
             switch reason {
-            case .added(let agent): "added by \(agent.name)"
+            case .added: ""
             case .imported: "imported"
             case .runsCommand: "runs a command"
             case .runsScript: "runs a script"
             case .outside: "changed outside Drakkar"
             }
-        return why + " · waiting for Allow"
+        return why.isEmpty ? waiting : why + " · " + waiting
     }
 
     /// The files left out of the skill folder of `line` in `flow`, wherever the folder is:
@@ -699,17 +700,18 @@ package enum FlowsPage {
         return paths.count > limit ? "\(shown) +\(paths.count - limit) more" : shown
     }
 
-    /// The tooltip of a waiting line's switch.
+    /// The tooltip of a waiting line's switch: `Allow it first` for one an agent added, who added it not
+    /// being shown, or `Allow it first: it runs a command`.
     package static func waitingSwitchHelp(_ reason: FlowWaitReason) -> String {
-        let why =
+        let why: String? =
             switch reason {
-            case .added(let agent): "\(agent.name) added it"
+            case .added: nil
             case .imported: "it was imported and runs something"
             case .runsCommand: "it runs a command"
             case .runsScript: "it runs a script"
             case .outside: "it was changed outside Drakkar"
             }
-        return "Allow it first: " + why
+        return why.map { "Allow it first: " + $0 } ?? "Allow it first"
     }
 
     /// The footnote under the Projects… list of the default flow or of another one.

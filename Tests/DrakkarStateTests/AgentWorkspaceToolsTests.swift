@@ -289,7 +289,7 @@ struct AgentWorkspaceToolsTests {
         let id = try #require(entry["workspace"]?.stringValue)
         let status = try json(await call(fixture, DrakkarMCPTools.workspaceStatus, ["workspace": .string(id)]))
         #expect(status["diff"] == "1 file, +1 -0")
-        #expect(status["agent_status"] == "claude · starting")
+        #expect(status["agent_status"] == "starting")
         #expect(status["parent"] == .string(fixture.parent.folderName))
         let byName = await call(fixture, DrakkarMCPTools.workspaceStatus, ["workspace": "form"])
         #expect(try json(byName)["workspace"] == .string(id))

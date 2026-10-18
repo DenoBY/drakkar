@@ -222,6 +222,8 @@ package final class WorkspaceModel: Identifiable {
     var markerParentID: UUID?
     /// The id of its own marker, `nil` until the inventory lists it.
     var markerID: UUID?
+    /// The branch its marker says it was made on, `nil` without a marker.
+    package internal(set) var markerBranch: String?
     /// The branch of the parent when the workspace was made, from its marker.
     package internal(set) var parentBranch: String?
     /// What the workspace was made to do, from its marker.
@@ -251,7 +253,7 @@ package final class WorkspaceModel: Identifiable {
     package internal(set) var changesInParent = false
     /// Agent files an agent's copy changed and did not carry into its parent, read with
     /// ``uncommittedCount``: they keep the copy like uncommitted files.
-    package internal(set) var agentFileEdits = 0
+    package internal(set) var agentFileEdits = AgentFileEdits.none
     /// True once a merge check saw the branch with commits its parent's branch lacked: its own work,
     /// so nothing ahead later means it was merged, even by a fast-forward.
     @ObservationIgnored private(set) var wasAhead = false
@@ -271,7 +273,7 @@ package final class WorkspaceModel: Identifiable {
     package internal(set) var deletions = 0
     /// Files changed, counted like ``additions``: the cross-link of a linked workspace's Review shows it.
     package internal(set) var changedFiles = 0
-    /// The agent the user stopped from the close dialog; the row says `claude · stopped`.
+    /// The agent the user stopped from the close dialog; the row says `stopped`, a shell's `shell · stopped`.
     package internal(set) var stoppedAgent: AgentKind?
     /// Tip of the branch when Review merged it into the main branch; cleared once the branch moves on.
     package internal(set) var mergedTip: String?
@@ -285,6 +287,9 @@ package final class WorkspaceModel: Identifiable {
     /// True when the copy has its own agent files Drakkar carries to and from its base, as the last
     /// check found; false for the main checkout and copies made with links or without a record.
     package internal(set) var syncsAgentFiles = false
+    /// True when the last check found its agent files made from another base than the one it merges
+    /// into now (its parent went away): nothing carries them, so nothing waits for them either.
+    package internal(set) var agentFilesElsewhere = false
     /// Agent files a carry could not write because both sides changed them, as the last check found.
     package internal(set) var agentFileConflicts: [AgentFileConflict] = []
     /// Counts the git reads of the copy that a change on disk or a git action asked for.
@@ -341,18 +346,19 @@ package final class WorkspaceModel: Identifiable {
     /// The state of an agent's copy for its sidebar row; `nil` for any other worktree.
     package var copyState: AgentCopyState? {
         guard case .agent(let owner) = kind else { return nil }
-        return AgentCopyState(
-            owner: owner,
-            busy: busyReasons,
-            work: CopyWork(
-                uncommitted: uncommittedCount,
-                uniqueCommits: uniqueCommits,
-                commitsAhead: commitsAhead,
-                changesInParent: changesInParent,
-                agentFileEdits: agentFileEdits,
-                additions: additions,
-                deletions: deletions
-            )
+        return AgentCopyState(owner: owner, busy: busyReasons, work: copyWork)
+    }
+
+    /// What the copy holds that its parent lacks, as the last checks read it.
+    package var copyWork: CopyWork {
+        CopyWork(
+            uncommitted: uncommittedCount,
+            uniqueCommits: uniqueCommits,
+            commitsAhead: commitsAhead,
+            changesInParent: changesInParent,
+            agentFileEdits: agentFileEdits,
+            additions: additions,
+            deletions: deletions
         )
     }
 
@@ -369,15 +375,19 @@ package final class WorkspaceModel: Identifiable {
         if !isWorkspace, parentPath != parent { parentPath = parent }
         if lock != entry.lock { lock = entry.lock }
         if self.availability != availability { self.availability = availability }
-        if let marker = entry.marker {
-            if linkID != marker.linkID { linkID = marker.linkID }
-            if let block = marker.ports { update(ports: block) }
-            if markerID != marker.id { markerID = marker.id }
-            if markerParentID != marker.parentID { markerParentID = marker.parentID }
-            let requester = CopyRequester(pane: marker.paneID, session: marker.sessionID)
-            if self.requester != requester { self.requester = requester }
-            update(origin: WorkspaceOrigin(marker: marker))
-        }
+        if let marker = entry.marker { update(marker: marker) }
+    }
+
+    /// Takes what its marker records: link, ports, ids, the branch it was made on, who asked, its origin.
+    private func update(marker: DrakkarWorktreeMarker) {
+        if linkID != marker.linkID { linkID = marker.linkID }
+        if let block = marker.ports { update(ports: block) }
+        if markerID != marker.id { markerID = marker.id }
+        if markerBranch != marker.branch { markerBranch = marker.branch }
+        if markerParentID != marker.parentID { markerParentID = marker.parentID }
+        let requester = CopyRequester(pane: marker.paneID, session: marker.sessionID)
+        if self.requester != requester { self.requester = requester }
+        update(origin: WorkspaceOrigin(marker: marker))
     }
 
     /// Takes the block of ports its marker holds, or was just given.
@@ -416,7 +426,7 @@ package final class WorkspaceModel: Identifiable {
         if self.changesInParent != changesInParent { self.changesInParent = changesInParent }
     }
 
-    func update(agentFileEdits: Int) {
+    func update(agentFileEdits: AgentFileEdits) {
         if self.agentFileEdits != agentFileEdits { self.agentFileEdits = agentFileEdits }
     }
 

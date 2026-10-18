@@ -894,6 +894,16 @@ final class BranchTree: FlippedView, ClipWidthDocument {
     private var width: CGFloat = 0
     private var shown: (rows: [Row], selected: String?)?
 
+    /// Left edges of the chevron slot and the icon of a row at `depth` (`Commit.dc.html`, "Дерево веток
+    /// Git-лога").
+    ///
+    /// Every row keeps the slot, empty without a chevron, as the Files tree does: ★ main and the folders
+    /// share one icon column, and a branch in a folder sits one step right of the folder's icon.
+    static func columns(depth: Int) -> (chevron: CGFloat, icon: CGFloat) {
+        let chevron = DesignTokens.Space.s8 + CGFloat(depth) * LogPanelMetrics.treeIndent
+        return (chevron, chevron + LogPanelMetrics.treeIcon + DesignTokens.Space.s6)
+    }
+
     func show(rows: [Row], selected: String?) {
         // The panel renders on every key typed in its search; the branches rarely change.
         if let shown, shown.rows == rows, shown.selected == selected { return }
@@ -1053,13 +1063,18 @@ private final class TreeRowView: ClickableSurface {
     override func layout() {
         super.layout()
         typealias Dims = LogPanelMetrics
-        var x = DesignTokens.Space.s8 + CGFloat(row.depth) * Dims.treeIndent
+        let columns = BranchTree.columns(depth: row.depth)
         let size = Dims.treeIcon
         if let chevron {
             let side = Dims.treeChevron
-            chevron.frame = NSRect(x: x + (size - side) / 2, y: (bounds.height - side) / 2, width: side, height: side)
-            x += size + DesignTokens.Space.s6
+            chevron.frame = NSRect(
+                x: columns.chevron + (size - side) / 2,
+                y: (bounds.height - side) / 2,
+                width: side,
+                height: side
+            )
         }
+        var x = columns.icon
         if let icon {
             icon.frame = NSRect(x: x, y: (bounds.height - size) / 2, width: size, height: size)
             x += size + DesignTokens.Space.s6

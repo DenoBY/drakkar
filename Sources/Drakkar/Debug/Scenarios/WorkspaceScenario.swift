@@ -145,7 +145,9 @@ enum WorkspaceScenario {
             try s.check(front, "your branch still in front", got: "another tab")
             let row = try s.ui.workspaceRow(agentMade, in: window)
             let texts = UIProbe.subtree(row).compactMap { ($0 as? NSTextField)?.stringValue }
-            try s.check(texts.contains("by claude"), "“by claude” on the row", got: texts.joined(separator: ", "))
+            // Who made a workspace is not shown: no "by claude", and the note has no agent's name.
+            let namesAgent = texts.contains { $0.contains("by claude") || $0.hasPrefix("claude · ") }
+            try s.check(!namesAgent, "no agent's name on the row", got: texts.joined(separator: ", "))
             // Listed in WORKSPACES like fix-login, not under YOUR BRANCH.
             let title = try s.found(sectionTitle("WORKSPACES", in: window, s: s), "the WORKSPACES title")
             let sidebar = try s.found(title.enclosingScrollView?.documentView, "the sidebar")

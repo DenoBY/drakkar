@@ -379,7 +379,7 @@ extension ProjectStore {
             // Read last: edits still not carried keep it, as git holds none of them.
             let edits = await uncarriedAgentFiles(of: copy)
             copy.update(agentFileEdits: edits)
-            guard edits == 0 else { return }
+            guard !edits.keepsCopy else { return }
             // Re-check after await: the subagent, a tab or a process may have come back to the copy,
             // or it may be gone. `worktree remove` without `--force` still refuses new changes, and
             // `deleteBranch` keeps a branch that got new commits.

@@ -22,8 +22,7 @@ final class HookNoticeStack {
         shown = nil
         guard let notice, let window else { return }
         let view = makeView(notice)
-        let width = notice.kind == .lost ? Metrics.noticeWidth : ReviewMetrics.wideNotice
-        view.show(in: window, width: width, lifetime: Metrics.untilClosedLifetime)
+        view.show(in: window, lifetime: Metrics.untilClosedLifetime)
         shown = (notice.id, view)
     }
 

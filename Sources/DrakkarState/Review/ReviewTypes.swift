@@ -494,6 +494,36 @@ package struct ConflictFacts {
     package var folder: URL
 }
 
+/// The agent-file edits a Delete loses with one worktree, not carried to its base: git holds none of
+/// them, so they go with its folder.
+package struct LostAgentFiles: Hashable {
+    /// The worktree that holds them.
+    package var worktree: URL
+    /// Its name, as the rows name it: `agent-7c02`, `ws-4`.
+    package var name: String
+    /// True for the worktree the user deletes, which the row does not name.
+    package var isTarget: Bool
+    /// The edits, never none.
+    package var edits: AgentFileEdits
+    /// The name of the checkout they were not carried to: `main`, `ws-4`.
+    package var base: String
+
+    /// The row's words for these edits, before their paths.
+    ///
+    /// `2 agent files not carried to main`, `2 agent files in agent-7c02 not carried to ws-4`,
+    /// `Agent files could not be read`, `Agent files in agent-7c02 could not be read`.
+    package var summary: String {
+        let place = isTarget ? "" : " in \(name)"
+        guard let count = edits.count else { return "Agent files\(place) could not be read" }
+        return ReviewNaming.plural(count, "agent file", "agent files") + "\(place) not carried to \(base)"
+    }
+
+    /// The edited files' paths; empty when they could not be read.
+    package var paths: [String] {
+        if case .files(let paths) = edits { paths } else { [] }
+    }
+}
+
 /// What the Delete workspace dialog shows.
 package struct DeleteFacts {
     package var workspace: WorkspaceModel
@@ -527,6 +557,9 @@ package struct DeleteFacts {
     package var defaultChoice: RemovalChoice
     /// What was read, for the check before anything is removed.
     var snapshot: RemovalSnapshot
+    /// The agent-file edits the removal loses, the worktrees inside first, which "Delete this work too"
+    /// must agree to; empty when it loses none (a merged worktree's are carried first).
+    package var lostAgentFiles: [LostAgentFiles] = []
 
     /// Commits `Delete the branch too` would lose: the branch's commits on no other branch and not on origin.
     package var lostWithBranch: Int { removed.uniqueCommits }
@@ -565,6 +598,24 @@ package struct DeleteFacts {
             }
         }
         return merged.map(DeleteOutcome.needsConfirmation) ?? .ready
+    }
+
+    /// Returns the agent-file edits these facts lose that `old`, the facts the dialog showed, did not,
+    /// `nil` when there are none: the user has not agreed to lose them.
+    func agentFilesChange(since old: DeleteFacts) -> String? {
+        for lost in lostAgentFiles {
+            let key = PathKey.normalized(lost.worktree)
+            let before = old.lostAgentFiles.first { PathKey.normalized($0.worktree) == key }
+            guard let count = lost.edits.count else {
+                if before?.edits == .unreadable { continue }
+                return "Agent files of \(lost.name) could not be read."
+            }
+            let shown = Set(before?.paths ?? [])
+            let added = lost.paths.filter { !shown.contains($0) }
+            if !added.isEmpty { return "New agent-file edits in \(lost.name): " + added.joined(separator: ", ") }
+            if count > before?.edits.count ?? 0 { return "\(lost.name) has new agent-file edits." }
+        }
+        return nil
     }
 
     /// Returns `choice` agreeing to lose the workspace's own uncommitted files when the worktrees inside
@@ -794,6 +845,10 @@ package nonisolated enum ReviewNotice: Sendable, Hashable {
         agentFiles: Int = 0
     )
     case failure(title: String, detail: String)
+    /// A merge went through and kept its workspace: agent-file edits a carry left, or files it could not
+    /// read, would have gone with the folder. Open in Review shows `workspace`, the worktree that holds
+    /// them (the merged one, or a copy inside it), at `file` when one is known.
+    case keptAgentFiles(title: String, detail: String, workspace: URL, file: String?)
     /// Delete went through: `ws-3 deleted`, or with something to tell, such as a branch that stays;
     /// `teardownFailed` when the project's teardown failed before the folder went, `output` what that
     /// teardown printed (`nil` when it printed nothing). `undo` is `nil` when the folders were erased,

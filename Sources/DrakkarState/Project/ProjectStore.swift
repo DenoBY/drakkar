@@ -318,26 +318,37 @@ package final class ProjectStore: Identifiable {
         return tab.agentPane?.sessionTitle ?? workspace.name
     }
 
-    /// The second line of a workspace row: `claude · needs you`, `claude · stopped`.
+    /// The second line of a workspace row: `needs you`, `stopped`, `shell`; the agent's word without its
+    /// name, which the row's tab already shows.
     package func note(for workspace: WorkspaceModel) -> String {
-        if let creating = creatingWorkspaces.first(where: { $0.name == workspace.folderName }) { return creating.note }
+        noteNamingAgent(for: workspace).text
+    }
+
+    /// The second line of a workspace row with the claude its words are about, for a line that names it,
+    /// such as the other half of a linked workspace: `claude in backend · working`.
+    package func noteNamingAgent(for workspace: WorkspaceModel) -> WorkspaceNote {
+        let plain = { (text: String) in WorkspaceNote(agent: nil, text: text) }
+        if let creating = creatingWorkspaces.first(where: { $0.name == workspace.folderName }) {
+            return plain(creating.note)
+        }
         let key = PathKey.normalized(workspace.path)
-        if let command = runningSetups[key] { return command.isEmpty ? "setting up" : "setting up · \(command)" }
+        if let command = runningSetups[key] { return plain(command.isEmpty ? "setting up" : "setting up · \(command)") }
         // Its agent starts after "Run this setup?"; until then the row reads as still being made.
-        if waitsForApproval(workspace.path), tabs(for: workspace).isEmpty { return "creating…" }
+        if waitsForApproval(workspace.path), tabs(for: workspace).isEmpty { return plain("creating…") }
         let own = tabs(for: workspace)
-        if own.count > 1 { return note(forTabs: own, of: workspace) }
-        let noTab = workspace.isMerged ? "No tab open · merged" : "No tab open · click to open"
+        if own.count > 1 { return plain(note(forTabs: own, of: workspace)) }
+        let noTab = plain(workspace.isMerged ? "No tab open · merged" : "No tab open · click to open")
         guard let tab = own.first else {
-            if let stopped = workspace.stoppedAgent { return "\(stopped.rawValue) · stopped" }
-            return noTab
+            guard let stopped = workspace.stoppedAgent else { return noTab }
+            return stopped == .shell ? plain("shell · stopped") : WorkspaceNote(agent: stopped, text: "stopped")
         }
         guard tab.isOpen else { return noTab }
-        guard let pane = tab.statusPane ?? tab.orderedPanes.first else { return "" }
-        if pane.kind == .shell { return workspace.isMerged ? "shell · merged" : "shell" }
-        guard workspace.isMerged else { return "claude · \(pane.statusWord)" }
+        guard let pane = tab.statusPane ?? tab.orderedPanes.first else { return plain("") }
+        if pane.kind == .shell { return plain(workspace.isMerged ? "shell · merged" : "shell") }
+        guard workspace.isMerged else { return WorkspaceNote(agent: .claude, text: pane.statusWord) }
         // A finished agent's word gives way to "merged"; a busy one keeps it.
-        return pane.displayStatus.isBusy ? "claude · \(pane.statusWord) · merged" : "claude · merged"
+        let text = pane.displayStatus.isBusy ? "\(pane.statusWord) · merged" : "merged"
+        return WorkspaceNote(agent: .claude, text: text)
     }
 
     /// True while a workspace is still being made ready: its setup runs, or its agent waits for "Run this
@@ -450,5 +461,19 @@ package final class ProjectStore: Identifiable {
         // Their notifications and notices would open nothing: the tabs come back with new ids.
         for tab in tabs { app?.tabClosed(tab) }
         tabs.removeAll()
+    }
+}
+
+/// The second line of a workspace row and the agent its words are about.
+package struct WorkspaceNote: Equatable, Sendable {
+    /// The claude whose status the words are, which the row itself leaves unnamed; `nil` for a shell's
+    /// line, which names it, and for several tabs, none or a workspace being made.
+    package var agent: AgentKind?
+    /// `working`, `merged`, `shell`, `needs you · 2 tabs`.
+    package var text: String
+
+    package init(agent: AgentKind?, text: String) {
+        self.agent = agent
+        self.text = text
     }
 }

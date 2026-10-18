@@ -306,11 +306,9 @@ private final class Presenter {
     private func show(_ notice: ReviewNotice, project: ProjectStore, store: ReviewStore) {
         guard let window = ReviewCoordinator.window(of: project) else { return }
         let view: NoticeView
-        var width = Metrics.noticeWidth
         var lifetime = Metrics.noticeLifetime
         switch notice {
         case .pushed(let remote, let local, let path):
-            width = ReviewMetrics.wideNotice
             view = NoticeView(
                 dot: .done,
                 title: "Pushed \(remote) to origin",
@@ -321,7 +319,6 @@ private final class Presenter {
                 Task { await store.beginPullRequest(workspace) }
             }
         case .pullRequestOpened(let number, let url, let remote, let base, let isDraft):
-            width = ReviewMetrics.wideNotice
             view = NoticeView(
                 dot: .done,
                 title: "Opened PR #\(number) on GitHub",
@@ -329,7 +326,6 @@ private final class Presenter {
                 actionTitle: "Open in browser"
             ) { NSWorkspace.shared.open(url) }
         case .merged(let name, let target, let commits, let files, let deleted, let stash, let undo, let agentFiles):
-            width = deleted || stash != nil ? ReviewMetrics.wideNotice : Metrics.noticeWidth
             // A workspace the merge deleted comes back with the same Undo as after Delete (`Git.dc.html`,
             // "Undo после Merge с удалением"); the merge stays.
             let undoLink = undo.map { undo in
@@ -354,39 +350,88 @@ private final class Presenter {
             }
         case .failure(let title, let detail):
             view = NoticeView(dot: .error, title: title, detail: detail)
-        case .deleted(let title, let detail, let teardownFailed, let output, let undo):
-            let undoLink = undo.map { undo in
-                NoticeLink("Undo") { [weak store] in
-                    Task { await store?.undoDelete(undo) }
-                }
-            }
-            view = NoticeView(
-                dot: teardownFailed ? .waiting : .done,
-                title: title,
-                detail: detail.isEmpty ? nil : detail,
-                links: [output.map { Self.outputLink($0, in: window) }, undoLink].compactMap(\.self)
-            )
-            view.pausesOnHover = true
-            width = ReviewMetrics.wideNotice
-            // A failed teardown may have left containers or services running: it stays until closed.
-            // Otherwise the notice lasts as long as Undo does.
-            lifetime =
-                teardownFailed
-                ? ReviewMetrics.teardownNoticeLifetime : undo == nil ? lifetime : ReviewMetrics.undoNoticeLifetime
+        case .keptAgentFiles, .deleted:
+            Self.showRemoval(notice, store: store, in: window)
+            return
         case .rolledBack(let title, let detail):
             view = NoticeView(dot: .done, title: title, detail: detail)
             // A short confirmation: it fades as soon as the "Copied …" notice, 3 s on ReviewHunkRollback.
-            width = ReviewMetrics.wideNotice
             lifetime = DiffMetrics.copyNoticeLifetime
         case .changedOnDisk(let path):
-            width = ReviewMetrics.wideNotice
             view = NoticeView(
                 dot: .waiting,
                 title: "File changed on disk — diff refreshed",
                 detail: "nothing rolled back · \(path)"
             )
         }
-        view.show(in: window, width: width, lifetime: lifetime)
+        view.show(in: window, lifetime: lifetime)
+    }
+
+    /// Shows the notices of a removal: `ws-3 deleted`, or `Merged; ws-2 kept` for one a merge kept.
+    private static func showRemoval(_ notice: ReviewNotice, store: ReviewStore, in window: NSWindow) {
+        switch notice {
+        case .keptAgentFiles(let title, let detail, let path, let file):
+            keptAgentFilesNotice(title: title, detail: detail, workspace: path, file: file, store: store)
+                .show(in: window, lifetime: Metrics.noticeLifetime)
+        case .deleted(let title, let detail, let teardownFailed, let output, let undo):
+            showDeleted(
+                DeletedNotice(title: title, detail: detail, teardownFailed: teardownFailed, output: output, undo: undo),
+                store: store,
+                in: window
+            )
+        default:
+            break
+        }
+    }
+
+    /// `Merged; ws-2 kept` with what was not carried, and Open in Review: AGENT FILES of the workspace
+    /// lists those files and carries them.
+    private static func keptAgentFilesNotice(
+        title: String,
+        detail: String,
+        workspace path: URL,
+        file: String?,
+        store: ReviewStore
+    ) -> NoticeView {
+        let open = NoticeLink("Open in Review") { [weak store] in
+            guard let store, let workspace = store.project?.workspace(at: path) else { return }
+            if let file { store.review(workspace, file: file) } else { store.review(workspace) }
+        }
+        let view = NoticeView(dot: .error, title: title, detail: detail, links: [open])
+        view.pausesOnHover = true
+        return view
+    }
+
+    /// What the Deleted notice shows.
+    private struct DeletedNotice {
+        var title: String
+        var detail: String
+        var teardownFailed: Bool
+        var output: TeardownOutput?
+        var undo: DeleteUndo?
+    }
+
+    /// Shows `ws-3 deleted` with Show full output and Undo.
+    private static func showDeleted(_ notice: DeletedNotice, store: ReviewStore, in window: NSWindow) {
+        let undoLink = notice.undo.map { undo in
+            NoticeLink("Undo") { [weak store] in
+                Task { await store?.undoDelete(undo) }
+            }
+        }
+        let view = NoticeView(
+            dot: notice.teardownFailed ? .waiting : .done,
+            title: notice.title,
+            detail: notice.detail.isEmpty ? nil : notice.detail,
+            links: [notice.output.map { outputLink($0, in: window) }, undoLink].compactMap(\.self)
+        )
+        view.pausesOnHover = true
+        // A failed teardown may have left containers or services running: it stays until closed.
+        // Otherwise the notice lasts as long as Undo does.
+        let lifetime =
+            notice.teardownFailed
+            ? ReviewMetrics.teardownNoticeLifetime
+            : notice.undo == nil ? Metrics.noticeLifetime : ReviewMetrics.undoNoticeLifetime
+        view.show(in: window, lifetime: lifetime)
     }
 
     /// Show full output on the Deleted notice: the detail keeps the teardown's last line, the rest of

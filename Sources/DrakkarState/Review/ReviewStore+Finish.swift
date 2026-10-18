@@ -361,9 +361,21 @@ extension ReviewStore {
         if !deleteAfter || deleted || notice == nil {
             // A workspace gone meanwhile leaves no notice of a Delete: the merge itself is told.
             tellMerged(facts, deleted: deleted, stash: stash, agentFiles: agentFiles)
-        } else if let stash, case .failure(let title, let detail)? = notice {
+        } else if let stash {
             // A Delete that did not go through keeps its notice of why, with the stash the merge left.
-            notice = .failure(title: title, detail: detail + Self.stashSentence(stash))
+            switch notice {
+            case .failure(let title, let detail)?:
+                notice = .failure(title: title, detail: detail + Self.stashSentence(stash))
+            case .keptAgentFiles(let title, let detail, let workspace, let file)?:
+                notice = .keptAgentFiles(
+                    title: title,
+                    detail: detail + Self.stashSentence(stash),
+                    workspace: workspace,
+                    file: file
+                )
+            default:
+                break
+            }
         }
         await project.refreshGit()
         if target != nil { reload() }
@@ -576,6 +588,21 @@ extension ReviewStore {
             notice = .failure(
                 title: "Merged; \(workspace.name) kept",
                 detail: "New uncommitted files: " + unseen.sorted().joined(separator: ", ")
+            )
+            return false
+        }
+        // Edits a carry left behind, or files it could not read, would go with the folder unasked.
+        if !removal.lostAgentFiles.isEmpty {
+            let lost = removal.lostAgentFiles.map { lost in
+                lost.summary + (lost.paths.isEmpty ? "" : ": " + lost.paths.joined(separator: ", ")) + "."
+            }
+            // Its own edits first; else those of the first copy inside that holds some.
+            let shown = removal.lostAgentFiles.first(where: \.isTarget) ?? removal.lostAgentFiles.first
+            notice = .keptAgentFiles(
+                title: "Merged; \(workspace.name) kept",
+                detail: lost.joined(separator: " "),
+                workspace: shown?.worktree ?? workspace.path,
+                file: shown?.paths.first
             )
             return false
         }
