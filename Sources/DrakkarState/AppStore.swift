@@ -618,6 +618,12 @@ package final class AppStore {
         }
         // An agent's child that stopped working may be merged into its parent already.
         if event.name == .stop { project.scheduleMergeChecks(after: [project.workspace(of: tab)]) }
+        // A workspace its own agent merged with `delete` goes once that agent's turn is over.
+        if event.name == .stop || event.name == .stopFailure, let review = project.review,
+            review.deferredDeletes[agentID] != nil
+        {
+            Task { await review.runDeferredDelete(afterTurnOf: agentID) }
+        }
         followSubagentCopies(event)
         if wasInShell != pane.isInShell { scheduleSave() }
         statusChanged(of: pane, in: tab, of: project, from: before)

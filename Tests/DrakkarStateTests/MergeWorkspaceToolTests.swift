@@ -118,60 +118,104 @@ struct MergeWorkspaceToolTests {
         }
     }
 
-    @Test("delete: true keeps a workspace with uncommitted files, merges its commits and says why")
+    @Test("delete: true keeps a workspace with unsent review notes, merges it and says why")
     func keptWithReason() async throws {
         let fixture = try await fixture()
-        try fixture.disk.write("draft.txt", "draft\n", in: fixture.workspace.path)
+        let review = fixture.review
+        review.pick(fixture.workspace)
+        _ = await eventuallyOnDisk { review.target === fixture.workspace && !review.isLoading }
+        review.addNote(path: "work.txt", line: 1, onRemovedLine: false, code: "work", text: "Rename it")
         let result = await merge(fixture, ["workspace": .string(fixture.name), "delete": true])
         #expect(!result.isError, "\(result.text)")
         #expect(result.text.hasPrefix("Merged"))
-        #expect(
-            result.text.contains(
-                "Uncommitted files stayed in \(fixture.workspace.name) and were not merged: draft.txt."
-            )
-        )
-        #expect(result.text.contains("\(fixture.workspace.name) was kept, not deleted: Uncommitted files: draft.txt."))
-        #expect(fixture.disk.exists(fixture.workspace.path.appending(path: "draft.txt")))
+        #expect(result.text.contains("\(fixture.workspace.name) was kept, not deleted: It has 1 unsent review note."))
+        #expect(fixture.disk.exists(fixture.workspace.path))
         #expect(read("work.txt", in: fixture.repo) == "work\n")
-        guard case .failure(let title, let detail)? = fixture.review.notice else {
-            Issue.record("expected the kept notice, got \(String(describing: fixture.review.notice))")
+        guard case .failure(let title, let detail)? = review.notice else {
+            Issue.record("expected the kept notice, got \(String(describing: review.notice))")
             return
         }
         #expect(title == "Merged; \(fixture.workspace.name) kept")
-        #expect(detail == "Uncommitted files: draft.txt.")
+        #expect(detail == "It has 1 unsent review note.")
     }
 
-    @Test("delete: true keeps a workspace whose agent is working when the main checkout's agent merges it")
-    func keptWhileItsAgentWorks() async throws {
+    @Test("Uncommitted changes in the workspace refuse the merge: nothing goes in")
+    func uncommittedRefused() async throws {
         let fixture = try await fixture()
-        fixture.disk.app.handle(HookEvent(name: .userPromptSubmit, sessionID: "ws", agentID: fixture.ownAgent))
+        try fixture.disk.write("draft.txt", "draft\n", in: fixture.workspace.path)
         let result = await merge(fixture, ["workspace": .string(fixture.name), "delete": true])
-        #expect(result.text.contains("was kept, not deleted: An agent in it is working."), "\(result.text)")
+        #expect(result.isError)
+        #expect(
+            result.text
+                == "Not merged: \(fixture.workspace.name) has uncommitted changes: draft.txt. Commit them first."
+        )
+        #expect(read("work.txt", in: fixture.repo) == nil)
         #expect(fixture.disk.exists(fixture.workspace.path))
     }
 
-    @Test("A workspace's agent deleting its own workspace keeps it while another agent there works")
-    func keptWhileAnotherOwnAgentWorks() async throws {
+    @Test("A workspace whose agent is working is not merged when the main checkout's agent asks")
+    func refusedWhileItsAgentWorks() async throws {
+        let fixture = try await fixture()
+        fixture.disk.app.handle(HookEvent(name: .userPromptSubmit, sessionID: "ws", agentID: fixture.ownAgent))
+        let result = await merge(fixture, ["workspace": .string(fixture.name), "delete": true])
+        #expect(result.isError)
+        #expect(result.text == "Not merged: \(fixture.workspace.name)'s agent is still working.")
+        #expect(read("work.txt", in: fixture.repo) == nil)
+    }
+
+    @Test("A workspace's agent cannot merge its own workspace while another agent there works")
+    func refusedWhileAnotherOwnAgentWorks() async throws {
         let fixture = try await fixture()
         let second = try #require(
             fixture.project.addTab(in: fixture.workspace.path, kind: .shell, start: nil).orderedPanes.first
         )
         fixture.disk.app.handle(HookEvent(name: .userPromptSubmit, sessionID: "own", agentID: fixture.ownAgent))
         fixture.disk.app.handle(HookEvent(name: .userPromptSubmit, sessionID: "second", agentID: second.agentID))
-        let result = await merge(fixture, ["delete": true], by: fixture.ownAgent)
-        #expect(result.text.hasPrefix("Merged"), "\(result.text)")
-        #expect(result.text.contains("was kept, not deleted: An agent in it is working."))
-        #expect(fixture.disk.exists(fixture.workspace.path))
+        let result = await merge(fixture, [:], by: fixture.ownAgent)
+        #expect(result.text == "Not merged: \(fixture.workspace.name)'s agent is still working.")
+        #expect(read("work.txt", in: fixture.repo) == nil)
     }
 
-    @Test("A workspace's working agent merges and deletes its own workspace: the call itself is its work")
-    func ownAgentDeletesItsWorkspace() async throws {
+    @Test("Deleting its own workspace waits for the agent's turn to end, then goes")
+    func ownDeleteAfterTurn() async throws {
         let fixture = try await fixture()
         fixture.disk.app.handle(HookEvent(name: .userPromptSubmit, sessionID: "ws", agentID: fixture.ownAgent))
         let result = await merge(fixture, ["delete": true], by: fixture.ownAgent)
         #expect(!result.isError, "\(result.text)")
-        #expect(result.text.contains("Deleted \(fixture.workspace.name) with its branch and tab."))
-        #expect(!fixture.disk.exists(fixture.workspace.path))
+        #expect(result.text.hasPrefix("Merged \(fixture.workspace.name) into main"))
+        #expect(result.text.hasSuffix("\(fixture.workspace.name) will be deleted when you finish this turn."))
+        #expect(read("work.txt", in: fixture.repo) == "work\n")
+        #expect(fixture.disk.exists(fixture.workspace.path))
+
+        fixture.disk.app.handle(HookEvent(name: .stop, sessionID: "ws", agentID: fixture.ownAgent))
+        #expect(await eventuallyOnDisk { !fixture.disk.exists(fixture.workspace.path) })
+    }
+
+    @Test("Its own workspace deferred to the turn's end stays when work appeared meanwhile, with a notice")
+    func ownDeleteAfterTurnKept() async throws {
+        let fixture = try await fixture()
+        let result = await merge(fixture, ["delete": true], by: fixture.ownAgent)
+        #expect(result.text.contains("will be deleted when you finish this turn."), "\(result.text)")
+        try fixture.disk.write("late.txt", "late\n", in: fixture.workspace.path)
+        fixture.disk.app.handle(HookEvent(name: .stop, sessionID: "ws", agentID: fixture.ownAgent))
+        let review = fixture.review
+        let kept = await eventuallyOnDisk {
+            if case .failure(let title, _)? = review.notice { return title.hasSuffix("kept") }
+            return false
+        }
+        #expect(kept, "\(String(describing: review.notice))")
+        guard case .failure(_, let detail)? = review.notice else { return }
+        #expect(detail.contains("late.txt"))
+        #expect(fixture.disk.exists(fixture.workspace.path))
+    }
+
+    @Test("A workspace open in Review's Merge dialog is not merged by the tool")
+    func refusedUnderOpenDialog() async throws {
+        let fixture = try await fixture()
+        await fixture.review.beginMerge(fixture.workspace)
+        let result = await merge(fixture, ["workspace": .string(fixture.name)])
+        #expect(result.text == "Not merged: \(fixture.workspace.name) is open in Review's Merge dialog.")
+        #expect(read("work.txt", in: fixture.repo) == nil)
     }
 
     // MARK: - Conflicts
@@ -248,6 +292,21 @@ struct MergeWorkspaceToolTests {
         #expect(read(Self.skill, in: fixture.repo) == "one\nboth\nthree\nfour\n")
     }
 
+    @Test("An agent file quoting a conflict marker is no conflict: only files Drakkar marked are checked")
+    func quotedMarkerIsNoConflict() async throws {
+        let fixture = try await fixture(agentFiles: true, commit: false)
+        let path = fixture.workspace.path
+        let quoted = "one\ntwo\nthree\nfour\nGit writes <<<<<<< HEAD:\n<<<<<<< HEAD\n"
+        try fixture.disk.write(Self.skill, quoted, in: path)
+        try fixture.disk.write("work.txt", "work\n", in: path)
+        try await fixture.disk.commitAll("work", in: path)
+        await refresh(fixture.project)
+        let result = await merge(fixture, ["workspace": .string(fixture.name)])
+        #expect(!result.isError, "\(result.text)")
+        #expect(result.text.contains("Carried 1 agent file into main."))
+        #expect(read(Self.skill, in: fixture.repo) == quoted)
+    }
+
     @Test("Merged outside Drakkar with an agent file not carried: the call marks it, and once settled only carries")
     func mergedCodeThenCarry() async throws {
         let fixture = try await fixture(agentFiles: true, commit: false)
@@ -295,7 +354,7 @@ struct MergeWorkspaceToolTests {
         try fixture.disk.write("draft.txt", "draft\n", in: fixture.workspace.path)
         await refresh(fixture.project)
         let draft = await merge(fixture, ["workspace": .string(fixture.name)])
-        #expect(draft.text.hasSuffix("only uncommitted changes. Commit them first."))
+        #expect(draft.text.hasSuffix("has uncommitted changes: draft.txt. Commit them first."))
         guard case .failure(let title, _)? = fixture.review.notice else {
             Issue.record("expected a notice, got \(String(describing: fixture.review.notice))")
             return
@@ -363,5 +422,34 @@ struct MergeWorkspaceToolTests {
         #expect(!own.isError, "\(own.text)")
         #expect(own.text.hasPrefix("Merged \(fixture.workspace.name) into main"))
         #expect(read("work.txt", in: fixture.repo) == "work\n")
+    }
+
+    @Test("A workspace's agent merges and deletes its child workspace at once, into its own branch")
+    func childWorkspace() async throws {
+        let fixture = try await fixture()
+        let task: LSPAny = ["task": "Do the form", "name": "form", "type": "feature"]
+        let made = await fixture.broker.call(
+            tool: DrakkarMCPTools.createWorkspaces,
+            arguments: ["tasks": [task]],
+            agentID: fixture.ownAgent
+        )
+        #expect(!made.isError, "\(made.text)")
+        #expect(await eventuallyOnDisk { fixture.project.creatingWorkspaces.isEmpty })
+        let child = try #require(fixture.project.children(of: fixture.workspace).first)
+        try fixture.disk.write("form.txt", "form\n", in: child.path)
+        try await fixture.disk.commitAll("form", in: child.path)
+        await refresh(fixture.project)
+        if let pane = fixture.project.tabs(for: child).first?.agentPane {
+            fixture.disk.app.handle(HookEvent(name: .stop, sessionID: "child", agentID: pane.agentID))
+        }
+        let childName = fixture.broker.id(of: child, in: fixture.project)
+
+        let result = await merge(fixture, ["workspace": .string(childName), "delete": true], by: fixture.ownAgent)
+        #expect(!result.isError, "\(result.text)")
+        #expect(result.text.hasPrefix("Merged \(child.name) into \(try #require(fixture.workspace.branch))"))
+        #expect(result.text.contains("Deleted \(child.name) with its branch and tab."))
+        #expect(read("form.txt", in: fixture.workspace.path) == "form\n")
+        #expect(read("form.txt", in: fixture.repo) == nil)
+        #expect(!fixture.disk.exists(child.path))
     }
 }

@@ -627,6 +627,8 @@ private struct Pass {
     private(set) var conflicts: [AgentFileConflict] = []
     /// Paths this pass decided, so their earlier conflicts are replaced.
     private(set) var decided: Set<String> = []
+    /// Paths that got the base's lines between conflict markers in this pass.
+    private(set) var joined: [String] = []
 
     init(direction: AgentFilesDirection, copy: URL, base: URL, store: URL, set: AgentFileSet) {
         self.direction = direction
@@ -680,6 +682,7 @@ private struct Pass {
         case .joinIntoCopy:
             do {
                 try await joinIntoCopy(path, git: git)
+                joined.append(path)
             } catch {
                 conflicts.append(AgentFileConflict(path: path, direction: direction, reason: Self.reason(error)))
             }
@@ -727,6 +730,10 @@ private struct Pass {
     /// The carry's result; the record's conflicts become those still open.
     func finish(into record: inout AgentFilesRecord) -> AgentFilesCarry {
         record.conflicts = record.conflicts.filter { !decided.contains($0.path) } + conflicts
+        // A carried file went as its copy had it: it no longer waits on its markers.
+        let carriedPaths = Set(carried.map(\.path))
+        let stillMarked = record.marked.filter { !carriedPaths.contains($0) && !joined.contains($0) }
+        record.marked = stillMarked + joined
         return AgentFilesCarry(direction: direction, carried: carried, merged: merged, conflicts: record.conflicts)
     }
 

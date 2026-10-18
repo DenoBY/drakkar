@@ -6,8 +6,9 @@ extension AgentWorkspaceBroker {
     /// `merge_workspace`: Review's Merge of one workspace of the caller's project, for an agent the user
     /// asked to merge.
     ///
-    /// An agent in a workspace merges only its own; the main checkout's agent merges any workspace of the
-    /// project. The answer is plain sentences the agent can act on; the user sees Review's notices.
+    /// An agent in a workspace merges its own and its child workspaces; the main checkout's agent merges any
+    /// workspace of the project. The answer is plain sentences the agent can act on; the user sees Review's
+    /// notices.
     func mergeWorkspace(_ arguments: [String: LSPAny], for info: AgentInfo, agentID: String) async -> MCPToolResult {
         let project = info.project
         let name = arguments["workspace"]?.stringValue?.trimmingCharacters(in: .whitespaces) ?? ""
@@ -28,10 +29,14 @@ extension AgentWorkspaceBroker {
         guard !workspace.isMain else {
             return .error("main is the project's main checkout: it has nothing to merge into. Name a workspace.")
         }
-        guard info.workspace.isMain || workspace === info.workspace else {
+        // A workspace's agent merges itself and the children that merge into it.
+        guard
+            info.workspace.isMain || workspace === info.workspace
+                || project.mergeParent(of: workspace) === info.workspace
+        else {
             return .error(
                 "Only the agent in the main checkout merges other workspaces; from \(info.workspaceName) you may "
-                    + "merge only \(info.workspaceName) itself."
+                    + "merge only \(info.workspaceName) itself and its child workspaces."
             )
         }
         guard let review = app?.reviews?.presentedStore(for: project) ?? project.review else {
@@ -81,12 +86,6 @@ extension AgentWorkspaceBroker {
                 "Carried " + ReviewNaming.plural(merge.carried, "agent file", "agent files") + " into \(target)."
             )
         }
-        if case .merged = merge.outcome, !merge.uncommitted.isEmpty {
-            lines.append(
-                "Uncommitted files stayed in \(name) and were not merged: " + merge.uncommitted.joined(separator: ", ")
-                    + "."
-            )
-        }
         if let stash = merge.stash {
             lines.append(
                 "\(target)'s own uncommitted changes could not come back and stay in stash \(stash.prefix(7))."
@@ -95,6 +94,8 @@ extension AgentWorkspaceBroker {
         lines += notCarriedAdvice(merge)
         if merge.deleted {
             lines.append("Deleted \(name) with its branch and tab.")
+        } else if merge.deletesAfterTurn {
+            lines.append("\(name) will be deleted when you finish this turn.")
         } else if let kept = merge.kept {
             lines.append("\(name) was kept, not deleted: \(kept)")
         }

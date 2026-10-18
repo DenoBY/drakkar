@@ -384,24 +384,24 @@ extension ReviewStore {
             // A workspace gone meanwhile leaves no notice of a Delete: the merge itself is told.
             tellMerged(facts, deleted: merged.deleted, stash: merged.stash, agentFiles: merged.agentFiles)
         } else if let stash = merged.stash {
-            // A Delete that did not go through keeps its notice of why, with the stash the merge left.
-            switch notice {
-            case .failure(let title, let detail)?:
-                notice = .failure(title: title, detail: detail + Self.stashSentence(stash))
-            case .keptAgentFiles(let title, let detail, let workspace, let file)?:
-                notice = .keptAgentFiles(
-                    title: title,
-                    detail: detail + Self.stashSentence(stash),
-                    workspace: workspace,
-                    file: file
-                )
-            default:
-                break
-            }
+            addToKeptNotice(Self.stashSentence(stash))
         }
         await project.refreshGit()
         if target != nil { reload() }
         return merged
+    }
+
+    /// Adds `sentence` to the notice of a Delete that did not go through: it keeps saying why, with the
+    /// stash the merge left.
+    private func addToKeptNotice(_ sentence: String) {
+        switch notice {
+        case .failure(let title, let detail)?:
+            notice = .failure(title: title, detail: detail + sentence)
+        case .keptAgentFiles(let title, let detail, let workspace, let file)?:
+            notice = .keptAgentFiles(title: title, detail: detail + sentence, workspace: workspace, file: file)
+        default:
+            break
+        }
     }
 
     /// Says the merge went through, unless the Delete after it has something to tell (a failed teardown,
@@ -575,24 +575,7 @@ extension ReviewStore {
     func deleteAfterMerge(_ way: MergeWay, facts: MergeFacts, asker: MergeAsker) async -> DeleteAfterMerge {
         let workspace = facts.workspace
         if let reason = await keepsBeforeDelete(workspace, asker: asker) { return keep(workspace, reason) }
-        let changed: String?
-        var mergedTip = way == .squash ? facts.tip : nil
-        do {
-            let now = try await copyFacts(of: workspace, base: facts.target)
-            changed = Self.changeSince(
-                tip: way == .squash ? facts.tip : nil,
-                uncommitted: facts.uncommittedInWorkspace,
-                now: now,
-                // After a merge commit or a rebase every commit of the branch is in the target; a squash
-                // copies them into one new commit, so the branch's own commits stay outside it.
-                unmerged: way == .squash ? facts.commits.count : 0,
-                target: facts.target
-            )
-            // Every commit up to this tip is in the parent's branch: nothing is lost with the branch there.
-            if facts.into.isParent, way != .squash { mergedTip = now.status.head }
-        } catch {
-            changed = ProjectStore.message(of: error)
-        }
+        let (changed, mergedTip) = await changeAfterMerge(way, facts: facts)
         if let changed { return keep(workspace, changed) }
         let removal: DeleteFacts
         do {
@@ -608,23 +591,7 @@ extension ReviewStore {
         if !unseen.isEmpty {
             return keep(workspace, "New uncommitted files: " + unseen.sorted().joined(separator: ", "))
         }
-        // Edits a carry left behind, or files it could not read, would go with the folder unasked.
-        if !removal.lostAgentFiles.isEmpty {
-            let lost = removal.lostAgentFiles.map { lost in
-                lost.summary + (lost.paths.isEmpty ? "" : ": " + lost.paths.joined(separator: ", ")) + "."
-            }
-            // Its own edits first; else those of the first copy inside that holds some.
-            let shown = removal.lostAgentFiles.first(where: \.isTarget) ?? removal.lostAgentFiles.first
-            let detail = lost.joined(separator: " ")
-            // Its own notice, with Open in Review: `keep` would replace it with a plain failure.
-            notice = .keptAgentFiles(
-                title: "Merged; \(workspace.name) kept",
-                detail: detail,
-                workspace: shown?.worktree ?? workspace.path,
-                file: shown?.paths.first
-            )
-            return .kept(detail)
-        }
+        if let kept = keepForAgentFiles(removal) { return kept }
         let choice = removal.confirmingOwnWork(removal.defaultChoice)
         guard case .success(.steps(let steps)) = removal.snapshot.plan(choice) else {
             return keep(workspace, "Agent worktrees in it hold work or are in use. Delete it from Review to see them.")
@@ -632,6 +599,54 @@ extension ReviewStore {
         if await executeRemoval(steps, of: workspace, snapshot: removal.snapshot, choice: choice) { return .deleted }
         // The removal stopped and its notice says why.
         guard case .failure(_, let detail)? = notice else { return .kept(nil) }
+        return .kept(detail)
+    }
+
+    /// Reads the merged workspace again: what changed in it since the merge read it, and the tip its
+    /// branch may be deleted at.
+    ///
+    /// - Returns: One sentence on what changed, `nil` when nothing did; the tip known to be merged.
+    private func changeAfterMerge(_ way: MergeWay, facts: MergeFacts) async -> (String?, mergedTip: String?) {
+        var mergedTip = way == .squash ? facts.tip : nil
+        do {
+            let now = try await copyFacts(of: facts.workspace, base: facts.target)
+            let changed = Self.changeSince(
+                tip: way == .squash ? facts.tip : nil,
+                uncommitted: facts.uncommittedInWorkspace,
+                now: now,
+                // After a merge commit or a rebase every commit of the branch is in the target; a squash
+                // copies them into one new commit, so the branch's own commits stay outside it.
+                unmerged: way == .squash ? facts.commits.count : 0,
+                target: facts.target
+            )
+            // Every commit up to this tip is in the parent's branch: nothing is lost with the branch there.
+            if facts.into.isParent, way != .squash { mergedTip = now.status.head }
+            return (changed, mergedTip)
+        } catch {
+            return (ProjectStore.message(of: error), mergedTip)
+        }
+    }
+
+    /// Keeps the workspace when its removal would take agent files not carried: edits a carry left behind,
+    /// or files it could not read, would go with the folder unasked.
+    ///
+    /// - Returns: The kept result with its notice, which has Open in Review; `nil` when none would go.
+    private func keepForAgentFiles(_ removal: DeleteFacts) -> DeleteAfterMerge? {
+        guard !removal.lostAgentFiles.isEmpty else { return nil }
+        let workspace = removal.workspace
+        let lost = removal.lostAgentFiles.map { lost in
+            lost.summary + (lost.paths.isEmpty ? "" : ": " + lost.paths.joined(separator: ", ")) + "."
+        }
+        // Its own edits first; else those of the first copy inside that holds some.
+        let shown = removal.lostAgentFiles.first(where: \.isTarget) ?? removal.lostAgentFiles.first
+        let detail = lost.joined(separator: " ")
+        // Its own notice, with Open in Review: `keep` would replace it with a plain failure.
+        notice = .keptAgentFiles(
+            title: "Merged; \(workspace.name) kept",
+            detail: detail,
+            workspace: shown?.worktree ?? workspace.path,
+            file: shown?.paths.first
+        )
         return .kept(detail)
     }
 

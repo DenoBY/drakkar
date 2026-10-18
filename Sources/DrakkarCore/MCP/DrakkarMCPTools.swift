@@ -82,9 +82,10 @@ package enum DrakkarMCPTools {
             + "workspace's, else the main checkout's), as Merge in Drakkar's Review does: a merge commit, "
             + "checked for conflicts first, carrying the workspace's agent files (CLAUDE.md, .claude). Use "
             + "ONLY when the user asks you to merge; never on your own initiative. An agent in a workspace may "
-            + "merge only its own workspace; the agent in the main checkout may merge any workspace of the "
-            + "project. Uncommitted changes are not merged. On conflicts nothing is merged and the answer says "
-            + "how to resolve them; call it again once they are resolved.",
+            + "merge only its own workspace and its child workspaces; the agent in the main checkout may merge any "
+            + "workspace of the project. A workspace with uncommitted changes or a working agent is not merged. On "
+            + "conflicts nothing is merged and the answer says how to resolve them; call it again once they are "
+            + "resolved.",
         inputSchema: [
             "type": "object",
             "properties": [
@@ -98,7 +99,8 @@ package enum DrakkarMCPTools {
                     "type": "boolean",
                     "description": .string(
                         "Delete the workspace, its branch and its tab after the merge, only if the user asked "
-                            + "for that. It stays when anything would be lost, and the answer says why."
+                            + "for that; your own workspace goes when you finish your turn. It stays when anything "
+                            + "would be lost, and the answer says why."
                     ),
                 ],
             ],
