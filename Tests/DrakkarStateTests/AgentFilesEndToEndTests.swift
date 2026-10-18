@@ -184,6 +184,8 @@ struct AgentFilesEndToEndTests {
         let review = await review(workspace, in: fixture)
         #expect(review.agentFiles.files.map(\.path) == [Self.skill])
         #expect(!review.isAgentFilesOpen)
+        // The first file's diff loads after the list.
+        _ = await eventuallyOnDisk { review.selection != nil }
         #expect(review.selection?.file.path == "work.txt")
 
         review.select(Self.skill)
