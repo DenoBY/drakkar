@@ -413,7 +413,7 @@ extension ProjectStore {
             workspace.lastSessionID = agent.hasTranscript ? agent.sessionID : nil
             if busy && answer == .stop { workspace.markStopped(.claude) }
         } else if workspace.isMain, let layout = tab.savedLayout {
-            closedMainTabs.append(layout)
+            closedMainTabs.append(closedTab(tab, layout: layout))
         }
         removeTab(tab)
     }
@@ -489,9 +489,11 @@ extension ProjectStore {
         app?.visibilityChanged()
     }
 
-    /// Opens the most recently closed tab of the main checkout again (⇧⌘T).
+    /// Opens the most recently closed tab of the main checkout again (⇧⌘T), back in its place in the
+    /// strip (``reopenIndex(of:)``).
     package func reopenClosedTab() {
-        guard let layout = closedMainTabs.popLast() else { return }
+        guard let closed = closedMainTabs.popLast() else { return }
+        let layout = closed.layout
         let tab = TabModel(workspacePath: main.path)
         var started: [(PaneModel, PaneState)] = []
         tab.tree = PaneTree.restore(layout.content) { state in
@@ -503,11 +505,41 @@ extension ProjectStore {
         }
         tab.focusedPaneID = tab.tree?.firstLeaf
         tab.rename(layout.title)
-        tabs.append(tab)
+        tabs.insert(tab, at: reopenIndex(of: closed))
         for (pane, state) in started {
             launch(pane, start: state.sessionID.map { .resume(sessionID: $0) })
         }
         activate(tab)
+    }
+
+    /// The layout of a main checkout's tab that is closing, with its place among the copy's tabs.
+    private func closedTab(_ tab: TabModel, layout: TabLayout) -> ClosedTab {
+        let own = mainTabs
+        let index = own.firstIndex { $0 === tab } ?? own.count
+        return ClosedTab(
+            layout: layout,
+            left: index > 0 ? own[index - 1].id : nil,
+            right: index + 1 < own.count ? own[index + 1].id : nil,
+            index: index
+        )
+    }
+
+    /// Where in ``tabs`` a closed tab of the main checkout goes back.
+    ///
+    /// After the tab that was on its left; that one gone, before the one that was on its right; both gone,
+    /// at its old index among the main tabs, clamped to how many there are now. The neighbours come
+    /// first: tabs opened, closed or moved elsewhere since shift an index, not the tab next to it.
+    private func reopenIndex(of closed: ClosedTab) -> Int {
+        let own = mainTabs
+        func position(of id: UUID?) -> Int? {
+            guard let id, let tab = own.first(where: { $0.id == id }) else { return nil }
+            return tabs.firstIndex { $0 === tab }
+        }
+        if let left = position(of: closed.left) { return left + 1 }
+        if let right = position(of: closed.right) { return right }
+        if closed.index < own.count, let at = tabs.firstIndex(where: { $0 === own[closed.index] }) { return at }
+        if let last = own.last, let at = tabs.firstIndex(where: { $0 === last }) { return at + 1 }
+        return tabs.endIndex
     }
 
     // MARK: - Focus
@@ -681,4 +713,15 @@ extension ProjectStore {
         let path = tab.workspacePath
         return path == main.path || workspaces.contains(where: { $0.path == path }) ? path : nil
     }
+}
+
+/// A closed tab of the main checkout that ⇧⌘T can open again, and where it stood among the copy's tabs,
+/// open or in the background.
+struct ClosedTab {
+    var layout: TabLayout
+    /// The ids of the tabs on either side of it when it closed.
+    var left: UUID?
+    var right: UUID?
+    /// Its index among ``ProjectStore/mainTabs`` when it closed.
+    var index: Int
 }

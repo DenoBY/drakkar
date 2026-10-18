@@ -154,7 +154,8 @@ package final class ProjectStore: Identifiable {
     /// The first prompt of the agent each new child workspace starts, by normalized path; taken when
     /// the agent starts, after the setup.
     @ObservationIgnored var agentTasks: [String: AgentTask] = [:]
-    @ObservationIgnored var closedMainTabs: [TabLayout] = []
+    /// Tabs of the main checkout closed this run, the last one last: what ⇧⌘T brings back.
+    @ObservationIgnored var closedMainTabs: [ClosedTab] = []
     /// Changes when a workspace is created or removed or its branch renamed, so a git refresh started
     /// before knows its list is old.
     @ObservationIgnored var workspaceGeneration = 0
