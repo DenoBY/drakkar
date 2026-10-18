@@ -1,8 +1,9 @@
 #!/bin/sh
 # Assembles build/Drakkar.app from the SwiftPM build: binary, Ghostty
-# resources, icon, Info.plist, ad-hoc signature.
+# resources, icon, Info.plist, signature.
 # Usage: Scripts/package_app.sh [debug|release]  (VERSION=0.1.0 to stamp)
 #        APP_PATH=build/Other.app APP_NAME="Drakkar Other" for a bundle beside the everyday one
+#        SIGN_IDENTITY="Apple Development: …" to choose the certificate, SIGN_IDENTITY=- for ad hoc
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -79,5 +80,13 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-codesign --force --sign - --timestamp=none "$APP"
+# A certificate gives every build the same identity, so macOS keeps what the user allowed the app
+# (Screen Recording, Accessibility) across rebuilds; an ad hoc signature is a new app each time.
+# The first Apple Development identity in the keychain by default, ad hoc without one (CI).
+if [ -z "${SIGN_IDENTITY:-}" ]; then
+    SIGN_IDENTITY=$(security find-identity -v -p codesigning 2>/dev/null |
+        sed -n 's/^ *[0-9]*) \([0-9A-F]\{40\}\) "Apple Development: .*$/\1/p' | head -n 1)
+    SIGN_IDENTITY=${SIGN_IDENTITY:--}
+fi
+codesign --force --sign "$SIGN_IDENTITY" --timestamp=none "$APP"
 echo "Built $APP ($VERSION, $CONFIG)"
