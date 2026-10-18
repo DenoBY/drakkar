@@ -4,13 +4,14 @@ import DrakkarState
 import DrakkarUI
 import Foundation
 
-/// The branch menu of the title bar: New branch… makes `feature/x` without switching, Checkout in the
-/// branch's `›` menu switches to it at once, with no window, and the same way leads back to main.
+/// The branch menu of the title bar: New branch… makes `feature/x` without switching; a click on the
+/// branch opens its `›` submenu on the branch menu's right while the branch menu stays open, and Checkout
+/// there closes both and switches at once, with no window; the same way leads back to main.
 enum BranchSwitchScenario {
     static let branch = "feature/x"
 
     static let scenario = Scenario(
-        summary: "Branch menu: New branch… feature/x, Checkout feature/x from its › menu, then back to main"
+        summary: "Branch menu: New branch… feature/x, Checkout feature/x from its › submenu, then back to main"
     ) { s in
         let repo = try await s.prepare("Make the repository shop on main") {
             try await s.disk.makeGitRepository("shop")
@@ -61,16 +62,18 @@ enum BranchSwitchScenario {
             try ScenarioCheckFailure.requireEqual(try s.ui.titleBranch(in: window).text, "main", "the title bar")
         }
 
-        try await checkOut(branch, row: "x", repo: repo, window: window, s: s)
+        try await checkOut(branch, row: "x", favourite: true, repo: repo, window: window, s: s)
         await s.shot("on-feature-x", of: window)
         try await checkOut("main", row: "main", repo: repo, window: window, s: s)
     }
 
     /// Checks out `branch` as the user does it: the branch menu, the branch's row (`row`, its name in its
-    /// folder), Checkout in its `›` menu; no Checkout tag or revision window opens on the way.
+    /// folder), Checkout in its `›` submenu; no Checkout tag or revision window opens on the way.
+    /// `favourite` stars the branch from the submenu first; otherwise Esc closes the submenu once on the way.
     private static func checkOut(
         _ branch: String,
         row: String,
+        favourite: Bool = false,
         repo: URL,
         window: NSWindow,
         s: ScenarioContext
@@ -81,18 +84,42 @@ enum BranchSwitchScenario {
             _ = try s.ui.menuItem(row, in: window)
         }
 
-        try await s.step("Click \(branch) in the branch menu") {
-            try s.user.press(try s.ui.menuItem(row, in: window))
-        } expect: {
-            let checkout = try s.ui.menuItem("Checkout", in: window)
-            try s.check(checkout.isAccessibilityEnabled(), "Checkout enabled", got: "disabled")
-            _ = try s.ui.menuItem("New branch from \(branch)…", in: window)
+        try await openActions(of: branch, row: row, star: favourite ? "Add to favourites" : nil, window: window, s: s)
+        if favourite {
+            try await s.step("Click Add to favourites") {
+                try s.user.press(try s.ui.menuItem("Add to favourites", in: window))
+            } expect: {
+                // Only the submenu closes: the branch menu stays, so stars can be set one after another.
+                let menus = openMenus(in: window, s: s)
+                try s.check(menus == 1, "the branch menu alone", got: "\(menus) menus")
+                _ = try s.ui.menuItem(row, in: window)
+                let project = try s.ui.project(at: repo)
+                let starred = project.branchFavourites.starred
+                try s.check(
+                    starred.contains { $0.hasSuffix("/\(branch)") },
+                    "\(branch) a favourite",
+                    got: starred.sorted().joined(separator: ", ")
+                )
+            }
+            try await openActions(of: branch, row: row, star: "Remove from favourites", window: window, s: s)
+        } else {
+            try await s.step("Press Esc") {
+                s.user.pressInFocus("\u{1b}", [], in: window)
+            } expect: {
+                // Esc closes only the submenu; the branch menu stays with its row.
+                let menus = openMenus(in: window, s: s)
+                try s.check(menus == 1, "the branch menu alone", got: "\(menus) menus")
+                _ = try s.ui.menuItem(row, in: window)
+            }
+            try await openActions(of: branch, row: row, star: nil, window: window, s: s)
         }
 
         var sawNotice = false
         try await s.step("Click Checkout") {
             try s.user.press(try s.ui.menuItem("Checkout", in: window))
         } expect: {
+            let menus = openMenus(in: window, s: s)
+            try s.check(menus == 0, "both menus closed", got: "\(menus) open")
             if !s.ui.labels("Switched to \(branch)", in: window).isEmpty { sawNotice = true }
             try s.check(
                 s.ui.dialog("Checkout tag or revision", in: window) == nil,
@@ -105,5 +132,56 @@ enum BranchSwitchScenario {
             try ScenarioCheckFailure.requireEqual(try s.ui.titleBranch(in: window).text, branch, "the title bar")
             try s.check(sawNotice, "the notice “Switched to \(branch)”", got: "none yet")
         }
+    }
+
+    /// Clicks the branch's row in the open branch menu: its actions open as a submenu in a window of their
+    /// own beside the branch menu, which stays open, the submenu's header level with the row. `star` is the
+    /// favourites item the submenu should show, when it matters.
+    private static func openActions(
+        of branch: String,
+        row: String,
+        star: String?,
+        window: NSWindow,
+        s: ScenarioContext
+    ) async throws {
+        try await s.step("Click \(branch) in the branch menu") {
+            try s.user.press(try s.ui.menuItem(row, in: window))
+        } expect: {
+            let checkout = try s.ui.menuItem("Checkout", in: window)
+            try s.check(checkout.isAccessibilityEnabled(), "Checkout enabled", got: "disabled")
+            _ = try s.ui.menuItem("New branch from \(branch)…", in: window)
+            if let star { _ = try s.ui.menuItem(star, in: window) }
+            let menus = openMenus(in: window, s: s)
+            try s.check(menus == 2, "the branch menu and its submenu", got: "\(menus) menus")
+            _ = try s.ui.menuItem("New branch…", in: window)
+            let submenu = try s.found(checkout.window, "the submenu's window")
+            try s.check(submenu !== window && submenu.parent === window, "a child window", got: "\(submenu)")
+            let branchRow = try screenFrame(of: try s.ui.menuItem(row, in: window), s: s)
+            let actions = submenu.frame
+            try s.check(
+                actions.minX >= branchRow.maxX || actions.maxX <= branchRow.minX,
+                "the submenu beside the branch menu",
+                got: "\(actions) over the row \(branchRow)"
+            )
+            // Its padding above the header; one that reached the screen's bottom moved up instead.
+            let level = abs(actions.maxY - DesignTokens.Space.s6 - branchRow.maxY) < 1
+            let movedUp = actions.minY <= (submenu.screen?.visibleFrame.minY ?? 0) + 1
+            try s.check(
+                level || movedUp,
+                "the submenu's header level with the row",
+                got: "\(actions), row \(branchRow)"
+            )
+        }
+    }
+
+    /// The frame of `view` on screen.
+    private static func screenFrame(of view: NSView, s: ScenarioContext) throws -> NSRect {
+        let window = try s.found(view.window, "a window for \(view)")
+        return window.convertToScreen(view.convert(view.bounds, to: nil))
+    }
+
+    /// How many pop-up menus are open in `window`.
+    private static func openMenus(in window: NSWindow, s: ScenarioContext) -> Int {
+        s.ui.views(in: window).count { $0 is PopupMenu }
     }
 }

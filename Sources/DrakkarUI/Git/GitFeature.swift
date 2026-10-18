@@ -36,8 +36,8 @@ package final class GitFeature {
         hooks.checkoutRevision = { [weak self] project in
             Task { await self?.showCheckout(project) }
         }
-        hooks.branchActions = { [weak self] project, ref, placement in
-            self?.showBranchActions(project, ref: ref, placement: placement)
+        hooks.branchActions = { [weak self] project, ref in
+            self?.branchActions(project, ref: ref) ?? PopupMenu([], width: Metrics.rowMenuWidth)
         }
         hooks.gitLogPanel = { [weak self] project in
             guard let self else { return NSView() }
@@ -87,7 +87,7 @@ package final class GitFeature {
     private func present(_ dialog: DialogView, for project: ProjectStore, focus: NSView? = nil) -> Bool {
         let state = state(of: project)
         guard let window = window(for: project), !state.isPresenting else { return false }
-        state.isPresenting = true
+        state.presented = dialog
         focusDialog(dialog, focus: focus, in: window)
         return true
     }
@@ -113,7 +113,7 @@ package final class GitFeature {
     }
 
     private func dismissed(_ project: ProjectStore) {
-        state(of: project).isPresenting = false
+        state(of: project).presented = nil
     }
 
     // MARK: - Notices
@@ -406,9 +406,9 @@ package final class GitFeature {
     ///
     /// Checkout switches the main checkout at once: the branch is already picked, so the Checkout tag or
     /// revision window would only ask again. It is off for the current branch and for one a workspace holds.
-    /// `placement` is beside the branch row when ↵ picked it, at the pointer for a click.
-    func showBranchActions(_ project: ProjectStore, ref: BranchRef, placement: PopupMenu.Placement) {
-        guard let window = window(for: project) else { return }
+    /// It opens as the row's submenu beside the branch menu, which stays open; Add to favourites leaves the
+    /// branch menu open, every other item closes both.
+    func branchActions(_ project: ProjectStore, ref: BranchRef) -> PopupMenu {
         let isHeld = ref.kind == .local && project.branchHolders[ref.name] != nil
         let hint = isHeld ? GitText.heldByAnotherWorktree : "Switch your main checkout to \(ref.name)"
         var checkout = MenuItem("Checkout", icon: .branch, hint: hint) { [weak self, weak project] in
@@ -427,12 +427,13 @@ package final class GitFeature {
             self.showLog(project)
         }
         let header = MenuEntry.header(ref.kind == .remote ? "REMOTE BRANCH" : "BRANCH", trailing: ref.name)
+        // The branch menu stays open, so the star changes in place and the next one can be set.
+        var favourite = Self.favouriteItem(project, ref: ref)
+        favourite.keepsParentMenuOpen = true
         let entries: [MenuEntry] = [
-            header, .item(checkout), .item(newBranch), .item(showInLog), .divider,
-            .item(Self.favouriteItem(project, ref: ref)),
+            header, .item(checkout), .item(newBranch), .item(showInLog), .divider, .item(favourite),
         ]
-        let menu = PopupMenu(entries, width: Metrics.rowMenuWidth)
-        menu.show(in: window, anchor: nil, placement: placement)
+        return PopupMenu(entries, width: Metrics.rowMenuWidth)
     }
 
     /// Checks out `ref` in the main checkout, then shows the notice and reads the Git log again.
@@ -470,8 +471,16 @@ private final class ProjectGit {
     let diff: CommitDiffStore
     /// The last Update project choice, offered again.
     var updateMode = UpdateMode.merge
+    /// The Git dialog open for the project.
+    weak var presented: DialogView?
     /// True while one of the Git dialogs is open.
-    var isPresenting = false
+    ///
+    /// A dialog whose window closed, or that left its window, counts as closed: its dismissal, which
+    /// clears ``presented``, never runs then, and the project would refuse every Git dialog and Checkout.
+    var isPresenting: Bool {
+        guard let presented, presented.superview != nil, let window = presented.window else { return false }
+        return window.isVisible
+    }
     /// True while a Checkout from a branch row's `›` menu runs.
     var isCheckingOut = false
 
