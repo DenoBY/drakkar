@@ -1199,6 +1199,9 @@ final class MenuRowView: Surface {
 
     override func isAccessibilityEnabled() -> Bool { item.isEnabled }
 
+    /// The current tab or branch of a list, which the menu shows highlighted as it opens.
+    override func isAccessibilitySelected() -> Bool { item.isCurrent }
+
     /// Picks the item as a click without ⇧ does.
     override func accessibilityPerformPress() -> Bool {
         guard item.isEnabled, let onPick else { return false }
