@@ -238,6 +238,9 @@ enum TabsScenario {
             try ScenarioCheckFailure.requireEqual(items.first?.accessibilityLabel(), renamed, "the first row of ▾")
             let selected = items.indices.filter { items[$0].isAccessibilitySelected() }
             try ScenarioCheckFailure.requireEqual(selected, [items.count - 1], "the row of the tab in front")
+            // The rows get their frames at once but come into sight only on the menu's next layout pass:
+            // until then no row is on screen, and the next step would find nothing to choose.
+            _ = try s.ui.menuItem(renamed, in: window)
         }
         await s.shot("tabs-menu", of: window)
 
