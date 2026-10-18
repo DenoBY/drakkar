@@ -49,6 +49,8 @@ package struct StoreServices: Sendable {
     package var commandLines: any ProcessCommandLines
     /// Carries the edits of the copies' own agent files to and from their bases.
     package var agentFiles: any AgentFilesSyncing
+    /// Tells what new workspaces miss and which agent files git ignores, and fills agents' copies.
+    package var workspaceFiles: any WorkspaceFileTools
 
     package init(
         git: any GitClient,
@@ -75,7 +77,8 @@ package struct StoreServices: Sendable {
         flowImports: (any FlowPluginImports)? = nil,
         flowCommands: any ProcessRunner = SystemProcessRunner(),
         commandLines: any ProcessCommandLines = SystemProcessCommandLines(),
-        agentFiles: (any AgentFilesSyncing)? = nil
+        agentFiles: (any AgentFilesSyncing)? = nil,
+        workspaceFiles: (any WorkspaceFileTools)? = nil
     ) {
         self.git = git
         fetcher = RepositoryFetcher(git: git)
@@ -103,6 +106,7 @@ package struct StoreServices: Sendable {
         self.flowCommands = flowCommands
         self.commandLines = commandLines
         self.agentFiles = agentFiles ?? AgentFilesSync(git: git)
+        self.workspaceFiles = workspaceFiles ?? LocalWorkspaceFileTools(runner: SystemProcessRunner())
     }
 
     /// Drops the entry `<common dir>/worktrees/<id>/` with `WorktreeAdmin`, which first checks that it

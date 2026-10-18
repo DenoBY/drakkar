@@ -65,7 +65,7 @@ struct WorkspaceCopier: Sendable {
     }
 
     /// Lists untracked paths matching `patterns`; a folder ends with `/` when matched as a whole.
-    private func matchingUntracked(_ patterns: [String], in project: URL) async throws -> [String] {
+    func matchingUntracked(_ patterns: [String], in project: URL) async throws -> [String] {
         let arguments =
             ["-c", "core.quotepath=off", "ls-files", "-z", "--others", "--ignored", "--directory"]
             + patterns.map { "--exclude=\($0)" }
@@ -122,7 +122,7 @@ struct WorkspaceCopier: Sendable {
     }
 
     /// Returns the paths of `paths` git ignores in `project`, one `check-ignore` for all.
-    private func ignored(_ paths: [String], in project: URL) async throws -> Set<String> {
+    func ignored(_ paths: [String], in project: URL) async throws -> Set<String> {
         let result = try await runner.run(
             ProcessRequest(
                 executable: "git",
