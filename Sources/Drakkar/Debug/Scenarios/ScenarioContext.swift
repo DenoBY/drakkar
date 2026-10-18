@@ -102,7 +102,8 @@ final class ScenarioContext {
     /// is a note in the report, not a failure.
     ///
     /// The request is `shots/<n>-<name>.request` holding the window number, the picture
-    /// `shots/<n>-<name>.png`. Only that window is taken, never the screen.
+    /// `shots/<n>-<name>.png`, or `shots/<n>-<name>.failed` with screencapture's error. Only that window
+    /// is taken, never the screen.
     func shot(_ name: String, of window: NSWindow?) async {
         shots += 1
         let stem = ScenarioShot.stem(index: shots, name: name)
@@ -133,15 +134,19 @@ final class ScenarioContext {
             recorder.miss(index, message: "request not written: \(ScenarioOutput.describe(error))")
             return
         }
-        let missing = await ScenarioWait.until(within: Self.shotLimit, every: .milliseconds(200)) {
-            try check(
-                FileManager.default.fileExists(atPath: picture.path(percentEncoded: false)),
-                "\(picture.lastPathComponent)",
-                got: "no picture"
-            )
+        // The script writes `.failed` when screencapture fails: waiting on would keep the scenario's menus
+        // open while a permission prompt takes the window's key, and resigning key closes them.
+        let failure = root.shots.appending(path: "\(stem).failed")
+        let exists = { (file: URL) in FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) }
+        _ = await ScenarioWait.until(within: Self.shotLimit, every: .milliseconds(200)) {
+            try check(exists(picture) || exists(failure), "\(picture.lastPathComponent)", got: "no picture")
         }
-        if missing == nil {
+        if exists(picture) {
             recorder.pass(index, file: picture.lastPathComponent)
+        } else if exists(failure) {
+            let error = (try? String(contentsOf: failure, encoding: .utf8)) ?? ""
+            let reason = error.trimmingCharacters(in: .whitespacesAndNewlines)
+            recorder.miss(index, message: "screencapture failed: \(reason.isEmpty ? "no message" : reason)")
         } else {
             recorder.miss(index, message: "no picture within \(Self.shotLimit.components.seconds) s")
         }
