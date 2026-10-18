@@ -56,18 +56,25 @@ enum AgentCopiesScenario {
         try await s.step("Click Delete…") {
             try s.user.press(try s.ui.menuItem("Delete…", in: window))
         } expect: {
+            // The board's unmerged branch (ReviewHunkRollback, Delete › 3): the commit is on the copy's branch,
+            // which stays, so nothing is LOST WITH IT; the branch goes only with its own tick, off by default.
             let dialog = try s.ui.requireDialog("Delete agent worktree", in: window)
-            _ = try s.ui.button("Delete agent worktree", in: window, inside: dialog)
+            _ = try s.ui.label("not merged · kept", in: window, inside: dialog)
+            let branchTick = try s.ui.checkbox("Delete the branch too and lose 1 commit", in: window, inside: dialog)
+            try s.check(!branchTick.isOn, "the branch tick off", got: "on")
+            try s.check(
+                (try? s.ui.checkbox("Delete this work too", in: window, inside: dialog)) == nil,
+                "no “Delete this work too”: the commit stays on its branch",
+                got: "the tick"
+            )
+            let run = try s.ui.button("Delete agent worktree", in: window, inside: dialog)
+            try s.check(run.isEnabled, "Delete agent worktree enabled", got: "disabled")
         }
         await s.shot("delete", of: window)
 
         let commonDir = try await s.disk.commonDir(of: repo)
         try await s.step("Confirm the deletion", within: .seconds(30)) {
             let dialog = try s.ui.requireDialog("Delete agent worktree", in: window)
-            // Work found nowhere else must be agreed to first; the commit is on the copy's branch, which stays.
-            if let tick = try? s.ui.checkbox("Delete this work too", in: window, inside: dialog) {
-                try s.user.press(tick)
-            }
             try s.user.press(try s.ui.button("Delete agent worktree", in: window, inside: dialog))
         } expect: {
             try s.check(s.ui.dialog("Delete agent worktree", in: window) == nil, "the dialog closed", got: "still open")
@@ -137,11 +144,16 @@ enum AgentCopiesScenario {
 }
 
 extension UIProbe {
-    /// A row of the Workspaces sidebar that VoiceOver names `label`, such as `1 agent worktree`.
+    /// A row of the Workspaces sidebar whose name VoiceOver starts with `label`, such as `1 agent worktree`
+    /// (`1 agent worktree, +1 unmerged`).
     func sidebarButton(_ label: String, in window: NSWindow) throws(ScenarioCheckFailure) -> NSView {
         let rows = views(in: window).compactMap { $0 as? WorkspacesSidebar }.flatMap(Self.subtree)
             .filter { $0.isAccessibilityElement() && $0.accessibilityRole() == .button }
-        guard let row = rows.first(where: { $0.accessibilityLabel() == label }) else {
+        guard
+            let row = rows.first(where: {
+                $0.accessibilityLabel().map { $0 == label || $0.hasPrefix(label + ", ") } == true
+            })
+        else {
             throw ScenarioCheckFailure(
                 expected: "a sidebar row “\(label)”",
                 actual: "rows: \(rows.compactMap { $0.accessibilityLabel() }.joined(separator: " | "))"
