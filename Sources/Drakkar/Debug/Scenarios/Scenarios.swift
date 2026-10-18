@@ -26,6 +26,7 @@ enum Scenarios {
         ("tab-rows", TabRowsScenario.scenario),
         ("language-server", LanguageServerScenario.scenario),
         ("unseen-ring", UnseenRingScenario.scenario),
+        ("merge-tool", MergeToolScenario.scenario),
     ])
 
     /// The value of `DRAKKAR_SCENARIO` that prints ``listing`` instead of running a scenario.

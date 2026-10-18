@@ -1,0 +1,172 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+
+extension AgentWorkspaceBroker {
+    /// `merge_workspace`: Review's Merge of one workspace of the caller's project, for an agent the user
+    /// asked to merge.
+    ///
+    /// An agent in a workspace merges its own and its child workspaces; the main checkout's agent merges any
+    /// workspace of the project. The answer is plain sentences the agent can act on; the user sees Review's
+    /// notices.
+    func mergeWorkspace(_ arguments: [String: LSPAny], for info: AgentInfo, agentID: String) async -> MCPToolResult {
+        let project = info.project
+        let name = arguments["workspace"]?.stringValue?.trimmingCharacters(in: .whitespaces) ?? ""
+        let workspace: WorkspaceModel
+        if name.isEmpty {
+            guard !info.workspace.isMain else {
+                return .error(
+                    "`workspace` is required in the main checkout: an id such as ws-4, as list_workspaces gives it."
+                )
+            }
+            workspace = info.workspace
+        } else {
+            guard let found = find(name, in: project) else {
+                return .error("No workspace \(name) in \(project.project.name); list_workspaces shows the workspaces.")
+            }
+            workspace = found
+        }
+        guard !workspace.isMain else {
+            return .error("main is the project's main checkout: it has nothing to merge into. Name a workspace.")
+        }
+        // A workspace's agent merges itself and the children that merge into it.
+        guard
+            info.workspace.isMain || workspace === info.workspace
+                || project.mergeParent(of: workspace) === info.workspace
+        else {
+            return .error(
+                "Only the agent in the main checkout merges other workspaces; from \(info.workspaceName) you may "
+                    + "merge only \(info.workspaceName) itself and its child workspaces."
+            )
+        }
+        guard let review = app?.reviews?.presentedStore(for: project) ?? project.review else {
+            return .error("Drakkar's Review is not ready yet. Try again in a few seconds.")
+        }
+        let deleteAfter = arguments["delete"]?.boolValue ?? false
+        let merge = await review.mergeForAgent(
+            workspace,
+            deleteAfter: deleteAfter,
+            caller: agentID
+        )
+        let isError: Bool =
+            switch merge.outcome {
+            case .merged, .alreadyMerged: false
+            case .conflict, .refused: true
+            }
+        return MCPToolResult(text: Self.text(of: merge), isError: isError)
+    }
+
+    /// The answer to `merge_workspace`: what happened, then what the agent can do next.
+    static func text(of merge: AgentMerge) -> String {
+        let name = merge.workspace
+        let target = merge.target
+        var lines: [String] = []
+        switch merge.outcome {
+        case .refused(let reason):
+            return "Not merged: \(reason)"
+        case .conflict(let files, let withUncommitted):
+            let changed = merge.markers.isEmpty ? "Nothing changed." : "Nothing was merged."
+            lines.append("Not merged: \(name) can't merge cleanly into \(target). \(changed)")
+            lines.append("Conflicts: " + files.map(\.label).joined(separator: ", ") + ".")
+            lines += conflictAdvice(merge, files: files, withUncommitted: withUncommitted)
+            return lines.joined(separator: "\n")
+        case .merged(let commits, let files):
+            lines.append(
+                "Merged \(name) into \(target): " + ReviewNaming.plural(commits, "commit", "commits") + ", "
+                    + ReviewNaming.plural(files, "file", "files") + "."
+                    + (merge.deletesAfterTurn ? " Deleted when this turn ends." : "")
+            )
+        case .alreadyMerged:
+            lines.append(
+                "\(name) is already merged into \(target)."
+                    + (merge.carried == 0 && merge.notCarried.isEmpty ? " Nothing to merge or carry." : "")
+                    + (merge.deletesAfterTurn ? " Deleted when this turn ends." : "")
+            )
+        }
+        if merge.carried > 0 {
+            lines.append(
+                "Carried " + ReviewNaming.plural(merge.carried, "agent file", "agent files") + " into \(target)."
+            )
+        }
+        if let stash = merge.stash {
+            lines.append(
+                "\(target)'s own uncommitted changes could not come back and stay in stash \(stash.prefix(7))."
+            )
+        }
+        lines += notCarriedAdvice(merge)
+        if merge.deleted {
+            lines.append("Deleted \(name) with its branch and tab.")
+        } else if let kept = merge.kept, !merge.deletesAfterTurn {
+            lines.append("\(name) was kept, not deleted: \(kept)")
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    /// What resolves the conflicts of a merge that did not run.
+    private static func conflictAdvice(_ merge: AgentMerge, files: [ConflictFile], withUncommitted: Bool) -> [String] {
+        let target = merge.target
+        let folder = WorkspaceEnvironment.path(of: merge.folder)
+        if withUncommitted {
+            return [
+                "Only uncommitted changes in \(target) are in the way. Ask the user to commit or put them aside, "
+                    + "then call merge_workspace again."
+            ]
+        }
+        var lines: [String] = []
+        let agentFiles = files.filter(\.isAgentFile).map(\.path)
+        if files.contains(where: { !$0.isAgentFile }) {
+            lines.append(
+                "To resolve: in \(folder), merge \(target) into the workspace's branch, resolve the conflicts keeping "
+                    + "the intent of both sides, run the tests, commit, then call merge_workspace again."
+            )
+            if !agentFiles.isEmpty {
+                lines.append(
+                    "The agent files conflict too; once the code merges cleanly, the next call writes \(target)'s "
+                        + "lines into them between conflict markers."
+                )
+            }
+            return lines
+        }
+        lines += markerAdvice(merge)
+        let unjoined = agentFiles.filter { !merge.markers.contains($0) }
+        if !unjoined.isEmpty {
+            lines.append(
+                unjoined.joined(separator: ", ") + " cannot be joined line by line; the user settles "
+                    + (unjoined.count == 1 ? "it" : "them") + " in Drakkar's Review, under AGENT FILES."
+            )
+        }
+        return lines
+    }
+
+    /// The agent files a merge left uncarried, and what settles them.
+    private static func notCarriedAdvice(_ merge: AgentMerge) -> [String] {
+        guard !merge.notCarried.isEmpty else { return [] }
+        let reasons = merge.notCarried.map { AgentFileWording.notCarriedLine($0, base: merge.target) }
+        var lines = ["Agent files not carried into \(merge.target): " + reasons.joined(separator: "; ") + "."]
+        lines += markerAdvice(merge)
+        let unjoined = merge.notCarried.map(\.path).filter { !merge.markers.contains($0) }
+        if !unjoined.isEmpty {
+            lines.append(
+                "The user settles " + unjoined.joined(separator: ", ") + " in Drakkar's Review, under AGENT FILES."
+            )
+        }
+        return lines
+    }
+
+    /// Where Drakkar wrote conflict markers and what to do with them.
+    private static func markerAdvice(_ merge: AgentMerge) -> [String] {
+        guard !merge.markers.isEmpty else { return [] }
+        let paths = merge.markers.map { WorkspaceEnvironment.path(of: merge.folder.appending(path: $0)) }
+        return [
+            "Drakkar wrote \(merge.target)'s lines into these agent files between conflict markers: "
+                + paths.joined(separator: ", ") + ". Settle every marker there, keeping the intent of both sides "
+                + "(agent files are not in git: do not commit them), then call merge_workspace again to "
+                + (merge.outcome == .alreadyMerged || isMerged(merge) ? "carry them." : "merge.")
+        ]
+    }
+
+    private static func isMerged(_ merge: AgentMerge) -> Bool {
+        if case .merged = merge.outcome { return true }
+        return false
+    }
+}

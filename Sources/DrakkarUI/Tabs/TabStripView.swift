@@ -120,7 +120,7 @@ package final class TabStripView: Surface {
             scroller.addSubview(button)
             return button
         }
-        let hasPanes = project.activeTab?.content == .panes
+        let hasPanes = project.activeTab?.content == .panes && project.activeTab?.retirement == nil
         splitRightButton.isEnabled = hasPanes
         splitDownButton.isEnabled = hasPanes
         applyPaneDrag()
@@ -593,7 +593,8 @@ package final class TabStripView: Surface {
     }
 
     func showSplitMenu(_ axis: SplitAxis) {
-        guard let project, let window, let tab = project.activeTab, tab.content == .panes else { return }
+        guard let project, let window, let tab = project.activeTab, tab.content == .panes, tab.retirement == nil
+        else { return }
         let button = axis == .sideBySide ? splitRightButton : splitDownButton
         let workspace = project.workspace(of: tab)
         let place = workspace.isMain ? project.mainName : workspace.name
@@ -700,15 +701,19 @@ package final class TabStripView: Surface {
             project.closeOtherTabs(than: tab, foregrounds: self.pool.foregrounds(in: project.openTabs))
         }
         let glyph = tab.primaryKind == .claude ? "✻" : "❯"
-        let entries: [MenuEntry] = [
-            .header(
-                "TAB",
-                trailingGlyph: glyph,
-                glyphColor: tab.primaryKind == .claude ? Theme.Color.accent : Theme.Color.textMuted,
-                trailing: project.title(of: tab)
-            ),
-            .item(rename), .item(right), .item(down), .divider, .item(close), .item(others),
-        ]
+        let entries: [MenuEntry] =
+            [
+                .header(
+                    "TAB",
+                    trailingGlyph: glyph,
+                    glyphColor: tab.primaryKind == .claude ? Theme.Color.accent : Theme.Color.textMuted,
+                    trailing: project.title(of: tab)
+                ),
+                .item(rename),
+            ]
+            // A retired tab's folder is gone: no split there.
+            + (tab.retirement == nil ? [.item(right), .item(down)] : [])
+            + [.divider, .item(close), .item(others)]
         let menu = PopupMenu(entries, width: Metrics.tabMenuWidth)
         menu.show(in: window, anchor: nil, placement: .at(point))
     }
@@ -811,7 +816,8 @@ private final class TabButton: Surface {
         showsPointingHand = true
         dividers = [.right]
         dot.style = tab.agentPane == nil ? .hidden : tab.status.dotStyle
-        dot.toolTip = tab.statusPane?.statusWord
+        dot.toolTip =
+            tab.retirement.map { "merged into \($0.target) and deleted" } ?? tab.statusPane?.statusWord
         close.iconSize = StripMetrics.closeIcon
         close.toolTip = "Close tab"
         close.onPress = { [weak self] in self?.onClose?() }

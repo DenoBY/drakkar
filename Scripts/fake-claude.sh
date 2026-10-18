@@ -4,9 +4,31 @@
 # the same text, and runs until its terminal goes away. No network, no hooks;
 # the arguments Drakkar passes (--session-id, --settings, ...) are ignored.
 #
+# A line `mcp <tool> <json arguments>` calls a tool of Drakkar's MCP server
+# with the pane's DRAKKAR_HOOK_URL, DRAKKAR_TOKEN and DRAKKAR_AGENT_ID, as
+# claude does, and prints the tool's text.
+#
 # The scenarios look for these two texts (FakeClaude in
 # Sources/Drakkar/Debug/Scenarios/Scenarios.swift); change both together.
 printf '\033[38;5;173m*\033[0m Fake claude is ready\n> '
 while IFS= read -r line; do
-    printf 'Fake claude: done.\n> '
+    case $line in
+    "mcp "*)
+        rest=${line#mcp }
+        tool=${rest%% *}
+        arguments=${rest#"$tool"}
+        [ -n "${arguments# }" ] || arguments='{}'
+        body=$(printf '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"%s","arguments":%s}}' \
+            "$tool" "$arguments")
+        # The headers go through stdin (printf is a builtin): the token never shows in ps.
+        printf 'X-Drakkar-Token: %s\nX-Drakkar-Agent: %s\n' "${DRAKKAR_TOKEN:-}" "${DRAKKAR_AGENT_ID:-}" |
+            /usr/bin/curl -s -X POST -H 'Content-Type: application/json' -H @- \
+                --data "$body" "${DRAKKAR_HOOK_URL%/hook}/mcp" |
+            /usr/bin/plutil -extract result.content.0.text raw -o - -
+        printf '\nFake claude: done.\n> '
+        ;;
+    *)
+        printf 'Fake claude: done.\n> '
+        ;;
+    esac
 done

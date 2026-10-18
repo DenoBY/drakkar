@@ -91,6 +91,11 @@ package final class TabModel: Identifiable {
         orderedPanes.first { $0.kind == .claude }
     }
 
+    /// Set when the tab's own workspace was merged and deleted: it keeps only its agent's last screen.
+    package var retirement: PaneRetirement? {
+        orderedPanes.lazy.compactMap(\.retirement).first
+    }
+
     func add(_ pane: PaneModel, beside target: UUID?, axis: SplitAxis) {
         panes[pane.id] = pane
         if let tree, let target {
@@ -156,7 +161,8 @@ package final class TabModel: Identifiable {
 
     /// The tab as the next launch or ⇧⌘T opens it again; `nil` when none of its panes can be saved.
     var savedLayout: TabLayout? {
-        guard let content = tree?.layout({ panes[$0]?.persistedState }) else { return nil }
+        // Its process and folder are gone: the session is in Sessions, the tab does not come back.
+        guard retirement == nil, let content = tree?.layout({ panes[$0]?.persistedState }) else { return nil }
         return TabLayout(title: customTitle, content: content, inBackground: isOpen ? nil : true)
     }
 }

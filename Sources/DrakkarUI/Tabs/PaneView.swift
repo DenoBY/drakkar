@@ -59,6 +59,7 @@ package final class PaneView: Surface {
     private let status = StatusWordView(diameter: Metrics.dotSmall)
     private let content = FlippedView()
     private let exitStrip = ExitStrip()
+    private let retiredStrip = RetiredStrip()
     private let startStrip = StartFailedStrip()
     private let setupStrip = SetupStrip()
     private var notFound: EmptyStateView?
@@ -80,6 +81,7 @@ package final class PaneView: Surface {
         addSubview(header)
         addSubview(content)
         addSubview(exitStrip)
+        addSubview(retiredStrip)
         addSubview(startStrip)
         addSubview(setupStrip)
         setupStrip.isHidden = true
@@ -104,6 +106,10 @@ package final class PaneView: Surface {
         exitStrip.onShell = { [weak self] in
             guard let self else { return }
             self.project?.openShell(in: self.pane)
+        }
+        retiredStrip.onClose = { [weak self] in
+            guard let self, let tab = self.tab else { return }
+            self.project?.requestClose(tab, foregrounds: self.pool.foregrounds(in: [tab]))
         }
         startStrip.onRetry = { [weak self] in self?.terminal?.retryStart() }
         loop = ObservationLoop { [weak self] in self?.render() }
@@ -169,8 +175,11 @@ package final class PaneView: Surface {
         }
         // The frame marks the focused split; a lone pane needs none (the 1pt inset stays, so nothing shifts).
         updateFrameMark()
-        exitStrip.isHidden = pane.exit == nil
+        // A retired agent's strip stands in for the exit strip: there is nothing to restart.
+        exitStrip.isHidden = pane.exit == nil || pane.retirement != nil
         if let exit = pane.exit { exitStrip.show(exit) }
+        retiredStrip.isHidden = pane.retirement == nil
+        if let retirement = pane.retirement { retiredStrip.show(retirement) }
         startStrip.isHidden = pane.startFailure == nil
         if let failure = pane.startFailure { startStrip.show(failure) }
         let setup = tab.flatMap { project.setupStrip(in: $0) }.flatMap { $0.pane === pane ? $0.status : nil }
@@ -301,9 +310,11 @@ package final class PaneView: Surface {
         header.frame = NSRect(x: 0, y: 0, width: bounds.width, height: headerHeight)
         layoutHeader()
         // A pane whose terminal did not start has no process to exit, so the two strips share the bottom.
-        let exitHeight: CGFloat = exitStrip.isHidden && startStrip.isHidden ? 0 : PaneMetrics.exitStripHeight
+        let noStrip = exitStrip.isHidden && startStrip.isHidden && retiredStrip.isHidden
+        let exitHeight: CGFloat = noStrip ? 0 : PaneMetrics.exitStripHeight
         let bottom = NSRect(x: 0, y: bounds.height - exitHeight, width: bounds.width, height: exitHeight)
         exitStrip.frame = bottom
+        retiredStrip.frame = bottom
         startStrip.frame = bottom
         let setupHeight: CGFloat = setupStrip.isHidden ? 0 : SetupStrip.height
         setupStrip.frame = NSRect(
@@ -445,6 +456,59 @@ private final class ExitStrip: Surface {
         let keyWidth = key.fittingWidth
         place(key, x: right - keyWidth, height: height, width: keyWidth)
         note.isHidden = x > right - keyWidth
+    }
+}
+
+/// The strip under the last answer of an agent whose own workspace was merged and deleted: Close tab
+/// only, since its folder is gone (`Errors.dc.html`, "Вкладка после удаления своего воркспейса").
+private final class RetiredStrip: Surface {
+    var onClose: (() -> Void)?
+    private let dot = StatusDotView(.done, diameter: Metrics.dotLarge)
+    private let title = TextLabel("", style: DesignTokens.Text.bodyStrong, color: Theme.Color.textPrimary)
+    private let time = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+    private let note = TextLabel(
+        "Its last answer is above.",
+        style: DesignTokens.Text.small,
+        color: Theme.Color.textMuted
+    )
+    private let close = ChromeButton("Close tab", style: .primary)
+
+    init() {
+        super.init(background: Theme.Color.surfaceChrome)
+        dividers = [.top]
+        close.toolTip = "Closes this tab; the session stays in Sessions"
+        close.onPress = { [weak self] in self?.onClose?() }
+        [dot, title, time, note, close].forEach(addSubview)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    func show(_ retirement: PaneRetirement) {
+        title.stringValue = retirement.title
+        time.stringValue = retirement.date.formatted(date: .omitted, time: .shortened)
+        needsLayout = true
+    }
+
+    override func layout() {
+        super.layout()
+        let height = bounds.height
+        var x = DesignTokens.Space.s16
+        let side = Metrics.dotLarge
+        dot.frame = NSRect(x: x, y: (height - side) / 2, width: side, height: side)
+        x += side + DesignTokens.Space.s10
+        let width = close.intrinsicContentSize.width
+        let buttonHeight = PaneMetrics.buttonHeight
+        let right = bounds.width - DesignTokens.Space.s12 - width
+        close.frame = NSRect(x: right, y: (height - buttonHeight) / 2, width: width, height: buttonHeight)
+        for label in [title, time, note] {
+            let labelWidth = label.fittingWidth
+            place(label, x: x, height: height, width: labelWidth)
+            x += labelWidth + DesignTokens.Space.s10 - PaneMetrics.stripSlack
+        }
+        note.isHidden = x > right
     }
 }
 

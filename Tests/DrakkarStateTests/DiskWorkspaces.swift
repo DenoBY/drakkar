@@ -140,6 +140,7 @@ final class DiskWorkspaces {
             .locating(with: locator)
         )
         center = Self.reviewCenter()
+        app.reviews = center
         for name in repositories {
             let repo = base.appending(path: name, directoryHint: .isDirectory)
             try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
@@ -238,6 +239,7 @@ final class DiskWorkspaces {
             .locating(with: locator)
         )
         center = Self.reviewCenter()
+        app.reviews = center
         await app.start(launchDirectory: nil)
     }
 

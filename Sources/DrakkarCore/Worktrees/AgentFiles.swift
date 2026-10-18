@@ -169,6 +169,9 @@ package struct AgentFilesRecord: Sendable, Hashable, Codable {
     package var aheadTip: String?
     /// Files a carry left for the user.
     package var conflicts: [AgentFileConflict]
+    /// Files whose base lines Drakkar wrote into the copy between conflict markers (Update project), until
+    /// a carry takes them: only these are checked for markers still in.
+    package var marked: [String] = []
 
     package static let currentVersion = 1
     /// Folder of the record and the snapshot inside the copy's gitdir.
@@ -197,7 +200,7 @@ package struct AgentFilesRecord: Sendable, Hashable, Codable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case version, agent, base, roots, copyTip, baseTip, aheadTip, conflicts
+        case version, agent, base, roots, copyTip, baseTip, aheadTip, conflicts, marked
     }
 
     // The shell script that makes agent copies writes only some fields.
@@ -211,6 +214,7 @@ package struct AgentFilesRecord: Sendable, Hashable, Codable {
         baseTip = try container.decodeIfPresent(String.self, forKey: .baseTip).flatMap { $0.isEmpty ? nil : $0 }
         aheadTip = try container.decodeIfPresent(String.self, forKey: .aheadTip)
         conflicts = try container.decodeIfPresent([AgentFileConflict].self, forKey: .conflicts) ?? []
+        marked = try container.decodeIfPresent([String].self, forKey: .marked) ?? []
     }
 
     /// The record in `data`; `nil` when it does not decode or comes from a newer Drakkar.

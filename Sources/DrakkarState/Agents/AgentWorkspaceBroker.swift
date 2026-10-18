@@ -6,8 +6,9 @@ import Foundation
 ///
 /// The caller is only ever the pane named by `X-Drakkar-Agent`, found with `AppStore.place(ofAgent:)`;
 /// an unknown pane gets an error result. `create_workspaces` goes through
-/// ``ProjectStore/newChildWorkspaces(parent:requests:)``; the other tools read the models and run no git.
-/// No tool merges, deletes or pushes (SEC-5).
+/// ``ProjectStore/newChildWorkspaces(parent:requests:)``; `merge_workspace` runs Review's Merge
+/// (``ReviewStore/mergeForAgent(_:deleteAfter:caller:)``); the other tools read the models and run no
+/// git. No tool pushes, and none merges or deletes but `merge_workspace`, which the user asks for (SEC-5).
 @MainActor  // Spelled out: a nonisolated Sendable protocol would make the class nonisolated.
 final class AgentWorkspaceBroker: MCPToolHandler {
     weak var app: AppStore?
@@ -68,6 +69,8 @@ final class AgentWorkspaceBroker: MCPToolHandler {
             return listWorkspaces(for: info)
         case DrakkarMCPTools.workspaceStatus:
             return workspaceStatus(arguments, for: info)
+        case DrakkarMCPTools.mergeWorkspace:
+            return await mergeWorkspace(arguments, for: info, agentID: agentID)
         default:
             return .error("Drakkar has no tool \(tool).")
         }
@@ -88,7 +91,8 @@ final class AgentWorkspaceBroker: MCPToolHandler {
     }
 
     private func info(forAgent agentID: String) -> AgentInfo? {
-        guard let app, let place = app.place(ofAgent: agentID) else { return nil }
+        // A retired tab's workspace is gone: nothing in it may act, as main's agent least of all.
+        guard let app, let place = app.place(ofAgent: agentID), place.tab.retirement == nil else { return nil }
         let workspace = place.project.workspace(of: place.tab)
         let environment = place.project.workspaceEnvironment(of: place.tab)
         let name = workspace.isMain ? "main" : environment[WorkspaceEnvironment.workspace] ?? workspace.folderName

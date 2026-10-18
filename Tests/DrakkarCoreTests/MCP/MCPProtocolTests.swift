@@ -91,7 +91,7 @@ struct MCPProtocolTests {
         let tools = try #require(try json(data)["result"]?["tools"]?.arrayValue)
         #expect(
             tools.compactMap { $0["name"]?.stringValue }
-                == ["create_workspaces", "list_workspaces", "workspace_status", "workspace_info"]
+                == ["create_workspaces", "list_workspaces", "workspace_status", "workspace_info", "merge_workspace"]
         )
         for tool in tools {
             #expect(tool["description"]?.stringValue?.isEmpty == false)
@@ -114,6 +114,17 @@ struct MCPProtocolTests {
         #expect(free.inputSchema.value(atPath: "properties.tasks.items.properties.type.enum") == nil)
     }
 
+    @Test("merge_workspace says it is only for a merge the user asks for, and takes a workspace and delete")
+    func mergeSchema() throws {
+        let tool = try #require(
+            DrakkarMCPTools.definitions(branchTypes: []).first { $0.name == DrakkarMCPTools.mergeWorkspace }
+        )
+        #expect(tool.description.contains("Use ONLY when the user asks you to merge; never on your own initiative."))
+        #expect(tool.inputSchema.value(atPath: "properties.workspace.type") == "string")
+        #expect(tool.inputSchema.value(atPath: "properties.delete.type") == "boolean")
+        #expect(tool.inputSchema["required"] == nil)
+    }
+
     @Test("tools/call of a known tool hands over its arguments; missing arguments are an empty object")
     func toolCall() {
         let call = step(
@@ -127,7 +138,7 @@ struct MCPProtocolTests {
     @Test("tools/call of an unknown tool, without a name or with non-object arguments is invalid params")
     func badToolCall() throws {
         for body in [
-            #"{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"merge_workspace"}}"#,
+            #"{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"push_workspace"}}"#,
             #"{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{}}"#,
             #"{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"workspace_info","arguments":[1]}}"#,
         ] {

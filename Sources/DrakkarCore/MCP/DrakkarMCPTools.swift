@@ -5,21 +5,26 @@ import Foundation
 /// The wording was tried on Claude Code 2.1.300: with it the agent puts every task of "split this
 /// into three tasks and do them in parallel" into one `create_workspaces` call with sensible names
 /// and types. MCP tools load lazily through tool search there, so names and descriptions decide
-/// whether the agent finds them. None of the tools merges, deletes or pushes: that stays with the user.
+/// whether the agent finds them. Only `merge_workspace` ends a workspace, and only when the user asks
+/// for the merge; none pushes.
 package enum DrakkarMCPTools {
     package static let createWorkspaces = "create_workspaces"
     package static let listWorkspaces = "list_workspaces"
     package static let workspaceStatus = "workspace_status"
     package static let workspaceInfo = "workspace_info"
+    package static let mergeWorkspace = "merge_workspace"
 
     /// Every tool name, for checking a `tools/call` before it reaches the handler.
-    package static let names: Set<String> = [createWorkspaces, listWorkspaces, workspaceStatus, workspaceInfo]
+    package static let names: Set<String> = [
+        createWorkspaces, listWorkspaces, workspaceStatus, workspaceInfo, mergeWorkspace,
+    ]
 
     /// Returns the tool definitions for `tools/list`.
     ///
     /// - Parameter branchTypes: The branch types from Settings, the values `type` accepts; an empty
     ///   list leaves `type` free.
-    /// - Returns: `create_workspaces`, `list_workspaces`, `workspace_status`, `workspace_info`.
+    /// - Returns: `create_workspaces`, `list_workspaces`, `workspace_status`, `workspace_info`,
+    ///   `merge_workspace`.
     package static func definitions(branchTypes: [String]) -> [MCPTool] {
         [
             MCPTool(
@@ -66,8 +71,42 @@ package enum DrakkarMCPTools {
                     + "repositories.",
                 inputSchema: emptySchema
             ),
+            mergeDefinition,
         ]
     }
+
+    /// `merge_workspace`: what Merge in Drakkar's Review does, for when the user asks the agent to merge.
+    private static let mergeDefinition = MCPTool(
+        name: mergeWorkspace,
+        description: "Merge a Drakkar workspace's branch into the branch it merges into (its parent "
+            + "workspace's, else the main checkout's), as Merge in Drakkar's Review does: a merge commit, "
+            + "checked for conflicts first, carrying the workspace's agent files (CLAUDE.md, .claude). Use "
+            + "ONLY when the user asks you to merge; never on your own initiative. An agent in a workspace may "
+            + "merge only its own workspace and its child workspaces; the agent in the main checkout may merge any "
+            + "workspace of the project. A workspace with uncommitted changes or a working agent is not merged. On "
+            + "conflicts nothing is merged and the answer says how to resolve them; call it again once they are "
+            + "resolved.",
+        inputSchema: [
+            "type": "object",
+            "properties": [
+                "workspace": [
+                    "type": "string",
+                    "description": .string(
+                        "Workspace id as list_workspaces gives it, e.g. ws-4; omit for your own workspace."
+                    ),
+                ],
+                "delete": [
+                    "type": "boolean",
+                    "description": .string(
+                        "Delete the workspace, its branch and its tab after the merge, only if the user asked "
+                            + "for that; your own workspace goes when you finish your turn. It stays when anything "
+                            + "would be lost, and the answer says why."
+                    ),
+                ],
+            ],
+            "additionalProperties": false,
+        ]
+    )
 
     private static let emptySchema: LSPAny = ["type": "object", "properties": [:]]
 

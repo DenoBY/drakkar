@@ -138,7 +138,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hooks.installInTerminal = { [weak coordinator] project, command in
             coordinator?.installInTerminal(command, in: project)
         }
-        let review = ReviewCoordinator(center: ReviewCenter(services: Self.makeReviewServices()), pool: pool)
+        let reviews = ReviewCenter(services: Self.makeReviewServices())
+        store.reviews = reviews
+        let review = ReviewCoordinator(center: reviews, pool: pool)
         review.install(in: hooks)
         self.review = review
         let updates = UpdateChecker(

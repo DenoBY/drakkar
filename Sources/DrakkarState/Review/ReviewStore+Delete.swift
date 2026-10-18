@@ -519,6 +519,9 @@ extension ReviewStore {
     /// The folders go to the trash under `batch`, where Undo finds them until the purge; Undo links
     /// the members of `link` again. A branch `choice` deletes with `-D` only because its tip was
     /// verified merged goes at the purge only while its merge target still holds it.
+    ///
+    /// The tab of the pane `retiring` names, an agent that merged its own workspace with delete, stays
+    /// with that agent's last screen (``ProjectStore/retire(_:in:as:)``); its claude ends.
     @discardableResult
     func executeRemoval(
         _ steps: [RemovalStep],
@@ -526,7 +529,8 @@ extension ReviewStore {
         snapshot: RemovalSnapshot,
         choice: RemovalChoice,
         batch: UUID = UUID(),
-        link: WorkspaceLink? = nil
+        link: WorkspaceLink? = nil,
+        retiring caller: String? = nil
     ) async -> Bool {
         guard let project, isCurrent(workspace) else { return false }
         // A merged workspace's agent files go to its base before the folder does; an unmerged one's go with
@@ -537,10 +541,13 @@ extension ReviewStore {
         // Read before anything goes: the target is the parent's branch while the parent is listed.
         let mergedInto = snapshot.forcesVerifiedTip(choice) ? mergeTarget(of: workspace).branch : nil
         let keys = Set(snapshot.members.map { PathKey.normalized($0.path) })
-        // Agents must not keep running in folders that are about to disappear.
-        for tab in project.tabs where keys.contains(PathKey.normalized(tab.workspacePath)) {
-            project.removeTab(tab)
+        // An agent's Delete has no dialog that agreed to stop one: read right before the tabs close, as
+        // a prompt typed since the checks would start a turn there.
+        if caller != nil, Self.hasWorkingAgent(in: project.tabs, at: keys) {
+            notice = .failure(title: "Merged; \(workspace.name) kept", detail: "An agent in it is working.")
+            return false
         }
+        let retired = closeTabs(in: keys, of: workspace, retiring: caller)
         for copy in project.copies where keys.contains(PathKey.normalized(copy.path)) {
             if target === copy { pick(project.main) }
             forget(copyAt: copy.path)
@@ -556,11 +563,46 @@ extension ReviewStore {
         project.app?.trash.keep(result.trashed, batch: batch, link: link)
         project.noteWorkspaceRemoved()
         await project.refreshGit()
-        return report(
+        let gone = report(
             result,
             name: workspace.name,
             undo: result.trashed.isEmpty ? nil : DeleteUndo(batch: batch, name: workspace.name)
         )
+        // The folder stayed: the agent's pane is an exited claude there, which Restart brings back.
+        if !gone { retired?.retirement = nil }
+        return gone
+    }
+
+    /// True when a claude pane of the tabs in the folders `keys` works or waits.
+    private static func hasWorkingAgent(in tabs: [TabModel], at keys: Set<String>) -> Bool {
+        tabs.filter { keys.contains(PathKey.normalized($0.workspacePath)) }.flatMap(\.orderedPanes).contains {
+            $0.kind == .claude && $0.displayStatus.isBusy
+        }
+    }
+
+    /// Closes the tabs in the folders a removal takes: agents must not keep running in folders that are
+    /// about to disappear. The tab of `caller`'s pane stays with its last screen, its claude ended.
+    ///
+    /// - Returns: The pane kept so; `nil` when none was.
+    private func closeTabs(in keys: Set<String>, of workspace: WorkspaceModel, retiring caller: String?) -> PaneModel? {
+        guard let project else { return nil }
+        let retirement = PaneRetirement(
+            workspace: workspace.name,
+            target: mergeTarget(of: workspace).name,
+            date: Date()
+        )
+        var retired: PaneModel?
+        for tab in project.tabs where keys.contains(PathKey.normalized(tab.workspacePath)) {
+            guard let caller, let pane = tab.orderedPanes.first(where: { $0.agentID == caller })
+            else {
+                project.removeTab(tab)
+                continue
+            }
+            project.retire(pane, in: tab, as: retirement)
+            center?.endAgent?(project, pane)
+            retired = pane
+        }
+        return retired
     }
 
     /// Undo on a Delete notice: moves the folders back from the trash and refreshes the projects.

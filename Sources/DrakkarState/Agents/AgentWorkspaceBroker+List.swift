@@ -81,7 +81,7 @@ extension AgentWorkspaceBroker {
     }
 
     /// The workspace of `project` that `name` names: its id, folder, name or branch.
-    private func find(_ name: String, in project: ProjectStore) -> WorkspaceModel? {
+    func find(_ name: String, in project: ProjectStore) -> WorkspaceModel? {
         let all = [project.main] + project.workspaces
         let keys: [(WorkspaceModel) -> String?] = [
             { self.id(of: $0, in: project) }, \.folderName, \.name, \.branch,

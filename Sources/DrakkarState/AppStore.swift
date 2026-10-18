@@ -120,6 +120,10 @@ package final class AppStore {
     /// What the hooks told about subagents and sessions this run, so Drakkar never removes the copy
     /// of a subagent that may still work in it.
     @ObservationIgnored var subagentActivity = SubagentActivity()
+    /// Review of every open project, for an agent's `merge_workspace` while Review may be closed.
+    ///
+    /// The composition root sets it.
+    @ObservationIgnored package weak var reviews: ReviewCenter?
     /// Counts the changes of ``subagentActivity``: the copies' rows read it with this, so a subagent's
     /// start, stop or ended session shows.
     var subagentRuns = 0
@@ -614,9 +618,24 @@ package final class AppStore {
         }
         // An agent's child that stopped working may be merged into its parent already.
         if event.name == .stop { project.scheduleMergeChecks(after: [project.workspace(of: tab)]) }
+        followDeferredDelete(event, agentID: agentID, in: project)
         followSubagentCopies(event)
         if wasInShell != pane.isInShell { scheduleSave() }
         statusChanged(of: pane, in: tab, of: project, from: before)
+    }
+
+    /// Deletes a workspace its own agent merged with `delete` once that agent's turn is over (Stop,
+    /// StopFailure); a new prompt or the end of the session first means the turn ended otherwise.
+    private func followDeferredDelete(_ event: HookEvent, agentID: String, in project: ProjectStore) {
+        guard let review = project.review, review.deferredDeletes[agentID] != nil else { return }
+        switch event.name {
+        case .stop, .stopFailure:
+            Task { await review.runDeferredDelete(afterTurnOf: agentID) }
+        case .userPromptSubmit, .sessionEnd:
+            review.dropDeferredDelete(of: agentID)
+        default:
+            break
+        }
     }
 
     /// Notifies a status that needs it, and rings the dots of an event the user does not see, after a
