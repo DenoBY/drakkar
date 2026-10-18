@@ -283,8 +283,13 @@ package final class ProjectStore: Identifiable {
     }
 
     /// The name of the main checkout's tabs and row: its branch, or the folder without git.
+    ///
+    /// A rebase detaches HEAD while it runs, so then it is the branch being rebased; `HEAD` only for a
+    /// detached HEAD of the user's own, such as a checked-out tag. Git commands take the real
+    /// ``WorkspaceModel/branch`` of ``main``, never this name.
     package var mainName: String {
-        repository.isGit ? (main.branch ?? "HEAD") : project.name
+        guard repository.isGit else { return project.name }
+        return main.branch ?? inProgress?.branch ?? "HEAD"
     }
 
     /// The title of a tab in the strip.

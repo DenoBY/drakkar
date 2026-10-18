@@ -28,6 +28,9 @@ enum WorkspacesSidebarMetrics {
 ///
 /// Agents' copies are listed under the copy they came from (`WorkspacesSidebar+Worktrees.swift`).
 package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
+    /// The accessibility identifier of the YOUR BRANCH row, the main checkout's.
+    package static let mainRowIdentifier = "workspacesSidebar.mainRow"
+
     weak var project: ProjectStore?
     let hooks: WindowHooks
     /// Opens the New workspace dialog, filled with a request's fields for Try again… on a rolled back card.
@@ -93,6 +96,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             self.hooks.review?(project, project.main)
         }
         mainRow.onMenu = { [weak self] point in self?.showMainMenu(at: point) }
+        mainRow.setAccessibilityIdentifier(Self.mainRowIdentifier)
         noGit.onInitialize = { Task { @MainActor [weak project] in await project?.initializeGit() } }
         externalHeader.onToggle = { [weak self] in self?.toggleExternal() }
         [ownTitle, mainRow, workspacesTitle, workspacesCount, noWorkspaces, newWorkspace, noGit]

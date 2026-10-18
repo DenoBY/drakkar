@@ -719,14 +719,12 @@ private final class BranchButton: ChromeButton {
     ///
     /// `upstreamHint` is the tooltip's second line: the counts in words, or why there are none.
     func show(branch: String, ahead: Int, behind: Int, upstreamHint: String?, operation: GitOperation?) {
+        name.stringValue = branch
         if let operation {
-            // A rebase runs on a detached HEAD: the branch it rebases is the one to name.
-            name.stringValue = operation.branch ?? branch
             counts.stringValue = OperationText.branchState(operation)
             counts.color = Theme.Color.statusWaiting
             toolTip = OperationText.branchHint(operation)
         } else {
-            name.stringValue = branch
             counts.attributedStringValue = Self.counts(ahead: ahead, behind: behind)
             toolTip = [Self.hint, upstreamHint].compactMap(\.self).joined(separator: "\n")
         }

@@ -14,7 +14,8 @@ struct FakeRepository: Sendable {
     var heads: [String: String] = [:]
     /// What `merge-base` answers.
     var mergeBase: String?
-    var branch = "main"
+    /// The branch `status` and the worktree list report checked out; `nil` for a detached HEAD.
+    var branch: String? = "main"
     var changes = 2
     /// Untracked paths `status` reports besides the `changes` modified files.
     var untracked: [String] = []
@@ -364,7 +365,8 @@ final class FakeWorktrees: WorktreeManager, Sendable {
         if let hook { await hook() }
         // A worktree outside the workspaces folder is not a workspace of the project.
         let elsewhere = Workspace(name: "other", path: URL(filePath: "/elsewhere/other/"), branch: "x", isMain: false)
-        return [Workspace(name: "main", path: project, branch: "main", isMain: true), elsewhere]
+        let branch = git.repository.withLock { $0.branch }
+        return [Workspace(name: "main", path: project, branch: branch, isMain: true), elsewhere]
             + names.map { workspace($0, in: project) }
     }
 

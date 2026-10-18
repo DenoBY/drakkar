@@ -97,9 +97,31 @@ extension UIProbe {
         guard let button else {
             throw ScenarioCheckFailure(expected: "the branch in the title bar", actual: summary(of: window))
         }
-        let texts = Self.subtree(button).compactMap { $0 as? NSTextField }
+        return (button, Self.visibleTexts(in: button).joined(separator: " "))
+    }
+
+    /// What the YOUR BRANCH row of the Workspaces sidebar reads: its name first, then its note.
+    func mainRowTexts(in window: NSWindow) throws(ScenarioCheckFailure) -> [String] {
+        let row = views(in: window).compactMap { $0 as? WorkspaceRowView }.first { row in
+            row.accessibilityIdentifier() == WorkspacesSidebar.mainRowIdentifier
+        }
+        guard let row else {
+            throw ScenarioCheckFailure(expected: "the YOUR BRANCH row", actual: summary(of: window))
+        }
+        return Self.visibleTexts(in: row)
+    }
+
+    /// What the branch line under a Git window's title in `dialog` reads: the branch first, then its counts.
+    func branchTitleTexts(in dialog: NSView) throws(ScenarioCheckFailure) -> [String] {
+        guard let title = Self.subtree(dialog).compactMap({ $0 as? BranchTitle }).first else {
+            throw ScenarioCheckFailure(expected: "the branch under the window's title", actual: "none in the window")
+        }
+        return Self.visibleTexts(in: title)
+    }
+
+    private static func visibleTexts(in view: NSView) -> [String] {
+        subtree(view).compactMap { $0 as? NSTextField }
             .filter { !$0.isHiddenOrHasHiddenAncestor && !$0.stringValue.isEmpty }.map(\.stringValue)
-        return (button, texts.joined(separator: " "))
     }
 
     /// The text of the yellow bar of a merge or rebase in progress, and the bar; `nil` when none is on
