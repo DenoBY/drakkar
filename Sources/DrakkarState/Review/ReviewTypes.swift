@@ -508,6 +508,8 @@ package struct LostAgentFiles: Hashable {
     /// The name of the checkout they were not carried to: `main`, `ws-4`.
     package var base: String
 
+    /// The row's words for these edits, before their paths.
+    ///
     /// `2 agent files not carried to main`, `2 agent files in agent-7c02 not carried to ws-4`,
     /// `Agent files could not be read`, `Agent files in agent-7c02 could not be read`.
     package var summary: String {

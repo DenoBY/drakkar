@@ -67,5 +67,55 @@ enum AgentFilesScenario {
             )
         }
         await s.shot("carried", of: window)
+
+        try await deleteWithEdits(made, repo: repo, window: window, s: s)
+    }
+
+    static let editedAgain = "# Shop\n\n## Tests\n- Run the tests twice.\n"
+
+    /// Delete of the workspace after its agent edited `CLAUDE.md` again: the edit is not carried, so LOST
+    /// WITH IT lists it and Delete waits for "Delete this work too" (`ReviewHunkRollback.dc.html`).
+    private static func deleteWithEdits(_ made: WorkspaceModel, repo: URL, window: NSWindow, s: ScenarioContext)
+        async throws
+    {
+        try await s.prepare("claude in the workspace edits its \(file) again") {
+            try s.disk.write(editedAgain, to: file, in: made.path)
+        }
+
+        try await s.step("Press ⌘1 (Workspaces)") {
+            try s.user.press("1", .command, in: window)
+        } expect: {
+            _ = try s.ui.workspaceRow(made.name, in: window)
+        }
+
+        try await s.step("Right-click \(made.name)") {
+            try s.user.rightClick(try s.ui.workspaceRow(made.name, in: window))
+        } expect: {
+            _ = try s.ui.menuItem("Delete workspace…", in: window)
+        }
+
+        try await s.step("Click Delete workspace…") {
+            try s.user.press(try s.ui.menuItem("Delete workspace…", in: window))
+        } expect: {
+            let dialog = try s.ui.requireDialog("Delete workspace", in: window)
+            _ = try s.ui.label("LOST WITH IT", in: window, inside: dialog)
+            _ = try s.ui.label("1 agent file not carried to main: \(file)", in: window, inside: dialog)
+            let tick = try s.ui.checkbox("Delete this work too", in: window, inside: dialog)
+            try s.check(!tick.isOn, "“Delete this work too” off", got: "on")
+            let run = try s.ui.button("Delete workspace", in: window, inside: dialog)
+            try s.check(!run.isEnabled, "Delete workspace off until the tick", got: "enabled")
+        }
+        await s.shot("delete-agent-files", of: window)
+
+        try await s.step("Tick Delete this work too and confirm", within: .seconds(30)) {
+            let dialog = try s.ui.requireDialog("Delete workspace", in: window)
+            try s.user.press(try s.ui.checkbox("Delete this work too", in: window, inside: dialog))
+            try s.user.press(try s.ui.button("Delete workspace", in: window, inside: dialog))
+        } expect: {
+            try s.check(s.ui.dialog("Delete workspace", in: window) == nil, "the dialog closed", got: "still open")
+            try s.check(!s.disk.exists(made.path), "the workspace folder gone", got: "it is still there")
+            // Not carried: main keeps the version it took before.
+            try ScenarioCheckFailure.requireEqual(try s.disk.read(file, in: repo), edited, "main's \(file)")
+        }
     }
 }

@@ -73,8 +73,8 @@ final class DeleteDialog {
         summary?.entries.filter { $0.uncommittedFiles > 0 || $0.lostCommits > 0 } ?? []
     }
 
-    /// True when Delete loses work only "Delete this work too" agrees to: the lost entries, or an agent's
-    /// copy's agent-file edits, which git does not see.
+    /// True when Delete loses work only "Delete this work too" agrees to: the lost entries, or the
+    /// agent-file edits of any worktree it removes, which git does not see.
     private var needsWorkTick: Bool {
         !lostEntries.isEmpty || !facts.lostAgentFiles.isEmpty
     }
