@@ -22,6 +22,10 @@ package class Surface: NSView {
     package var cornerRadius: CGFloat = 0 {
         didSet { needsDisplay = true }
     }
+    /// The corners ``cornerRadius`` rounds; the others stay square.
+    package var roundedCorners: CACornerMask = .all {
+        didSet { needsDisplay = true }
+    }
     /// Edges that get a 1-point divider line, drawn inside the bounds.
     package var dividers: NSRectEdge.Set = [] {
         didSet { needsDisplay = true }
@@ -99,6 +103,7 @@ package class Surface: NSView {
         layer.borderColor = border?.nsColor.cgColor
         layer.borderWidth = border == nil ? 0 : borderWidth
         layer.cornerRadius = cornerRadius
+        layer.maskedCorners = roundedCorners
         layer.masksToBounds = cornerRadius > 0
         updateDividers(in: layer)
     }
@@ -362,4 +367,15 @@ extension NSView {
         guard let window, window.isKeyWindow else { return false }
         return bounds.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil))
     }
+}
+
+extension CACornerMask {
+    /// All four corners.
+    package static let all: CACornerMask = [
+        .layerMinXMinYCorner, .layerMaxXMinYCorner, .layerMinXMaxYCorner, .layerMaxXMaxYCorner,
+    ]
+    /// The top corners of a ``Surface``: AppKit flips the layer geometry of a flipped view, so min y is the top.
+    package static let top: CACornerMask = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
+    /// The bottom corners of a ``Surface``.
+    package static let bottom: CACornerMask = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
 }

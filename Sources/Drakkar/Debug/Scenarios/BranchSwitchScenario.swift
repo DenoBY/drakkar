@@ -83,6 +83,7 @@ enum BranchSwitchScenario {
         } expect: {
             _ = try s.ui.menuItem(row, in: window)
         }
+        if favourite { try await unfoldLocal(window: window, s: s) }
 
         try await openActions(
             of: branch,
@@ -153,6 +154,28 @@ enum BranchSwitchScenario {
             try ScenarioCheckFailure.requireEqual(try s.ui.titleBranch(in: window).text, branch, "the title bar")
             try s.check(sawNotice, "the notice “Switched to \(branch)”", got: "none yet")
         }
+    }
+
+    /// Clicks Local in the open branch menu: it unfolds, main (a favourite) first, then its `feature` folder
+    /// still folded, as every folder of Local and Remote starts; Local stays lit under the lit current branch,
+    /// the two as one shape.
+    private static func unfoldLocal(window: NSWindow, s: ScenarioContext) async throws {
+        try await s.step("Click Local in the branch menu") {
+            try s.user.press(try s.ui.menuItem("Local", in: window))
+        } expect: {
+            let titles = s.ui.menuItems(in: window).compactMap { $0.accessibilityLabel() }
+            let local = try s.found(
+                titles.firstIndex(of: "Local"),
+                "Local in the menu",
+                got: titles.joined(separator: " | ")
+            )
+            try ScenarioCheckFailure.requireEqual(
+                Array(titles[max(0, local - 1)...]),
+                ["main", "Local", "main", "feature"],
+                "the rows from Recent's last on"
+            )
+        }
+        await s.shot("branch-menu-local", of: window)
     }
 
     /// Clicks the branch's row in the open branch menu: its actions open as a submenu in a window of their

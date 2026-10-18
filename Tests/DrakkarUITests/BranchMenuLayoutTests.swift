@@ -64,6 +64,27 @@ struct BranchMenuLayoutTests {
         #expect(folded == ["Local", "Remote"])
     }
 
+    @Test("The folders of Local and Remote start folded; those of Recent start open")
+    func foldersStartFolded() {
+        let refs = [
+            Self.ref("feature/bots", .local),
+            Self.ref("feat/login", .local, age: 1),
+            Self.ref("origin/feature/bots", .remote),
+        ]
+        let slots = BranchMenu.slots(refs, holders: [:]) { (favourites: [], others: $0) }
+        let folders = slots.compactMap { slot -> String? in
+            guard case .group(let title, let depth, true, let isCollapsed) = slot else { return nil }
+            return String(repeating: " ", count: depth) + title + (isCollapsed ? " folded" : " open")
+        }
+        #expect(
+            folders == [
+                " feature open", " feat open",
+                " feature folded", " feat folded",
+                " origin folded", "   feature folded",
+            ]
+        )
+    }
+
     @Test("Agents' copy branches stay out of Recent and the folders; only a search finds them, last in their group")
     func hidesCopyBranches() {
         let refs = [

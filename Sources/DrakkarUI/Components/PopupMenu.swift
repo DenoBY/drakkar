@@ -683,6 +683,7 @@ package final class PopupMenu: Surface, OverlayMenu {
             if view.isHidden != isHidden { view.isHidden = isHidden }
         }
         list.frame = NSRect(x: 0, y: 0, width: width, height: y)
+        joinLitRows()
         scrollView.tile()
         updateCursor()
     }
@@ -841,6 +842,21 @@ package final class PopupMenu: Surface, OverlayMenu {
         if let index, index < rows.count {
             rows[index].isHighlighted = true
             list.scrollToVisible(rows[index].frame)
+        }
+        joinLitRows()
+    }
+
+    /// Squares the corners where two lit rows touch, so they read as one shape with rounded outer
+    /// corners, as macOS joins adjacent selected rows; a divider or header between them keeps them apart.
+    private func joinLitRows() {
+        for (index, row) in rows.enumerated() {
+            let touchesAbove = index > 0 && rows[index - 1].isLit && rows[index - 1].frame.maxY == row.frame.minY
+            let touchesBelow =
+                index + 1 < rows.count && rows[index + 1].isLit && rows[index + 1].frame.minY == row.frame.maxY
+            var corners = CACornerMask.all
+            if row.isLit, touchesAbove { corners.subtract(.top) }
+            if row.isLit, touchesBelow { corners.subtract(.bottom) }
+            if row.roundedCorners != corners { row.roundedCorners = corners }
         }
     }
 
@@ -1014,10 +1030,12 @@ final class MenuRowView: Surface {
     var onStarToggle: (() -> Void)?
     var isHighlighted = false {
         didSet {
-            background = isHighlighted || item.isSelected || item.isCurrent ? Theme.Color.surfaceSelected : nil
+            background = isLit ? Theme.Color.surfaceSelected : nil
             showStar()
         }
     }
+    /// Whether the row shows the selected fill: highlighted, or the selected or current choice.
+    var isLit: Bool { isHighlighted || item.isSelected || item.isCurrent }
     private let disclosure: IconView?
     private let iconView: NSView?
     private let title: TextLabel
@@ -1106,7 +1124,7 @@ final class MenuRowView: Surface {
         super.init(cornerRadius: DesignTokens.Radius.sm)
         toolTip = item.hint
         [disclosure, iconView, title, titleDot, detail, note, more, tick].compactMap(\.self).forEach(addSubview)
-        background = item.isSelected || item.isCurrent ? Theme.Color.surfaceSelected : nil
+        background = isLit ? Theme.Color.surfaceSelected : nil
         showsPointingHand = item.isEnabled
         showStar()
     }
