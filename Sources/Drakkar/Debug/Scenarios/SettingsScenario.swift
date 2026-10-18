@@ -1,0 +1,138 @@
+import AppKit
+import DrakkarCore
+import DrakkarUI
+import Foundation
+
+/// The Settings window (`Settings.dc.html`): ⌘, opens it, each page in the list shows under its own
+/// title; a switch flipped there is saved to `settings.json` at once and stays after the window closes.
+enum SettingsScenario {
+    /// The pages walked, as the list names them; Flows has a scenario of its own.
+    static let pages = ["General", "Appearance", "Terminal", "Agents", "Workspaces & Git", "Languages", "Keymap"]
+    /// General › CLOSING › Close pane.
+    static let closePane = "Ask before closing a pane or tab with a running program"
+
+    static let scenario = Scenario(
+        summary: "Settings: ⌘, walks seven pages by their titles; a switch flipped is saved and outlives the window"
+    ) { s in
+        let repo = try await s.prepare("Make the repository shop") { try await s.disk.makeRepository("shop") }
+        let projectWindow = try await s.openProject(repo)
+        let settingsFile = s.root.url.appending(path: "support/settings.json")
+
+        var settings: NSWindow?
+        try await s.step("Press ⌘, (Settings…)") {
+            try s.user.press(",", .command, in: projectWindow)
+        } expect: {
+            settings = try s.ui.settingsWindow()
+        }
+        let window = try s.found(settings, "the Settings window")
+        s.ui.exposeSwiftUIAccessibility()
+
+        for (index, page) in pages.enumerated() {
+            try await s.step("Click \(page) in the list") {
+                try s.user.press(try s.ui.accessibleButton(page, in: window))
+            } expect: {
+                try s.ui.requireSettingsPage(page, in: window)
+            }
+            await s.shot("page-\(index + 1)", of: window)
+        }
+
+        try await s.step("Click General, then the Close pane switch") {
+            try s.user.press(try s.ui.accessibleButton("General", in: window))
+            try s.ui.requireSettingsPage("General", in: window)
+            let toggle = try s.ui.accessibleSwitch(closePane, in: window)
+            try ScenarioCheckFailure.requireEqual(toggle.isOn, true, "the switch before the click")
+            try s.user.press(toggle)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(
+                try s.ui.accessibleSwitch(closePane, in: window).isOn,
+                false,
+                "the switch"
+            )
+            try ScenarioCheckFailure.requireEqual(
+                try savedClosePane(settingsFile),
+                false,
+                "askBeforeClosingRunningPane in settings.json"
+            )
+            try s.check(!s.app.store.settings.askBeforeClosingRunningPane, "the app asking no more", got: "still asks")
+        }
+        await s.shot("switched-off", of: window)
+
+        try await s.step("Press ⇧⌘W (Close Window)") {
+            try s.user.press("W", .command, in: window)
+        } expect: {
+            try s.check(!window.isVisible, "the Settings window closed", got: "still open")
+            try ScenarioCheckFailure.requireEqual(
+                try savedClosePane(settingsFile),
+                false,
+                "askBeforeClosingRunningPane in settings.json"
+            )
+        }
+
+        try await s.step("Press ⌘, again") {
+            try s.user.press(",", .command, in: projectWindow)
+        } expect: {
+            let again = try s.ui.settingsWindow()
+            try s.ui.requireSettingsPage("General", in: again)
+            try ScenarioCheckFailure.requireEqual(
+                try s.ui.accessibleSwitch(closePane, in: again).isOn,
+                false,
+                "the switch"
+            )
+        }
+        await s.shot("reopened", of: try s.ui.settingsWindow())
+    }
+
+    /// `askBeforeClosingRunningPane` as `settings.json` holds it; `nil` when the file leaves it out.
+    private static func savedClosePane(_ file: URL) throws -> Bool? {
+        let object = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any]
+        return object?["askBeforeClosingRunningPane"] as? Bool
+    }
+}
+
+extension AccessibleElement {
+    /// Whether a switch or checkbox is on, from the value VoiceOver reads (`on`, `1`); `nil` for no value.
+    var isOn: Bool? {
+        switch value {
+        case "on", "1": true
+        case "off", "0": false
+        default: nil
+        }
+    }
+}
+
+extension UIProbe {
+    /// The switch of `window` whose sentence reads `text`: SwiftUI makes a toggling button a checkbox.
+    func accessibleSwitch(_ text: String, in window: NSWindow) throws(ScenarioCheckFailure) -> AccessibleElement {
+        let found = accessibleElements(in: window).first { $0.role == .checkBox && $0.reads(text) }
+        guard let found else {
+            throw ScenarioCheckFailure(expected: "a switch “\(text)”", actual: buttonSummary(in: window))
+        }
+        return found
+    }
+
+    /// The Settings window, while it is on screen.
+    func settingsWindow() throws(ScenarioCheckFailure) -> NSWindow {
+        let window = NSApp.windows.first { $0.isVisible && $0.windowController is SettingsWindowController }
+        guard let window else {
+            let titles = NSApp.windows.filter(\.isVisible).map(\.title)
+            throw ScenarioCheckFailure(
+                expected: "the Settings window",
+                actual: "windows: \(titles.joined(separator: ", "))"
+            )
+        }
+        return window
+    }
+
+    /// Fails unless `window` shows the Settings page `title`: its item chosen in the list and its title
+    /// over the page.
+    func requireSettingsPage(_ title: String, in window: NSWindow) throws(ScenarioCheckFailure) {
+        let item = try accessibleButton(title, in: window)
+        try ScenarioCheckFailure.require(
+            item.object.isAccessibilitySelected?() == true,
+            "\(title) chosen in the list",
+            got: "not chosen"
+        )
+        let headings = accessibleElements(in: window).filter { $0.role == .staticText && $0.name == title }
+        try ScenarioCheckFailure.require(!headings.isEmpty, "the title “\(title)” over the page", got: "none")
+    }
+}
