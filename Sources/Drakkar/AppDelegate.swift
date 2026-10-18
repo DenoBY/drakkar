@@ -205,7 +205,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if environment.checksForUpdates { updates.start() }
         }
         NSApp.activate()
-        return LaunchedApp(store: store, pool: pool, coordinator: coordinator)
+        return LaunchedApp(store: store, pool: pool, coordinator: coordinator, files: filesProvider)
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {

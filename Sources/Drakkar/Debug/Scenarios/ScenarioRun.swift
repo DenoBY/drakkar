@@ -10,6 +10,8 @@ struct LaunchedApp {
     let store: AppStore
     let pool: TerminalPool
     let coordinator: WindowCoordinator
+    /// The Files mode of every project.
+    let files: FilesWorkAreaProvider?
 }
 
 /// The app a scenario drives: the delegate AppKit talks to and what its launch built.

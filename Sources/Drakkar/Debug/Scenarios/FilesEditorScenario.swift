@@ -1,0 +1,229 @@
+import AppKit
+import DrakkarCore
+import DrakkarState
+import DrakkarUI
+import Foundation
+
+/// The Files mode (`Editor.dc.html`, `Quick.dc.html`, `FindInFiles.dc.html`): the tree is the folder on
+/// disk with ignored entries hidden until the eye shows them; a file opened from the tree, edited and
+/// saved with ⌘S; ⌘P opens a file by part of its name; ⇧⌘F finds a line, a click picks the match and
+/// Return opens the file on that line.
+enum FilesEditorScenario {
+    static let notes = "notes.txt"
+    static let cart = "src/cart.py"
+    static let checkout = "src/checkout.py"
+    static let notesText = "first line\n"
+    static let typed = "hello "
+    static let files: [String: String] = [
+        ".gitignore": ".env\nbuild/\n",
+        notes: notesText,
+        cart: "from src.checkout import SHIPPING_FEE\n\n\ndef total(items):\n    return sum(items) + SHIPPING_FEE\n",
+        checkout: "\"\"\"Checkout.\"\"\"\n\nSHIPPING_FEE = 5\n",
+    ]
+    /// Ignored by `.gitignore`: on disk, hidden in the tree until the eye is pressed.
+    static let ignored: [String: String] = [".env": "TOKEN=secret\n", "build/out.log": "built\n"]
+    /// The match Find in files picks: not the first one, which is selected already.
+    static let hitName = "\(checkout):3 · SHIPPING_FEE = 5"
+
+    static let scenario = Scenario(
+        summary: "Files: the tree is the disk, the eye shows ignored; edit and ⌘S; ⌘P opens by name; ⇧⌘F opens a match"
+    ) { s in
+        let repo = try await s.prepare("Make shop with src/, notes.txt and ignored .env and build/") {
+            let repo = try await s.disk.makeGitRepository("shop")
+            try FileManager.default.createDirectory(at: repo.appending(path: "src"), withIntermediateDirectories: true)
+            try await s.disk.commit("Add the shop", writing: files, in: repo)
+            try FileManager.default.createDirectory(
+                at: repo.appending(path: "build"),
+                withIntermediateDirectories: true
+            )
+            for (path, text) in ignored { try s.disk.write(text, to: path, in: repo) }
+            return repo
+        }
+        let window = try await s.openProject(repo)
+        let project = try s.ui.project(at: repo)
+        let shown = try await s.prepare("Read what the tree should show: the root on disk, without .git and ignored") {
+            try await rootEntries(of: repo, s: s)
+        }
+
+        try await s.step("Press ⌘4 (Files)") {
+            try s.user.press("4", .command, in: window)
+        } expect: {
+            try s.check(project.mode == .files, "the Files mode", got: "\(project.mode)")
+            try ScenarioCheckFailure.requireEqual(
+                s.ui.treeRowNames(in: window).sorted(),
+                shown.visible.sorted(),
+                "the tree's rows"
+            )
+        }
+        await s.shot("files", of: window)
+
+        try await s.step("Click the eye (Show ignored files)") {
+            try s.user.press(try s.ui.treeButton("Show ignored files", in: window))
+        } expect: {
+            let names = s.ui.treeRowNames(in: window)
+            let expected = shown.visible + shown.ignored.map { "\($0) · ignored" }
+            try ScenarioCheckFailure.requireEqual(names.sorted(), expected.sorted(), "the tree's rows with ignored")
+        }
+        await s.shot("ignored-shown", of: window)
+
+        try await s.step("Click the eye again") {
+            try s.user.press(try s.ui.treeButton("Show ignored files", in: window))
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(
+                s.ui.treeRowNames(in: window).sorted(),
+                shown.visible.sorted(),
+                "the tree's rows, ignored hidden again"
+            )
+        }
+
+        let mode = try s.ui.files(of: project)
+        try await s.step("Click \(notes) in the tree") {
+            try s.user.press(try s.ui.treeRow(notes, in: window))
+        } expect: {
+            let active = try s.found(mode.active, "a file open in the editor")
+            try ScenarioCheckFailure.requireEqual(active.path, notes, "the open file")
+            try s.check(active.content == .text, "its text loaded", got: "\(active.content)")
+            let editor = try s.ui.editorText(in: window)
+            try ScenarioCheckFailure.requireEqual(editor.string, notesText, "the editor's text")
+        }
+
+        try await s.step("Press Return to go into the editor") {
+            s.user.type("\n", in: window)
+        } expect: {
+            let editor = try s.ui.editorText(in: window)
+            try s.check(
+                window.firstResponder === editor,
+                "the editor focused",
+                got: "\(s.ui.focus(in: window)) focused"
+            )
+        }
+
+        var edited = ""
+        try await s.step("Type “\(typed)”") {
+            s.user.type(typed, in: window)
+        } expect: {
+            let editor = try s.ui.editorText(in: window)
+            try s.check(editor.string.contains(typed), "“\(typed)” in the editor", got: editor.string)
+            let active = try s.found(mode.active, "the open file")
+            try ScenarioCheckFailure.requireEqual(active.buffer, editor.string, "the text the store holds")
+            edited = editor.string
+        }
+        await s.shot("edited", of: window)
+
+        try await s.step("Press ⌘S") {
+            try s.user.press("s", .command, in: window)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(try s.disk.read(notes, in: repo), edited, "\(notes) on disk")
+            let active = try s.found(mode.active, "the open file")
+            try s.check(!active.isDirty && active.saveState == .saved, "saved", got: "\(active.saveState)")
+            _ = try s.ui.treeRow("\(notes) · modified", in: window)
+        }
+
+        try await s.step("Press ⌘P (Open File…)") {
+            try s.user.press("p", .command, in: window)
+        } expect: {
+            _ = try s.found(s.ui.quickOpen(in: window), "the Open file panel")
+            let focused = window.firstResponder as? NSTextView
+            try s.check(
+                focused.map { !UIProbe.isCodeView($0) } == true,
+                "its field focused",
+                got: "\(s.ui.focus(in: window)) focused"
+            )
+        }
+
+        try await s.step("Type “cart”") {
+            s.user.type("cart", in: window)
+        } expect: {
+            // The rows are drawn; the footer counts them.
+            _ = try s.ui.label("1 file in 1 copy", in: window)
+        }
+        await s.shot("quick-open", of: window)
+
+        try await s.step("Press Return") {
+            s.user.type("\n", in: window)
+        } expect: {
+            try s.check(s.ui.quickOpen(in: window) == nil, "the panel closed", got: "still open")
+            try ScenarioCheckFailure.requireEqual(mode.active?.path, cart, "the open file")
+            // The editor shows the file and takes the keyboard a moment after the store opened it.
+            let editor = try s.ui.editorText(in: window)
+            try ScenarioCheckFailure.requireEqual(editor.string, files[cart] ?? "", "the editor's text")
+            try s.check(
+                window.firstResponder === editor,
+                "the editor focused",
+                got: "\(s.ui.focus(in: window)) focused"
+            )
+        }
+
+        try await s.step("Press ⇧⌘F (Find in Files…)") {
+            try s.user.press("F", .command, in: window)
+        } expect: {
+            _ = try s.found(s.ui.findInFiles(in: window), "the Find in files panel")
+            try requireFieldFocused(in: window, s: s)
+        }
+
+        try await s.step("Type “SHIPPING_FEE”") {
+            s.user.type("SHIPPING_FEE", in: window)
+        } expect: {
+            let panel = try s.found(s.ui.findInFiles(in: window), "the Find in files panel")
+            let names = s.ui.findHits(in: panel).map(\.name)
+            try s.check(names.count == 3, "three matches", got: names.joined(separator: " | "))
+            try s.check(names.contains(hitName), "the match “\(hitName)”", got: names.joined(separator: " | "))
+            _ = try s.ui.label("3 matches in 2 files", in: window)
+            try requireFieldFocused(in: window, s: s)
+        }
+        await s.shot("find-in-files", of: window)
+
+        try await s.step("Click the match in \(checkout)") {
+            let panel = try s.found(s.ui.findInFiles(in: window), "the Find in files panel")
+            let hit = try s.found(s.ui.findHits(in: panel).first { $0.name == hitName }, "the match")
+            try s.user.press(hit)
+        } expect: {
+            let panel = try s.found(s.ui.findInFiles(in: window), "the Find in files panel")
+            let hit = try s.found(s.ui.findHits(in: panel).first { $0.name == hitName }, "the match")
+            try s.check(hit.object.isAccessibilitySelected?() == true, "the match selected", got: "another one")
+            try requireFieldFocused(in: window, s: s)
+        }
+
+        try await s.step("Press Return (open in editor)") {
+            s.user.type("\n", in: window)
+        } expect: {
+            try s.check(
+                s.ui.findInFiles(in: window) == nil,
+                "the panel closed",
+                got: "still open, \(s.ui.focus(in: window)) focused"
+            )
+            let active = try s.found(mode.active, "a file open")
+            try ScenarioCheckFailure.requireEqual(active.path, checkout, "the open file")
+            try ScenarioCheckFailure.requireEqual(active.caret.line, 2, "the caret's line, zero-based")
+        }
+        await s.shot("opened-at-line", of: window)
+    }
+
+    /// Fails unless a panel's field, not the editor, has the keyboard.
+    private static func requireFieldFocused(in window: NSWindow, s: ScenarioContext) throws {
+        let focused = window.firstResponder as? NSTextView
+        try s.check(
+            focused.map { !UIProbe.isCodeView($0) } == true,
+            "the panel's field focused",
+            got: "\(s.ui.focus(in: window)) focused"
+        )
+    }
+
+    /// The names the tree's root should show, split into the ones always shown and the ones git ignores:
+    /// what is on disk without `.git` and `.DS_Store`, a folder with its `/`.
+    private static func rootEntries(of repo: URL, s: ScenarioContext) async throws -> (
+        visible: [String], ignored: [String]
+    ) {
+        let manager = FileManager.default
+        let names = try manager.contentsOfDirectory(atPath: repo.path(percentEncoded: false))
+            .filter { $0 != ".git" && $0 != ".DS_Store" }
+            .map { name -> String in
+                var folder: ObjCBool = false
+                manager.fileExists(atPath: repo.appending(path: name).path(percentEncoded: false), isDirectory: &folder)
+                return folder.boolValue ? name + "/" : name
+            }
+        let status = try await s.disk.git(["status", "--porcelain", "--ignored"], in: repo)
+        let ignored = Set(status.split(separator: "\n").filter { $0.hasPrefix("!! ") }.map { String($0.dropFirst(3)) })
+        return (names.filter { !ignored.contains($0) }, names.filter { ignored.contains($0) })
+    }
+}
