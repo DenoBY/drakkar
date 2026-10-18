@@ -108,16 +108,13 @@ enum SessionsScenario {
                     "role": "assistant", "type": "message", "content": [["type": "text", "text": session.reply]],
                 ],
             ]
-            let lines = try [user, assistant].map { record in
+            var file = Data()
+            for record in [user, assistant] {
                 // Compact, as Claude Code writes: the message counter looks for `"type":"user"` without spaces.
-                String(
-                    decoding: try JSONSerialization.data(withJSONObject: record, options: [.sortedKeys]),
-                    as: UTF8.self
-                )
+                file.append(try JSONSerialization.data(withJSONObject: record, options: [.sortedKeys]))
+                file.append(Data("\n".utf8))
             }
-            try Data((lines.joined(separator: "\n") + "\n").utf8).write(
-                to: folder.appending(path: "\(session.id).jsonl")
-            )
+            try file.write(to: folder.appending(path: "\(session.id).jsonl"))
         }
     }
 
