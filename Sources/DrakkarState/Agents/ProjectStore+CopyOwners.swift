@@ -5,7 +5,8 @@ extension ProjectStore {
     /// from: the one with the pane its marker names, else one with a pane on the session it names.
     ///
     /// The pane outlives `/clear`; the session is all older markers have. `nil` when no tab of the
-    /// parent has either, such as after that tab closed.
+    /// parent has either, such as after that tab closed. A copy another tab's claude reuses (`claude -w`
+    /// with the same name) keeps its first owner: the hook does not rewrite the marker.
     package func ownerTab(of copy: WorkspaceModel) -> TabModel? {
         guard let parentPath = copy.parentPath else { return nil }
         let candidates = tabs.filter { $0.workspacePath == parentPath && $0.content == .panes }

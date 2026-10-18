@@ -63,7 +63,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
     /// Rows of agents' copies and external worktrees, by path.
     let worktreeRows = WorktreeRowCache()
     /// The `⑂ agent worktrees` rows that are open; all start closed.
-    var openGroups: Set<CopyGroupKey> = []
+    var openGroups = CopyGroupOpenness()
     /// EXTERNAL starts closed, like UNVERSIONED in Review.
     var isExternalOpen = false
     /// Clean up is reading the copies or asking: a second click, such as a double-click's, does nothing.
@@ -173,6 +173,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             tabRows[id] = nil
         }
         worktreeRows.prune(keeping: Set(order.map { ObjectIdentifier($0.view) }))
+        openGroups.keepTabs(Set(project.tabs.map(\.id)))
         for view in order.map(\.view) where view.superview !== self { addSubview(view) }
         self.order = order
         needsLayout = true

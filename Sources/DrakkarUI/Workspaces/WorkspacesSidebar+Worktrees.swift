@@ -9,11 +9,61 @@ private enum UnlockDialogMetrics {
 
 /// One `⑂ N agent worktrees` row: the copies of a parent that one tab's claude asked for, or the
 /// parent's own row with the others.
-struct CopyGroupKey: Hashable {
+package struct CopyGroupKey: Hashable {
     /// The copy the agents' copies were made from: the main checkout or a workspace.
-    var parentPath: URL
+    package var parentPath: URL
     /// The tab the row stands under; `nil` for the row under the parent.
-    var tab: UUID?
+    package var tab: UUID?
+
+    package init(parentPath: URL, tab: UUID? = nil) {
+        self.parentPath = parentPath
+        self.tab = tab
+    }
+
+    /// The row under the parent itself.
+    var parentRow: CopyGroupKey { CopyGroupKey(parentPath: parentPath) }
+}
+
+/// Which `⑂ N agent worktrees` rows are open; all start closed.
+///
+/// A tab's row takes the state of its parent's own row the first time it shows: when a second tab
+/// appears, the copies its claude asked for move out of the parent's row into it, and an open row
+/// starting closed would look as if they vanished.
+package struct CopyGroupOpenness {
+    private var open: Set<CopyGroupKey> = []
+    /// The tabs' rows shown at least once.
+    private var seen: Set<CopyGroupKey> = []
+
+    package init() {}
+
+    /// Notes that the row `key` shows and returns whether it is open.
+    package mutating func show(_ key: CopyGroupKey) -> Bool {
+        if key.tab != nil, seen.insert(key).inserted, open.contains(key.parentRow) {
+            open.insert(key)
+        }
+        return open.contains(key)
+    }
+
+    /// Opens a closed row or closes an open one; returns true when it opened.
+    @discardableResult
+    package mutating func toggle(_ key: CopyGroupKey) -> Bool {
+        if open.remove(key) != nil { return false }
+        open.insert(key)
+        return true
+    }
+
+    /// Opens exactly the rows `keys`.
+    package mutating func open(only keys: some Sequence<CopyGroupKey>) {
+        open = Set(keys)
+        seen.formUnion(open.filter { $0.tab != nil })
+    }
+
+    /// Forgets the rows of tabs other than `tabs`, which no longer exist.
+    package mutating func keepTabs(_ tabs: Set<UUID>) {
+        let gone: (CopyGroupKey) -> Bool = { key in key.tab.map { !tabs.contains($0) } ?? false }
+        open = open.filter { !gone($0) }
+        seen = seen.filter { !gone($0) }
+    }
 }
 
 /// The rows of agents' copies and external worktrees, kept between renders by path.
@@ -66,7 +116,7 @@ extension WorkspacesSidebar {
         guard !copies.isEmpty else { return }
         let key = CopyGroupKey(parentPath: parent.path, tab: tab?.id)
         let tabIndent = tab == nil ? 0 : WorktreeRowMetrics.tabStep
-        let isOpen = openGroups.contains(key)
+        let isOpen = openGroups.show(key)
         let group = worktreeRows.groups[key] ?? makeGroupRow(for: key)
         group.tabIndent = tabIndent
         // "N clean · Clean up" shows whenever there are clean copies, open or closed (`Details.dc.html`,
@@ -141,18 +191,15 @@ extension WorkspacesSidebar {
     /// Opening a group checks who works in its copies: that walks the user's processes, so it is not
     /// done on every refresh.
     private func toggleGroup(_ key: CopyGroupKey) {
-        if openGroups.remove(key) == nil {
-            openGroups.insert(key)
-            refreshBusy()
-        }
+        if openGroups.toggle(key) { refreshBusy() }
         render()
     }
 
     /// Opens every `⑂ agent worktrees` row and EXTERNAL, as the open pictures of the board show them.
     package func openWorktreeGroups() {
         guard let project else { return }
-        openGroups = Set(
-            project.agentWorktrees.keys.flatMap { parentPath in
+        openGroups.open(
+            only: project.agentWorktrees.keys.flatMap { parentPath in
                 let tabs = project.tabs.filter { $0.workspacePath == parentPath }
                 return [CopyGroupKey(parentPath: parentPath)]
                     + tabs.map { CopyGroupKey(parentPath: parentPath, tab: $0.id) }

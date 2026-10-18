@@ -161,7 +161,8 @@ package enum WorktreeHooks {
           git -C "$top" worktree add -b "$branch" "$path" HEAD >&2
         }
 
-        # Leaves Drakkar's marker in the gitdir of the copy at $path, unless it has one.
+        # Leaves Drakkar's marker in the gitdir of the copy at $path, unless it has one: a reused copy keeps
+        # the pane and session of the claude that first asked for it.
         mark() {
           gitdir=$(git -C "$path" rev-parse --absolute-git-dir) || return 1
           [ ! -e "$gitdir/drakkar.json" ] || return 0
