@@ -1,0 +1,146 @@
+import AppKit
+import DrakkarCore
+import DrakkarState
+import DrakkarUI
+import Foundation
+
+/// The Sessions mode (`AllSessions.dc.html`, `Session.dc.html`): the project's Claude Code sessions,
+/// written as Claude Code writes them, listed under ⌘2; the text filter narrows the list, Return opens
+/// the session and its transcript reads as the session went.
+enum SessionsScenario {
+    struct Session {
+        let id: String
+        let prompt: String
+        let reply: String
+        /// Minutes before the run the session started; it ends a minute later.
+        let minutesAgo: Int
+    }
+
+    static let login = Session(
+        id: "6f1c2a8e-0d4b-4c3e-9a51-1b2c3d4e5f60",
+        prompt: "Fix the login bug",
+        reply: "Fixed the login bug in auth.py.",
+        minutesAgo: 30
+    )
+    static let cart = Session(
+        id: "9a7b6c5d-4e3f-4a1b-8c2d-0e1f2a3b4c5d",
+        prompt: "Add the cart page",
+        reply: "Added the cart page with a running total.",
+        minutesAgo: 20
+    )
+    /// Words only the reply of ``cart`` has: found in its transcript, the reply is there.
+    static let replyWords = "running total"
+
+    static let scenario = Scenario(
+        summary:
+            "Sessions: two Claude Code sessions listed under ⌘2, the filter narrows them, Return opens the transcript"
+    ) { s in
+        let repo = try await s.prepare("Make shop and two Claude Code sessions of it in ~/.claude/projects") {
+            let repo = try await s.disk.makeRepository("shop")
+            try write([login, cart], of: repo, home: s.root.home)
+            return repo
+        }
+        let window = try await s.openProject(repo)
+        let project = try s.ui.project(at: repo)
+
+        try await s.step("Press ⌘2 (Sessions)") {
+            try s.user.press("2", .command, in: window)
+        } expect: {
+            try s.check(project.mode == .sessions, "the Sessions mode", got: "\(project.mode)")
+            _ = try s.ui.label("2 of 2", in: window)
+            // Rows are drawn; the selected one, the newest, carries its buttons.
+            _ = try s.ui.sessionButton("View", in: window)
+        }
+        await s.shot("sessions", of: window)
+
+        try await s.step("Press ⌘F and type “cart”") {
+            try s.user.press("f", .command, in: window)
+            s.user.type("cart", in: window)
+        } expect: {
+            _ = try s.ui.label("1 of 2", in: window)
+            try s.check(window.firstResponder is NSTextView, "the filter focused", got: "\(s.ui.focus(in: window))")
+        }
+        await s.shot("filtered", of: window)
+
+        try await s.step("Press Return to open the session") {
+            s.user.type("\n", in: window)
+        } expect: {
+            // The session's title heads its screen: the first prompt, as Claude Code names a session.
+            _ = try s.ui.label(cart.prompt, in: window)
+            try s.check(s.ui.transcript(in: window) != nil, "the transcript on screen", got: s.ui.summary(of: window))
+        }
+
+        try await s.step("Press ⌘F in the transcript and type “\(replyWords)”") {
+            try s.user.press("f", .command, in: window)
+            s.user.type(replyWords, in: window)
+        } expect: {
+            let transcript = try s.found(s.ui.transcript(in: window), "the transcript")
+            try ScenarioCheckFailure.requireEqual(transcript.promptCount, 1, "prompts in the transcript")
+            try ScenarioCheckFailure.requireEqual(transcript.matchCount, 1, "matches of “\(replyWords)”")
+            _ = try s.ui.label("1 of 1", in: window)
+        }
+        await s.shot("transcript", of: window)
+    }
+
+    /// Writes each session as Claude Code does: `<home>/claude/projects/<encoded path>/<id>.jsonl`, a user
+    /// prompt and the assistant's reply, one compact JSON record a line.
+    private static func write(_ sessions: [Session], of repo: URL, home: URL) throws {
+        // As git and Claude Code spell it, /private/var and all, without the trailing slash.
+        var path = repo.path(percentEncoded: false)
+        if path.count > 1, path.hasSuffix("/") { path.removeLast() }
+        let folder = home.appending(
+            path: "claude/projects/\(ProjectFolderName.encode(path))",
+            directoryHint: .isDirectory
+        )
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for session in sessions {
+            let started = Date.now.addingTimeInterval(-60 * Double(session.minutesAgo))
+            let user: [String: Any] = [
+                "type": "user", "uuid": "u-\(session.id)", "parentUuid": NSNull(), "sessionId": session.id,
+                "timestamp": stamp(started), "cwd": path, "entrypoint": "cli",
+                "gitBranch": "main", "message": ["role": "user", "content": session.prompt],
+            ]
+            let assistant: [String: Any] = [
+                "type": "assistant", "uuid": "a-\(session.id)", "parentUuid": "u-\(session.id)",
+                "sessionId": session.id, "timestamp": stamp(started.addingTimeInterval(60)), "cwd": path,
+                "gitBranch": "main",
+                "message": [
+                    "role": "assistant", "type": "message", "content": [["type": "text", "text": session.reply]],
+                ],
+            ]
+            let lines = try [user, assistant].map { record in
+                // Compact, as Claude Code writes: the message counter looks for `"type":"user"` without spaces.
+                String(
+                    decoding: try JSONSerialization.data(withJSONObject: record, options: [.sortedKeys]),
+                    as: UTF8.self
+                )
+            }
+            try Data((lines.joined(separator: "\n") + "\n").utf8).write(
+                to: folder.appending(path: "\(session.id).jsonl")
+            )
+        }
+    }
+
+    /// A record's time as Claude Code writes it: `2026-10-18T10:00:00.000Z`.
+    private static func stamp(_ date: Date) -> String {
+        date.formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true))
+    }
+}
+
+extension UIProbe {
+    /// A button of the Sessions mode titled `title`, such as `View` on the selected row.
+    func sessionButton(_ title: String, in window: NSWindow) throws(ScenarioCheckFailure) -> NSView {
+        let found = views(in: window).first { view in
+            view is NSControl && view.accessibilityRole() == .button && view.accessibilityLabel() == title
+        }
+        guard let found else {
+            throw ScenarioCheckFailure(expected: "a “\(title)” button", actual: summary(of: window))
+        }
+        return found
+    }
+
+    /// The transcript of the session on screen.
+    func transcript(in window: NSWindow) -> TranscriptView? {
+        views(in: window).compactMap { $0 as? TranscriptView }.first
+    }
+}

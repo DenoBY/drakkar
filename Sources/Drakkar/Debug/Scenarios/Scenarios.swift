@@ -19,6 +19,7 @@ enum Scenarios {
         ("flow-sets", FlowSetsScenario.scenario),
         ("second-launch", SecondLaunchScenario.scenario),
         ("files-editor", FilesEditorScenario.scenario),
+        ("sessions", SessionsScenario.scenario),
     ])
 
     /// The value of `DRAKKAR_SCENARIO` that prints ``listing`` instead of running a scenario.
