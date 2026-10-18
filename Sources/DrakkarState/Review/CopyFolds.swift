@@ -1,8 +1,8 @@
-/// Whether the UNVERSIONED group of each working copy is open, while Drakkar runs.
+/// Whether a folding group of each working copy is open, while Drakkar runs: UNVERSIONED, AGENT FILES.
 ///
-/// Review and the Commit window each keep their own. Nothing is saved: a group left open would bring back
-/// the wall of untracked files on the next launch, which the group is there to fold away.
-package nonisolated struct UnversionedFolds: Sendable, Hashable {
+/// Review and the Commit window each keep their own, one per group. Nothing is saved: a group left open
+/// would bring back the wall of files on the next launch, which the group is there to fold away.
+package nonisolated struct CopyFolds: Sendable, Hashable {
     /// Open or closed by copy key (the normalized path of the copy).
     private var open: [String: Bool] = [:]
 

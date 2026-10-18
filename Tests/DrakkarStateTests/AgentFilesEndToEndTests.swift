@@ -164,7 +164,8 @@ struct AgentFilesEndToEndTests {
         #expect(review.agentFiles.files.first?.additions == 1)
         #expect(review.agentFiles.baseName == fixture.project.mainName)
         #expect(review.files.isEmpty)
-        // Nothing else changed: the agent file is the one shown.
+        // Nothing else changed: AGENT FILES is open and the agent file is the one shown.
+        #expect(review.isAgentFilesOpen)
         #expect(review.selection?.file.path == Self.skill)
         #expect(review.selection?.diff.hunks.flatMap(\.lines).filter { $0.kind == .added }.map(\.text) == ["five"])
         #expect(review.selectedAgentConflict == nil)
@@ -172,6 +173,38 @@ struct AgentFilesEndToEndTests {
         review.pick(fixture.project.main)
         _ = await eventuallyOnDisk { review.target === fixture.project.main && !review.isLoading }
         #expect(review.agentFiles.files.isEmpty)
+    }
+
+    @Test("Beside code changes AGENT FILES starts closed, a pick opens it, and the copy keeps it open or closed")
+    func agentFilesFold() async throws {
+        let fixture = try await fixture()
+        let (project, workspace) = (fixture.project, fixture.workspace)
+        try fixture.disk.write(Self.skill, "one\ntwo\nthree\nfour\nfive\n", in: workspace.path)
+        try await commitWork(fixture)
+        let review = await review(workspace, in: fixture)
+        #expect(review.agentFiles.files.map(\.path) == [Self.skill])
+        #expect(!review.isAgentFilesOpen)
+        // The first file's diff loads after the list.
+        _ = await eventuallyOnDisk { review.selection != nil }
+        #expect(review.selection?.file.path == "work.txt")
+
+        review.select(Self.skill)
+        #expect(review.isAgentFilesOpen)
+        #expect(review.selection?.file.path == Self.skill)
+
+        // Closed over the shown agent file: a reload shows the code file and keeps it closed.
+        review.setAgentFilesOpen(false)
+        review.reload()
+        _ = await eventuallyOnDisk { !review.isLoading && review.selection?.file.path == "work.txt" }
+        #expect(review.selection?.file.path == "work.txt")
+        #expect(!review.isAgentFilesOpen)
+
+        review.setAgentFilesOpen(true)
+        review.pick(project.main)
+        _ = await eventuallyOnDisk { review.target === project.main && !review.isLoading }
+        review.pick(workspace)
+        _ = await eventuallyOnDisk { review.target === workspace && !review.isLoading }
+        #expect(review.isAgentFilesOpen)
     }
 
     @Test("Merge counts the agent files it carried in its notice, with no notice of their own")

@@ -170,7 +170,7 @@ struct UnversionedGroupTests {
 
     @Test("The fold is kept per copy and starts closed")
     func perCopy() {
-        var folds = UnversionedFolds()
+        var folds = CopyFolds()
         #expect(!folds.isOpen(in: "/p"))
         folds.set(true, in: "/p")
         #expect(folds.isOpen(in: "/p"))
