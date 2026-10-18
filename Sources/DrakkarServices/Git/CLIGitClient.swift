@@ -497,6 +497,16 @@ package struct CLIGitClient: GitClient {
         return result.succeeded ? result.stdout : nil
     }
 
+    package func joinFile(current: URL, base: URL, other: URL, labels: [String], in repository: URL) async throws
+        -> Data
+    {
+        let files = [current, base, other].map { $0.path(percentEncoded: false) }
+        let names = labels.flatMap { ["-L", $0] }
+        // The exit status counts the overlaps, up to 127; the text holds them between markers.
+        let arguments = ["merge-file", "-p"] + names + ["--"] + files
+        return try await git(arguments, in: repository, accepting: Set(0...127)).stdout
+    }
+
     private func refExists(_ ref: String, in repository: URL) async throws -> Bool {
         try await git(["show-ref", "--verify", "--quiet", ref], in: repository, accepting: [0, 1]).succeeded
     }

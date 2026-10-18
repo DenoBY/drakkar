@@ -15,6 +15,7 @@ enum Scenarios {
         ("merge-in-progress", MergeInProgressScenario.scenario),
         ("rebase-in-progress", RebaseInProgressScenario.scenario),
         ("review-rollback", ReviewRollbackScenario.scenario),
+        ("agent-files", AgentFilesScenario.scenario),
         ("tabs", TabsScenario.scenario),
         ("flow-sets", FlowSetsScenario.scenario),
         ("second-launch", SecondLaunchScenario.scenario),

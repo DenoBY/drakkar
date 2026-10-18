@@ -743,7 +743,51 @@ private struct Pass {
             }
             let done = note(path, failure)
             if done, new != there { carried.append(Self.change(path, source: new, target: there)) }
+        case .joinIntoCopy:
+            do {
+                try await joinIntoCopy(path, git: git)
+            } catch {
+                conflicts.append(AgentFileConflict(path: path, direction: direction, reason: Self.reason(error)))
+            }
         }
+    }
+
+    /// Writes the base's changes of `path` into the copy, the lines both changed between conflict markers,
+    /// and makes the base's version the agreed one.
+    ///
+    /// Only text files on both sides join; anything else stays a conflict, as it was.
+    private func joinIntoCopy(_ path: String, git: any GitClient) async throws(AgentFileTree.Failure) {
+        let base = direction == .toBase ? target : source
+        let copyState = AgentFileTree.state(of: path, in: copy)
+        let baseState = AgentFileTree.state(of: path, in: base)
+        guard let copyState, let baseState, case .file = copyState.kind, case .file = baseState.kind,
+            copyState.isText, baseState.isText, let mode = AgentFileTree.mode(of: path, in: copy)
+        else { throw .changedMeanwhile }
+        let staged = try AgentFileTree.stage(path, from: base, expecting: baseState, into: staging)
+        guard case .file(let stagedFile, _) = staged,
+            let theirs = FileManager.default.contents(atPath: stagedFile.path(percentEncoded: false)),
+            let ours = AgentFileTree.contents(of: path, in: copy)
+        else { throw .changedMeanwhile }
+        let agreed = AgentFileTree.contents(of: path, in: snapshot) ?? Data()
+        let folder = staging.appending(path: "join-" + UUID().uuidString, directoryHint: .isDirectory)
+        let sides = ["current", "base", "other"].map { folder.appending(path: $0, directoryHint: .notDirectory) }
+        try AgentFileTree.makeFolder(folder)
+        let joined: Data
+        do {
+            for (side, data) in zip(sides, [ours, agreed, theirs]) { try data.write(to: side) }
+            let labels = [copy.lastPathComponent, "agreed", base.lastPathComponent]
+            joined = try await git.joinFile(
+                current: sides[0],
+                base: sides[1],
+                other: sides[2],
+                labels: labels,
+                in: copy
+            )
+        } catch {
+            throw .io(error.localizedDescription)
+        }
+        try AgentFileTree.put(.data(joined, mode: mode), at: path, in: copy, expecting: .state(copyState))
+        try AgentFileTree.put(staged, at: path, in: snapshot, expecting: .anything)
     }
 
     /// The carry's result; the record's conflicts become those still open.

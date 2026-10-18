@@ -310,6 +310,10 @@ package enum AgentFileChoice: Sendable, Hashable {
     case useSource
     /// Plan the file again, such as after the user joined both versions by hand.
     case retry
+    /// Brings the base's changes into the copy's file, the lines both changed between conflict markers,
+    /// whichever way the conflict went: the base's version becomes the agreed one, so once the user
+    /// settles the markers a carry into the base takes the copy's file as it is.
+    case joinIntoCopy
 }
 
 /// Which commits are a copy's own work.

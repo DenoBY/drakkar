@@ -52,6 +52,10 @@ package final class NoticeView: Surface {
     private let dot: NSView
     private let title: TextLabel
     private let detail: TextLabel?
+    /// A red line under the detail, before the links: what went wrong, such as a file not carried.
+    private let alert: TextLabel?
+    /// A muted line under the links: `Agent files updated: 2` after a merge.
+    private let footnote: TextLabel?
     private let links: [ChromeButton]
     private let closeButton = ChromeButton(icon: .close, style: .toolbar)
     private weak var host: OverlayHost?
@@ -112,7 +116,16 @@ package final class NoticeView: Surface {
     ///   - title: First line.
     ///   - detail: Muted text under the title; wraps onto up to three lines.
     ///   - links: Links after the detail, in order; each closes the notice unless it says otherwise.
-    package init(mark: Mark, title: String, detail: String?, links: [NoticeLink]) {
+    ///   - alert: Red text on lines of its own between the detail and the links.
+    ///   - footnote: Muted text on lines of its own under the links.
+    package init(
+        mark: Mark,
+        title: String,
+        detail: String?,
+        links: [NoticeLink],
+        alert: String? = nil,
+        footnote: String? = nil
+    ) {
         switch mark {
         case .dot(let style):
             self.dot = StatusDotView(style, diameter: Metrics.dotLarge)
@@ -122,7 +135,9 @@ package final class NoticeView: Surface {
             self.dot = glyph
         }
         self.title = TextLabel(title, style: DesignTokens.Text.bodyStrong, color: Theme.Color.textPrimary)
-        self.detail = detail.map(Self.detailLabel)
+        self.detail = detail.map { Self.detailLabel($0) }
+        self.alert = alert.map { Self.detailLabel($0, color: Theme.Color.statusError) }
+        self.footnote = footnote.map { Self.detailLabel($0) }
         self.links = links.map { link in
             let button = ChromeButton(link.title, style: .link)
             button.textFont = DesignTokens.Text.small.nsFont
@@ -143,7 +158,8 @@ package final class NoticeView: Surface {
                 link.run()
             }
         }
-        ([self.dot, self.title, self.detail, closeButton].compactMap(\.self) + self.links).forEach(addSubview)
+        ([self.dot, self.title, self.detail, self.alert, self.footnote, closeButton].compactMap(\.self) + self.links)
+            .forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -261,12 +277,16 @@ package final class NoticeView: Surface {
         place(title, x: left + Dims.textX, top: Dims.paddingTop, height: Dims.titleHeight, width: titleWidth)
         let arranged = arrangement(width: bounds.width)
         if let detail, let frame = arranged.detail { detail.frame = frame }
+        if let alert, let frame = arranged.alert { alert.frame = frame }
+        if let footnote, let frame = arranged.footnote { footnote.frame = frame }
         for (link, frame) in zip(links, arranged.links) { link.frame = frame }
     }
 
     /// Frames under the title and the height they make.
     private struct Arrangement {
         var detail: NSRect?
+        var alert: NSRect?
+        var footnote: NSRect?
         var links: [NSRect] = []
         var height: CGFloat
     }
@@ -278,7 +298,7 @@ package final class NoticeView: Surface {
     private func arrangement(width: CGFloat) -> Arrangement {
         typealias Dims = NoticeMetrics
         var result = Arrangement(height: Dims.oneLineHeight)
-        guard detail != nil || !links.isEmpty else { return result }
+        guard detail != nil || alert != nil || footnote != nil || !links.isEmpty else { return result }
         let x = Dims.paddingLeft + Dims.textX
         let room = max(0, width - x - Dims.paddingRight)
         let gap = DesignTokens.Space.s12
@@ -300,6 +320,15 @@ package final class NoticeView: Surface {
                 lineTop += height + slack * 2
             }
         }
+        if let alert {
+            // Its own lines: the next starts under it.
+            if lineEnd != nil { lineTop += Dims.lineHeight }
+            let height = alert.fittingHeight(width: room)
+            let slack = (Dims.lineHeight - alert.fittingHeight(width: .greatestFiniteMagnitude)) / 2
+            result.alert = NSRect(x: x, y: lineTop + slack, width: room, height: height)
+            lineTop += height + slack * 2
+            lineEnd = nil
+        }
         for link in links {
             let linkWidth = min(link.intrinsicContentSize.width, max(0, room - Dims.labelInset))
             if let end = lineEnd, end + gap + linkWidth > x + room {
@@ -310,7 +339,13 @@ package final class NoticeView: Surface {
             result.links.append(NSRect(x: linkX, y: lineTop, width: linkWidth, height: Dims.lineHeight))
             lineEnd = linkX + linkWidth
         }
-        let bottom = lineEnd == nil ? lineTop : lineTop + Dims.lineHeight
+        var bottom = lineEnd == nil ? lineTop : lineTop + Dims.lineHeight
+        if let footnote {
+            let height = footnote.fittingHeight(width: room)
+            let slack = (Dims.lineHeight - footnote.fittingHeight(width: .greatestFiniteMagnitude)) / 2
+            result.footnote = NSRect(x: x, y: bottom + slack, width: room, height: height)
+            bottom += height + slack * 2
+        }
         result.height = bottom + Dims.paddingBottom
         return result
     }
@@ -335,10 +370,10 @@ package final class NoticeView: Surface {
         ceil((text as NSString).size(withAttributes: [.font: DesignTokens.Text.small.nsFont]).width)
     }
 
-    /// Muted text that wraps with the board's 18-point lines.
-    private static func detailLabel(_ text: String) -> TextLabel {
+    /// Muted text, or text in `color`, that wraps with the board's 18-point lines.
+    private static func detailLabel(_ text: String, color: RGBA = Theme.Color.textMuted) -> TextLabel {
         let style = DesignTokens.Text.small
-        let label = TextLabel("", style: style, color: Theme.Color.textMuted).wraps(lines: NoticeMetrics.maxDetailLines)
+        let label = TextLabel("", style: style, color: color).wraps(lines: NoticeMetrics.maxDetailLines)
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineBreakMode = .byWordWrapping
         paragraph.lineSpacing = max(
@@ -348,7 +383,7 @@ package final class NoticeView: Surface {
         label.attributedStringValue = NSAttributedString(
             string: text,
             attributes: [
-                .font: style.nsFont, .foregroundColor: Theme.Color.textMuted.nsColor, .paragraphStyle: paragraph,
+                .font: style.nsFont, .foregroundColor: color.nsColor, .paragraphStyle: paragraph,
             ]
         )
         return label

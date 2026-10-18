@@ -149,6 +149,19 @@ package protocol GitClient: Sendable {
     /// - Returns: The joined text when no change overlaps, `nil` when some do.
     func mergeFile(current: URL, base: URL, other: URL, in repository: URL) async throws -> Data?
 
+    /// Joins the changes from `base` to `other` into `current`, overlapping ones between conflict markers
+    /// (`git merge-file -p -L … -L … -L …`).
+    ///
+    /// - Parameters:
+    ///   - current: The file the changes join into.
+    ///   - base: The version both sides changed from.
+    ///   - other: The version whose changes join in.
+    ///   - labels: The names the markers give `current`, `base` and `other`.
+    ///   - repository: Where git runs.
+    /// - Returns: The joined text, with markers where changes overlap.
+    /// - Throws: When git cannot run or read a file.
+    func joinFile(current: URL, base: URL, other: URL, labels: [String], in repository: URL) async throws -> Data
+
     // MARK: - Remotes
 
     /// Fetches all remotes and prunes deleted remote branches.
@@ -308,6 +321,13 @@ extension GitClient {
 
     /// Never joins: clients without `git merge-file`, such as test fakes, report every overlap.
     package func mergeFile(current: URL, base: URL, other: URL, in repository: URL) async throws -> Data? { nil }
+
+    /// Keeps `current` as it is: clients without `git merge-file`, such as test fakes, join nothing.
+    package func joinFile(current: URL, base: URL, other: URL, labels: [String], in repository: URL) async throws
+        -> Data
+    {
+        try Data(contentsOf: current)
+    }
 
     /// Returns the changes of the parsed diff: clients without a cheaper way, such as test fakes, read it.
     package func changedFiles(_ target: DiffTarget, in repository: URL) async throws -> [FileChange] {

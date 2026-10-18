@@ -22,7 +22,12 @@ package final class ReviewStore {
     package private(set) var isLoading = false
     /// Why the changes could not be read.
     package private(set) var loadError: String?
-    package private(set) var selection: ReviewSelection?
+    package internal(set) var selection: ReviewSelection?
+    /// The target's changed agent files (AGENT FILES under CHANGED FILES), with what the base did to the
+    /// same files; empty for the main checkout and for copies whose agent files are not synced.
+    package internal(set) var agentFiles = ReviewAgentFiles()
+    /// Diffs and lines of ``agentFiles``, by path.
+    @ObservationIgnored var agentDiffs: [String: (diff: FileDiff, lines: [String]?)] = [:]
     /// Branch, upstream and commits of the target.
     package private(set) var targetFacts: CopyFacts?
     /// Pull requests of workspace branches, by workspace path.
@@ -239,6 +244,8 @@ package final class ReviewStore {
             loadError = nil
             diffs = [:]
             fileLines = [:]
+            if !agentFiles.files.isEmpty { agentFiles = ReviewAgentFiles() }
+            agentDiffs = [:]
             let key = Self.key(workspace)
             foundBase = foundBases[key]
             comparison = comparisons[key] ?? .initial(kind: workspace.kind)
@@ -378,6 +385,11 @@ package final class ReviewStore {
                 found.append(untracked.diff)
                 lines[change.path] = untracked.lines
             }
+            var agent: AgentFilesRead?
+            // AGENT FILES is a workspace's: an agent's copy carries its files with its merge, unlisted.
+            if workspace.syncsAgentFiles, project.workspaces.contains(where: { $0 === workspace }) {
+                agent = await readAgentFiles(of: workspace)
+            }
             // Re-check after await: the target picker or ⌘3 may have pointed the review elsewhere.
             guard !Task.isCancelled, self.target === workspace else { return }
             foundBases[key] = base
@@ -385,6 +397,7 @@ package final class ReviewStore {
             self.comparison = comparison
             commitsAhead = ahead
             targetMergeRefusal = Self.refusal(into: into, uncommitted: parentUncommitted)
+            if agent != nil || !agentFiles.files.isEmpty { take(agent) }
             apply(found, lines: lines, facts: facts)
             // On the default branch itself there is no pull request to look for.
             if !workspace.isMain || base?.source != .notPushed { loadPullRequest(of: workspace, facts: facts) }
@@ -411,7 +424,10 @@ package final class ReviewStore {
         let isOpen = isUnversionedOpen
         let shown = { (file: ReviewFile) in file.path == requested || file.kind != .untracked || isOpen }
         let keep = wanted.flatMap { path in files.first { $0.path == path } }.flatMap { shown($0) ? $0 : nil }
-        if let file = keep ?? files.first(where: shown) {
+        if keep == nil, let agentFile = agentFiles.file(wanted) ?? agentFiles.firstUnless(files.contains(where: shown))
+        {
+            showAgentFile(agentFile.path)
+        } else if let file = keep ?? files.first(where: shown) {
             show(file.path, opensGroup: file.path == requested)
         } else {
             pickedFile = nil
@@ -468,6 +484,10 @@ package final class ReviewStore {
     /// Shows the diff of a changed file; an untracked one opens the UNVERSIONED group, as a link or a note
     /// leading to it does.
     package func select(_ path: String) {
+        if !files.contains(where: { $0.path == path }), agentFiles.file(path) != nil {
+            showAgentFile(path)
+            return
+        }
         show(path, opensGroup: true)
     }
 
@@ -492,6 +512,15 @@ package final class ReviewStore {
             if let lines { self.fileLines[path] = lines }
             self.selection = ReviewSelection(file: file, diff: diff, newFileLines: lines)
         }
+    }
+
+    /// Shows the diff of a changed agent file: its lines were read with the list.
+    private func showAgentFile(_ path: String) {
+        guard let file = agentFiles.file(path), let read = agentDiffs[path] else { return }
+        selectTask?.cancel()
+        rememberPosition(file: path)
+        pickedFile = nil
+        selection = ReviewSelection(file: file, diff: read.diff, newFileLines: read.lines)
     }
 
     private func readLines(_ path: String, in folder: URL, isText: Bool) async -> [String]? {

@@ -30,6 +30,8 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         options: DiffView.Options(lines: .review, noteInset: ReviewMetrics.diffNoteInset, namesUnreadable: true)
     )
     private let footer = ReviewFooter()
+    /// Over the diff of an agent file that was not carried.
+    private let agentConflictBar = AgentFileConflictBar()
     private var liftsNotices = false
     private var empty: EmptyStateView?
     /// `fix-reattach has no changes against main.`, centred where the diff would be.
@@ -72,7 +74,8 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         diffView.mode = openMode.openingMode
         emptyLine.alignment = .center
         emptyLine.isHidden = true
-        [header, diffView, emptyLine, footer].forEach(addSubview)
+        [header, agentConflictBar, diffView, emptyLine, footer].forEach(addSubview)
+        wireAgentFiles()
         fileList.onSelect = { [weak self] path in
             guard let self else { return }
             // Picking the file shown again keeps the note being written.
@@ -136,6 +139,19 @@ final class ReviewView: FlippedView, DiffViewDelegate {
 
     private static let modes: [DiffMode] = [.wholeFile, .changes, .final]
 
+    /// Carry agent files in AGENT FILES and Update project in the strip over a file not carried.
+    private func wireAgentFiles() {
+        agentConflictBar.isHidden = true
+        agentConflictBar.onUpdate = { [weak store] in
+            guard let store else { return }
+            Task { await store.bringBaseIntoAgentFile() }
+        }
+        fileList.onCarryAgentFiles = { [weak store] in
+            guard let store else { return }
+            Task { await store.carryAgentFiles() }
+        }
+    }
+
     // MARK: - Linked workspace
 
     /// The status link: the agent's tab, which for the member `claude` does not run in is the primary's.
@@ -193,6 +209,14 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         for note in notes { counts[note.note.path, default: 0] += 1 }
         let drafts = store.drafts
         let draftHints = drafts.mapValues { "Unsaved note on " + Self.caption(of: $0) }
+        let agentFiles = store.agentFiles
+        fileList.showAgentFiles(
+            agentFiles.files,
+            conflicts: Set(agentFiles.conflicts.keys),
+            selected: selection?.file.path,
+            notes: counts
+        )
+        showAgentConflict(store.selectedAgentConflict, base: agentFiles.baseName, copy: store.name(of: target))
         fileList.show(
             files,
             tracked: store.groups.tracked.count,
@@ -208,6 +232,14 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         showNotes(notes.filter { $0.note.path == selection?.file.path })
         updateEmptyState(target: target, isEmpty: store.groups.tracked.isEmpty && selection == nil && !store.isLoading)
         reloadWhenChanged(project, target)
+        needsLayout = true
+    }
+
+    /// The yellow strip over the diff while it shows an agent file that was not carried.
+    private func showAgentConflict(_ conflict: AgentFileConflict?, base: String, copy: String) {
+        if let conflict { agentConflictBar.show(conflict, base: base, copy: copy) }
+        guard agentConflictBar.isHidden != (conflict == nil) else { return }
+        agentConflictBar.isHidden = conflict == nil
         needsLayout = true
     }
 
@@ -239,6 +271,8 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         let signature = [
             target.gitRevision, target.additions, target.deletions, target.changedFiles,
             target.isMain ? project.uncommittedCount : target.uncommittedCount ?? -1, target.isMerged ? 1 : 0,
+            // A carry or a check of the agent files changes what AGENT FILES lists.
+            target.syncsAgentFiles ? 1 : 0, target.agentFileConflicts.count,
         ]
         if reloadSignature.isEmpty {
             reloadSignature = signature
@@ -331,8 +365,10 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         let footerHeight = footer.isHidden ? 0 : ReviewMetrics.footerHeight
         header.frame = NSRect(x: 0, y: 0, width: bounds.width, height: headerHeight)
         footer.frame = NSRect(x: 0, y: bounds.height - footerHeight, width: bounds.width, height: footerHeight)
-        let bodyTop = headerHeight
-        let bodyHeight = max(0, bounds.height - headerHeight - footerHeight)
+        let barHeight = agentConflictBar.isHidden ? 0 : ReviewMetrics.agentConflictBarHeight
+        agentConflictBar.frame = NSRect(x: 0, y: headerHeight, width: bounds.width, height: barHeight)
+        let bodyTop = headerHeight + barHeight
+        let bodyHeight = max(0, bounds.height - bodyTop - footerHeight)
         let diffX: CGFloat = 0
         let diffWidth = bounds.width
         // No file header row: CHANGED FILES already names the file, its status and counts.
