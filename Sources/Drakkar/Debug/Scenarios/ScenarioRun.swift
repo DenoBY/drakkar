@@ -27,7 +27,9 @@ struct ScenarioApp {
 /// `DRAKKAR_SCENARIO_ROOT=<folder>` and `DRAKKAR_FAKE_CLAUDE=<program standing in for claude>`. The app
 /// launches with ``LaunchEnvironment/scenario(root:fakeClaude:)``, the scenario does what a user does,
 /// the report goes to `<root>/report.json` and the last stdout line is ``ScenarioReport/outcomeLine``.
-/// The process exits with 0 on a pass and 1 otherwise, without asking anything on the way out.
+/// The process exits with 0 on a pass and 1 otherwise, without asking anything on the way out; a run that
+/// cannot start (unknown name, no stand-in claude, a root that is not a harness folder) prints its FAIL line
+/// and quits like an unknown harness.
 final class ScenarioRun {
     /// The value of `DRAKKAR_HARNESS` that runs a scenario.
     static let harness = "scenario"

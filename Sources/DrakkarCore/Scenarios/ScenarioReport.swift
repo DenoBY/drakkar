@@ -158,6 +158,7 @@ package struct ScenarioStepRecord: Codable, Sendable, Equatable {
         case shot
     }
 
+    /// How the step ended, or that it is still running.
     package enum Status: String, Codable, Sendable {
         case running
         case pass
