@@ -44,6 +44,8 @@ struct AgentWorktreeRowAccessibilityTests {
         #expect(toggles == 1)
         row.show(count: 1, isOpen: true, rollup: nil, clean: nil)
         #expect(row.isAccessibilityExpanded())
+        row.show(count: 3, isOpen: false, rollup: .state(.working), clean: 2)
+        #expect(row.accessibilityLabel() == "3 agent worktrees, working, 2 clean")
     }
 
     @Test("A copy row is a button named by its folder that opens it as a click does")

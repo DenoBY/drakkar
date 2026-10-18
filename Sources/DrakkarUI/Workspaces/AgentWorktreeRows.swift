@@ -74,6 +74,9 @@ final class CopyStateView: FlippedView {
         fatalError("init(coder:) is not supported")
     }
 
+    /// The state in words, as the row shows it: `working`, `+1 unmerged`.
+    var spokenWord: String { word.stringValue }
+
     func show(_ display: CopyStateDisplay) {
         guard display != self.display else { return }
         self.display = display
@@ -253,8 +256,13 @@ final class WorktreeGroupRow: Surface, DepthIndented {
 
     override func accessibilityRole() -> NSAccessibility.Role? { .button }
 
-    /// `1 agent worktree`, as the row reads.
-    override func accessibilityLabel() -> String? { title.stringValue }
+    /// The row as it reads: `1 agent worktree, +1 unmerged`, `3 agent worktrees, 2 clean`.
+    override func accessibilityLabel() -> String? {
+        var parts = [title.stringValue]
+        if !state.isHidden { parts.append(state.spokenWord) }
+        if !cleanCount.isHidden { parts.append("\(clean) clean") }
+        return parts.joined(separator: ", ")
+    }
 
     override func isAccessibilityExpanded() -> Bool { isShownOpen }
 
