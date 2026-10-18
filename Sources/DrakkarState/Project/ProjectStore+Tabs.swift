@@ -482,7 +482,10 @@ extension ProjectStore {
     private func activateNeighbor(of tab: TabModel) {
         let open = openTabs
         guard let index = open.firstIndex(where: { $0 === tab }) else {
-            if activeTabID == tab.id { activeTabID = open.first?.id }
+            if activeTabID == tab.id {
+                activeTabID = open.first?.id
+                app?.visibilityChanged()
+            }
             return
         }
         let next = index + 1 < open.count ? open[index + 1] : (index > 0 ? open[index - 1] : nil)

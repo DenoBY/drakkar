@@ -320,6 +320,7 @@ package final class AppStore {
         } else if source.selectedProjectID == project.id {
             source.selectedProjectID = source.projects.first?.id
         }
+        visibilityChanged()
         scheduleSave()
     }
 

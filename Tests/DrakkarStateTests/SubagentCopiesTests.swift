@@ -135,8 +135,12 @@ struct SubagentCopiesTests {
         #expect(fixture.disk.exists(URL(filePath: path)))
 
         send(fixture, .subagentStop, subagent: "a69a147c9ee25803e")
+        #expect(project.isUnseen(copy: model))
         #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: path)) })
         #expect(await eventuallyOnDisk { copy(fixture, at: path) == nil })
+        // The copy went: so did its ring.
+        #expect(project.unseen.isEmpty)
+        #expect(project.unseenEvent == nil)
         #expect(await settled(fixture))
         #expect(try await !branchExists(fixture, "drakkar/agent-a69a147c9ee25803e"))
     }
