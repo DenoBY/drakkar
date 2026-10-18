@@ -41,11 +41,14 @@ final class ScenarioContext {
     /// What is on disk: git and files.
     let disk: DiskProbe
     private let recorder: ScenarioRecorder
+    /// False unless the run was started with `--shots`: then ``shot(_:of:)`` does nothing.
+    private let takesShots: Bool
     private var shots = 0
 
-    init(app: ScenarioApp, root: ScenarioRoot, recorder: ScenarioRecorder) {
+    init(app: ScenarioApp, root: ScenarioRoot, takesShots: Bool, recorder: ScenarioRecorder) {
         self.app = app
         self.root = root
+        self.takesShots = takesShots
         self.recorder = recorder
         user = UserInput(app: app)
         ui = UIProbe(app: app)
@@ -105,6 +108,7 @@ final class ScenarioContext {
     /// `shots/<n>-<name>.png`, or `shots/<n>-<name>.failed` with screencapture's error. Only that window
     /// is taken, never the screen.
     func shot(_ name: String, of window: NSWindow?) async {
+        guard takesShots else { return }
         shots += 1
         let stem = ScenarioShot.stem(index: shots, name: name)
         let index = recorder.begin("Screenshot \(stem)", kind: .shot)
