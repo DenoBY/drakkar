@@ -47,6 +47,35 @@ extension WorkspaceSettingsTests {
         #expect(settings.isApproved)
     }
 
+    @Test("Done after an agent swapped the waiting commands trusts neither: the swapped ones keep waiting")
+    func doneAfterSwap() async throws {
+        let harness = Harness(root: try projectFolder())
+        let project = await harness.open()
+        let root = project.project.root
+        project.updatePreferences { entry in
+            entry.setupCommand = "make mine"
+            entry.pendingCommands = PendingWorkspaceCommands(by: .agent(.claude), setup: "make a", teardown: nil)
+        }
+        let shown = project.workspaceSettings()
+        let swapped = PendingWorkspaceCommands(by: .agent(.claude), setup: "make b", teardown: "make down")
+        project.updatePreferences { $0.pendingCommands = swapped }
+
+        #expect(project.saveWorkspaceSettings(setup: "make a", teardown: nil, copy: [".env"], shown: shown))
+        var saved = harness.store.preferences(for: root)
+        #expect(saved.pendingCommands == swapped)
+        #expect(saved.setupCommand == "make mine")
+        #expect(saved.copyPaths == [".env"])
+        #expect(project.workspaceSettings().setup == "make b")
+        #expect(!project.workspaceSettings().isApproved)
+
+        // Text that differs from what the card showed is the user's.
+        #expect(project.saveWorkspaceSettings(setup: "make c", teardown: nil, copy: [".env"], shown: shown))
+        saved = harness.store.preferences(for: root)
+        #expect(saved.pendingCommands == nil)
+        #expect(saved.setupCommand == "make c")
+        #expect(saved.teardownCommand == nil)
+    }
+
     @Test("Done with nothing edited marks the question answered and changes nothing else")
     func doneWithoutEdits() async throws {
         let harness = Harness(root: try projectFolder())

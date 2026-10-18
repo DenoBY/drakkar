@@ -656,7 +656,8 @@ final class WindowHarness {
                 drakkar.saveWorkspaceSettings(
                     setup: "cp .env.example .env\ncomposer install\n./vendor/bin/sail up -d",
                     teardown: "./vendor/bin/sail down -v",
-                    copy: WorkspaceConfig.defaultCopy + ["node_modules/"]
+                    copy: WorkspaceConfig.defaultCopy + ["node_modules/"],
+                    shown: drakkar.workspaceSettings()
                 )
             }
             guard let controller = coordinator.frontController ?? anyController() else { return true }

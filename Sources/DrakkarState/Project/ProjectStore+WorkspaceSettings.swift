@@ -146,21 +146,28 @@ extension ProjectStore {
     /// Done in Workspace settings: keeps the commands and the copy list in Drakkar.
     ///
     /// A setup or teardown that differs from what the card showed is the user's own text: it replaces
-    /// what waited for Allow and runs without asking. Commands left as shown stay what they were, so a
-    /// Done that only edits the copy list leaves commands waiting for Allow waiting.
+    /// what waited for Allow and runs without asking. Commands left as shown stay what they are now,
+    /// so a Done that only edits the copy list leaves commands waiting for Allow waiting, those an
+    /// agent put in place of the shown ones since included.
     ///
     /// - Parameters:
     ///   - setup: Run in each new workspace; blank clears it.
     ///   - teardown: Run before a workspace is removed; blank clears it.
     ///   - copy: Patterns of the untracked files copied; the default list is kept as "not changed".
+    ///   - shown: The settings the card read and showed the fields from.
     /// - Returns: False, nothing saved, when the repository's file supplies the commands: the card
     ///   holding the edits says so (``WorkspaceSettingsDraft/isOverridden``).
     @discardableResult
-    package func saveWorkspaceSettings(setup: String?, teardown: String?, copy: [String]) -> Bool {
-        let shown = workspaceSettings()
-        guard shown.source == .drakkar else { return false }
+    package func saveWorkspaceSettings(
+        setup: String?,
+        teardown: String?,
+        copy: [String],
+        shown: WorkspaceSettingsSnapshot
+    ) -> Bool {
+        guard workspaceSettings().source == .drakkar else { return false }
         let setup = WorkspaceConfig.normalizedCommand(setup)
         let teardown = WorkspaceConfig.normalizedCommand(teardown)
+        // Against what the card showed, not what is kept now: commands swapped since are not the user's.
         let isTyped = !Self.sameText(setup, shown.setup) || !Self.sameText(teardown, shown.teardown)
         updatePreferences { entry in
             entry.workspaceSetupAnswered = true
