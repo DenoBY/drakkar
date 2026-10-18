@@ -1,59 +1,30 @@
 import Foundation
 
-/// The commit message of a workspace merged into another branch.
+/// The commit message a merge of a workspace into another branch starts with: one line, no body.
 ///
-/// The title is `Merge <branch> into <target>`; the body says what the workspace was made to do and,
-/// for a workspace an agent asked for, where that agent worked:
-///
-/// ```
-/// Merge feature/login-form into feature/login-redirect
-///
-/// Task: Build the login form
-///
-/// Created by claude in ws-3 via Drakkar
-/// ```
+/// It names the branch and what its last commit did, `Merge feature/login-form: Add the login form`;
+/// a branch without a commit of its own beyond the target says where it goes,
+/// `Merge feature/login-form into feature/login-redirect`.
 package struct ChildMergeMessage: Sendable, Hashable {
     /// The branch that goes in.
     package var branch: String
     /// The branch it goes into.
     package var target: String
-    /// What the workspace was made to do, as its marker keeps it.
-    package var task: String?
-    package var createdBy: WorkspaceCreator
-    /// The workspace the creating agent worked in; the body names it only for an agent's workspace.
-    package var parentName: String?
+    /// The subject of the branch's newest commit not in the target, `nil` when there is none.
+    package var lastSubject: String?
 
-    package init(
-        branch: String,
-        target: String,
-        task: String? = nil,
-        createdBy: WorkspaceCreator = .user,
-        parentName: String? = nil
-    ) {
+    package init(branch: String, target: String, lastSubject: String? = nil) {
         self.branch = branch
         self.target = target
-        self.task = task
-        self.createdBy = createdBy
-        self.parentName = parentName
+        self.lastSubject = lastSubject
     }
 
-    package var title: String {
-        "Merge \(branch) into \(target)"
-    }
-
-    /// The body paragraphs: the task, then who made the workspace; empty when there is neither.
-    package var body: [String] {
-        var lines: [String] = []
-        if let line = Self.taskLine(task) { lines.append(line) }
-        if createdBy == .agent, let parentName, !parentName.isEmpty {
-            lines.append("Created by claude in \(parentName) via Drakkar")
-        }
-        return lines
-    }
-
-    /// The whole message: the title and the body's paragraphs, separated by blank lines.
+    /// The whole message.
     package var text: String {
-        ([title] + body).joined(separator: "\n\n")
+        guard let subject = lastSubject?.trimmingCharacters(in: .whitespacesAndNewlines), !subject.isEmpty else {
+            return "Merge \(branch) into \(target)"
+        }
+        return "Merge \(branch): \(subject)"
     }
 
     /// `Task: <task>`, `nil` without a task or with a blank one.

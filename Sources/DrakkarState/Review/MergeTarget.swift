@@ -56,42 +56,16 @@ extension ProjectStore {
         return MergeTarget(branch: main.branch ?? "HEAD", folder: project.root, isParent: false)
     }
 
-    /// The commit message a merge of `workspace` into `target` starts with.
-    ///
-    /// - Parameters:
-    ///   - workspace: The workspace that goes in.
-    ///   - branch: Its branch.
-    ///   - target: The branch it goes into.
-    /// - Returns: `Merge <branch> into <target>`, with the task and the agent that asked for it in the body.
-    func mergeMessage(of workspace: WorkspaceModel, branch: String, into target: String) -> ChildMergeMessage {
-        let marker = workspaceMarker(of: workspace)
-        return ChildMergeMessage(
-            branch: branch,
-            target: target,
-            task: marker?.task,
-            createdBy: marker?.createdBy ?? .user,
-            parentName: marker.map { creatorFolderName(parent: $0.parent.map(Self.folderURL)) }
-        )
-    }
-
     /// The folder of the agent that asked for `workspace`, the `X` of "Created by claude in X"; `nil`
     /// for one a person made.
     ///
-    /// The one answer the row's hint, Run this setup? and the merge message give: the parent's `ws-N`
-    /// while it is listed and after it is gone, the main checkout's branch for an agent there.
+    /// The one answer the row's hint and Run this setup? give: the parent's `ws-N` while it is listed
+    /// and after it is gone, the main checkout's branch for an agent there.
     package func creatorName(of workspace: WorkspaceModel) -> String? {
         guard workspace.createdBy == .agent else { return nil }
-        return creatorFolderName(parent: workspace.markerParent)
-    }
-
-    private func creatorFolderName(parent: URL?) -> String {
-        guard let parent else { return mainName }
+        guard let parent = workspace.markerParent else { return mainName }
         let key = PathKey.normalized(parent)
         if key == PathKey.normalized(main.path) { return mainName }
         return copies.first { PathKey.normalized($0.path) == key }?.folderName ?? parent.lastPathComponent
-    }
-
-    private static func folderURL(_ path: String) -> URL {
-        URL(filePath: path, directoryHint: .isDirectory)
     }
 }

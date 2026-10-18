@@ -367,7 +367,7 @@ struct LiveClaudeTests {
         try await mergeIntoParent(children[1], fixture: fixture)
     }
 
-    /// 5: a dirty parent refuses without a stash; a clean one takes the merge with the task in the message.
+    /// 5: a dirty parent refuses without a stash; a clean one takes the merge with its one-line message.
     private func mergeIntoParent(_ child: WorkspaceModel, fixture: Fixture) async throws {
         let (disk, parent) = (fixture.disk, fixture.parent)
         try disk.write("token.txt", "token\n", in: child.path)
@@ -398,8 +398,7 @@ struct LiveClaudeTests {
         let body = try await disk.git("log", "-1", "--format=%B", in: parent.path)
         LiveClaude.report("5: merge commit message: \(body.replacingOccurrences(of: "\n", with: "⏎"))")
         #expect(body == message)
-        #expect(body.hasPrefix("Merge \(child.branch ?? "") into feature/login-redirect\n\nTask: "))
-        #expect(body.hasSuffix("\n\nCreated by claude in \(parent.folderName) via Drakkar"))
+        #expect(body == "Merge \(child.branch ?? ""): token")
     }
 
     // MARK: - 2, 6, 7: five tasks, a taken name, the switch, strangers

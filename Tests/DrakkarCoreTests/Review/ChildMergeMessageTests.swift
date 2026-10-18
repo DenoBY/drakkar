@@ -2,33 +2,21 @@ import DrakkarCore
 import Testing
 
 struct ChildMergeMessageTests {
-    @Test("An agent's workspace: title, task and where the agent worked")
-    func agentWorkspace() {
+    @Test("One line: the branch and its last commit's subject, without a body")
+    func lastSubject() {
         let message = ChildMergeMessage(
             branch: "feature/login-form",
             target: "feature/login-redirect",
-            task: "  Build the login form\n",
-            createdBy: .agent,
-            parentName: "ws-3"
+            lastSubject: "  Add the login form\n"
         )
-        #expect(message.title == "Merge feature/login-form into feature/login-redirect")
-        #expect(message.body == ["Task: Build the login form", "Created by claude in ws-3 via Drakkar"])
-        #expect(
-            message.text
-                == "Merge feature/login-form into feature/login-redirect\n\n"
-                + "Task: Build the login form\n\nCreated by claude in ws-3 via Drakkar"
-        )
+        #expect(message.text == "Merge feature/login-form: Add the login form")
     }
 
-    @Test("The user's workspace names no creator; without a task the message is the title alone")
-    func userWorkspace() {
-        let withTask = ChildMergeMessage(branch: "fix/crash", target: "main", task: "Fix it", parentName: "ws-1")
-        #expect(withTask.text == "Merge fix/crash into main\n\nTask: Fix it")
-        let bare = ChildMergeMessage(branch: "fix/crash", target: "main", task: " ")
-        #expect(bare.body.isEmpty)
-        #expect(bare.text == "Merge fix/crash into main")
-        let agentWithoutPlace = ChildMergeMessage(branch: "a", target: "b", createdBy: .agent)
-        #expect(agentWithoutPlace.text == "Merge a into b")
+    @Test("A branch without a commit of its own names where it goes")
+    func noCommits() {
+        #expect(ChildMergeMessage(branch: "fix/crash", target: "main").text == "Merge fix/crash into main")
+        let blank = ChildMergeMessage(branch: "fix/crash", target: "main", lastSubject: " ")
+        #expect(blank.text == "Merge fix/crash into main")
     }
 
     @Test("A squash message ends with the task line")
