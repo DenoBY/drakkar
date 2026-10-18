@@ -76,6 +76,15 @@ package protocol AgentFilesSyncing: Sendable {
 
     /// The snapshot's, the copy's and the base's version of one agent file of `copy`.
     func versions(of path: String, copy: URL) async -> AgentFileVersions?
+
+    /// Saves what `copy` changed in its agent files since the snapshot, outside the project, before the
+    /// copy is removed: edits not carried (unmerged, conflicted, squashed in a terminal) are never lost.
+    ///
+    /// - Parameters:
+    ///   - copy: The copy about to go.
+    ///   - repository: The project's name, the folder the saved edits go under.
+    /// - Returns: Where they went and what they are; `nil` when nothing was left or saving is off.
+    func keep(_ copy: URL, repository: String) async -> AgentFilesKept?
 }
 
 /// ``AgentFilesSyncing`` on the record and snapshot ``AgentFileCopies`` leaves in each copy's gitdir.
@@ -97,20 +106,29 @@ package struct AgentFilesSync: AgentFilesSyncing {
     static let ownCommitLimit = 20
     /// Name of the lock file in the common dir.
     static let lockName = "drakkar-agent-files.lock"
-    /// Tries, 100 ms apart, to take the lock another Drakkar holds.
-    static let lockTries = 100
+    /// Tries, 100 ms apart, to take the lock another Drakkar holds: a removal waits for the check.
+    static let lockTries = 20
+    /// Folder of the agent-file edits saved from copies removed before they were carried, under the
+    /// user's `~/.drakkar`.
+    static let keptFolderName = "agent-files-kept"
 
     private let git: any GitClient
-    /// One carry or check at a time in this Drakkar.
+    /// Where ``keep(_:repository:)`` saves; `nil` saves nothing.
+    private let keptRoot: URL?
+    /// One carry or check at a time in this Drakkar (the same FIFO gate `git worktree add` uses).
     private let gate = WorktreeAddGate()
     private let memory = Memory()
 
-    /// What earlier checks learnt, so a refresh that finds nothing new asks git only for two commits.
+    /// What earlier checks learnt, so a refresh that finds nothing new spawns no git process.
     private final class Memory: Sendable {
-        /// The commits each copy's last check saw, by its path.
-        let seen = Mutex<[String: Seen]>([:])
+        /// What each copy's last check read of git's files without a process, and what it found, by path.
+        let quiet = Mutex<[String: (quiet: Quiet, outcome: AgentFilesCheck)]>([:])
+        /// The commits each copy's last check read, and what it found, by its path.
+        let seen = Mutex<[String: (Seen, AgentFilesCheck)]>([:])
         /// Trial merges, by base commit and copy commit.
         let held = Mutex<[String: Bool]>([:])
+        /// The edits last saved from each copy, by its path.
+        let kept = Mutex<[String: [String]]>([:])
     }
 
     private struct Seen: Hashable {
@@ -120,8 +138,17 @@ package struct AgentFilesSync: AgentFilesSyncing {
         var mergedTip: String?
     }
 
-    package init(git: any GitClient) {
+    /// - Parameters:
+    ///   - git: Client for the git commands.
+    ///   - keptRoot: Where edits of copies removed before they were carried are saved; `nil` saves none.
+    package init(git: any GitClient, keptRoot: URL? = nil) {
         self.git = git
+        self.keptRoot = keptRoot
+    }
+
+    /// The kept folder under `home`: `~/.drakkar/agent-files-kept`.
+    package static func keptRoot(home: URL) -> URL {
+        home.appending(path: ".drakkar/\(keptFolderName)", directoryHint: .isDirectory)
     }
 
     // MARK: - Reading
@@ -165,39 +192,220 @@ package struct AgentFilesSync: AgentFilesSyncing {
         )
     }
 
-    // MARK: - Checking
+    // MARK: - Keeping
 
-    package func check(_ copy: URL, base: AgentFilesBase, mergedTip: String?) async -> AgentFilesCheck {
-        do {
-            return try await gate.run { () async throws(AgentFilesError) -> AgentFilesCheck in
-                try await checkInGate(copy, base: base, mergedTip: mergedTip)
+    package func keep(_ copy: URL, repository: String) async -> AgentFilesKept? {
+        guard let keptRoot else { return nil }
+        return await gate.run { () async -> AgentFilesKept? in
+            guard let store = try? await storeFolder(of: copy), let record = Self.readRecord(in: store) else {
+                return nil
             }
-        } catch {
-            Self.log.error("Syncing agent files failed: \(String(describing: error), privacy: .private)")
-            return .failed
+            let set = Self.fileSet(of: record)
+            let old = (try? AgentFileTree.scan(Self.snapshot(in: store), roots: record.roots, set: set)) ?? [:]
+            let new: [String: AgentFileState]
+            do {
+                new = try AgentFileTree.scan(copy, roots: record.roots, set: set)
+            } catch {
+                Self.log.error(
+                    "Agent files of a removed copy not saved: \(String(describing: error), privacy: .private)"
+                )
+                return nil
+            }
+            let changes = AgentFileChange.changes(from: old, to: new)
+            guard !changes.isEmpty else { return nil }
+            // A removal that stopped and runs again saves the same edits once.
+            let key = Self.realPath(copy)
+            let signature = changes.map { "\($0.path) \(new[$0.path]?.digest ?? "-")" }
+            guard memory.kept.withLock({ $0[key] }) != signature else { return nil }
+            memory.kept.withLock { kept in
+                if kept.count >= 256 { kept.removeAll() }
+                kept[key] = signature
+            }
+            let folder = Self.keptFolder(in: keptRoot, repository: repository, copy: copy)
+            let staging = folder.appending(path: ".staging", directoryHint: .isDirectory)
+            defer { try? FileManager.default.removeItem(at: staging) }
+            for change in changes where change.kind != .deleted {
+                do {
+                    let content = try AgentFileTree.stage(
+                        change.path,
+                        from: copy,
+                        expecting: new[change.path],
+                        into: staging
+                    )
+                    try AgentFileTree.put(content, at: change.path, in: folder, expecting: .anything)
+                } catch {
+                    Self.log.error(
+                        "An agent file of a removed copy not saved: \(String(describing: error), privacy: .private)"
+                    )
+                }
+            }
+            Self.writeManifest(of: changes, copy: copy, base: record.base, in: folder)
+            Self.log.info(
+                "Saved \(changes.count) agent files of a removed copy to \(folder.path(percentEncoded: false), privacy: .private)"
+            )
+            return AgentFilesKept(folder: folder, files: changes)
         }
     }
 
-    private func checkInGate(_ copy: URL, base: AgentFilesBase, mergedTip: String?) async throws(AgentFilesError)
-        -> AgentFilesCheck
-    {
-        let store = try await storeFolder(of: copy)
-        guard var record = Self.readRecord(in: store) else { return .notSynced }
+    /// `<root>/<repository>/<copy>-<time>`, with `-2`, `-3`… when that is taken.
+    private static func keptFolder(in root: URL, repository: String, copy: URL) -> URL {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyyMMdd-HHmmss"
+        let name = copy.lastPathComponent + "-" + formatter.string(from: Date())
+        let parent = root.appending(path: safeName(repository), directoryHint: .isDirectory)
+        var folder = parent.appending(path: name, directoryHint: .isDirectory)
+        var number = 2
+        while FileManager.default.fileExists(atPath: folder.path(percentEncoded: false)) {
+            folder = parent.appending(path: "\(name)-\(number)", directoryHint: .isDirectory)
+            number += 1
+        }
+        return folder
+    }
+
+    private static func safeName(_ name: String) -> String {
+        let safe = name.map { $0 == "/" || $0 == ":" ? "-" : $0 }
+        return safe.isEmpty || name == "." || name == ".." ? "project" : String(safe)
+    }
+
+    /// `kept.json` beside the saved files: which copy, its base, and every change, deletions included.
+    private static func writeManifest(of changes: [AgentFileChange], copy: URL, base: String, in folder: URL) {
+        let files = changes.map { change -> [String: String] in
+            let kind =
+                switch change.kind {
+                case .added: "added"
+                case .modified: "modified"
+                case .deleted: "deleted"
+                }
+            return ["path": change.path, "change": kind]
+        }
+        let manifest: [String: Any] = [
+            "copy": copy.path(percentEncoded: false), "base": base,
+            "saved": ISO8601DateFormatter().string(from: Date()), "files": files,
+        ]
+        do {
+            try AgentFileTree.makeFolder(folder)
+            let data = try JSONSerialization.data(withJSONObject: manifest, options: [.prettyPrinted, .sortedKeys])
+            try data.write(to: folder.appending(path: "kept.json", directoryHint: .notDirectory))
+        } catch {
+            log.error("The list of saved agent files not written: \(String(describing: error), privacy: .private)")
+        }
+    }
+
+    // MARK: - Checking
+
+    package func check(_ copy: URL, base: AgentFilesBase, mergedTip: String?) async -> AgentFilesCheck {
+        await gate.run { await checkInGate(copy, base: base, mergedTip: mergedTip) }
+    }
+
+    private func checkInGate(_ copy: URL, base: AgentFilesBase, mergedTip: String?) async -> AgentFilesCheck {
+        guard let store = try? await storeFolder(of: copy), let record = Self.readRecord(in: store) else {
+            return .notSynced
+        }
         guard Self.samePlace(record.base, base.folder) else { return .elsewhere(record.conflicts) }
-        let read = try await gitCall { () async throws -> (String?, String?) in
+        let key = Self.realPath(copy)
+        // Git's own files first, read without a process: a refresh where nothing moved spawns none.
+        let signal = Self.linkedGitdir(of: copy).flatMap { Self.signal(gitdir: $0, baseRef: base.ref) }
+        let quiet = signal.map { Quiet(signal: $0, record: record, mergedTip: mergedTip) }
+        if let quiet, let known = memory.quiet.withLock({ $0[key] }), known.quiet == quiet {
+            return known.outcome
+        }
+        let outcome = await readAndCarry(copy, base: base, mergedTip: mergedTip, store: store, record: record)
+        if let signal {
+            // The record as the check left it, so its own write does not count as a move.
+            let after = Self.readRecord(in: store) ?? record
+            let settled: AgentFilesCheck = outcome == .failed ? .failed : .unchanged(after.conflicts)
+            memory.quiet.withLock { known in
+                if known.count >= 1024 { known.removeAll() }
+                known[key] = (Quiet(signal: signal, record: after, mergedTip: mergedTip), settled)
+            }
+        }
+        return outcome
+    }
+
+    /// Reads the copy's and the base's commits and carries the files when a merge happened either way.
+    ///
+    /// A failure is kept with the commits it read: it is not tried again until one of them moves.
+    private func readAndCarry(
+        _ copy: URL,
+        base: AgentFilesBase,
+        mergedTip: String?,
+        store: URL,
+        record: AgentFilesRecord
+    ) async -> AgentFilesCheck {
+        let read = try? await gitCall { () async throws -> (String?, String?) in
             (try await git.revision("HEAD", in: copy), try await git.revision(base.ref, in: base.folder))
         }
-        guard let head = read.0, let baseTip = read.1 else { return .unchanged(record.conflicts) }
+        guard let head = read?.0, let baseTip = read?.1 else { return .failed }
         let key = Self.realPath(copy)
         let seen = Seen(head: head, baseTip: baseTip, record: record, mergedTip: mergedTip)
-        guard memory.seen.withLock({ $0[key] }) != seen else { return .unchanged(record.conflicts) }
-        let before = record
-        let moment = Moment(copy: copy, base: base, store: store, head: head, baseTip: baseTip)
-        var carry = try await carryIfMerged(moment, mergedTip: mergedTip, record: &record)
-        if carry == nil { carry = try await bringIfTaken(moment, record: &record) }
-        if record != before { try Self.writeRecord(record, in: store) }
-        memory.seen.withLock { $0[key] = Seen(head: head, baseTip: baseTip, record: record, mergedTip: mergedTip) }
-        return carry.map(AgentFilesCheck.carried) ?? .unchanged(record.conflicts)
+        if let known = memory.seen.withLock({ $0[key] }), known.0 == seen { return known.1 }
+        var record = record
+        let outcome: AgentFilesCheck
+        do {
+            let before = record
+            let moment = Moment(copy: copy, base: base, store: store, head: head, baseTip: baseTip)
+            var carry = try await carryIfMerged(moment, mergedTip: mergedTip, record: &record)
+            if carry == nil { carry = try await bringIfTaken(moment, record: &record) }
+            if record != before { try Self.writeRecord(record, in: store) }
+            outcome = carry.map(AgentFilesCheck.carried) ?? .unchanged(record.conflicts)
+        } catch {
+            Self.log.error("Syncing agent files failed: \(String(describing: error), privacy: .private)")
+            memory.seen.withLock { $0[key] = (seen, .failed) }
+            return .failed
+        }
+        let after = Seen(head: head, baseTip: baseTip, record: record, mergedTip: mergedTip)
+        memory.seen.withLock { $0[key] = (after, .unchanged(record.conflicts)) }
+        return outcome
+    }
+
+    /// What a check read without a process, and the record and tip it was asked with.
+    private struct Quiet: Hashable {
+        var signal: [String]
+        var record: AgentFilesRecord
+        var mergedTip: String?
+    }
+
+    /// Stamps of the files git rewrites when the copy's HEAD or the base's branch moves: the copy's
+    /// `HEAD` (with what it says) and the ref it names, the base's ref and `packed-refs`; `nil` when the
+    /// layout is not the usual one, so the check asks git.
+    static func signal(gitdir: URL, baseRef: String) -> [String]? {
+        guard let common = commonDir(of: gitdir) else { return nil }
+        let headFile = gitdir.appending(path: "HEAD", directoryHint: .notDirectory)
+        guard
+            let head = FileManager.default.contents(atPath: headFile.path(percentEncoded: false))
+                .flatMap({ String(data: $0, encoding: .utf8) })?.trimmingCharacters(in: .whitespacesAndNewlines)
+        else { return nil }
+        var files = [headFile, common.appending(path: "packed-refs", directoryHint: .notDirectory)]
+        if head.hasPrefix("ref: ") { files.append(common.appending(path: String(head.dropFirst(5)))) }
+        let isCommit = baseRef.count >= 40 && baseRef.allSatisfy(\.isHexDigit)
+        if !isCommit {
+            // HEAD of a detached base, or a name git resolves otherwise: only git can say.
+            guard baseRef != "HEAD", !baseRef.hasPrefix("refs/") else { return nil }
+            files.append(common.appending(path: "refs/heads/" + baseRef))
+        }
+        return [head] + files.map(stamp)
+    }
+
+    /// The common dir a linked worktree's gitdir names in its `commondir` file.
+    private static func commonDir(of gitdir: URL) -> URL? {
+        let file = gitdir.appending(path: "commondir", directoryHint: .notDirectory)
+        guard
+            let text = FileManager.default.contents(atPath: file.path(percentEncoded: false))
+                .flatMap({ String(data: $0, encoding: .utf8) })?.trimmingCharacters(in: .whitespacesAndNewlines),
+            !text.isEmpty
+        else { return nil }
+        let common =
+            text.hasPrefix("/") ? URL(filePath: text, directoryHint: .isDirectory) : gitdir.appending(path: text)
+        return common.standardizedFileURL
+    }
+
+    /// The file's identity and time of change, or that it is absent.
+    private static func stamp(_ file: URL) -> String {
+        let path = file.path(percentEncoded: false)
+        var info = stat()
+        guard lstat(path, &info) == 0 else { return path + " absent" }
+        return "\(path) \(info.st_ino) \(info.st_size) \(info.st_mtimespec.tv_sec).\(info.st_mtimespec.tv_nsec)"
     }
 
     /// One check's copy, base and the commits it read.

@@ -106,4 +106,69 @@ struct AgentFilesEndToEndTests {
         #expect(project.agentFilesCarry?.carry.carried == [AgentFileChange(path: Self.skill, kind: .modified)])
         #expect(project.agentFilesCarry?.byUser == true)
     }
+
+    // MARK: - Removals as before
+
+    @Test("Merge with Delete carries the skill edit before the folder goes, and still deletes")
+    func mergeAndDeleteCarries() async throws {
+        let fixture = try await fixture()
+        let (disk, project, workspace) = (fixture.disk, fixture.project, fixture.workspace)
+        let path = workspace.path
+        try disk.write(Self.skill, "one\ntwo\nthree\nfour\nmerged\n", in: path)
+        try await commitWork(fixture)
+        let review = disk.center.store(for: project)
+        await review.beginMerge(workspace)
+        await review.runMerge(.mergeCommit, deleteAfter: true)
+        #expect(!disk.exists(path))
+        #expect(read(Self.skill, in: disk.repo()) == "one\ntwo\nthree\nfour\nmerged\n")
+    }
+
+    @Test("Merge with Delete keeps the workspace when an agent file conflicts, and says which")
+    func mergeAndDeleteKeepsOnConflict() async throws {
+        let fixture = try await fixture()
+        let (disk, project, workspace) = (fixture.disk, fixture.project, fixture.workspace)
+        let path = workspace.path
+        try disk.write(Self.skill, "one\nmain's\nthree\nfour\n", in: disk.repo())
+        try disk.write(Self.skill, "one\nworkspace's\nthree\nfour\n", in: path)
+        try await commitWork(fixture)
+        let review = disk.center.store(for: project)
+        await review.beginMerge(workspace)
+        await review.runMerge(.mergeCommit, deleteAfter: true)
+        #expect(disk.exists(path))
+        #expect(String(describing: review.notice).contains("agent file conflict: \(Self.skill)"))
+        #expect(read(Self.skill, in: disk.repo()) == "one\nmain's\nthree\nfour\n")
+    }
+
+    @Test("Delete of an unmerged workspace goes as before and saves its agent-file edits outside the project")
+    func deleteUnmergedSaves() async throws {
+        let fixture = try await fixture()
+        let (disk, project, workspace) = (fixture.disk, fixture.project, fixture.workspace)
+        let path = workspace.path
+        try disk.write(Self.skill, "unmerged\n", in: path)
+        let review = disk.center.store(for: project)
+        await review.beginDelete(workspace)
+        await review.runDelete(choice: try review.deleteDialog().defaultChoice)
+        #expect(!disk.exists(path))
+        #expect(read(Self.skill, in: disk.repo()) == "one\ntwo\nthree\nfour\n")
+        let kept = try #require(project.agentFilesKept)
+        #expect(kept.kept.files == [AgentFileChange(path: Self.skill, kind: .modified)])
+        #expect(read(Self.skill, in: kept.kept.folder) == "unmerged\n")
+        #expect(kept.kept.folder.path(percentEncoded: false).hasPrefix(disk.base.path(percentEncoded: false)))
+    }
+
+    @Test("A project without agent files gets workspaces with nothing of them, as before")
+    func projectWithoutAgentFiles() async throws {
+        let disk = try await DiskWorkspaces()
+        await disk.app.start(launchDirectory: nil)
+        let project = await disk.open(disk.repo())
+        let workspace = try await disk.newWorkspace(in: project)
+        #expect(!workspace.syncsAgentFiles)
+        let gitdir = try await disk.git("rev-parse", "--absolute-git-dir", in: workspace.path)
+        #expect(!disk.exists(URL(filePath: gitdir).appending(path: AgentFilesRecord.folderName)))
+        let review = disk.center.store(for: project)
+        await review.beginDelete(workspace)
+        await review.runDelete(choice: try review.deleteDialog().defaultChoice)
+        #expect(!disk.exists(workspace.path))
+        #expect(project.agentFilesKept == nil)
+    }
 }

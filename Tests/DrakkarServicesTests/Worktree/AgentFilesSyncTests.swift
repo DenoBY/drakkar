@@ -1,5 +1,6 @@
 import DrakkarCore
 import Foundation
+import Synchronization
 import Testing
 
 @testable import DrakkarServices
@@ -16,12 +17,16 @@ struct AgentFilesSyncTests {
     final class Project {
         let repo: TempRepository
         let manager = GitWorktreeManager(git: TempRepository.client, runner: TempRepository.runner, shell: "/bin/sh")
-        let sync = AgentFilesSync(git: TempRepository.client)
+        /// Counts the processes the sync starts.
+        let counter = CountingRunner(TempRepository.runner)
+        let sync: AgentFilesSync
         let layout: WorktreeLayout
         var base: AgentFilesBase { AgentFilesBase(folder: repo.url, ref: "main") }
+        var kept: URL { repo.sibling("kept") }
 
         init() async throws {
             repo = try await TempRepository()
+            sync = AgentFilesSync(git: CLIGitClient(runner: counter), keptRoot: repo.sibling("kept"))
             try repo.write(".gitignore", "CLAUDE.md\n.claude/\n")
             try repo.write("README.md", "readme\n")
             try await repo.commitAll("init")
@@ -444,5 +449,138 @@ struct AgentFilesSyncTests {
         #expect(summary.copyChanges == [AgentFileChange(path: Self.skill, kind: .modified)])
         #expect(summary.baseChanges == [AgentFileChange(path: ".claude/agents/reviewer.md", kind: .modified)])
         #expect(summary.roots == ["CLAUDE.md", ".claude"])
+    }
+
+    // MARK: - What worked before stays
+
+    @Test("A check where nothing moved starts no process; a commit in main makes the next one ask git")
+    func quietCheckSpawnsNothing() async throws {
+        let project = try await Project()
+        let workspace = try await project.workspace()
+        _ = await project.check(workspace)
+        let before = project.counter.processes
+        #expect(await project.check(workspace) == .unchanged([]))
+        #expect(project.counter.processes == before)
+        try project.repo.write("main.txt", "main\n")
+        try await project.repo.commitAll("main moves on")
+        _ = await project.check(workspace)
+        #expect(project.counter.processes > before)
+    }
+
+    @Test("A failed check is not tried again until a commit moves, and says failed at once")
+    func failedCheckIsKept() async throws {
+        let project = try await Project()
+        let workspace = try await project.workspace()
+        try await project.commitWork(in: workspace)
+        _ = await project.check(workspace)
+        try await project.mergeIntoMain(workspace)
+        let file = workspace.path.appending(path: ".claude/agents/reviewer.md").path(percentEncoded: false)
+        chmod(file, 0)
+        defer { chmod(file, 0o644) }
+        #expect(await project.check(workspace) == .failed)
+        let before = project.counter.processes
+        #expect(await project.check(workspace) == .failed)
+        #expect(project.counter.processes == before)
+        #expect(project.read(".claude/agents/reviewer.md") == "reviewer\n")
+    }
+
+    @Test("Edits not carried are saved outside the project before a removal, once")
+    func keepsUncarried() async throws {
+        let project = try await Project()
+        let workspace = try await project.workspace()
+        try project.repo.write(Self.skill, Self.edited("two", to: "unmerged"), in: workspace.path)
+        try FileManager.default.removeItem(at: workspace.path.appending(path: ".claude/agents/reviewer.md"))
+        let kept = try #require(await project.sync.keep(workspace.path, repository: "repo"))
+        #expect(kept.folder.path(percentEncoded: false).hasPrefix(project.kept.path(percentEncoded: false)))
+        #expect(project.read(Self.skill, in: kept.folder) == Self.edited("two", to: "unmerged"))
+        #expect(
+            kept.files == [
+                AgentFileChange(path: ".claude/agents/reviewer.md", kind: .deleted),
+                AgentFileChange(path: Self.skill, kind: .modified),
+            ]
+        )
+        #expect(project.repo.exists("kept.json", in: kept.folder))
+        #expect(await project.sync.keep(workspace.path, repository: "repo") == nil)
+        #expect(project.read(Self.skill) == Self.lines)
+    }
+
+    @Test("A workspace without agent-file edits saves nothing")
+    func keepsNothingUnchanged() async throws {
+        let project = try await Project()
+        let workspace = try await project.workspace()
+        #expect(await project.sync.keep(workspace.path, repository: "repo") == nil)
+        #expect(!FileManager.default.fileExists(atPath: project.kept.path(percentEncoded: false)))
+    }
+
+    @Test("A base without agent files gives the copy nothing: no record, no folder, no process later")
+    func baseWithoutAgentFiles() async throws {
+        let repo = try await TempRepository()
+        try repo.write(".gitignore", "CLAUDE.md\n.claude/\n")
+        try await repo.commitAll("init")
+        let manager = GitWorktreeManager(git: TempRepository.client, runner: TempRepository.runner, shell: "/bin/sh")
+        var settings = Settings()
+        settings.worktreesFolder = repo.sibling("root").path(percentEncoded: false)
+        let layout = try await manager.layout(for: repo.url, settings: settings)
+        let workspace = try await manager.create(
+            WorkspaceOptions(),
+            in: repo.url,
+            layout: layout,
+            preferences: ProjectPreferences(root: repo.url),
+            progress: nil
+        ).workspace
+        let gitdir = try #require(AgentFilesSync.linkedGitdir(of: workspace.path))
+        #expect(
+            !FileManager.default.fileExists(
+                atPath: gitdir.appending(path: AgentFilesRecord.folderName).path(percentEncoded: false)
+            )
+        )
+        #expect(!repo.exists("CLAUDE.md", in: workspace.path))
+        #expect(!repo.exists(".claude", in: workspace.path))
+        let counter = CountingRunner(TempRepository.runner)
+        let sync = AgentFilesSync(git: CLIGitClient(runner: counter))
+        #expect(
+            await sync.check(workspace.path, base: AgentFilesBase(folder: repo.url, ref: "main"), mergedTip: nil)
+                == .notSynced
+        )
+        #expect(counter.processes == 0)
+    }
+
+    @Test("A repository nested in .claude is not copied into a workspace or its snapshot")
+    func nestedRepositoryLeftOut() async throws {
+        let project = try await Project()
+        try project.repo.write(".claude/skills/vendored/SKILL.md", "vendored\n")
+        try project.repo.write(".claude/skills/vendored/.git/HEAD", "ref: refs/heads/main\n")
+        try project.repo.write(".claude/agents/deep/repo/.git", "gitdir: /elsewhere\n")
+        let workspace = try await project.workspace()
+        #expect(project.read(Self.skill, in: workspace.path) == Self.lines)
+        #expect(!project.repo.exists(".claude/skills/vendored", in: workspace.path))
+        #expect(!project.repo.exists(".claude/agents/deep/repo", in: workspace.path))
+        #expect(project.read(".claude/agents/reviewer.md", in: workspace.path) == "reviewer\n")
+        let gitdir = try #require(AgentFilesSync.linkedGitdir(of: workspace.path))
+        let snapshot = gitdir.appending(path: "\(AgentFilesRecord.folderName)/\(AgentFilesRecord.snapshotFolder)")
+        #expect(!project.repo.exists(".claude/skills/vendored", in: snapshot))
+        #expect(project.read(Self.skill, in: snapshot) == Self.lines)
+    }
+}
+
+/// A process runner that counts what it starts.
+final class CountingRunner: ProcessRunner {
+    private let inner: any ProcessRunner
+    private let started = Mutex(0)
+
+    init(_ inner: any ProcessRunner) {
+        self.inner = inner
+    }
+
+    var processes: Int { started.withLock { $0 } }
+
+    func run(_ request: ProcessRequest) async throws -> ProcessResult {
+        started.withLock { $0 += 1 }
+        return try await inner.run(request)
+    }
+
+    func stream(_ request: ProcessRequest) -> AsyncThrowingStream<ProcessEvent, any Error> {
+        started.withLock { $0 += 1 }
+        return inner.stream(request)
     }
 }

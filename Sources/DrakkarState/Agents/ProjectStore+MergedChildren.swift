@@ -103,11 +103,9 @@ extension ProjectStore {
         guard halves.allSatisfy({ $0.isClean && $0.isOwnBranch && $0.store.onlyIdleAgents(in: $0.workspace) }) else {
             return
         }
-        // Their merged agent files go to the parents before the folders do, and ones left unsettled keep
-        // the child; the removal reads everything again.
-        for half in halves {
-            guard await half.store.syncAgentFiles(of: half.workspace) else { return }
-        }
+        // Their merged agent files go to the parents before the folders do, the rest are saved aside; the
+        // removal reads everything again.
+        for half in halves { await half.store.saveAgentFilesBeforeRemoval(of: half.workspace) }
         await removeMerged(child, halves: halves, link: link)
     }
 

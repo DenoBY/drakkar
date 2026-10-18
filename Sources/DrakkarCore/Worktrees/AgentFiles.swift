@@ -273,6 +273,19 @@ package struct AgentFilesSummary: Sendable, Hashable {
     }
 }
 
+/// Agent-file edits saved from a copy removed before they were carried.
+package struct AgentFilesKept: Sendable, Hashable {
+    /// Where they are, under `~/.drakkar/agent-files-kept`, with `kept.json` listing them.
+    package var folder: URL
+    /// What the copy changed since the snapshot; a deleted file is only listed.
+    package var files: [AgentFileChange]
+
+    package init(folder: URL, files: [AgentFileChange]) {
+        self.folder = folder
+        self.files = files
+    }
+}
+
 /// The three versions of a conflicted agent file; `nil` where that side has none.
 package struct AgentFileVersions: Sendable, Hashable {
     /// What both sides last agreed on.

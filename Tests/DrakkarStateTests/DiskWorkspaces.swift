@@ -178,7 +178,8 @@ final class DiskWorkspaces {
             environment: [:],
             inventory: GitWorktreeInventory(git: client, claudeHome: claudeHome, home: base),
             occupancy: SystemWorktreeOccupancy(runner: runner),
-            flowCommands: runner
+            flowCommands: runner,
+            agentFiles: AgentFilesSync(git: client, keptRoot: AgentFilesSync.keptRoot(home: base))
         )
     }
 

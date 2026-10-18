@@ -87,6 +87,9 @@ package final class ProjectStore: Identifiable {
     /// The latest carry of a copy's agent files that wrote something or left a conflict; the window
     /// shows it and calls ``agentFilesCarryShown()``.
     package internal(set) var agentFilesCarry: AgentFilesCarryNotice?
+    /// The latest agent-file edits saved from a copy removed before they were carried; the window shows
+    /// it and calls ``agentFilesKeptShown()``.
+    package internal(set) var agentFilesKept: AgentFilesKeptNotice?
     /// True once the user let the project's language servers run; mirrors its saved preferences.
     package internal(set) var languageServersAllowed = false
 

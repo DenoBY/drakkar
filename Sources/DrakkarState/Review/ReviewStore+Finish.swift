@@ -471,12 +471,10 @@ extension ReviewStore {
     /// inside the workspace that hold work or are busy keep it: that needs the Delete dialog.
     private func deleteAfterMerge(_ way: MergeWay, facts: MergeFacts) async -> Bool {
         let workspace = facts.workspace
-        // Its agent files go to the target before its folder does; ones left unsettled keep it.
-        if let project, !(await project.syncAgentFiles(of: workspace)) {
-            notice = .failure(
-                title: "Merged; \(workspace.name) kept",
-                detail: "Some of its agent files could not be carried into \(facts.into.name)."
-            )
+        // Its agent files go to the target before its folder does; a conflict among them keeps it.
+        if let conflicts = await project?.syncAgentFiles(of: workspace), !conflicts.isEmpty {
+            let files = conflicts.map(\.path).joined(separator: ", ")
+            notice = .failure(title: "Merged; \(workspace.name) kept", detail: "agent file conflict: \(files)")
             return false
         }
         let changed: String?

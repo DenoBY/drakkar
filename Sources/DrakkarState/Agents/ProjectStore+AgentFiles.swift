@@ -16,6 +16,13 @@ package struct AgentFilesCarryNotice: Sendable, Hashable {
     package var byUser: Bool
 }
 
+/// Agent-file edits Drakkar saved from a copy it removed before they were carried, for the window's notice.
+package struct AgentFilesKeptNotice: Sendable, Hashable {
+    /// The removed copy's name, as its row showed it.
+    package var copyName: String
+    package var kept: AgentFilesKept
+}
+
 extension ProjectStore {
     // MARK: - Agent files
 
@@ -68,18 +75,18 @@ extension ProjectStore {
     }
 
     /// Checks `copy` now and carries its agent files when its branch was merged into its base or took
-    /// its base in; the removals of merged copies call it first, so nothing they hold is lost.
+    /// its base in.
     ///
-    /// - Returns: False when the check failed or left conflicts open: a removal then keeps the copy, whose
-    ///   agent files still hold what was not carried.
+    /// - Returns: The conflicts left open; empty when there are none, the copy is not synced or the
+    ///   check failed.
     @discardableResult
-    func syncAgentFiles(of copy: WorkspaceModel) async -> Bool {
-        guard let base = agentFilesBase(of: copy) else { return true }
+    func syncAgentFiles(of copy: WorkspaceModel) async -> [AgentFileConflict] {
+        guard let base = agentFilesBase(of: copy) else { return [] }
         // Only the tip Drakkar saw merged, and only while the branch is still there: a stale mark must not
         // carry newer edits.
         let check = await services.agentFiles.check(copy.path, base: base, mergedTip: copy.mergedTip)
         // Re-check after await: the copy may have been removed meanwhile.
-        guard copies.contains(where: { $0 === copy }) else { return false }
+        guard copies.contains(where: { $0 === copy }) else { return [] }
         switch check {
         case .notSynced:
             copy.syncsAgentFiles = false
@@ -91,9 +98,25 @@ extension ProjectStore {
             copy.syncsAgentFiles = true
             show(carry, of: copy, base: base, byUser: false)
         case .failed:
-            return false
+            return []
         }
-        return copy.agentFileConflicts.isEmpty
+        return copy.agentFileConflicts
+    }
+
+    /// Carries what a merge of `copy` brought, then saves what is left of its agent-file edits outside the
+    /// project: every removal calls it, and it never stops one.
+    ///
+    /// Edits not carried (unmerged, conflicted, squashed in a terminal, a subagent's that never
+    /// committed) go to `~/.drakkar/agent-files-kept/<project>/<copy>-<time>/`; ``agentFilesKept`` says so.
+    func saveAgentFilesBeforeRemoval(of copy: WorkspaceModel) async {
+        await syncAgentFiles(of: copy)
+        guard let kept = await services.agentFiles.keep(copy.path, repository: project.name) else { return }
+        agentFilesKept = AgentFilesKeptNotice(copyName: copy.name, kept: kept)
+    }
+
+    /// Called by the window once it showed ``agentFilesKept``.
+    package func agentFilesKeptShown() {
+        agentFilesKept = nil
     }
 
     /// Carries the agent files of `copy` now, merged or not: "Carry now" for a squash or rebase

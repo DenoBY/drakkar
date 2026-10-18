@@ -51,6 +51,13 @@ enum AgentFileCopies {
               af_sync=
             fi
           fi
+          # A base without agent files gives the copy nothing: no folder, no record, nothing to sync.
+          af_any=
+          for af_root in \#(roots); do
+            if [ -e "$af_base/$af_root" ] || [ -L "$af_base/$af_root" ]; then af_any=1; fi
+          done
+          [ -n "$af_any" ] || return 0
+          af_took=
           af_new=$af_store.new
           rm -rf "$af_new"
           af_snapshot=$af_new/\#(AgentFilesRecord.snapshotFolder)
@@ -63,7 +70,7 @@ enum AgentFileCopies {
               provide_agent_file "$af_root" && af_roots="$af_roots $af_root"
             fi
           done
-          if [ -z "$af_sync" ] || [ -z "$af_roots" ]; then
+          if [ -z "$af_sync" ] || [ -z "$af_roots" ] || [ -z "$af_took" ]; then
             rm -rf "$af_new"
             return 0
           fi
@@ -94,8 +101,22 @@ enum AgentFileCopies {
           printf '"%s"' "$(printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"
         }
 
-        # Copies $1 to $2 as it is, links included; a clone where the disk can (cp falls back to a copy).
+        # Copies $1 to $2 as it is, links included, a clone where the disk can (cp falls back to a copy),
+        # leaving out every folder that holds a .git: a repository of its own has its own history.
         agent_files_copy() {
+          if [ -d "$1" ] && [ ! -L "$1" ]; then
+            if [ -e "$1/.git" ] || [ -L "$1/.git" ]; then
+              return 0
+            fi
+            if [ -n "$(find "$1" -mindepth 2 -name .git -print 2>/dev/null | head -n 1)" ]; then
+              mkdir "$2" || return 1
+              for af_part in "$1"/* "$1"/.[!.]* "$1"/..?*; do
+                [ -e "$af_part" ] || [ -L "$af_part" ] || continue
+                agent_files_copy "$af_part" "$2/${af_part##*/}"
+              done
+              return 0
+            fi
+          fi
           cp -cpPR "$1" "$2" 2>/dev/null
         }
 
@@ -107,6 +128,7 @@ enum AgentFileCopies {
               agent_files_copy "$af_base/$1" "$af_copy/$1"
             fi
             agent_files_copy "$af_copy/$1" "$af_snapshot/$1"
+            if [ -e "$af_snapshot/$1" ] || [ -L "$af_snapshot/$1" ]; then af_took=1; fi
           fi
           return 0
         }
@@ -142,6 +164,7 @@ enum AgentFileCopies {
               agent_files_copy "$af_entry" "$af_folder/$af_name"
             fi
             agent_files_copy "$af_folder/$af_name" "$af_snapshot/$1/$af_name"
+            if [ -e "$af_snapshot/$1/$af_name" ] || [ -L "$af_snapshot/$1/$af_name" ]; then af_took=1; fi
           done
           # A folder root that is a link in the base is copied, but its edits would go through the link.
           [ ! -L "$af_source" ]

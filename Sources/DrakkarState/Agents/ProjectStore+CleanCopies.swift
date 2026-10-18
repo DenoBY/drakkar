@@ -251,8 +251,8 @@ extension ProjectStore {
         // A Delete of the user's on the same copy has it already.
         guard finishingByUser.insert(key).inserted else { return .changed }
         defer { finishingByUser.remove(key) }
-        // Its merged agent files go to its parent before its folder does; ones left unsettled keep it.
-        guard await syncAgentFiles(of: copy) else { return .failed("its agent files could not all be carried") }
+        // Its merged agent files go to its parent before its folder does; the rest are saved aside.
+        await saveAgentFilesBeforeRemoval(of: copy)
         var snapshot: RemovalSnapshot
         let changesOnly: Bool
         do {
