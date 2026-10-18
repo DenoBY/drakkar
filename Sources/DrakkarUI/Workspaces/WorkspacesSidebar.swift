@@ -60,7 +60,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
     private var errorCard: (WorkspaceCreationError, WorkspaceErrorCard)?
     private let newWorkspace: SplitChromeButton
     private let noGit = NoGitBlock()
-    /// Rows of agents' copies, missing folders and external worktrees, by path.
+    /// Rows of agents' copies and external worktrees, by path.
     let worktreeRows = WorktreeRowCache()
     /// The copies whose `⑂ agent worktrees` row is open, by path; all start closed.
     var openGroups: Set<URL> = []
@@ -324,11 +324,10 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                 ? missingContent(content)
                 : linkedContent(content, of: workspace, project: project)
         )
-        order.append(Slot(row, row.height, 0))
+        row.showLinks(isMissing ? missingLinks(for: workspace, project: project) : [])
+        order.append(Slot(row, row.height(forWidth: bounds.width), 0))
         let under = order.count
-        if isMissing {
-            order.append(missingActions(for: workspace, project: project))
-        } else if let actions = unlinkedActions(for: workspace, project: project) {
+        if !isMissing, let actions = unlinkedActions(for: workspace, project: project) {
             order.append(actions)
         }
         appendTabRows(of: workspace, project: project, into: &order, shown: &shown)
@@ -406,8 +405,9 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
     /// A pane moved out to a tab of its own: the tabs are listed under the row, as under main, and
     /// the row stays the one that is lit (`PaneToTab.dc.html`, picture 2).
     ///
-    /// Under a missing workspace even one tab is listed: its agent keeps running there (`Main.dc.html`,
-    /// block 2 of "Worktree: копии агентов, пропавшие папки, External, связанные воркспейсы").
+    /// A missing workspace's tabs are folded into its block: their status no longer means anything
+    /// there (`Main.dc.html`, block 2 of "Worktree: копии агентов, пропавшие папки, External, связанные
+    /// воркспейсы").
     private func appendTabRows(
         of workspace: WorkspaceModel,
         project: ProjectStore,
@@ -415,7 +415,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         shown: inout Set<UUID>
     ) {
         let own = project.tabs(for: workspace)
-        guard own.count > 1 || (workspace.availability == .missing && !own.isEmpty) else { return }
+        guard own.count > 1, workspace.availability != .missing else { return }
         for tab in own {
             order.append(tabRow(tab, isCurrent: false))
             shown.insert(tab.id)
@@ -631,6 +631,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
     private func measuredHeight(of view: NSView, planned: CGFloat) -> CGFloat {
         if let card = view as? WorkspaceErrorCard { return card.height(forWidth: bounds.width) }
         if let actions = view as? RowActionsView { return actions.height(forWidth: bounds.width) }
+        if let row = view as? WorkspaceRowView { return row.height(forWidth: bounds.width) }
         if let rename = view as? WorkspaceRenameRow { return rename.height(forWidth: bounds.width) }
         return planned
     }

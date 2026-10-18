@@ -29,6 +29,11 @@ private enum RowMetrics {
     /// Its project tag in place of the counts: `height: 20px; padding: 0 6px`.
     static let tagHeight: CGFloat = 20
     static let tagPadding: CGFloat = 6
+    /// A row with links on a third line (a missing workspace): `padding: 4px 0`, the name on an 18-point
+    /// line, 2 between the note and the links.
+    static let blockPadding: CGFloat = 4
+    static let nameLine: CGFloat = 18
+    static let linksGap: CGFloat = 2
 }
 
 /// What a workspace row shows.
@@ -92,6 +97,8 @@ package final class WorkspaceRowView: Surface {
     private let byAgent = TextLabel("by claude", style: DesignTokens.Text.caption, color: Theme.Color.textMuted)
     private let projectTag = ProjectTag()
     private let contextMeter = ContextMeterView()
+    /// Links on a line of their own under the note, in the name's column.
+    private let links = RowActionsView(indent: WorktreeRowMetrics.workspaceActionIndent)
     private var content: WorkspaceRowContent?
     /// The row's menu is open under it (a click on a row without tabs): the row looks selected.
     var isMenuOpen = false {
@@ -107,7 +114,8 @@ package final class WorkspaceRowView: Surface {
         byAgent.isHidden = true
         projectTag.isHidden = true
         contextMeter.isHidden = true
-        [dot, name, note, chip, lock, linkChip, byAgent, projectTag, contextMeter].forEach(addSubview)
+        links.isHidden = true
+        [dot, name, note, chip, lock, linkChip, byAgent, projectTag, contextMeter, links].forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -118,6 +126,22 @@ package final class WorkspaceRowView: Surface {
     /// The row's height: one line taller while it shows the context meter.
     var height: CGFloat {
         Metrics.workspaceRowHeight + (content?.context == nil ? 0 : RowMetrics.noteHeight)
+    }
+
+    /// The row's height at `width`: with links, the name, the note and the links wrapped at `width`.
+    func height(forWidth width: CGFloat) -> CGFloat {
+        guard !links.isHidden else { return height }
+        typealias Dims = RowMetrics
+        return Dims.blockPadding + Dims.nameLine + Dims.noteHeight + Dims.linksGap + links.height(forWidth: width)
+    }
+
+    /// Shows links on a third line under the note, as Forget · Show where it was of a missing
+    /// workspace; none hides the line.
+    func showLinks(_ actions: [RowAction]) {
+        let isHidden = actions.isEmpty
+        if links.isHidden != isHidden { needsLayout = true }
+        links.isHidden = isHidden
+        links.show(actions)
     }
 
     /// Cuts a long note in the middle instead of at its end.
@@ -163,7 +187,10 @@ package final class WorkspaceRowView: Surface {
         let height = bounds.height
         let dotSize = Metrics.dotLarge
         let indent = CGFloat(content?.depth ?? 0) * Dims.childIndent
-        dot.frame = NSRect(x: indent + Dims.padding, y: (height - dotSize) / 2, width: dotSize, height: dotSize)
+        let hasLinks = !links.isHidden
+        // With links the dot stays on the name's line, not in the middle of the block.
+        let dotY = hasLinks ? Dims.blockPadding + (Dims.nameLine - dotSize) / 2 : (height - dotSize) / 2
+        dot.frame = NSRect(x: indent + Dims.padding, y: dotY, width: dotSize, height: dotSize)
         var right = bounds.width - DesignTokens.Space.s8
         for view in [chip, projectTag] as [NSView] where !view.isHidden {
             let isTag = view === projectTag
@@ -177,7 +204,10 @@ package final class WorkspaceRowView: Surface {
         let nameHeight = name.fittingSize.height
         let noteHeight = Dims.noteHeight
         let meterHeight = contextMeter.isHidden ? 0 : noteHeight
-        let top = (height - nameHeight - noteHeight - meterHeight) / 2
+        let top =
+            hasLinks
+            ? Dims.blockPadding + (Dims.nameLine - nameHeight) / 2
+            : (height - nameHeight - noteHeight - meterHeight) / 2
         // What follows the name on its line, each with the gap before it.
         typealias Worktree = WorktreeRowMetrics
         typealias Chip = LinkChipMetrics
@@ -216,6 +246,11 @@ package final class WorkspaceRowView: Surface {
         }
         name.frame = NSRect(x: textX, y: top, width: nameWidth, height: nameHeight)
         note.frame = NSRect(x: textX, y: top + nameHeight, width: textWidth, height: noteHeight)
+        if hasLinks {
+            links.depthIndent = indent
+            let linksY = Dims.blockPadding + Dims.nameLine + noteHeight + Dims.linksGap
+            links.frame = NSRect(x: 0, y: linksY, width: bounds.width, height: links.height(forWidth: bounds.width))
+        }
         if !contextMeter.isHidden {
             // Its own line under the note, the bar lined up with the note's text.
             let inset = ContextMeterMetrics.labelInset
