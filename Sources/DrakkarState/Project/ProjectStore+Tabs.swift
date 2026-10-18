@@ -506,6 +506,12 @@ extension ProjectStore {
         tab.focusedPaneID = tab.tree?.firstLeaf
         tab.rename(layout.title)
         tabs.insert(tab, at: reopenIndex(of: closed))
+        // The tab is back under a new id, so a notice of the closed one cannot open it: the tabs closed
+        // after it find it as their neighbour by the new one.
+        for index in closedMainTabs.indices {
+            if closedMainTabs[index].left == closed.id { closedMainTabs[index].left = tab.id }
+            if closedMainTabs[index].right == closed.id { closedMainTabs[index].right = tab.id }
+        }
         for (pane, state) in started {
             launch(pane, start: state.sessionID.map { .resume(sessionID: $0) })
         }
@@ -517,6 +523,7 @@ extension ProjectStore {
         let own = mainTabs
         let index = own.firstIndex { $0 === tab } ?? own.count
         return ClosedTab(
+            id: tab.id,
             layout: layout,
             left: index > 0 ? own[index - 1].id : nil,
             right: index + 1 < own.count ? own[index + 1].id : nil,
@@ -718,6 +725,8 @@ extension ProjectStore {
 /// A closed tab of the main checkout that ⇧⌘T can open again, and where it stood among the copy's tabs,
 /// open or in the background.
 struct ClosedTab {
+    /// The id the tab had; the tabs closed before it may name it as their neighbour.
+    var id: UUID
     var layout: TabLayout
     /// The ids of the tabs on either side of it when it closed.
     var left: UUID?
