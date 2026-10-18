@@ -383,4 +383,95 @@ struct WorktreeHooksTests {
         #expect(main.succeeded)
         #expect(setup.exists(setup.repo.path(percentEncoded: false)))
     }
+
+    // MARK: - CLAUDE.md and .claude
+
+    /// Keeps `CLAUDE.md` and `.claude/` out of git, as Drakkar's own repository does, with both on disk.
+    private static func ignoreClaudeFiles(in setup: Setup) async throws {
+        try setup.temp.write("CLAUDE.md\n.claude/\n", to: "my repo/.gitignore")
+        try await setup.git("add", ".gitignore")
+        try await setup.git("commit", "--quiet", "-m", "ignore")
+        try setup.temp.write("Project rules\n", to: "my repo/CLAUDE.md")
+        try setup.temp.write("skill\n", to: "my repo/.claude/skills/build/SKILL.md")
+        try setup.temp.write("{}\n", to: "my repo/.claude/settings.local.json")
+    }
+
+    private static func expectMainIntact(_ setup: Setup) {
+        let main = setup.repo
+        let read = { (path: String) in try? String(contentsOf: main.appending(path: path), encoding: .utf8) }
+        #expect(read("CLAUDE.md") == "Project rules\n")
+        #expect(read(".claude/skills/build/SKILL.md") == "skill\n")
+        #expect(read(".claude/settings.local.json") == "{}\n")
+    }
+
+    private static func linkTarget(_ name: String, in folder: String) -> String? {
+        try? FileManager.default.destinationOfSymbolicLink(atPath: folder + "/" + name)
+    }
+
+    @Test("A copy from a workspace links the main checkout's ignored files, not the workspace's links, and stays clean")
+    func linksMainClaudeFiles() async throws {
+        let setup = try await Setup()
+        try await Self.ignoreClaudeFiles(in: setup)
+        let workspace = setup.temp.url.appending(path: "ws-1", directoryHint: .isDirectory)
+        try await setup.git("worktree", "add", "--quiet", "-b", "feature/x", workspace.path(percentEncoded: false))
+        await ClaudeFileLinks.link(from: setup.repo, into: workspace, runner: setup.runner)
+        let skills = plainPath(setup.repo) + "/.claude/skills"
+        #expect(Self.linkTarget(".claude/skills", in: plainPath(workspace)) == skills)
+
+        let folder = setup.temp.url.appending(path: "agents/ws-1", directoryHint: .isDirectory)
+        let made = try await setup.create(name: "agent-l1", cwd: workspace, agentWorktrees: folder)
+        #expect(made.succeeded, "\(made.stderrText)")
+        let copy = Self.lastLine(made)
+        #expect(copy == plainPath(folder) + "/agent-l1")
+        #expect(Self.linkTarget("CLAUDE.md", in: copy) == plainPath(setup.repo) + "/CLAUDE.md")
+        #expect(Self.linkTarget(".claude", in: copy) == nil)
+        #expect(Self.linkTarget(".claude/skills", in: copy) == skills)
+        // Per workspace: never a link to the main checkout's.
+        #expect(!setup.exists(copy + "/.claude/settings.local.json"))
+        #expect(try await setup.git("status", "--porcelain", in: URL(filePath: copy)) == "")
+        let exclude = try await setup.git("rev-parse", "--path-format=absolute", "--git-path", "info/exclude")
+        #expect((try? String(contentsOfFile: exclude, encoding: .utf8))?.contains("/.claude\n") != true)
+
+        // ExitWorktree's hook, as for any clean copy, takes it with only the links.
+        let removed = try await setup.remove(copy)
+        #expect(removed.succeeded)
+        #expect(!setup.exists(copy))
+        Self.expectMainIntact(setup)
+    }
+
+    @Test("Drakkar's cleanup of a linked agent copy, git worktree remove without force, takes only the links")
+    func cleanupKeepsMain() async throws {
+        let setup = try await Setup()
+        try await Self.ignoreClaudeFiles(in: setup)
+        let folder = setup.temp.url.appending(path: "agents/main", directoryHint: .isDirectory)
+        let copy = Self.lastLine(try await setup.create(name: "agent-l2", agentWorktrees: folder))
+        #expect(Self.linkTarget(".claude/skills", in: copy) != nil)
+        let client = CLIGitClient(runner: setup.runner)
+        try await client.removeWorktree(at: URL(filePath: copy), force: .none, in: setup.repo)
+        #expect(!setup.exists(copy))
+        Self.expectMainIntact(setup)
+    }
+
+    @Test("A copy in Claude Code's place inside .claude gets CLAUDE.md but no .claude that would loop")
+    func fallbackSkipsLoop() async throws {
+        let setup = try await Setup()
+        try await Self.ignoreClaudeFiles(in: setup)
+        let copy = Self.lastLine(try await setup.create(name: "agent-l3"))
+        #expect(copy == plainPath(setup.repo) + "/.claude/worktrees/agent-l3")
+        #expect(Self.linkTarget("CLAUDE.md", in: copy) == plainPath(setup.repo) + "/CLAUDE.md")
+        #expect(!FileManager.default.fileExists(atPath: copy + "/.claude"))
+    }
+
+    @Test("A copy of a repository that tracks CLAUDE.md keeps the checked-out file")
+    func trackedStays() async throws {
+        let setup = try await Setup()
+        try setup.temp.write("committed\n", to: "my repo/CLAUDE.md")
+        try await setup.git("add", "CLAUDE.md")
+        try await setup.git("commit", "--quiet", "-m", "rules")
+        try setup.temp.write("edited\n", to: "my repo/CLAUDE.md")
+        let folder = setup.temp.url.appending(path: "agents/main", directoryHint: .isDirectory)
+        let copy = Self.lastLine(try await setup.create(name: "agent-l4", agentWorktrees: folder))
+        #expect(Self.linkTarget("CLAUDE.md", in: copy) == nil)
+        #expect((try? String(contentsOfFile: copy + "/CLAUDE.md", encoding: .utf8)) == "committed\n")
+    }
 }
