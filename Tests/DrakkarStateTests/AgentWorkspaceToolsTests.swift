@@ -257,6 +257,7 @@ struct AgentWorkspaceToolsTests {
             instructions.contains("in \(fixture.parent.folderName) of project repo on branch feature/login-redirect")
         )
         #expect(instructions.contains("Its parent is main on branch main"))
+        #expect(instructions.contains("goes to a workspace. A subagent's worktree"))
     }
 
     // MARK: - Merged children
