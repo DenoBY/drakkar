@@ -190,13 +190,15 @@ struct AgentFilesListTests {
         #expect(texts.first == "AGENT FILES")
     }
 
-    @Test("With only agent files changed the section stays open: a click on the row does not fold it")
+    @Test("With only agent files changed the section stays open: no chevron, and the row does not fold")
     func onlyAgentFilesStayOpen() throws {
         let list = list(files: [], agentFiles: [claude, skill], isOpen: true)
         var folds: [Bool] = []
         list.onAgentFilesFold = { folds.append($0) }
         let row = try #require(header(of: list))
-        _ = row.accessibilityPerformPress()
+        let chevron = try #require(row.subviews.first { $0 is IconView })
+        #expect(chevron.isHidden)
+        #expect(!row.accessibilityPerformPress())
         list.layoutSubtreeIfNeeded()
         #expect(folds.isEmpty)
         #expect(row.accessibilityValue() as? String == "open")

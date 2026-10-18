@@ -20,6 +20,14 @@ package final class AgentFilesHeader: Surface {
     /// Keys the row does not use, such as the diff's own keys; true when handled.
     var onOtherKey: ((NSEvent) -> Bool)?
     private(set) var isOpen = false
+    /// False while the section is all the list shows (only agent files changed): it stays open, with no
+    /// chevron and nothing to click; the texts keep their places.
+    var canFold = true {
+        didSet {
+            chevron.isHidden = !canFold
+            showsPointingHand = canFold
+        }
+    }
     private var fileCount = 0
     private var notCarried = 0
     private let chevron = IconView(.chevronRight, size: ReviewMetrics.chevron, color: Theme.Color.textMuted)
@@ -132,13 +140,14 @@ package final class AgentFilesHeader: Surface {
     override package func mouseDown(with event: NSEvent) {
         // ⌃-click is a right click, and the row has no menu.
         guard !event.modifierFlags.contains(.control) else { return }
-        onFold?(!isOpen)
+        if canFold { onFold?(!isOpen) }
         takeFocus()
     }
 
     override package func rightMouseDown(with event: NSEvent) {}
 
     override package func accessibilityPerformPress() -> Bool {
+        guard canFold else { return false }
         onFold?(!isOpen)
         return true
     }
@@ -158,8 +167,8 @@ package final class AgentFilesHeader: Surface {
         switch key {
         case .up: onLeave?(.top)
         case .down: if isOpen { onLeave?(.bottom) }
-        case .right: if isOpen { onLeave?(.bottom) } else { onFold?(true) }
-        case .left: if isOpen { onFold?(false) }
+        case .right: if isOpen { onLeave?(.bottom) } else if canFold { onFold?(true) }
+        case .left: if isOpen, canFold { onFold?(false) }
         case .first, .last: break
         }
     }
@@ -170,7 +179,7 @@ package final class AgentFilesHeader: Surface {
         guard modifiers.isEmpty else { return false }
         switch event.specialKey {
         case .tab?, .backTab?: onEnterDiff?()
-        case .carriageReturn?, .enter?: onFold?(!isOpen)
+        case .carriageReturn?, .enter?: if canFold { onFold?(!isOpen) }
         default: return false
         }
         return true

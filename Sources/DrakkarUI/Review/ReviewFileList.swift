@@ -122,8 +122,7 @@ package final class ReviewFileList: Surface {
     private func wireAgentFiles() {
         agentTree.isFlat = true
         agentHeader.onFold = { [weak self] isOpen in
-            // With only agent files changed the section is all the list shows, so it stays open.
-            guard let self, shows.files else { return }
+            guard let self else { return }
             setAgentFilesOpen(isOpen)
             onAgentFilesFold?(isOpen)
         }
@@ -187,6 +186,7 @@ package final class ReviewFileList: Surface {
         if shows.files != showsFiles {
             shows.files = showsFiles
             [header, count, controls].forEach { $0.isHidden = !showsFiles }
+            agentHeader.canFold = showsFiles
             needsLayout = true
         }
     }
