@@ -49,7 +49,8 @@ final class AgentWorkspaceBroker: MCPToolHandler {
             lines.append("Other projects open in Drakkar (for also_in): \(others.joined(separator: ", ")).")
         }
         lines.append(
-            "Drakkar's tools create workspaces, each with its own agent, for tasks to do in parallel, and report on them."
+            "Drakkar's tools create workspaces, each with its own agent, when the user asks to split work or hand a "
+                + "task off, and show how each one gets on."
         )
         return lines.joined(separator: "\n")
     }

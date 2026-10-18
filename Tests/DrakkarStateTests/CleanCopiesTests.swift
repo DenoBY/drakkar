@@ -128,12 +128,14 @@ struct CleanCopiesTests {
         await disk.app.start(launchDirectory: nil)
         let repo = disk.repo()
         let project = await disk.open(repo)
-        let tab = project.addTab(in: project.main.path, kind: .shell, start: nil)
+        // A claude pane that works: its subagent counts while it runs it.
+        let tab = project.addTab(in: project.main.path, kind: .claude, start: nil)
         let agent = try #require(tab.orderedPanes.first).agentID
         func send(_ name: HookEvent.Name, subagent: String? = nil) {
             disk.app.handle(HookEvent(name: name, sessionID: Self.session, agentID: agent, subagentID: subagent))
         }
         send(.sessionStart)
+        send(.userPromptSubmit)
         send(.subagentStart, subagent: "a7")
         let scripts = try WorktreeHooks.write(
             in: AppSupportFolder(url: disk.base.appending(path: "support", directoryHint: .isDirectory))
@@ -161,6 +163,10 @@ struct CleanCopiesTests {
         let busy = try #require(await project.planCleanup(under: project.main.path))
         #expect(busy.going.isEmpty)
         #expect(busy.staying.map(\.reason) == [.inUse])
+        // Clean, but its row says working and "N clean" leaves it out.
+        let row = try #require(project.subagentCopies().first?.copy)
+        #expect(project.copyState(of: row) == .working)
+        #expect(project.cleanCopyCount(under: project.main.path) == 0)
 
         // On a branch of its own Drakkar's automatic removal leaves it to the user.
         try await disk.git("checkout", "--quiet", "-b", "mine", in: copy)
@@ -168,6 +174,10 @@ struct CleanCopiesTests {
         await project.refreshGit()
         #expect(await eventuallyOnDisk { project.subagentCheckTask == nil && project.refreshTask == nil })
         #expect(disk.exists(copy))
+        await project.refreshBusy()
+        let stopped = try #require(project.agentWorktrees(of: project.main).first)
+        #expect(project.copyState(of: stopped) == .clean)
+        #expect(project.cleanCopyCount(under: project.main.path) == 1)
 
         let free = try #require(await project.planCleanup(under: project.main.path))
         #expect(free.going.count == 1)
@@ -342,6 +352,47 @@ struct CleanCopiesTests {
         let plan = try #require(await project.planCleanup(under: project.main.path))
         #expect(plan.going.isEmpty)
         #expect(disk.exists(copy))
+    }
+
+    @Test("Clean up under a workspace deletes at the purge a copy branch merged into that workspace, not into main")
+    func workspaceCopyBranchGoes() async throws {
+        let disk = try await DiskWorkspaces()
+        let repo = disk.repo()
+        let project = await disk.open(repo)
+        let workspace = try await disk.newWorkspace(in: project)
+        let base = try await head(of: workspace.path, disk: disk)
+        let copy = try await disk.addClaudeCopy("wf_ws-1", base: base, in: workspace.path)
+        try disk.write("w.txt", "w\n", in: copy)
+        try await disk.commitAll("copy work", in: copy)
+        try await disk.git("merge", "--ff-only", "--quiet", "worktree-wf_ws-1", in: workspace.path)
+        await project.refreshGit()
+
+        let plan = try #require(await project.planCleanup(under: workspace.path))
+        #expect(names(plan.going) == ["wf_ws-1"])
+        await project.runCleanup(plan)
+        #expect(!disk.exists(copy))
+        await disk.app.trash.purgeWaiting()
+        #expect(try await disk.git("branch", "--list", "worktree-wf_ws-1", in: repo).isEmpty)
+    }
+
+    @Test("The purge keeps a cleaned-up copy's branch that another worktree has checked out")
+    func checkedOutBranchStays() async throws {
+        let disk = try await DiskWorkspaces()
+        let repo = disk.repo()
+        let project = await disk.open(repo)
+        let base = try await head(of: repo, disk: disk)
+        let copy = try await disk.addClaudeCopy("wf_held-1", base: base, in: repo)
+        await project.refreshGit()
+        let plan = try #require(await project.planCleanup(under: project.main.path))
+        await project.runCleanup(plan)
+        #expect(!disk.exists(copy))
+
+        let other = disk.base.appending(path: "held", directoryHint: .isDirectory)
+        try await disk.git("worktree", "prune", in: repo)
+        let held = other.path(percentEncoded: false)
+        try await disk.git("worktree", "add", "--quiet", held, "worktree-wf_held-1", in: repo)
+        await disk.app.trash.purgeWaiting()
+        #expect(!(try await disk.git("branch", "--list", "worktree-wf_held-1", in: repo)).isEmpty)
     }
 
     @Test("The purge keeps a squashed copy's branch once main dropped the squash")

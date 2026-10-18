@@ -15,10 +15,14 @@ import Foundation
 enum AgentCopiesScenario {
     static let name = "agent-a1b2c3d"
     static let branch = "drakkar/\(name)"
+    /// The subagent the copy is named after, and the session that asked for it.
+    static let agentID = "a1b2c3d"
+    static let session = "5d0c2f7e-3b1a-4c9e-8f6d-2a7b9e1c4d30"
 
     static let scenario = Scenario(
         summary:
-            "A subagent's copy shows as ⑂ 1 agent worktree under YOUR BRANCH; Delete… asks and moves it to the trash"
+            "A subagent's copy shows as ⑂ 1 agent worktree under YOUR BRANCH, working while its subagent runs; "
+            + "Delete… asks and moves it to the trash"
     ) { s in
         let (repo, copy) = try await s.prepare("Make shop and a subagent's copy with a commit of its own") {
             let repo = try await s.disk.makeGitRepository("shop")
@@ -39,6 +43,41 @@ enum AgentCopiesScenario {
             _ = try s.ui.sidebarButton("1 agent worktree", in: window)
         }
         await s.shot("group", of: window)
+
+        var claude: PaneModel?
+        try await s.step("Choose File › New Claude Tab") {
+            try s.user.choose("File", "New Claude Tab", in: window)
+        } expect: {
+            claude = try s.runningClaude(in: project)
+        }
+        let pane = try s.found(claude, "the claude pane")
+        try await s.prepare("That claude runs the subagent of \(name): SessionStart, a prompt, SubagentStart") {
+            for event in [HookEvent.Name.sessionStart, .userPromptSubmit] {
+                s.app.store.handle(HookEvent(name: event, sessionID: session, agentID: pane.agentID))
+            }
+            s.app.store.handle(
+                HookEvent(name: .subagentStart, sessionID: session, agentID: pane.agentID, subagentID: agentID)
+            )
+        }
+        try await s.step("Look at ⑂ 1 agent worktree while the subagent runs") {
+        } expect: {
+            let row = try s.ui.sidebarButton("1 agent worktree", in: window)
+            try ScenarioCheckFailure.requireEqual(row.accessibilityLabel(), "1 agent worktree, working", "the row")
+        }
+        await s.shot("working", of: window)
+
+        try await s.prepare("The subagent stops (SubagentStop)") {
+            s.app.store.handle(
+                HookEvent(name: .subagentStop, sessionID: session, agentID: pane.agentID, subagentID: agentID)
+            )
+        }
+        try await s.step("Look at ⑂ 1 agent worktree once the subagent stopped") {
+        } expect: {
+            let label = try s.ui.sidebarButton("1 agent worktree", in: window).accessibilityLabel() ?? ""
+            // Its commit is not in main: the copy stays, as unmerged work.
+            try s.check(label.hasSuffix("unmerged"), "“… unmerged” on the row", got: label)
+            try s.check(s.disk.exists(copy), "the copy kept", got: "removed")
+        }
 
         try await s.step("Click ⑂ 1 agent worktree") {
             try s.user.press(try s.ui.sidebarButton("1 agent worktree", in: window))
@@ -106,7 +145,7 @@ enum AgentCopiesScenario {
             base: base,
             createdBy: .subagent,
             agentName: name,
-            sessionID: UUID().uuidString.lowercased()
+            sessionID: session
         )
         try marker.encoded().write(to: URL(filePath: gitDir).appending(path: DrakkarWorktreeMarker.fileName))
         try await s.disk.commit("Add the cart", writing: ["cart.txt": "cart\n"], in: copy)

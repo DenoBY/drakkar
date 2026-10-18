@@ -71,21 +71,25 @@ extension ProjectStore {
 
     /// True when the last check found `copy` clean and unused: no uncommitted files, no commits or
     /// lines its parent lacks (commits whose changes the parent has, squashed or cherry-picked, count as
-    /// its own), no process, live lock or tab there.
+    /// its own), no process, live lock, tab or running subagent there.
     ///
     /// A copy whose commits only another branch holds, such as a pushed one, is not clean: Clean up
     /// would keep it.
     private func looksClean(_ copy: WorkspaceModel) -> Bool {
-        copy.busyReasons != nil && copy.uncommittedCount == 0 && (copy.commitsAhead == 0 || copy.changesInParent)
-            && !copy.isBusy && (copy.copyState == .clean || copy.copyState == .merged) && tabs(for: copy).isEmpty
+        guard copy.busyReasons != nil, copy.uncommittedCount == 0, copy.commitsAhead == 0 || copy.changesInParent,
+            !copy.isBusy, tabs(for: copy).isEmpty
+        else { return false }
+        let state = copyState(of: copy)
+        return state == .clean || state == .merged
     }
 
     /// Reads every copy under `parentPath` afresh and splits them into those Clean up removes and those
     /// it leaves; `nil` when the row has no copies.
     ///
     /// A copy goes only when it has no uncommitted files, every commit it is on is in the parent's
-    /// branch or merging it there would change no file (``hold(of:in:)``), nothing works there (a process, a Claude lock, a Drakkar tab, a subagent or workflow
-    /// agent that has not stopped) and no worktree is nested in it. It works the same for copies
+    /// branch or merging it there would change no file (``hold(of:in:)``), nothing works there (a process,
+    /// a Claude lock, a Drakkar tab, a subagent or workflow agent its `claude` still runs) and no worktree
+    /// is nested in it. It works the same for copies
     /// without Drakkar's marker, such as `wf_…` ones of older Claude Code workflows: git decides.
     /// Without a clean copy it says so in a notice: the confirmation would have nothing to ask.
     package func planCleanup(under parentPath: URL) async -> CopyCleanupPlan? {
@@ -184,16 +188,9 @@ extension ProjectStore {
     }
 
     /// True when something may still work in `copy`: what the last check found there, a Drakkar tab,
-    /// or a subagent or workflow agent that has not stopped.
+    /// or a subagent or workflow agent that works there (``runsAgent(_:)``), as its row says `working`.
     private func isInUse(_ copy: WorkspaceModel) -> Bool {
-        if copy.isBusy || copy.copyState == .working || !tabs(for: copy).isEmpty { return true }
-        guard let app else { return false }
-        if let marker = subagentMarker(of: copy),
-            app.subagentActivity.mayWork(in: marker, at: copy.path, liveSessions: app.liveClaudeSessions)
-        {
-            return true
-        }
-        return app.subagentActivity.runsWorkflowAgent(at: copy.path)
+        copy.isBusy || copyState(of: copy) == .working || !tabs(for: copy).isEmpty
     }
 
     /// Moves the clean copies of `plan` to the trash under one batch, so one Undo brings them all back
@@ -286,7 +283,9 @@ extension ProjectStore {
             trash: TrashRequest(
                 root: worktreeLayout?.root,
                 batch: batch,
-                mergedInto: changesOnly ? plan.parentBranch : nil
+                mergedInto: changesOnly ? plan.parentBranch : nil,
+                // `-d` asks the parent's branch, as the snapshot did: a workspace's HEAD, not main's.
+                branchCheckFolder: plan.parentPath
             )
         )
         app.trash.keep(result.trashed, batch: batch)

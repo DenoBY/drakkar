@@ -24,6 +24,7 @@ struct BranchMenuLayoutTests {
             switch slot {
             case .group(let title, let depth, _, _): String(repeating: " ", count: depth) + title + "/"
             case .branch(_, let depth, let title, _): String(repeating: " ", count: depth) + title
+            case .searchOnly(let ref, let depth): String(repeating: " ", count: depth) + "?" + ref.name
             }
         }
     }
@@ -61,6 +62,33 @@ struct BranchMenuLayoutTests {
             return title
         }
         #expect(folded == ["Local", "Remote"])
+    }
+
+    @Test("Agents' copy branches stay out of Recent and the folders; only a search finds them, last in their group")
+    func hidesCopyBranches() {
+        let refs = [
+            Self.ref("main", .local),
+            Self.ref("drakkar/agent-a1b2c3", .local, age: 1),
+            Self.ref("drakkar/wf_run-1", .local, age: 2),
+            Self.ref("drakkar/notes", .local, age: 3),
+            Self.ref("origin/main", .remote),
+            Self.ref("origin/drakkar/agent-a1b2c3", .remote),
+        ]
+        let slots = BranchMenu.slots(refs, holders: [:]) { (favourites: [], others: $0) }
+        #expect(
+            Self.lines(slots) == [
+                "Recent/", " drakkar/", "   notes", " main",
+                "Local/", " drakkar/", "   notes", " main", " ?drakkar/agent-a1b2c3", " ?drakkar/wf_run-1",
+                "Remote/", " origin/", "   main", " ?origin/drakkar/agent-a1b2c3",
+            ]
+        )
+        // A star the user put on one keeps it in its place among the favourites.
+        let starred = refs[1]
+        let withStar = BranchMenu.slots(refs, holders: [:]) { refs in
+            (favourites: refs.filter { $0 == starred }, others: refs.filter { $0 != starred })
+        }
+        #expect(Self.lines(withStar).contains(" drakkar/agent-a1b2c3"))
+        #expect(!Self.lines(withStar).contains(" ?drakkar/agent-a1b2c3"))
     }
 
     @Test("Update project counts ↓N in purple and Push… ↑N in green, only when not zero")

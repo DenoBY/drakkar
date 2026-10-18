@@ -52,14 +52,14 @@ extension WorkspacesSidebar {
         group.show(
             count: copies.count,
             isOpen: isOpen,
-            rollup: isOpen ? nil : Self.rollup(of: copies),
+            rollup: isOpen ? nil : Self.rollup(of: copies, in: project),
             clean: project.cleanCopyCount(under: parent.path)
         )
         order.append(Slot(group, Metrics.subRowHeight, 0))
         guard isOpen else { return }
         for copy in copies {
             let row = worktreeRows.copies[copy.path] ?? makeCopyRow(for: copy)
-            let display = CopyStateDisplay(copy)
+            let display = CopyStateDisplay(copy, in: project)
             let mergedHint = "Its changes are already in \(parent.branch ?? parent.name)"
             row.show(
                 name: copy.folderName,
@@ -78,9 +78,9 @@ extension WorkspacesSidebar {
 
     /// The state a closed row shows: working first, then abandoned, then unmerged; `missing` when
     /// every copy is gone.
-    private static func rollup(of copies: [WorkspaceModel]) -> CopyStateDisplay {
+    private static func rollup(of copies: [WorkspaceModel], in project: ProjectStore) -> CopyStateDisplay {
         let present = copies.filter { $0.availability == .present }
-        guard let state = AgentCopyState.rollup(present.compactMap(\.copyState)) else { return .missing }
+        guard let state = AgentCopyState.rollup(present.compactMap(project.copyState(of:))) else { return .missing }
         return .state(state)
     }
 
@@ -292,7 +292,6 @@ extension WorkspacesSidebar {
         missing.note = "missing · folder not found"
         missing.noteColor = Theme.Color.statusError
         missing.diff = nil
-        missing.hint = "The folder is gone; its tabs and agents keep running until you forget it"
         return missing
     }
 

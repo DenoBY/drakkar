@@ -84,6 +84,7 @@ extension GitWorktreeManager {
             branchTip: listed?.head,
             deleteBranch: branch.flatMap { session.branchChoices[$0] },
             mergedInto: session.request.mergedInto,
+            branchCheckFolder: session.request.branchCheckFolder?.path(percentEncoded: false),
             deletedAt: Date(),
             batch: session.request.batch,
             sequence: session.trashed.count
@@ -201,11 +202,22 @@ extension GitWorktreeManager {
             if let target = record.mergedInto, try await !git.holds(target, tip, in: project) {
                 return "\(branch) stays: \(target) no longer holds it"
             }
-            try await git.deleteBranch(branch, force: deletion == .force, in: project)
+            try await git.deleteBranch(branch, force: deletion == .force, in: checkFolder(of: record) ?? project)
             return nil
         } catch {
             return "\(branch) stays: \(Self.reason(error))"
         }
+    }
+
+    /// The folder `-d` checks the branch of `record` in, while it is still there; `nil` for the main
+    /// checkout.
+    private func checkFolder(of record: TrashedWorktree) -> URL? {
+        guard record.deleteBranch == .merged, let folder = record.branchCheckFolder else { return nil }
+        var isFolder: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: folder, isDirectory: &isFolder), isFolder.boolValue else {
+            return nil
+        }
+        return URL(filePath: folder, directoryHint: .isDirectory)
     }
 
     package func trashedWorktrees(settings: Settings, projects: [URL]) async -> [TrashedWorktree] {

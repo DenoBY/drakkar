@@ -47,11 +47,12 @@ enum CopyStateDisplay: Equatable {
     case state(AgentCopyState)
     case missing
 
-    init(_ copy: WorkspaceModel) {
+    /// `working` while its subagent runs, `clean` only once it stopped and nothing is left.
+    init(_ copy: WorkspaceModel, in project: ProjectStore) {
         if copy.availability == .missing {
             self = .missing
         } else {
-            self = .state(copy.copyState ?? .clean)
+            self = .state(project.copyState(of: copy) ?? .clean)
         }
     }
 }

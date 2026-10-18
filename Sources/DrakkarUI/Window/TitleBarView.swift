@@ -797,6 +797,8 @@ enum BranchMenu {
         /// Recent, Local or Remote, or a folder of the branches named with slashes.
         case group(title: String, depth: Int, isFolder: Bool, isCollapsed: Bool)
         case branch(BranchRef, depth: Int, title: String, inRecent: Bool)
+        /// The branch of an agent's copy, under its full name: only a search shows it.
+        case searchOnly(BranchRef, depth: Int)
     }
 
     /// The counts after Update project and Push…, only the non-zero ones, in the title bar's colours:
@@ -886,6 +888,12 @@ enum BranchMenu {
                 entries.append(group(title, depth: depth, folder: isFolder, collapsed: isCollapsed))
             case .branch(let ref, let depth, let title, let inRecent):
                 entries.append(branchRow(ref, depth: depth, title: title, inRecent: inRecent))
+            case .searchOnly(let ref, let depth):
+                guard case .item(var item) = branchRow(ref, depth: depth, title: ref.name, inRecent: false) else {
+                    continue
+                }
+                item.isSearchOnly = true
+                entries.append(.item(item))
             }
         }
         return entries
@@ -897,7 +905,8 @@ enum BranchMenu {
     ///   - refs: Every branch and tag of the project; tags and `origin/HEAD` are left out.
     ///   - holders: The copy that has each branch checked out, by branch name; Recent leaves those out.
     ///   - favouritesFirst: Splits branches into the favourites, in the order they lead, and the rest.
-    /// - Returns: The rows in menu order.
+    /// - Returns: The rows in menu order. The branches of agents' copies (`drakkar/agent-…`) are left
+    ///   out of Recent and stand last in Local and Remote for a search only, unless starred.
     static func slots(
         _ refs: [BranchRef],
         holders: [String: String],
@@ -906,7 +915,7 @@ enum BranchMenu {
         var slots: [Slot] = []
         let locals = refs.filter { $0.kind == .local }
         let recent = locals.sorted { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) }
-            .filter { holders[$0.name] == nil }.prefix(TitleBarMetrics.recentBranches)
+            .filter { holders[$0.name] == nil && !isCopyBranch($0) }.prefix(TitleBarMetrics.recentBranches)
         // Branches named with slashes go into folders, as in the IDE: `feature/bots` is `bots` in
         // `feature`. Folders come first, each in the order its first branch comes.
         func tree(_ branches: [(ref: BranchRef, name: Substring)], depth: Int, inRecent: Bool = false) {
@@ -940,7 +949,9 @@ enum BranchMenu {
             for ref in parts.favourites {
                 slots.append(.branch(ref, depth: 1, title: ref.name, inRecent: false))
             }
-            tree(parts.others.map { ($0, Substring($0.name)) }, depth: 1)
+            let copies = parts.others.filter(isCopyBranch)
+            tree(parts.others.filter { !isCopyBranch($0) }.map { ($0, Substring($0.name)) }, depth: 1)
+            slots += copies.map { Slot.searchOnly($0, depth: 1) }
         }
         if !locals.isEmpty {
             slots.append(.group(title: "Local", depth: 0, isFolder: false, isCollapsed: true))
@@ -953,5 +964,12 @@ enum BranchMenu {
             branches(remotes)
         }
         return slots
+    }
+
+    /// True for the branch of an agent's copy, `drakkar/agent-…`, local or `origin/drakkar/agent-…`.
+    static func isCopyBranch(_ ref: BranchRef) -> Bool {
+        guard ref.kind == .remote else { return SubagentCopy.isCopyBranch(ref.name) }
+        guard let slash = ref.name.firstIndex(of: "/") else { return false }
+        return SubagentCopy.isCopyBranch(String(ref.name[ref.name.index(after: slash)...]))
     }
 }

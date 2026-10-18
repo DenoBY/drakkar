@@ -20,6 +20,17 @@ package enum SubagentCopy {
     /// agent's id: only the agent's `SubagentStart`, whose `cwd` is the copy, ties them.
     package static let workflowPrefix = "wf_"
 
+    /// The hook puts each copy on a branch of its own, `drakkar/<name>`.
+    package static let branchPrefix = "drakkar/"
+
+    /// Returns whether `branch` is one the hook made for a subagent's or a workflow agent's copy:
+    /// `drakkar/agent-<id>`, `drakkar/wf_<run>-<n>`.
+    package static func isCopyBranch(_ branch: String) -> Bool {
+        guard branch.hasPrefix(branchPrefix) else { return false }
+        let name = String(branch.dropFirst(branchPrefix.count))
+        return agentID(name: name) != nil || isWorkflowName(name)
+    }
+
     /// Returns whether a copy name is one Claude Code gives a workflow's agent.
     package static func isWorkflowName(_ name: String?) -> Bool {
         guard let name else { return false }

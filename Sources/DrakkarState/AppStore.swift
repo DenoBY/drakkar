@@ -120,6 +120,9 @@ package final class AppStore {
     /// What the hooks told about subagents and sessions this run, so Drakkar never removes the copy
     /// of a subagent that may still work in it.
     @ObservationIgnored var subagentActivity = SubagentActivity()
+    /// Counts the changes of ``subagentActivity``: the copies' rows read it with this, so a subagent's
+    /// start, stop or ended session shows.
+    var subagentRuns = 0
     /// `ws-N` names promised to workspaces being created in any project, before their folders exist.
     ///
     /// One set for all projects: linked workspaces share `<root>/links`, which every project counts

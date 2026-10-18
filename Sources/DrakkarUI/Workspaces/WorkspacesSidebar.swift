@@ -129,23 +129,26 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         newWorkspace.main.toolTip = "Claude in a new workspace from \(project.mainName) (⌘N)"
         order.append(Slot(ownTitle, WorkspacesSidebarMetrics.labelHeight, 0))
         let mainStatus = project.mainStatus
+        let mainTabs = project.mainTabs
+        // Lit like a workspace row while its tab is the active one; with several tabs their rows are.
+        let isMainCurrent = mainTabs.count == 1 && activeTab === mainTabs.first
         mainRow.show(
             WorkspaceRowContent(
                 name: project.mainName,
                 note: project.mainNote,
-                status: project.mainTabs.isEmpty ? .idle : mainStatus.dotStyle,
-                noteColor: mainStatus == .needsYou ? Theme.Color.statusWaiting : Theme.Color.textMuted,
-                isCurrent: false,
+                status: mainTabs.isEmpty ? .idle : mainStatus.dotStyle,
+                noteColor: mainStatus == .needsYou
+                    ? Theme.Color.statusWaiting : (isMainCurrent ? Theme.Color.textBody : Theme.Color.textMuted),
+                isCurrent: isMainCurrent,
                 diff: isGit && (project.main.additions != 0 || project.main.deletions != 0)
                     ? (project.main.additions, project.main.deletions) : nil,
-                hint: project.mainTabs.isEmpty ? "No tab open · click to open" : "Switch to the last tab here",
+                hint: mainTabs.isEmpty ? "No tab open · click to open" : "Switch to the last tab here",
                 context: project.mainContextMeter
             )
         )
         order.append(Slot(mainRow, mainRow.height, 0))
 
         var shownTabRows = Set<UUID>()
-        let mainTabs = project.mainTabs
         if mainTabs.count > 1 {
             for tab in mainTabs {
                 order.append(tabRow(tab, isCurrent: activeTab === tab))
@@ -154,7 +157,6 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         }
         if isGit {
             appendAgentCopies(of: project.main, project: project, into: &order)
-            appendMainChildren(project, activeTab: activeTab, into: &order, shown: &shownTabRows)
         }
 
         noGit.isHidden = isGit || project.repository == .unknown
@@ -207,7 +209,9 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             rows[path] = nil
         }
         let context = RowContext(project: project, activeTab: activeTab, renamingPath: Self.renamingPath(of: project))
-        for workspace in project.topLevelWorkspaces where !Self.isUnderMain(workspace, project: project) {
+        // One an agent in the main checkout made is listed here too, as one made with New workspace
+        // (`Main.dc.html`, "Агенты создают воркспейсы", section 4): nothing stands under YOUR BRANCH.
+        for workspace in project.topLevelWorkspaces {
             appendWorkspace(workspace, depth: 0, context: context, into: &order, shown: &shownTabRows)
             appendChildren(of: workspace, depth: 1, context: context, into: &order, shown: &shownTabRows)
         }
@@ -230,8 +234,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
     }
 
     /// The workspaces being created at the end of the list and the card of one that could not be;
-    /// those made under a listed workspace stand under it, those an agent in the main checkout asked
-    /// for under main.
+    /// those made under a listed workspace stand under it.
     private func appendPending(_ project: ProjectStore, into order: inout [Slot]) {
         let named = Self.namedPending(of: project)
         let alive = Set(named.map(\.id))
@@ -240,7 +243,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             creatingRows[id] = nil
         }
         let listed = Set(project.workspaces.map { LinkNames.pathKey($0.path) })
-        for pending in named where !Self.isUnderMain(pending) {
+        for pending in named {
             guard pending.parent.map({ !listed.contains(LinkNames.pathKey($0)) }) ?? true else { continue }
             order.append(pendingRow(pending, depth: 0))
         }
@@ -257,12 +260,6 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
     /// comes back.
     private static func namedPending(of project: ProjectStore) -> [PendingWorkspace] {
         project.creatingWorkspaces.filter { !$0.name.isEmpty }
-    }
-
-    /// True for a workspace being made that an agent in the main checkout asked for: it stands where
-    /// it will live, under YOUR BRANCH.
-    private static func isUnderMain(_ pending: PendingWorkspace) -> Bool {
-        pending.createdBy == .agent && pending.parent == nil
     }
 
     /// The "creating…" row of a workspace being made: one an agent asked for has a grey ring and
@@ -299,38 +296,6 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         return nil
     }
 
-    /// True for a workspace an agent in the main checkout asked for.
-    ///
-    /// It stands under YOUR BRANCH, not in WORKSPACES (`Main.dc.html`, block 3, the new pair); the other
-    /// half of a pair stays a plain row in its own project.
-    private static func isUnderMain(_ workspace: WorkspaceModel, project: ProjectStore) -> Bool {
-        guard workspace.createdBy == .agent, workspace.markerParent == nil else { return false }
-        guard let app = project.app, app.link(of: workspace) != nil else { return true }
-        return app.isLinkPrimary(workspace)
-    }
-
-    /// The workspaces shown under YOUR BRANCH.
-    private static func mainChildren(of project: ProjectStore) -> [WorkspaceModel] {
-        project.topLevelWorkspaces.filter { isUnderMain($0, project: project) }
-    }
-
-    /// The children of the main checkout, under its row.
-    private func appendMainChildren(
-        _ project: ProjectStore,
-        activeTab: TabModel?,
-        into order: inout [Slot],
-        shown: inout Set<UUID>
-    ) {
-        let context = RowContext(project: project, activeTab: activeTab, renamingPath: Self.renamingPath(of: project))
-        for workspace in Self.mainChildren(of: project) {
-            appendWorkspace(workspace, depth: 1, context: context, into: &order, shown: &shown)
-            appendChildren(of: workspace, depth: 2, context: context, into: &order, shown: &shown)
-        }
-        for pending in Self.namedPending(of: project) where Self.isUnderMain(pending) {
-            order.append(pendingRow(pending, depth: 1))
-        }
-    }
-
     /// The row of a listed workspace with what stands under it: its actions, tabs and agents' copies.
     private func appendWorkspace(
         _ workspace: WorkspaceModel,
@@ -357,7 +322,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         row.show(
             isMissing
                 ? missingContent(content)
-                : withPorts(linkedContent(content, of: workspace, project: project), of: workspace)
+                : linkedContent(content, of: workspace, project: project)
         )
         order.append(Slot(row, row.height, 0))
         let under = order.count
@@ -410,7 +375,6 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         let row = elsewhereRows[workspace.path] ?? makeElsewhereRow(workspace, in: store)
         let repository = LinkNames.repository(store.project.root)
         let status = store.status(of: workspace)
-        let lives = "Lives in \(repository) · click to open it there"
         var content = WorkspaceRowContent(
             name: workspace.name,
             note: LinkNames.secondaryNote(store.note(for: workspace), primary: repository),
@@ -418,7 +382,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             noteColor: status == .needsYou ? Theme.Color.statusWaiting : Theme.Color.textMuted,
             isCurrent: false,
             diff: nil,
-            hint: Self.childHint(workspace, project: store).map { $0 + "\n" + lives } ?? lives
+            hint: nil
         )
         content.depth = depth
         content.byAgent = workspace.createdBy == .agent
@@ -437,23 +401,6 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         elsewhereRows[path] = row
         addSubview(row)
         return row
-    }
-
-    /// The hint of a child workspace: its task, branch and parent, and who made it
-    /// (`Fix the token refresh race…` / `fix/token-refresh · from login-redirect` / `Created by claude in ws-3`).
-    static func childHint(_ workspace: WorkspaceModel, project: ProjectStore) -> String? {
-        guard workspace.task != nil || workspace.createdBy == .agent else { return nil }
-        let parent = project.parentWorkspace(of: workspace)
-        let parentName = parent?.name ?? workspace.parentBranch.map(BranchName.withoutType) ?? project.mainName
-        var lines: [String] = []
-        if let task = workspace.task?.trimmingCharacters(in: .whitespacesAndNewlines), !task.isEmpty {
-            lines.append(task)
-        }
-        lines.append("\(workspace.branch ?? workspace.folderName) · from \(parentName)")
-        if let creator = project.creatorName(of: workspace) {
-            lines.append("Created by claude in \(creator)")
-        }
-        return lines.joined(separator: "\n")
     }
 
     /// A pane moved out to a tab of its own: the tabs are listed under the row, as under main, and
@@ -492,16 +439,11 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                 ? Theme.Color.statusWaiting : (isCurrent ? Theme.Color.textBody : Theme.Color.textMuted),
             isCurrent: isCurrent,
             diff: workspace.isMerged ? (0, 0) : (workspace.additions, workspace.deletions),
-            hint: workspace.isMerged
-                ? "Merged into \(project.mergeTarget(of: workspace).name). "
-                    + "Delete it from Review or its menu when you are done."
-                : (tab?.isOpen == true ? nil : "No tab open · click to open it again")
+            // No tooltip on a workspace row (`Main.dc.html`, "Агенты создают воркспейсы", section 4).
+            hint: nil
         )
         content.byAgent = workspace.createdBy == .agent
         content.context = project.contextMeter(for: workspace)
-        if let child = Self.childHint(workspace, project: project) {
-            content.hint = [child, content.hint].compactMap(\.self).joined(separator: "\n")
-        }
         if project.isPreparing(workspace) {
             // creating… and setting up: a grey ring and no counts yet (`Main.dc.html`, agent workspaces, block 2).
             content.status = .idle
@@ -511,14 +453,6 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             content.note = "setup failed"
             content.noteColor = Theme.Color.statusError
         }
-        return content
-    }
-
-    /// Adds the workspace's block of ports, `ports 41010–41019`, as the last line of the row's hint.
-    private func withPorts(_ content: WorkspaceRowContent, of workspace: WorkspaceModel) -> WorkspaceRowContent {
-        guard let ports = workspace.ports else { return content }
-        var content = content
-        content.hint = [content.hint, "ports \(ports.label)"].compactMap(\.self).joined(separator: "\n")
         return content
     }
 

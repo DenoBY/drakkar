@@ -405,7 +405,12 @@ extension ReviewStore {
         let facts = try await copyFacts(of: workspace, base: mainBranch)
         var snapshot = try await removalSnapshot(of: workspace, mergedTip: mergedTip)
         guard let removed = snapshot.targetMember else { throw RemovalReadError.notListed }
-        let choice = RemovalChoice(deleteBranch: project.app?.settings.defaultBranchChoice ?? .ifMerged)
+        // The branch Drakkar's hook made for an agent's copy is no branch of the user's: once merged it goes
+        // with the copy (`-d`), whatever the setting for workspace branches says.
+        let ownsCopyBranch =
+            workspace.copyState != nil && SubagentCopy.isCopyBranch(facts.branch ?? workspace.branch ?? "")
+        let settingsChoice = project.app?.settings.defaultBranchChoice ?? .ifMerged
+        let choice = RemovalChoice(deleteBranch: ownsCopyBranch ? .ifMerged : settingsChoice)
         // At the squashed tip every change is in main; the members of a link keep `choice` as it is. A
         // branch whose commits main already has (a merge from a terminal) keeps `-d`: git checks it then.
         snapshot.squashedAtTip =

@@ -402,6 +402,29 @@ struct QuitCopiesTests {
         #expect(harness.store.workingCopies.map(\.name) == ["agent-a4"])
     }
 
+    @Test("A copy's row says working while its subagent runs, then clean once it stopped or Esc ended it")
+    func copyRowWhileSubagentRuns() async throws {
+        let harness = Harness()
+        let (project, pane) = try #require(await subagentCopy(harness, id: "a6"))
+        let copy = try #require(project.agentWorktrees(of: project.main).first)
+        // Its session is live and Drakkar has not heard of the subagent yet: it may work there.
+        #expect(project.copyState(of: copy) == .working)
+        let runs = harness.store.subagentRuns
+        start(harness, "a6", in: pane)
+        #expect(harness.store.subagentRuns > runs)
+        #expect(project.copyState(of: copy) == .working)
+        harness.store.handle(HookEvent(name: .subagentStop, sessionID: "s1", agentID: pane.agentID, subagentID: "a6"))
+        #expect(project.copyState(of: copy) != .working)
+
+        let other = Harness()
+        let (second, secondPane) = try #require(await subagentCopy(other, id: "a7"))
+        let secondCopy = try #require(second.agentWorktrees(of: second.main).first)
+        start(other, "a7", in: secondPane)
+        #expect(second.copyState(of: secondCopy) == .working)
+        other.store.handle(HookEvent(name: .userPromptSubmit, sessionID: "s1", agentID: secondPane.agentID))
+        #expect(second.copyState(of: secondCopy) != .working)
+    }
+
     @Test("Without the setting there is no question; without copies there is nothing to check")
     func quiet() async {
         let harness = Harness()

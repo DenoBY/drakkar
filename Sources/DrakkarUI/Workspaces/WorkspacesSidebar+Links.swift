@@ -31,13 +31,11 @@ extension WorkspacesSidebar {
                 linked.noteColor = Theme.Color.textMuted
             }
             linked.isCurrent = false
-            linked.hint = "claude runs in \(primaryName) · click to open its tab there"
         case .unlinked(let missing):
             let gone = Self.goneProjects(of: link, missing: missing, besides: workspace)
             guard !gone.isEmpty else { return content }
             linked.note = "unlinked · \(gone.joined(separator: ", ")) copy gone"
             linked.noteColor = Theme.Color.statusWaiting
-            linked.hint = "claude keeps working here; it starts without the other folder next time"
         }
         return linked
     }

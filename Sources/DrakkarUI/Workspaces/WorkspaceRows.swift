@@ -234,6 +234,23 @@ package final class WorkspaceRowView: Surface {
         if isClick { onOpen?() }
     }
 
+    override package func isAccessibilityElement() -> Bool { true }
+
+    override package func accessibilityRole() -> NSAccessibility.Role? { .button }
+
+    /// The row's name, as it reads.
+    override package func accessibilityLabel() -> String? { name.stringValue }
+
+    /// True for the lit row: its tab is the one in front.
+    override package func isAccessibilitySelected() -> Bool { content?.isCurrent == true }
+
+    /// Opens the row, as a click does.
+    override package func accessibilityPerformPress() -> Bool {
+        guard let onOpen else { return false }
+        onOpen()
+        return true
+    }
+
     // Only a press that starts here as a single click opens the row. A double-click on a picker
     // row or Welcome's Open opens the project on its first click; the second one lands on this
     // project's rows, drawn under the pointer meanwhile, and opened a tab nobody asked for.

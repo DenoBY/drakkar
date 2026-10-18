@@ -82,7 +82,7 @@ final class ReviewTargetMenu: Surface, OverlayMenu {
         }
         func copies(under parent: WorkspaceModel, depth: Int) {
             let (shown, cleanLeftOut) = project.reviewCopies(under: parent, current: current)
-            for copy in shown { row(copy, depth: depth, copyState: copy.copyState ?? .clean) }
+            for copy in shown { row(copy, depth: depth, copyState: project.copyState(of: copy) ?? .clean) }
             guard cleanLeftOut > 0 else { return }
             let note = TextLabel(
                 "\(cleanLeftOut) clean \(cleanLeftOut == 1 ? "copy" : "copies") not listed",
