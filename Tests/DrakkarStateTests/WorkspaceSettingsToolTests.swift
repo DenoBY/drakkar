@@ -76,8 +76,8 @@ struct WorkspaceSettingsToolTests {
 
         let notice = try #require(fixture.app.workspaceNotices.first)
         let name = fixture.project.project.name
-        #expect(notice.title == "claude set up workspaces · \(name)")
-        #expect(notice.detail == "claude in \(name) · \(fixture.project.mainName)")
+        #expect(notice.title == "Workspaces set up · \(name)")
+        #expect(notice.detail == "\(name) · \(fixture.project.mainName)")
         #expect(notice.agent == .claude && PathKey.normalized(notice.project) == PathKey.normalized(fixture.root))
         let window = try #require(fixture.app.window(of: fixture.project))
         #expect(fixture.app.workspaceNotices(in: window) == [notice])

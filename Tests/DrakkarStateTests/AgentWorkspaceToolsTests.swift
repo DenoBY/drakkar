@@ -153,7 +153,7 @@ struct AgentWorkspaceToolsTests {
         let notice = try #require(app.workspaceNotices.first)
         #expect(app.workspaceNotices.count == 1)
         #expect(notice.title == "Workspaces of repo aren’t set up")
-        #expect(notice.detail == "shell made \(id) without setup.")
+        #expect(notice.detail == "\(id) was made without setup.")
         guard case .notSetUp(let notCopied) = notice.kind else {
             Issue.record("expected the not set up notice")
             return

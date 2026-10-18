@@ -180,7 +180,7 @@ enum WorkspaceSettingsScenario {
 
         try await s.step("Look at the window") {
         } expect: {
-            _ = try s.ui.label("claude set up workspaces · shop", in: window)
+            _ = try s.ui.label("Workspaces set up · shop", in: window)
             _ = try s.ui.button("Show", in: window)
             _ = try s.ui.button("Undo", in: window)
             let pending = try s.found(project.workspaceSettings().pending, "commands waiting for Allow")

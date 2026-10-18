@@ -14,12 +14,11 @@ private enum RunSetupMetrics {
     static let fieldInsets = NSEdgeInsets(top: 7, left: 10, bottom: 7, right: 10)
     /// Show output keeps its text this tall at most and scrolls the rest.
     static let outputMaxHeight: CGFloat = 360
-    /// The box naming a batch: `padding: 8px 10px`, its first line at 12.5 points, `gap: 4px`
-    /// (`Settings.dc.html`, "Агенты создают воркспейсы", block 2).
+    /// The box naming a batch: `padding: 8px 10px`, one line at 12.5 points (`Settings.dc.html`,
+    /// "Агенты создают воркспейсы", block 2).
     static let batchInsets = NSEdgeInsets(top: 8, left: 10, bottom: 8, right: 10)
     static let batchFontSize: CGFloat = 12.5
-    static let batchFirstRow: CGFloat = 22
-    static let batchRow: CGFloat = 18
+    static let batchRow: CGFloat = 22
 }
 
 /// The parts of "Run this setup?" that name the workspaces.
@@ -150,26 +149,22 @@ enum RunSetupDialog {
         accessory.font = DesignTokens.Text.monoSmall.resized(to: DesignTokens.Text.small.size)
         batch.isHidden = !isBatch
         guard isBatch else { return }
-        let first = TextLabel(
-            "For \(count) new workspaces: " + names.joined(separator: ", "),
+        let under = creator(of: approval, project: project).map { " under \($0)" } ?? ""
+        let line = TextLabel(
+            "For \(count) new workspaces\(under): " + names.joined(separator: ", "),
             font: DesignTokens.Text.body.resized(to: RunSetupMetrics.batchFontSize),
             color: Theme.Color.textPrimary
         )
-        var rows: [(NSView, CGFloat)] = [(first, RunSetupMetrics.batchFirstRow)]
-        if let creator = creator(of: approval, project: project) {
-            let small = DesignTokens.Text.small.nsFont
-            let line = RichText()
-                .add("Created by ", small, Theme.Color.textMuted)
-                .add("✻", small, Theme.Color.accent)
-                .add(" claude in \(creator)", small, Theme.Color.textMuted)
-            rows.append((line.label(), RunSetupMetrics.batchRow))
-        }
-        batch.set(rows)
+        batch.set([(line, RunSetupMetrics.batchRow)])
     }
 
-    /// The folder of the agent that asked for the batch, `ws-3`; `nil` when a person made them.
+    /// The workspace the batch was made from, `ws-3`; `nil` when a person or an agent of the main
+    /// checkout made it.
     private static func creator(of approval: SetupApproval, project: ProjectStore) -> String? {
-        project.workspace(at: approval.workspace).flatMap(project.creatorName(of:))
+        guard let workspace = project.workspace(at: approval.workspace),
+            let creator = project.creatorName(of: workspace), creator != project.mainName
+        else { return nil }
+        return creator
     }
 
     /// Show output on the Setup failed strip: the end of what the setup printed.

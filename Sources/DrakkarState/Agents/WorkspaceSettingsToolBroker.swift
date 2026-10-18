@@ -185,8 +185,8 @@ final class WorkspaceSettingsToolBroker {
                 project: caller.root,
                 agent: caller.agent,
                 kind: .agentSaved(change: change),
-                title: "\(caller.agent.name) set up workspaces · \(project)",
-                detail: "\(caller.agent.name) in \(project) · \(name)"
+                title: "Workspaces set up · \(project)",
+                detail: "\(project) · \(name)"
             )
         )
     }

@@ -5,7 +5,7 @@ import os
 
 /// A notice about a project's workspace settings, shown in the window of the project.
 ///
-/// `✻ claude set up workspaces · backend` with Show and Undo after an agent saved them; `Workspaces of
+/// `✻ Workspaces set up · backend` with Show and Undo after an agent saved them; `Workspaces of
 /// drakkar aren’t set up` after `create_workspaces` made workspaces in a project never set up; or a
 /// follow-up saying an Undo could not be done.
 package struct WorkspaceNotice: Identifiable, Sendable, Hashable {
@@ -30,9 +30,8 @@ package struct WorkspaceNotice: Identifiable, Sendable, Hashable {
     package let agent: AgentKind?
     package let kind: Kind
     package let title: String
-    /// `claude in backend · main`; `look at it again` on a follow-up; `claude made ws-4 and ws-5 without
-    /// setup.` on ``Kind/notSetUp(notCopied:)``, shown in place of the "Not copied" line when it lists
-    /// nothing.
+    /// `backend · main`; `look at it again` on a follow-up; `ws-4 and ws-5 were made without setup.`
+    /// on ``Kind/notSetUp(notCopied:)``, shown in place of the "Not copied" line when it lists nothing.
     package let detail: String
 
     package init(
@@ -182,7 +181,7 @@ extension AppStore {
                 agent: agent,
                 kind: .notSetUp(notCopied: notCopied),
                 title: "Workspaces of \(project.project.name) aren’t set up",
-                detail: "\(agent.name) made \(Self.listed(made)) without setup."
+                detail: "\(Self.listed(made)) \(made.count == 1 ? "was" : "were") made without setup."
             )
         )
     }

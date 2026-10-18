@@ -3,7 +3,7 @@ import DrakkarCore
 import DrakkarState
 
 /// The notices of a window's workspace settings (`AppDialogs.dc.html`, workspace settings notices):
-/// `✻ claude set up workspaces · backend` with Show and Undo after an agent saved them, and
+/// `✻ Workspaces set up · backend` with Show and Undo after an agent saved them, and
 /// `Workspaces of drakkar aren’t set up` with Ask claude, Set up… and Nothing to set up after
 /// `create_workspaces` made workspaces in a project never set up.
 ///
