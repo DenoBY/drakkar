@@ -61,13 +61,21 @@ enum ReviewDialogs {
                     ? String(file.path[..<(file.path.lastIndex(of: "/") ?? file.path.endIndex)]) : ""
                 let fileName = file.path.split(separator: "/").last.map(String.init) ?? file.path
                 let count = file.conflicts.map { ReviewNaming.plural($0, "conflict", "conflicts") } ?? "conflict"
-                let row = BoxRow([
+                // An agent file is not git's: the tag says Drakkar carries it.
+                let tag: [BoxRow.Part] = file.isAgentFile ? [.init(view: AgentFileTag())] : []
+                let name: [BoxRow.Part] = [
                     .init(view: TextLabel(fileName, font: Typography.row, color: Theme.Color.textPrimary)),
                     .init(view: TextLabel(folder, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)),
-                    .init(view: NSView(), stretches: true),
-                    .init(view: TextLabel(count, style: DesignTokens.Text.monoSmall, color: Theme.Color.statusError)),
-                    .init(view: open, gapBefore: DesignTokens.Space.s12),
-                ])
+                ]
+                let row = BoxRow(
+                    name + tag + [
+                        .init(view: NSView(), stretches: true),
+                        .init(
+                            view: TextLabel(count, style: DesignTokens.Text.monoSmall, color: Theme.Color.statusError)
+                        ),
+                        .init(view: open, gapBefore: DesignTokens.Space.s12),
+                    ]
+                )
                 return (row, ReviewMetrics.conflictRow)
             }
         )
@@ -118,6 +126,31 @@ enum ReviewDialogs {
         dialog.onCancel = { store.closeDialog() }
         dialog.requiresCommandForDefault = true
         return dialog
+    }
+}
+
+/// `agent file` beside an agent file in the conflict dialog: it is not git's, Drakkar carries it.
+private final class AgentFileTag: Surface {
+    private let label = TextLabel("agent file", style: DesignTokens.Text.caption, color: Theme.Color.textMuted)
+
+    init() {
+        super.init(border: Theme.Color.borderControl, cornerRadius: DesignTokens.Radius.xs)
+        addSubview(label)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    /// `height: 18px; padding: 0 6px`.
+    override var fittingSize: NSSize {
+        NSSize(width: label.fittingWidth + DesignTokens.Space.s6 * 2, height: ReviewMetrics.agentFileTagHeight)
+    }
+
+    override func layout() {
+        super.layout()
+        place(label, x: DesignTokens.Space.s6, height: bounds.height, width: label.fittingWidth)
     }
 }
 

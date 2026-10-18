@@ -250,7 +250,7 @@ struct MergeIntoParentTests {
         await review.runMerge(.mergeCommit, deleteAfter: true)
         #expect(!disk.exists(family.child.path))
         #expect(disk.exists(family.parent.path))
-        guard case .merged(_, let target, _, _, let deleted, _, _) = review.notice else {
+        guard case .merged(_, let target, _, _, let deleted, _, _, _) = review.notice else {
             Issue.record("expected a merged notice, got \(String(describing: review.notice))")
             return
         }

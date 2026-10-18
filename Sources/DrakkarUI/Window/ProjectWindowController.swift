@@ -117,6 +117,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         updateDialog(selected)
         updateSetupApproval(selected)
         showNotice(selected)
+        showAgentFilesCarry(selected)
         agentNotices.update(store.notices(in: model))
         flowNotices.update(store.flows.notices(in: model))
         hookNotice.update(store.hookNotice(in: model))
@@ -202,6 +203,34 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
             Self.showUndoNotice(title: title, detail: detail, undo: undo, project: project, in: window)
             return
         }
+        view.show(in: window)
+    }
+
+    /// Shows what a carry of a copy's agent files did (`Git.dc.html`, agent files, section 3): `Agent files
+    /// updated: N` with the way and the files; a file not carried makes the dot yellow, a red line names
+    /// it and Show in Review opens the copy's Review on it.
+    private func showAgentFilesCarry(_ project: ProjectStore?) {
+        guard let project, let shown = project.agentFilesCarry, let window else { return }
+        project.agentFilesCarryShown()
+        // The notices are a workspace's: an agent's copy carries its files with its merge, unannounced.
+        guard shown.isWorkspace else { return }
+        let conflicts = shown.carry.conflicts
+        let reviewFile = hooks.reviewFile
+        let review = conflicts.first.map { conflict in
+            NoticeLink("Show in Review") { [weak project] in
+                guard let project, let copy = project.workspace(at: shown.copy) else { return }
+                reviewFile?(project, copy, conflict.path)
+            }
+        }
+        let alert = conflicts.map { AgentFileWording.notCarriedLine($0, base: shown.baseName) }
+        let view = NoticeView(
+            mark: .dot(conflicts.isEmpty ? .done : .waiting),
+            title: "Agent files updated: \(shown.carry.carried.count)",
+            detail: AgentFileWording.carried(shown),
+            links: review.map { [$0] } ?? [],
+            alert: alert.isEmpty ? nil : alert.joined(separator: "\n")
+        )
+        view.pausesOnHover = !conflicts.isEmpty
         view.show(in: window)
     }
 

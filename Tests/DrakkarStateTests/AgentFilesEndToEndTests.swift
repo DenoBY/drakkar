@@ -1,0 +1,271 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+import Testing
+
+@testable import DrakkarState
+
+/// The app carries a workspace's own agent files into the main checkout when its refreshes find the
+/// branch merged, whoever merged it, and shows what it carried or could not.
+@Suite("Agent files in the app", .serialized)
+@MainActor
+struct AgentFilesEndToEndTests {
+    private static let skill = ".claude/skills/build/SKILL.md"
+
+    private struct Fixture {
+        let disk: DiskWorkspaces
+        let project: ProjectStore
+        let workspace: WorkspaceModel
+    }
+
+    /// A repository that keeps `.claude/` out of git with a skill on disk, opened, with one workspace.
+    private func fixture() async throws -> Fixture {
+        let disk = try await DiskWorkspaces()
+        let repo = disk.repo()
+        try disk.write(".gitignore", ".claude/\n", in: repo)
+        try await disk.commitAll("ignore", in: repo)
+        try disk.write(Self.skill, "one\ntwo\nthree\nfour\n", in: repo)
+        await disk.app.start(launchDirectory: nil)
+        let project = await disk.open(repo)
+        let workspace = try await disk.newWorkspace(in: project)
+        return Fixture(disk: disk, project: project, workspace: workspace)
+    }
+
+    private func read(_ path: String, in folder: URL) -> String? {
+        try? String(contentsOf: folder.appending(path: path), encoding: .utf8)
+    }
+
+    /// Commits a file of the workspace's own and lets the app see it ahead.
+    private func commitWork(_ fixture: Fixture) async throws {
+        try fixture.disk.write("work.txt", "work\n", in: fixture.workspace.path)
+        try await fixture.disk.commitAll("work", in: fixture.workspace.path)
+        await refresh(fixture.project)
+    }
+
+    private func refresh(_ project: ProjectStore) async {
+        await project.refreshGit()
+        await project.agentFileCheckTask?.value
+    }
+
+    @Test("A workspace merged with git in a terminal carries its skill edit at the next refresh, with a notice")
+    func terminalMerge() async throws {
+        let fixture = try await fixture()
+        let (disk, project, workspace) = (fixture.disk, fixture.project, fixture.workspace)
+        let repo = disk.repo()
+        try disk.write(Self.skill, "one\ntwo\nthree\nfour\nfrom the workspace\n", in: workspace.path)
+        try await commitWork(fixture)
+        #expect(workspace.syncsAgentFiles)
+        #expect(read(Self.skill, in: repo) == "one\ntwo\nthree\nfour\n")
+        #expect(project.agentFilesCarry == nil)
+
+        _ = try await disk.git("merge", "--quiet", "--no-edit", try #require(workspace.branch), in: repo)
+        await refresh(project)
+        #expect(read(Self.skill, in: repo) == "one\ntwo\nthree\nfour\nfrom the workspace\n")
+        let notice = try #require(project.agentFilesCarry)
+        #expect(notice.copy == workspace.path)
+        #expect(notice.baseName == project.mainName)
+        #expect(notice.carry.carried == [AgentFileChange(path: Self.skill, kind: .modified)])
+        #expect(!notice.byUser)
+        project.agentFilesCarryShown()
+        #expect(project.agentFilesCarry == nil)
+    }
+
+    @Test("A conflict shows on the workspace and settles from the store")
+    func conflictSettles() async throws {
+        let fixture = try await fixture()
+        let (disk, project, workspace) = (fixture.disk, fixture.project, fixture.workspace)
+        let repo = disk.repo()
+        try disk.write(Self.skill, "one\nmain's\nthree\nfour\n", in: repo)
+        try disk.write(Self.skill, "one\nworkspace's\nthree\nfour\n", in: workspace.path)
+        try await commitWork(fixture)
+        _ = try await disk.git("merge", "--quiet", "--no-edit", try #require(workspace.branch), in: repo)
+        await refresh(project)
+        let conflict = AgentFileConflict(path: Self.skill, direction: .toBase, reason: .bothChanged)
+        #expect(workspace.agentFileConflicts == [conflict])
+        #expect(project.agentFilesCarry?.carry.conflicts == [conflict])
+        #expect(read(Self.skill, in: repo) == "one\nmain's\nthree\nfour\n")
+        let summary = try #require(await project.agentFilesSummary(of: workspace))
+        #expect(summary.conflicts == [conflict])
+        let versions = try #require(await project.agentFileVersions(of: Self.skill, in: workspace))
+        #expect(versions.base == Data("one\nmain's\nthree\nfour\n".utf8))
+
+        await project.resolveAgentFileConflict(conflict, in: workspace, choice: .useSource)
+        #expect(workspace.agentFileConflicts.isEmpty)
+        #expect(read(Self.skill, in: repo) == "one\nworkspace's\nthree\nfour\n")
+        #expect(project.agentFilesCarry?.byUser == true)
+    }
+
+    @Test("Carry now takes the edits without a merge")
+    func carryNow() async throws {
+        let fixture = try await fixture()
+        let (disk, project, workspace) = (fixture.disk, fixture.project, fixture.workspace)
+        let repo = disk.repo()
+        try disk.write(Self.skill, "carried now\n", in: workspace.path)
+        await project.carryAgentFiles(of: workspace, .toBase)
+        #expect(read(Self.skill, in: repo) == "carried now\n")
+        #expect(project.agentFilesCarry?.carry.carried == [AgentFileChange(path: Self.skill, kind: .modified)])
+        #expect(project.agentFilesCarry?.byUser == true)
+    }
+
+    // MARK: - Removals as before
+
+    @Test("Merge with Delete carries the skill edit before the folder goes, and still deletes")
+    func mergeAndDeleteCarries() async throws {
+        let fixture = try await fixture()
+        let (disk, project, workspace) = (fixture.disk, fixture.project, fixture.workspace)
+        let path = workspace.path
+        try disk.write(Self.skill, "one\ntwo\nthree\nfour\nmerged\n", in: path)
+        try await commitWork(fixture)
+        let review = disk.center.store(for: project)
+        await review.beginMerge(workspace)
+        await review.runMerge(.mergeCommit, deleteAfter: true)
+        #expect(!disk.exists(path))
+        #expect(read(Self.skill, in: disk.repo()) == "one\ntwo\nthree\nfour\nmerged\n")
+    }
+
+    @Test("Merge checks agent files first: one both sides changed in the same lines stops it, listed as an agent file")
+    func mergeStopsOnAgentFileConflict() async throws {
+        let fixture = try await fixture()
+        let (disk, project, workspace) = (fixture.disk, fixture.project, fixture.workspace)
+        let path = workspace.path
+        try disk.write(Self.skill, "one\nmain's\nthree\nfour\n", in: disk.repo())
+        try disk.write(Self.skill, "one\nworkspace's\nthree\nfour\n", in: path)
+        try await commitWork(fixture)
+        let review = disk.center.store(for: project)
+        await review.beginMerge(workspace)
+        await review.runMerge(.mergeCommit, deleteAfter: true)
+        guard case .conflict(let facts) = review.dialog else {
+            Issue.record("expected Can't merge cleanly, got \(String(describing: review.dialog))")
+            return
+        }
+        #expect(facts.files == [ConflictFile(path: Self.skill, conflicts: 1, isAgentFile: true)])
+        #expect(disk.exists(path))
+        #expect(!disk.exists(disk.repo().appending(path: "work.txt")))
+        #expect(read(Self.skill, in: disk.repo()) == "one\nmain's\nthree\nfour\n")
+    }
+
+    // MARK: - Review
+
+    /// Shows `workspace` in Review and waits for its changes, agent files among them.
+    private func review(_ workspace: WorkspaceModel, in fixture: Fixture) async -> ReviewStore {
+        let review = fixture.disk.center.store(for: fixture.project)
+        review.pick(workspace)
+        _ = await eventuallyOnDisk { review.target === workspace && !review.isLoading }
+        return review
+    }
+
+    @Test("Review of a workspace lists its changed agent files with a diff against the agreed version; main has none")
+    func reviewListsAgentFiles() async throws {
+        let fixture = try await fixture()
+        try fixture.disk.write(Self.skill, "one\ntwo\nthree\nfour\nfive\n", in: fixture.workspace.path)
+        await refresh(fixture.project)
+        let review = await review(fixture.workspace, in: fixture)
+        #expect(review.agentFiles.files.map(\.path) == [Self.skill])
+        #expect(review.agentFiles.files.first?.additions == 1)
+        #expect(review.agentFiles.baseName == fixture.project.mainName)
+        #expect(review.files.isEmpty)
+        // Nothing else changed: the agent file is the one shown.
+        #expect(review.selection?.file.path == Self.skill)
+        #expect(review.selection?.diff.hunks.flatMap(\.lines).filter { $0.kind == .added }.map(\.text) == ["five"])
+        #expect(review.selectedAgentConflict == nil)
+
+        review.pick(fixture.project.main)
+        _ = await eventuallyOnDisk { review.target === fixture.project.main && !review.isLoading }
+        #expect(review.agentFiles.files.isEmpty)
+    }
+
+    @Test("Merge counts the agent files it carried in its notice, with no notice of their own")
+    func mergeCountsAgentFiles() async throws {
+        let fixture = try await fixture()
+        try fixture.disk.write(Self.skill, "one\ntwo\nthree\nfour\nmerged\n", in: fixture.workspace.path)
+        try await commitWork(fixture)
+        let review = fixture.disk.center.store(for: fixture.project)
+        await review.beginMerge(fixture.workspace)
+        await review.runMerge(.mergeCommit, deleteAfter: false)
+        guard case .merged(_, _, _, _, _, _, _, let agentFiles) = review.notice else {
+            Issue.record("expected the merged notice, got \(String(describing: review.notice))")
+            return
+        }
+        #expect(agentFiles == 1)
+        #expect(fixture.project.agentFilesCarry == nil)
+        #expect(read(Self.skill, in: fixture.disk.repo()) == "one\ntwo\nthree\nfour\nmerged\n")
+    }
+
+    @Test(
+        "A file not carried after a merge outside Drakkar: Update project brings main's lines in with markers, Carry then takes it"
+    )
+    func conflictUpdateThenCarry() async throws {
+        let fixture = try await fixture()
+        let (disk, project, workspace) = (fixture.disk, fixture.project, fixture.workspace)
+        let repo = disk.repo()
+        try disk.write(Self.skill, "one\nmain's\nthree\nfour\n", in: repo)
+        try disk.write(Self.skill, "one\nworkspace's\nthree\nfour\n", in: workspace.path)
+        try await commitWork(fixture)
+        _ = try await disk.git("merge", "--quiet", "--no-edit", try #require(workspace.branch), in: repo)
+        await refresh(project)
+        let review = await review(workspace, in: fixture)
+        #expect(review.agentFiles.files.first?.kind == .conflicted)
+        review.select(Self.skill)
+        let conflict = try #require(review.selectedAgentConflict)
+        #expect(
+            AgentFileWording.notCarried(conflict, base: review.agentFiles.baseName).text
+                == "Not carried: \(project.mainName) changed the same lines of \(Self.skill)"
+        )
+
+        await review.bringBaseIntoAgentFile()
+        let joined = try #require(read(Self.skill, in: workspace.path))
+        #expect(joined.contains("<<<<<<<") && joined.contains("main's") && joined.contains("workspace's"))
+        #expect(workspace.agentFileConflicts.isEmpty)
+
+        try disk.write(Self.skill, "one\nboth\nthree\nfour\n", in: workspace.path)
+        await review.carryAgentFiles()
+        #expect(read(Self.skill, in: repo) == "one\nboth\nthree\nfour\n")
+        #expect(project.agentFilesCarry?.carry.carried == [AgentFileChange(path: Self.skill, kind: .modified)])
+    }
+
+    @Test("Main merged into the workspace brings main's agent-file lines in, the ones both changed between markers")
+    func baseMergedIntoCopyJoinsWithMarkers() async throws {
+        let fixture = try await fixture()
+        let (disk, project, workspace) = (fixture.disk, fixture.project, fixture.workspace)
+        let repo = disk.repo()
+        try disk.write(Self.skill, "one\nmain's\nthree\nfour\n", in: repo)
+        try disk.write(Self.skill, "one\nworkspace's\nthree\nfour\n", in: workspace.path)
+        try disk.write("main.txt", "main\n", in: repo)
+        try await disk.commitAll("main work", in: repo)
+        try await commitWork(fixture)
+        _ = try await disk.git("merge", "--quiet", "--no-edit", project.mainName, in: workspace.path)
+        await refresh(project)
+        let joined = try #require(read(Self.skill, in: workspace.path))
+        #expect(joined.contains("<<<<<<<") && joined.contains("main's") && joined.contains("workspace's"))
+        #expect(workspace.agentFileConflicts.isEmpty)
+        #expect(read(Self.skill, in: repo) == "one\nmain's\nthree\nfour\n")
+    }
+
+    @Test("Delete of an unmerged workspace goes as before; its agent-file edits go with it, main untouched")
+    func deleteUnmergedGoesAsBefore() async throws {
+        let fixture = try await fixture()
+        let (disk, project, workspace) = (fixture.disk, fixture.project, fixture.workspace)
+        let path = workspace.path
+        try disk.write(Self.skill, "unmerged\n", in: path)
+        let review = disk.center.store(for: project)
+        await review.beginDelete(workspace)
+        await review.runDelete(choice: try review.deleteDialog().defaultChoice)
+        #expect(!disk.exists(path))
+        #expect(read(Self.skill, in: disk.repo()) == "one\ntwo\nthree\nfour\n")
+    }
+
+    @Test("A project without agent files gets workspaces with nothing of them, as before")
+    func projectWithoutAgentFiles() async throws {
+        let disk = try await DiskWorkspaces()
+        await disk.app.start(launchDirectory: nil)
+        let project = await disk.open(disk.repo())
+        let workspace = try await disk.newWorkspace(in: project)
+        #expect(!workspace.syncsAgentFiles)
+        let gitdir = try await disk.git("rev-parse", "--absolute-git-dir", in: workspace.path)
+        #expect(!disk.exists(URL(filePath: gitdir).appending(path: AgentFilesRecord.folderName)))
+        let review = disk.center.store(for: project)
+        await review.beginDelete(workspace)
+        await review.runDelete(choice: try review.deleteDialog().defaultChoice)
+        #expect(!disk.exists(workspace.path))
+    }
+}

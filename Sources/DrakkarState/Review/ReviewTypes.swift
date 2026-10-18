@@ -478,6 +478,8 @@ package nonisolated struct ConflictFile: Sendable, Hashable {
     package var path: String
     /// Conflicting places in the file, `nil` when unknown.
     package var conflicts: Int?
+    /// True for an agent file (`CLAUDE.md`, `.claude/…`), which git does not merge: Drakkar carries it.
+    package var isAgentFile = false
 }
 
 /// What the "Can't merge cleanly" dialog shows.
@@ -780,7 +782,7 @@ package nonisolated enum ReviewNotice: Sendable, Hashable {
     /// A clean merge; `stash` names the stash commit when the uncommitted changes could not come back.
     /// `target` is the branch it went into. `undo` brings back a workspace the merge deleted into the
     /// trash, as Undo of a Delete does; the merge stays. `nil` when nothing was deleted or the folders
-    /// were erased.
+    /// were erased. `agentFiles` counts the agent files the merge carried into the target.
     case merged(
         name: String,
         target: String,
@@ -788,7 +790,8 @@ package nonisolated enum ReviewNotice: Sendable, Hashable {
         files: Int,
         workspaceDeleted: Bool,
         stash: String?,
-        undo: DeleteUndo? = nil
+        undo: DeleteUndo? = nil,
+        agentFiles: Int = 0
     )
     case failure(title: String, detail: String)
     /// Delete went through: `ws-3 deleted`, or with something to tell, such as a branch that stays;

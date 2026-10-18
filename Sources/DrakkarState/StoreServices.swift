@@ -47,6 +47,8 @@ package struct StoreServices: Sendable {
     package var flowCommands: any ProcessRunner
     /// Reads the command line of the program running in a pane, for "Close the pane?".
     package var commandLines: any ProcessCommandLines
+    /// Carries the edits of the copies' own agent files to and from their bases.
+    package var agentFiles: any AgentFilesSyncing
 
     package init(
         git: any GitClient,
@@ -72,7 +74,8 @@ package struct StoreServices: Sendable {
         flowPlugins: (any FlowPlugins)? = nil,
         flowImports: (any FlowPluginImports)? = nil,
         flowCommands: any ProcessRunner = SystemProcessRunner(),
-        commandLines: any ProcessCommandLines = SystemProcessCommandLines()
+        commandLines: any ProcessCommandLines = SystemProcessCommandLines(),
+        agentFiles: (any AgentFilesSyncing)? = nil
     ) {
         self.git = git
         fetcher = RepositoryFetcher(git: git)
@@ -99,6 +102,7 @@ package struct StoreServices: Sendable {
         self.flowImports = flowImports
         self.flowCommands = flowCommands
         self.commandLines = commandLines
+        self.agentFiles = agentFiles ?? AgentFilesSync(git: git)
     }
 
     /// Drops the entry `<common dir>/worktrees/<id>/` with `WorktreeAdmin`, which first checks that it

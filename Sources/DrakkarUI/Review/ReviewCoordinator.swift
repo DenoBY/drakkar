@@ -328,7 +328,7 @@ private final class Presenter {
                 detail: (isDraft ? "Draft · " : "") + "\(remote) → \(base)",
                 actionTitle: "Open in browser"
             ) { NSWorkspace.shared.open(url) }
-        case .merged(let name, let target, let commits, let files, let deleted, let stash, let undo):
+        case .merged(let name, let target, let commits, let files, let deleted, let stash, let undo, let agentFiles):
             width = deleted || stash != nil ? ReviewMetrics.wideNotice : Metrics.noticeWidth
             // A workspace the merge deleted comes back with the same Undo as after Delete (`Git.dc.html`,
             // "Undo после Merge с удалением"); the merge stays.
@@ -341,10 +341,12 @@ private final class Presenter {
                 project?.isGitLogOpen = true
             }
             view = NoticeView(
-                dot: .done,
+                mark: .dot(.done),
                 title: "Merged \(name) into \(target)",
                 detail: Self.mergedDetail(commits: commits, files: files, deleted: deleted, stash: stash),
-                links: (undoLink.map { [$0] } ?? []) + [gitLog]
+                links: (undoLink.map { [$0] } ?? []) + [gitLog],
+                // The agent files the merge carried (`Git.dc.html`, agent files, section 3); none, no line.
+                footnote: agentFiles > 0 ? "Agent files updated: \(agentFiles)" : nil
             )
             if undo != nil {
                 view.pausesOnHover = true

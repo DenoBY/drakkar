@@ -259,6 +259,7 @@ extension ReviewStore {
         let workspace = facts.workspace
         guard await isAsShown(facts, generation: generation) else { return }
         if facts.into.isParent, await !parentIsClean(facts, generation: generation) { return }
+        if workspace.syncsAgentFiles, await !agentFilesMergeCleanly(facts, generation: generation) { return }
         let outcome: MergeOutcome
         do {
             outcome = try await project.services.git.merge(
@@ -302,6 +303,44 @@ extension ReviewStore {
         }
     }
 
+    /// Checks the workspace's agent files before anything is merged: ones both it and the target changed
+    /// in the same lines stop the merge as code conflicts do, listed with them in "Can't merge cleanly".
+    ///
+    /// - Returns: True when they join cleanly; false with the conflict dialog shown, or when the dialog
+    ///   was closed meanwhile.
+    private func agentFilesMergeCleanly(_ facts: MergeFacts, generation: Int) async -> Bool {
+        guard let project else { return false }
+        let agentFiles = await project.agentFileMergeConflicts(of: facts.workspace)
+        // Re-check after await: the dialog may have been closed or the workspace deleted meanwhile.
+        guard dialogGeneration == generation, isCurrent(facts.workspace) else { return false }
+        guard !agentFiles.isEmpty else { return true }
+        var code: [ConflictFile] = []
+        if let check = try? await project.services.git.checkMerge(facts.branch, into: "HEAD", in: facts.into.folder),
+            !check.isClean
+        {
+            code = await conflictFiles(
+                check.conflictedPaths,
+                branch: facts.branch,
+                counted: true,
+                in: facts.into.folder
+            )
+        }
+        guard dialogGeneration == generation else { return false }
+        show(
+            .conflict(
+                ConflictFacts(
+                    workspace: facts.workspace,
+                    branch: facts.branch,
+                    target: facts.target,
+                    files: code + agentFiles,
+                    withUncommittedChanges: false,
+                    folder: facts.into.folder
+                )
+            )
+        )
+        return false
+    }
+
     /// Marks the workspace merged, deletes it when asked and tells how it went.
     private func finishMerged(
         _ facts: MergeFacts,
@@ -312,6 +351,8 @@ extension ReviewStore {
         guard let project else { return }
         // A rebase gives the branch new commits; the other ways merged the tip the dialog showed.
         await markMerged(facts.workspace, tip: way == .rebase ? nil : facts.tip, into: facts.into)
+        var agentFiles = 0
+        if facts.workspace.syncsAgentFiles { agentFiles = await carryAgentFiles(of: facts.workspace) }
         var stash: String?
         if case .keptInStash(let commit) = uncommitted { stash = commit }
         // From here on a notice is the Delete's: one shown before must not pass for it.
@@ -319,7 +360,7 @@ extension ReviewStore {
         let deleted = deleteAfter ? await deleteAfterMerge(way, facts: facts) : false
         if !deleteAfter || deleted || notice == nil {
             // A workspace gone meanwhile leaves no notice of a Delete: the merge itself is told.
-            tellMerged(facts, deleted: deleted, stash: stash)
+            tellMerged(facts, deleted: deleted, stash: stash, agentFiles: agentFiles)
         } else if let stash, case .failure(let title, let detail)? = notice {
             // A Delete that did not go through keeps its notice of why, with the stash the merge left.
             notice = .failure(title: title, detail: detail + Self.stashSentence(stash))
@@ -330,7 +371,7 @@ extension ReviewStore {
 
     /// Says the merge went through, unless the Delete after it has something to tell (a failed teardown,
     /// a branch that stays): its notice stays, with the stash the merge left the changes in.
-    private func tellMerged(_ facts: MergeFacts, deleted: Bool, stash: String?) {
+    private func tellMerged(_ facts: MergeFacts, deleted: Bool, stash: String?, agentFiles: Int) {
         if deleted, case .deleted(let title, let detail, let teardownFailed, let output, let undo)? = notice,
             teardownFailed || !detail.isEmpty
         {
@@ -354,8 +395,23 @@ extension ReviewStore {
             files: facts.fileCount,
             workspaceDeleted: deleted,
             stash: stash,
-            undo: undo
+            undo: undo,
+            agentFiles: agentFiles
         )
+    }
+
+    /// Carries the merged workspace's agent files into the target now, so the merged notice can count
+    /// them; a carry that left conflicts keeps its own notice, which names them.
+    ///
+    /// - Returns: The files carried, 0 when none were or the carry has a notice of its own.
+    private func carryAgentFiles(of workspace: WorkspaceModel) async -> Int {
+        guard let project else { return 0 }
+        await project.syncAgentFiles(of: workspace)
+        guard let shown = project.agentFilesCarry, shown.copy == workspace.path, shown.carry.direction == .toBase,
+            shown.carry.conflicts.isEmpty
+        else { return 0 }
+        project.agentFilesCarryShown()
+        return shown.carry.carried.count
     }
 
     /// ` Your changes stay in stash abcdef1.`, added to a Delete notice after a merge that kept them there.
@@ -472,6 +528,16 @@ extension ReviewStore {
     /// inside the workspace that hold work or are busy keep it: that needs the Delete dialog.
     private func deleteAfterMerge(_ way: MergeWay, facts: MergeFacts) async -> Bool {
         let workspace = facts.workspace
+        // Its agent files go to the target before its folder does; a conflict among them keeps it.
+        if let conflicts = await project?.syncAgentFiles(of: workspace), !conflicts.isEmpty {
+            let files = conflicts.map(\.path).joined(separator: ", ")
+            // AGENT FILES in its Review shows the conflict and settles it.
+            notice = .failure(
+                title: "Merged; \(workspace.name) kept",
+                detail: "agent file conflict: \(files). Settle it in Review."
+            )
+            return false
+        }
         let changed: String?
         var mergedTip = way == .squash ? facts.tip : nil
         do {

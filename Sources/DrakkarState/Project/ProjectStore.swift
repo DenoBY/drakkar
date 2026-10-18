@@ -84,6 +84,9 @@ package final class ProjectStore: Identifiable {
     package var hasUncommittedChanges: Bool { uncommittedCount > 0 }
     /// The latest notice; the window shows it and calls ``noticeShown()``.
     package internal(set) var notice: ProjectNotice?
+    /// The latest carry of a copy's agent files that wrote something or left a conflict; the window
+    /// shows it and calls ``agentFilesCarryShown()``.
+    package internal(set) var agentFilesCarry: AgentFilesCarryNotice?
     /// True once the user let the project's language servers run; mirrors its saved preferences.
     package internal(set) var languageServersAllowed = false
 
@@ -131,6 +134,9 @@ package final class ProjectStore: Identifiable {
     /// Subagents' copies to check for removal, by normalized path; one task checks them in turn.
     @ObservationIgnored var pendingSubagentChecks: Set<String> = []
     @ObservationIgnored var subagentCheckTask: Task<Void, Never>?
+    /// Copies whose agent files to check for a merge either way, by normalized path; one task checks them in turn.
+    @ObservationIgnored var pendingAgentFileChecks: Set<String> = []
+    @ObservationIgnored var agentFileCheckTask: Task<Void, Never>?
     /// Agents' copies the last quit check found Drakkar's own work in, by normalized path
     /// (``checkCopiesStoppedByQuit()``).
     @ObservationIgnored var copiesStoppedByQuit: Set<String> = []
@@ -409,6 +415,7 @@ package final class ProjectStore: Identifiable {
         // A closed project removes nothing by itself: no window would show the notice or its Undo.
         mergeCheckTask?.cancel()
         subagentCheckTask?.cancel()
+        agentFileCheckTask?.cancel()
         repositoryRetry?.cancel()
         repositoryRetry = nil
         folderWatchTasks.values.forEach { $0.cancel() }
@@ -418,8 +425,10 @@ package final class ProjectStore: Identifiable {
         refreshTask = nil
         mergeCheckTask = nil
         subagentCheckTask = nil
+        agentFileCheckTask = nil
         pendingMergeChecks = []
         pendingSubagentChecks = []
+        pendingAgentFileChecks = []
     }
 
     /// Stops every pane: the project is closing.

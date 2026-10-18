@@ -60,6 +60,7 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
         var notes: [String: Int]
         var drafts: [String: String]
         var unversionedOpen: Bool
+        var conflicts: Set<String>
     }
 
     /// Shows `files`, highlighting `selected`; `notes` counts notes per path.
@@ -70,6 +71,7 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
     ///   - notes: Notes per path.
     ///   - drafts: The hint of the pencil of each path with a note draft, such as `Unsaved note on line 19`.
     ///   - unversionedOpen: True when the UNVERSIONED group shows its files.
+    ///   - conflicts: Paths whose row says `conflict` in place of `+a −d`: agent files not carried.
     ///   - resetFolds: Opens every folder again, as for another commit.
     func show(
         _ files: [ReviewFile],
@@ -77,6 +79,7 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
         notes: [String: Int] = [:],
         drafts: [String: String] = [:],
         unversionedOpen: Bool = false,
+        conflicts: Set<String> = [],
         resetFolds: Bool = false
     ) {
         if resetFolds {
@@ -88,7 +91,8 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
             selected: selected,
             notes: notes,
             drafts: drafts,
-            unversionedOpen: unversionedOpen
+            unversionedOpen: unversionedOpen,
+            conflicts: conflicts
         )
         if shown == wanted, !resetFolds { return }
         if selected != shown?.selected {
@@ -160,6 +164,7 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
                     depth: depth,
                     notes: shown.notes[file.path] ?? 0,
                     draft: shown.drafts[file.path],
+                    isConflict: shown.conflicts.contains(file.path),
                     highlight: lit
                 )
                 fileRow.onSelect = { [weak self] in self?.pick(row, select: true, byClick: true) }
@@ -584,7 +589,7 @@ private final class FileRow: TreeRow {
     private let stat: TextLabel
     private let depth: Int
 
-    init(_ file: ReviewFile, depth: Int, notes: Int, draft: String?, highlight: RGBA?) {
+    init(_ file: ReviewFile, depth: Int, notes: Int, draft: String?, isConflict: Bool, highlight: RGBA?) {
         self.depth = depth
         icon = FileIconView(FileIconContent(fileName: file.name))
         icon.isIgnored = GitColors.dimsIcon(file.kind)
@@ -592,7 +597,9 @@ private final class FileRow: TreeRow {
         self.notes =
             notes > 0 ? TextLabel("● \(notes)", style: DesignTokens.Text.monoSmall, color: Theme.Color.accentText) : nil
         self.draft = draft.map { DraftMark(hint: $0) }
-        if let standIn = file.countsStandIn {
+        if isConflict {
+            stat = TextLabel("conflict", style: DesignTokens.Text.monoSmall, color: Theme.Color.statusError)
+        } else if let standIn = file.countsStandIn {
             stat = TextLabel(standIn, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
         } else {
             let color = highlight != nil ? Theme.Color.textBody : Theme.Color.textMuted
