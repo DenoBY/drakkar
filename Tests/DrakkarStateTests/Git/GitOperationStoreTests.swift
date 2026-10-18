@@ -343,4 +343,56 @@ struct OperationTextTests {
             OperationText.skipHint(rebase) == "Nothing to skip: git stopped at an exec or break line, not on a commit"
         )
     }
+
+    private func rebase(headName: String, branch: String?) -> GitOperation {
+        GitOperation(
+            kind: .rebase(step: 2, total: 3),
+            branch: branch,
+            incoming: "release",
+            incomingCommit: "abc",
+            origHead: "def",
+            headName: headName,
+            unmergedPaths: ["a.py"],
+            conflictedPaths: ["a.py"]
+        )
+    }
+
+    @Test("While a rebase detaches HEAD, the main checkout and its Commit window name the branch being rebased")
+    func rebaseNamesItsBranch() async {
+        let stop = rebase(headName: "refs/heads/main", branch: "main")
+        let harness = Harness(repository: FakeRepository(branch: nil, unmerged: ["a.py"], operation: stop))
+        let project = await harness.open()
+        #expect(project.main.branch == nil)
+        #expect(project.mainName == "main")
+        let store = CommitStore(project: project, services: .fake, allFiles: false, message: nil)
+        await store.load()
+        #expect(store.branch == "main")
+
+        await store.abortOperation(stop)
+        // Abort puts git back on main, as `git rebase --abort` does.
+        harness.git.repository.withLock {
+            $0.branch = "main"
+            $0.unmerged = []
+        }
+        await project.refreshGit()
+        #expect(project.inProgress == nil)
+        #expect(project.main.branch == "main")
+        #expect(project.mainName == "main")
+        #expect(store.branch == "main")
+    }
+
+    @Test("A detached HEAD with nothing in progress, or a rebase begun on one, is named HEAD")
+    func detachedHeadStaysHEAD() async {
+        let harness = Harness(repository: FakeRepository(branch: nil))
+        let project = await harness.open()
+        #expect(project.inProgress == nil)
+        #expect(project.mainName == "HEAD")
+        let store = CommitStore(project: project, services: .fake, allFiles: false, message: nil)
+        #expect(store.branch == "HEAD")
+
+        harness.git.repository.withLock { $0.operation = self.rebase(headName: "detached HEAD", branch: nil) }
+        await project.refreshGit()
+        #expect(project.inProgress != nil)
+        #expect(project.mainName == "HEAD")
+    }
 }

@@ -5,8 +5,9 @@ import DrakkarUI
 import Foundation
 
 /// A rebase of main stopped on a conflict at its second commit of three, as `Commit.dc.html` draws it:
-/// `main · rebasing 2/3` in the title bar, the yellow bar in the Commit window with Abort · Skip ·
-/// Continue, Commit grey; Abort asks and puts main back on the commit it was on.
+/// `main · rebasing 2/3` in the title bar, `main` under YOUR BRANCH and in the Commit window though HEAD is
+/// detached, the yellow bar there with Abort · Skip · Continue, Commit grey; Abort asks and puts main back
+/// on the commit it was on.
 ///
 /// Drakkar starts no rebase that conflicts (Update project undoes its own), so git starts it.
 enum RebaseInProgressScenario {
@@ -43,19 +44,26 @@ enum RebaseInProgressScenario {
         }
         let window = try s.found(opened, "the project window")
 
-        try await s.step("Look at the branch in the title bar") {
+        try await s.step("Look at the branch in the title bar and under YOUR BRANCH") {
         } expect: {
             try ScenarioCheckFailure.requireEqual(
                 try s.ui.titleBranch(in: window).text,
                 "main · rebasing 2/3",
                 "the title bar"
             )
+            // HEAD is detached, but the branch being rebased is the one the user sees on the board.
+            try ScenarioCheckFailure.requireEqual(try s.ui.mainRowTexts(in: window).first, "main", "YOUR BRANCH")
         }
 
         try await s.step("Press ⌘K (Commit…)") {
             try s.user.press("k", .command, in: window)
         } expect: {
             let dialog = try s.ui.requireDialog("Commit to", in: window)
+            try ScenarioCheckFailure.requireEqual(
+                try s.ui.branchTitleTexts(in: dialog).first,
+                "main",
+                "the branch Commit goes to"
+            )
             let bar = try s.ui.requireOperationBar(stopped, in: window)
             try s.check(bar.isDescendant(of: dialog), "the bar in the Commit window", got: "elsewhere")
             for (title, enabled) in [("Abort", true), ("Skip", true), ("Continue", false)] {
@@ -98,6 +106,13 @@ enum RebaseInProgressScenario {
             try s.check(status.isEmpty, "git status clean", got: status)
             try s.check(s.ui.operationBar(in: window) == nil, "no bar", got: s.ui.operationBar(in: window)?.text ?? "")
             try ScenarioCheckFailure.requireEqual(try s.ui.titleBranch(in: window).text, "main", "the title bar")
+            try ScenarioCheckFailure.requireEqual(try s.ui.mainRowTexts(in: window).first, "main", "YOUR BRANCH")
+            let commit = try s.ui.requireDialog("Commit to", in: window)
+            try ScenarioCheckFailure.requireEqual(
+                try s.ui.branchTitleTexts(in: commit).first,
+                "main",
+                "the branch Commit goes to"
+            )
         }
         await s.shot("aborted", of: window)
     }
