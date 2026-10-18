@@ -241,17 +241,62 @@ struct AgentFilesEndToEndTests {
         #expect(read(Self.skill, in: repo) == "one\nmain's\nthree\nfour\n")
     }
 
-    @Test("Delete of an unmerged workspace goes as before; its agent-file edits go with it, main untouched")
-    func deleteUnmergedGoesAsBefore() async throws {
+    @Test("Delete of an unmerged workspace lists its agent-file edits and goes only with the tick, main untouched")
+    func deleteUnmergedAsksForAgentFiles() async throws {
         let fixture = try await fixture()
         let (disk, project, workspace) = (fixture.disk, fixture.project, fixture.workspace)
         let path = workspace.path
         try disk.write(Self.skill, "unmerged\n", in: path)
         let review = disk.center.store(for: project)
         await review.beginDelete(workspace)
-        await review.runDelete(choice: try review.deleteDialog().defaultChoice)
+        let facts = try review.deleteDialog()
+        #expect(facts.lostAgentFiles.map(\.summary) == ["1 agent file not carried to main"])
+        #expect(facts.lostAgentFiles.map(\.paths) == [[Self.skill]])
+        await review.runDelete(choice: facts.defaultChoice)
+        #expect(disk.exists(path))
+        var choice = try review.deleteDialog().defaultChoice
+        choice.confirmedLosingWork = true
+        await review.runDelete(choice: choice)
         #expect(!disk.exists(path))
         #expect(read(Self.skill, in: disk.repo()) == "one\ntwo\nthree\nfour\n")
+    }
+
+    @Test("Delete of a workspace without agent-file edits asks nothing about them, as before")
+    func deleteWithoutAgentFileEdits() async throws {
+        let fixture = try await fixture()
+        let (disk, project, workspace) = (fixture.disk, fixture.project, fixture.workspace)
+        let review = disk.center.store(for: project)
+        await review.beginDelete(workspace)
+        let facts = try review.deleteDialog()
+        #expect(facts.lostAgentFiles.isEmpty)
+        await review.runDelete(choice: facts.defaultChoice)
+        #expect(!disk.exists(workspace.path))
+    }
+
+    @Test("Merge with Delete keeps the workspace when its agent files cannot be read, and says so")
+    func mergeAndDeleteKeepsUnreadAgentFiles() async throws {
+        let fixture = try await fixture()
+        let (disk, project, workspace) = (fixture.disk, fixture.project, fixture.workspace)
+        let path = workspace.path
+        try await commitWork(fixture)
+        let skills = path.appending(path: ".claude/skills/build", directoryHint: .isDirectory)
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: skills.path(percentEncoded: false))
+        let review = disk.center.store(for: project)
+        await review.beginMerge(workspace)
+        await review.runMerge(.mergeCommit, deleteAfter: true)
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o755],
+            ofItemAtPath: skills.path(percentEncoded: false)
+        )
+        #expect(disk.exists(path))
+        #expect(disk.exists(disk.repo().appending(path: "work.txt")))
+        #expect(
+            review.notice
+                == .failure(
+                    title: "Merged; \(workspace.name) kept",
+                    detail: "Agent files could not be read. See them in Review."
+                )
+        )
     }
 
     @Test("A project without agent files gets workspaces with nothing of them, as before")

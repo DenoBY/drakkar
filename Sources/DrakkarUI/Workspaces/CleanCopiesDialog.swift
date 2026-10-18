@@ -85,7 +85,8 @@ struct CleanCopiesDialog {
     }
 
     /// The words after a staying copy's name: lines green and red, else what else it holds, muted; then
-    /// `· 2 agent files` for agent-file edits not carried, or `2 agent files` when they are all it holds.
+    /// `· 2 agent files` for agent-file edits not carried, or `2 agent files` when they are all it holds
+    /// (`agent files could not be read` when they were not read).
     static func counts(of reason: StayingCopy.Reason) -> [(String, RGBA)] {
         switch reason {
         case .inUse:
@@ -99,8 +100,13 @@ struct CleanCopiesDialog {
                 uncommitted: uncommitted,
                 commits: commits
             )
-            guard agentFiles > 0 else { return code }
-            let files = agentFiles == 1 ? "1 agent file" : "\(agentFiles) agent files"
+            guard agentFiles.keepsCopy else { return code }
+            let files =
+                switch agentFiles.count {
+                case nil: "agent files could not be read"
+                case 1?: "1 agent file"
+                case let count?: "\(count) agent files"
+                }
             return code + [(code.isEmpty ? files : "· " + files, Theme.Color.textMuted)]
         }
     }

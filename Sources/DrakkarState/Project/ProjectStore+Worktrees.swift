@@ -527,7 +527,7 @@ extension ProjectStore {
         var unique: Int?
         var ahead: Int?
         var changesInParent = false
-        var agentFileEdits = 0
+        var agentFileEdits = AgentFileEdits.none
         do {
             let inside = inventory.map { nested(in: $0, of: copy.path) } ?? []
             let status = try await git.status(in: copy.path).excluding(nested: inside)

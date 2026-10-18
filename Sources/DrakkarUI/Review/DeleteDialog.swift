@@ -76,7 +76,7 @@ final class DeleteDialog {
     /// True when Delete loses work only "Delete this work too" agrees to: the lost entries, or an agent's
     /// copy's agent-file edits, which git does not see.
     private var needsWorkTick: Bool {
-        !lostEntries.isEmpty || facts.lostAgentFiles != nil
+        !lostEntries.isEmpty || !facts.lostAgentFiles.isEmpty
     }
 
     private var isLinked: Bool { facts.link != nil }
@@ -501,8 +501,8 @@ final class DeleteDialog {
         return "\(name) lives in \(projects). Delete \(copies), or unlink them and keep \(kept) as ordinary workspaces."
     }
 
-    /// `⚠ 3 uncommitted files in ws-4: app/Auth.php, …   Review`, unsent notes first, an agent's copy's
-    /// `⚠ 2 agent files not carried to main: CLAUDE.md, .claude/skills/…   Review` last.
+    /// `⚠ 3 uncommitted files in ws-4: app/Auth.php, …   Review`, unsent notes first, agent-file edits
+    /// last: `⚠ 2 agent files in agent-7c02 not carried to ws-4: CLAUDE.md, .claude/skills/…   Review`.
     private func lostRows() -> [NSView] {
         var rows: [NSView] = []
         let font = DesignTokens.Text.body.nsFont
@@ -564,20 +564,15 @@ final class DeleteDialog {
                 )
             }
         }
-        if let lost = facts.lostAgentFiles {
-            rows.append(row(agentFilesText(lost, font: font), review: facts.workspace.path))
+        for lost in facts.lostAgentFiles {
+            rows.append(row(agentFilesText(lost, font: font), review: lost.worktree))
         }
         return rows
     }
 
     private func agentFilesText(_ lost: LostAgentFiles, font: NSFont) -> RichText {
         let shown = lost.paths.prefix(2).joined(separator: ", ") + (lost.paths.count > 2 ? ", …" : "")
-        let text = RichText().add(
-            ReviewNaming.plural(lost.count, "agent file", "agent files") + " not carried to \(lost.base)"
-                + (shown.isEmpty ? "" : ": "),
-            font,
-            Theme.Color.textBody
-        )
+        let text = RichText().add(lost.summary + (shown.isEmpty ? "" : ": "), font, Theme.Color.textBody)
         if !shown.isEmpty { text.add(shown, DesignTokens.Text.monoSmall.nsFont, Theme.Color.textMuted) }
         return text
     }

@@ -251,7 +251,7 @@ package final class WorkspaceModel: Identifiable {
     package internal(set) var changesInParent = false
     /// Agent files an agent's copy changed and did not carry into its parent, read with
     /// ``uncommittedCount``: they keep the copy like uncommitted files.
-    package internal(set) var agentFileEdits = 0
+    package internal(set) var agentFileEdits = AgentFileEdits.none
     /// True once a merge check saw the branch with commits its parent's branch lacked: its own work,
     /// so nothing ahead later means it was merged, even by a fast-forward.
     @ObservationIgnored private(set) var wasAhead = false
@@ -417,7 +417,7 @@ package final class WorkspaceModel: Identifiable {
         if self.changesInParent != changesInParent { self.changesInParent = changesInParent }
     }
 
-    func update(agentFileEdits: Int) {
+    func update(agentFileEdits: AgentFileEdits) {
         if self.agentFileEdits != agentFileEdits { self.agentFileEdits = agentFileEdits }
     }
 

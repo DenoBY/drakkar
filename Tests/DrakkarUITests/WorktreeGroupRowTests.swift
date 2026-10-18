@@ -92,7 +92,7 @@ struct AgentWorktreeRowAccessibilityTests {
 @MainActor
 @Suite("Clean up's copies with work that stay")
 struct CleanCopiesStayingTests {
-    private func words(_ additions: Int, _ deletions: Int, uncommitted: Int = 0, commits: Int = 0, agentFiles: Int)
+    private func words(_ additions: Int, _ deletions: Int, uncommitted: Int = 0, commits: Int = 0, agentFiles: Int?)
         -> String
     {
         let reason = StayingCopy.Reason.work(
@@ -100,7 +100,7 @@ struct CleanCopiesStayingTests {
             deletions: deletions,
             uncommitted: uncommitted,
             commits: commits,
-            agentFiles: agentFiles
+            agentFiles: agentFiles.map { count in .files((0..<count).map { "f\($0)" }) } ?? .unreadable
         )
         return CleanCopiesDialog.counts(of: reason).map(\.0).joined(separator: " ")
     }
@@ -114,5 +114,7 @@ struct CleanCopiesStayingTests {
         #expect(words(5, 1, agentFiles: 0) == "+5 −1")
         #expect(words(0, 0, commits: 1, agentFiles: 0) == "1 commit")
         #expect(words(0, 0, agentFiles: 0) == "")
+        #expect(words(0, 0, agentFiles: nil) == "agent files could not be read")
+        #expect(words(5, 1, agentFiles: nil) == "+5 −1 · agent files could not be read")
     }
 }

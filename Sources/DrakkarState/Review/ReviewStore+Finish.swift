@@ -579,6 +579,17 @@ extension ReviewStore {
             )
             return false
         }
+        // Edits a carry left behind, or files it could not read, would go with the folder unasked.
+        if !removal.lostAgentFiles.isEmpty {
+            let lost = removal.lostAgentFiles.map { lost in
+                lost.summary + (lost.paths.isEmpty ? "" : ": " + lost.paths.joined(separator: ", ")) + "."
+            }
+            notice = .failure(
+                title: "Merged; \(workspace.name) kept",
+                detail: (lost + ["See them in Review."]).joined(separator: " ")
+            )
+            return false
+        }
         let choice = removal.confirmingOwnWork(removal.defaultChoice)
         guard case .success(.steps(let steps)) = removal.snapshot.plan(choice) else {
             notice = .failure(

@@ -13,7 +13,7 @@ package struct StayingCopy: Hashable {
         case locked(String)
         /// It holds what its parent lacks: lines, uncommitted files, commits or agent-file edits not
         /// carried there.
-        case work(additions: Int, deletions: Int, uncommitted: Int, commits: Int, agentFiles: Int)
+        case work(additions: Int, deletions: Int, uncommitted: Int, commits: Int, agentFiles: AgentFileEdits)
     }
 
     package var name: String
@@ -156,12 +156,24 @@ extension ProjectStore {
         case .locked(let note):
             return note
         case .work(let additions, let deletions, let uncommitted, let commits, let agentFiles):
-            let files = plural(agentFiles, "agent file", "agent files")
             // The code first, as without agent files; after it the base goes without saying.
-            let andFiles = agentFiles > 0 ? " and \(files) not carried" : ""
+            let andFiles: String
+            let alone: String?
+            switch agentFiles.count {
+            case nil:
+                andFiles = "; its agent files could not be read"
+                alone = "its agent files could not be read"
+            case 0?:
+                andFiles = ""
+                alone = nil
+            case let count?:
+                let files = plural(count, "agent file", "agent files")
+                andFiles = " and \(files) not carried"
+                alone = "\(files) not carried to \(parentBranch)"
+            }
             if uncommitted > 0 { return plural(uncommitted, "uncommitted file", "uncommitted files") + andFiles }
             if commits > 0 { return plural(commits, "commit", "commits") + " not in \(parentBranch)" + andFiles }
-            if agentFiles > 0, additions == 0, deletions == 0 { return "\(files) not carried to \(parentBranch)" }
+            if let alone, additions == 0, deletions == 0 { return alone }
             return "+\(additions) −\(deletions) not in \(parentBranch)" + andFiles
         }
     }
@@ -267,7 +279,7 @@ extension ProjectStore {
         defer { finishingByUser.remove(key) }
         // Its merged agent files go to its parent first; edits still not carried keep it.
         await syncAgentFiles(of: copy)
-        guard await uncarriedAgentFiles(of: copy) == 0 else { return .changed }
+        guard await !uncarriedAgentFiles(of: copy).keepsCopy else { return .changed }
         var snapshot: RemovalSnapshot
         let changesOnly: Bool
         do {

@@ -494,15 +494,32 @@ package struct ConflictFacts {
     package var folder: URL
 }
 
-/// The agent files an unmerged agent's copy changed and did not carry to its base: git holds none of
+/// The agent-file edits a Delete loses with one worktree, not carried to its base: git holds none of
 /// them, so they go with its folder.
 package struct LostAgentFiles: Hashable {
-    /// How many; 1 with no paths when they could not be read.
-    package var count: Int
-    /// Their paths in the copy, the shallow first: `CLAUDE.md`, `.claude/skills/build/SKILL.md`.
-    package var paths: [String]
-    /// The name of the checkout they were not carried to, such as `main`.
+    /// The worktree that holds them.
+    package var worktree: URL
+    /// Its name, as the rows name it: `agent-7c02`, `ws-4`.
+    package var name: String
+    /// True for the worktree the user deletes, which the row does not name.
+    package var isTarget: Bool
+    /// The edits, never none.
+    package var edits: AgentFileEdits
+    /// The name of the checkout they were not carried to: `main`, `ws-4`.
     package var base: String
+
+    /// `2 agent files not carried to main`, `2 agent files in agent-7c02 not carried to ws-4`,
+    /// `Agent files could not be read`, `Agent files in agent-7c02 could not be read`.
+    package var summary: String {
+        let place = isTarget ? "" : " in \(name)"
+        guard let count = edits.count else { return "Agent files\(place) could not be read" }
+        return ReviewNaming.plural(count, "agent file", "agent files") + "\(place) not carried to \(base)"
+    }
+
+    /// The edited files' paths; empty when they could not be read.
+    package var paths: [String] {
+        if case .files(let paths) = edits { paths } else { [] }
+    }
 }
 
 /// What the Delete workspace dialog shows.
@@ -538,9 +555,9 @@ package struct DeleteFacts {
     package var defaultChoice: RemovalChoice
     /// What was read, for the check before anything is removed.
     var snapshot: RemovalSnapshot
-    /// The agent-file edits an agent's copy loses, which "Delete this work too" must agree to; `nil`
-    /// for any other worktree and for a copy that loses none (a merged one's are carried first).
-    package var lostAgentFiles: LostAgentFiles?
+    /// The agent-file edits the removal loses, the worktrees inside first, which "Delete this work too"
+    /// must agree to; empty when it loses none (a merged worktree's are carried first).
+    package var lostAgentFiles: [LostAgentFiles] = []
 
     /// Commits `Delete the branch too` would lose: the branch's commits on no other branch and not on origin.
     package var lostWithBranch: Int { removed.uniqueCommits }
@@ -584,12 +601,19 @@ package struct DeleteFacts {
     /// Returns the agent-file edits these facts lose that `old`, the facts the dialog showed, did not,
     /// `nil` when there are none: the user has not agreed to lose them.
     func agentFilesChange(since old: DeleteFacts) -> String? {
-        guard let lost = lostAgentFiles else { return nil }
-        let shown = Set(old.lostAgentFiles?.paths ?? [])
-        let added = lost.paths.filter { !shown.contains($0) }
-        if !added.isEmpty { return "New agent-file edits in \(workspace.name): " + added.joined(separator: ", ") }
-        guard lost.count > old.lostAgentFiles?.count ?? 0 else { return nil }
-        return "\(workspace.name) has new agent-file edits."
+        for lost in lostAgentFiles {
+            let key = PathKey.normalized(lost.worktree)
+            let before = old.lostAgentFiles.first { PathKey.normalized($0.worktree) == key }
+            guard let count = lost.edits.count else {
+                if before?.edits == .unreadable { continue }
+                return "Agent files of \(lost.name) could not be read."
+            }
+            let shown = Set(before?.paths ?? [])
+            let added = lost.paths.filter { !shown.contains($0) }
+            if !added.isEmpty { return "New agent-file edits in \(lost.name): " + added.joined(separator: ", ") }
+            if count > before?.edits.count ?? 0 { return "\(lost.name) has new agent-file edits." }
+        }
+        return nil
     }
 
     /// Returns `choice` agreeing to lose the workspace's own uncommitted files when the worktrees inside
