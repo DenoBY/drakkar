@@ -269,6 +269,11 @@ package final class WorkspaceModel: Identifiable {
     /// that branch: the same target then reaching that very commit means a merge, a reset of the branch
     /// does not.
     @ObservationIgnored private(set) var aheadTip: (commit: String, target: String)?
+    /// True when the copy has its own agent files Drakkar carries to and from its base, as the last
+    /// check found; false for the main checkout and copies made with links or without a record.
+    package internal(set) var syncsAgentFiles = false
+    /// Agent files a carry could not write because both sides changed them, as the last check found.
+    package internal(set) var agentFileConflicts: [AgentFileConflict] = []
     /// Counts the git reads of the copy that a change on disk or a git action asked for.
     ///
     /// Review reads its changes again when it moves: a new file, a commit or an edit that leaves the

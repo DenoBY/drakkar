@@ -137,6 +137,18 @@ package protocol GitClient: Sendable {
     /// last is where it was made. Empty when the reflog is off.
     func reflogTips(of name: String, in repository: URL) async throws -> [String]
 
+    /// Returns HEAD's reflog of the worktree `repository`, newest first, up to `depth` entries; empty when
+    /// it has none.
+    func headReflog(depth: Int, in repository: URL) async throws -> [ReflogEntry]
+
+    /// Returns the commit `name` points to; `nil` when it names none.
+    func revision(_ name: String, in repository: URL) async throws -> String?
+
+    /// Joins the changes from `base` to `other` into `current` line by line (`git merge-file -p`).
+    ///
+    /// - Returns: The joined text when no change overlaps, `nil` when some do.
+    func mergeFile(current: URL, base: URL, other: URL, in repository: URL) async throws -> Data?
+
     // MARK: - Remotes
 
     /// Fetches all remotes and prunes deleted remote branches.
@@ -286,6 +298,17 @@ package protocol GitClient: Sendable {
 }
 
 extension GitClient {
+    /// No reflog: clients without one, such as test fakes, never show a commit made in a copy.
+    package func headReflog(depth: Int, in repository: URL) async throws -> [ReflogEntry] { [] }
+
+    /// The commit of `name` as its merge base with itself: clients without a cheaper way, such as test fakes.
+    package func revision(_ name: String, in repository: URL) async throws -> String? {
+        try await mergeBase(name, name, in: repository)
+    }
+
+    /// Never joins: clients without `git merge-file`, such as test fakes, report every overlap.
+    package func mergeFile(current: URL, base: URL, other: URL, in repository: URL) async throws -> Data? { nil }
+
     /// Returns the changes of the parsed diff: clients without a cheaper way, such as test fakes, read it.
     package func changedFiles(_ target: DiffTarget, in repository: URL) async throws -> [FileChange] {
         try await diff(target, paths: [], contextLines: 0, in: repository).map(\.change)

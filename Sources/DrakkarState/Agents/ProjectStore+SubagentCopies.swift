@@ -344,6 +344,8 @@ extension ProjectStore {
                     commitsBeyondParent: beyond
                 )
             else { return }
+            // Its merged agent files go to its parent before its folder does; ones left unsettled keep it.
+            guard await syncAgentFiles(of: copy) else { return }
             // No tab of the copy shows the processes its agent left there, so those of Drakkar's tabs count.
             let busy = await services.occupancy.busyReasons(of: [entry], own: .tabProcesses).values.joined()
             // Re-check after await: the subagent, a tab or a process may have come back to the copy,

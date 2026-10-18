@@ -6,8 +6,9 @@ import Foundation
 ///
 /// `worktree-create` replaces Claude Code's own `git worktree add`: it adds the copy under
 /// `DRAKKAR_AGENT_WORKTREES` on `drakkar/<name>` from the workspace HEAD and leaves a marker with
-/// `createdBy: subagent` in its gitdir, so the inventory shows it under its workspace, and links the
-/// main checkout's ignored `CLAUDE.md` and `.claude/` into it (``ClaudeFileLinks``). Without the
+/// `createdBy: subagent` in its gitdir, so the inventory shows it under its workspace, and gives it
+/// its own copy of the ignored `CLAUDE.md` and `.claude/` of the checkout it is made from, with the
+/// snapshot Drakkar carries their edits against (``AgentFileCopies``). Without the
 /// variable, or when that fails, it falls back to Claude Code's place `<main>/.claude/worktrees/<name>`
 /// on `worktree-<name>`. Claude Code takes the last line of stdout as the path, and a failed hook
 /// fails the whole `Agent` call, so the script prints only the path and fails only when no copy could
@@ -180,7 +181,7 @@ package enum WorktreeHooks {
           } >"$gitdir/drakkar.json.tmp" && mv -f "$gitdir/drakkar.json.tmp" "$gitdir/drakkar.json"
         }
 
-        \#(ClaudeFileLinks.shellFunction)
+        \#(AgentFileCopies.shellFunction)
 
         made=
         folder=${DRAKKAR_AGENT_WORKTREES-}
@@ -202,7 +203,7 @@ package enum WorktreeHooks {
           add || fail "git worktree add failed"
         fi
         mark || printf 'drakkar worktree-create: marker not written\n' >&2
-        link_claude_files "$main" "$path" >&2
+        provide_agent_files "$top" "$path" >&2
         printf '%s\n' "$path"
 
         """#

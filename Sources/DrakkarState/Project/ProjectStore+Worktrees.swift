@@ -378,6 +378,7 @@ extension ProjectStore {
             await updateCounts(of: copy, base: main.branch ?? "HEAD")
         }
         scheduleMergeChecks(after: [copy])
+        scheduleAgentFileChecks(after: [copy])
     }
 
     /// The ref the linked workspace `copy` belongs to was made from; `nil` outside a link.

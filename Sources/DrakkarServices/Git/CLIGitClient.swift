@@ -484,6 +484,19 @@ package struct CLIGitClient: GitClient {
         return output.split(whereSeparator: \.isNewline).map(String.init)
     }
 
+    package func headReflog(depth: Int, in repository: URL) async throws -> [ReflogEntry] {
+        // HEAD that never moved has no reflog: git exits 128.
+        let result = try await git(GitParser.headReflogArguments(depth: depth), in: repository, accepting: [0, 128])
+        return result.succeeded ? GitParser.headReflog(result.stdoutText) : []
+    }
+
+    package func mergeFile(current: URL, base: URL, other: URL, in repository: URL) async throws -> Data? {
+        let files = [current, base, other].map { $0.path(percentEncoded: false) }
+        // The exit status counts the overlaps, up to 127; above that it is an error.
+        let result = try await git(["merge-file", "-p", "--"] + files, in: repository, accepting: Set(0...127))
+        return result.succeeded ? result.stdout : nil
+    }
+
     private func refExists(_ ref: String, in repository: URL) async throws -> Bool {
         try await git(["show-ref", "--verify", "--quiet", ref], in: repository, accepting: [0, 1]).succeeded
     }
@@ -619,8 +632,7 @@ package struct CLIGitClient: GitClient {
         throw GitError.updateConflicted(paths: conflicted)
     }
 
-    /// The commit `name` points to, such as `FETCH_HEAD`; `nil` when there is none.
-    func revision(_ name: String, in repository: URL) async throws -> String? {
+    package func revision(_ name: String, in repository: URL) async throws -> String? {
         let result = try await git(["rev-parse", "--verify", "--quiet", name], in: repository, accepting: [0, 1])
         return result.succeeded ? Self.trimmed(result) : nil
     }

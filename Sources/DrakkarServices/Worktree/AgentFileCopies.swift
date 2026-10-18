@@ -1,0 +1,189 @@
+import DrakkarCore
+import Foundation
+import os
+
+/// Gives a new workspace or agent copy its own copy of the agent files (``AgentFileSet``) that git
+/// ignores, from its base, and records them as the snapshot ``AgentFilesSync`` carries edits against.
+///
+/// `git worktree add` checks out tracked files only, so a project that keeps `CLAUDE.md` and `.claude/`
+/// out of git gave its copies no instructions or skills. One POSIX `sh` function does it for both ways a
+/// copy is made: ``GitWorktreeManager`` runs it for a workspace, and `worktree-create`
+/// (``WorktreeHooks``) carries it for an agent copy, which Claude Code makes without Drakkar.
+///
+/// Everything it writes is a copy (a clone where the disk can), so an agent in the copy edits only the
+/// copy's files; the main checkout's change only when ``AgentFilesSync`` carries a merged copy's edits.
+enum AgentFileCopies {
+    private static let log = Logger(subsystem: "dev.drakkar", category: "worktree")
+
+    /// `provide_agent_files <base> <new copy>`: never fails, says nothing on stdout.
+    ///
+    /// The base is the checkout the copy is made from: the main checkout, or a workspace whose own agent
+    /// files have a record. A workspace without one (made with links by an earlier Drakkar, or by hand)
+    /// gives way to the main checkout, and the copy gets no record: it is never synced.
+    ///
+    /// A file root such as `CLAUDE.md` is taken when git ignores it in both and the copy does not track
+    /// it; it is copied when the base has it and the copy has nothing by that name. A folder root such as
+    /// `.claude` is never one link or copy: git's `.claude/` pattern matches only folders. The copy gets a
+    /// real folder, kept only when git ignores it there too, and in it a copy of each entry of the
+    /// base's it lacks, except the set's never-carried ones (Claude Code's `worktrees`, the per-workspace
+    /// `settings.local.json` the copy step copies). A folder with tracked files (a branch keeps part of
+    /// it in git) gets nothing, so what an agent adds there stays visible to git; a copy inside the
+    /// base's folder root (Claude Code's own place) gets no folder root: that would loop.
+    ///
+    /// The snapshot holds what the copy starts with of each entry the base has, the copy step's version
+    /// where it made one, in `<gitdir>/drakkar-agent-files/` beside Drakkar's marker, with `state.json`
+    /// (``AgentFilesRecord``): the copy's HEAD, where it forked from the base's HEAD. A copy that already
+    /// has the folder (one reused) is left as it is.
+    static let shellFunction = #"""
+        provide_agent_files() {
+          af_base=$(cd "$1" 2>/dev/null && pwd -P) || return 0
+          af_copy=$(cd "$2" 2>/dev/null && pwd -P) || return 0
+          af_common=$(git -C "$af_copy" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 0
+          af_main=$(cd "$(dirname "$af_common")" 2>/dev/null && pwd -P) || return 0
+          af_gitdir=$(git -C "$af_copy" rev-parse --absolute-git-dir 2>/dev/null) || return 0
+          af_store=$af_gitdir/\#(AgentFilesRecord.folderName)
+          [ ! -e "$af_store" ] && [ ! -L "$af_store" ] || return 0
+          af_sync=1
+          if [ "$af_base" != "$af_main" ]; then
+            af_base_gitdir=$(git -C "$af_base" rev-parse --absolute-git-dir 2>/dev/null) || af_base_gitdir=
+            if [ -z "$af_base_gitdir" ] || [ ! -f "$af_base_gitdir/\#(AgentFilesRecord.folderName)/\#(AgentFilesRecord.fileName)" ]; then
+              af_base=$af_main
+              af_sync=
+            fi
+          fi
+          af_new=$af_store.new
+          rm -rf "$af_new"
+          af_snapshot=$af_new/\#(AgentFilesRecord.snapshotFolder)
+          mkdir -p "$af_snapshot" || return 0
+          af_roots=
+          for af_root in \#(roots); do
+            if [ -d "$af_base/$af_root" ]; then
+              provide_agent_folder "$af_root" && af_roots="$af_roots $af_root"
+            else
+              provide_agent_file "$af_root" && af_roots="$af_roots $af_root"
+            fi
+          done
+          if [ -z "$af_sync" ] || [ -z "$af_roots" ]; then
+            rm -rf "$af_new"
+            return 0
+          fi
+          af_tip=$(git -C "$af_copy" rev-parse --verify --quiet HEAD) || af_tip=
+          af_head=$(git -C "$af_base" rev-parse --verify --quiet HEAD) || af_head=
+          af_fork=
+          if [ -n "$af_tip" ] && [ -n "$af_head" ]; then
+            af_fork=$(git -C "$af_copy" merge-base "$af_tip" "$af_head" 2>/dev/null) || af_fork=
+          fi
+          af_list=
+          for af_root in $af_roots; do
+            af_list="$af_list${af_list:+, }$(agent_files_json "$af_root")"
+          done
+          {
+            printf '{\n'
+            printf '  "agent" : "\#(files.agent)",\n'
+            printf '  "base" : %s,\n' "$(agent_files_json "$af_base")"
+            printf '  "baseTip" : %s,\n' "$(agent_files_json "$af_fork")"
+            printf '  "copyTip" : %s,\n' "$(agent_files_json "$af_tip")"
+            printf '  "roots" : [%s],\n' "$af_list"
+            printf '  "version" : \#(AgentFilesRecord.currentVersion)\n'
+            printf '}\n'
+          } >"$af_new/\#(AgentFilesRecord.fileName)" && mv "$af_new" "$af_store" || rm -rf "$af_new"
+          return 0
+        }
+
+        agent_files_json() {
+          printf '"%s"' "$(printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"
+        }
+
+        # Copies $1 to $2 as it is, links included; a clone where the disk can (cp falls back to a copy).
+        agent_files_copy() {
+          cp -cpPR "$1" "$2" 2>/dev/null
+        }
+
+        provide_agent_file() {
+          git -C "$af_base" check-ignore -q -- "$1" && git -C "$af_copy" check-ignore -q -- "$1" || return 1
+          [ -z "$(git -C "$af_copy" ls-files -- ":(literal)$1")" ] || return 1
+          if [ -e "$af_base/$1" ] || [ -L "$af_base/$1" ]; then
+            if [ ! -e "$af_copy/$1" ] && [ ! -L "$af_copy/$1" ]; then
+              agent_files_copy "$af_base/$1" "$af_copy/$1"
+            fi
+            agent_files_copy "$af_copy/$1" "$af_snapshot/$1"
+          fi
+          return 0
+        }
+
+        provide_agent_folder() {
+          af_source=$af_base/$1
+          af_folder=$af_copy/$1
+          af_real=$(cd "$af_source" && pwd -P) || return 1
+          case $af_copy/ in
+            "$af_source"/* | "$af_real"/*) return 1 ;;
+          esac
+          git -C "$af_base" check-ignore -q -- "$1" || return 1
+          if [ -L "$af_folder" ]; then
+            return 1
+          elif [ -e "$af_folder" ]; then
+            [ -d "$af_folder" ] && [ -z "$(git -C "$af_copy" ls-files -- ":(literal)$1")" ] || return 1
+            git -C "$af_copy" check-ignore -q -- "$1" || return 1
+          else
+            mkdir "$af_folder" || return 1
+            if ! git -C "$af_copy" check-ignore -q -- "$1"; then
+              rmdir "$af_folder"
+              return 1
+            fi
+          fi
+          mkdir "$af_snapshot/$1" || return 1
+          for af_entry in "$af_source"/* "$af_source"/.[!.]* "$af_source"/..?*; do
+            af_name=${af_entry##*/}
+            [ -e "$af_entry" ] || [ -L "$af_entry" ] || continue
+            case $1/$af_name in
+              \#(neverCopied)) continue ;;
+            esac
+            if [ ! -e "$af_folder/$af_name" ] && [ ! -L "$af_folder/$af_name" ]; then
+              agent_files_copy "$af_entry" "$af_folder/$af_name"
+            fi
+            agent_files_copy "$af_folder/$af_name" "$af_snapshot/$1/$af_name"
+          done
+          # A folder root that is a link in the base is copied, but its edits would go through the link.
+          [ ! -L "$af_source" ]
+        }
+        """#
+
+    /// The agent whose files the copies get: only Claude in this version.
+    private static let files = AgentFileSet.claude
+
+    private static var roots: String { files.roots.joined(separator: " ") }
+
+    /// `case` patterns of the entries a folder root's copy leaves out.
+    private static var neverCopied: String {
+        (files.neverCarried + files.ignoredNames.sorted().map { "*/" + $0 }).joined(separator: " | ")
+    }
+
+    /// Runs ``shellFunction`` for a workspace that was just added.
+    ///
+    /// - Parameters:
+    ///   - base: The checkout it was made from: the main checkout or the parent workspace.
+    ///   - copy: The new worktree.
+    ///   - runner: Runs `/bin/sh`.
+    @concurrent
+    static func provide(from base: URL, into copy: URL, runner: any ProcessRunner) async {
+        let script = shellFunction + "\nprovide_agent_files \"$1\" \"$2\"\n"
+        do {
+            let result = try await runner.run(
+                ProcessRequest(
+                    executable: "/bin/sh",
+                    arguments: [
+                        "-c", script, "sh", base.path(percentEncoded: false), copy.path(percentEncoded: false),
+                    ],
+                    environment: ["GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0"],
+                    timeout: .seconds(120)
+                )
+            )
+            if !result.succeeded {
+                log.error("Copying the agent files failed: \(result.stderrText, privacy: .private)")
+            }
+        } catch {
+            // Claude in the workspace then runs without the ignored instructions, as before the copies.
+            log.error("Copying the agent files failed: \(error.localizedDescription, privacy: .private)")
+        }
+    }
+}

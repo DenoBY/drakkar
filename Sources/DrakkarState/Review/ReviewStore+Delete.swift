@@ -472,6 +472,10 @@ extension ReviewStore {
         link: WorkspaceLink? = nil
     ) async -> Bool {
         guard let project, isCurrent(workspace) else { return false }
+        // A merged workspace's agent files go to its base before the folder does; an unmerged one's go with it.
+        await project.syncAgentFiles(of: workspace)
+        // Re-check after await: the workspace may have gone meanwhile.
+        guard isCurrent(workspace) else { return false }
         // Read before anything goes: the target is the parent's branch while the parent is listed.
         let mergedInto = snapshot.forcesVerifiedTip(choice) ? mergeTarget(of: workspace).branch : nil
         let keys = Set(snapshot.members.map { PathKey.normalized($0.path) })

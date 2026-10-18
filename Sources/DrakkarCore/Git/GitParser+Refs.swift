@@ -1,5 +1,16 @@
 import Foundation
 
+/// One move of a ref in its reflog: the commit it moved to and git's subject, such as `commit: Fix`.
+package struct ReflogEntry: Sendable, Hashable {
+    package var commit: String
+    package var subject: String
+
+    package init(commit: String, subject: String) {
+        self.commit = commit
+        self.subject = subject
+    }
+}
+
 /// A local branch, remote branch or tag from `git for-each-ref`.
 package struct BranchRef: Sendable, Hashable {
     /// Short name: `main`, `origin/main`, `v1.0`.
@@ -76,6 +87,14 @@ extension GitParser {
     /// entries.
     package static func headReflogArguments(depth: Int) -> [String] {
         ["log", "--walk-reflogs", "-z", "--format=%H%x00%gs", "--max-count=\(depth)", "HEAD", "--"]
+    }
+
+    /// Parses HEAD's reflog as ``headReflogArguments(depth:)`` prints it, newest first.
+    package static func headReflog(_ output: String) -> [ReflogEntry] {
+        let tokens = nulFields(output)
+        return stride(from: 0, to: tokens.count - 1, by: 2).map {
+            ReflogEntry(commit: tokens[$0], subject: tokens[$0 + 1])
+        }
     }
 
     /// Parses HEAD's reflog during a stopped rebase for where its last step left HEAD, when something else

@@ -27,7 +27,7 @@ struct WorkspaceCopier: Sendable {
     /// A folder holding a `.git` entry (a nested repository, an agent's worktree) is never copied,
     /// even inside a matched folder such as `.claude/`: it is listed in the failures with
     /// ``nestedRepositoryReason``. A path the workspace already has, or has under a link (such as one
-    /// ``ClaudeFileLinks`` made), is left alone.
+    /// an earlier Drakkar made to the main checkout's `.claude`), is left alone.
     ///
     /// - Parameters:
     ///   - patterns: Patterns relative to the project root.

@@ -1,0 +1,448 @@
+import DrakkarCore
+import Foundation
+import Testing
+
+@testable import DrakkarServices
+
+/// A workspace's own agent files go into the main checkout when git says its branch was merged there,
+/// and the main checkout's come into the workspace when the workspace took the main branch in.
+@Suite("Agent files sync", .enabled(if: TempRepository.gitAvailable, "git is not installed"))
+struct AgentFilesSyncTests {
+    static let skill = ".claude/skills/build/SKILL.md"
+    static let lines = "one\ntwo\nthree\nfour\nfive\nsix\nseven\n"
+
+    /// A repository that keeps `CLAUDE.md` and `.claude/` out of git, with a skill, an agent, local
+    /// settings and an old Claude Code copy on disk, and the manager that makes its workspaces.
+    final class Project {
+        let repo: TempRepository
+        let manager = GitWorktreeManager(git: TempRepository.client, runner: TempRepository.runner, shell: "/bin/sh")
+        let sync = AgentFilesSync(git: TempRepository.client)
+        let layout: WorktreeLayout
+        var base: AgentFilesBase { AgentFilesBase(folder: repo.url, ref: "main") }
+
+        init() async throws {
+            repo = try await TempRepository()
+            try repo.write(".gitignore", "CLAUDE.md\n.claude/\n")
+            try repo.write("README.md", "readme\n")
+            try await repo.commitAll("init")
+            try repo.write("CLAUDE.md", "Project rules\n")
+            try repo.write(AgentFilesSyncTests.skill, AgentFilesSyncTests.lines)
+            try repo.write(".claude/agents/reviewer.md", "reviewer\n")
+            try repo.write(".claude/settings.local.json", "{}\n")
+            try repo.write(".claude/worktrees/agent-old/file.txt", "old copy\n")
+            var settings = Settings()
+            settings.worktreesFolder = repo.sibling("root").path(percentEncoded: false)
+            layout = try await manager.layout(for: repo.url, settings: settings)
+        }
+
+        func workspace() async throws -> Workspace {
+            try await manager.create(
+                WorkspaceOptions(),
+                in: repo.url,
+                layout: layout,
+                preferences: ProjectPreferences(root: repo.url),
+                progress: nil
+            ).workspace
+        }
+
+        func check(_ workspace: Workspace, mergedTip: String? = nil) async -> AgentFilesCheck {
+            await sync.check(workspace.path, base: base, mergedTip: mergedTip)
+        }
+
+        /// Commits a file of its own in `workspace`, so its branch has work to merge.
+        func commitWork(in workspace: Workspace) async throws {
+            try repo.write("work-\(workspace.name).txt", "work\n", in: workspace.path)
+            try await repo.commitAll("work in \(workspace.name)", in: workspace.path)
+        }
+
+        /// Merges the branch of `workspace` into main in the main checkout, as git in a terminal would.
+        func mergeIntoMain(_ workspace: Workspace) async throws {
+            try await repo.git("merge", "--quiet", "--no-edit", workspace.branch ?? "HEAD")
+        }
+
+        func read(_ path: String, in folder: URL? = nil) -> String? {
+            repo.read(path, in: folder)
+        }
+    }
+
+    private static func edited(_ line: String, to text: String) -> String {
+        lines.replacingOccurrences(of: line + "\n", with: text + "\n")
+    }
+
+    private static func carry(of check: AgentFilesCheck) -> AgentFilesCarry? {
+        if case .carried(let carry) = check { return carry }
+        return nil
+    }
+
+    // MARK: - Into the base
+
+    @Test("Two workspaces that edit different parts of one skill both reach the main checkout once merged")
+    func differentPartsBothCarried() async throws {
+        let project = try await Project()
+        let first = try await project.workspace()
+        let second = try await project.workspace()
+        try project.repo.write(Self.skill, Self.edited("one", to: "ONE"), in: first.path)
+        try project.repo.write(Self.skill, Self.edited("seven", to: "SEVEN"), in: second.path)
+
+        try await project.commitWork(in: first)
+        #expect(await project.check(first) == .unchanged([]))
+        #expect(project.read(Self.skill) == Self.lines)
+        try await project.mergeIntoMain(first)
+        let carried = try #require(Self.carry(of: await project.check(first)))
+        #expect(carried.direction == .toBase)
+        #expect(carried.carried == [AgentFileChange(path: Self.skill, kind: .modified)])
+        #expect(project.read(Self.skill) == Self.edited("one", to: "ONE"))
+
+        try await project.commitWork(in: second)
+        _ = await project.check(second)
+        try await project.mergeIntoMain(second)
+        let joined = try #require(Self.carry(of: await project.check(second)))
+        #expect(joined.merged == [Self.skill])
+        #expect(joined.conflicts.isEmpty)
+        #expect(project.read(Self.skill) == "ONE\ntwo\nthree\nfour\nfive\nsix\nSEVEN\n")
+        // Carried once: a later check finds nothing new.
+        #expect(await project.check(second) == .unchanged([]))
+        #expect(await project.check(first) == .unchanged([]))
+    }
+
+    @Test("The second workspace that edits the same lines is a conflict and the main checkout keeps the first")
+    func sameLinesConflict() async throws {
+        let project = try await Project()
+        let first = try await project.workspace()
+        let second = try await project.workspace()
+        try project.repo.write(Self.skill, Self.edited("four", to: "first's"), in: first.path)
+        try project.repo.write(Self.skill, Self.edited("four", to: "second's"), in: second.path)
+        for workspace in [first, second] {
+            try await project.commitWork(in: workspace)
+            _ = await project.check(workspace)
+            try await project.mergeIntoMain(workspace)
+            _ = await project.check(workspace)
+        }
+        #expect(project.read(Self.skill) == Self.edited("four", to: "first's"))
+        let conflict = AgentFileConflict(path: Self.skill, direction: .toBase, reason: .bothChanged)
+        #expect(await project.sync.record(of: second.path)?.conflicts == [conflict])
+        #expect(await project.sync.summary(of: second.path)?.conflicts == [conflict])
+        let versions = try #require(await project.sync.versions(of: Self.skill, copy: second.path))
+        #expect(versions.snapshot == Data(Self.lines.utf8))
+        #expect(versions.copy == Data(Self.edited("four", to: "second's").utf8))
+        #expect(versions.base == Data(Self.edited("four", to: "first's").utf8))
+
+        // Retrying changes nothing while both still differ; taking the workspace's settles it.
+        let retried = try await project.sync.resolve(conflict, choice: .retry, copy: second.path, base: project.base)
+        #expect(retried.conflicts == [conflict])
+        let taken = try await project.sync.resolve(conflict, choice: .useSource, copy: second.path, base: project.base)
+        #expect(taken.conflicts.isEmpty)
+        #expect(project.read(Self.skill) == Self.edited("four", to: "second's"))
+        await #expect(throws: AgentFilesError.noConflict) {
+            try await project.sync.resolve(conflict, choice: .keepTarget, copy: second.path, base: project.base)
+        }
+    }
+
+    @Test("Keeping the base's version drops the workspace's change from the sync")
+    func keepTargetSettles() async throws {
+        let project = try await Project()
+        let first = try await project.workspace()
+        let second = try await project.workspace()
+        try project.repo.write(Self.skill, Self.edited("four", to: "first's"), in: first.path)
+        try project.repo.write(Self.skill, Self.edited("four", to: "second's"), in: second.path)
+        for workspace in [first, second] {
+            try await project.commitWork(in: workspace)
+            _ = await project.check(workspace)
+            try await project.mergeIntoMain(workspace)
+            _ = await project.check(workspace)
+        }
+        let conflict = AgentFileConflict(path: Self.skill, direction: .toBase, reason: .bothChanged)
+        let kept = try await project.sync.resolve(conflict, choice: .keepTarget, copy: second.path, base: project.base)
+        #expect(kept.conflicts.isEmpty)
+        #expect(project.read(Self.skill) == Self.edited("four", to: "first's"))
+        #expect(try await project.sync.carry(.toBase, copy: second.path, base: project.base).isEmpty)
+    }
+
+    @Test("A fast-forward merge in a terminal that Drakkar never saw coming is still detected")
+    func fastForwardFromTerminal() async throws {
+        let project = try await Project()
+        let workspace = try await project.workspace()
+        try project.repo.write("CLAUDE.md", "Project rules\nFrom the agent\n", in: workspace.path)
+        try await project.commitWork(in: workspace)
+        try await project.repo.git("merge", "--quiet", "--ff-only", workspace.branch ?? "HEAD")
+        let carried = try #require(Self.carry(of: await project.check(workspace)))
+        #expect(carried.carried == [AgentFileChange(path: "CLAUDE.md", kind: .modified)])
+        #expect(project.read("CLAUDE.md") == "Project rules\nFrom the agent\n")
+    }
+
+    @Test("A squash counts for the tip Drakkar saw merged; one in a terminal waits for Carry now")
+    func squashMerge() async throws {
+        let project = try await Project()
+        let workspace = try await project.workspace()
+        try project.repo.write(Self.skill, Self.edited("two", to: "squashed"), in: workspace.path)
+        try await project.commitWork(in: workspace)
+        _ = await project.check(workspace)
+        try await project.repo.git("merge", "--quiet", "--squash", workspace.branch ?? "HEAD")
+        try await project.repo.git("commit", "--quiet", "-m", "squash")
+        #expect(Self.carry(of: await project.check(workspace)) == nil)
+        #expect(project.read(Self.skill) == Self.lines)
+        let tip = try await project.repo.git("rev-parse", "HEAD", in: workspace.path)
+        #expect(Self.carry(of: await project.check(workspace, mergedTip: tip)) != nil)
+        #expect(project.read(Self.skill) == Self.edited("two", to: "squashed"))
+    }
+
+    @Test("A cherry-pick of main's commit, a commit and its revert, or a merge of main are not merged work")
+    func changesOnlyAreNotMerges() async throws {
+        let project = try await Project()
+        let workspace = try await project.workspace()
+        try project.repo.write(Self.skill, Self.edited("two", to: "not merged"), in: workspace.path)
+        try project.repo.write("main.txt", "main\n")
+        let picked = try await project.repo.commitAll("main's fix")
+        // -x: the same commit made again within a second would be main's very commit.
+        try await project.repo.git("cherry-pick", "-x", picked, in: workspace.path)
+        #expect(Self.carry(of: await project.check(workspace))?.direction != .toBase)
+        try project.repo.write("undone.txt", "undone\n", in: workspace.path)
+        try await project.repo.commitAll("undone", in: workspace.path)
+        try await project.repo.git("revert", "--no-edit", "HEAD", in: workspace.path)
+        #expect(Self.carry(of: await project.check(workspace))?.direction != .toBase)
+        try await project.repo.git("merge", "--quiet", "--no-edit", "main", in: workspace.path)
+        #expect(Self.carry(of: await project.check(workspace))?.direction != .toBase)
+        #expect(project.read(Self.skill) == Self.lines)
+    }
+
+    @Test("An agent file the copy cannot read stops the carry instead of deleting the base's")
+    func unreadableStops() async throws {
+        let project = try await Project()
+        let workspace = try await project.workspace()
+        let file = workspace.path.appending(path: ".claude/agents/reviewer.md").path(percentEncoded: false)
+        chmod(file, 0)
+        defer { chmod(file, 0o644) }
+        await #expect(throws: AgentFilesError.self) {
+            try await project.sync.carry(.toBase, copy: workspace.path, base: project.base)
+        }
+        #expect(project.read(".claude/agents/reviewer.md") == "reviewer\n")
+    }
+
+    @Test("A merged file keeps the permissions of the file it replaces")
+    func mergedKeepsMode() async throws {
+        let project = try await Project()
+        let workspace = try await project.workspace()
+        let file = project.repo.url.appending(path: Self.skill).path(percentEncoded: false)
+        try project.repo.write(Self.skill, Self.edited("one", to: "main's"))
+        chmod(file, 0o600)
+        try project.repo.write(Self.skill, Self.edited("seven", to: "workspace's"), in: workspace.path)
+        let carried = try await project.sync.carry(.toBase, copy: workspace.path, base: project.base)
+        #expect(carried.merged == [Self.skill])
+        var info = stat()
+        #expect(lstat(file, &info) == 0)
+        #expect(info.st_mode & 0o777 == 0o600)
+    }
+
+    @Test("Carry now takes the workspace's edits without a merge")
+    func carryNow() async throws {
+        let project = try await Project()
+        let workspace = try await project.workspace()
+        try project.repo.write(Self.skill, Self.edited("six", to: "now"), in: workspace.path)
+        let carried = try await project.sync.carry(.toBase, copy: workspace.path, base: project.base)
+        #expect(carried.carried == [AgentFileChange(path: Self.skill, kind: .modified)])
+        #expect(project.read(Self.skill) == Self.edited("six", to: "now"))
+        await #expect(throws: AgentFilesError.elsewhere(base: AgentFilesSync.realPath(project.repo.url))) {
+            try await project.sync.carry(
+                .toBase,
+                copy: workspace.path,
+                base: AgentFilesBase(folder: project.repo.sibling("other"), ref: "main")
+            )
+        }
+    }
+
+    @Test("New and deleted agent files are carried; a folder left empty goes too")
+    func newAndDeleted() async throws {
+        let project = try await Project()
+        let workspace = try await project.workspace()
+        try project.repo.write(".claude/skills/new/SKILL.md", "new skill\n", in: workspace.path)
+        try FileManager.default.removeItem(at: workspace.path.appending(path: ".claude/agents/reviewer.md"))
+        try await project.commitWork(in: workspace)
+        _ = await project.check(workspace)
+        try await project.mergeIntoMain(workspace)
+        let carried = try #require(Self.carry(of: await project.check(workspace)))
+        #expect(
+            carried.carried == [
+                AgentFileChange(path: ".claude/agents/reviewer.md", kind: .deleted),
+                AgentFileChange(path: ".claude/skills/new/SKILL.md", kind: .added),
+            ]
+        )
+        #expect(project.read(".claude/skills/new/SKILL.md") == "new skill\n")
+        #expect(!project.repo.exists(".claude/agents/reviewer.md"))
+        #expect(!project.repo.exists(".claude/agents"))
+        #expect(project.repo.exists(".claude/skills/build/SKILL.md"))
+    }
+
+    @Test("settings.local.json, Claude Code's worktrees and .DS_Store are never carried")
+    func neverCarried() async throws {
+        let project = try await Project()
+        let workspace = try await project.workspace()
+        try project.repo.write(".claude/settings.local.json", #"{"env": {"PORT": "41000"}}"#, in: workspace.path)
+        try project.repo.write(".claude/worktrees/agent-new/file.txt", "new copy\n", in: workspace.path)
+        try project.repo.write(".claude/skills/.DS_Store", "finder\n", in: workspace.path)
+        try project.repo.write(Self.skill, Self.edited("three", to: "carried"), in: workspace.path)
+        try await project.commitWork(in: workspace)
+        _ = await project.check(workspace)
+        try await project.mergeIntoMain(workspace)
+        let carried = try #require(Self.carry(of: await project.check(workspace)))
+        #expect(carried.carried.map(\.path) == [Self.skill])
+        #expect(project.read(".claude/settings.local.json") == "{}\n")
+        #expect(!project.repo.exists(".claude/worktrees/agent-new"))
+        #expect(project.read(".claude/worktrees/agent-old/file.txt") == "old copy\n")
+        #expect(!project.repo.exists(".claude/skills/.DS_Store"))
+    }
+
+    @Test("A binary file goes whole; changed on both sides it is a conflict and the base keeps its own")
+    func binaryWhole() async throws {
+        let project = try await Project()
+        try Data([0, 1, 2, 3]).write(to: project.repo.url.appending(path: ".claude/skills/build/icon.png"))
+        let first = try await project.workspace()
+        let second = try await project.workspace()
+        try Data([0, 9, 9, 9]).write(to: first.path.appending(path: ".claude/skills/build/icon.png"))
+        try Data([0, 7, 7, 7]).write(to: second.path.appending(path: ".claude/skills/build/icon.png"))
+        for workspace in [first, second] {
+            try await project.commitWork(in: workspace)
+            _ = await project.check(workspace)
+            try await project.mergeIntoMain(workspace)
+            _ = await project.check(workspace)
+        }
+        let icon = project.repo.url.appending(path: ".claude/skills/build/icon.png")
+        #expect(try Data(contentsOf: icon) == Data([0, 9, 9, 9]))
+        #expect(
+            await project.sync.record(of: second.path)?.conflicts == [
+                AgentFileConflict(path: ".claude/skills/build/icon.png", direction: .toBase, reason: .wholeFile)
+            ]
+        )
+    }
+
+    @Test("A carry never writes through a link in the base; the folder it points to is untouched")
+    func neverThroughLink() async throws {
+        let project = try await Project()
+        let workspace = try await project.workspace()
+        let outside = project.repo.sibling("shared agents")
+        try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+        try FileManager.default.removeItem(at: project.repo.url.appending(path: ".claude/agents"))
+        try FileManager.default.createSymbolicLink(
+            atPath: project.repo.url.path(percentEncoded: false) + "/.claude/agents",
+            withDestinationPath: outside.path(percentEncoded: false)
+        )
+        try project.repo.write(".claude/agents/new.md", "new agent\n", in: workspace.path)
+        let carried = try await project.sync.carry(.toBase, copy: workspace.path, base: project.base)
+        #expect(
+            carried.conflicts.contains(
+                AgentFileConflict(path: ".claude/agents/new.md", direction: .toBase, reason: .throughLink)
+            )
+        )
+        #expect(try FileManager.default.contentsOfDirectory(atPath: outside.path(percentEncoded: false)).isEmpty)
+    }
+
+    @Test("Two merged workspaces checked at once carry one after the other; both edits arrive")
+    func concurrentCarries() async throws {
+        let project = try await Project()
+        let first = try await project.workspace()
+        let second = try await project.workspace()
+        try project.repo.write(Self.skill, Self.edited("one", to: "ONE"), in: first.path)
+        try project.repo.write(Self.skill, Self.edited("seven", to: "SEVEN"), in: second.path)
+        for workspace in [first, second] {
+            try await project.commitWork(in: workspace)
+            _ = await project.check(workspace)
+        }
+        try await project.mergeIntoMain(first)
+        try await project.mergeIntoMain(second)
+        let sync = project.sync
+        let base = project.base
+        async let one = sync.check(first.path, base: base, mergedTip: nil)
+        async let two = sync.check(second.path, base: base, mergedTip: nil)
+        let results = await [one, two]
+        #expect(results.allSatisfy { Self.carry(of: $0)?.conflicts.isEmpty == true })
+        #expect(project.read(Self.skill) == "ONE\ntwo\nthree\nfour\nfive\nsix\nSEVEN\n")
+    }
+
+    // MARK: - From the base
+
+    @Test("Taking the main branch in brings the main checkout's agent-file edits into the workspace")
+    func updateBringsBase() async throws {
+        let project = try await Project()
+        let workspace = try await project.workspace()
+        try project.repo.write(Self.skill, Self.edited("seven", to: "workspace's"), in: workspace.path)
+        try project.repo.write(Self.skill, Self.edited("one", to: "main's"))
+        try project.repo.write(".claude/skills/lint/SKILL.md", "lint\n")
+        // An edit in the main checkout alone is not merged code: it stays there.
+        #expect(await project.check(workspace) == .unchanged([]))
+        #expect(project.read(Self.skill, in: workspace.path) == Self.edited("seven", to: "workspace's"))
+
+        try project.repo.write("main.txt", "main\n")
+        try await project.repo.commitAll("main moves on")
+        try await project.repo.git("merge", "--quiet", "--no-edit", "main", in: workspace.path)
+        let carried = try #require(Self.carry(of: await project.check(workspace)))
+        #expect(carried.direction == .fromBase)
+        #expect(project.read(Self.skill, in: workspace.path) == "main's\ntwo\nthree\nfour\nfive\nsix\nworkspace's\n")
+        #expect(project.read(".claude/skills/lint/SKILL.md", in: workspace.path) == "lint\n")
+        #expect(project.read(Self.skill) == Self.edited("one", to: "main's"))
+
+        // Merged back later, only the workspace's own change goes in.
+        try await project.commitWork(in: workspace)
+        _ = await project.check(workspace)
+        try await project.mergeIntoMain(workspace)
+        let back = try #require(Self.carry(of: await project.check(workspace)))
+        #expect(back.conflicts.isEmpty)
+        #expect(project.read(Self.skill) == "main's\ntwo\nthree\nfour\nfive\nsix\nworkspace's\n")
+    }
+
+    // MARK: - Not merged
+
+    @Test("A workspace deleted unmerged takes its agent files with it; the main checkout is untouched")
+    func deletedUnmerged() async throws {
+        let project = try await Project()
+        let workspace = try await project.workspace()
+        try project.repo.write(Self.skill, Self.edited("five", to: "lost"), in: workspace.path)
+        try project.repo.write("CLAUDE.md", "lost\n", in: workspace.path)
+        try await project.commitWork(in: workspace)
+        #expect(await project.check(workspace) == .unchanged([]))
+        try await TempRepository.client.removeWorktree(at: workspace.path, force: .dirty, in: project.repo.url)
+        #expect(!FileManager.default.fileExists(atPath: workspace.path.path(percentEncoded: false)))
+        #expect(project.read(Self.skill) == Self.lines)
+        #expect(project.read("CLAUDE.md") == "Project rules\n")
+    }
+
+    @Test("A commit reset away is not merged work: the workspace's agent files stay out of main")
+    func resetAwayIsNotMerged() async throws {
+        let project = try await Project()
+        let workspace = try await project.workspace()
+        try project.repo.write(Self.skill, Self.edited("five", to: "abandoned"), in: workspace.path)
+        try await project.commitWork(in: workspace)
+        #expect(await project.check(workspace) == .unchanged([]))
+        try project.repo.write("main.txt", "main\n")
+        try await project.repo.commitAll("main moves on")
+        try await project.repo.git("reset", "--quiet", "--hard", "main", in: workspace.path)
+        let check = await project.check(workspace)
+        #expect(Self.carry(of: check)?.direction != .toBase)
+        #expect(project.read(Self.skill) == Self.lines)
+        #expect(await project.sync.record(of: workspace.path)?.aheadTip == nil)
+    }
+
+    @Test("A workspace without own commits that took a fast-forward of main carries nothing into main")
+    func fastForwardIntoCopyIsNotAMerge() async throws {
+        let project = try await Project()
+        let workspace = try await project.workspace()
+        try project.repo.write(Self.skill, Self.edited("five", to: "not merged"), in: workspace.path)
+        try project.repo.write("main.txt", "main\n")
+        try await project.repo.commitAll("main moves on")
+        try await project.repo.git("merge", "--quiet", "--ff-only", "main", in: workspace.path)
+        let carried = try #require(Self.carry(of: await project.check(workspace)))
+        #expect(carried.direction == .fromBase)
+        #expect(project.read(Self.skill) == Self.lines)
+        #expect(project.read(Self.skill, in: workspace.path) == Self.edited("five", to: "not merged"))
+    }
+
+    @Test("Summary lists what the workspace and the main checkout changed since they agreed")
+    func summary() async throws {
+        let project = try await Project()
+        let workspace = try await project.workspace()
+        try project.repo.write(Self.skill, Self.edited("one", to: "x"), in: workspace.path)
+        try project.repo.write(".claude/agents/reviewer.md", "main's\n")
+        let summary = try #require(await project.sync.summary(of: workspace.path))
+        #expect(summary.copyChanges == [AgentFileChange(path: Self.skill, kind: .modified)])
+        #expect(summary.baseChanges == [AgentFileChange(path: ".claude/agents/reviewer.md", kind: .modified)])
+        #expect(summary.roots == ["CLAUDE.md", ".claude"])
+    }
+}
