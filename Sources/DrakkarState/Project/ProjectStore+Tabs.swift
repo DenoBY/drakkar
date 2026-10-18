@@ -182,7 +182,8 @@ extension ProjectStore {
     /// Adds a shell or claude pane next to the focused pane of the active tab, in the same copy.
     @discardableResult
     package func split(_ axis: SplitAxis, kind: AgentKind, in tab: TabModel? = nil) -> PaneModel? {
-        guard let tab = tab ?? activeTab, tab.content == .panes else { return nil }
+        // A retired tab's folder is gone: nothing new runs there.
+        guard let tab = tab ?? activeTab, tab.content == .panes, tab.retirement == nil else { return nil }
         let pane = PaneModel(kind: kind, directory: tab.workspacePath)
         tab.add(pane, beside: tab.focusedPane?.id, axis: axis)
         launch(pane, start: kind == .claude ? .new(sessionID: UUID()) : nil)
@@ -195,7 +196,7 @@ extension ProjectStore {
     ///
     /// - Returns: The new shell pane.
     package func openShellOnTheRight() -> PaneModel? {
-        if let tab = activeTab, tab.content == .panes {
+        if let tab = activeTab, tab.content == .panes, tab.retirement == nil {
             let pane = PaneModel(kind: .shell, directory: tab.workspacePath)
             tab.addRight(pane)
             launch(pane, start: nil)
@@ -592,7 +593,8 @@ extension ProjectStore {
 
     /// The agent ended; its last screen stays with Restart and Open shell here under it.
     package func paneExited(_ pane: PaneModel, code: Int32) {
-        if pane.isInShell {
+        // A retired agent typed in a shell stays the agent its strip names.
+        if pane.isInShell, pane.retirement == nil {
             commandFinished(in: pane)
             return
         }
@@ -625,7 +627,8 @@ extension ProjectStore {
 
     /// The terminal asks to close the pane: a shell exited, or a key was pressed after claude exited.
     package func paneRequestedClose(_ pane: PaneModel) {
-        guard let tab = tabs.first(where: { $0.panes[pane.id] === pane }) else { return }
+        // The shell a retired claude was typed in exits too: the strip stays until Close tab.
+        guard pane.retirement == nil, let tab = tabs.first(where: { $0.panes[pane.id] === pane }) else { return }
         if pane.kind == .claude, !pane.isInShell {
             // ↵ under the exit strip means Restart, as the strip says; under a retired agent's strip it
             // does nothing, so a stray Return keeps the last answer.
@@ -638,7 +641,7 @@ extension ProjectStore {
     /// A command in the pane's shell finished: a `claude` typed there is gone even if it never said
     /// goodbye (killed, crashed), so the pane is a shell again.
     package func commandFinished(in pane: PaneModel) {
-        guard pane.isInShell else { return }
+        guard pane.isInShell, pane.retirement == nil else { return }
         pane.leaveShell()
         app?.scheduleSave()
     }

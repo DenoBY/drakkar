@@ -18,6 +18,11 @@ package final class ReviewCenter {
     ///
     /// The UI fills it: only the terminal views hold the process.
     @ObservationIgnored package var endAgent: ((ProjectStore, PaneModel) -> Void)?
+    /// What runs in front of the shells of the given tabs, so a Delete no dialog asked about leaves
+    /// running programs alone.
+    ///
+    /// The UI fills it: only the terminal views know.
+    @ObservationIgnored package var foregrounds: (([TabModel]) -> [UUID: PaneForeground])?
     @ObservationIgnored private var stores: [ObjectIdentifier: ReviewStore] = [:]
 
     /// Creates the center with the services Review needs beyond the project's own.

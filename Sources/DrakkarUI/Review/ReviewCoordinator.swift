@@ -34,6 +34,9 @@ package final class ReviewCoordinator {
         center.endAgent = { [weak self] _, pane in
             self?.pool.existingTerminal(for: pane.id)?.hangUp()
         }
+        center.foregrounds = { [weak self] tabs in
+            self?.pool.foregrounds(in: tabs) ?? [:]
+        }
         hooks.review = { [weak self] project, workspace in
             self?.store(for: project).review(workspace)
         }

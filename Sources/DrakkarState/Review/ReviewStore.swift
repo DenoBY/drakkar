@@ -87,7 +87,7 @@ package final class ReviewStore {
     @ObservationIgnored private var requestedFile: String?
     /// Workspaces merged by their own agent with `delete`, by the id of that agent's pane: they go once
     /// its turn ends (``runDeferredDelete(afterTurnOf:)``).
-    @ObservationIgnored var deferredDeletes: [String: MergeFacts] = [:]
+    @ObservationIgnored var deferredDeletes: [String: DeferredDelete] = [:]
 
     static let log = Logger(subsystem: "dev.drakkar", category: "git")
     /// The remote whose default branch and branch copies are the found bases.

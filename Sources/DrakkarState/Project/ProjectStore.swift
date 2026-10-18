@@ -251,7 +251,9 @@ package final class ProjectStore: Identifiable {
 
     /// The working copy a tab runs in.
     package func workspace(of tab: TabModel) -> WorkspaceModel {
-        workspace(at: tab.workspacePath) ?? main
+        // A retired tab's workspace is gone; a new one made at the same path later is not its.
+        guard tab.retirement == nil else { return main }
+        return workspace(at: tab.workspacePath) ?? main
     }
 
     /// The working copy at `path`: the main checkout, a workspace, an agent's copy or an external worktree.

@@ -34,7 +34,7 @@ extension ProjectStore {
 
     /// True when `pane` can go to `destination`.
     package func canMove(_ pane: PaneModel, to destination: PaneDestination) -> Bool {
-        guard let source = tab(of: pane), source.content == .panes else { return false }
+        guard let source = tab(of: pane), source.content == .panes, source.retirement == nil else { return false }
         switch destination {
         case .newTabAfter(let anchorID), .newTabBefore(let anchorID):
             guard source.orderedPanes.count > 1, let anchor = tab(id: anchorID) else { return false }
@@ -157,7 +157,9 @@ extension ProjectStore {
     }
 
     private func isMoveTarget(_ candidate: TabModel, from source: TabModel) -> Bool {
+        // A retired tab neither gives nor takes panes: its folder is gone.
         candidate !== source && candidate.isOpen && candidate.content == .panes
-            && candidate.workspacePath == source.workspacePath
+            && candidate.workspacePath == source.workspacePath && candidate.retirement == nil
+            && source.retirement == nil
     }
 }

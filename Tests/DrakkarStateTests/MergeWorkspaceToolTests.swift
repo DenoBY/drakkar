@@ -279,6 +279,62 @@ struct MergeWorkspaceToolTests {
         #expect(fixture.project.tabs(for: fixture.workspace).first?.retirement == nil)
     }
 
+    @Test("At the turn's end a tab opened since the merge, or a Review dialog about it, keeps the workspace")
+    func ownDeleteKeptByNewWork() async throws {
+        let fixture = try await fixture()
+        let agent = fixture.ownAgent
+        _ = await merge(fixture, ["delete": true], by: agent)
+        let added = fixture.project.addTab(in: fixture.workspace.path, kind: .shell, start: nil)
+        fixture.disk.app.handle(HookEvent(name: .stop, sessionID: "ws", agentID: agent))
+        let review = fixture.review
+        #expect(await eventuallyOnDisk { review.deferredDeletes.isEmpty && !review.isRunning })
+        guard case .failure(let title, let detail)? = review.notice else {
+            Issue.record("expected the kept notice, got \(String(describing: review.notice))")
+            return
+        }
+        #expect(title == "Merged; \(fixture.workspace.name) kept")
+        #expect(detail == "A tab was opened in it after the merge.")
+        #expect(fixture.project.tabs.contains { $0 === added })
+        #expect(fixture.disk.exists(fixture.workspace.path))
+
+        fixture.project.removeTab(added)
+        try fixture.disk.write("more.txt", "more\n", in: fixture.workspace.path)
+        try await fixture.disk.commitAll("more", in: fixture.workspace.path)
+        await refresh(fixture.project)
+        _ = await merge(fixture, ["delete": true], by: agent)
+        await review.beginDelete(fixture.workspace)
+        fixture.disk.app.handle(HookEvent(name: .stop, sessionID: "ws", agentID: agent))
+        #expect(await eventuallyOnDisk { review.deferredDeletes.isEmpty && !review.isRunning })
+        guard case .failure(_, let reason)? = review.notice else { return }
+        #expect(reason == "It is open in Review's Delete dialog.")
+        #expect(fixture.disk.exists(fixture.workspace.path))
+    }
+
+    @Test("A retired tab takes no split and no pane, and a claude split into it gets no tools")
+    func retiredTabTakesNothing() async throws {
+        let fixture = try await fixture()
+        let project = fixture.project
+        let tab = try #require(project.tabs(for: fixture.workspace).first)
+        _ = await merge(fixture, ["delete": true], by: fixture.ownAgent)
+        fixture.disk.app.handle(HookEvent(name: .stop, sessionID: "ws", agentID: fixture.ownAgent))
+        #expect(await eventuallyOnDisk { !fixture.disk.exists(fixture.workspace.path) })
+        #expect(tab.retirement != nil)
+        #expect(project.split(.sideBySide, kind: .shell, in: tab) == nil)
+        project.activate(tab)
+        let shell = project.openShellOnTheRight()
+        #expect(shell.map { tab.panes[$0.id] == nil } ?? true)
+        #expect(project.workspace(of: tab).isMain)
+        let mainTab = try #require(project.mainTabs.first)
+        let pane = try #require(mainTab.orderedPanes.first)
+        #expect(!project.canMove(pane, to: .tab(tab.id)))
+        let list = await fixture.broker.call(
+            tool: DrakkarMCPTools.listWorkspaces,
+            arguments: [:],
+            agentID: fixture.ownAgent
+        )
+        #expect(list.isError)
+    }
+
     @Test("A retired pane's agent gets no tools: its workspace is gone")
     func retiredPaneHasNoTools() async throws {
         let fixture = try await fixture()
