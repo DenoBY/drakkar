@@ -469,6 +469,115 @@ struct SubagentCopiesTests {
         #expect(fixture.disk.exists(URL(filePath: path)))
     }
 
+    // MARK: - Agent files
+
+    private static let skill = ".claude/skills/build/SKILL.md"
+
+    /// Keeps `.claude/` out of git with a skill on disk, as Drakkar does: the copies get their own.
+    private func ignoreAgentFiles(_ fixture: Fixture) async throws {
+        let repo = fixture.disk.repo()
+        try fixture.disk.write(".gitignore", ".claude/\n", in: repo)
+        try await fixture.disk.commitAll("ignore", in: repo)
+        try fixture.disk.write(Self.skill, "one\n", in: repo)
+    }
+
+    private func read(_ path: String, in folder: URL) -> String? {
+        try? String(contentsOf: folder.appending(path: path), encoding: .utf8)
+    }
+
+    @Test("A copy whose only change is an agent-file edit stays unmerged when its subagent stops, goes once carried")
+    func agentFileEditKeepsCopyUntilCarried() async throws {
+        let fixture = try await fixture()
+        let project = fixture.project
+        try await ignoreAgentFiles(fixture)
+        send(fixture, .subagentStart, subagent: "a16")
+        let path = try await makeCopy(fixture, name: "agent-a16")
+        let folder = URL(filePath: path, directoryHint: .isDirectory)
+        try fixture.disk.write(Self.skill, "one\ntwo\n", in: folder)
+        await project.refreshGit()
+        send(fixture, .subagentStop, subagent: "a16")
+        #expect(await settled(fixture))
+        #expect(fixture.disk.exists(folder))
+        let model = try #require(copy(fixture, at: path))
+        #expect(project.copyState(of: model) == .unmerged(additions: 0, deletions: 0))
+        #expect(read(Self.skill, in: fixture.disk.repo()) == "one\n")
+
+        await project.carryAgentFiles(of: model, .toBase)
+        #expect(read(Self.skill, in: fixture.disk.repo()) == "one\ntwo\n")
+        #expect(await eventuallyOnDisk { !fixture.disk.exists(folder) })
+        #expect(await settled(fixture))
+        #expect(try await !branchExists(fixture, "drakkar/agent-a16"))
+    }
+
+    @Test("A copy with agent files it did not edit goes when its subagent stops, as before")
+    func uneditedAgentFilesGo() async throws {
+        let fixture = try await fixture()
+        try await ignoreAgentFiles(fixture)
+        send(fixture, .subagentStart, subagent: "a17")
+        let path = try await makeCopy(fixture, name: "agent-a17")
+        let folder = URL(filePath: path, directoryHint: .isDirectory)
+        #expect(read(Self.skill, in: folder) == "one\n")
+        await fixture.project.refreshGit()
+        send(fixture, .subagentStop, subagent: "a17")
+        #expect(await eventuallyOnDisk { !fixture.disk.exists(folder) })
+        #expect(await settled(fixture))
+        #expect(try await !branchExists(fixture, "drakkar/agent-a17"))
+    }
+
+    @Test("A copy with commits and an agent-file edit goes once merged, its edit carried first, as before")
+    func mergedCopyCarriesAndGoes() async throws {
+        let fixture = try await fixture()
+        let repo = fixture.disk.repo()
+        try await ignoreAgentFiles(fixture)
+        send(fixture, .subagentStart, subagent: "a18")
+        let path = try await makeCopy(fixture, name: "agent-a18")
+        let folder = URL(filePath: path, directoryHint: .isDirectory)
+        try fixture.disk.write(Self.skill, "one\ntwo\n", in: folder)
+        try fixture.disk.write("feature.txt", "done\n", in: folder)
+        try await fixture.disk.commitAll("subagent work", in: folder)
+        await fixture.project.refreshGit()
+        send(fixture, .subagentStop, subagent: "a18")
+        #expect(await settled(fixture))
+        #expect(fixture.disk.exists(folder))
+
+        try await fixture.disk.git("merge", "--quiet", "--no-edit", "drakkar/agent-a18", in: repo)
+        await fixture.project.refreshGit()
+        #expect(await eventuallyOnDisk { !fixture.disk.exists(folder) })
+        #expect(await settled(fixture))
+        #expect(read(Self.skill, in: repo) == "one\ntwo\n")
+        #expect(try await !branchExists(fixture, "drakkar/agent-a18"))
+    }
+
+    @Test("Clean up leaves a copy whose only change is an agent-file edit, and takes it once the edit is carried")
+    func cleanUpKeepsAgentFileEdits() async throws {
+        let fixture = try await fixture()
+        let project = fixture.project
+        try await ignoreAgentFiles(fixture)
+        send(fixture, .subagentStart, subagent: "a19")
+        let path = try await makeCopy(fixture, name: "agent-a19")
+        let folder = URL(filePath: path, directoryHint: .isDirectory)
+        // Off its own branch, the automatic removal leaves it to Clean up.
+        try await fixture.disk.git("switch", "--quiet", "-c", "mine", in: folder)
+        try fixture.disk.write(Self.skill, "one\ntwo\n", in: folder)
+        await project.refreshGit()
+        send(fixture, .subagentStop, subagent: "a19")
+        #expect(await settled(fixture))
+        let model = try #require(copy(fixture, at: path))
+
+        let kept = try #require(await project.planCleanup(under: project.main.path))
+        #expect(kept.going.isEmpty)
+        #expect(kept.staying.map(\.name) == ["agent-a19"])
+        #expect(project.cleanCopyCount(under: project.main.path) == 0)
+
+        await project.carryAgentFiles(of: model, .toBase)
+        #expect(project.copyState(of: model) == .clean)
+        let plan = try #require(await project.planCleanup(under: project.main.path))
+        #expect(plan.going.map(\.copy.folderName) == ["agent-a19"])
+        await project.runCleanup(plan)
+        #expect(!fixture.disk.exists(folder))
+        #expect(read(Self.skill, in: fixture.disk.repo()) == "one\ntwo\n")
+    }
+
     @Test("Opening the project sweeps the clean copies an earlier run left")
     func sweptAtLoad() async throws {
         let fixture = try await fixture()

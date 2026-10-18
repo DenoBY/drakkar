@@ -69,9 +69,9 @@ extension ProjectStore {
         return copies.filter(looksClean).count
     }
 
-    /// True when the last check found `copy` clean and unused: no uncommitted files, no commits or
-    /// lines its parent lacks (commits whose changes the parent has, squashed or cherry-picked, count as
-    /// its own), no process, live lock, tab or running subagent there.
+    /// True when the last check found `copy` clean and unused: no uncommitted files or agent-file edits
+    /// not carried, no commits or lines its parent lacks (commits whose changes the parent has, squashed
+    /// or cherry-picked, count as its own), no process, live lock, tab or running subagent there.
     ///
     /// A copy whose commits only another branch holds, such as a pushed one, is not clean: Clean up
     /// would keep it.
@@ -86,11 +86,11 @@ extension ProjectStore {
     /// Reads every copy under `parentPath` afresh and splits them into those Clean up removes and those
     /// it leaves; `nil` when the row has no copies.
     ///
-    /// A copy goes only when it has no uncommitted files, every commit it is on is in the parent's
-    /// branch or merging it there would change no file (``hold(of:in:)``), nothing works there (a process,
-    /// a Claude lock, a Drakkar tab, a subagent or workflow agent its `claude` still runs) and no worktree
-    /// is nested in it. It works the same for copies
-    /// without Drakkar's marker, such as `wf_…` ones of older Claude Code workflows: git decides.
+    /// A copy goes only when it has no uncommitted files or agent-file edits not carried, every commit it
+    /// is on is in the parent's branch or merging it there would change no file (``hold(of:in:)``),
+    /// nothing works there (a process, a Claude lock, a Drakkar tab, a subagent or workflow agent its
+    /// `claude` still runs) and no worktree is nested in it. It works the same for copies without
+    /// Drakkar's marker, such as `wf_…` ones of older Claude Code workflows: git decides.
     /// Without a clean copy it says so in a notice: the confirmation would have nothing to ask.
     package func planCleanup(under parentPath: URL) async -> CopyCleanupPlan? {
         guard agentWorktrees[parentPath]?.isEmpty == false else { return nil }
@@ -248,8 +248,9 @@ extension ProjectStore {
         // A Delete of the user's on the same copy has it already.
         guard finishingByUser.insert(key).inserted else { return .changed }
         defer { finishingByUser.remove(key) }
-        // Its merged agent files go to its parent before its folder does; unmerged ones go with it.
+        // Its merged agent files go to its parent first; edits still not carried keep it.
         await syncAgentFiles(of: copy)
+        guard await uncarriedAgentFiles(of: copy) == 0 else { return .changed }
         var snapshot: RemovalSnapshot
         let changesOnly: Bool
         do {
