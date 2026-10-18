@@ -18,8 +18,8 @@ extension ReviewStore {
         project?.defaultBase(of: workspace) ?? mainBranch
     }
 
-    /// Finds the base of a copy's branch from its pull request (once `gh` told it), `origin/HEAD` and the
-    /// main checkout, in the order of ``ReviewBaseLookup/base(remote:)``.
+    /// Finds the base of a copy's branch from its pull request (once `gh` told it), the default branch
+    /// (`origin/HEAD`, else `main` or `master`) and the main checkout, in the order of ``ReviewBaseLookup/base(remote:)``.
     func findBase(of workspace: WorkspaceModel, branch: String?) async -> ReviewBase? {
         guard let project else { return nil }
         let refs = await project.branchRefs()

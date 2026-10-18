@@ -859,7 +859,7 @@ enum BranchMenu {
                 item.note = project.checkedOutNote(holder: workspace)
                 item.noteColor = Theme.Color.statusWaiting
                 item.isEnabled = false
-                item.hint = "Checked out in another worktree; git keeps a branch in one place"
+                item.hint = GitText.heldByAnotherWorktree
             } else {
                 item.note = inRecent ? ref.upstream : nil
                 item.showsMore = true

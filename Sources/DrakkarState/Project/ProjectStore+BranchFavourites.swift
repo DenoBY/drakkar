@@ -27,7 +27,7 @@ extension ProjectStore {
         saveBranchFavourites()
     }
 
-    /// Reads which branch `origin/HEAD` names, for the stars the default branch starts with.
+    /// Reads the default branch (`origin/HEAD`, else `main` or `master`), for the stars it starts with.
     ///
     /// Callers start it alongside reading the refs, so the menu waits for one process, not two.
     func refreshDefaultBranch() async {

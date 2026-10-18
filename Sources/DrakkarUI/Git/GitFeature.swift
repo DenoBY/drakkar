@@ -373,14 +373,12 @@ package final class GitFeature {
 
     /// Opens Checkout tag or revision….
     ///
-    /// - Parameters:
-    ///   - project: The project whose main checkout changes.
-    ///   - preselect: A tag or branch highlighted first, such as a branch row's.
+    /// - Parameter project: The project whose main checkout changes.
     /// - Returns: The window's model once it is shown and loading, `nil` when it was not shown.
     @discardableResult
-    package func showCheckout(_ project: ProjectStore, preselect: String? = nil) async -> CheckoutStore? {
+    package func showCheckout(_ project: ProjectStore) async -> CheckoutStore? {
         guard project.repository.isGit, !state(of: project).isPresenting else { return nil }
-        let store = CheckoutStore(project: project, details: services.details, preselect: preselect)
+        let store = CheckoutStore(project: project, details: services.details)
         weak var shown: DialogView?
         let close = { [weak self, weak project] in
             shown?.close()
@@ -404,19 +402,21 @@ package final class GitFeature {
         return store
     }
 
-    /// The `›` menu of a branch row in the branch menu: Checkout…, New branch from it, Show in Git log.
+    /// The `›` menu of a branch row in the branch menu: Checkout, New branch from it, Show in Git log.
     ///
-    /// Checkout… opens Checkout tag or revision with the branch highlighted, so the note on what
-    /// happens and the Checkout button come first. `placement` is beside the branch row when ↵ picked
-    /// it, at the pointer for a click.
+    /// Checkout switches the main checkout at once: the branch is already picked, so the Checkout tag or
+    /// revision window would only ask again. It is off for the current branch and for one a workspace holds.
+    /// `placement` is beside the branch row when ↵ picked it, at the pointer for a click.
     func showBranchActions(_ project: ProjectStore, ref: BranchRef, placement: PopupMenu.Placement) {
         guard let window = window(for: project) else { return }
-        let hint = "Switch your main checkout to \(ref.name)"
-        var checkout = MenuItem("Checkout…", icon: .branch, hint: hint) { [weak self, weak project] in
+        let isHeld = ref.kind == .local && project.branchHolders[ref.name] != nil
+        let hint = isHeld ? GitText.heldByAnotherWorktree : "Switch your main checkout to \(ref.name)"
+        var checkout = MenuItem("Checkout", icon: .branch, hint: hint) { [weak self, weak project] in
             guard let self, let project else { return }
-            Task { await self.showCheckout(project, preselect: ref.name) }
+            Task { await self.checkOut(ref, in: project) }
         }
-        checkout.isEnabled = !ref.isCurrent
+        let git = state(of: project)
+        checkout.isEnabled = !ref.isCurrent && !isHeld && !git.isCheckingOut && !git.isPresenting
         let newBranch = MenuItem("New branch from \(ref.name)…", icon: .plus) { [weak self, weak project] in
             guard let self, let project else { return }
             Task { await self.showNewBranch(project, base: ref.name) }
@@ -433,6 +433,26 @@ package final class GitFeature {
         ]
         let menu = PopupMenu(entries, width: Metrics.rowMenuWidth)
         menu.show(in: window, anchor: nil, placement: placement)
+    }
+
+    /// Checks out `ref` in the main checkout, then shows the notice and reads the Git log again.
+    ///
+    /// As in the Checkout window, a refusal shows its reason in a red notice. A second Checkout while one
+    /// runs, or one while a Git dialog, Push or Update is open, is ignored: two at once would race for git's
+    /// index lock.
+    private func checkOut(_ ref: BranchRef, in project: ProjectStore) async {
+        let git = state(of: project)
+        guard !git.isCheckingOut, !git.isPresenting else { return }
+        git.isCheckingOut = true
+        defer { git.isCheckingOut = false }
+        do {
+            let report = try await CheckoutStore.checkout(ref, in: project, details: services.details)
+            self.report(report, for: project)
+            await git.log.reload()
+        } catch {
+            guard let window = noticeWindow(for: project) else { return }
+            NoticeView(dot: .error, title: "Checkout failed", detail: GitText.message(of: error)).show(in: window)
+        }
     }
 
     /// Add to favourites or Remove from favourites, the star from the keyboard and the right click.
@@ -452,6 +472,8 @@ private final class ProjectGit {
     var updateMode = UpdateMode.merge
     /// True while one of the Git dialogs is open.
     var isPresenting = false
+    /// True while a Checkout from a branch row's `›` menu runs.
+    var isCheckingOut = false
 
     init(project: ProjectStore, services: GitScreenServices) {
         self.project = project

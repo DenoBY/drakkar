@@ -38,7 +38,8 @@ package final class ProjectStore: Identifiable {
     package internal(set) var upstream: UpstreamState?
     /// Branches the user starred, and default ones they unstarred; ``isFavourite(_:)`` reads them.
     package internal(set) var branchFavourites = BranchFavourites()
-    /// The branch `origin/HEAD` names, read with the refs; `nil` before that or when origin has none.
+    /// The branch `origin/HEAD` names, else `main` or `master`, read with the refs; `nil` before that or
+    /// when there is none.
     package internal(set) var defaultBranch: String?
     /// Files with uncommitted changes in the main checkout.
     package internal(set) var uncommittedCount = 0

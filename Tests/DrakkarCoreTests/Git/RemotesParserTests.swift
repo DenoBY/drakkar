@@ -30,6 +30,34 @@ struct RemotesParserTests {
         #expect(GitParser.defaultRemote([]) == nil)
     }
 
+    @Test("Without a remote HEAD, the remote's main wins, then its master, then the local main, then master")
+    func conventionalDefaultBranch() {
+        #expect(
+            GitParser.conventionalDefaultBranchArguments(remote: "team/origin") == [
+                "for-each-ref", "--format=%(refname)", "--", "refs/remotes/team/origin/main",
+                "refs/remotes/team/origin/master", "refs/heads/main", "refs/heads/master",
+            ]
+        )
+        // As git 2.45 prints it: for-each-ref sorts by ref name, so the local refs come first.
+        let all = "refs/heads/main\nrefs/heads/master\nrefs/remotes/origin/main\nrefs/remotes/origin/master\n"
+        #expect(GitParser.conventionalDefaultBranch(all, remote: "origin") == "main")
+        let remoteOverLocal = "refs/heads/main\nrefs/remotes/origin/master\n"
+        #expect(GitParser.conventionalDefaultBranch(remoteOverLocal, remote: "origin") == "master")
+        let local = "refs/heads/main\nrefs/heads/master\n"
+        #expect(GitParser.conventionalDefaultBranch(local, remote: "origin") == "main")
+        #expect(GitParser.conventionalDefaultBranch("refs/heads/master\n", remote: "origin") == "master")
+        #expect(GitParser.conventionalDefaultBranch("", remote: "origin") == nil)
+    }
+
+    @Test("Only exact names stand in for a remote HEAD, not the refs below them or another remote's")
+    func conventionalDefaultBranchExactNames() {
+        let below = "refs/heads/main/x\nrefs/heads/master\nrefs/remotes/origin/main/y\n"
+        #expect(GitParser.conventionalDefaultBranch(below, remote: "origin") == "master")
+        #expect(GitParser.conventionalDefaultBranch("refs/heads/main/x\n", remote: "origin") == nil)
+        let otherRemote = "refs/remotes/backup/main\nrefs/heads/master\n"
+        #expect(GitParser.conventionalDefaultBranch(otherRemote, remote: "origin") == "master")
+    }
+
     @Test("A remote branch splits at the longest known remote")
     func remoteBranch() {
         let remotes = ["origin", "team", "team/origin"]

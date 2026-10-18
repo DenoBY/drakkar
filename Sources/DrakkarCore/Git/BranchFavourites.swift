@@ -18,8 +18,8 @@ package struct BranchFavourites: Sendable, Hashable {
     /// The refs that are favourites until unstarred: the default branch and its copy on `remote`.
     ///
     /// - Parameters:
-    ///   - defaultBranch: The branch `<remote>/HEAD` names; `nil` when the remote has no HEAD, and
-    ///     then `main` and `master` stand in for it.
+    ///   - defaultBranch: The branch `<remote>/HEAD` names, else `main` or `master`; `nil` before it
+    ///     is read or when there is none, and then `main` and `master` stand in for it.
     ///   - remote: The remote whose default it is, such as `origin`.
     /// - Returns: Full ref names: `refs/heads/main`, `refs/remotes/origin/main`.
     package static func defaults(defaultBranch: String?, remote: String) -> Set<String> {

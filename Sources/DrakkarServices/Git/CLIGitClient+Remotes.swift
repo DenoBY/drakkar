@@ -1,3 +1,4 @@
+import DrakkarCore
 import Foundation
 
 extension GitClient {
@@ -24,10 +25,18 @@ extension CLIGitClient {
             in: repository,
             accepting: [0, 1, 128]
         )
-        guard result.succeeded else { return nil }
+        guard result.succeeded else { return try await conventionalDefaultBranch(remote: remote, in: repository) }
         let prefix = remote + "/"
         let head = Self.trimmed(result)
         guard head.hasPrefix(prefix), head.count > prefix.count else { return nil }
         return String(head.dropFirst(prefix.count))
+    }
+
+    /// Returns `main`, else `master`, on `remote`; when the remote has neither, the local `main`, else `master`.
+    ///
+    /// Read from the refs, so a remote without HEAD costs no network call.
+    private func conventionalDefaultBranch(remote: String, in repository: URL) async throws -> String? {
+        let result = try await git(GitParser.conventionalDefaultBranchArguments(remote: remote), in: repository)
+        return GitParser.conventionalDefaultBranch(result.stdoutText, remote: remote)
     }
 }
