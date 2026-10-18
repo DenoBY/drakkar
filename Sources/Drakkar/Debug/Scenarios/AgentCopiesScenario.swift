@@ -1,11 +1,15 @@
 import AppKit
 import DrakkarCore
+import DrakkarServices
 import DrakkarState
 import DrakkarUI
 import Foundation
 
 /// A subagent's copy shows under YOUR BRANCH as `⑂ 1 agent worktree`; its finish is ringed until Review
 /// shows the copy; Delete… asks and moves it to the trash.
+///
+/// A copy kept by agent-file edits alone reads `2 agent files`, and its Delete asks for "Delete this
+/// work too".
 ///
 /// The boards: `Main.dc.html`, the Delete block of `ReviewHunkRollback.dc.html`, the unseen ring of
 /// `AppDialogs.dc.html`. The copy is made as
@@ -24,7 +28,8 @@ enum AgentCopiesScenario {
     static let scenario = Scenario(
         summary:
             "A subagent's copy shows as ⑂ 1 agent worktree under YOUR BRANCH, working while its subagent runs; "
-            + "its finish is ringed until Review shows the copy; Delete… asks and moves it to the trash"
+            + "its finish is ringed until Review shows the copy; Delete… asks and moves it to the trash; "
+            + "a copy kept by agent files reads 2 agent files and its Delete needs the tick"
     ) { s in
         let (repo, copy) = try await s.prepare("Make shop and a subagent's copy with a commit of its own") {
             let repo = try await s.disk.makeGitRepository("shop")
@@ -152,6 +157,135 @@ enum AgentCopiesScenario {
             try await requireTrashed(copy, repo: repo, commonDir: commonDir, s: s)
         }
         await s.shot("deleted", of: window)
+
+        try await keptByAgentFiles(repo: repo, window: window, project: project, pane: pane, s: s)
+    }
+
+    // MARK: - Kept by agent files
+
+    static let agentFilesName = "agent-a19"
+    static let skill = ".claude/skills/build/SKILL.md"
+
+    /// A copy whose only work is edits of agent files git ignores: its row names them in place of
+    /// `unmerged`, and Delete lists them under LOST WITH IT and asks for "Delete this work too"
+    /// (`Main.dc.html`, "Worktrees"; the Delete block of `ReviewHunkRollback.dc.html`).
+    private static func keptByAgentFiles(
+        repo: URL,
+        window: NSWindow,
+        project: ProjectStore,
+        pane: PaneModel,
+        s: ScenarioContext
+    ) async throws {
+        let name = agentFilesName
+        let copy = try await s.prepare(
+            "shop keeps CLAUDE.md and .claude out of git; subagent a19 edits both in its copy"
+        ) {
+            try await s.disk.commit("Ignore agent files", writing: [".gitignore": "CLAUDE.md\n.claude/\n"], in: repo)
+            try FileManager.default.createDirectory(
+                at: repo.appending(path: skill).deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
+            try s.disk.write("# Shop\n", to: "CLAUDE.md", in: repo)
+            try s.disk.write("Build it.\n", to: skill, in: repo)
+            s.app.store.handle(
+                HookEvent(name: .subagentStart, sessionID: session, agentID: pane.agentID, subagentID: "a19")
+            )
+            let copy = try await makeHookCopy(name, of: repo, pane: pane, s: s)
+            try s.disk.write("# Shop\n\nRun the tests.\n", to: "CLAUDE.md", in: copy)
+            try s.disk.write("Build it twice.\n", to: skill, in: copy)
+            s.app.store.handle(
+                HookEvent(name: .subagentStop, sessionID: session, agentID: pane.agentID, subagentID: "a19")
+            )
+            await project.refreshGit()
+            return copy
+        }
+
+        try await s.step("Look at \(name) under ⑂ 1 agent worktree") {
+            // The row stays open from the first copy; a closed one is opened as the user would.
+            let group = try s.ui.sidebarButton("1 agent worktree", in: window)
+            if !group.isAccessibilityExpanded() { try s.user.press(group) }
+        } expect: {
+            _ = try s.ui.sidebarButton(name, in: window)
+            _ = try s.ui.label("2 agent files", in: window)
+            try s.check(s.disk.exists(copy), "the copy kept: its agent files hold work", got: "removed")
+        }
+        await s.shot("agent-files-row", of: window)
+
+        try await s.step("Right-click \(name)") {
+            try s.user.rightClick(try s.ui.sidebarButton(name, in: window))
+        } expect: {
+            _ = try s.ui.menuItem("Delete…", in: window)
+        }
+
+        try await s.step("Click Delete…") {
+            try s.user.press(try s.ui.menuItem("Delete…", in: window))
+        } expect: {
+            let dialog = try s.ui.requireDialog("Delete agent worktree", in: window)
+            _ = try s.ui.label("LOST WITH IT", in: window, inside: dialog)
+            _ = try s.ui.label("2 agent files not carried to main: CLAUDE.md, \(skill)", in: window, inside: dialog)
+            _ = try s.ui.button("Review", in: window, inside: dialog)
+            let tick = try s.ui.checkbox("Delete this work too", in: window, inside: dialog)
+            try s.check(!tick.isOn, "“Delete this work too” off", got: "on")
+            let run = try s.ui.button("Delete agent worktree", in: window, inside: dialog)
+            try s.check(!run.isEnabled, "Delete agent worktree off until the tick", got: "enabled")
+        }
+        await s.shot("agent-files-delete", of: window)
+
+        try await s.step("Tick Delete this work too") {
+            let dialog = try s.ui.requireDialog("Delete agent worktree", in: window)
+            try s.user.press(try s.ui.checkbox("Delete this work too", in: window, inside: dialog))
+        } expect: {
+            let dialog = try s.ui.requireDialog("Delete agent worktree", in: window)
+            let run = try s.ui.button("Delete agent worktree", in: window, inside: dialog)
+            try s.check(run.isEnabled, "Delete agent worktree enabled", got: "disabled")
+        }
+
+        try await s.step("Confirm the deletion", within: .seconds(30)) {
+            let dialog = try s.ui.requireDialog("Delete agent worktree", in: window)
+            try s.user.press(try s.ui.button("Delete agent worktree", in: window, inside: dialog))
+        } expect: {
+            try s.check(s.ui.dialog("Delete agent worktree", in: window) == nil, "the dialog closed", got: "still open")
+            try s.check(!s.disk.exists(copy), "the copy's folder gone", got: "it is still there")
+            // Not carried: main keeps its own agent files.
+            try ScenarioCheckFailure.requireEqual(
+                try s.disk.read("CLAUDE.md", in: repo),
+                "# Shop\n",
+                "main's CLAUDE.md"
+            )
+        }
+    }
+
+    /// Makes the copy with Drakkar's `worktree-create` hook, as Claude Code runs it for the subagent of
+    /// `pane`: in a folder of the scenario's root, with its own agent files and their snapshot.
+    private static func makeHookCopy(_ name: String, of repo: URL, pane: PaneModel, s: ScenarioContext)
+        async throws -> URL
+    {
+        let support = AppSupportFolder(url: s.root.url.appending(path: "support", directoryHint: .isDirectory))
+        let agents = s.root.url.appending(path: "agent-copies", directoryHint: .isDirectory)
+        let input = try JSONSerialization.data(withJSONObject: [
+            "session_id": session, "cwd": repo.path(percentEncoded: false),
+            "hook_event_name": "WorktreeCreate", "name": name,
+        ])
+        let result = try await SystemProcessRunner().run(
+            ProcessRequest(
+                executable: WorktreeHooks.paths(in: support).create.path(percentEncoded: false),
+                environment: [
+                    WorkspaceEnvironment.agentWorktrees: WorkspaceEnvironment.path(of: agents),
+                    ClaudeEnvironment.agentID: pane.agentID,
+                ],
+                input: input,
+                timeout: .seconds(30)
+            )
+        )
+        guard result.succeeded else {
+            throw ScenarioCheckFailure(expected: "worktree-create to make \(name)", actual: result.stderrText)
+        }
+        let copy = URL(
+            filePath: result.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines),
+            directoryHint: .isDirectory
+        )
+        try s.requireInsideRoot(copy, "the copy")
+        return copy
     }
 
     /// Makes the copy as the `worktree-create` hook does, then commits a file in it.

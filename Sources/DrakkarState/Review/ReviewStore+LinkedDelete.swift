@@ -86,11 +86,8 @@ extension ReviewStore {
         }
         // Re-check after await: the dialog may have been closed or the workspace deleted meanwhile.
         guard dialogGeneration == generation, isCurrent(workspace) else { return }
-        if let change = Self.change(of: fresh, since: facts, choice: choice) {
-            show(.delete(fresh))
-            notice = .failure(title: "\(workspace.name) not deleted: it changed", detail: change)
-            return
-        }
+        let change = Self.change(of: fresh, since: facts, choice: choice)
+        if refuses(fresh, since: facts, choice: choice, change: change) { return }
         let plans: [[RemovalStep]]
         switch Self.plans(of: fresh, choice: choice) {
         case .success(let steps):

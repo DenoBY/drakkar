@@ -362,11 +362,8 @@ extension ReviewStore {
         }
         // Re-check after await: the dialog may have been closed or the workspace deleted meanwhile.
         guard dialogGeneration == generation, isCurrent(workspace) else { return }
-        if let change = fresh.snapshot.change(since: facts.snapshot, choice: choice) {
-            show(.delete(fresh))
-            notice = .failure(title: "\(workspace.name) not deleted: it changed", detail: change)
-            return
-        }
+        let change = fresh.snapshot.change(since: facts.snapshot, choice: choice)
+        if refuses(fresh, since: facts, choice: choice, change: change) { return }
         switch fresh.snapshot.plan(choice) {
         case .success(.steps(let steps)):
             closeDialog()
@@ -381,6 +378,27 @@ extension ReviewStore {
             closeDialog()
             notice = .failure(title: "\(workspace.name) not deleted", detail: RemovalSnapshot.reason(error))
         }
+    }
+
+    /// Shows `fresh` again with why Delete does not run, when what it removes got riskier since the
+    /// dialog showed `old` (`change`, or new agent-file edits) or `choice` does not agree to lose its
+    /// agent-file edits; true when it refused.
+    ///
+    /// Git does not see agent-file edits, so the plan cannot ask for them: the dialog's tick does.
+    func refuses(_ fresh: DeleteFacts, since old: DeleteFacts, choice: RemovalChoice, change: String?) -> Bool {
+        let name = fresh.workspace.name
+        if let change = change ?? fresh.agentFilesChange(since: old) {
+            show(.delete(fresh))
+            notice = .failure(title: "\(name) not deleted: it changed", detail: change)
+            return true
+        }
+        guard !fresh.lostAgentFiles.isEmpty, !choice.confirmedLosingWork else { return false }
+        show(.delete(fresh))
+        notice = .failure(
+            title: "\(name) not deleted",
+            detail: "Confirm the work that would be lost and the worktrees in use first."
+        )
+        return true
     }
 
     /// The notice when a Merge or Delete finds the workspace already being merged or removed, by the
@@ -420,6 +438,7 @@ extension ReviewStore {
         if let link {
             linked = try await linkedRemovals(of: link, besides: workspace)
         }
+        let lostAgentFiles = await lostAgentFiles(in: snapshot)
         let folder = PathKey.normalized(workspace.path)
         let root = PathKey.normalized(project.project.root) + "/"
         let tab = project.tab(for: workspace)
@@ -441,8 +460,41 @@ extension ReviewStore {
             link: link,
             linkedMembers: linked,
             defaultChoice: choice,
-            snapshot: snapshot
+            snapshot: snapshot,
+            lostAgentFiles: lostAgentFiles
         )
+    }
+
+    /// The agent-file edits the removal `snapshot` reads loses, worktree by worktree in removal order:
+    /// the workspace's own, an agent's copy's, and those of the copies inside it.
+    ///
+    /// Merged edits are carried to their base first, as the removal itself does, the copies inside first
+    /// so that theirs reach the workspace before it is read: only those left go with the folders. Files
+    /// made from another base than the one it merges into now count as not synced, as before Delete
+    /// asked for them: no carry can take them, so asking would keep the worktree for good.
+    private func lostAgentFiles(in snapshot: RemovalSnapshot) async -> [LostAgentFiles] {
+        guard let project else { return [] }
+        var lost: [LostAgentFiles] = []
+        for member in snapshot.members {
+            let key = PathKey.normalized(member.path)
+            guard let copy = project.copies.first(where: { PathKey.normalized($0.path) == key }),
+                let base = project.agentFilesBaseName(of: copy)
+            else { continue }
+            await project.syncAgentFiles(of: copy)
+            guard !copy.agentFilesElsewhere else { continue }
+            let edits = await project.uncarriedAgentFiles(of: copy)
+            guard edits.keepsCopy else { continue }
+            lost.append(
+                LostAgentFiles(
+                    worktree: copy.path,
+                    name: member.name,
+                    isTarget: snapshot.isTarget(member),
+                    edits: edits,
+                    base: base
+                )
+            )
+        }
+        return lost
     }
 
     /// Reads the worktrees a removal of `workspace` takes from a fresh worktree list.

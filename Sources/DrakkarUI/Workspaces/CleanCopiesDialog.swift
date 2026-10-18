@@ -84,23 +84,42 @@ struct CleanCopiesDialog {
         return text
     }
 
-    /// The words after a staying copy's name: lines green and red, else what else it holds, muted.
-    private static func counts(of reason: StayingCopy.Reason) -> [(String, RGBA)] {
+    /// The words after a staying copy's name: lines green and red, else what else it holds, muted; then
+    /// `· 2 agent files` for agent-file edits not carried, or `2 agent files` when they are all it holds
+    /// (`agent files could not be read` when they were not read).
+    static func counts(of reason: StayingCopy.Reason) -> [(String, RGBA)] {
         switch reason {
         case .inUse:
             return [("in use", Theme.Color.textMuted)]
         case .locked(let note):
             return [(note, Theme.Color.textMuted)]
-        case .work(let additions, let deletions, let uncommitted, let commits):
-            var words: [(String, RGBA)] = []
-            if additions > 0 { words.append(("+\(additions)", Theme.Color.statusDone)) }
-            if deletions > 0 { words.append(("−\(deletions)", Theme.Color.statusError)) }
-            guard words.isEmpty else { return words }
-            if uncommitted > 0 {
-                return [(uncommitted == 1 ? "1 file" : "\(uncommitted) files", Theme.Color.textMuted)]
-            }
-            if commits > 0 { return [(commits == 1 ? "1 commit" : "\(commits) commits", Theme.Color.textMuted)] }
-            return []
+        case .work(let additions, let deletions, let uncommitted, let commits, let agentFiles):
+            let code = codeCounts(
+                additions: additions,
+                deletions: deletions,
+                uncommitted: uncommitted,
+                commits: commits
+            )
+            guard agentFiles.keepsCopy else { return code }
+            let files =
+                switch agentFiles.count {
+                case nil: "agent files could not be read"
+                case 1?: "1 agent file"
+                case let count?: "\(count) agent files"
+                }
+            return code + [(code.isEmpty ? files : "· " + files, Theme.Color.textMuted)]
         }
+    }
+
+    private static func codeCounts(additions: Int, deletions: Int, uncommitted: Int, commits: Int) -> [(String, RGBA)] {
+        var words: [(String, RGBA)] = []
+        if additions > 0 { words.append(("+\(additions)", Theme.Color.statusDone)) }
+        if deletions > 0 { words.append(("−\(deletions)", Theme.Color.statusError)) }
+        guard words.isEmpty else { return words }
+        if uncommitted > 0 {
+            return [(uncommitted == 1 ? "1 file" : "\(uncommitted) files", Theme.Color.textMuted)]
+        }
+        if commits > 0 { return [(commits == 1 ? "1 commit" : "\(commits) commits", Theme.Color.textMuted)] }
+        return []
     }
 }

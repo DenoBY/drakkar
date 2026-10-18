@@ -251,7 +251,7 @@ package final class WorkspaceModel: Identifiable {
     package internal(set) var changesInParent = false
     /// Agent files an agent's copy changed and did not carry into its parent, read with
     /// ``uncommittedCount``: they keep the copy like uncommitted files.
-    package internal(set) var agentFileEdits = 0
+    package internal(set) var agentFileEdits = AgentFileEdits.none
     /// True once a merge check saw the branch with commits its parent's branch lacked: its own work,
     /// so nothing ahead later means it was merged, even by a fast-forward.
     @ObservationIgnored private(set) var wasAhead = false
@@ -285,6 +285,9 @@ package final class WorkspaceModel: Identifiable {
     /// True when the copy has its own agent files Drakkar carries to and from its base, as the last
     /// check found; false for the main checkout and copies made with links or without a record.
     package internal(set) var syncsAgentFiles = false
+    /// True when the last check found its agent files made from another base than the one it merges
+    /// into now (its parent went away): nothing carries them, so nothing waits for them either.
+    package internal(set) var agentFilesElsewhere = false
     /// Agent files a carry could not write because both sides changed them, as the last check found.
     package internal(set) var agentFileConflicts: [AgentFileConflict] = []
     /// Counts the git reads of the copy that a change on disk or a git action asked for.
@@ -341,18 +344,19 @@ package final class WorkspaceModel: Identifiable {
     /// The state of an agent's copy for its sidebar row; `nil` for any other worktree.
     package var copyState: AgentCopyState? {
         guard case .agent(let owner) = kind else { return nil }
-        return AgentCopyState(
-            owner: owner,
-            busy: busyReasons,
-            work: CopyWork(
-                uncommitted: uncommittedCount,
-                uniqueCommits: uniqueCommits,
-                commitsAhead: commitsAhead,
-                changesInParent: changesInParent,
-                agentFileEdits: agentFileEdits,
-                additions: additions,
-                deletions: deletions
-            )
+        return AgentCopyState(owner: owner, busy: busyReasons, work: copyWork)
+    }
+
+    /// What the copy holds that its parent lacks, as the last checks read it.
+    package var copyWork: CopyWork {
+        CopyWork(
+            uncommitted: uncommittedCount,
+            uniqueCommits: uniqueCommits,
+            commitsAhead: commitsAhead,
+            changesInParent: changesInParent,
+            agentFileEdits: agentFileEdits,
+            additions: additions,
+            deletions: deletions
         )
     }
 
@@ -416,7 +420,7 @@ package final class WorkspaceModel: Identifiable {
         if self.changesInParent != changesInParent { self.changesInParent = changesInParent }
     }
 
-    func update(agentFileEdits: Int) {
+    func update(agentFileEdits: AgentFileEdits) {
         if self.agentFileEdits != agentFileEdits { self.agentFileEdits = agentFileEdits }
     }
 

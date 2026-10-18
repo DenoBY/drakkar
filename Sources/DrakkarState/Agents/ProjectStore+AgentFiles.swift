@@ -88,12 +88,19 @@ extension ProjectStore {
         switch check {
         case .notSynced:
             copy.syncsAgentFiles = false
+            copy.agentFilesElsewhere = false
             copy.agentFileConflicts = []
-        case .elsewhere(let conflicts), .unchanged(let conflicts):
+        case .elsewhere(let conflicts):
             copy.syncsAgentFiles = true
+            copy.agentFilesElsewhere = true
+            copy.agentFileConflicts = conflicts
+        case .unchanged(let conflicts):
+            copy.syncsAgentFiles = true
+            copy.agentFilesElsewhere = false
             copy.agentFileConflicts = conflicts
         case .carried(var carry):
             copy.syncsAgentFiles = true
+            copy.agentFilesElsewhere = false
             if carry.direction == .fromBase { carry = await joinIntoCopy(carry, of: copy, base: base) }
             // Re-check after await: the copy may have been removed meanwhile.
             guard copies.contains(where: { $0 === copy }) else { return [] }
@@ -129,19 +136,26 @@ extension ProjectStore {
         await services.agentFiles.summary(of: copy.path)
     }
 
-    /// The agent files `copy` changed since they last agreed with its base and did not carry there; 0
-    /// when its agent files are not synced, 1 when they are but could not be read.
+    /// The agent files `copy` changed since they last agreed with its base and did not carry there; none
+    /// when its agent files are not synced, unreadable when they are but could not be read.
     ///
     /// Git holds none of them, so they keep an agent's copy from going clean until they are carried or
     /// the copy is deleted. Only the copy and its snapshot are read: the base has no say in what the
     /// copy would lose.
-    func uncarriedAgentFiles(of copy: WorkspaceModel) async -> Int {
+    func uncarriedAgentFiles(of copy: WorkspaceModel) async -> AgentFileEdits {
         do {
-            return try await services.agentFiles.copyChanges(of: copy.path)?.count ?? 0
+            let paths = try await services.agentFiles.copyChanges(of: copy.path)?.map(\.path) ?? []
+            return .files(paths.sorted(by: Self.shallowFirst))
         } catch {
             // Edits may be there unread: keeping the copy loses nothing, removing it might.
-            return 1
+            return .unreadable
         }
+    }
+
+    /// `CLAUDE.md` before `.claude/skills/build/SKILL.md`: the files at the root first, then by path.
+    private static func shallowFirst(_ first: String, _ second: String) -> Bool {
+        let depths = (first.split(separator: "/").count, second.split(separator: "/").count)
+        return depths.0 != depths.1 ? depths.0 < depths.1 : first < second
     }
 
     /// The snapshot's, the copy's and the base's version of one agent file of `copy`.
