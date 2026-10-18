@@ -77,6 +77,15 @@ package struct WorkspaceConfig: Sendable, Hashable, Codable {
     }
 }
 
+/// What a save does to one key of the workspace settings.
+package enum WorkspaceConfigChange<Value: Sendable & Hashable>: Sendable, Hashable {
+    /// The key keeps what it has, or stays missing.
+    case unchanged
+    case set(Value)
+    /// The key is removed.
+    case clear
+}
+
 /// The setup and teardown of `.drakkar/workspace.json` exactly as the user saw them in "Run this setup?".
 ///
 /// Approvals keep the whole text and compare it exactly: a file changed by one byte asks again. The
