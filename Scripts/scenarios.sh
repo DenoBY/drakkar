@@ -1,5 +1,5 @@
 #!/bin/sh
-# Runs the end-to-end scenarios on the real app: builds build/Drakkar.app, runs
+# Runs the end-to-end scenarios on the real app: builds build/DrakkarScenarios.app, runs
 # each scenario in its own launch under a scratch root, takes the screenshots
 # the scenario asks for (only its window, never the screen) and collects
 # report.json, the logs and the pictures in build/scenarios/<name>/.
@@ -13,7 +13,9 @@ set -u
 cd "$(dirname "$0")/.." || exit 2
 here=$(pwd)
 
-app=build/Drakkar.app
+# Never build/Drakkar.app: the user's Drakkar may run from it, and a bundle with another id and
+# signature in its place loses its Screen Recording permission.
+app=build/DrakkarScenarios.app
 binary=$here/$app/Contents/MacOS/Drakkar
 results=build/scenarios
 fake_claude=$here/Scripts/fake-claude.sh
@@ -42,7 +44,8 @@ if [ "$("$windows_tool")" = 0 ]; then
 fi
 
 printf 'Building %s… ' "$app"
-if BUNDLE_ID=dev.drakkar.scenarios Scripts/package_app.sh debug >build/scenarios-build.log 2>&1; then
+if APP_PATH=$app APP_NAME="Drakkar Scenarios" BUNDLE_ID=dev.drakkar.scenarios \
+    Scripts/package_app.sh debug >build/scenarios-build.log 2>&1; then
     echo ok
 else
     echo FAILED
@@ -114,7 +117,9 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 # Takes the pictures the running scenario asked for: <n>-<name>.request holds
-# the window number, the picture goes next to it as <n>-<name>.png.
+# the window number, the picture goes next to it as <n>-<name>.png. When screencapture
+# fails, <n>-<name>.failed holds its error, so the scenario stops waiting at once: while
+# it waits its menus stay open, and a permission prompt would take the window's key.
 take_shots() {
     for request in "$root"/shots/*.request; do
         [ -e "$request" ] || continue
@@ -124,13 +129,21 @@ take_shots() {
         # Only a window number: anything else could make screencapture take more than one window.
         case $window in
         '' | *[!0-9]*)
-            echo "Screenshot request $request is not a window number: $window" >>"$1"
-            continue
+            echo "Screenshot request $request is not a window number: $window" >"$stem.error"
+            ;;
+        *)
+            if screencapture -l "$window" -o -x -t png "$stem.partial.png" 2>"$stem.error"; then
+                mv "$stem.partial.png" "$stem.png"
+                rm -f "$stem.error"
+                continue
+            fi
+            [ -s "$stem.error" ] || echo "screencapture failed without a message" >"$stem.error"
+            rm -f "$stem.partial.png"
             ;;
         esac
-        if screencapture -l "$window" -o -x -t png "$stem.partial.png" 2>>"$1"; then
-            mv "$stem.partial.png" "$stem.png"
-        fi
+        cat "$stem.error" >>"$1"
+        # Renamed whole: the scenario must never read half a message.
+        mv "$stem.error" "$stem.failed"
     done
 }
 

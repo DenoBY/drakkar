@@ -2,6 +2,7 @@
 # Assembles build/Drakkar.app from the SwiftPM build: binary, Ghostty
 # resources, icon, Info.plist, ad-hoc signature.
 # Usage: Scripts/package_app.sh [debug|release]  (VERSION=0.1.0 to stamp)
+#        APP_PATH=build/Other.app APP_NAME="Drakkar Other" for a bundle beside the everyday one
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -9,7 +10,11 @@ CONFIG=${1:-release}
 VERSION=${VERSION:-0.0.0}
 # Agent and test builds pass their own id: macOS asks for notifications once per id.
 BUNDLE_ID=${BUNDLE_ID:-dev.drakkar}
-APP=build/Drakkar.app
+# Another bundle id needs another path: replacing the bundle a running Drakkar came from with a
+# different id and signature makes macOS forget what the user allowed it (Screen Recording).
+APP=${APP_PATH:-build/Drakkar.app}
+# The name macOS shows in its permission prompts and the Dock.
+APP_NAME=${APP_NAME:-Drakkar}
 
 Scripts/build_ghosttykit.sh
 swift build -c "$CONFIG" --product Drakkar
@@ -33,8 +38,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleName</key><string>Drakkar</string>
-  <key>CFBundleDisplayName</key><string>Drakkar</string>
+  <key>CFBundleName</key><string>$APP_NAME</string>
+  <key>CFBundleDisplayName</key><string>$APP_NAME</string>
   <key>CFBundleIdentifier</key><string>$BUNDLE_ID</string>
   <key>CFBundleExecutable</key><string>Drakkar</string>
   <key>CFBundleIconFile</key><string>Drakkar</string>

@@ -85,7 +85,7 @@ enum SecondLaunchScenario {
 
     private static func requireKnownToLaunchServices(_ s: ScenarioContext) throws {
         let bundle = Bundle.main.bundleURL.standardizedFileURL
-        try s.check(bundle.pathExtension == "app", "a run from Drakkar.app", got: bundle.path(percentEncoded: false))
+        try s.check(bundle.pathExtension == "app", "a run from an .app bundle", got: bundle.path(percentEncoded: false))
         let known = NSWorkspace.shared.runningApplications.first { $0.processIdentifier == getpid() }
         try s.check(
             known?.bundleURL?.standardizedFileURL == bundle,
