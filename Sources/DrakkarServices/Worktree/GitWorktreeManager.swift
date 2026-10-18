@@ -211,7 +211,8 @@ package struct GitWorktreeManager: WorktreeManager {
         )
     }
 
-    /// Copies the chosen files into a worktree that was just added and runs the setup command.
+    /// Copies the chosen files into a worktree that was just added, links what it lacks of the ignored
+    /// `CLAUDE.md` and `.claude/` and runs the setup command.
     ///
     /// The workspace exists by then: failures go into the result, never into a throw. Setup sees the
     /// name `workspace` carries, a linked member's the link's, the `linked` other members and `ports`.
@@ -226,6 +227,8 @@ package struct GitWorktreeManager: WorktreeManager {
         var created = CreatedWorkspace(workspace: workspace, ports: ports)
         let settings = ProjectWorkspaceSettings.read(project: project, preferences: preferences)
         let copy = await copier.copy(settings.copy, from: project, to: workspace.path, progress: progress)
+        // After the copy, so the files it copies, such as `.claude/settings.local.json`, stay the workspace's own.
+        await ClaudeFileLinks.link(from: project, into: workspace.path, runner: runner)
         created.copied = copy.copied
         created.failedCopies = copy.failures
         // A `.drakkar/` the checkout lacks, such as one kept out of git, comes along; the branch's own

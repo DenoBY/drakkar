@@ -26,7 +26,8 @@ struct WorkspaceCopier: Sendable {
     /// matched folder once, so `node_modules/` is one clone call, not a listing of every file.
     /// A folder holding a `.git` entry (a nested repository, an agent's worktree) is never copied,
     /// even inside a matched folder such as `.claude/`: it is listed in the failures with
-    /// ``nestedRepositoryReason``. A path the workspace already has is left alone.
+    /// ``nestedRepositoryReason``. A path the workspace already has, or has under a link (such as one
+    /// ``ClaudeFileLinks`` made), is left alone.
     ///
     /// - Parameters:
     ///   - patterns: Patterns relative to the project root.
@@ -95,12 +96,29 @@ struct WorkspaceCopier: Sendable {
         }
     }
 
+    /// True when a folder between `workspace` and `relative` is a link.
+    static func passesThroughLink(_ relative: String, in workspace: URL) -> Bool {
+        var folder = workspace
+        for component in relative.split(separator: "/").dropLast() {
+            // Without a trailing `/`, which would make lstat follow the link.
+            folder.append(path: String(component), directoryHint: .notDirectory)
+            var info = stat()
+            guard lstat(folder.path(percentEncoded: false), &info) == 0 else { return false }
+            if (info.st_mode & S_IFMT) == S_IFLNK { return true }
+        }
+        return false
+    }
+
     private static func copy(_ path: String, from project: URL, to workspace: URL, tally: CopyTally) {
         let relative = path.hasSuffix("/") ? String(path.dropLast()) : path
         let source = project.appending(path: relative).path(percentEncoded: false)
         let destination = workspace.appending(path: relative)
-        // A tracked file is already checked out; the copy must not overwrite it.
-        guard !FileManager.default.fileExists(atPath: destination.path(percentEncoded: false)) else {
+        // A tracked file is already checked out; the copy must not overwrite it. Nor write through a
+        // link, such as one to the main checkout's `.claude/skills`: that would change files outside the copy.
+        var existing = stat()
+        guard lstat(destination.path(percentEncoded: false), &existing) != 0,
+            !passesThroughLink(relative, in: workspace)
+        else {
             return
         }
         do {
