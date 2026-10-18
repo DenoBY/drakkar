@@ -20,6 +20,18 @@ struct HookFilesTests {
         #expect(shim.contains(MCPConfig.fileName))
     }
 
+    @Test("The shim falls back to the claude installs of the home it is given, not the user's")
+    func shimHome() throws {
+        let temp = try TempFolder()
+        let folder = AppSupportFolder(url: temp.url.appending(path: "support"))
+        let home = temp.url.appending(path: "home", directoryHint: .isDirectory)
+        _ = try HookFiles.write(for: try endpoint(), in: folder, shim: ShellIntegration(folder: folder), home: home)
+        let shim = try String(contentsOf: folder.url.appending(path: "bin/claude"), encoding: .utf8)
+        #expect(shim.contains(ClaudeHome.plainPath(of: home) + "/.local/bin/claude"))
+        let userHome = ClaudeHome.plainPath(of: FileManager.default.homeDirectoryForCurrentUser)
+        #expect(!shim.contains(userHome + "/.local/bin/claude"))
+    }
+
     @Test("An MCP config that cannot be written leaves the tools out; the hooks and the shim are still written")
     func mcpConfigFails() throws {
         let temp = try TempFolder()
