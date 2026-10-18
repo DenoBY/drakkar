@@ -12,7 +12,30 @@ extension TerminalView: NSMenuItemValidation {
 
     /// Pastes the clipboard as the user would type it (Edit ▸ Paste, ⌘V).
     @IBAction package func paste(_ sender: Any?) {
+        if pasteImageAsControlV() { return }
         performBinding("paste_from_clipboard")
+    }
+
+    /// Sends ⌃V instead of a paste when the clipboard holds only an image: libghostty
+    /// would paste nothing, and Claude Code reads the image from the pasteboard on ⌃V.
+    ///
+    /// - Returns: Whether ⌃V was sent.
+    func pasteImageAsControlV() -> Bool {
+        guard let surface, NSPasteboard.general.holdsOnlyImage else { return false }
+        // kVK_ANSI_V with no text: libghostty encodes it as the real key would be (0x16, or
+        // CSI u under the kitty protocol). Text sent with ghostty_surface_text is a paste and
+        // would arrive bracketed.
+        let vKeyCode: UInt32 = 0x09
+        var key = ghostty_input_key_s()
+        key.keycode = vKeyCode
+        key.mods = GHOSTTY_MODS_CTRL
+        key.consumed_mods = GHOSTTY_MODS_NONE
+        key.unshifted_codepoint = UnicodeScalar("v").value
+        key.action = GHOSTTY_ACTION_PRESS
+        _ = ghostty_surface_key(surface, key)
+        key.action = GHOSTTY_ACTION_RELEASE
+        _ = ghostty_surface_key(surface, key)
+        return true
     }
 
     @IBAction override package func selectAll(_ sender: Any?) {
@@ -131,6 +154,13 @@ extension NSPasteboard.PasteboardType {
 }
 
 extension NSPasteboard {
+    /// Whether the pasteboard holds an image and nothing a paste would type: no text, no files.
+    var holdsOnlyImage: Bool {
+        let declared = types ?? []
+        guard !declared.contains(.string), !declared.contains(.fileURL) else { return false }
+        return canReadObject(forClasses: [NSImage.self], options: nil)
+    }
+
     /// The data for a MIME type a program asked for, if the pasteboard has it.
     fileprivate func terminalData(mime: String) -> Data? {
         switch mime {
