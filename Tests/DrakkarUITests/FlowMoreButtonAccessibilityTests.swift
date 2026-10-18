@@ -18,12 +18,10 @@ struct FlowMoreButtonAccessibilityTests {
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(rootView: view)
         window.contentView?.layoutSubtreeIfNeeded()
-        // SwiftUI builds its accessibility tree once an assistive app asks for it, as VoiceOver does.
-        _ = NSApplication.shared.perform(
-            NSSelectorFromString("accessibilitySetValue:forAttribute:"),
-            with: NSNumber(value: true),
-            with: "AXEnhancedUserInterface" as NSString
-        )
+        // SwiftUI builds its accessibility tree once an assistive app asks for it, as VoiceOver does. The
+        // other tests share this app: it goes back to how they found it.
+        Self.setEnhancedUserInterface(true)
+        defer { Self.setEnhancedUserInterface(false) }
         var found: [(String, () -> Bool)] = []
         func walk(_ node: AnyObject) {
             let role: NSAccessibility.Role?? = node.accessibilityRole?()
@@ -36,6 +34,15 @@ struct FlowMoreButtonAccessibilityTests {
         }
         if let content = window.contentView { walk(content) }
         return found
+    }
+
+    /// Sets the attribute VoiceOver sets on an app; AppKit's only setter for it is deprecated.
+    private static func setEnhancedUserInterface(_ on: Bool) {
+        _ = NSApplication.shared.perform(
+            NSSelectorFromString("accessibilitySetValue:forAttribute:"),
+            with: NSNumber(value: on),
+            with: "AXEnhancedUserInterface" as NSString
+        )
     }
 
     @Test("The button is named after its set and pressing it opens the menu")
