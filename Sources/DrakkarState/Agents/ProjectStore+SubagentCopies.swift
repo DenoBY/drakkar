@@ -153,32 +153,6 @@ struct SubagentActivity: Equatable {
         return !earlierCopies.contains(PathKey.normalized(path))
     }
 
-    /// Returns whether the agent that asked for the copy at `path` with `marker` works in it now: the
-    /// copy's row says `working` and Clean up leaves it.
-    ///
-    /// Like ``mayWork(in:at:liveSessions:)``, but a subagent that started counts only while its
-    /// `claude` still runs it (`isAlive`): Esc, or a pane that exited, stops one without `SubagentStop`.
-    ///
-    /// - Parameters:
-    ///   - marker: The copy's marker.
-    ///   - path: The copy's folder.
-    ///   - liveSessions: Sessions of the `claude` processes running in Drakkar's panes.
-    ///   - isAlive: Whether a subagent's `claude` still runs it.
-    /// - Returns: False once its agent stopped or cannot work there any more.
-    func works(
-        in marker: DrakkarWorktreeMarker,
-        at path: URL,
-        liveSessions: Set<String>,
-        isAlive: (SubagentRunner) -> Bool
-    ) -> Bool {
-        if let agent = agentID(of: marker, at: path) {
-            // A `claude` outside Drakkar's panes tells nothing more: its subagent counts until it stops.
-            if running.contains(agent) { return runners[agent].map { $0.pane == nil || isAlive($0) } ?? false }
-            if stopped.contains(agent) { return false }
-        }
-        return mayWork(in: marker, at: path, liveSessions: liveSessions)
-    }
-
     /// The `claude` that runs the agent the copy at `path` with `marker` was made for, while that agent
     /// has not stopped and that `claude` has not ended.
     ///
@@ -194,6 +168,13 @@ struct SubagentActivity: Equatable {
 
     private func runner(of id: String) -> SubagentRunner? {
         running.contains(id) ? runners[id] : nil
+    }
+
+    /// Returns whether a workflow agent started in the copy at `path` and has not stopped.
+    ///
+    /// Such a copy may have no marker: Claude Code made it before Drakkar's hook was set up.
+    func runsWorkflowAgent(at path: URL) -> Bool {
+        workflowAgents[PathKey.normalized(path)].map(running.contains) ?? false
     }
 }
 
@@ -281,18 +262,19 @@ extension ProjectStore {
         }
     }
 
-    /// True while a subagent or workflow agent Drakkar's hooks follow works in `copy`
-    /// (``SubagentActivity/works(in:at:liveSessions:isAlive:)``); its row says `working` and Clean up
-    /// leaves it.
+    /// True while a subagent or workflow agent Drakkar's hooks follow may still work in `copy`: it
+    /// started and has not stopped, or its session may still ask for it
+    /// (``SubagentActivity/mayWork(in:at:liveSessions:)``); its row says `working` and Clean up leaves it.
+    ///
+    /// The same rule as the automatic removal's: a subagent its `claude` still runs (Quit's
+    /// ``AppStore/isAlive(_:)``) is always among these, so Clean up keeps every copy it kept before.
     package func runsAgent(_ copy: WorkspaceModel) -> Bool {
         guard let app else { return false }
         // Observed: the hooks' news reaches the rows through it.
         _ = app.subagentRuns
         let activity = app.subagentActivity
-        guard let marker = subagentMarker(of: copy) else {
-            return activity.workflowRunner(at: copy.path).map(app.isAlive) ?? false
-        }
-        return activity.works(in: marker, at: copy.path, liveSessions: app.liveClaudeSessions, isAlive: app.isAlive)
+        guard let marker = subagentMarker(of: copy) else { return activity.runsWorkflowAgent(at: copy.path) }
+        return activity.mayWork(in: marker, at: copy.path, liveSessions: app.liveClaudeSessions)
     }
 
     /// The state of an agent's copy as its row shows it: `working` while its agent works there, whatever

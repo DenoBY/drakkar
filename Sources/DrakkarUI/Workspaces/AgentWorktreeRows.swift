@@ -45,14 +45,26 @@ enum WorktreeRowMetrics {
 /// What the right end of a copy's row shows: its state, or `missing`.
 enum CopyStateDisplay: Equatable {
     case state(AgentCopyState)
+    /// `+24 −3 working`: an agent works in a copy that holds lines its parent lacks.
+    case workingWithChanges(additions: Int, deletions: Int)
     case missing
 
-    /// `working` while its subagent runs, `clean` only once it stopped and nothing is left.
+    /// `working` while its subagent runs, whatever the copy holds, with its counts; once it stopped
+    /// the usual state: `unmerged`, `clean` when nothing is left.
     init(_ copy: WorkspaceModel, in project: ProjectStore) {
         if copy.availability == .missing {
             self = .missing
         } else {
-            self = .state(project.copyState(of: copy) ?? .clean)
+            self = Self(project.copyState(of: copy) ?? .clean, additions: copy.additions, deletions: copy.deletions)
+        }
+    }
+
+    /// The display of `state` for a copy with `additions` and `deletions` against its parent.
+    init(_ state: AgentCopyState, additions: Int, deletions: Int) {
+        if state == .working, additions > 0 || deletions > 0 {
+            self = .workingWithChanges(additions: additions, deletions: deletions)
+        } else {
+            self = .state(state)
         }
     }
 }
@@ -94,6 +106,9 @@ final class CopyStateView: FlippedView {
         case .state(.working):
             dot.style = .working
             word.stringValue = "working"
+        case .workingWithChanges(let additions, let deletions):
+            dot.style = .working
+            word.attributedStringValue = Self.counted("working", additions: additions, deletions: deletions)
         case .state(.abandoned):
             dot.style = .idle
             dot.ringColor = Theme.Color.statusWaiting
@@ -101,7 +116,7 @@ final class CopyStateView: FlippedView {
             word.stringValue = "abandoned"
         case .state(.unmerged(let additions, let deletions)):
             dot.isHidden = true
-            word.attributedStringValue = Self.unmerged(additions: additions, deletions: deletions)
+            word.attributedStringValue = Self.counted("unmerged", additions: additions, deletions: deletions)
         case .state(.noAgentRunning):
             dot.isHidden = true
             word.stringValue = "no agent running"
@@ -116,8 +131,8 @@ final class CopyStateView: FlippedView {
         needsLayout = true
     }
 
-    /// `+24 −3 unmerged` in mono: the counts green and red, the word muted.
-    private static func unmerged(additions: Int, deletions: Int) -> NSAttributedString {
+    /// `+24 −3 unmerged`, `+24 −3 working` in mono: the counts green and red, the word muted.
+    private static func counted(_ word: String, additions: Int, deletions: Int) -> NSAttributedString {
         let font = DesignTokens.Text.monoSmall.nsFont
         let text = NSMutableAttributedString()
         func append(_ string: String, _ color: RGBA) {
@@ -126,7 +141,7 @@ final class CopyStateView: FlippedView {
         if additions > 0 { append("+\(additions)", Theme.Color.statusDone) }
         if deletions > 0 { append((additions > 0 ? " " : "") + "−\(deletions)", Theme.Color.statusError) }
         // The board's `gap: 6px` between the counts and the word, as two spaces of mono 11.
-        append(text.length > 0 ? "  unmerged" : "unmerged", Theme.Color.textMuted)
+        append(text.length > 0 ? "  \(word)" : word, Theme.Color.textMuted)
         return text
     }
 

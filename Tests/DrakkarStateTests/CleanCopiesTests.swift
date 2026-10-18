@@ -354,25 +354,90 @@ struct CleanCopiesTests {
         #expect(disk.exists(copy))
     }
 
-    @Test("Clean up under a workspace deletes at the purge a copy branch merged into that workspace, not into main")
+    /// A copy of `workspace` at `.claude/worktrees/<name>` on a new `branch`, with a commit merged into
+    /// the workspace's branch only.
+    private func mergedCopy(_ name: String, branch: String, of workspace: URL, disk: DiskWorkspaces) async throws
+        -> URL
+    {
+        let copy = workspace.appending(path: ".claude/worktrees/\(name)", directoryHint: .isDirectory)
+        let folder = copy.path(percentEncoded: false)
+        try await disk.git("worktree", "add", "--quiet", "-b", branch, folder, in: workspace)
+        try disk.write("\(name).txt", "\(name)\n", in: copy)
+        try await disk.commitAll("work of \(name)", in: copy)
+        try await disk.git("merge", "--ff-only", "--quiet", branch, in: workspace)
+        return copy
+    }
+
+    @Test("Under a workspace the purge deletes a merged drakkar/ copy branch; a user's branch stays, as before")
     func workspaceCopyBranchGoes() async throws {
         let disk = try await DiskWorkspaces()
         let repo = disk.repo()
         let project = await disk.open(repo)
         let workspace = try await disk.newWorkspace(in: project)
-        let base = try await head(of: workspace.path, disk: disk)
-        let copy = try await disk.addClaudeCopy("wf_ws-1", base: base, in: workspace.path)
-        try disk.write("w.txt", "w\n", in: copy)
-        try await disk.commitAll("copy work", in: copy)
-        try await disk.git("merge", "--ff-only", "--quiet", "worktree-wf_ws-1", in: workspace.path)
+        let service = try await mergedCopy("wf_ws-1", branch: "drakkar/wf_ws-1", of: workspace.path, disk: disk)
+        let users = try await mergedCopy("x", branch: "feature/x", of: workspace.path, disk: disk)
         await project.refreshGit()
 
         let plan = try #require(await project.planCleanup(under: workspace.path))
-        #expect(names(plan.going) == ["wf_ws-1"])
+        #expect(names(plan.going) == ["wf_ws-1", "x"])
         await project.runCleanup(plan)
-        #expect(!disk.exists(copy))
+        #expect(!disk.exists(service) && !disk.exists(users))
         await disk.app.trash.purgeWaiting()
-        #expect(try await disk.git("branch", "--list", "worktree-wf_ws-1", in: repo).isEmpty)
+        // Merged into the workspace only: `-d` asks the workspace for the hook's branch, main for any other.
+        #expect(try await disk.git("branch", "--list", "drakkar/wf_ws-1", in: repo).isEmpty)
+        #expect(!(try await disk.git("branch", "--list", "feature/x", in: repo)).isEmpty)
+    }
+
+    @Test("A copy with unmerged work reads working while its agent runs, and unmerged again once it stopped")
+    func workingOverUnmerged() async throws {
+        let disk = try await DiskWorkspaces()
+        let repo = disk.repo()
+        let project = await disk.open(repo)
+        let base = try await head(of: repo, disk: disk)
+        let copy = try await disk.addClaudeCopy("wf_busy-1", base: base, in: repo)
+        try disk.write("b.txt", "b\n", in: copy)
+        try await disk.commitAll("copy work", in: copy)
+        let tab = project.addTab(in: project.main.path, kind: .shell, start: nil)
+        let agent = try #require(tab.orderedPanes.first).agentID
+        func send(_ name: HookEvent.Name) {
+            disk.app.handle(HookEvent(name: name, sessionID: Self.session, agentID: agent, subagentID: "w2", cwd: copy))
+        }
+        send(.subagentStart)
+        await project.refreshGit()
+        await project.refreshBusy()
+        let row = try #require(project.agentWorktrees(of: project.main).first)
+        guard case .unmerged = row.copyState else {
+            Issue.record("expected unmerged work, got \(String(describing: row.copyState))")
+            return
+        }
+        #expect(project.copyState(of: row) == .working)
+        #expect(row.additions == 1)
+
+        send(.subagentStop)
+        #expect(project.copyState(of: row) == row.copyState)
+    }
+
+    @Test("Clean up keeps an unmarked workflow copy whose agent has not stopped, though no busy claude pane runs it")
+    func workflowWithoutLiveRunnerStays() async throws {
+        let disk = try await DiskWorkspaces()
+        let repo = disk.repo()
+        let project = await disk.open(repo)
+        let base = try await head(of: repo, disk: disk)
+        let copy = try await disk.addClaudeCopy("wf_out-1", base: base, in: repo)
+        // Its pane is no working claude: Quit's live check says no, the subagent never stopped.
+        let tab = project.addTab(in: project.main.path, kind: .shell, start: nil)
+        let agent = try #require(tab.orderedPanes.first).agentID
+        disk.app.handle(
+            HookEvent(name: .subagentStart, sessionID: Self.session, agentID: agent, subagentID: "w1", cwd: copy)
+        )
+        await project.refreshGit()
+
+        let row = try #require(project.agentWorktrees(of: project.main).first)
+        #expect(project.copyState(of: row) == .working)
+        #expect(project.cleanCopyCount(under: project.main.path) == 0)
+        let plan = try #require(await project.planCleanup(under: project.main.path))
+        #expect(plan.going.isEmpty)
+        #expect(plan.staying.map(\.reason) == [.inUse])
     }
 
     @Test("The purge keeps a cleaned-up copy's branch that another worktree has checked out")

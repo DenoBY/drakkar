@@ -1,4 +1,5 @@
 import AppKit
+import DrakkarState
 import Testing
 
 @testable import DrakkarUI
@@ -17,6 +18,20 @@ struct WorktreeGroupRowTests {
         #expect(shownState(rollup: .state(.working), clean: 28))
         #expect(shownState(rollup: .missing, clean: 28))
         #expect(shownState(rollup: .state(.unmerged(additions: 24, deletions: 3)), clean: 28))
+    }
+
+    @Test("A copy an agent works in reads working with its counts in place of unmerged; once stopped, unmerged")
+    func workingWithChanges() {
+        let working = CopyStateDisplay(.working, additions: 458, deletions: 130)
+        #expect(working == .workingWithChanges(additions: 458, deletions: 130))
+        #expect(CopyStateDisplay(.working, additions: 0, deletions: 0) == .state(.working))
+        let unmerged = AgentCopyState.unmerged(additions: 458, deletions: 130)
+        #expect(CopyStateDisplay(unmerged, additions: 458, deletions: 130) == .state(unmerged))
+        let view = CopyStateView()
+        view.show(.workingWithChanges(additions: 458, deletions: 130))
+        #expect(view.spokenWord == "+458 −130  working")
+        view.show(.state(unmerged))
+        #expect(view.spokenWord == "+458 −130  unmerged")
     }
 
     @Test("N clean · Clean up stands for clean and merged on its own")

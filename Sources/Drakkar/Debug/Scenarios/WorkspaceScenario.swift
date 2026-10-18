@@ -115,6 +115,16 @@ enum WorkspaceScenario {
         }
         try await s.step("Look at the WORKSPACES section", within: .seconds(30)) {
         } expect: {
+            // Made and started: its agent's tab opens in the background, the rows stop moving.
+            try s.check(project.creatingWorkspaces.isEmpty, "nothing being created", got: "still creating")
+            let child = try s.found(
+                project.workspaces.first { $0.branch?.hasSuffix(agentMade) == true },
+                "the workspace \(agentMade)"
+            )
+            try s.check(!project.isPreparing(child), "\(agentMade) set up", got: "still preparing")
+            try s.check(project.tab(for: child) != nil, "a tab of \(agentMade)", got: "none yet")
+            let front = project.activeTab.map { same($0.workspacePath, project.main.path) } ?? false
+            try s.check(front, "your branch still in front", got: "another tab")
             let row = try s.ui.workspaceRow(agentMade, in: window)
             let texts = UIProbe.subtree(row).compactMap { ($0 as? NSTextField)?.stringValue }
             try s.check(texts.contains("by claude"), "“by claude” on the row", got: texts.joined(separator: ", "))

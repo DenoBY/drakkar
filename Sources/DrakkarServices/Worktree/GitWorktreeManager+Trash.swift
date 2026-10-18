@@ -211,8 +211,13 @@ extension GitWorktreeManager {
 
     /// The folder `-d` checks the branch of `record` in, while it is still there; `nil` for the main
     /// checkout.
+    ///
+    /// Only for the branch Drakkar's hook made for an agent's copy (`drakkar/agent-…`, `drakkar/wf_…`):
+    /// any other branch is asked against the main checkout, as always.
     private func checkFolder(of record: TrashedWorktree) -> URL? {
-        guard record.deleteBranch == .merged, let folder = record.branchCheckFolder else { return nil }
+        guard record.deleteBranch == .merged, let branch = record.branch, SubagentCopy.isCopyBranch(branch),
+            let folder = record.branchCheckFolder
+        else { return nil }
         var isFolder: ObjCBool = false
         guard FileManager.default.fileExists(atPath: folder, isDirectory: &isFolder), isFolder.boolValue else {
             return nil
