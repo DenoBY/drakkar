@@ -287,6 +287,7 @@ struct AgentCopyStateTests {
 
     private nonisolated static let work = CopyWork(uncommitted: 1, uniqueCommits: 2, additions: 24, deletions: 3)
     private nonisolated static let none = CopyWork(uncommitted: 0, uniqueCommits: 0)
+    private nonisolated static let agentFilesOnly = CopyWork(uncommitted: 0, uniqueCommits: 0, agentFileEdits: 1)
 
     nonisolated static let cases: [Case] = [
         Case(owner: claude, busy: [.claudeLock(alive: true)], work: none, expected: .working),
@@ -301,6 +302,13 @@ struct AgentCopyStateTests {
         Case(owner: codex, busy: [.foreignLock(reason: "codex")], work: work, expected: .noAgentRunning),
         Case(owner: codex, busy: [], work: none, expected: .clean),
         Case(owner: claude, busy: nil, work: CopyWork(), expected: .clean),
+        Case(owner: claude, busy: [], work: agentFilesOnly, expected: .unmerged(additions: 0, deletions: 0)),
+        Case(
+            owner: claude,
+            busy: [],
+            work: CopyWork(uncommitted: 0, uniqueCommits: 0, commitsAhead: 1, changesInParent: true, agentFileEdits: 1),
+            expected: .unmerged(additions: 0, deletions: 0)
+        ),
     ]
 
     @Test("The state follows activity first, then the work left", arguments: cases)

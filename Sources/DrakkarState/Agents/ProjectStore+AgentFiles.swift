@@ -129,6 +129,21 @@ extension ProjectStore {
         await services.agentFiles.summary(of: copy.path)
     }
 
+    /// The agent files `copy` changed since they last agreed with its base and did not carry there; 0
+    /// when its agent files are not synced, 1 when they are but could not be read.
+    ///
+    /// Git holds none of them, so they keep an agent's copy from going clean until they are carried or
+    /// the copy is deleted. Only the copy and its snapshot are read: the base has no say in what the
+    /// copy would lose.
+    func uncarriedAgentFiles(of copy: WorkspaceModel) async -> Int {
+        do {
+            return try await services.agentFiles.copyChanges(of: copy.path)?.count ?? 0
+        } catch {
+            // Edits may be there unread: keeping the copy loses nothing, removing it might.
+            return 1
+        }
+    }
+
     /// The snapshot's, the copy's and the base's version of one agent file of `copy`.
     package func agentFileVersions(of path: String, in copy: WorkspaceModel) async -> AgentFileVersions? {
         await services.agentFiles.versions(of: path, copy: copy.path)
@@ -238,9 +253,13 @@ extension ProjectStore {
         guard let base = agentFilesBase(of: copy) else { return }
         do {
             let carry = try await body(base)
+            let edits = await uncarriedAgentFiles(of: copy)
             // Re-check after await: the copy may have been removed meanwhile.
             guard copies.contains(where: { $0 === copy }) else { return }
             show(carry, of: copy, base: base, byUser: true)
+            copy.update(agentFileEdits: edits)
+            // Its edits may have been all that kept a subagent's copy.
+            scheduleSubagentCopyChecks(of: [copy])
         } catch {
             notice = .failure(title: "Agent files of \(copy.name) not carried", detail: Self.explanation(of: error))
         }

@@ -304,7 +304,7 @@ extension ProjectStore {
     /// squash or a cherry-pick (``hold(of:in:)``), loses nothing: it goes without the trash and Undo,
     /// with `git worktree remove` without `--force` (SEC-5's exception to GIT-3), and its branch with `-D`
     /// only while the parent's branch still holds it. A copy with work stays an `unmerged` row until its
-    /// branch is merged.
+    /// branch is merged, and one with agent-file edits until they are carried.
     func scheduleSubagentCopyChecks(of copies: [WorkspaceModel]) {
         guard let app else { return }
         let live = app.liveClaudeSessions
@@ -368,10 +368,14 @@ extension ProjectStore {
                     commitsBeyondParent: beyond
                 )
             else { return }
-            // Its merged agent files go to its parent before its folder does; unmerged ones go with it.
+            // Its merged agent files go to its parent first.
             await syncAgentFiles(of: copy)
             // No tab of the copy shows the processes its agent left there, so those of Drakkar's tabs count.
             let busy = await services.occupancy.busyReasons(of: [entry], own: .tabProcesses).values.joined()
+            // Read last: edits still not carried keep it, as git holds none of them.
+            let edits = await uncarriedAgentFiles(of: copy)
+            copy.update(agentFileEdits: edits)
+            guard edits == 0 else { return }
             // Re-check after await: the subagent, a tab or a process may have come back to the copy,
             // or it may be gone. `worktree remove` without `--force` still refuses new changes, and
             // `deleteBranch` keeps a branch that got new commits.

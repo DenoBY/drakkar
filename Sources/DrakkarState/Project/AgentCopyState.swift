@@ -12,6 +12,9 @@ nonisolated package struct CopyWork: Sendable, Hashable {
     /// True when the parent's branch has the changes of those commits anyway: they were squashed or
     /// cherry-picked into it, and merging the copy would change no file.
     package var changesInParent: Bool
+    /// Agent files changed since they last agreed with the parent's and not carried there: git does not
+    /// hold them, so only the copy does.
+    package var agentFileEdits: Int
     /// Lines added and removed against the parent's branch, uncommitted ones included.
     package var additions: Int
     package var deletions: Int
@@ -21,6 +24,7 @@ nonisolated package struct CopyWork: Sendable, Hashable {
         uniqueCommits: Int? = nil,
         commitsAhead: Int? = nil,
         changesInParent: Bool = false,
+        agentFileEdits: Int = 0,
         additions: Int = 0,
         deletions: Int = 0
     ) {
@@ -28,17 +32,19 @@ nonisolated package struct CopyWork: Sendable, Hashable {
         self.uniqueCommits = uniqueCommits
         self.commitsAhead = commitsAhead
         self.changesInParent = changesInParent
+        self.agentFileEdits = agentFileEdits
         self.additions = additions
         self.deletions = deletions
     }
 
     /// True when the copy holds something its parent lacks: Clean up keeps it.
     ///
-    /// With its changes in the parent, only uncommitted files count: its commits and lines are there.
+    /// With its changes in the parent, only uncommitted files and agent-file edits count: its commits and
+    /// lines are there.
     package var exists: Bool {
-        if changesInParent { return (uncommitted ?? 0) > 0 }
-        return (uncommitted ?? 0) > 0 || (uniqueCommits ?? 0) > 0 || (commitsAhead ?? 0) > 0 || additions > 0
-            || deletions > 0
+        if changesInParent { return (uncommitted ?? 0) > 0 || agentFileEdits > 0 }
+        return (uncommitted ?? 0) > 0 || agentFileEdits > 0 || (uniqueCommits ?? 0) > 0 || (commitsAhead ?? 0) > 0
+            || additions > 0 || deletions > 0
     }
 }
 

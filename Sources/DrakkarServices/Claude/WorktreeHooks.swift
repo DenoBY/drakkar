@@ -16,7 +16,7 @@ import Foundation
 /// it made without `--force` and its branch with `-d`, and never fails.
 ///
 /// Both are POSIX `sh` with every value quoted, read the hook input with `/usr/bin/plutil` and run
-/// only `git`. They hold no secret; they are owner-only like the shim.
+/// only `git` and tools in `/usr/bin`. They hold no secret; they are owner-only like the shim.
 package enum WorktreeHooks {
     /// Where the scripts are.
     package struct Paths: Sendable, Hashable {
@@ -215,6 +215,10 @@ package enum WorktreeHooks {
     /// A detached HEAD keeps the copy unless it is still at the copy's base: `worktree remove` takes
     /// the reflog, the only thing that holds its commits. A branch the agent checked out in the copy
     /// keeps it too, so a branch the hook did not make is never deleted (SEC-5).
+    ///
+    /// A copy whose agent files differ from their snapshot (``AgentFileCopies``) stays as well: git
+    /// ignores them, so `worktree remove` would take edits Drakkar has not carried yet. A copy without a
+    /// snapshot goes by git alone.
     static let removeScript = #"""
         #!/bin/sh
         # Drakkar's WorktreeRemove hook, written on every launch. It never fails: a copy that holds
@@ -272,6 +276,54 @@ package enum WorktreeHooks {
           held "$own_tip" || keep "kept $path: $own has commits $parent lacks"
         fi
 
+        store=$gitdir/\#(AgentFilesRecord.folderName)
+        snapshot=$store/\#(AgentFilesRecord.snapshotFolder)
+        record=$store/\#(AgentFilesRecord.fileName)
+
+        # Lists, sorted, the agent files under the folder $1 that the find tests after it match: links
+        # are never followed, the entries never carried are left out. Fails when find does.
+        agent_files_in() (
+          cd "$1" 2>/dev/null || exit 0
+          shift
+          for root in $roots; do
+            [ -e "$root" ] || [ -L "$root" ] || continue
+            found=$(/usr/bin/find "$root" \( \#(neverCompared) \) -prune -o "$@" -print) || exit 1
+            [ -z "$found" ] || printf '%s\n' "$found" | /usr/bin/sort
+          done
+        )
+
+        # True when the agent files git ignores differ from what the copy started with or last carried:
+        # other files or links, a file's bytes or a link's target; folders count by what they hold, as in
+        # Drakkar. A failed read counts as a change.
+        agent_files_changed() {
+          [ -f "$record" ] || return 1
+          roots=
+          n=0
+          while root=$(/usr/bin/plutil -extract "roots.$n" raw -o - "$record" 2>/dev/null); do
+            roots="$roots $root"
+            n=$((n + 1))
+          done
+          for kind in '-type l' '! -type d ! -type l'; do
+            # Word splitting makes the find tests of the kind.
+            mine=$(agent_files_in "$path" $kind) || return 0
+            agreed=$(agent_files_in "$snapshot" $kind) || return 0
+            [ "$mine" = "$agreed" ] || return 0
+            [ -n "$mine" ] || continue
+            printf '%s\n' "$mine" | while IFS= read -r name; do
+              if [ "$kind" = '-type l' ]; then
+                [ "$(/usr/bin/readlink "$path/$name")" = "$(/usr/bin/readlink "$snapshot/$name")" ] || exit 1
+              else
+                /usr/bin/cmp -s "$path/$name" "$snapshot/$name" || exit 1
+              fi
+            done || return 0
+          done
+          return 1
+        }
+
+        if agent_files_changed; then
+          keep "kept $path: its agent files changed"
+        fi
+
         git -C "$main" worktree remove "$path" >&2 || keep "kept $path: it has changes"
         if [ -n "$own_tip" ]; then
           # Only the branch the hook made; from the parent, so -d asks whether the parent's branch holds it.
@@ -280,4 +332,12 @@ package enum WorktreeHooks {
         exit 0
 
         """#
+
+    /// `find` operands that match the agent files never compared: the never-carried paths and names.
+    private static var neverCompared: String {
+        let files = AgentFileSet.claude
+        let paths = files.neverCarried.map { "-path '\($0)'" }
+        let names = files.ignoredNames.sorted().map { "-name '\($0)'" }
+        return (paths + names).joined(separator: " -o ")
+    }
 }

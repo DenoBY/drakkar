@@ -473,6 +473,7 @@ extension ProjectStore {
             copy.update(busy: busy, uncommitted: work.uncommitted, uniqueCommits: work.uniqueCommits)
             if copy.copyState != nil {
                 copy.update(commitsAhead: work.commitsAhead, changesInParent: work.changesInParent)
+                copy.update(agentFileEdits: work.agentFileEdits)
             }
         }
     }
@@ -518,12 +519,15 @@ extension ProjectStore {
     /// Reads the uncommitted files, nested worktrees left out, the unique commits of a copy and, for an
     /// agent's copy, the commits its parent's branch lacks: Clean up keeps those even when another
     /// branch, such as a pushed one, holds them, unless the parent's branch has their changes.
+    ///
+    /// An agent's copy also gets its agent-file edits not carried into its parent.
     private func readWork(of copy: WorkspaceModel) async -> CopyWork {
         let git = services.git
         var uncommitted: Int?
         var unique: Int?
         var ahead: Int?
         var changesInParent = false
+        var agentFileEdits = 0
         do {
             let inside = inventory.map { nested(in: $0, of: copy.path) } ?? []
             let status = try await git.status(in: copy.path).excluding(nested: inside)
@@ -537,6 +541,7 @@ extension ProjectStore {
                 let hold = try await hold(of: head, in: countBase(of: parentPath))
                 ahead = hold.missing
                 changesInParent = hold.missing > 0 && hold.holdsAll
+                agentFileEdits = await uncarriedAgentFiles(of: copy)
             }
         } catch {
             // The state then rests on the line counts alone.
@@ -546,7 +551,8 @@ extension ProjectStore {
             uncommitted: uncommitted,
             uniqueCommits: unique,
             commitsAhead: ahead,
-            changesInParent: changesInParent
+            changesInParent: changesInParent,
+            agentFileEdits: agentFileEdits
         )
     }
 

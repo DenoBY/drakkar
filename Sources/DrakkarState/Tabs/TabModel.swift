@@ -239,6 +239,9 @@ package final class WorkspaceModel: Identifiable {
     /// True for an agent's copy whose commits ``commitsAhead`` counts are in its parent's branch as
     /// changes: squashed or cherry-picked there, so merging it would change no file.
     package internal(set) var changesInParent = false
+    /// Agent files an agent's copy changed and did not carry into its parent, read with
+    /// ``uncommittedCount``: they keep the copy like uncommitted files.
+    package internal(set) var agentFileEdits = 0
     /// True once a merge check saw the branch with commits its parent's branch lacked: its own work,
     /// so nothing ahead later means it was merged, even by a fast-forward.
     @ObservationIgnored private(set) var wasAhead = false
@@ -336,6 +339,7 @@ package final class WorkspaceModel: Identifiable {
                 uniqueCommits: uniqueCommits,
                 commitsAhead: commitsAhead,
                 changesInParent: changesInParent,
+                agentFileEdits: agentFileEdits,
                 additions: additions,
                 deletions: deletions
             )
@@ -398,6 +402,10 @@ package final class WorkspaceModel: Identifiable {
     func update(commitsAhead: Int?, changesInParent: Bool) {
         update(commitsAhead: commitsAhead)
         if self.changesInParent != changesInParent { self.changesInParent = changesInParent }
+    }
+
+    func update(agentFileEdits: Int) {
+        if self.agentFileEdits != agentFileEdits { self.agentFileEdits = agentFileEdits }
     }
 
     /// Notes that a merge check saw the branch ahead of its parent's.

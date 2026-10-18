@@ -74,6 +74,11 @@ package protocol AgentFilesSyncing: Sendable {
     /// The copy's and the base's changes since the snapshot; `nil` when the copy is not synced.
     func summary(of copy: URL) async -> AgentFilesSummary?
 
+    /// The copy's changes since the snapshot, read without its base; `nil` when the copy is not synced.
+    ///
+    /// - Throws: `AgentFilesError` when its files or the snapshot could not be read.
+    func copyChanges(of copy: URL) async throws(AgentFilesError) -> [AgentFileChange]?
+
     /// The snapshot's, the copy's and the base's version of one agent file of `copy`.
     func versions(of path: String, copy: URL) async -> AgentFileVersions?
 }
@@ -152,6 +157,21 @@ package struct AgentFilesSync: AgentFilesSyncing {
                 baseChanges: AgentFileChange.changes(from: snapshot, to: based),
                 conflicts: record.conflicts
             )
+        }
+    }
+
+    package func copyChanges(of copy: URL) async throws(AgentFilesError) -> [AgentFileChange]? {
+        try await gate.run { () async throws(AgentFilesError) -> [AgentFileChange]? in
+            let store = try await storeFolder(of: copy)
+            guard let record = Self.readRecord(in: store) else { return nil }
+            let set = Self.fileSet(of: record)
+            do throws(AgentFileTree.Failure) {
+                let snapshot = try AgentFileTree.scan(Self.snapshot(in: store), roots: record.roots, set: set)
+                let copied = try AgentFileTree.scan(copy, roots: record.roots, set: set)
+                return AgentFileChange.changes(from: snapshot, to: copied)
+            } catch {
+                throw error == .tooManyFiles ? .tooManyFiles : .failed(String(describing: error))
+            }
         }
     }
 
