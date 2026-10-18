@@ -15,6 +15,10 @@ enum SplitCloseScenario {
         let repo = try await s.prepare("Make the repository shop on main") {
             try await s.disk.makeRepository("shop")
         }
+        let history = s.disk.userShellHistory
+        let historyBefore = try await s.prepare("Note the size and time of the user's ~/.zsh_history (read only)") {
+            s.disk.stamp(of: history)
+        }
         let window = try await s.openProject(repo)
         let project = try s.ui.project(at: repo)
 
@@ -50,6 +54,32 @@ enum SplitCloseScenario {
             shell = pane
         }
         let shellPane = try s.found(shell, "the shell pane")
+        // At its prompt the shell itself is in front of the terminal.
+        let shellPID = try s.found(try s.ui.terminal(of: shellPane).foregroundProcessID, "the pid of the shell")
+
+        try await s.step("Ask the shell where its home and history are") {
+            // The answer words are computed, so the typed line itself never matches them.
+            let test = #"[[ $HOME == $DRAKKAR_SCENARIO_ROOT/* && ${HISTFILE:-$HOME} == $DRAKKAR_SCENARIO_ROOT/* ]]"#
+            s.user.type(
+                test
+                    + " && echo shell-in-$((6*7)) || echo shell-out-$((6*7)) HOME=$HOME HISTFILE=${HISTFILE:-none} ZDOTDIR=${ZDOTDIR:-none}\n",
+                in: window
+            )
+        } expect: {
+            let screen = try s.ui.screen(of: shellPane)
+            guard !screen.contains("shell-out-42") else {
+                throw ScenarioCheckFailure(
+                    expected: "HOME and HISTFILE under the scenario's root",
+                    actual: s.tail(screen)
+                )
+            }
+            try s.check(screen.contains("shell-in-42"), "HOME and HISTFILE under the root", got: s.tail(screen))
+            try s.check(
+                s.app.pool.foregroundOfFocusedPane(in: project) == .prompt,
+                "the shell back at its prompt",
+                got: "still running"
+            )
+        }
 
         var sleeper: Int32?
         try await s.step("Type sleep 300 in the shell") {
@@ -100,6 +130,18 @@ enum SplitCloseScenario {
             try s.check(!s.disk.isRunning(pid), "sleep ended", got: "pid \(pid) still running")
         }
         await s.shot("closed", of: window)
+
+        try await s.step("Look at the user's ~/.zsh_history once the shell is gone") {
+        } expect: {
+            try s.check(!s.disk.isRunning(shellPID), "the shell ended", got: "pid \(shellPID) still running")
+            let after = s.disk.stamp(of: history)
+            let was = historyBefore.map(\.description) ?? "no file"
+            try s.check(
+                after == historyBefore,
+                "~/.zsh_history as it was: \(was)",
+                got: after.map(\.description) ?? "no file"
+            )
+        }
     }
 
     private static func requireCloseQuestion(project: ProjectStore, window: NSWindow, s: ScenarioContext) throws {

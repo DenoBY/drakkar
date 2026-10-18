@@ -63,6 +63,15 @@ extension ScenarioContext {
         return try found(window, "the project window")
     }
 
+    /// Fails unless `url`, symlinks resolved, lies inside the scenario's root: what the run writes must
+    /// never land in the user's folders, even through a broken sandbox.
+    func requireInsideRoot(_ url: URL, _ what: String) throws {
+        let resolvedRoot = root.url.resolvingSymlinksInPath().path(percentEncoded: false)
+        let prefix = resolvedRoot.hasSuffix("/") ? resolvedRoot : resolvedRoot + "/"
+        let resolved = url.resolvingSymlinksInPath().path(percentEncoded: false)
+        try check(resolved.hasPrefix(prefix), "\(what) inside \(prefix)", got: resolved)
+    }
+
     /// The last lines of a terminal screen, for a failure message.
     func tail(_ screen: String) -> String {
         let lines = screen.split(separator: "\n", omittingEmptySubsequences: true).suffix(4)

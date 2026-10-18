@@ -66,8 +66,11 @@ struct UserInput {
     func type(_ text: String, in window: NSWindow) {
         for character in text {
             let characters = character == "\n" ? "\r" : String(character)
+            let modifiers: NSEvent.ModifierFlags = KeyCodes.isShifted(characters) ? .shift : []
             for type in [NSEvent.EventType.keyDown, .keyUp] {
-                guard let event = keyEvent(type, characters: characters, modifiers: [], in: window) else { continue }
+                guard let event = keyEvent(type, characters: characters, modifiers: modifiers, in: window) else {
+                    continue
+                }
                 window.sendEvent(event)
             }
         }
@@ -199,7 +202,21 @@ private enum KeyCodes {
         "m": 46, ".": 47, "\t": 48, " ": 49, "`": 50,
     ]
 
+    /// Characters typed with ⇧, by the character of the same key without it.
+    private static let shifted: [Character: Character] = [
+        "!": "1", "@": "2", "#": "3", "$": "4", "%": "5", "^": "6", "&": "7", "*": "8", "(": "9", ")": "0",
+        "_": "-", "+": "=", "{": "[", "}": "]", "|": "\\", ":": ";", "\"": "'", "<": ",", ">": ".", "?": "/",
+        "~": "`",
+    ]
+
     static func code(for characters: String) -> UInt16 {
-        characters.lowercased().first.flatMap { codes[$0] } ?? 0
+        guard let first = characters.first else { return 0 }
+        return codes[shifted[first] ?? Character(first.lowercased())] ?? 0
+    }
+
+    /// True for an uppercase letter or a symbol typed with ⇧.
+    static func isShifted(_ characters: String) -> Bool {
+        guard let first = characters.first else { return false }
+        return shifted[first] != nil || (first.isLetter && first.isUppercase)
     }
 }

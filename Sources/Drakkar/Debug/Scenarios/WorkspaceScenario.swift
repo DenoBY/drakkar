@@ -69,6 +69,7 @@ enum WorkspaceScenario {
             )
             try s.check(tab.primaryKind == .claude, "a claude tab in it", got: "a \(tab.primaryKind) tab")
             try s.check(project.activeTabID == tab.id, "its tab in front", got: "another tab")
+            try s.requireInsideRoot(made.path, "the workspace folder")
             workspace = made
         }
         await s.shot("created", of: window)
@@ -154,6 +155,7 @@ enum WorkspaceScenario {
             "the folder in the trash at \(folder.path(percentEncoded: false))",
             got: "no folder there"
         )
+        try s.requireInsideRoot(folder, "the trash folder")
         let branches = try await s.disk.branches(of: repo)
         try s.check(branches.contains(branch), "\(branch) kept until the purge", got: branches.joined(separator: ", "))
     }

@@ -240,4 +240,27 @@ struct DiskProbe {
     func exists(_ url: URL) -> Bool {
         FileManager.default.fileExists(atPath: url.path(percentEncoded: false))
     }
+
+    /// The user's own `~/.zsh_history`, from the user database: the scenario's `HOME` is its own.
+    var userShellHistory: URL {
+        let home = getpwuid(getuid()).flatMap { $0.pointee.pw_dir.map { String(cString: $0) } } ?? NSHomeDirectory()
+        return URL(filePath: home, directoryHint: .isDirectory).appending(path: ".zsh_history")
+    }
+
+    /// Size and modification time of `url`, read without opening it; `nil` when there is no such file.
+    func stamp(of url: URL) -> FileStamp? {
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path(percentEncoded: false)),
+            let size = attributes[.size] as? Int,
+            let modified = attributes[.modificationDate] as? Date
+        else { return nil }
+        return FileStamp(size: size, modified: modified)
+    }
+}
+
+/// What a file looked like, to tell that nothing wrote to it.
+struct FileStamp: Equatable, CustomStringConvertible {
+    let size: Int
+    let modified: Date
+
+    var description: String { "\(size) bytes, modified \(modified.ISO8601Format())" }
 }

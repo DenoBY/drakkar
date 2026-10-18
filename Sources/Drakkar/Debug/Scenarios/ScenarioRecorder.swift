@@ -14,9 +14,22 @@ nonisolated struct ScenarioRoot: Sendable {
 
     let url: URL
 
+    /// The scenario's home folder, ``LaunchEnvironment/scenario(root:fakeClaude:)`` sets it.
+    var home: URL { url.appending(path: "home", directoryHint: .isDirectory) }
     var repos: URL { url.appending(path: "repos", directoryHint: .isDirectory) }
     var shots: URL { url.appending(path: "shots", directoryHint: .isDirectory) }
     var report: URL { url.appending(path: "report.json", directoryHint: .notDirectory) }
+
+    /// The `.zshenv` of the scenario's home, which zsh reads through `ZDOTDIR`.
+    ///
+    /// libghostty starts a pane's shell through `login(1)`, which sets `HOME` from the user database
+    /// whatever the app's environment says; this puts the scenario's home back before anything else runs.
+    func shellStartup() -> String {
+        let path = url.appending(path: "home", directoryHint: .notDirectory).path(percentEncoded: false)
+        let quoted = "'" + path.replacingOccurrences(of: "'", with: #"'\''"#) + "'"
+        return "# Written by the scenario run: the shell's home is the scenario's, not the user's.\n"
+            + "export HOME=\(quoted)\n"
+    }
 
     /// Empties the root at `path` for a new run: only a folder that is empty or carries ``marker``.
     ///
@@ -27,18 +40,33 @@ nonisolated struct ScenarioRoot: Sendable {
         guard socket.utf8.count <= socketPathLimit else { throw .rootTooLong(path) }
         let manager = FileManager.default
         let markerPath = url.appending(path: marker).path(percentEncoded: false)
-        let contents = (try? manager.contentsOfDirectory(at: url, includingPropertiesForKeys: nil)) ?? []
+        let contents: [URL]
+        if manager.fileExists(atPath: url.path(percentEncoded: false)) {
+            do {
+                contents = try manager.contentsOfDirectory(at: url, includingPropertiesForKeys: nil)
+            } catch {
+                // Unreadable is not empty: it may hold someone's files.
+                throw .rootNotPrepared("not readable: \(error.localizedDescription)")
+            }
+        } else {
+            contents = []
+        }
         guard contents.isEmpty || manager.fileExists(atPath: markerPath) else { throw .notAHarnessFolder(path) }
         do {
             // The folder itself stays: the script that made it may be standing in it.
             for item in contents { try manager.removeItem(at: item) }
             let root = ScenarioRoot(url: url)
-            for folder in [url, root.repos, root.shots] {
+            for folder in [url, root.home, root.repos, root.shots] {
                 try manager.createDirectory(at: folder, withIntermediateDirectories: true)
             }
             guard manager.createFile(atPath: markerPath, contents: nil) else {
                 throw ScenarioSetupError.rootNotPrepared("\(marker) not written")
             }
+            try root.shellStartup().write(
+                to: root.home.appending(path: ".zshenv", directoryHint: .notDirectory),
+                atomically: true,
+                encoding: .utf8
+            )
             return root
         } catch let error as ScenarioSetupError {
             throw error

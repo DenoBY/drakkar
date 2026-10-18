@@ -29,7 +29,7 @@ struct ScenarioApp {
 /// the report goes to `<root>/report.json` and the last stdout line is ``ScenarioReport/outcomeLine``.
 /// The process exits with 0 on a pass and 1 otherwise, without asking anything on the way out; a run that
 /// cannot start (unknown name, no stand-in claude, a root that is not a harness folder) prints its FAIL line
-/// and quits like an unknown harness.
+/// and exits with 1 too.
 final class ScenarioRun {
     /// The value of `DRAKKAR_HARNESS` that runs a scenario.
     static let harness = "scenario"
@@ -69,7 +69,8 @@ final class ScenarioRun {
             var report = ScenarioReport(scenario: name.isEmpty ? "unnamed" : name, startedAt: Date())
             report.failRun(step: "launch", message: ScenarioOutput.describe(error), at: Date())
             ScenarioOutput.line(report.outcomeLine)
-            log.error("Scenario not started: \(ScenarioOutput.describe(error), privacy: .public)")
+            // The message may name the root or the stand-in's path.
+            log.error("Scenario not started: \(ScenarioOutput.describe(error), privacy: .private)")
             return nil
         }
     }
@@ -116,7 +117,7 @@ final class ScenarioRun {
         DispatchQueue.global().asyncAfter(deadline: .now() + seconds) {
             recorder.failRun(step: recorder.runningStep ?? "end", message: "the main thread stopped answering")
             ScenarioOutput.line(recorder.report.outcomeLine)
-            _exit(1)
+            ScenarioRun.quit(1)
         }
     }
 
@@ -129,15 +130,22 @@ final class ScenarioRun {
         end()
     }
 
-    /// Prints the outcome, closes the windows and exits: no Quit question, nothing left waiting.
+    /// Writes the report and the outcome line and ends the process: no Quit question, nothing left waiting.
     private func end() {
         guard !finished else { return }
         finished = true
         let report = recorder.finish()
         ScenarioOutput.line(report.outcomeLine)
-        // Closed windows stop their projects' terminals; whatever still runs goes with the process.
-        for window in NSApp.windows { window.close() }
-        exit(report.status == .pass ? 0 : 1)
+        Self.quit(report.status == .pass ? 0 : 1)
+    }
+
+    /// Ends the process at once with `status`.
+    ///
+    /// `_exit`, not `exit`: the report is on disk and stdout is written unbuffered, and `exit` would run
+    /// atexit handlers and static destructors while libghostty's threads still work. The panes' programs
+    /// get SIGHUP when the process's terminals close with it.
+    nonisolated static func quit(_ status: Int32) -> Never {
+        _exit(status)
     }
 }
 

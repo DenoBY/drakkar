@@ -6,7 +6,8 @@ import Foundation
 ///
 /// The user's launch (``user(folder:)``) works on the user's own folders, claude and Notification
 /// Center. An end-to-end scenario launches the same app with ``scenario(root:fakeClaude:)``: everything
-/// under its root, a stand-in claude, no notifications and no update check. Nothing else differs.
+/// under its root, its shells on its own home folder, a stand-in claude, no notifications and no update check.
+/// Nothing else differs.
 struct LaunchEnvironment {
     /// Settings, saved windows, hook files and flows.
     var folder: AppSupportFolder
@@ -18,6 +19,9 @@ struct LaunchEnvironment {
     var postsNotifications: Bool
     /// False never asks GitHub for a newer release.
     var checksForUpdates: Bool
+    /// Variables set on the app's process before the shell environment is read, so the resolving shell
+    /// and every pane's shell inherit them; empty for the user's launch.
+    var processVariables: [String: String] = [:]
 
     /// The user's launch on the data folder `folder`.
     static func user(folder: AppSupportFolder) -> LaunchEnvironment {
@@ -26,12 +30,18 @@ struct LaunchEnvironment {
 
     /// A scenario's launch: the data folder is `<root>/support`, the home folder `<root>/home`.
     static func scenario(root: URL, fakeClaude: URL) -> LaunchEnvironment {
-        LaunchEnvironment(
+        let home = root.appending(path: "home", directoryHint: .isDirectory)
+        // Without a trailing slash, as a shell spells HOME.
+        let homePath = root.appending(path: "home", directoryHint: .notDirectory).path(percentEncoded: false)
+        return LaunchEnvironment(
             folder: AppSupportFolder(url: root.appending(path: "support", directoryHint: .isDirectory)),
-            homes: SandboxHomes(root: root.appending(path: "home", directoryHint: .isDirectory)),
+            homes: SandboxHomes(root: home),
             fakeClaude: fakeClaude,
             postsNotifications: false,
-            checksForUpdates: false
+            checksForUpdates: false,
+            // zsh reads its startup files and history from `ZDOTDIR`, the rest of the shell from `HOME`:
+            // neither the user's rc files nor their history are touched.
+            processVariables: ["HOME": homePath, "ZDOTDIR": homePath]
         )
     }
 

@@ -86,14 +86,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// Runs the end-to-end scenario `DRAKKAR_SCENARIO` on the app as ``launch(terminalApp:settingsStore:environment:)``
-    /// builds it, everything under the scenario's root; quits when there is no such scenario.
+    /// builds it, everything under the scenario's root; exits with 1 when it cannot run.
     ///
     /// Like the other harnesses it holds no data folder: it never meets the user's Drakkar.
     private func runScenario(terminalApp: TerminalApp) {
-        guard let run = ScenarioRun.requested() else {
-            NSApp.terminate(nil)
-            return
-        }
+        // The FAIL line says why; a run that did not start must not look like a pass.
+        guard let run = ScenarioRun.requested() else { ScenarioRun.quit(1) }
+        // Before the shell environment is read: the resolving shell and every pane inherit it.
+        for (name, value) in run.environment.processVariables { setenv(name, value, 1) }
         Task {
             await ShellEnvironment.load()
             let environment = run.environment
