@@ -189,7 +189,7 @@ struct FlowPluginExportTests {
         let temp = try TempFolder()
         try temp.write(FlowPluginExport.checkScript, to: "scripts/check.sh")
         try temp.write("echo broken; exit 3\n", to: "checks/fail.sh")
-        let runner = SystemProcessRunner()
+        let runner = SystemProcessRunner(environment: TestEnvironment.inherited)
         func run(_ input: String) async throws -> ProcessResult {
             try await runner.run(
                 ProcessRequest(

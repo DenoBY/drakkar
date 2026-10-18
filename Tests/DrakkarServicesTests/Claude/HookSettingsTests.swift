@@ -121,7 +121,7 @@ struct HookSettingsTests {
         try folder.write(script + "\n", to: "bin/curl")
         let fakeCurl = folder.url.appending(path: "bin/curl").path(percentEncoded: false)
         #expect(chmod(fakeCurl, 0o755) == 0)
-        let runner = SystemProcessRunner()
+        let runner = SystemProcessRunner(environment: TestEnvironment.inherited)
         let result = try await runner.run(
             ProcessRequest(
                 executable: "/bin/sh",

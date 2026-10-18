@@ -22,7 +22,7 @@ struct DiskFileProbe: FileProbe {
 @MainActor
 final class DiskWorkspaces {
     static let environment: [String: String] = {
-        var environment = ProcessInfo.processInfo.environment
+        var environment = TestEnvironment.inherited
         environment["GIT_CONFIG_GLOBAL"] = "/dev/null"
         environment["GIT_CONFIG_NOSYSTEM"] = "1"
         environment["GIT_AUTHOR_NAME"] = "Test Author"
@@ -177,7 +177,8 @@ final class DiskWorkspaces {
             writeHookSettings: { _ in HookFiles(settings: URL(filePath: "/hooks.json")) },
             environment: [:],
             inventory: GitWorktreeInventory(git: client, claudeHome: claudeHome, home: base),
-            occupancy: SystemWorktreeOccupancy(runner: runner)
+            occupancy: SystemWorktreeOccupancy(runner: runner),
+            flowCommands: runner
         )
     }
 

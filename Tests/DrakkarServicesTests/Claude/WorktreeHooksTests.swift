@@ -24,9 +24,7 @@ struct WorktreeHooksTests {
             temp = try TempFolder()
             repo = try temp.folder("my repo")
             scripts = try WorktreeHooks.write(in: AppSupportFolder(url: try temp.folder("support dir")))
-            var environment = ProcessInfo.processInfo.environment
-            // The tests may run inside a Drakkar pane.
-            environment[WorkspaceEnvironment.agentWorktrees] = nil
+            var environment = TestEnvironment.inherited
             environment["GIT_CONFIG_GLOBAL"] = "/dev/null"
             environment["GIT_CONFIG_NOSYSTEM"] = "1"
             environment["GIT_AUTHOR_NAME"] = "Test"

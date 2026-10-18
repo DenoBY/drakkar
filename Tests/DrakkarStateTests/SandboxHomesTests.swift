@@ -12,7 +12,11 @@ struct SandboxHomesTests {
         let root = URL(filePath: "/sandbox/\(UUID().uuidString)/", directoryHint: .isDirectory)
         let homes = SandboxHomes(root: root)
         let project = root.appending(path: "drakkar", directoryHint: .isDirectory)
-        let manager = homes.worktrees(git: FakeGit(root: project), runner: SystemProcessRunner(), shell: "/bin/sh")
+        let manager = homes.worktrees(
+            git: FakeGit(root: project),
+            runner: SystemProcessRunner(environment: TestEnvironment.inherited),
+            shell: "/bin/sh"
+        )
 
         let layout = try await manager.layout(for: project, settings: Settings())
 
