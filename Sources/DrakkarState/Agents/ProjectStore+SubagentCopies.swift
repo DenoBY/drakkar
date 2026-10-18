@@ -240,9 +240,10 @@ extension AppStore {
             project.scheduleSubagentCopyChecks(of: copies)
         }
         // Most subagents run without a copy: only a named one is worth a refresh. A background `Agent`
-        // call's `PostToolUse` names none (Claude Code 2.1.302), but its subagent's `SubagentStop` runs in it.
+        // call's `PostToolUse` names none (Claude Code 2.1.302), but its subagent's `SubagentStop` runs in it,
+        // or in a folder inside it. A wrong guess costs one refresh.
         let stoppedInCopy =
-            event.name == .subagentStop && event.subagentID.map { SubagentCopy.isCopy(event.cwd, of: $0) } == true
+            event.name == .subagentStop && event.subagentID.map { SubagentCopy.mayBeCopy(event.cwd, of: $0) } == true
         if !found, event.toolWorktreePath != nil || stoppedInCopy, let agentID = event.agentID {
             place(ofAgent: agentID)?.project.scheduleRefresh()
         }
