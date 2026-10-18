@@ -1,0 +1,152 @@
+import AppKit
+import DrakkarCore
+import DrakkarState
+import DrakkarUI
+import Foundation
+
+/// A subagent's copy shows under YOUR BRANCH as `⑂ 1 agent worktree`; Delete… asks and moves it to the trash.
+///
+/// The boards: `Main.dc.html`, the Delete block of `ReviewHunkRollback.dc.html`. The copy is made as
+/// Drakkar's `worktree-create` hook makes it (`worktrees.md`): `git worktree add -b drakkar/<name>
+/// <main>/.claude/worktrees/<name>` with a subagent marker in its gitdir.
+///
+/// The copy holds a commit its parent lacks: a clean subagent copy is removed by itself when the
+/// project loads.
+enum AgentCopiesScenario {
+    static let name = "agent-a1b2c3d"
+    static let branch = "drakkar/\(name)"
+
+    static let scenario = Scenario(
+        summary:
+            "A subagent's copy shows as ⑂ 1 agent worktree under YOUR BRANCH; Delete… asks and moves it to the trash"
+    ) { s in
+        let (repo, copy) = try await s.prepare("Make shop and a subagent's copy with a commit of its own") {
+            let repo = try await s.disk.makeGitRepository("shop")
+            let copy = try await makeSubagentCopy(of: repo, s: s)
+            return (repo, copy)
+        }
+        let window = try await s.openProject(repo)
+        let project = try s.ui.project(at: repo)
+
+        try await s.step("Look at the sidebar under YOUR BRANCH") {
+        } expect: {
+            let copies = project.agentWorktrees(of: project.main)
+            try s.check(
+                copies.contains { same($0.path, copy) },
+                "the copy among the agent copies of your branch",
+                got: "\(copies.map(\.path.lastPathComponent))"
+            )
+            _ = try s.ui.sidebarButton("1 agent worktree", in: window)
+        }
+        await s.shot("group", of: window)
+
+        try await s.step("Click ⑂ 1 agent worktree") {
+            try s.user.press(try s.ui.sidebarButton("1 agent worktree", in: window))
+        } expect: {
+            _ = try s.ui.sidebarButton(name, in: window)
+        }
+        await s.shot("copies", of: window)
+
+        try await s.step("Right-click \(name)") {
+            try s.user.rightClick(try s.ui.sidebarButton(name, in: window))
+        } expect: {
+            _ = try s.ui.menuItem("Delete…", in: window)
+        }
+
+        try await s.step("Click Delete…") {
+            try s.user.press(try s.ui.menuItem("Delete…", in: window))
+        } expect: {
+            let dialog = try s.ui.requireDialog("Delete agent worktree", in: window)
+            _ = try s.ui.button("Delete agent worktree", in: window, inside: dialog)
+        }
+        await s.shot("delete", of: window)
+
+        let commonDir = try await s.disk.commonDir(of: repo)
+        try await s.step("Confirm the deletion", within: .seconds(30)) {
+            let dialog = try s.ui.requireDialog("Delete agent worktree", in: window)
+            // Work found nowhere else must be agreed to first; the commit is on the copy's branch, which stays.
+            if let tick = try? s.ui.checkbox("Delete this work too", in: window, inside: dialog) {
+                try s.user.press(tick)
+            }
+            try s.user.press(try s.ui.button("Delete agent worktree", in: window, inside: dialog))
+        } expect: {
+            try s.check(s.ui.dialog("Delete agent worktree", in: window) == nil, "the dialog closed", got: "still open")
+            try s.check(!s.disk.exists(copy), "the copy's folder gone", got: "it is still there")
+            try s.check(
+                (try? s.ui.sidebarButton("1 agent worktree", in: window)) == nil,
+                "no ⑂ row in the sidebar",
+                got: "the row"
+            )
+            try await requireTrashed(copy, repo: repo, commonDir: commonDir, s: s)
+        }
+        await s.shot("deleted", of: window)
+    }
+
+    /// Makes the copy as the `worktree-create` hook does, then commits a file in it.
+    private static func makeSubagentCopy(of repo: URL, s: ScenarioContext) async throws -> URL {
+        let copy = repo.appending(path: ".claude/worktrees/\(name)", directoryHint: .isDirectory)
+        try await s.disk.git(
+            ["worktree", "add", "-q", "-b", branch, copy.path(percentEncoded: false), "HEAD"],
+            in: repo
+        )
+        let gitDir = try await s.disk.git(["rev-parse", "--path-format=absolute", "--git-dir"], in: copy)
+        let base = try await s.disk.hash(in: repo)
+        let marker = DrakkarWorktreeMarker(
+            id: UUID(),
+            projectRoot: repo.path(percentEncoded: false),
+            name: name,
+            branch: branch,
+            base: base,
+            createdBy: .subagent,
+            agentName: name,
+            sessionID: UUID().uuidString.lowercased()
+        )
+        try marker.encoded().write(to: URL(filePath: gitDir).appending(path: DrakkarWorktreeMarker.fileName))
+        try await s.disk.commit("Add the cart", writing: ["cart.txt": "cart\n"], in: copy)
+        return copy
+    }
+
+    private static func same(_ first: URL, _ second: URL) -> Bool {
+        first.standardizedFileURL.resolvingSymlinksInPath().path
+            == second.standardizedFileURL.resolvingSymlinksInPath().path
+    }
+
+    /// Checks that the copy went to the trash as Delete does it: git's entry marked trashed and prunable,
+    /// the folder in the common dir's trash, the branch kept for the purge.
+    private static func requireTrashed(_ copy: URL, repo: URL, commonDir: URL, s: ScenarioContext) async throws {
+        let listed = try await s.disk.worktrees(of: repo)
+        let entry = listed.first { same($0.path, copy) }
+        try s.check(entry?.isPrunable != false, "git's entry gone or prunable", got: "a live entry")
+        let entries = commonDir.appending(path: "worktrees", directoryHint: .isDirectory)
+        let ids = (try? FileManager.default.contentsOfDirectory(atPath: entries.path(percentEncoded: false))) ?? []
+        let marks = ids.map { entries.appending(path: "\($0)/\(TrashedWorktree.markFileName)") }.filter(s.disk.exists)
+        try s.check(marks.count == 1, "one entry marked \(TrashedWorktree.markFileName)", got: "\(marks.count)")
+        let record = try String(contentsOf: marks[0], encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
+        let folder = URL(filePath: record).deletingPathExtension()
+        let trash = commonDir.appending(path: TrashedWorktree.commonDirTrashFolder, directoryHint: .isDirectory)
+        try s.check(
+            s.disk.exists(folder) && same(folder.deletingLastPathComponent(), trash)
+                && folder.lastPathComponent.hasSuffix(name),
+            "the folder in \(trash.path(percentEncoded: false))",
+            got: folder.path(percentEncoded: false)
+        )
+        try s.requireInsideRoot(folder, "the trash folder")
+        let branches = try await s.disk.branches(of: repo)
+        try s.check(branches.contains(branch), "\(branch) kept until the purge", got: branches.joined(separator: ", "))
+    }
+}
+
+extension UIProbe {
+    /// A row of the Workspaces sidebar that VoiceOver names `label`, such as `1 agent worktree`.
+    func sidebarButton(_ label: String, in window: NSWindow) throws(ScenarioCheckFailure) -> NSView {
+        let rows = views(in: window).compactMap { $0 as? WorkspacesSidebar }.flatMap(Self.subtree)
+            .filter { $0.isAccessibilityElement() && $0.accessibilityRole() == .button }
+        guard let row = rows.first(where: { $0.accessibilityLabel() == label }) else {
+            throw ScenarioCheckFailure(
+                expected: "a sidebar row “\(label)”",
+                actual: "rows: \(rows.compactMap { $0.accessibilityLabel() }.joined(separator: " | "))"
+            )
+        }
+        return row
+    }
+}

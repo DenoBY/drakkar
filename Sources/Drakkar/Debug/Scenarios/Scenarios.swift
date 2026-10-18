@@ -21,6 +21,7 @@ enum Scenarios {
         ("files-editor", FilesEditorScenario.scenario),
         ("sessions", SessionsScenario.scenario),
         ("settings", SettingsScenario.scenario),
+        ("agent-copies", AgentCopiesScenario.scenario),
     ])
 
     /// The value of `DRAKKAR_SCENARIO` that prints ``listing`` instead of running a scenario.
