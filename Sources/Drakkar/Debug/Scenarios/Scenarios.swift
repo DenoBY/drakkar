@@ -22,6 +22,7 @@ enum Scenarios {
         ("sessions", SessionsScenario.scenario),
         ("settings", SettingsScenario.scenario),
         ("agent-copies", AgentCopiesScenario.scenario),
+        ("language-server", LanguageServerScenario.scenario),
     ])
 
     /// The value of `DRAKKAR_SCENARIO` that prints ``listing`` instead of running a scenario.
