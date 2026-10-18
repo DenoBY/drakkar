@@ -185,9 +185,12 @@ enum AgentCopiesScenario {
 extension UIProbe {
     /// A row of the Workspaces sidebar whose name VoiceOver starts with `label`, such as `1 agent worktree`
     /// (`1 agent worktree, +1 unmerged`).
+    ///
+    /// Only a row laid out on screen: the sidebar adds a new row at once and places it on the next layout
+    /// pass, and a right-click on the row before that lands on whatever is drawn there.
     func sidebarButton(_ label: String, in window: NSWindow) throws(ScenarioCheckFailure) -> NSView {
         let rows = views(in: window).compactMap { $0 as? WorkspacesSidebar }.flatMap(Self.subtree)
-            .filter { $0.isAccessibilityElement() && $0.accessibilityRole() == .button }
+            .filter { $0.isAccessibilityElement() && $0.accessibilityRole() == .button && Self.isOnScreen($0) }
         guard
             let row = rows.first(where: {
                 $0.accessibilityLabel().map { $0 == label || $0.hasPrefix(label + ", ") } == true

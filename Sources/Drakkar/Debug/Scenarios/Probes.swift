@@ -165,8 +165,12 @@ struct UIProbe {
         [view] + view.subviews.flatMap(subtree)
     }
 
-    private static func isOnScreen(_ view: NSView) -> Bool {
-        !view.isHiddenOrHasHiddenAncestor && view.window != nil && !view.visibleRect.isEmpty
+    /// True for a view the user sees: shown, in a window and laid out with some of it visible.
+    ///
+    /// A view added but not laid out yet has an empty frame, and AppKit gives it its superview's visible
+    /// rect: the size is checked on its own.
+    static func isOnScreen(_ view: NSView) -> Bool {
+        !view.isHiddenOrHasHiddenAncestor && view.window != nil && !view.bounds.isEmpty && !view.visibleRect.isEmpty
     }
 }
 

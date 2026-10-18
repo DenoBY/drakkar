@@ -138,10 +138,17 @@ struct UserInput {
     ///
     /// A right click reaches a window of an app that is not active; for a left click see ``press(_:)``.
     ///
-    /// - Throws: ``ScenarioCheckFailure`` when the view is in no window.
+    /// - Throws: ``ScenarioCheckFailure`` when the view is in no window or not laid out on screen yet: the
+    ///   click would land on the view drawn there instead.
     func rightClick(_ view: NSView) throws(ScenarioCheckFailure) {
         guard let window = view.window else {
             throw ScenarioCheckFailure(expected: "the view in a window", actual: "a view without one")
+        }
+        guard UIProbe.isOnScreen(view) else {
+            throw ScenarioCheckFailure(
+                expected: "\(Swift.type(of: view)) laid out on screen",
+                actual: "nothing of it shown, frame \(NSStringFromRect(view.frame))"
+            )
         }
         let location = view.convert(NSPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil)
         for type in [NSEvent.EventType.rightMouseDown, .rightMouseUp] {
