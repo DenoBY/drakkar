@@ -203,6 +203,26 @@ package enum WorkspaceFiles {
         return written
     }
 
+    /// Reads `.drakkar/workspace.json` as it is on disk, for a change that must find it unchanged.
+    ///
+    /// - Parameter project: The repository root.
+    /// - Returns: The file's bytes, `nil` when there is no file.
+    /// - Throws: `WorkspaceFilesError.readFailed` when the file is there but cannot be read.
+    @concurrent
+    package static func readConfig(in project: URL) async throws -> Data? {
+        let target = project.appending(path: WorkspaceConfig.relativePath).resolvingSymlinksInPath()
+        do {
+            return try Data(contentsOf: target)
+        } catch CocoaError.fileReadNoSuchFile {
+            return nil
+        } catch {
+            throw WorkspaceFilesError.readFailed(
+                path: target.path(percentEncoded: false),
+                reason: error.localizedDescription
+            )
+        }
+    }
+
     /// Deletes `.drakkar/workspace.json` if it still holds the bytes the caller read; `.drakkar/` stays.
     ///
     /// - Parameters:

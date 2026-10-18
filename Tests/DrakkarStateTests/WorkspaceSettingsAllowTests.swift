@@ -1,0 +1,256 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+import Testing
+
+@testable import DrakkarState
+
+/// Commands someone other than the user saved: what Done, Allow, Save as… and Move do with them.
+extension WorkspaceSettingsTests {
+    @Test("Done that edits setup takes it as the user's; Done that edits only Copy leaves the waiting ones waiting")
+    func doneKeepsWaitingCommands() async throws {
+        let harness = Harness(root: try projectFolder())
+        let project = await harness.open()
+        let root = project.project.root
+        project.updatePreferences { entry in
+            entry.setupCommand = "make"
+            entry.pendingCommands = PendingWorkspaceCommands(by: .agent(.claude), setup: "npm ci\n", teardown: nil)
+        }
+        var settings = project.workspaceSettings()
+        #expect(settings.source == .drakkar)
+        #expect(settings.setup == "npm ci")
+        #expect(settings.pending?.by == .agent(.claude))
+        #expect(settings.origin == .agent(.claude))
+        #expect(!settings.isApproved)
+
+        let revision = project.workspaceConfigRevision
+        #expect(project.saveWorkspaceSettings(setup: "npm ci", teardown: nil, copy: [".env"]))
+        #expect(project.workspaceConfigRevision == revision + 1)
+        var saved = harness.store.preferences(for: root)
+        #expect(saved.pendingCommands?.setup == "npm ci\n")
+        #expect(saved.setupCommand == "make")
+        #expect(saved.copyPaths == [".env"])
+        #expect(saved.workspaceSetupAnswered)
+        // The agent's text with its newline is still the text shown.
+        #expect(project.saveWorkspaceSettings(setup: "npm ci\n", teardown: "  ", copy: [".env", "vendor/"]))
+        #expect(harness.store.preferences(for: root).pendingCommands != nil)
+        #expect(project.workspaceSettings().pending != nil)
+
+        #expect(project.saveWorkspaceSettings(setup: "npm install", teardown: nil, copy: [".env"]))
+        saved = harness.store.preferences(for: root)
+        #expect(saved.pendingCommands == nil)
+        #expect(saved.setupCommand == "npm install")
+        #expect(!saved.commandsCheckScripts)
+        settings = project.workspaceSettings()
+        #expect(settings.pending == nil)
+        #expect(settings.setup == "npm install")
+        #expect(settings.isApproved)
+    }
+
+    @Test("Done with nothing edited marks the question answered and changes nothing else")
+    func doneWithoutEdits() async throws {
+        let harness = Harness(root: try projectFolder())
+        let project = await harness.open()
+        project.markWorkspaceSetupAnswered()
+        let saved = harness.store.preferences(for: project.project.root)
+        #expect(saved.workspaceSetupAnswered)
+        #expect(saved.setupCommand == nil)
+        #expect(saved.copyPaths == nil)
+    }
+
+    @Test("Allow refuses commands or scripts changed since they were shown and approves exactly what was shown")
+    func allowOnlyWhatWasShown() async throws {
+        let root = try projectFolder(scripts: ["setup.sh": "echo one\n"])
+        let harness = Harness(root: root)
+        let project = await harness.open()
+        project.updatePreferences { entry in
+            entry.setupCommand = "make mine"
+            entry.pendingCommands = PendingWorkspaceCommands(
+                by: .agent(.claude),
+                setup: "sh .drakkar/setup.sh",
+                teardown: "make down"
+            )
+        }
+        let shownBeforeScript = try #require(project.workspaceSettings().pending).commands
+        try write(".drakkar/setup.sh", "echo two\n", in: root)
+        #expect(!(await project.allowWorkspaceCommands(shown: shownBeforeScript)))
+
+        let shownBeforeText = try #require(project.workspaceSettings().pending).commands
+        project.updatePreferences { $0.pendingCommands?.setup = "sh .drakkar/other.sh" }
+        #expect(!(await project.allowWorkspaceCommands(shown: shownBeforeText)))
+        var saved = harness.store.preferences(for: root)
+        #expect(saved.approvedCommands.isEmpty)
+        #expect(saved.setupCommand == "make mine")
+        #expect(saved.pendingCommands != nil)
+
+        let shown = try #require(project.workspaceSettings().pending).commands
+        #expect(await project.allowWorkspaceCommands(shown: shown))
+        saved = harness.store.preferences(for: root)
+        #expect(saved.setupCommand == "sh .drakkar/other.sh")
+        #expect(saved.teardownCommand == "make down")
+        #expect(saved.commandsCheckScripts)
+        #expect(saved.pendingCommands == nil)
+        #expect(saved.approvedCommands == [shown])
+        let settings = project.workspaceSettings()
+        #expect(settings.pending == nil)
+        #expect(settings.approvable == shown)
+        #expect(settings.isApproved)
+        // Allowed, not typed: a script changed afterwards needs an approval again.
+        try write(".drakkar/setup.sh", "echo three\n", in: root)
+        #expect(!project.workspaceSettings().isApproved)
+    }
+
+    @Test("Waiting commands ask Run this setup? as the agent's, Run setup now asks again, and Allow answers it")
+    func waitingCommandsAsk() async throws {
+        let harness = Harness(root: try projectFolder())
+        let project = await harness.open()
+        project.updatePreferences { entry in
+            entry.pendingCommands = PendingWorkspaceCommands(by: .agent(.claude), setup: "make up", teardown: nil)
+        }
+        let commands = try #require(project.workspaceSettings().approvable)
+        harness.worktrees.createSetup.withLock {
+            $0 = .needsApproval(command: "make up", commands: commands, origin: .agent(.claude))
+        }
+        await project.newWorkspace(agent: .claude)
+        #expect(try #require(project.setupApproval).origin == .agent(.claude))
+        project.skipSetup()
+        let workspace = project.workspaces[0]
+
+        await project.runSkippedSetup(in: workspace.path)
+        let again = try #require(project.setupApproval)
+        #expect(again.origin == .agent(.claude))
+        #expect(!again.startsAgent)
+        #expect(await project.allowWorkspaceCommands(shown: commands))
+        #expect(project.setupApproval == nil)
+        #expect(harness.worktrees.setupRuns.withLock { $0 } == [workspace.path])
+        #expect(project.tabs(for: workspace).count == 1)
+    }
+
+    @Test("Save as… writes the waiting commands to the file and leaves them waiting with their author")
+    func saveAsKeepsWaiting() async throws {
+        let harness = Harness(root: try projectFolder())
+        let project = await harness.open()
+        let root = project.project.root
+        project.updatePreferences { entry in
+            entry.setupCommand = "make mine"
+            entry.pendingCommands = PendingWorkspaceCommands(by: .agent(.claude), setup: "make up", teardown: nil)
+        }
+        #expect(await project.saveWorkspaceFile())
+        let file = try WorkspaceConfig.decode(try Data(contentsOf: root.appending(path: WorkspaceConfig.relativePath)))
+        #expect(file.setup == "make up")
+        let saved = harness.store.preferences(for: root)
+        #expect(saved.approvedCommands.isEmpty)
+        #expect(saved.pendingCommands?.by == .agent(.claude))
+        let settings = project.workspaceSettings()
+        #expect(settings.source == .repoFile)
+        #expect(settings.pending?.by == .agent(.claude))
+        #expect(!settings.isApproved)
+
+        // Allow in Project approves the file's text and leaves the file holding the commands.
+        let shown = try #require(settings.pending).commands
+        #expect(await project.allowWorkspaceCommands(shown: shown))
+        #expect(harness.store.preferences(for: root).pendingCommands == nil)
+        #expect(harness.store.preferences(for: root).setupCommand == "make mine")
+        #expect(project.workspaceSettings().isApproved)
+    }
+
+    @Test("Save as… approves the user's own commands")
+    func saveAsApprovesOwn() async throws {
+        let harness = Harness(root: try projectFolder())
+        let project = await harness.open()
+        #expect(project.saveWorkspaceSettings(setup: "make up", teardown: nil, copy: WorkspaceConfig.defaultCopy))
+        #expect(await project.saveWorkspaceFile())
+        let settings = project.workspaceSettings()
+        #expect(settings.source == .repoFile)
+        #expect(settings.pending == nil)
+        #expect(settings.isApproved)
+    }
+
+    @Test("Move to this Mac: unapproved commands wait as moved from the file, the copy list comes along")
+    func moveUnapproved() async throws {
+        let config = #"{"setup": "make up\n", "copy": [".env", "vendor/"]}"#
+        let harness = Harness(root: try projectFolder(config: config))
+        let project = await harness.open()
+        let root = project.project.root
+        project.updatePreferences { $0.setupCommand = "make mine" }
+        let revision = project.workspaceConfigRevision
+
+        #expect(await project.moveWorkspaceSettingsToThisMac())
+        #expect(!FileManager.default.fileExists(atPath: root.appending(path: WorkspaceConfig.relativePath).path))
+        #expect(project.workspaceConfigRevision > revision)
+        let saved = harness.store.preferences(for: root)
+        #expect(saved.pendingCommands == PendingWorkspaceCommands(by: .projectFile, setup: "make up", teardown: nil))
+        #expect(saved.setupCommand == nil)
+        #expect(saved.copyPaths == [".env", "vendor/"])
+        let settings = project.workspaceSettings()
+        #expect(settings.source == .drakkar)
+        #expect(settings.setup == "make up")
+        #expect(settings.pending?.by == .projectFile)
+        #expect(settings.origin == .projectFile)
+        #expect(!settings.isApproved)
+    }
+
+    @Test("Move to this Mac: approved commands run as allowed ones, checked against the scripts")
+    func moveApproved() async throws {
+        let config = #"{"setup": "sh .drakkar/setup.sh\n", "teardown": "make down"}"#
+        let root = try projectFolder(config: config, scripts: ["setup.sh": "echo one\n"])
+        let harness = Harness(root: root)
+        let project = await harness.open()
+        let approved = try #require(project.workspaceSettings().repositoryCommands)
+        project.updatePreferences { $0.approvedCommands = [approved] }
+
+        #expect(await project.moveWorkspaceSettingsToThisMac())
+        let saved = harness.store.preferences(for: root)
+        #expect(saved.setupCommand == "sh .drakkar/setup.sh")
+        #expect(saved.teardownCommand == "make down")
+        #expect(saved.commandsCheckScripts)
+        #expect(saved.pendingCommands == nil)
+        #expect(saved.copyPaths == nil)
+        var settings = project.workspaceSettings()
+        #expect(settings.source == .drakkar)
+        #expect(settings.pending == nil)
+        #expect(settings.isApproved)
+        try write(".drakkar/setup.sh", "echo two\n", in: root)
+        settings = project.workspaceSettings()
+        #expect(!settings.isApproved)
+    }
+
+    @Test("Move to this Mac that cannot delete the file leaves the preferences as they were and says so")
+    func moveFails() async throws {
+        let root = try projectFolder(config: #"{"setup": "make up", "copy": ["vendor/"]}"#)
+        let harness = Harness(root: root)
+        let project = await harness.open()
+        project.updatePreferences { $0.setupCommand = "make mine" }
+        let before = harness.store.preferences(for: root)
+        let folder = root.appending(path: ".drakkar").path(percentEncoded: false)
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder) }
+
+        #expect(!(await project.moveWorkspaceSettingsToThisMac()))
+        #expect(harness.store.preferences(for: root) == before)
+        #expect(project.workspaceSettings().source == .repoFile)
+        guard case .failure(let title, _) = project.notice else {
+            Issue.record("expected a notice")
+            return
+        }
+        #expect(title == "Not moved")
+    }
+
+    // MARK: - Helpers
+
+    /// A project folder with `.drakkar/workspace.json` when `config` is given and scripts in `.drakkar/`.
+    private func projectFolder(config: String? = nil, scripts: [String: String] = [:]) throws -> URL {
+        let root = FileManager.default.temporaryDirectory
+            .appending(path: "drakkar-ws-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        if let config { try write(WorkspaceConfig.relativePath, config, in: root) }
+        for (name, text) in scripts { try write(".drakkar/\(name)", text, in: root) }
+        return root
+    }
+
+    private func write(_ path: String, _ text: String, in root: URL) throws {
+        let file = root.appending(path: path)
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(text.utf8).write(to: file)
+    }
+}

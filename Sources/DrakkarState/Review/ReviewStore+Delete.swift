@@ -607,8 +607,12 @@ extension ReviewStore {
             return "Teardown did not start (\(reason)); \(anyway)"
         case .keptChanges(let file):
             return "Teardown did not run: \(file) was changed in this workspace; what it cleans up is still there."
-        case .needsApproval:
+        case .needsApproval(_, _, .repository):
             return "Teardown from .drakkar/workspace.json is not approved, so it did not run."
+        case .needsApproval(_, _, .agent(let agent)):
+            return "Teardown saved by \(agent.name) waits for Allow, so it did not run."
+        case .needsApproval(_, _, .projectFile):
+            return "Teardown moved from .drakkar/workspace.json waits for Allow, so it did not run."
         }
     }
 

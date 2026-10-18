@@ -61,7 +61,7 @@ extension AgentWorkspaceBroker {
 
     private static let inProgressNote =
         "setting_up: the worktree exists and its files are copied or its setup runs; its agent starts when that "
-        + "ends. waiting_for_setup_approval: the user is asked to approve the repository's setup first. "
+        + "ends. waiting_for_setup_approval: the user is asked to approve the setup first. "
         + "workspace_status tells how each one gets on."
 
     /// Drops the calls that ended longer than ``retryWindow`` ago, and those that ended with no

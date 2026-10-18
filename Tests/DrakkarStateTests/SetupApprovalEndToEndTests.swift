@@ -281,6 +281,70 @@ struct SetupApprovalEndToEndTests {
         #expect(!disk.exists(workspace.path.appending(path: "ran.txt")))
     }
 
+    // MARK: - Commands the user did not type
+
+    @Test("Commands claude saved ask Run this setup? as claude's; Allow runs them, the next workspace does not ask")
+    func agentCommandsAsk() async throws {
+        let disk = try await DiskWorkspaces()
+        let repo = disk.repo()
+        try disk.write(".drakkar/setup.sh", "echo agent > ran.txt\n", in: repo)
+        let project = await disk.open(repo)
+        project.updatePreferences { entry in
+            entry.pendingCommands = PendingWorkspaceCommands(
+                by: .agent(.claude),
+                setup: "sh .drakkar/setup.sh\n",
+                teardown: nil
+            )
+        }
+
+        let first = try await disk.newWorkspace(in: project)
+        let question = try #require(project.setupApproval)
+        #expect(question.origin == .agent(.claude))
+        #expect(!disk.exists(first.path.appending(path: "ran.txt")))
+        let shown = try #require(project.workspaceSettings().pending).commands
+        #expect(await project.allowWorkspaceCommands(shown: shown))
+        #expect(project.setupApprovals.isEmpty)
+        #expect(read("ran.txt", in: first.path) == "agent\n")
+
+        let second = try await disk.newWorkspace(in: project)
+        #expect(project.setupApprovals.isEmpty)
+        #expect(read("ran.txt", in: second.path) == "agent\n")
+    }
+
+    @Test("Moved to this Mac unapproved, the commands wait as moved from the file")
+    func movedUnapprovedWait() async throws {
+        let disk = try await DiskWorkspaces()
+        let repo = disk.repo()
+        try configure(disk, setup: "sh .drakkar/setup.sh", scripts: ["setup.sh": "echo one > ran.txt\n"])
+        let project = await disk.open(repo)
+        #expect(await project.moveWorkspaceSettingsToThisMac())
+        #expect(!disk.exists(repo.appending(path: WorkspaceConfig.relativePath)))
+
+        let workspace = try await disk.newWorkspace(in: project)
+        let question = try #require(project.setupApproval)
+        #expect(question.origin == .projectFile)
+        #expect(!disk.exists(workspace.path.appending(path: "ran.txt")))
+    }
+
+    @Test("Moved to this Mac approved, the commands run; a script changed after the move asks again")
+    func movedApprovedRun() async throws {
+        let disk = try await DiskWorkspaces()
+        let repo = disk.repo()
+        try configure(disk, setup: "sh .drakkar/setup.sh", scripts: ["setup.sh": "echo one > ran.txt\n"])
+        let project = await disk.open(repo)
+        let first = try await disk.newWorkspace(in: project)
+        await project.approveSetup(hash: try #require(project.setupApproval).hash)
+        #expect(read("ran.txt", in: first.path) == "one\n")
+
+        #expect(await project.moveWorkspaceSettingsToThisMac())
+        let second = try await disk.newWorkspace(in: project)
+        #expect(project.setupApprovals.isEmpty)
+        #expect(read("ran.txt", in: second.path) == "one\n")
+
+        try disk.write(".drakkar/setup.sh", "echo two > ran.txt\n", in: repo)
+        try await expectQuestion(in: disk, project, changed: [".drakkar/setup.sh"], ran: "two\n")
+    }
+
     // MARK: - Helpers
 
     /// Writes `.drakkar/workspace.json` with the commands and the scripts next to it in the main checkout.
