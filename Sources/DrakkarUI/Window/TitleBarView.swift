@@ -933,8 +933,9 @@ enum BranchMenu {
                 if nested[folder] == nil { folders.append(folder) }
                 nested[folder, default: []].append((branch.ref, branch.name[branch.name.index(after: slash)...]))
             }
+            // Recent holds a few branches and shows them; the folders of Local and Remote open on a click.
             for folder in folders {
-                slots.append(.group(title: String(folder), depth: depth, isFolder: true, isCollapsed: false))
+                slots.append(.group(title: String(folder), depth: depth, isFolder: true, isCollapsed: !inRecent))
                 tree(nested[folder] ?? [], depth: depth + 2, inRecent: inRecent)
             }
             for leaf in leaves {
