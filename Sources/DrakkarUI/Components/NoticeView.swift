@@ -170,15 +170,13 @@ package final class NoticeView: Surface {
     /// Shows the notice in `window`, in the bottom-right stack above the status bar, and fades it
     /// after a while.
     ///
+    /// Every notice is ``Metrics/noticeWidth`` wide, so the stack keeps one edge.
+    ///
     /// - Parameters:
     ///   - window: The window to show it in.
-    ///   - width: Width of the notice; Review's push and pull request notices are wider.
     ///   - lifetime: How long it stays before it fades; a copy confirmation goes sooner.
-    package func show(
-        in window: NSWindow,
-        width: CGFloat = Metrics.noticeWidth,
-        lifetime: Duration = Metrics.noticeLifetime
-    ) {
+    package func show(in window: NSWindow, lifetime: Duration = Metrics.noticeLifetime) {
+        let width = Metrics.noticeWidth
         guard let host = OverlayHost.of(window) else { return }
         self.host = host
         frame = NSRect(x: 0, y: 0, width: width, height: fittingHeight(width: width))

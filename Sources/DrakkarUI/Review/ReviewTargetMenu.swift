@@ -3,7 +3,7 @@ import DrakkarCore
 import DrakkarState
 
 /// The list of review targets under the target chip: YOUR BRANCH, then WORKSPACES with each child
-/// workspace indented under its parent and marked "by claude", each with its agent status and `+N −M`
+/// workspace indented under its parent, each with its agent status and `+N −M`
 /// (`Git.dc.html`, "Агенты создают воркспейсы", block 1), and EXTERNAL last (`Git.dc.html`,
 /// "Review: копии агентов, External и связанные воркспейсы", block 1).
 ///
@@ -233,8 +233,8 @@ private final class MenuCaps: FlippedView {
     }
 }
 
-/// A target: status dot, name over its note, "by claude" for a workspace an agent asked for, and the
-/// `+N −M` chip, outlined in the accent on the current target.
+/// A target: status dot, name over its note and the `+N −M` chip, outlined in the accent on the current
+/// target.
 ///
 /// An agent's copy is one line: ⑂, its name in mono and its state word.
 private final class TargetRow: Surface {
@@ -258,7 +258,6 @@ private final class TargetRow: Surface {
     private let note: TextLabel
     private let stat: Surface
     private let counts = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
-    private let byAgent = TextLabel("by claude", style: DesignTokens.Text.caption, color: Theme.Color.textMuted)
 
     /// Creates the row of `workspace`.
     ///
@@ -295,10 +294,9 @@ private final class TargetRow: Surface {
         showsPointingHand = true
         setAccessibilityRole(.menuItem)
         setAccessibilityLabel("\(look.name), \(note.stringValue)")
-        byAgent.isHidden = isCopy || workspace.createdBy != .agent
         dot.isHidden = isCopy
         fork.isHidden = !isCopy
-        [dot, fork, name, note, byAgent, stat].forEach(addSubview)
+        [dot, fork, name, note, stat].forEach(addSubview)
     }
 
     /// The state word of a copy and its colour, as at the end of its sidebar row.
@@ -349,15 +347,7 @@ private final class TargetRow: Surface {
         let textWidth = max(0, statX - Dims.targetRowGap - textX)
         let nameHeight = name.fittingSize.height
         let top = (height - nameHeight - Dims.targetNoteLine) / 2
-        var nameWidth = textWidth
-        if !byAgent.isHidden {
-            let width = byAgent.fittingWidth
-            let byHeight = byAgent.fittingSize.height
-            let byX = max(textX, statX - Dims.targetByAgentGap - width)
-            byAgent.frame = NSRect(x: byX, y: top + (nameHeight - byHeight) / 2, width: width, height: byHeight)
-            nameWidth = max(0, byX - Dims.targetByAgentGap - textX)
-        }
-        name.frame = NSRect(x: textX, y: top, width: nameWidth, height: nameHeight)
+        name.frame = NSRect(x: textX, y: top, width: textWidth, height: nameHeight)
         note.frame = NSRect(x: textX, y: top + nameHeight, width: textWidth, height: Dims.targetNoteLine)
     }
 

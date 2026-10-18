@@ -154,7 +154,7 @@ package final class GitFeature {
             self.showLog(project)
         }
         let notice = NoticeView(dot: .waiting, title: report.title, detail: report.detail, links: [copy, viewCommits])
-        notice.show(in: window, width: GitMetrics.stashNoticeWidth, lifetime: GitMetrics.stashNoticeLifetime)
+        notice.show(in: window, lifetime: GitMetrics.stashNoticeLifetime)
     }
 
     /// Shows what `commit` did to `path` in the project's commit diff tab, opening it when needed.

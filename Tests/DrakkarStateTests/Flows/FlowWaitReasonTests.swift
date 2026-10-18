@@ -49,10 +49,11 @@ struct FlowWaitReasonTests {
                 "imported · waiting for Allow", "runs a command · waiting for Allow",
                 "runs a script · waiting for Allow",
                 "changed outside Drakkar · waiting for Allow", "changed outside Drakkar · waiting for Allow",
-                "added by claude · waiting for Allow",
+                "waiting for Allow",
             ]
         )
         #expect(FlowsPage.waitingSwitchHelp(.runsCommand) == "Allow it first: it runs a command")
+        #expect(FlowsPage.waitingSwitchHelp(.added(.claude)) == "Allow it first")
     }
 
     @Test("A waiting skill shows every executable file and its command, never cut to a few")

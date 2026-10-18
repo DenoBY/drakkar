@@ -233,7 +233,7 @@ func noticeLinkKeepsNotice() throws {
             NoticeLink("Undo") { undone += 1 },
         ]
     )
-    notice.show(in: window, width: 380)
+    notice.show(in: window)
     let buttons = notice.subviews.compactMap { $0 as? ChromeButton }
     let output = try #require(buttons.first { $0.title == "Show full output" })
     let undo = try #require(buttons.first { $0.title == "Undo" })
@@ -271,11 +271,11 @@ func paneCountFit() {
     #expect(fit(37) == .hidden)
 }
 
-@Test("A narrow sidebar drops \"by claude\" before the workspace's name is cut")
-func byAgentFit() {
-    #expect(ByAgentFit.keeps(name: 80, others: 30, byAgent: 60, available: 170))
-    #expect(!ByAgentFit.keeps(name: 80, others: 30, byAgent: 60, available: 169))
-    #expect(!ByAgentFit.keeps(name: 80, others: 0, byAgent: 60, available: 100))
+@Test("A narrow row drops its optional text before the name is cut")
+func optionalTextFit() {
+    #expect(OptionalTextFit.keeps(name: 80, others: 30, optional: 60, available: 170))
+    #expect(!OptionalTextFit.keeps(name: 80, others: 30, optional: 60, available: 169))
+    #expect(!OptionalTextFit.keeps(name: 80, others: 0, optional: 60, available: 100))
 }
 
 @Test("A flow notice title is measured: a usual one fits uncut, a wide one does not")

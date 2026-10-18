@@ -267,8 +267,8 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         project.creatingWorkspaces.filter { !$0.name.isEmpty }
     }
 
-    /// The "creating…" row of a workspace being made: one an agent asked for has a grey ring and
-    /// "by claude" (`Main.dc.html`, "Агенты создают воркспейсы", block 2).
+    /// The "creating…" row of a workspace being made: one an agent asked for has a grey ring
+    /// (`Main.dc.html`, "Агенты создают воркспейсы", block 2).
     private func pendingRow(_ pending: PendingWorkspace, depth: Int) -> Slot {
         let row = creatingRows[pending.id] ?? makeCreatingRow(pending.id)
         var content = WorkspaceRowContent(
@@ -281,7 +281,6 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             hint: nil
         )
         content.depth = depth
-        content.byAgent = pending.createdBy == .agent
         row.show(content)
         return Slot(row, Metrics.workspaceRowHeight, 0)
     }
@@ -382,7 +381,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         let status = store.status(of: workspace)
         var content = WorkspaceRowContent(
             name: workspace.name,
-            note: LinkNames.secondaryNote(store.note(for: workspace), primary: repository),
+            note: LinkNames.secondaryNote(store.noteNamingAgent(for: workspace), primary: repository),
             status: store.tab(for: workspace) == nil ? .idle : status.dotStyle,
             noteColor: status == .needsYou ? Theme.Color.statusWaiting : Theme.Color.textMuted,
             isCurrent: false,
@@ -390,7 +389,6 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             hint: nil
         )
         content.depth = depth
-        content.byAgent = workspace.createdBy == .agent
         content.elsewhere = repository
         row.show(content)
         return Slot(row, Metrics.workspaceRowHeight, 0)
@@ -450,7 +448,6 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             // No tooltip on a workspace row (`Main.dc.html`, "Агенты создают воркспейсы", section 4).
             hint: nil
         )
-        content.byAgent = workspace.createdBy == .agent
         content.context = project.contextMeter(for: workspace)
         if project.isPreparing(workspace) {
             // creating… and setting up: a grey ring and no counts yet (`Main.dc.html`, agent workspaces, block 2).
