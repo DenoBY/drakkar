@@ -117,7 +117,7 @@ extension ProjectStore {
     func finishSetup(_ outcome: SetupOutcome?, in path: URL, agent: AgentKind, agentRuns: Bool) {
         let shellPaneID = currentFailure(at: path)?.shellPaneID
         switch outcome {
-        case .needsApproval(let command, let commands):
+        case .needsApproval(let command, let commands, _):
             let waiter = SetupWaiter(workspace: path, agent: agent, startsAgent: !agentRuns)
             askApproval(command, commands: commands, for: waiter)
             if agentRuns { setSetupStatus(.skipped(SkippedSetup(command: command)), at: path) }

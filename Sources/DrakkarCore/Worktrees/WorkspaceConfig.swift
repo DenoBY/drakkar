@@ -59,6 +59,14 @@ package struct WorkspaceConfig: Sendable, Hashable, Codable {
         WorkspaceCommands(setup: setup, teardown: teardown)
     }
 
+    /// Returns a setup or teardown as Drakkar keeps and compares it: trimmed, `nil` when blank.
+    ///
+    /// Every command saved in Drakkar goes through it, so `"npm ci\n"` and `"npm ci"` are one command.
+    package static func normalizedCommand(_ text: String?) -> String? {
+        guard let trimmed = text?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
+        return trimmed
+    }
+
     /// Returns a short key for a setup and teardown pair; a changed command gets a new key.
     ///
     /// Only an id for a pending question: a 64-bit hash can be forged, so approvals compare the text.
@@ -117,5 +125,30 @@ package struct WorkspaceCommands: Sendable, Hashable, Codable {
         return Set(files.keys).union(previous.files.keys)
             .filter { files[$0] != previous.files[$0] }
             .sorted()
+    }
+}
+
+/// A setup and teardown saved in Drakkar that the user did not type, waiting for the user's Allow.
+///
+/// Kept apart from the user's own commands, never in their place with a mark of the author: an entry
+/// that fails to read is then simply gone, and the user's commands run as before, while a lost mark
+/// would make the other author's commands run as the user's.
+package struct PendingWorkspaceCommands: Sendable, Hashable, Codable {
+    /// Who wrote the commands.
+    package enum Author: Sendable, Hashable, Codable {
+        /// An agent saved them with Drakkar's tool.
+        case agent(AgentKind)
+        /// They came from `.drakkar/workspace.json` when the settings moved to this Mac, not approved.
+        case projectFile
+    }
+
+    package var by: Author
+    package var setup: String?
+    package var teardown: String?
+
+    package init(by: Author, setup: String?, teardown: String?) {
+        self.by = by
+        self.setup = setup
+        self.teardown = teardown
     }
 }

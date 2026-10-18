@@ -151,6 +151,16 @@ package struct CopyProgress: Sendable, Hashable {
     }
 }
 
+/// Who wrote the commands "Run this setup?" asks about.
+package enum SetupOrigin: Sendable, Hashable {
+    /// The repository's `.drakkar/workspace.json`.
+    case repository
+    /// An agent saved them in Drakkar.
+    case agent(AgentKind)
+    /// They were moved from `.drakkar/workspace.json` to this Mac before the user approved them.
+    case projectFile
+}
+
 /// How a setup or teardown command ended.
 package enum SetupOutcome: Sendable, Hashable {
     /// The command ran; its status may still be non-zero.
@@ -162,11 +172,11 @@ package enum SetupOutcome: Sendable, Hashable {
     /// A file of the workspace's `.drakkar/` was changed there and is not committed: the command would
     /// need the main checkout's over it, so it did not run and the file stays.
     case keptChanges(path: String)
-    /// The command comes from the repository's `.drakkar/workspace.json` and the user has not
-    /// approved it; it did not run.
+    /// The command runs only once approved, such as one from the repository's `.drakkar/workspace.json`,
+    /// and the user has not approved it; it did not run.
     ///
     /// Approving means adding `commands` to `ProjectPreferences.approvedCommands`.
-    case needsApproval(command: String, commands: WorkspaceCommands)
+    case needsApproval(command: String, commands: WorkspaceCommands, origin: SetupOrigin = .repository)
 
     /// True when the command ran and succeeded.
     package var succeeded: Bool {

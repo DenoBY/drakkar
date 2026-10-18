@@ -123,21 +123,16 @@ extension ProjectStore {
     @discardableResult
     package func saveWorkspaceSettings(setup: String?, teardown: String?, copy: [String]) -> Bool {
         guard workspaceSettings().source == .drakkar else { return false }
-        let setup = Self.command(setup)
+        let setup = WorkspaceConfig.normalizedCommand(setup)
         updatePreferences { entry in
             entry.setupCommand = setup
-            entry.teardownCommand = Self.command(teardown)
+            entry.teardownCommand = WorkspaceConfig.normalizedCommand(teardown)
             entry.copyPaths = copy == WorkspaceConfig.defaultCopy ? nil : copy
         }
         setupCommand = setup
         // A setup typed here is the project's setup as much as one from the file: strips offer it.
         promoteSharedDatabaseStrips()
         return true
-    }
-
-    private static func command(_ text: String?) -> String? {
-        guard let trimmed = text?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
-        return trimmed
     }
 
     /// Answers "Run this setup?" with Run: approves the exact commands that question showed.

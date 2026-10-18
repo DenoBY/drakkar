@@ -27,7 +27,8 @@ struct WorkspaceCopier: Sendable {
     /// A folder holding a `.git` entry (a nested repository, an agent's worktree) is never copied,
     /// even inside a matched folder such as `.claude/`: it is listed in the failures with
     /// ``nestedRepositoryReason``. A path the workspace already has, or has under a link (such as one
-    /// an earlier Drakkar made to the main checkout's `.claude`), is left alone.
+    /// an earlier Drakkar made to the main checkout's `.claude`), is left alone. What the agent files
+    /// bring (``withoutAgentFiles(_:in:)``) is left to them.
     ///
     /// - Parameters:
     ///   - patterns: Patterns relative to the project root.
@@ -53,7 +54,7 @@ struct WorkspaceCopier: Sendable {
             return Result(failures: [FailedCopy(path: patterns.joined(separator: ", "), reason: reason)])
         }
         let tally = CopyTally(root: project, report: progress)
-        for path in paths {
+        for path in await withoutAgentFiles(paths, in: project) {
             if Task.isCancelled {
                 break
             }
@@ -83,6 +84,62 @@ struct WorkspaceCopier: Sendable {
             )
         }
         return Self.wholeEntries(GitParser.paths(result.stdoutText))
+    }
+
+    /// Leaves out the paths under an agent root git ignores: ``AgentFileCopies`` gives the workspace its
+    /// own copy of those, and brings its edits back on merge, which a copy made here would not.
+    ///
+    /// A root's folder left out whole still brings the paths inside it the agent files never carry,
+    /// such as `.claude/settings.local.json`: they are the workspace's own and only this copy makes
+    /// them. When git cannot tell what it ignores, every path stays.
+    ///
+    /// - Parameters:
+    ///   - paths: Untracked paths of the main checkout; a folder ends with `/`.
+    ///   - project: Root of the main checkout.
+    /// - Returns: The paths to copy, in order.
+    private func withoutAgentFiles(_ paths: [String], in project: URL) async -> [String] {
+        let owners = paths.map { path in
+            AgentFileSet.all.lazy.compactMap { files in files.agentRoot(ofPattern: path).map { (files, $0) } }.first
+        }
+        let roots = Set(owners.compactMap { $0?.1 })
+        guard !roots.isEmpty, let ignored = try? await ignored(roots.sorted(), in: project) else {
+            return paths
+        }
+        var kept: [String] = []
+        for (path, owner) in zip(paths, owners) {
+            guard let (files, root) = owner, ignored.contains(root) else {
+                kept.append(path)
+                continue
+            }
+            guard path.hasSuffix("/") else { continue }
+            kept += files.neverCarried.filter { inside in
+                var info = stat()
+                return inside.hasPrefix(path)
+                    && lstat(project.appending(path: inside).path(percentEncoded: false), &info) == 0
+            }
+        }
+        return kept
+    }
+
+    /// Returns the paths of `paths` git ignores in `project`, one `check-ignore` for all.
+    private func ignored(_ paths: [String], in project: URL) async throws -> Set<String> {
+        let result = try await runner.run(
+            ProcessRequest(
+                executable: "git",
+                arguments: ["check-ignore", "-z", "--stdin"],
+                currentDirectory: project,
+                environment: ["GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0"],
+                input: Data(paths.map { $0 + "\0" }.joined().utf8),
+                timeout: .seconds(30)
+            )
+        )
+        // Status 1: none of them is ignored.
+        guard result.succeeded || result.status == 1 else {
+            throw WorktreeError.git(
+                .commandFailed(command: "check-ignore", status: result.status, message: result.stderrText)
+            )
+        }
+        return Set(GitParser.paths(result.stdoutText))
     }
 
     /// Drops the folders git lists only because a matched file lies inside them.

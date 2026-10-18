@@ -8,8 +8,32 @@ package struct ProjectWorkspaceSettings: Sendable, Hashable {
     package enum CommandSource: Sendable, Hashable {
         /// `.drakkar/workspace.json`: the commands run only once the user approves exactly this text.
         case repository(WorkspaceCommands)
+        /// ``ProjectPreferences/pendingCommands``: saved in Drakkar by someone else, they run only once
+        /// the user approves exactly this text, as the repository's do.
+        case awaitingAllow(WorkspaceCommands, by: PendingWorkspaceCommands.Author)
+        /// Drakkar's own commands the user allowed rather than typed (``ProjectPreferences/commandsCheckScripts``):
+        /// they run only with the scripts in `.drakkar/` they were approved with.
+        case checked(WorkspaceCommands)
         /// Typed by the user in Drakkar: they run without asking.
         case preferences
+
+        /// The commands with the fingerprints of `.drakkar/` that must be in
+        /// ``ProjectPreferences/approvedCommands`` for them to run; `nil` for the user's own.
+        package var approvable: WorkspaceCommands? {
+            switch self {
+            case .repository(let commands), .awaitingAllow(let commands, _), .checked(let commands): commands
+            case .preferences: nil
+            }
+        }
+
+        /// Who wrote the commands, for "Run this setup?".
+        package var origin: SetupOrigin {
+            switch self {
+            case .awaitingAllow(_, .agent(let agent)): .agent(agent)
+            case .awaitingAllow(_, .projectFile): .projectFile
+            case .repository, .checked, .preferences: .repository
+            }
+        }
     }
 
     package var setup: String?
@@ -39,8 +63,8 @@ package struct ProjectWorkspaceSettings: Sendable, Hashable {
     /// Reads the settings of a project.
     ///
     /// With `.drakkar/workspace.json` present its commands are the project's, even when it leaves one
-    /// out. The copy list is the file's `copy`, else `.worktreeinclude`, else the preferences' list,
-    /// else `WorkspaceConfig.defaultCopy`.
+    /// out; else the commands waiting for Allow, else Drakkar's own. The copy list is the file's `copy`,
+    /// else `.worktreeinclude`, else the preferences' list, else `WorkspaceConfig.defaultCopy`.
     ///
     /// - Parameters:
     ///   - project: Root of the main checkout.
@@ -66,6 +90,16 @@ package struct ProjectWorkspaceSettings: Sendable, Hashable {
                     files: DrakkarFolder.fingerprints(in: project)
                 )
             )
+        } else if let pending = preferences.pendingCommands {
+            let commands = checkedCommands(pending.setup, pending.teardown, in: project)
+            settings.setup = commands.setup
+            settings.teardown = commands.teardown
+            settings.commandSource = .awaitingAllow(commands, by: pending.by)
+        } else if preferences.commandsCheckScripts {
+            let commands = checkedCommands(preferences.setupCommand, preferences.teardownCommand, in: project)
+            settings.setup = commands.setup
+            settings.teardown = commands.teardown
+            settings.commandSource = .checked(commands)
         } else {
             settings.setup = nonEmpty(preferences.setupCommand)
             settings.teardown = nonEmpty(preferences.teardownCommand)
@@ -73,14 +107,23 @@ package struct ProjectWorkspaceSettings: Sendable, Hashable {
         return settings
     }
 
-    /// Returns `needsApproval` when `command` comes from the repository and the user has not approved it.
+    /// Returns `needsApproval` when `command` runs only once approved and the user has not approved it.
     ///
     /// - Returns: `nil` when the command may run.
     package func approvalNeeded(for command: String, preferences: ProjectPreferences) -> SetupOutcome? {
-        guard case .repository(let commands) = commandSource, !preferences.approvedCommands.contains(commands) else {
+        guard let commands = commandSource.approvable, !preferences.approvedCommands.contains(commands) else {
             return nil
         }
-        return .needsApproval(command: command, commands: commands)
+        return .needsApproval(command: command, commands: commands, origin: commandSource.origin)
+    }
+
+    /// Drakkar's commands as an approval holds them: normalized, with the fingerprints of `.drakkar/`.
+    private static func checkedCommands(_ setup: String?, _ teardown: String?, in project: URL) -> WorkspaceCommands {
+        WorkspaceCommands(
+            setup: WorkspaceConfig.normalizedCommand(setup),
+            teardown: WorkspaceConfig.normalizedCommand(teardown),
+            files: DrakkarFolder.fingerprints(in: project)
+        )
     }
 
     private static func repositoryConfig(project: URL) -> WorkspaceConfig? {
