@@ -47,9 +47,9 @@ package struct LanguageServerLocator: Sendable {
     package static func inside(_ folder: AppSupportFolder, home: URL) -> LanguageServerLocator {
         LanguageServerLocator(
             environment: SessionEnvironment.current,
-            homeDirectory: (home.path(percentEncoded: false) as NSString).standardizingPath,
+            homeDirectory: ClaudeHome.plainPath(of: home),
             userConfigPath: folder.file("lsp.json").path(percentEncoded: false),
-            cacheDirectory: folder.url.appending(path: "Caches/lsp", directoryHint: .isDirectory)
+            cacheDirectory: folder.url.appending(path: "Caches/lsp", directoryHint: .notDirectory)
                 .path(percentEncoded: false)
         )
     }
