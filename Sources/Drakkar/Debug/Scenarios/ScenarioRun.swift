@@ -143,8 +143,10 @@ final class ScenarioRun {
     ///
     /// `_exit`, not `exit`: the report is on disk and stdout is written unbuffered, and `exit` would run
     /// atexit handlers and static destructors while libghostty's threads still work. The panes' programs
-    /// get SIGHUP when the process's terminals close with it.
+    /// get SIGHUP when the process's terminals close with it; the programs the scenario started itself
+    /// end first (``ScenarioChildren``).
     nonisolated static func quit(_ status: Int32) -> Never {
+        ScenarioChildren.shared.endAll()
         _exit(status)
     }
 }

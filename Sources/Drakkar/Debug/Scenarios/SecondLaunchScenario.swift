@@ -9,9 +9,12 @@ import Foundation
 ///
 /// The second launch is the user's launch, without a harness: whatever it does before handing over
 /// runs as it would for the user. Before that it reads only the data folder, `<root>/support` here.
-/// Had it not handed over, it would start in full on the user's home and `~/.claude`: it does that only
-/// when the handover fails and the data folder is free. So the folder stays held for as long as the second
-/// launch may run, even if this process ends first: ``LockKeeper`` keeps a copy of the lock in a `sleep`.
+/// Had it not handed over, it would start in full: only when the handover fails and the data folder is
+/// free. Three things keep it inside the root even then:
+/// - ``LockKeeper`` keeps the folder held for as long as the second launch may run, even if this
+///   process ends first;
+/// - both are ``ScenarioChildren``: they end with this run however it ends;
+/// - its home is the root's (`CFFIXED_USER_HOME`, which Foundation reads, unlike `HOME`).
 enum SecondLaunchScenario {
     /// How long the second launch may take to hand over and quit: it gives up sending after 5 s.
     static let launchLimit = Duration.seconds(30)
@@ -24,27 +27,33 @@ enum SecondLaunchScenario {
             try await s.disk.makeRepository("shop")
         }
         let support = AppSupportFolder(url: s.root.url.appending(path: "support", directoryHint: .isDirectory))
+        let second = SecondLaunch(root: s.root.url, support: support.url, folder: repo)
         try await s.prepare("Make sure Launch Services knows this Drakkar, so the second launch brings it forward") {
             // Otherwise opening the app's bundle would start one more Drakkar, outside the scenario's root.
             try requireKnownToLaunchServices(s)
             try requireHeld(support, s: s)
         }
-        let keeper = try await s.prepare("Keep the data folder held even if this Drakkar ends first") {
-            let keeper = try LockKeeper(lock: support.file(InstanceLock.fileName))
-            do {
-                let held = try await s.disk.openFiles(of: keeper.pid)
-                let lock = LockKeeper.realPath(of: support.file(InstanceLock.fileName))
-                try s.check(held.contains(lock), "the keeper holding \(lock)", got: held.joined(separator: ", "))
-            } catch {
-                keeper.stop()
-                throw error
-            }
-            return keeper
+        try await s.prepare("Make sure the home folder Foundation finds for the second launch is the root's") {
+            let home = try await foundationHome(with: second.environment)
+            try ScenarioCheckFailure.requireEqual(home, second.home, "the home folder of the second launch")
         }
-        defer { keeper.stop() }
+        let keeper = try await s.prepare("Keep the data folder held even if this Drakkar ends first") {
+            try await LockKeeper.start(lock: support.file(InstanceLock.fileName), root: s.root.url, s: s)
+        }
+        do {
+            try await launch(second, repo: repo, support: support, s: s)
+        } catch {
+            await second.stop()
+            await keeper.stop()
+            throw error
+        }
+        await second.stop()
+        await keeper.stop()
+    }
 
-        let second = SecondLaunch(root: s.root.url, support: support.url, folder: repo)
-        defer { second.stop() }
+    private static func launch(_ second: SecondLaunch, repo: URL, support: AppSupportFolder, s: ScenarioContext)
+        async throws
+    {
         try await s.step("Launch Drakkar again with shop as its argument", within: launchLimit) {
             try second.start()
         } expect: {
@@ -91,42 +100,68 @@ enum SecondLaunchScenario {
         let holder = text.trimmingCharacters(in: .whitespacesAndNewlines)
         try ScenarioCheckFailure.requireEqual(holder, "\(getpid())", "the pid in instance.lock")
     }
+
+    /// The home folder Foundation gives a program started with `environment`, asked of a Foundation
+    /// script, as `FileManager.homeDirectoryForCurrentUser` answers it.
+    private static func foundationHome(with environment: [String: String]) async throws -> String {
+        let script = #"ObjC.import("Foundation"); $.NSFileManager.defaultManager.homeDirectoryForCurrentUser.path.js"#
+        let result = try await SystemProcessRunner().run(
+            ProcessRequest(
+                executable: "/usr/bin/osascript",
+                arguments: ["-l", "JavaScript", "-e", script],
+                environment: environment,
+                timeout: .seconds(20)
+            )
+        )
+        return (String(bytes: result.stdout, encoding: .utf8) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
 }
 
 /// Another launch of this app as the user starts it: no harness, the scenario's data folder, a folder as
 /// its argument.
 final class SecondLaunch {
+    /// Its home folder, `<root>/home`.
+    let home: String
+    /// Its whole environment: only what a launch from a terminal would have, pointed into the root
+    /// where a variable can say so.
+    let environment: [String: String]
     private let process = Process()
     private let root: URL
 
     init(root: URL, support: URL, folder: URL) {
         self.root = root
-        let home = root.appending(path: "home", directoryHint: .notDirectory).path(percentEncoded: false)
+        home = root.appending(path: "home", directoryHint: .notDirectory).path(percentEncoded: false)
         let current = ProcessInfo.processInfo.environment
-        process.executableURL = Bundle.main.executableURL
-        process.arguments = [folder.path(percentEncoded: false)]
-        process.currentDirectoryURL = URL(filePath: "/", directoryHint: .isDirectory)
-        // Only what a launch from a terminal would have, pointed into the root where a variable can say so.
-        process.environment = [
+        environment = [
             "DRAKKAR_SUPPORT_DIR": support.path(percentEncoded: false),
             "HOME": home,
+            // Foundation's home folder: `HOME` does not change it, this does.
+            "CFFIXED_USER_HOME": home,
             "ZDOTDIR": home,
             "PATH": current["PATH"] ?? "/usr/bin:/bin",
             "TMPDIR": current["TMPDIR"] ?? NSTemporaryDirectory(),
             "GIT_CONFIG_GLOBAL": "/dev/null",
             "GIT_CONFIG_NOSYSTEM": "1",
         ]
+        process.executableURL = Bundle.main.executableURL
+        process.arguments = [folder.path(percentEncoded: false)]
+        process.currentDirectoryURL = URL(filePath: "/", directoryHint: .isDirectory)
+        process.environment = environment
     }
 
-    /// Starts it; its output goes to `second-launch.log` in the root.
+    /// Starts it as one of the run's ``ScenarioChildren``; its output goes to `second-launch.log` in the root.
     func start() throws {
         let log = root.appending(path: "second-launch.log")
         FileManager.default.createFile(atPath: log.path(percentEncoded: false), contents: nil)
         let handle = try FileHandle(forWritingTo: log)
+        defer { try? handle.close() }
         process.standardOutput = handle
         process.standardError = handle
         process.standardInput = FileHandle.nullDevice
         try process.run()
+        if let program = process.executableURL?.path(percentEncoded: false) {
+            ScenarioChildren.shared.add(process.processIdentifier, program: program, root: root)
+        }
     }
 
     var isRunning: Bool { process.isRunning }
@@ -134,11 +169,15 @@ final class SecondLaunch {
     var exited: Bool { !process.isRunning && process.terminationReason == .exit }
     var status: Int32 { process.isRunning ? -1 : process.terminationStatus }
 
-    /// Ends it if it still runs: a launch left behind would outlive the scenario.
-    func stop() {
-        guard process.processIdentifier > 0, process.isRunning else { return }
-        kill(process.processIdentifier, SIGKILL)
-        process.waitUntilExit()
+    /// Ends it if it still runs, without holding up the main thread while it goes.
+    func stop() async {
+        let pid = process.processIdentifier
+        guard pid > 0 else { return }
+        if process.isRunning { kill(pid, SIGKILL) }
+        _ = await ScenarioWait.until(within: .seconds(5), every: .milliseconds(20)) {
+            try ScenarioCheckFailure.require(!process.isRunning, "the second launch ended", got: "still running")
+        }
+        ScenarioChildren.shared.remove(pid)
     }
 }
 
@@ -151,10 +190,26 @@ final class LockKeeper {
     let pid: pid_t
     /// Longer than a second launch takes to give up; the keeper ends by itself after it.
     private static let lifetime = "60"
+    private static let program = "/bin/sleep"
+
+    /// Starts a keeper of `lock` as one of the run's ``ScenarioChildren`` and checks that it holds the lock.
+    static func start(lock: URL, root: URL, s: ScenarioContext) async throws -> LockKeeper {
+        let keeper = try LockKeeper(lock: lock)
+        ScenarioChildren.shared.add(keeper.pid, program: program, root: root)
+        do {
+            let held = try await s.disk.openFiles(of: keeper.pid)
+            let path = realPath(of: lock)
+            try s.check(held.contains(path), "the keeper holding \(path)", got: held.joined(separator: ", "))
+        } catch {
+            await keeper.stop()
+            throw error
+        }
+        return keeper
+    }
 
     /// - Throws: ``ScenarioCheckFailure`` when this process has no open lock file at `lock` or the
     ///   keeper cannot start.
-    init(lock: URL) throws(ScenarioCheckFailure) {
+    private init(lock: URL) throws(ScenarioCheckFailure) {
         guard let descriptor = Self.descriptor(of: lock) else {
             throw ScenarioCheckFailure(expected: "the lock file open in this process", actual: "not open")
         }
@@ -173,21 +228,26 @@ final class LockKeeper {
         }
         posix_spawn_file_actions_adddup2(&actions, descriptor, 3)
         var child: pid_t = 0
-        let arguments = ["/bin/sleep", Self.lifetime]
+        let arguments = [Self.program, Self.lifetime]
         var argv: [UnsafeMutablePointer<CChar>?] = arguments.map { strdup($0) } + [nil]
         defer { argv.forEach { free($0) } }
-        let result = posix_spawn(&child, "/bin/sleep", &actions, &attributes, &argv, [nil])
+        let result = posix_spawn(&child, Self.program, &actions, &attributes, &argv, [nil])
         guard result == 0 else {
             throw ScenarioCheckFailure(expected: "the lock keeper started", actual: String(cString: strerror(result)))
         }
         pid = child
     }
 
-    /// Ends the keeper and waits for it, so it leaves no process behind.
-    func stop() {
+    /// Ends the keeper and reaps it, without holding up the main thread while it goes.
+    func stop() async {
         kill(pid, SIGKILL)
-        var status: Int32 = 0
-        waitpid(pid, &status, 0)
+        let pid = pid
+        _ = await ScenarioWait.until(within: .seconds(5), every: .milliseconds(20)) {
+            var status: Int32 = 0
+            let reaped = waitpid(pid, &status, WNOHANG)
+            try ScenarioCheckFailure.require(reaped == pid || reaped == -1, "the keeper ended", got: "still running")
+        }
+        ScenarioChildren.shared.remove(pid)
     }
 
     /// The path of `file` as the kernel names it, `/private/var/folders/…`: `resolvingSymlinksInPath`

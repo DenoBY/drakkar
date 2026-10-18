@@ -7,7 +7,7 @@ extension ScenarioRun {
     /// folder hands its folders over to this Drakkar; `nil`, after the FAIL line, when it cannot.
     ///
     /// The folder is `<root>/support`, which only this run uses: the user's own Drakkar never meets it.
-    func holdFolder(environment variables: [String: String] = ProcessInfo.processInfo.environment) -> InstanceLock? {
+    func holdFolder(variables: [String: String] = ProcessInfo.processInfo.environment) -> InstanceLock? {
         let problem: String
         do {
             switch try InstanceLock.claim(environment.folder) {

@@ -68,24 +68,43 @@ root=$(mktemp -d "${tmp%/}/ds-XXXXXXXX") || exit 2
 touch "$root/.drakkar-harness"
 pid=""
 
-# Stops the running app: SIGTERM, up to 3 s, then SIGKILL.
+# Ends the programs the scenario started itself and listed in <root>/children, one
+# "pid<TAB>program" a line, once the app is gone: a second launch of the app must never
+# outlive it. A pid is ended only while it still runs the program written next to it.
+end_children() {
+    [ -f "$root/children" ] || return 0
+    while IFS="$(printf '\t')" read -r child program; do
+        case $child in '' | *[!0-9]*) continue ;; esac
+        command=$(ps -o command= -p "$child" 2>/dev/null)
+        case $command in
+        "$program" | "$program "*) kill -9 "$child" 2>/dev/null ;;
+        esac
+    done <"$root/children"
+}
+
+# Stops the running app and its children: SIGTERM, up to 3 s, then SIGKILL. The children
+# go first, while they are still the app's: once it is gone they belong to launchd.
 stop_app() {
     [ -n "$pid" ] || return 0
+    pkill -TERM -P "$pid" 2>/dev/null
     kill "$pid" 2>/dev/null
     waited=0
     while kill -0 "$pid" 2>/dev/null && [ "$waited" -lt 15 ]; do
         sleep 0.2
         waited=$((waited + 1))
     done
+    pkill -KILL -P "$pid" 2>/dev/null
     kill -9 "$pid" 2>/dev/null
     wait "$pid" 2>/dev/null
     pid=""
+    end_children
 }
 
 # Ctrl-C, kill or any exit: no app left with its windows up, no root left behind. Only a root
 # that carries the harness marker is removed.
 clean_up() {
     stop_app
+    end_children
     if [ -e "$root/.drakkar-harness" ]; then rm -rf "$root"; fi
 }
 trap clean_up EXIT
@@ -146,6 +165,8 @@ for name in "$@"; do
     else
         status=1
     fi
+    # An app that crashed or was killed could not end them itself.
+    end_children
     seconds=$(($(date +%s) - started))
     cp "$root/report.json" "$out/" 2>/dev/null
     for picture in "$root"/shots/*.png; do
