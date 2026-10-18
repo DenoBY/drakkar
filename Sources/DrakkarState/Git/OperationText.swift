@@ -85,15 +85,25 @@ package enum OperationText {
         switch operation.kind {
         case .merge:
             return "\(branch) goes back to where it was before the merge."
-        case .rebase(let step, _):
+        case .rebase:
             let dropped =
-                switch step {
-                case ...0: ""
+                switch replayedSoFar(operation) {
+                case nil: ""
+                case 0: "; nothing has been replayed yet"
                 case 1: "; commit 1 replayed so far is dropped"
-                default: "; commits 1–\(step) replayed so far are dropped"
+                case let count?: "; commits 1–\(count) replayed so far are dropped"
                 }
             return "\(branch) goes back to where it was before the rebase\(dropped)."
         }
+    }
+
+    /// The number of commits a rebase made before this stop: those before the one it stopped at, and that
+    /// one too once made (an `edit` stop); `nil` for a merge and when git did not say where it stopped.
+    ///
+    /// A stop on conflicts has not made its commit: at commit 2, only commit 1 is replayed.
+    private static func replayedSoFar(_ operation: GitOperation) -> Int? {
+        guard case .rebase(let step, _) = operation.kind, step > 0 else { return nil }
+        return operation.isCommitted ? step : step - 1
     }
 
     /// The resolutions Abort loses, `nil` when git stopped on no file.
@@ -189,12 +199,12 @@ package enum OperationText {
         switch operation.kind {
         case .merge:
             return SideTitle(title: "HEAD", note: operation.branch.map { "(\($0))" } ?? "")
-        case .rebase(let step, _):
+        case .rebase:
             let replayed =
-                switch step {
-                case ...1: ""
-                case 2: " + commit 1"
-                default: " + commits 1–\(step - 1)"
+                switch replayedSoFar(operation) {
+                case nil, 0: ""
+                case 1: " + commit 1"
+                case let count?: " + commits 1–\(count)"
                 }
             return SideTitle(title: "HEAD", note: "(\(operation.incoming)\(replayed))")
         }
