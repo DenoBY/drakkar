@@ -36,12 +36,19 @@ enum SettingsScenario {
             await s.shot("page-\(index + 1)", of: window)
         }
 
-        try await s.step("Click General, then the Close pane switch") {
+        try await s.step("Click General") {
             try s.user.press(try s.ui.accessibleButton("General", in: window))
+        } expect: {
             try s.ui.requireSettingsPage("General", in: window)
-            let toggle = try s.ui.accessibleSwitch(closePane, in: window)
-            try ScenarioCheckFailure.requireEqual(toggle.isOn, true, "the switch before the click")
-            try s.user.press(toggle)
+            try ScenarioCheckFailure.requireEqual(
+                try s.ui.accessibleSwitch(closePane, in: window).isOn,
+                true,
+                "the Close pane switch"
+            )
+        }
+
+        try await s.step("Click the Close pane switch") {
+            try s.user.press(try s.ui.accessibleSwitch(closePane, in: window))
         } expect: {
             try ScenarioCheckFailure.requireEqual(
                 try s.ui.accessibleSwitch(closePane, in: window).isOn,
