@@ -505,6 +505,7 @@ struct SubagentCopiesTests {
     // MARK: - Agent files
 
     private static let skill = ".claude/skills/build/SKILL.md"
+    private static let newSkill = ".claude/skills/test/SKILL.md"
 
     /// Keeps `.claude/` out of git with a skill on disk, as Drakkar does: the copies get their own.
     private func ignoreAgentFiles(_ fixture: Fixture) async throws {
@@ -603,6 +604,14 @@ struct SubagentCopiesTests {
         let kept = try #require(await project.planCleanup(under: project.main.path))
         #expect(kept.going.isEmpty)
         #expect(kept.staying.map(\.name) == ["agent-a19"])
+        #expect(
+            kept.staying.first?.reason == .work(additions: 0, deletions: 0, uncommitted: 0, commits: 0, agentFiles: 1)
+        )
+        guard case .done("No clean agent worktrees", let detail) = project.notice else {
+            Issue.record("expected the notice, got \(String(describing: project.notice))")
+            return
+        }
+        #expect(detail == "agent-a19: 1 agent file not carried to main.")
         #expect(project.cleanCopyCount(under: project.main.path) == 0)
 
         await project.carryAgentFiles(of: model, .toBase)
@@ -612,6 +621,99 @@ struct SubagentCopiesTests {
         await project.runCleanup(plan)
         #expect(!fixture.disk.exists(folder))
         #expect(read(Self.skill, in: fixture.disk.repo()) == "one\ntwo\n")
+    }
+
+    /// A copy off its own branch, so the automatic removal leaves it to the user, with `edits` written.
+    private func keptCopy(_ fixture: Fixture, name: String, writing edits: [String: String]) async throws
+        -> WorkspaceModel
+    {
+        try await ignoreAgentFiles(fixture)
+        let path = try await makeCopy(fixture, name: name)
+        let folder = URL(filePath: path, directoryHint: .isDirectory)
+        try await fixture.disk.git("switch", "--quiet", "-c", "mine-\(name)", in: folder)
+        for (file, text) in edits { try fixture.disk.write(file, text, in: folder) }
+        await fixture.project.refreshGit()
+        return try #require(copy(fixture, at: path))
+    }
+
+    @Test("Delete of a copy kept by an agent-file edit lists it under LOST WITH IT and goes only with the tick")
+    func deleteAsksForAgentFileEdits() async throws {
+        let fixture = try await fixture()
+        let model = try await keptCopy(fixture, name: "agent-a20", writing: [:])
+        let review = fixture.disk.center.store(for: fixture.project)
+
+        await review.beginDelete(model)
+        let unedited = try review.deleteDialog()
+        #expect(unedited.lostAgentFiles == nil)
+        // The agent edits a skill after the dialog opened: what it showed is not what goes.
+        try fixture.disk.write(Self.skill, "one\ntwo\n", in: model.path)
+        await review.runDelete(choice: unedited.defaultChoice)
+        #expect(fixture.disk.exists(model.path))
+        guard case .failure(let title, let detail) = review.notice else {
+            Issue.record("expected a refusal, got \(String(describing: review.notice))")
+            return
+        }
+        #expect(title == "agent-a20 not deleted: it changed")
+        #expect(detail == "New agent-file edits in agent-a20: \(Self.skill)")
+
+        let facts = try review.deleteDialog()
+        #expect(facts.lostAgentFiles == LostAgentFiles(count: 1, paths: [Self.skill], base: "main"))
+        #expect(facts.outcome == .ready)
+        #expect(!facts.defaultChoice.confirmedLosingWork)
+        await review.runDelete(choice: facts.defaultChoice)
+        #expect(fixture.disk.exists(model.path))
+        #expect(
+            review.notice
+                == .failure(
+                    title: "agent-a20 not deleted",
+                    detail: "Confirm the work that would be lost and the worktrees in use first."
+                )
+        )
+
+        var choice = try review.deleteDialog().defaultChoice
+        choice.confirmedLosingWork = true
+        await review.runDelete(choice: choice)
+        #expect(!fixture.disk.exists(model.path))
+        #expect(read(Self.skill, in: fixture.disk.repo()) == "one\n")
+    }
+
+    @Test("Delete of a copy with uncommitted code and agent-file edits lists both under one tick")
+    func deleteListsCodeAndAgentFiles() async throws {
+        let fixture = try await fixture()
+        let model = try await keptCopy(
+            fixture,
+            name: "agent-a21",
+            writing: [Self.skill: "one\ntwo\n", Self.newSkill: "new\n", "notes.txt": "draft\n"]
+        )
+        let review = fixture.disk.center.store(for: fixture.project)
+
+        await review.beginDelete(model)
+        let facts = try review.deleteDialog()
+        #expect(
+            facts.lostAgentFiles == LostAgentFiles(count: 2, paths: [Self.skill, Self.newSkill], base: "main")
+        )
+        guard case .needsConfirmation(let summary) = facts.outcome else {
+            Issue.record("expected the uncommitted file to need a confirmation")
+            return
+        }
+        #expect(summary.losesWork)
+        var choice = facts.defaultChoice
+        choice.confirmedLosingWork = true
+        await review.runDelete(choice: choice)
+        #expect(!fixture.disk.exists(model.path))
+    }
+
+    @Test("Delete of a copy without agent-file edits asks nothing about them")
+    func deleteWithoutAgentFileEdits() async throws {
+        let fixture = try await fixture()
+        let model = try await keptCopy(fixture, name: "agent-a22", writing: [:])
+        let review = fixture.disk.center.store(for: fixture.project)
+
+        await review.beginDelete(model)
+        let facts = try review.deleteDialog()
+        #expect(facts.lostAgentFiles == nil)
+        await review.runDelete(choice: facts.defaultChoice)
+        #expect(!fixture.disk.exists(model.path))
     }
 
     @Test("Opening the project sweeps the clean copies an earlier run left")

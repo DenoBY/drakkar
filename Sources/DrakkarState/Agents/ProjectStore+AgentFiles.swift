@@ -136,11 +136,17 @@ extension ProjectStore {
     /// the copy is deleted. Only the copy and its snapshot are read: the base has no say in what the
     /// copy would lose.
     func uncarriedAgentFiles(of copy: WorkspaceModel) async -> Int {
+        // Edits may be there unread: keeping the copy loses nothing, removing it might.
+        await uncarriedAgentFilePaths(of: copy)?.count ?? 1
+    }
+
+    /// The paths of the agent files ``uncarriedAgentFiles(of:)`` counts, sorted; empty when its agent
+    /// files are not synced, `nil` when they could not be read.
+    func uncarriedAgentFilePaths(of copy: WorkspaceModel) async -> [String]? {
         do {
-            return try await services.agentFiles.copyChanges(of: copy.path)?.count ?? 0
+            return try await services.agentFiles.copyChanges(of: copy.path)?.map(\.path) ?? []
         } catch {
-            // Edits may be there unread: keeping the copy loses nothing, removing it might.
-            return 1
+            return nil
         }
     }
 

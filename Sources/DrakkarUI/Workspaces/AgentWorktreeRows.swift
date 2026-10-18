@@ -50,15 +50,23 @@ enum CopyStateDisplay: Equatable {
     case state(AgentCopyState)
     /// `+24 −3 working`: an agent works in a copy that holds lines its parent lacks.
     case workingWithChanges(additions: Int, deletions: Int)
+    /// `2 agent files` in place of `unmerged`: agent-file edits not carried are all the copy holds.
+    case agentFiles(Int)
     case missing
 
     /// `working` while its subagent runs, whatever the copy holds, with its counts; once it stopped
-    /// the usual state: `unmerged`, `clean` when nothing is left.
+    /// the usual state: `unmerged` (`2 agent files` when they are all it holds), `clean` when nothing is
+    /// left.
     init(_ copy: WorkspaceModel, in project: ProjectStore) {
-        if copy.availability == .missing {
+        guard copy.availability != .missing else {
             self = .missing
+            return
+        }
+        let state = project.copyState(of: copy) ?? .clean
+        if case .unmerged = state, copy.copyWork.holdsOnlyAgentFiles {
+            self = .agentFiles(copy.agentFileEdits)
         } else {
-            self = Self(project.copyState(of: copy) ?? .clean, additions: copy.additions, deletions: copy.deletions)
+            self = Self(state, additions: copy.additions, deletions: copy.deletions)
         }
     }
 
@@ -72,7 +80,7 @@ enum CopyStateDisplay: Equatable {
     }
 }
 
-/// A copy's state at the end of its row: `● working`, `+24 −3 unmerged`, `○ abandoned`,
+/// A copy's state at the end of its row: `● working`, `+24 −3 unmerged`, `2 agent files`, `○ abandoned`,
 /// `no agent running`, `○ merged`, `○ clean`, `○ missing`.
 final class CopyStateView: FlippedView {
     private let dot = StatusDotView(diameter: Metrics.dotMedium)
@@ -104,6 +112,18 @@ final class CopyStateView: FlippedView {
         dot.ringColor = Theme.Color.statusIdle
         word.use(DesignTokens.Text.caption)
         word.color = Theme.Color.textMuted
+        style(display)
+        dot.showsUnseenRing = unseen
+        if unseen {
+            dot.isHidden = false
+            dot.style = .done
+        }
+        invalidateIntrinsicContentSize()
+        needsLayout = true
+    }
+
+    /// Sets the dot and the word of `display`.
+    private func style(_ display: CopyStateDisplay) {
         switch display {
         case .missing:
             dot.style = .idle
@@ -124,6 +144,10 @@ final class CopyStateView: FlippedView {
         case .state(.unmerged(let additions, let deletions)):
             dot.isHidden = true
             word.attributedStringValue = Self.counted("unmerged", additions: additions, deletions: deletions)
+        case .agentFiles(let count):
+            dot.isHidden = true
+            let files = count == 1 ? "1 agent file" : "\(count) agent files"
+            word.attributedStringValue = Self.counted(files, additions: 0, deletions: 0)
         case .state(.noAgentRunning):
             dot.isHidden = true
             word.stringValue = "no agent running"
@@ -134,13 +158,6 @@ final class CopyStateView: FlippedView {
             dot.style = .idle
             word.stringValue = "clean"
         }
-        dot.showsUnseenRing = unseen
-        if unseen {
-            dot.isHidden = false
-            dot.style = .done
-        }
-        invalidateIntrinsicContentSize()
-        needsLayout = true
     }
 
     /// `+24 −3 unmerged`, `+24 −3 working` in mono: the counts green and red, the word muted.

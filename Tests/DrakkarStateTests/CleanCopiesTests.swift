@@ -76,8 +76,10 @@ struct CleanCopiesTests {
         let staying = Dictionary(plan.staying.map { ($0.name, $0.reason) }, uniquingKeysWith: { first, _ in first })
         #expect(staying.count == 3)
         #expect(staying["agent-busy"] == .inUse)
-        #expect(staying["wf_317033e8-b56-3"] == .work(additions: 2, deletions: 0, uncommitted: 0, commits: 1))
-        guard case .work(_, _, let uncommitted, _) = staying["editor-fixes-test"] else {
+        #expect(
+            staying["wf_317033e8-b56-3"] == .work(additions: 2, deletions: 0, uncommitted: 0, commits: 1, agentFiles: 0)
+        )
+        guard case .work(_, _, let uncommitted, _, _) = staying["editor-fixes-test"] else {
             Issue.record("expected editor-fixes-test to stay with work")
             return
         }
@@ -215,7 +217,7 @@ struct CleanCopiesTests {
 
         let plan = try #require(await project.planCleanup(under: project.main.path))
         #expect(plan.going.isEmpty)
-        guard case .work(_, _, _, let commits) = plan.staying.first?.reason else {
+        guard case .work(_, _, _, let commits, _) = plan.staying.first?.reason else {
             Issue.record("expected editor-fixes-test to stay with work, got \(plan.staying)")
             return
         }

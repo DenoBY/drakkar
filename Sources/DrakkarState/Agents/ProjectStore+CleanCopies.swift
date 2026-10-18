@@ -11,8 +11,9 @@ package struct StayingCopy: Hashable {
         /// A live Claude process or another tool keeps it locked: `locked by claude (pid 412)`,
         /// `locked: <its reason>`. A lock whose Claude process is gone does not keep it.
         case locked(String)
-        /// It holds what its parent lacks: lines, uncommitted files or commits.
-        case work(additions: Int, deletions: Int, uncommitted: Int, commits: Int)
+        /// It holds what its parent lacks: lines, uncommitted files, commits or agent-file edits not
+        /// carried there.
+        case work(additions: Int, deletions: Int, uncommitted: Int, commits: Int, agentFiles: Int)
     }
 
     package var name: String
@@ -122,7 +123,8 @@ extension ProjectStore {
                     additions: copy.additions,
                     deletions: copy.deletions,
                     uncommitted: copy.uncommittedCount ?? 0,
-                    commits: max(commits, copy.uniqueCommits ?? 0, copy.commitsAhead ?? 0)
+                    commits: max(commits, copy.uniqueCommits ?? 0, copy.commitsAhead ?? 0),
+                    agentFiles: copy.agentFileEdits
                 )
                 staying.append(StayingCopy(name: copy.folderName, reason: reason))
             }
@@ -136,7 +138,7 @@ extension ProjectStore {
 
     /// `editor-fixes-test: 21 commits not in main; agent-a1: locked by claude (pid 412).` for the copies
     /// that stay, the first three named.
-    private static func whyStaying(_ staying: [StayingCopy], parentBranch: String) -> String {
+    static func whyStaying(_ staying: [StayingCopy], parentBranch: String) -> String {
         guard !staying.isEmpty else { return "Each one holds work or is in use." }
         let shown = 3
         var parts = staying.prefix(shown).map { "\($0.name): \(why($0.reason, parentBranch: parentBranch))" }
@@ -153,10 +155,14 @@ extension ProjectStore {
             return "in use"
         case .locked(let note):
             return note
-        case .work(let additions, let deletions, let uncommitted, let commits):
-            if uncommitted > 0 { return plural(uncommitted, "uncommitted file", "uncommitted files") }
-            if commits > 0 { return plural(commits, "commit", "commits") + " not in \(parentBranch)" }
-            return "+\(additions) −\(deletions) not in \(parentBranch)"
+        case .work(let additions, let deletions, let uncommitted, let commits, let agentFiles):
+            let files = plural(agentFiles, "agent file", "agent files")
+            // The code first, as without agent files; after it the base goes without saying.
+            let andFiles = agentFiles > 0 ? " and \(files) not carried" : ""
+            if uncommitted > 0 { return plural(uncommitted, "uncommitted file", "uncommitted files") + andFiles }
+            if commits > 0 { return plural(commits, "commit", "commits") + " not in \(parentBranch)" + andFiles }
+            if agentFiles > 0, additions == 0, deletions == 0 { return "\(files) not carried to \(parentBranch)" }
+            return "+\(additions) −\(deletions) not in \(parentBranch)" + andFiles
         }
     }
 

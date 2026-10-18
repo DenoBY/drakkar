@@ -73,6 +73,12 @@ final class DeleteDialog {
         summary?.entries.filter { $0.uncommittedFiles > 0 || $0.lostCommits > 0 } ?? []
     }
 
+    /// True when Delete loses work only "Delete this work too" agrees to: the lost entries, or an agent's
+    /// copy's agent-file edits, which git does not see.
+    private var needsWorkTick: Bool {
+        !lostEntries.isEmpty || facts.lostAgentFiles != nil
+    }
+
     private var isLinked: Bool { facts.link != nil }
 
     /// True when the branch is in the main branch, or at the tip a squash merge took: it goes as Settings say.
@@ -110,12 +116,12 @@ final class DeleteDialog {
         // The busy banner asks, and the button says Delete anyway.
         choice.confirmedBusy = true
         // The commits of the branch are agreed to with its own tick, the rest with "Delete this work too".
-        choice.confirmedLosingWork = lostEntries.isEmpty || losesWork
+        choice.confirmedLosingWork = !needsWorkTick || losesWork
         return choice
     }
 
     private var canDelete: Bool {
-        guard blocked == nil, lostEntries.isEmpty || losesWork else { return false }
+        guard blocked == nil, !needsWorkTick || losesWork else { return false }
         return outcome(for: choice) == .ready
     }
 
@@ -155,7 +161,7 @@ final class DeleteDialog {
             list.set(lost.map { ($0, ReviewMetrics.lostRow) })
             add(list, gap: DesignTokens.Space.s6)
         }
-        if !lostEntries.isEmpty {
+        if needsWorkTick {
             let tick = Checkbox("Delete this work too", isOn: losesWork, font: Typography.row)
             tick.onChange = { [weak self] on in
                 self?.losesWork = on
@@ -495,7 +501,8 @@ final class DeleteDialog {
         return "\(name) lives in \(projects). Delete \(copies), or unlink them and keep \(kept) as ordinary workspaces."
     }
 
-    /// `⚠ 3 uncommitted files in ws-4: app/Auth.php, …   Review`, unsent notes first.
+    /// `⚠ 3 uncommitted files in ws-4: app/Auth.php, …   Review`, unsent notes first, an agent's copy's
+    /// `⚠ 2 agent files not carried to main: CLAUDE.md, .claude/skills/…   Review` last.
     private func lostRows() -> [NSView] {
         var rows: [NSView] = []
         let font = DesignTokens.Text.body.nsFont
@@ -557,7 +564,22 @@ final class DeleteDialog {
                 )
             }
         }
+        if let lost = facts.lostAgentFiles {
+            rows.append(row(agentFilesText(lost, font: font), review: facts.workspace.path))
+        }
         return rows
+    }
+
+    private func agentFilesText(_ lost: LostAgentFiles, font: NSFont) -> RichText {
+        let shown = lost.paths.prefix(2).joined(separator: ", ") + (lost.paths.count > 2 ? ", …" : "")
+        let text = RichText().add(
+            ReviewNaming.plural(lost.count, "agent file", "agent files") + " not carried to \(lost.base)"
+                + (shown.isEmpty ? "" : ": "),
+            font,
+            Theme.Color.textBody
+        )
+        if !shown.isEmpty { text.add(shown, DesignTokens.Text.monoSmall.nsFont, Theme.Color.textMuted) }
+        return text
     }
 
     // MARK: - Actions

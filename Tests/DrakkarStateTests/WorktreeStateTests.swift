@@ -316,6 +316,45 @@ struct AgentCopyStateTests {
         #expect(AgentCopyState(owner: item.owner, busy: item.busy, work: item.work) == item.expected)
     }
 
+    @Test("Agent-file edits are all a copy holds only when no code keeps it")
+    func holdsOnlyAgentFiles() {
+        #expect(Self.agentFilesOnly.holdsOnlyAgentFiles)
+        #expect(CopyWork(commitsAhead: 1, changesInParent: true, agentFileEdits: 2).holdsOnlyAgentFiles)
+        #expect(!CopyWork(uncommitted: 1, agentFileEdits: 2).holdsOnlyAgentFiles)
+        #expect(!CopyWork(agentFileEdits: 2, additions: 5, deletions: 1).holdsOnlyAgentFiles)
+        #expect(!CopyWork(uniqueCommits: 1, agentFileEdits: 1).holdsOnlyAgentFiles)
+        #expect(!Self.none.holdsOnlyAgentFiles)
+    }
+
+    @Test("No clean agent worktrees names agent files not carried after the code, or alone; without them as before")
+    @MainActor
+    func whyStaying() {
+        func why(_ additions: Int, _ deletions: Int, uncommitted: Int = 0, commits: Int = 0, agentFiles: Int)
+            -> String
+        {
+            let reason = StayingCopy.Reason.work(
+                additions: additions,
+                deletions: deletions,
+                uncommitted: uncommitted,
+                commits: commits,
+                agentFiles: agentFiles
+            )
+            return ProjectStore.whyStaying([StayingCopy(name: "agent-a19", reason: reason)], parentBranch: "main")
+        }
+        #expect(why(0, 0, agentFiles: 2) == "agent-a19: 2 agent files not carried to main.")
+        #expect(why(0, 0, agentFiles: 1) == "agent-a19: 1 agent file not carried to main.")
+        #expect(
+            why(5, 1, uncommitted: 1, agentFiles: 2) == "agent-a19: 1 uncommitted file and 2 agent files not carried."
+        )
+        #expect(
+            why(0, 0, commits: 2, agentFiles: 1) == "agent-a19: 2 commits not in main and 1 agent file not carried."
+        )
+        #expect(why(5, 1, agentFiles: 2) == "agent-a19: +5 −1 not in main and 2 agent files not carried.")
+        #expect(why(5, 1, uncommitted: 1, agentFiles: 0) == "agent-a19: 1 uncommitted file.")
+        #expect(why(0, 0, commits: 2, agentFiles: 0) == "agent-a19: 2 commits not in main.")
+        #expect(why(0, 0, agentFiles: 0) == "agent-a19: +0 −0 not in main.")
+    }
+
     @Test("A closed row shows working first, then abandoned, then unmerged")
     func rollup() {
         let unmerged = AgentCopyState.unmerged(additions: 1, deletions: 0)

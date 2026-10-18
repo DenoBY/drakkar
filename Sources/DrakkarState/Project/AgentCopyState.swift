@@ -46,6 +46,14 @@ nonisolated package struct CopyWork: Sendable, Hashable {
         return (uncommitted ?? 0) > 0 || agentFileEdits > 0 || (uniqueCommits ?? 0) > 0 || (commitsAhead ?? 0) > 0
             || additions > 0 || deletions > 0
     }
+
+    /// True when agent-file edits not carried are all the copy holds: no code keeps it, so its row names
+    /// them in place of `unmerged` (`Main.dc.html`, "Worktrees").
+    package var holdsOnlyAgentFiles: Bool {
+        var code = self
+        code.agentFileEdits = 0
+        return agentFileEdits > 0 && !code.exists
+    }
 }
 
 /// The state of an agent's copy in the sidebar row `⑂ N agent worktrees` (board Main, block

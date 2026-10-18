@@ -362,9 +362,20 @@ extension ReviewStore {
         }
         // Re-check after await: the dialog may have been closed or the workspace deleted meanwhile.
         guard dialogGeneration == generation, isCurrent(workspace) else { return }
-        if let change = fresh.snapshot.change(since: facts.snapshot, choice: choice) {
+        if let change = fresh.snapshot.change(since: facts.snapshot, choice: choice)
+            ?? fresh.agentFilesChange(since: facts)
+        {
             show(.delete(fresh))
             notice = .failure(title: "\(workspace.name) not deleted: it changed", detail: change)
+            return
+        }
+        // Git does not see agent-file edits, so the plan cannot ask for them: the dialog's tick does.
+        if fresh.lostAgentFiles != nil, !choice.confirmedLosingWork {
+            show(.delete(fresh))
+            notice = .failure(
+                title: "\(workspace.name) not deleted",
+                detail: "Confirm the work that would be lost and the worktrees in use first."
+            )
             return
         }
         switch fresh.snapshot.plan(choice) {
@@ -420,6 +431,7 @@ extension ReviewStore {
         if let link {
             linked = try await linkedRemovals(of: link, besides: workspace)
         }
+        let lostAgentFiles = await lostAgentFiles(of: workspace)
         let folder = PathKey.normalized(workspace.path)
         let root = PathKey.normalized(project.project.root) + "/"
         let tab = project.tab(for: workspace)
@@ -441,8 +453,30 @@ extension ReviewStore {
             link: link,
             linkedMembers: linked,
             defaultChoice: choice,
-            snapshot: snapshot
+            snapshot: snapshot,
+            lostAgentFiles: lostAgentFiles
         )
+    }
+
+    /// The agent-file edits a Delete of the agent's copy `workspace` loses; `nil` for any other worktree
+    /// and when it loses none.
+    ///
+    /// Its merged edits are carried to its base first, as the removal itself does: only those left go
+    /// with the folder.
+    private func lostAgentFiles(of workspace: WorkspaceModel) async -> LostAgentFiles? {
+        guard let project, workspace.copyState != nil, let base = project.agentFilesBaseName(of: workspace) else {
+            return nil
+        }
+        await project.syncAgentFiles(of: workspace)
+        guard let paths = await project.uncarriedAgentFilePaths(of: workspace) else {
+            return LostAgentFiles(count: 1, paths: [], base: base)
+        }
+        guard !paths.isEmpty else { return nil }
+        let shallowFirst = paths.sorted { first, second in
+            let depths = (first.split(separator: "/").count, second.split(separator: "/").count)
+            return depths.0 != depths.1 ? depths.0 < depths.1 : first < second
+        }
+        return LostAgentFiles(count: paths.count, paths: shallowFirst, base: base)
     }
 
     /// Reads the worktrees a removal of `workspace` takes from a fresh worktree list.

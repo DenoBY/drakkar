@@ -34,6 +34,19 @@ struct WorktreeGroupRowTests {
         #expect(view.spokenWord == "+458 −130  unmerged")
     }
 
+    @Test("A copy kept by agent files alone names them in place of unmerged; with code it reads as before")
+    func agentFilesOnly() {
+        let view = CopyStateView()
+        view.show(.agentFiles(2))
+        #expect(view.spokenWord == "2 agent files")
+        view.show(.agentFiles(1))
+        #expect(view.spokenWord == "1 agent file")
+        view.show(.state(.unmerged(additions: 5, deletions: 1)))
+        #expect(view.spokenWord == "+5 −1  unmerged")
+        view.show(.state(.unmerged(additions: 0, deletions: 0)))
+        #expect(view.spokenWord == "unmerged")
+    }
+
     @Test("N clean · Clean up stands for clean and merged on its own")
     func cleanAlone() {
         #expect(!shownState(rollup: .state(.clean), clean: 28))
@@ -73,5 +86,33 @@ struct AgentWorktreeRowAccessibilityTests {
         #expect(row.accessibilityLabel() == "agent-a1b2c3d")
         #expect(row.accessibilityPerformPress())
         #expect(opened == 1)
+    }
+}
+
+@MainActor
+@Suite("Clean up's copies with work that stay")
+struct CleanCopiesStayingTests {
+    private func words(_ additions: Int, _ deletions: Int, uncommitted: Int = 0, commits: Int = 0, agentFiles: Int)
+        -> String
+    {
+        let reason = StayingCopy.Reason.work(
+            additions: additions,
+            deletions: deletions,
+            uncommitted: uncommitted,
+            commits: commits,
+            agentFiles: agentFiles
+        )
+        return CleanCopiesDialog.counts(of: reason).map(\.0).joined(separator: " ")
+    }
+
+    @Test("A copy kept by agent files reads 2 agent files; after code, · 2 agent files; without them as before")
+    func agentFiles() {
+        #expect(words(0, 0, agentFiles: 2) == "2 agent files")
+        #expect(words(0, 0, agentFiles: 1) == "1 agent file")
+        #expect(words(5, 1, agentFiles: 2) == "+5 −1 · 2 agent files")
+        #expect(words(0, 0, uncommitted: 3, agentFiles: 1) == "3 files · 1 agent file")
+        #expect(words(5, 1, agentFiles: 0) == "+5 −1")
+        #expect(words(0, 0, commits: 1, agentFiles: 0) == "1 commit")
+        #expect(words(0, 0, agentFiles: 0) == "")
     }
 }

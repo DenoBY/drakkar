@@ -341,18 +341,19 @@ package final class WorkspaceModel: Identifiable {
     /// The state of an agent's copy for its sidebar row; `nil` for any other worktree.
     package var copyState: AgentCopyState? {
         guard case .agent(let owner) = kind else { return nil }
-        return AgentCopyState(
-            owner: owner,
-            busy: busyReasons,
-            work: CopyWork(
-                uncommitted: uncommittedCount,
-                uniqueCommits: uniqueCommits,
-                commitsAhead: commitsAhead,
-                changesInParent: changesInParent,
-                agentFileEdits: agentFileEdits,
-                additions: additions,
-                deletions: deletions
-            )
+        return AgentCopyState(owner: owner, busy: busyReasons, work: copyWork)
+    }
+
+    /// What the copy holds that its parent lacks, as the last checks read it.
+    package var copyWork: CopyWork {
+        CopyWork(
+            uncommitted: uncommittedCount,
+            uniqueCommits: uniqueCommits,
+            commitsAhead: commitsAhead,
+            changesInParent: changesInParent,
+            agentFileEdits: agentFileEdits,
+            additions: additions,
+            deletions: deletions
         )
     }
 
