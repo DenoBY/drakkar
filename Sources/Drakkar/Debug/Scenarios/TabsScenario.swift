@@ -8,8 +8,7 @@ import Foundation
 /// program running, and more tabs than the strip holds (skill `design`, "Много табов": tabs keep their
 /// width, the strip scrolls, ▾ after a line lists every tab, "+" after it).
 ///
-/// Where a reopened tab goes back in the strip is not decided yet: the scenario checks that it comes
-/// back, not its place.
+/// A reopened tab comes back to its place, between the tabs it was between.
 enum TabsScenario {
     static let renamed = "notes"
     /// More tabs than this and the strip of a scenario's window would have to be far wider than a screen.
@@ -17,8 +16,8 @@ enum TabsScenario {
 
     static let scenario = Scenario(
         summary:
-            "Three shell tabs: the middle one closed comes back with ⇧⌘T; Close other tabs asks about sleep 300; "
-            + "a full strip scrolls and ▾ lists every tab"
+            "Three shell tabs: the middle one closed comes back to its place with ⇧⌘T; "
+            + "Close other tabs asks about sleep 300; a full strip scrolls and ▾ lists every tab"
     ) { s in
         let repo = try await s.prepare("Make the repository shop on main") {
             try await s.disk.makeRepository("shop")
@@ -132,8 +131,13 @@ enum TabsScenario {
                 "its shell at the prompt",
                 got: "the shell still starting"
             )
+            try s.check(
+                project.openTabs.map(\.id) == [first.id, tab.id, third.id],
+                "\(renamed) back between the first and the third tab",
+                got: project.openTabs.map(project.title).joined(separator: ", ")
+            )
             let titles = try s.ui.tabStrip(in: window).tabs.map(s.ui.title)
-            try s.check(titles.contains(renamed), "\(renamed) in the strip", got: titles.joined(separator: ", "))
+            try ScenarioCheckFailure.requireEqual(titles, [usual, renamed, usual], "the tabs")
             reopened = tab
         }
         let notes = try s.found(reopened, "the reopened tab")

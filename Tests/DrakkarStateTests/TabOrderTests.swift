@@ -46,6 +46,102 @@ struct TabOrderTests {
         #expect(project.mainTabs.map(\.id) == [third.id, first.id, hidden.id])
     }
 
+    @Test("⇧⌘T puts a closed tab back between the tabs it was between, in front")
+    func reopenInPlace() async throws {
+        let project = await Harness().open()
+        let (first, middle, last) = (project.newTab(.shell), project.newTab(.shell), project.newTab(.shell))
+        project.rename(middle, to: "notes")
+        project.close(middle, answer: .stop)
+        project.newTab(.shell)
+        project.reopenClosedTab()
+        let reopened = try #require(project.activeTab)
+        #expect(project.openTabs.map(\.customTitle) == [nil, "notes", nil, nil])
+        #expect(project.openTabs.prefix(3).map(\.id) == [first.id, reopened.id, last.id])
+        #expect(reopened.workspacePath == project.main.path)
+    }
+
+    @Test("Tabs closed one after another come back in their old order")
+    func reopenSeveralInPlace() async {
+        let project = await Harness().open()
+        for title in ["a", "b", "c", "d"] { project.rename(project.newTab(.shell), to: title) }
+        project.close(project.openTabs[1], answer: .stop)
+        project.close(project.openTabs[1], answer: .stop)
+        #expect(project.openTabs.map(\.customTitle) == ["a", "d"])
+        project.reopenClosedTab()
+        project.reopenClosedTab()
+        #expect(project.openTabs.map(\.customTitle) == ["a", "b", "c", "d"])
+    }
+
+    @Test("Its left neighbour closed since, the tab goes before the one on its right")
+    func reopenBeforeRight() async {
+        let project = await Harness().open()
+        for title in ["a", "b", "c", "d"] { project.rename(project.newTab(.shell), to: title) }
+        project.close(project.openTabs[2], answer: .stop)
+        project.removeTab(project.openTabs[1])
+        project.reopenClosedTab()
+        #expect(project.openTabs.map(\.customTitle) == ["a", "c", "d"])
+    }
+
+    @Test("Both neighbours gone, the tab goes to its old index, or to the end when fewer tabs are left")
+    func reopenAtIndex() async {
+        let project = await Harness().open()
+        for title in ["a", "b", "c", "d"] { project.rename(project.newTab(.shell), to: title) }
+        project.close(project.openTabs[2], answer: .stop)
+        for tab in project.openTabs where tab.customTitle != "a" { project.removeTab(tab) }
+        project.rename(project.newTab(.shell), to: "e")
+        project.rename(project.newTab(.shell), to: "f")
+        project.reopenClosedTab()
+        #expect(project.openTabs.map(\.customTitle) == ["a", "e", "c", "f"])
+
+        project.close(project.openTabs[3], answer: .stop)
+        for tab in project.openTabs.dropFirst() { project.removeTab(tab) }
+        project.reopenClosedTab()
+        #expect(project.openTabs.map(\.customTitle) == ["a", "f"])
+    }
+
+    @Test("A moved left neighbour takes the reopened tab along; a workspace's tabs stay apart")
+    func reopenAfterMovedLeft() async throws {
+        let project = await Harness(repository: FakeRepository(workspaces: ["ws-1"])).open()
+        project.rename(project.newTab(.shell), to: "a")
+        project.open(project.workspaces[0])
+        let workspaceTab = try #require(project.tabs.first { $0.workspacePath != project.main.path })
+        for title in ["b", "c"] { project.rename(project.newTab(.shell), to: title) }
+        #expect(project.tabs.map(\.customTitle) == ["a", nil, "b", "c"])
+        project.close(project.openTabs[1], answer: .stop)
+        project.moveTab(project.openTabs[0], to: 1)
+        project.reopenClosedTab()
+        #expect(project.tabs.map(\.customTitle) == [nil, "c", "a", "b"])
+        #expect(project.openTabs.map(\.customTitle) == ["c", "a", "b", nil])
+        #expect(project.openTabs.last === workspaceTab)
+    }
+
+    @Test("A tab closed after one that came back finds it under its new id")
+    func reopenAfterReopenedNeighbour() async {
+        let project = await Harness().open()
+        for title in ["a", "b", "c", "d"] { project.rename(project.newTab(.shell), to: title) }
+        project.close(project.openTabs[2], answer: .stop)
+        project.close(project.openTabs[1], answer: .stop)
+        project.moveTab(project.openTabs[0], to: 1)
+        #expect(project.openTabs.map(\.customTitle) == ["d", "a"])
+        project.reopenClosedTab()
+        #expect(project.openTabs.map(\.customTitle) == ["d", "a", "b"])
+        project.reopenClosedTab()
+        #expect(project.openTabs.map(\.customTitle) == ["d", "a", "b", "c"])
+    }
+
+    @Test("A neighbour running in the background keeps the reopened tab in its place among the open ones")
+    func reopenNextToBackgroundTab() async {
+        let project = await Harness().open()
+        for title in ["a", "h", "c", "d"] { project.rename(project.newTab(.shell), to: title) }
+        project.close(project.openTabs[1], answer: .keepRunning)
+        project.close(project.openTabs[1], answer: .stop)
+        #expect(project.openTabs.map(\.customTitle) == ["a", "d"])
+        project.reopenClosedTab()
+        #expect(project.mainTabs.map(\.customTitle) == ["a", "h", "c", "d"])
+        #expect(project.openTabs.map(\.customTitle) == ["a", "c", "d"])
+        #expect(project.mainTabs[1].isOpen == false)
+    }
+
     @Test("The moved order survives a restart")
     func orderPersists() async throws {
         let harness = Harness()

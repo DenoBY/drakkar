@@ -282,7 +282,7 @@ struct OperationTextTests {
         #expect(OperationText.confirmTitle(rebase) == "Abort the rebase?")
         #expect(
             OperationText.confirmEffect(rebase)
-                == "main goes back to where it was before the rebase; commits 1–2 replayed so far are dropped."
+                == "main goes back to where it was before the rebase; commit 1 replayed so far is dropped."
         )
         #expect(OperationText.confirmLoss(rebase) == "Resolutions in 1 file are lost.")
         #expect(OperationText.confirmLoss(operation(.merge, unmerged: [], conflicted: [])) == nil)
@@ -290,6 +290,41 @@ struct OperationTextTests {
         #expect(OperationText.confirmChanged(0) == nil)
         #expect(OperationText.confirmChanged(1) == "Changes to 1 file since the stop are lost too.")
         #expect(OperationText.confirmChanged(3) == "Changes to 3 files since the stop are lost too.")
+    }
+
+    @Test(
+        "Abort drops only the commits before the stop: the one stopped on conflicts is not made",
+        arguments: [
+            (1, "main goes back to where it was before the rebase; nothing has been replayed yet."),
+            (2, "main goes back to where it was before the rebase; commit 1 replayed so far is dropped."),
+            (3, "main goes back to where it was before the rebase; commits 1–2 replayed so far are dropped."),
+            (5, "main goes back to where it was before the rebase; commits 1–4 replayed so far are dropped."),
+        ]
+    )
+    func droppedCommits(step: Int, effect: String) {
+        let stop = operation(.rebase(step: step, total: 5), unmerged: ["a"], conflicted: ["a"])
+        #expect(OperationText.confirmEffect(stop) == effect)
+    }
+
+    @Test("Abort and the comparison's HEAD count the same commits as replayed")
+    func droppedCommitsMatchHead() {
+        let heads = ["(origin/main)", "(origin/main + commit 1)", "(origin/main + commits 1–2)"]
+        for (step, head) in zip(1...3, heads) {
+            let stop = operation(.rebase(step: step, total: 5), unmerged: ["a"], conflicted: ["a"])
+            #expect(OperationText.compareHead(stop).note == head)
+        }
+    }
+
+    @Test("At an edit stop the commit is made, and Abort drops it too")
+    func editStopDropsItsCommit() {
+        var stop = operation(.rebase(step: 1, total: 3), unmerged: [], conflicted: [])
+        stop.isCommitted = true
+        #expect(
+            OperationText.confirmEffect(stop)
+                == "main goes back to where it was before the rebase; commit 1 replayed so far is dropped."
+        )
+        stop.kind = .rebase(step: 0, total: 0)
+        #expect(OperationText.confirmEffect(stop) == "main goes back to where it was before the rebase.")
     }
 
     @Test("Commit's tooltip and Resolve…'s say how each kind is finished")

@@ -84,9 +84,9 @@ enum RebaseInProgressScenario {
             try s.user.press(try s.ui.button("Abort", in: window, inside: bar))
         } expect: {
             let dialog = try s.ui.requireDialog("Abort the rebase?", in: window)
-            // As the board words it at a stop on commit 2: commits 1–2, though the 2nd is not made yet.
+            // Stopped on the conflicts of commit 2, git has replayed only commit 1.
             _ = try s.ui.label(
-                "main goes back to where it was before the rebase; commits 1–2 replayed so far are dropped.",
+                "main goes back to where it was before the rebase; commit 1 replayed so far is dropped.",
                 in: window,
                 inside: dialog
             )
