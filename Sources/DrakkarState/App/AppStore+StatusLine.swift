@@ -48,12 +48,21 @@ extension AppStore {
 
 extension ProjectStore {
     /// The context meter of a workspace row: its fullest claude, from 50%.
+    ///
+    /// A workspace listed with a row per tab shows none: each tab's row has its own
+    /// (``contextMeter(of:)``), so the meter says whose context it is.
     package func contextMeter(for workspace: WorkspaceModel) -> ContextMeter? {
-        ContextMeter(panes: tabs(for: workspace).flatMap(\.orderedPanes))
+        guard !listsTabRows(at: workspace.path) else { return nil }
+        return ContextMeter(panes: tabs(for: workspace).flatMap(\.orderedPanes))
     }
 
     /// The context meter of the main checkout's row.
     package var mainContextMeter: ContextMeter? {
-        ContextMeter(panes: mainTabs.flatMap(\.orderedPanes))
+        contextMeter(for: main)
+    }
+
+    /// The context meter of a tab's row: its fullest pane, from 50%.
+    package func contextMeter(of tab: TabModel) -> ContextMeter? {
+        ContextMeter(panes: tab.orderedPanes)
     }
 }

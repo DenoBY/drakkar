@@ -62,8 +62,8 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
     private let noGit = NoGitBlock()
     /// Rows of agents' copies and external worktrees, by path.
     let worktreeRows = WorktreeRowCache()
-    /// The copies whose `⑂ agent worktrees` row is open, by path; all start closed.
-    var openGroups: Set<URL> = []
+    /// The `⑂ agent worktrees` rows that are open; all start closed.
+    var openGroups: Set<CopyGroupKey> = []
     /// EXTERNAL starts closed, like UNVERSIONED in Review.
     var isExternalOpen = false
     /// Clean up is reading the copies or asking: a second click, such as a double-click's, does nothing.
@@ -149,14 +149,17 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         order.append(Slot(mainRow, mainRow.height, 0))
 
         var shownTabRows = Set<UUID>()
-        if mainTabs.count > 1 {
+        if project.listsTabRows(at: project.main.path) {
             for tab in mainTabs {
                 order.append(tabRow(tab, isCurrent: activeTab === tab))
                 shownTabRows.insert(tab.id)
+                if isGit {
+                    appendAgentCopies(of: project.main, madeBy: tab, project: project, into: &order)
+                }
             }
         }
         if isGit {
-            appendAgentCopies(of: project.main, project: project, into: &order)
+            appendAgentCopies(of: project.main, madeBy: nil, project: project, into: &order)
         }
 
         noGit.isHidden = isGit || project.repository == .unknown
@@ -331,7 +334,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             order.append(actions)
         }
         appendTabRows(of: workspace, project: project, into: &order, shown: &shown)
-        appendAgentCopies(of: workspace, project: project, into: &order)
+        appendAgentCopies(of: workspace, madeBy: nil, project: project, into: &order)
         for slot in order[under...] {
             (slot.view as? DepthIndented)?.depthIndent = indent
         }
@@ -402,6 +405,8 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         return row
     }
 
+    /// Lists the tabs of a workspace with several under its row, each with the copies its claude asked for.
+    ///
     /// A pane moved out to a tab of its own: the tabs are listed under the row, as under main, and
     /// the row stays the one that is lit (`PaneToTab.dc.html`, picture 2).
     ///
@@ -414,11 +419,11 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         into order: inout [Slot],
         shown: inout Set<UUID>
     ) {
-        let own = project.tabs(for: workspace)
-        guard own.count > 1, workspace.availability != .missing else { return }
-        for tab in own {
+        guard project.listsTabRows(at: workspace.path) else { return }
+        for tab in project.tabs(for: workspace) {
             order.append(tabRow(tab, isCurrent: false))
             shown.insert(tab.id)
+            appendAgentCopies(of: workspace, madeBy: tab, project: project, into: &order)
         }
     }
 
@@ -462,7 +467,12 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
     private func tabRow(_ tab: TabModel, isCurrent: Bool) -> Slot {
         let row = tabRows[tab.id] ?? makeTabRow(tab)
         let kindName = tab.primaryKind == .claude ? "claude" : "shell"
-        row.show(tab: tab, title: tab.customTitle ?? kindName, isCurrent: isCurrent)
+        row.show(
+            tab: tab,
+            title: tab.customTitle ?? kindName,
+            isCurrent: isCurrent,
+            context: project?.contextMeter(of: tab)
+        )
         return Slot(row, Metrics.subRowHeight, 0)
     }
 

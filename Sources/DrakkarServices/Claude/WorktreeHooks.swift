@@ -59,6 +59,9 @@ package enum WorktreeHooks {
 
     /// `WorktreeCreate`: reads `name`, `cwd` and `session_id` and prints the new copy's path.
     ///
+    /// The marker also names the pane from `DRAKKAR_AGENT_ID`, which the hook inherits from its `claude`:
+    /// the sidebar lists the copy under that pane's tab, after `/clear` too.
+    ///
     /// The name only names the folder and branch, so it never fails the hook: every character outside
     /// `[A-Za-z0-9._-]` becomes `-`, runs of `-` or `.` collapse, leading and trailing `-`/`.` go, `.lock` at the end becomes `-lock`, and it is cut to 80; nothing left gives `wt-<time>`.
     /// The marker keeps the original as `agentName`. A copy made earlier for the same original name is
@@ -99,6 +102,10 @@ package enum WorktreeHooks {
         fi
         case $session in
           *[!A-Za-z0-9-]*) session= ;;
+        esac
+        pane=${\#(ClaudeEnvironment.agentID)-}
+        case $pane in
+          *[!A-Za-z0-9-]*) pane= ;;
         esac
         case $cwd in
           /*) ;;
@@ -168,6 +175,9 @@ package enum WorktreeHooks {
             printf '  "createdBy" : "subagent",\n'
             printf '  "id" : %s,\n' "$(json "$id")"
             printf '  "name" : %s,\n' "$(json "$final")"
+            if [ -n "$pane" ]; then
+              printf '  "paneID" : %s,\n' "$(json "$pane")"
+            fi
             printf '  "parent" : %s,\n' "$(json "$top")"
             if [ -n "$parent_branch" ]; then
               printf '  "parentBranch" : %s,\n' "$(json "$parent_branch")"

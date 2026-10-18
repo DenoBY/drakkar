@@ -11,9 +11,12 @@ enum ContextMeterMetrics {
     static let textGap: CGFloat = 5
     /// `NSTextField` keeps 2 points on each side of its text; gaps are measured from the text itself.
     static let labelInset: CGFloat = 2
+    /// The line it takes: the note's.
+    static let height: CGFloat = 16
 }
 
-/// `▬ context 81%` under a sidebar row's note: a short bar and the share, yellow from 50%, coral from 75%.
+/// `▬ 81%` on a sidebar row: a short bar and the share, yellow from 50%, coral from 75%; its tooltip
+/// says what it measures (`SettingsUpdates.dc.html`, "Строка воркспейса и строка таба в сайдбаре").
 final class ContextMeterView: Surface {
     private let track = Surface(background: Theme.Color.surfacePressed, cornerRadius: ContextMeterMetrics.barRadius)
     private let fill = Surface()
@@ -38,9 +41,27 @@ final class ContextMeterView: Surface {
         let color = meter.level == .critical ? Theme.Color.statusError : Theme.Color.statusWaiting
         fill.background = color
         label.color = color
-        label.stringValue = "context \(meter.percent)%"
+        label.stringValue = "\(meter.percent)%"
+        toolTip = Self.hint(meter)
         needsLayout = true
     }
+
+    /// `Context 81% full`: the meter's tooltip, which VoiceOver reads too.
+    static func hint(_ meter: ContextMeter) -> String {
+        "Context \(meter.percent)% full"
+    }
+
+    /// The width from the bar to the end of the share's text.
+    var fittingWidth: CGFloat {
+        typealias Dims = ContextMeterMetrics
+        return Dims.barWidth + Dims.textGap + label.fittingWidth - Dims.labelInset * 2
+    }
+
+    override func isAccessibilityElement() -> Bool { meter != nil }
+
+    override func accessibilityRole() -> NSAccessibility.Role? { .staticText }
+
+    override func accessibilityLabel() -> String? { meter.map(Self.hint) }
 
     override func layout() {
         super.layout()
@@ -50,6 +71,6 @@ final class ContextMeterView: Surface {
         let share = CGFloat(min(max(meter?.percent ?? 0, 0), 100)) / 100
         fill.frame = NSRect(x: 0, y: 0, width: (Dims.barWidth * share).rounded(), height: Dims.barHeight)
         let labelX = Dims.barWidth + Dims.textGap - Dims.labelInset
-        label.frame = NSRect(x: labelX, y: 0, width: max(0, bounds.width - labelX), height: height)
+        place(label, x: labelX, height: height, width: max(0, bounds.width - labelX + Dims.labelInset))
     }
 }

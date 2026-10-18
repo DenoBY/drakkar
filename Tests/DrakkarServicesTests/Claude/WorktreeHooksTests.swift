@@ -54,7 +54,12 @@ struct WorktreeHooksTests {
         }
 
         /// Runs `worktree-create` with the input Claude Code sends.
-        func create(name: String, cwd: URL? = nil, agentWorktrees: URL? = nil) async throws -> ProcessResult {
+        func create(
+            name: String,
+            cwd: URL? = nil,
+            agentWorktrees: URL? = nil,
+            pane: String? = nil
+        ) async throws -> ProcessResult {
             let input = TranscriptLines.json([
                 "session_id": "3a651bcb-7015-4a40-884c-756d61ef59d2",
                 "transcript_path": "/tmp/t.jsonl",
@@ -65,6 +70,9 @@ struct WorktreeHooksTests {
             var environment: [String: String] = [:]
             if let agentWorktrees {
                 environment[WorkspaceEnvironment.agentWorktrees] = plainPath(agentWorktrees)
+            }
+            if let pane {
+                environment[ClaudeEnvironment.agentID] = pane
             }
             return try await runner.run(
                 ProcessRequest(
@@ -156,6 +164,21 @@ struct WorktreeHooksTests {
                 folder.deletingLastPathComponent().appending(path: ".metadata_never_index").path(percentEncoded: false)
             )
         )
+    }
+
+    @Test("The marker names the pane from DRAKKAR_AGENT_ID; without one, or with an odd one, it has none")
+    func recordsPane() async throws {
+        let setup = try await Setup()
+        let pane = "0f3c9e2a-7b41-4d6e-9a85-1c2d3e4f5a6b"
+        let named = Self.lastLine(try await setup.create(name: "agent-a1", pane: pane))
+        #expect(try await setup.marker(of: named).paneID == pane)
+        #expect(try await setup.marker(of: named).sessionID == "3a651bcb-7015-4a40-884c-756d61ef59d2")
+        let bare = Self.lastLine(try await setup.create(name: "agent-b2"))
+        #expect(try await setup.marker(of: bare).paneID == nil)
+        let odd = Self.lastLine(try await setup.create(name: "agent-c3", pane: #"x", "createdBy" : "user"#))
+        let marker = try await setup.marker(of: odd)
+        #expect(marker.paneID == nil)
+        #expect(marker.createdBy == .subagent)
     }
 
     @Test("A copy made from a workspace names the workspace as its parent and starts at its HEAD")

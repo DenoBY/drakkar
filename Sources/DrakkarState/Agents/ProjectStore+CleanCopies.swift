@@ -58,13 +58,18 @@ private enum CleanupOutcome {
 extension ProjectStore {
     // MARK: - Clean up
 
-    /// The copies under `parentPath` that hold nothing their parent lacks and that nothing uses, as the
-    /// last check of the group saw them; `nil` before any was checked (``refreshBusy()``, which a refresh
-    /// runs for copies it lists first).
+    /// The copies of the row under `parentPath` that hold nothing their parent lacks and that nothing
+    /// uses, as the last check of the group saw them; `nil` before any was checked (``refreshBusy()``,
+    /// which a refresh runs for copies it lists first).
     ///
     /// Clean up reads them again before it asks and before each goes.
-    package func cleanCopyCount(under parentPath: URL) -> Int? {
-        let copies = (agentWorktrees[parentPath] ?? []).filter { $0.availability == .present }
+    ///
+    /// - Parameters:
+    ///   - parentPath: The copy the agents' copies were made from.
+    ///   - tab: The tab whose row it is (``agentWorktrees(under:tab:)``); `nil` for the parent's own row.
+    /// - Returns: How many of the row's copies Clean up would remove, `nil` before any was checked.
+    package func cleanCopyCount(under parentPath: URL, tab: UUID? = nil) -> Int? {
+        let copies = agentWorktrees(under: parentPath, tab: tab).filter { $0.availability == .present }
         guard copies.contains(where: { $0.busyReasons != nil }) else { return nil }
         return copies.filter(looksClean).count
     }
@@ -83,8 +88,8 @@ extension ProjectStore {
         return state == .clean || state == .merged
     }
 
-    /// Reads every copy under `parentPath` afresh and splits them into those Clean up removes and those
-    /// it leaves; `nil` when the row has no copies.
+    /// Reads every copy of the row under `parentPath` afresh and splits them into those Clean up removes
+    /// and those it leaves; `nil` when the row has no copies.
     ///
     /// A copy goes only when it has no uncommitted files or agent-file edits not carried, every commit it
     /// is on is in the parent's branch or merging it there would change no file (``hold(of:in:)``),
@@ -92,13 +97,19 @@ extension ProjectStore {
     /// `claude` still runs) and no worktree is nested in it. It works the same for copies without
     /// Drakkar's marker, such as `wf_…` ones of older Claude Code workflows: git decides.
     /// Without a clean copy it says so in a notice: the confirmation would have nothing to ask.
-    package func planCleanup(under parentPath: URL) async -> CopyCleanupPlan? {
-        guard agentWorktrees[parentPath]?.isEmpty == false else { return nil }
+    ///
+    /// - Parameters:
+    ///   - parentPath: The copy the agents' copies were made from.
+    ///   - tab: The tab whose row it is (``agentWorktrees(under:tab:)``); `nil` for the parent's own row.
+    /// - Returns: The copies that go and those that stay, `nil` when the row has none.
+    package func planCleanup(under parentPath: URL, tab: UUID? = nil) async -> CopyCleanupPlan? {
+        guard !agentWorktrees(under: parentPath, tab: tab).isEmpty else { return nil }
         let parentBranch = countBase(of: parentPath)
         await refreshBusy()
         var going: [CopyCleanupPlan.Going] = []
         var staying: [StayingCopy] = []
-        for copy in agentWorktrees[parentPath] ?? [] where copy.availability == .present {
+        // Re-read after await: the refresh may have listed or dropped copies.
+        for copy in agentWorktrees(under: parentPath, tab: tab) where copy.availability == .present {
             switch await verdict(on: copy, parentBranch: parentBranch) {
             case .clean(let head):
                 going.append(CopyCleanupPlan.Going(copy: copy, head: head))
