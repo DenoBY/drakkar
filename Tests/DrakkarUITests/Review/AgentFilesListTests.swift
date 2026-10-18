@@ -190,6 +190,19 @@ struct AgentFilesListTests {
         #expect(texts.first == "AGENT FILES")
     }
 
+    @Test("With only agent files changed the section stays open: a click on the row does not fold it")
+    func onlyAgentFilesStayOpen() throws {
+        let list = list(files: [], agentFiles: [claude, skill], isOpen: true)
+        var folds: [Bool] = []
+        list.onAgentFilesFold = { folds.append($0) }
+        let row = try #require(header(of: list))
+        _ = row.accessibilityPerformPress()
+        list.layoutSubtreeIfNeeded()
+        #expect(folds.isEmpty)
+        #expect(row.accessibilityValue() as? String == "open")
+        #expect(visibleTexts(in: list).contains("SKILL.md"))
+    }
+
     @Test("A click on the row opens it at once and tells the owner")
     func clickOpens() throws {
         let list = list(files: laravelChanges(), agentFiles: [claude, skill])

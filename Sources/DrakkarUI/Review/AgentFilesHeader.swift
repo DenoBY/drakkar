@@ -28,12 +28,15 @@ package final class AgentFilesHeader: Surface {
     private let conflictDot = Surface(background: Theme.Color.statusError, cornerRadius: ReviewMetrics.conflictDot / 2)
     private let conflictCount = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.statusError)
     private let carry = ChromeButton(AgentFilesHeader.carryTitle, style: .link)
+    /// The width of the link with its whole title, measured once.
+    private let carryWidth: CGFloat
     private static let carryTitle = "Carry agent files"
     private static let shortCarryTitle = "Carry"
 
     init() {
-        super.init(cornerRadius: DesignTokens.Radius.sm)
         carry.textFont = DesignTokens.Text.caption.nsFont
+        carryWidth = carry.intrinsicContentSize.width
+        super.init(cornerRadius: DesignTokens.Radius.sm)
         carry.setAccessibilityLabel(Self.carryTitle)
         carry.onPress = { [weak self] in self?.onCarry?() }
         [chevron, title, count, conflictDot, conflictCount, carry].forEach(addSubview)
@@ -92,20 +95,11 @@ package final class AgentFilesHeader: Surface {
             x += conflictCount.fittingWidth
         }
         let right = bounds.width - ReviewMetrics.fileRowPadding
-        let fullWidth = Self.width(of: Self.carryTitle, in: carry)
-        let fits = x + ReviewMetrics.filesCountGap + fullWidth <= right
+        let fits = x + ReviewMetrics.filesCountGap + carryWidth <= right
         let wanted = fits ? Self.carryTitle : Self.shortCarryTitle
         if carry.title != wanted { carry.title = wanted }
-        let carryWidth = carry.intrinsicContentSize.width
-        place(carry, x: right - carryWidth, height: height, width: carryWidth)
-    }
-
-    /// The width `button` takes with `title`.
-    private static func width(of title: String, in button: ChromeButton) -> CGFloat {
-        guard button.title != title else { return button.intrinsicContentSize.width }
-        let probe = ChromeButton(title, style: .link)
-        probe.textFont = button.textFont
-        return probe.intrinsicContentSize.width
+        let width = carry.intrinsicContentSize.width
+        place(carry, x: right - width, height: height, width: width)
     }
 
     // MARK: - Keyboard

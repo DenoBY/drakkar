@@ -169,10 +169,11 @@ package final class ReviewStore {
     }
 
     /// True when AGENT FILES lists its files: opened by the user, or the target's only changes, with no
-    /// CHANGED FILES to show instead.
+    /// CHANGED FILES to show instead (then the section does not fold).
     package var isAgentFilesOpen: Bool {
         guard let target else { return false }
-        return files.isEmpty || agentFilesFolds.isOpen(in: Self.key(target))
+        // The fold first: read on every render, so a fold made while it is forced open still redraws.
+        return agentFilesFolds.isOpen(in: Self.key(target)) || files.isEmpty
     }
 
     /// Opens or closes the target's AGENT FILES; the copy keeps it while Drakkar runs.
