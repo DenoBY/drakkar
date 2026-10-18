@@ -125,8 +125,11 @@ final class SecondLaunch {
     /// Its whole environment: only what a launch from a terminal would have, pointed into the root
     /// where a variable can say so.
     let environment: [String: String]
-    private let process = Process()
     private let root: URL
+    private let arguments: [String]
+    private var pid: pid_t = 0
+    /// Its wait status once it ended.
+    private var ended: Int32?
 
     init(root: URL, support: URL, folder: URL) {
         self.root = root
@@ -143,41 +146,45 @@ final class SecondLaunch {
             "GIT_CONFIG_GLOBAL": "/dev/null",
             "GIT_CONFIG_NOSYSTEM": "1",
         ]
-        process.executableURL = Bundle.main.executableURL
-        process.arguments = [folder.path(percentEncoded: false)]
-        process.currentDirectoryURL = URL(filePath: "/", directoryHint: .isDirectory)
-        process.environment = environment
+        arguments = [Bundle.main.executablePath ?? "", folder.path(percentEncoded: false)]
     }
 
-    /// Starts it as one of the run's ``ScenarioChildren``; its output goes to `second-launch.log` in the root.
+    /// Starts it from `/` as one of the run's ``ScenarioChildren``; its output goes to
+    /// `second-launch.log` in the root.
     func start() throws {
-        let log = root.appending(path: "second-launch.log")
-        FileManager.default.createFile(atPath: log.path(percentEncoded: false), contents: nil)
-        let handle = try FileHandle(forWritingTo: log)
-        defer { try? handle.close() }
-        process.standardOutput = handle
-        process.standardError = handle
-        process.standardInput = FileHandle.nullDevice
-        try process.run()
-        if let program = process.executableURL?.path(percentEncoded: false) {
-            ScenarioChildren.shared.add(process.processIdentifier, program: program, root: root)
+        let log = root.appending(path: "second-launch.log").path(percentEncoded: false)
+        pid = try ScenarioChildren.shared.start(arguments, environment: environment, root: root) { actions in
+            posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0)
+            posix_spawn_file_actions_addopen(&actions, 1, log, O_WRONLY | O_CREAT | O_TRUNC, 0o644)
+            posix_spawn_file_actions_adddup2(&actions, 1, 2)
+            posix_spawn_file_actions_addchdir(&actions, "/")
         }
     }
 
-    var isRunning: Bool { process.isRunning }
+    var isRunning: Bool {
+        guard pid > 0 else { return false }
+        if ended == nil { ended = ScenarioChildren.shared.reap(pid) }
+        return ended == nil
+    }
+
     /// True when it ended by exiting rather than by a signal.
-    var exited: Bool { !process.isRunning && process.terminationReason == .exit }
-    var status: Int32 { process.isRunning ? -1 : process.terminationStatus }
+    var exited: Bool {
+        !isRunning && ended.map { $0 & 0x7f == 0 } == true
+    }
+
+    /// Its exit status, or the signal that ended it; -1 while it runs.
+    var status: Int32 {
+        guard !isRunning, let ended else { return -1 }
+        return exited ? (ended >> 8) & 0xff : ended & 0x7f
+    }
 
     /// Ends it if it still runs, without holding up the main thread while it goes.
     func stop() async {
-        let pid = process.processIdentifier
-        guard pid > 0 else { return }
-        if process.isRunning { kill(pid, SIGKILL) }
+        guard isRunning else { return }
+        kill(pid, SIGKILL)
         _ = await ScenarioWait.until(within: .seconds(5), every: .milliseconds(20)) {
-            try ScenarioCheckFailure.require(!process.isRunning, "the second launch ended", got: "still running")
+            try ScenarioCheckFailure.require(!isRunning, "the second launch ended", got: "still running")
         }
-        ScenarioChildren.shared.remove(pid)
     }
 }
 
@@ -194,8 +201,7 @@ final class LockKeeper {
 
     /// Starts a keeper of `lock` as one of the run's ``ScenarioChildren`` and checks that it holds the lock.
     static func start(lock: URL, root: URL, s: ScenarioContext) async throws -> LockKeeper {
-        let keeper = try LockKeeper(lock: lock)
-        ScenarioChildren.shared.add(keeper.pid, program: program, root: root)
+        let keeper = try LockKeeper(lock: lock, root: root)
         do {
             let held = try await s.disk.openFiles(of: keeper.pid)
             let path = realPath(of: lock)
@@ -209,45 +215,28 @@ final class LockKeeper {
 
     /// - Throws: ``ScenarioCheckFailure`` when this process has no open lock file at `lock` or the
     ///   keeper cannot start.
-    private init(lock: URL) throws(ScenarioCheckFailure) {
+    private init(lock: URL, root: URL) throws(ScenarioCheckFailure) {
         guard let descriptor = Self.descriptor(of: lock) else {
             throw ScenarioCheckFailure(expected: "the lock file open in this process", actual: "not open")
         }
-        var actions: posix_spawn_file_actions_t?
-        var attributes: posix_spawnattr_t?
-        posix_spawn_file_actions_init(&actions)
-        posix_spawnattr_init(&attributes)
-        defer {
-            posix_spawn_file_actions_destroy(&actions)
-            posix_spawnattr_destroy(&attributes)
+        pid = try ScenarioChildren.shared.start([Self.program, Self.lifetime], root: root) { actions in
+            // Only the lock goes along, as descriptor 3; nothing else this process has open.
+            for target in Int32(0)...2 {
+                posix_spawn_file_actions_addopen(&actions, target, "/dev/null", target == 0 ? O_RDONLY : O_WRONLY, 0)
+            }
+            posix_spawn_file_actions_adddup2(&actions, descriptor, 3)
         }
-        // Only the lock goes along, as descriptor 3; nothing else this process has open.
-        posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_CLOEXEC_DEFAULT))
-        for target in Int32(0)...2 {
-            posix_spawn_file_actions_addopen(&actions, target, "/dev/null", target == 0 ? O_RDONLY : O_WRONLY, 0)
-        }
-        posix_spawn_file_actions_adddup2(&actions, descriptor, 3)
-        var child: pid_t = 0
-        let arguments = [Self.program, Self.lifetime]
-        var argv: [UnsafeMutablePointer<CChar>?] = arguments.map { strdup($0) } + [nil]
-        defer { argv.forEach { free($0) } }
-        let result = posix_spawn(&child, Self.program, &actions, &attributes, &argv, [nil])
-        guard result == 0 else {
-            throw ScenarioCheckFailure(expected: "the lock keeper started", actual: String(cString: strerror(result)))
-        }
-        pid = child
     }
 
     /// Ends the keeper and reaps it, without holding up the main thread while it goes.
     func stop() async {
         kill(pid, SIGKILL)
         let pid = pid
+        var ended = false
         _ = await ScenarioWait.until(within: .seconds(5), every: .milliseconds(20)) {
-            var status: Int32 = 0
-            let reaped = waitpid(pid, &status, WNOHANG)
-            try ScenarioCheckFailure.require(reaped == pid || reaped == -1, "the keeper ended", got: "still running")
+            if !ended { ended = ScenarioChildren.shared.reap(pid) != nil }
+            try ScenarioCheckFailure.require(ended, "the keeper ended", got: "still running")
         }
-        ScenarioChildren.shared.remove(pid)
     }
 
     /// The path of `file` as the kernel names it, `/private/var/folders/…`: `resolvingSymlinksInPath`

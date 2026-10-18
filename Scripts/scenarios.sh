@@ -70,16 +70,18 @@ pid=""
 
 # Ends the programs the scenario started itself and listed in <root>/children, one
 # "pid<TAB>program" a line, once the app is gone: a second launch of the app must never
-# outlive it. A pid is ended only while it still runs the program written next to it.
+# outlive it. A pid is ended only while it still runs the program written next to it. Newest
+# first, as the app ends them: the second launch goes before the keeper of the lock it must
+# never take.
 end_children() {
     [ -f "$root/children" ] || return 0
-    while IFS="$(printf '\t')" read -r child program; do
+    tail -r "$root/children" | while IFS="$(printf '\t')" read -r child program; do
         case $child in '' | *[!0-9]*) continue ;; esac
         command=$(ps -o command= -p "$child" 2>/dev/null)
         case $command in
         "$program" | "$program "*) kill -9 "$child" 2>/dev/null ;;
         esac
-    done <"$root/children"
+    done
 }
 
 # Stops the running app and its children: SIGTERM, up to 3 s, then SIGKILL. The children

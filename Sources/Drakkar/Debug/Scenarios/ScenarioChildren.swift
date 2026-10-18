@@ -1,10 +1,12 @@
+import DrakkarCore
 import DrakkarServices
 import Foundation
 import Synchronization
 
 /// Programs a scenario starts itself, outside the app's panes: another launch of the app, a lock keeper.
 ///
-/// They must not outlive the run, however it ends. A run that ends on its own ends them first
+/// They must not outlive the run, however it ends. Each is on the list before it runs (``start(_:environment:root:files:)``
+/// starts it stopped). A run that ends on its own ends them first
 /// (``ScenarioRun/quit(_:)``); one that crashed or was killed leaves them in `<root>/children`, one
 /// `pid<TAB>program` a line, where `Scripts/scenarios.sh` and the next run's ``ScenarioRoot/prepare(_:)``
 /// find and end them. A pid is ended only while it still runs the program written next to it: a pid
@@ -22,8 +24,64 @@ nonisolated final class ScenarioChildren: Sendable {
 
     private let state = Mutex<(file: URL?, children: [Child])>((nil, []))
 
+    /// Starts `arguments` (the program first) as a child of the run, listed in `root` before it runs
+    /// a single instruction: it starts stopped and goes on once it is on the list.
+    ///
+    /// - Parameters:
+    ///   - arguments: The program's path, then its arguments.
+    ///   - environment: Its whole environment.
+    ///   - root: The scenario's root, where the list is.
+    ///   - files: What its descriptors are: only those these actions set up go along.
+    /// - Returns: Its pid.
+    /// - Throws: ``ScenarioCheckFailure`` when it cannot start.
+    func start(
+        _ arguments: [String],
+        environment: [String: String] = [:],
+        root: URL,
+        files: (inout posix_spawn_file_actions_t?) -> Void
+    ) throws(ScenarioCheckFailure) -> pid_t {
+        guard let program = arguments.first else {
+            throw ScenarioCheckFailure(expected: "a program to start", actual: "none")
+        }
+        var actions: posix_spawn_file_actions_t?
+        var attributes: posix_spawnattr_t?
+        posix_spawn_file_actions_init(&actions)
+        posix_spawnattr_init(&attributes)
+        defer {
+            posix_spawn_file_actions_destroy(&actions)
+            posix_spawnattr_destroy(&attributes)
+        }
+        files(&actions)
+        posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_START_SUSPENDED))
+        let variables = environment.map { "\($0.key)=\($0.value)" }
+        var argv: [UnsafeMutablePointer<CChar>?] = arguments.map { strdup($0) } + [nil]
+        var envp: [UnsafeMutablePointer<CChar>?] = variables.map { strdup($0) } + [nil]
+        defer {
+            argv.forEach { free($0) }
+            envp.forEach { free($0) }
+        }
+        var pid: pid_t = 0
+        let result = posix_spawn(&pid, program, &actions, &attributes, &argv, &envp)
+        guard result == 0 else {
+            throw ScenarioCheckFailure(expected: "\(program) started", actual: String(cString: strerror(result)))
+        }
+        add(pid, program: program, root: root)
+        kill(pid, SIGCONT)
+        return pid
+    }
+
+    /// Reaps child `pid` once it has ended and takes it off the list; its wait status, `nil` while it runs.
+    ///
+    /// A child is reaped once: the caller keeps the status.
+    func reap(_ pid: pid_t) -> Int32? {
+        var status: Int32 = 0
+        guard waitpid(pid, &status, WNOHANG) == pid else { return nil }
+        remove(pid)
+        return status
+    }
+
     /// Records `pid`, which runs `program`, in the list in `root`.
-    func add(_ pid: pid_t, program: String, root: URL) {
+    private func add(_ pid: pid_t, program: String, root: URL) {
         state.withLock { state in
             state.file = root.appending(path: Self.fileName, directoryHint: .notDirectory)
             state.children.append(Child(pid: pid, program: program))
@@ -32,7 +90,7 @@ nonisolated final class ScenarioChildren: Sendable {
     }
 
     /// Takes `pid` off the list once it has ended.
-    func remove(_ pid: pid_t) {
+    private func remove(_ pid: pid_t) {
         state.withLock { state in
             state.children.removeAll { $0.pid == pid }
             Self.write(state.children, to: state.file)
