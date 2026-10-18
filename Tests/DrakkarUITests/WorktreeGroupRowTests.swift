@@ -26,3 +26,37 @@ struct WorktreeGroupRowTests {
         #expect(shownState(rollup: .state(.clean), clean: 0))
     }
 }
+
+@MainActor
+@Suite("Agent worktree rows to VoiceOver")
+struct AgentWorktreeRowAccessibilityTests {
+    @Test("The group row is a button named by its count that opens and closes the copies")
+    func groupRow() {
+        let row = WorktreeGroupRow()
+        row.show(count: 1, isOpen: false, rollup: nil, clean: nil)
+        var toggles = 0
+        row.onToggle = { toggles += 1 }
+        #expect(row.isAccessibilityElement())
+        #expect(row.accessibilityRole() == .button)
+        #expect(row.accessibilityLabel() == "1 agent worktree")
+        #expect(!row.isAccessibilityExpanded())
+        #expect(row.accessibilityPerformPress())
+        #expect(toggles == 1)
+        row.show(count: 1, isOpen: true, rollup: nil, clean: nil)
+        #expect(row.isAccessibilityExpanded())
+        row.show(count: 3, isOpen: false, rollup: .state(.working), clean: 2)
+        #expect(row.accessibilityLabel() == "3 agent worktrees, working, 2 clean")
+    }
+
+    @Test("A copy row is a button named by its folder that opens it as a click does")
+    func copyRow() {
+        let row = AgentCopyRow()
+        row.show(name: "agent-a1b2c3d", state: .state(.clean), hint: "")
+        var opened = 0
+        row.onOpen = { opened += 1 }
+        #expect(row.accessibilityRole() == .button)
+        #expect(row.accessibilityLabel() == "agent-a1b2c3d")
+        #expect(row.accessibilityPerformPress())
+        #expect(opened == 1)
+    }
+}

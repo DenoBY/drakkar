@@ -133,7 +133,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             home: environment.home
         )
         let coordinator = WindowCoordinator(store: store, pool: pool, hooks: hooks, projectList: welcome)
-        let locator = LanguageServerLocator.standard()
+        let locator = environment.languageServerLocator
         installFiles(locator: locator)
         hooks.installInTerminal = { [weak coordinator] project, command in
             coordinator?.installInTerminal(command, in: project)
@@ -205,7 +205,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if environment.checksForUpdates { updates.start() }
         }
         NSApp.activate()
-        return LaunchedApp(store: store, pool: pool, coordinator: coordinator)
+        return LaunchedApp(store: store, pool: pool, coordinator: coordinator, files: filesProvider)
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -426,6 +426,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private static func makeServices(environment: LaunchEnvironment, settings: FileSettingsStore) -> StoreServices {
         let folder = environment.folder
+        // The claude a shell pane falls back to is looked for in this launch's home.
+        let home = environment.home
         let runner = SystemProcessRunner()
         let git = CLIGitClient(runner: runner)
         let watcher = SystemFileWatcher()
@@ -453,7 +455,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             notifier: environment.notifier(playSound: playAlert),
             fileWatcher: watcher,
             files: SystemFileProbe(),
-            writeHookSettings: { endpoint in try HookFiles.write(for: endpoint, in: folder, shim: integration) },
+            writeHookSettings: { endpoint in
+                try HookFiles.write(for: endpoint, in: folder, shim: integration, home: home)
+            },
             playAlert: playAlert,
             // Without its .zshenv, a zsh pointed at the folder would skip the user's rc files.
             shellIntegration: integrationReady ? integration : nil,

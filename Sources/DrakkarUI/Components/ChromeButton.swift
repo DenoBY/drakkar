@@ -88,6 +88,8 @@ package class ChromeButton: NSControl {
     package let style: Style
     private var hovering = false
     private var pressing = false
+    /// The name given with `setAccessibilityLabel`, which an icon-only button needs; otherwise the title.
+    private var spokenLabel: String?
 
     /// Creates a button; set its frame or use its intrinsic size.
     package init(_ title: String = "", icon: Icon? = nil, style: Style, onPress: (() -> Void)? = nil) {
@@ -359,7 +361,11 @@ package class ChromeButton: NSControl {
     override package func accessibilityRole() -> NSAccessibility.Role? { .button }
 
     override package func accessibilityLabel() -> String? {
-        title.isEmpty ? toolTip : title
+        spokenLabel ?? (title.isEmpty ? toolTip : title)
+    }
+
+    override package func setAccessibilityLabel(_ label: String?) {
+        spokenLabel = label
     }
 
     override package func accessibilityPerformPress() -> Bool {

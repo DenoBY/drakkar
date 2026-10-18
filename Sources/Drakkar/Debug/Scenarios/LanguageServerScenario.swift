@@ -1,0 +1,161 @@
+import AppKit
+import DrakkarCore
+import DrakkarState
+import DrakkarUI
+import Foundation
+
+/// A language server in Files (`EditorStates.dc.html` › B166, `Editor.dc.html` › Go to definition): a
+/// Python file opened, the yellow bar asks before the project's servers run; Start starts it, the status
+/// bar names it, and Go to definition from the editor's menu moves the caret to what the server answers.
+///
+/// The server is a stand-in: `<root>/support/lsp.json` points Python at a small Python script named
+/// `pyright-langserver`, which answers every definition with `greet` on line 2 of the same file.
+enum LanguageServerScenario {
+    static let file = "app.py"
+    static let source = "import os\ndef greet(name):\n    return name\n\n\ngreet(os.sep)\n"
+    /// Where the stand-in's definition is, zero-based: `greet` on the second line.
+    static let definition = BufferPosition(line: 1, column: 4)
+    static let question = "Start them for this project?"
+
+    static let scenario = Scenario(
+        summary:
+            "Language server: a .py file asks “Start them for this project?”; Start runs it, Go to definition moves"
+    ) { s in
+        let repo = try await s.prepare("Make shop with app.py and a stand-in pyright in the scenario's lsp.json") {
+            try installServer(root: s.root.url)
+            let repo = try await s.disk.makeGitRepository("shop")
+            try await s.disk.commit("Add the app", writing: [file: source], in: repo)
+            return repo
+        }
+        let window = try await s.openProject(repo)
+        let project = try s.ui.project(at: repo)
+
+        try await s.step("Press ⌘4 (Files)") {
+            try s.user.press("4", .command, in: window)
+        } expect: {
+            _ = try s.ui.treeRow(file, in: window)
+        }
+
+        let mode = try s.ui.files(of: project)
+        try await s.step("Click \(file) in the tree") {
+            try s.user.press(try s.ui.treeRow(file, in: window))
+        } expect: {
+            let active = try s.found(mode.active, "a file open")
+            try ScenarioCheckFailure.requireEqual(active.path, file, "the open file")
+            try ScenarioCheckFailure.requireEqual(active.languageStatus, .off("pyright"), "the server's state")
+            _ = try s.ui.serverQuestion(in: window)
+            _ = try s.ui.label("pyright · off", in: window)
+        }
+        await s.shot("asks", of: window)
+
+        try await s.step("Click Start") {
+            try s.user.press(try s.ui.button("Start", in: window, inside: try s.ui.serverQuestion(in: window)))
+        } expect: {
+            try s.check((try? s.ui.serverQuestion(in: window)) == nil, "the question gone", got: "still asked")
+            let active = try s.found(mode.active, "the open file")
+            try ScenarioCheckFailure.requireEqual(active.languageStatus, .ready("pyright"), "the server's state")
+            _ = try s.ui.label("pyright", in: window)
+        }
+        await s.shot("started", of: window)
+
+        try await s.step("Right-click the code") {
+            try s.user.rightClick(try s.ui.editorText(in: window))
+        } expect: {
+            _ = try s.ui.menuItem("Go to definition", in: window)
+        }
+
+        try await s.step("Click Go to definition") {
+            try s.user.press(try s.ui.menuItem("Go to definition", in: window))
+        } expect: {
+            let active = try s.found(mode.active, "the open file")
+            try ScenarioCheckFailure.requireEqual(active.path, file, "the file of the definition")
+            try ScenarioCheckFailure.requireEqual(active.caret, definition, "the caret")
+        }
+        await s.shot("definition", of: window)
+    }
+
+    /// Writes the stand-in server and the scenario's `lsp.json` pointing Python at it.
+    private static func installServer(root: URL) throws {
+        let manager = FileManager.default
+        let bin = root.appending(path: "bin", directoryHint: .isDirectory)
+        try manager.createDirectory(at: bin, withIntermediateDirectories: true)
+        let server = bin.appending(path: "pyright-langserver")
+        try Data(script.utf8).write(to: server)
+        try manager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: server.path(percentEncoded: false))
+        let config: [String: Any] = [
+            "servers": ["python": ["command": [server.path(percentEncoded: false), "--stdio"]]]
+        ]
+        let support = root.appending(path: "support", directoryHint: .isDirectory)
+        try manager.createDirectory(at: support, withIntermediateDirectories: true)
+        try JSONSerialization.data(withJSONObject: config, options: [.sortedKeys])
+            .write(to: support.appending(path: "lsp.json"))
+    }
+
+    /// A language server in a few lines: it starts, keeps quiet about the files it is told of and
+    /// answers every definition with `greet` on line 2 of the same file.
+    static let script = #"""
+        #!/usr/bin/python3
+        import json
+        import sys
+
+
+        def read():
+            headers = {}
+            while True:
+                line = sys.stdin.buffer.readline()
+                if not line:
+                    return None
+                line = line.strip()
+                if not line:
+                    break
+                name, _, value = line.partition(b':')
+                headers[name.strip().lower()] = value.strip()
+            return json.loads(sys.stdin.buffer.read(int(headers[b'content-length'])))
+
+
+        def send(message):
+            message['jsonrpc'] = '2.0'
+            body = json.dumps(message).encode('utf-8')
+            sys.stdout.buffer.write(b'Content-Length: %d\r\n\r\n' % len(body) + body)
+            sys.stdout.buffer.flush()
+
+
+        while True:
+            message = read()
+            if message is None:
+                break
+            method = message.get('method')
+            ident = message.get('id')
+            params = message.get('params') or {}
+            if method == 'initialize':
+                send({'id': ident, 'result': {'capabilities': {
+                    'textDocumentSync': {'openClose': True, 'change': 2},
+                    'definitionProvider': True,
+                }}})
+            elif method == 'textDocument/definition':
+                place = {'start': {'line': 1, 'character': 4}, 'end': {'line': 1, 'character': 9}}
+                send({'id': ident, 'result': [{'uri': params['textDocument']['uri'], 'range': place}]})
+            elif method == 'shutdown':
+                send({'id': ident, 'result': None})
+            elif method == 'exit':
+                break
+            elif ident is not None and method is not None:
+                send({'id': ident, 'error': {'code': -32601, 'message': method + ' not supported'}})
+        """#
+}
+
+extension UIProbe {
+    /// The yellow bar of Files that asks before a project's language servers run.
+    func serverQuestion(in window: NSWindow) throws(ScenarioCheckFailure) -> NSView {
+        let label = views(in: window).compactMap { $0 as? NSTextField }.first { label in
+            label.stringValue.hasSuffix(LanguageServerScenario.question)
+        }
+        guard let bar = label?.superview else {
+            throw ScenarioCheckFailure(
+                expected: "the bar “… \(LanguageServerScenario.question)”",
+                actual: summary(of: window)
+            )
+        }
+        return bar
+    }
+}

@@ -66,6 +66,8 @@ final class TreeControls: FlippedView {
         guard let eye, eye.isOn == hidesIgnored else { return }
         eye.isOn = !hidesIgnored
         eye.icon = hidesIgnored ? .eyeOff : .eye
+        // What a press does, as the icon has no words.
+        eye.setAccessibilityLabel(hidesIgnored ? "Show ignored files" : "Hide ignored files")
     }
 
     override func layout() {

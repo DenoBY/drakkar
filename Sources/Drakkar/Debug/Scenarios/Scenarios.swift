@@ -18,6 +18,11 @@ enum Scenarios {
         ("tabs", TabsScenario.scenario),
         ("flow-sets", FlowSetsScenario.scenario),
         ("second-launch", SecondLaunchScenario.scenario),
+        ("files-editor", FilesEditorScenario.scenario),
+        ("sessions", SessionsScenario.scenario),
+        ("settings", SettingsScenario.scenario),
+        ("agent-copies", AgentCopiesScenario.scenario),
+        ("language-server", LanguageServerScenario.scenario),
     ])
 
     /// The value of `DRAKKAR_SCENARIO` that prints ``listing`` instead of running a scenario.
