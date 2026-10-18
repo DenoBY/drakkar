@@ -83,7 +83,7 @@ struct ProjectStoreTests {
             return
         }
         #expect(project.activeTabID == tab.id)
-        #expect(project.note(for: workspace) == "claude · starting")
+        #expect(project.note(for: workspace) == "starting")
         #expect(await eventually { tab.agentPane?.command != nil })
         #expect(tab.agentPane?.command?.command?.contains("--session-id") == true)
         #expect(harness.worktrees.createdOptions.withLock { $0.first?.base } == "main")
@@ -146,9 +146,31 @@ struct ProjectStoreTests {
         project.requestClose(tab)
         project.answerClose(.stop, dontAskAgain: true)
         #expect(project.tab(for: workspace) == nil)
-        #expect(project.note(for: workspace) == "claude · stopped")
+        #expect(project.note(for: workspace) == "stopped")
         #expect(await eventually { harness.settings.current.withLock { !$0.askBeforeClosingWorkingAgent } })
         #expect(harness.settings.current.withLock { $0.askBeforeClosingRunningPane })
+    }
+
+    @Test("A workspace row's note leaves out the agent's name; a shell's keeps its word")
+    func noteWithoutAgentName() async throws {
+        let harness = Harness()
+        let project = await harness.open()
+        await project.newWorkspace(agent: .claude)
+        let workspace = try #require(project.workspaces.first)
+        let pane = try #require(project.tab(for: workspace)?.agentPane)
+        harness.store.handle(HookEvent(name: .userPromptSubmit, sessionID: "s", agentID: pane.agentID))
+        #expect(project.note(for: workspace) == "working")
+        #expect(project.noteNamingAgent(for: workspace) == WorkspaceNote(agent: .claude, text: "working"))
+        workspace.markMerged(tip: "abc")
+        #expect(project.note(for: workspace) == "working · merged")
+        harness.store.handle(HookEvent(name: .stop, sessionID: "s", agentID: pane.agentID))
+        #expect(project.note(for: workspace) == "merged")
+
+        await project.newWorkspace(agent: .shell)
+        let shell = try #require(project.workspaces.first { $0 !== workspace })
+        #expect(project.noteNamingAgent(for: shell) == WorkspaceNote(agent: nil, text: "shell"))
+        shell.markMerged(tip: "def")
+        #expect(project.note(for: shell) == "shell · merged")
     }
 
     @Test("Close other tabs closes idle ones at once and asks about the busy ones")

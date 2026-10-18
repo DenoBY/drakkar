@@ -11,9 +11,6 @@ private enum RowMetrics {
     /// The `+a −d` chip.
     static let chipHeight: CGFloat = 24
     static let noteHeight: CGFloat = 16
-    /// Tab rows under YOUR BRANCH: indent and glyph column.
-    static let tabIndent: CGFloat = 30
-    static let glyphWidth: CGFloat = 14
     /// The rename row: padding `6px 10px 8px`, the field pulled left onto the text column.
     static let renameTop: CGFloat = 6
     static let renameBottom: CGFloat = 8
@@ -22,8 +19,6 @@ private enum RowMetrics {
     /// A child workspace sits one step in: `padding-left: 30px` against 10
     /// (`Main.dc.html`, "Агенты создают воркспейсы").
     static let childIndent: CGFloat = 20
-    /// "by claude" sits 6 after the name or its chip (`gap: 6px`).
-    static let byAgentGap: CGFloat = 6
     /// A child that lives only in another project is dimmed (`opacity: .55`).
     static let elsewhereOpacity: CGFloat = 0.55
     /// Its project tag in place of the counts: `height: 20px; padding: 0 6px`.
@@ -34,6 +29,51 @@ private enum RowMetrics {
     static let blockPadding: CGFloat = 4
     static let nameLine: CGFloat = 18
     static let linksGap: CGFloat = 2
+}
+
+/// The grid of the rows under a workspace or main: tabs, `⑂ N agent worktrees` and copies
+/// (`NoGit.dc.html`, block "Сетка сайдбара").
+///
+/// Left: a row of level L has a 10-point chevron slot and a 6-point gap (empty without a chevron), the
+/// icon in a 14-point column, a gap of 8, then the name; each level is 16 further in. Right: one status
+/// column 64 wide ending 10 from the edge, the dot at its start and the word after it, counts before it.
+enum SidebarGridMetrics {
+    /// How far each level sits in from the one above.
+    static let levelStep: CGFloat = 16
+    /// Where the chevron slot of level 1 starts: tabs and the group under a workspace or main.
+    static let firstLevel: CGFloat = 14
+    static let chevronSlot: CGFloat = 10
+    static let iconColumn: CGFloat = 14
+    /// Between the icon column and the name.
+    static let nameGap: CGFloat = 8
+    /// The status column: `min-width: 64px`, 10 from the row's right edge.
+    static let statusColumn: CGFloat = 64
+    static let rightPadding: CGFloat = 10
+    /// Between the dot and the word.
+    static let dotGap: CGFloat = 6
+    /// Between `+N −M` and the dot.
+    static let countsGap: CGFloat = 8
+
+    /// Left edge of the chevron slot of a row at `level`, 1 for a tab.
+    static func chevronX(level: Int) -> CGFloat {
+        firstLevel + CGFloat(level - 1) * levelStep
+    }
+
+    /// Left edge of the icon column of a row at `level`: 30, 46, 62.
+    static func iconX(level: Int) -> CGFloat {
+        chevronX(level: level) + levelStep
+    }
+
+    /// Left edge of the name of a row at `level`: 52, 68, 84.
+    static func nameX(level: Int) -> CGFloat {
+        iconX(level: level) + iconColumn + nameGap
+    }
+
+    /// Width of the status column around a dot and its word `content` wide: 64, or wider for a word
+    /// that does not fit, which moves only that row's dot left.
+    static func statusWidth(_ content: CGFloat) -> CGFloat {
+        max(statusColumn, content)
+    }
 }
 
 /// What a workspace row shows.
@@ -54,8 +94,6 @@ struct WorkspaceRowContent: Equatable {
     var link: LinkChipContent?
     /// How many steps the row sits in: 1 for a child workspace, 2 for its child.
     var depth = 0
-    /// "by claude" after the name: an agent asked for the workspace.
-    var byAgent = false
     /// The project a child lives in when it is only there: dimmed, a tag in place of the counts.
     var elsewhere: String?
     /// `▬ 81%` on a line under the note: a claude of the row has half its context window or more in use.
@@ -71,7 +109,7 @@ struct WorkspaceRowContent: Equatable {
             && lhs.isCurrent == rhs.isCurrent && lhs.diff?.additions == rhs.diff?.additions
             && lhs.diff?.deletions == rhs.diff?.deletions && lhs.hint == rhs.hint && lhs.ringColor == rhs.ringColor
             && lhs.isLocked == rhs.isLocked && lhs.link == rhs.link && lhs.depth == rhs.depth
-            && lhs.byAgent == rhs.byAgent && lhs.elsewhere == rhs.elsewhere && lhs.context == rhs.context
+            && lhs.elsewhere == rhs.elsewhere && lhs.context == rhs.context
     }
 }
 
@@ -93,7 +131,6 @@ package final class WorkspaceRowView: Surface {
     private let chip = DiffStatChip()
     private let lock = IconView(.lock, size: WorktreeRowMetrics.lockSize)
     private let linkChip = LinkChip()
-    private let byAgent = TextLabel("by claude", style: DesignTokens.Text.caption, color: Theme.Color.textMuted)
     private let projectTag = ProjectTag()
     private let contextMeter = ContextMeterView()
     /// Links on a line of their own under the note, in the name's column.
@@ -110,11 +147,10 @@ package final class WorkspaceRowView: Surface {
         chip.onPress = { [weak self] in self?.onReview?() }
         lock.isHidden = true
         linkChip.isHidden = true
-        byAgent.isHidden = true
         projectTag.isHidden = true
         contextMeter.isHidden = true
         links.isHidden = true
-        [dot, name, note, chip, lock, linkChip, byAgent, projectTag, contextMeter, links].forEach(addSubview)
+        [dot, name, note, chip, lock, linkChip, projectTag, contextMeter, links].forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -156,7 +192,6 @@ package final class WorkspaceRowView: Surface {
         lock.isHidden = !content.isLocked
         linkChip.isHidden = content.link == nil
         if let link = content.link { linkChip.show(link) }
-        byAgent.isHidden = !content.byAgent
         name.stringValue = content.name
         note.stringValue = content.note
         note.color = content.noteColor
@@ -226,20 +261,6 @@ package final class WorkspaceRowView: Surface {
             let size = NSSize(width: linkChip.fittingWidth, height: Chip.height)
             after.append(AfterName(linkChip, gap: Chip.nameGap, size: size))
         }
-        if !byAgent.isHidden {
-            let others = after.reduce(0) { $0 + $1.gap + $1.size.width }
-            let width = byAgent.fittingWidth
-            if ByAgentFit.keeps(
-                name: name.fittingWidth,
-                others: others,
-                byAgent: Dims.byAgentGap + width,
-                available: textWidth
-            ) {
-                after.append(AfterName(byAgent, gap: Dims.byAgentGap, size: NSSize(width: width, height: nameHeight)))
-            } else {
-                byAgent.frame = .zero
-            }
-        }
         let trailing = after.reduce(0) { $0 + $1.gap + $1.size.width }
         let nameWidth = after.isEmpty ? textWidth : min(name.fittingWidth, max(0, textWidth - trailing))
         var x = textX + nameWidth
@@ -308,24 +329,23 @@ package final class WorkspaceRowView: Surface {
     }
 }
 
-/// Whether "by claude" keeps its place after a workspace's name; `28 clean ·` before Clean up follows
-/// the same rule.
-package enum ByAgentFit {
-    /// True while the whole name fits with everything after it; a narrow sidebar drops "by claude"
-    /// before the name is cut, as the row's tooltip says who created it.
+/// Whether a row's optional text, such as `28 clean ·` before Clean up, keeps its place.
+package enum OptionalTextFit {
+    /// True while the whole name fits with everything after it; a narrow sidebar drops the optional
+    /// text before the name is cut.
     ///
     /// - Parameters:
     ///   - name: Width of the whole name.
-    ///   - others: The lock and the `⇄` chip, with their gaps.
-    ///   - byAgent: "by claude" with its gap.
+    ///   - others: What stays on the line besides the name, with its gaps.
+    ///   - optional: The optional text with its gap.
     ///   - available: Width of the name's line.
-    /// - Returns: False when "by claude" has to go for the name to show whole.
-    package static func keeps(name: CGFloat, others: CGFloat, byAgent: CGFloat, available: CGFloat) -> Bool {
-        name + others + byAgent <= available
+    /// - Returns: False when the optional text has to go for the name to show whole.
+    package static func keeps(name: CGFloat, others: CGFloat, optional: CGFloat, available: CGFloat) -> Bool {
+        name + others + optional <= available
     }
 }
 
-/// Something on the name's line after it: the lock, the `⇄` chip, "by claude".
+/// Something on the name's line after it: the lock, the `⇄` chip.
 private struct AfterName {
     let view: NSView
     /// The space before it.
@@ -450,13 +470,13 @@ package final class TabRowView: Surface, DepthIndented {
 
     override package func layout() {
         super.layout()
-        typealias Dims = RowMetrics
+        typealias Grid = SidebarGridMetrics
         let height = bounds.height
-        let tabIndent = depthIndent + Dims.tabIndent
-        place(glyph, x: tabIndent, height: height, width: Dims.glyphWidth)
-        var right = bounds.width - DesignTokens.Space.s10
+        place(glyph, x: depthIndent + Grid.iconX(level: 1), height: height, width: Grid.iconColumn)
+        var right = bounds.width - Grid.rightPadding
         if !trailing.isHidden {
-            let width = trailing.intrinsicContentSize.width
+            // The dot starts the status column, so the dots of tabs and copies stand one under another.
+            let width = Grid.statusWidth(trailing.intrinsicContentSize.width)
             trailing.frame = NSRect(x: right - width, y: 0, width: width, height: height)
             right -= width + DesignTokens.Space.s8
         }
@@ -472,7 +492,7 @@ package final class TabRowView: Surface, DepthIndented {
             )
             right -= width + DesignTokens.Space.s8
         }
-        let nameX = tabIndent + Dims.glyphWidth + DesignTokens.Space.s8
+        let nameX = depthIndent + Grid.nameX(level: 1)
         count.isHidden = true
         if !countText.isEmpty {
             let gap = DesignTokens.Space.s8

@@ -271,7 +271,7 @@ package final class WorkspaceModel: Identifiable {
     package internal(set) var deletions = 0
     /// Files changed, counted like ``additions``: the cross-link of a linked workspace's Review shows it.
     package internal(set) var changedFiles = 0
-    /// The agent the user stopped from the close dialog; the row says `claude · stopped`.
+    /// The agent the user stopped from the close dialog; the row says `stopped`, a shell's `shell · stopped`.
     package internal(set) var stoppedAgent: AgentKind?
     /// Tip of the branch when Review merged it into the main branch; cleared once the branch moves on.
     package internal(set) var mergedTip: String?

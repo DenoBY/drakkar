@@ -115,7 +115,7 @@ extension WorkspacesSidebar {
         let copies = project.agentWorktrees(under: parent.path, tab: tab?.id)
         guard !copies.isEmpty else { return }
         let key = CopyGroupKey(parentPath: parent.path, tab: tab?.id)
-        let tabIndent = tab == nil ? 0 : WorktreeRowMetrics.tabStep
+        let tabIndent = tab == nil ? 0 : SidebarGridMetrics.levelStep
         let isOpen = openGroups.show(key)
         let group = worktreeRows.groups[key] ?? makeGroupRow(for: key)
         group.tabIndent = tabIndent
@@ -136,7 +136,7 @@ extension WorkspacesSidebar {
             let display = CopyStateDisplay(copy, in: project)
             let mergedHint = "Its changes are already in \(parent.branch ?? parent.name)"
             row.show(
-                name: copy.folderName,
+                name: SubagentCopy.rowName(branch: copy.branch, folder: copy.folderName),
                 state: display,
                 hint: copyHint(copy, parent: parent),
                 stateHint: display == .state(.merged) ? mergedHint : nil,

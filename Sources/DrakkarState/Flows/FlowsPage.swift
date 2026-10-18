@@ -660,21 +660,22 @@ package enum FlowsPage {
         return flow.lines.contains(where: flow.isActive) ? "not used" : "empty"
     }
 
-    /// The detail of a line waiting for Allow: `added by claude · waiting for Allow`,
-    /// `imported · …`, `runs a command · …` or `changed outside Drakkar · …`.
+    /// The detail of a line waiting for Allow: `waiting for Allow` for one an agent added, who added it
+    /// not being shown, or `imported · …`, `runs a command · …`, `changed outside Drakkar · …`.
     ///
     /// - Parameter reason: Why it waits, from ``FlowsStore/waitReason(of:in:)``.
     /// - Returns: The detail shown right of the line.
     package static func waitingText(_ reason: FlowWaitReason) -> String {
+        let waiting = "waiting for Allow"
         let why =
             switch reason {
-            case .added(let agent): "added by \(agent.name)"
+            case .added: ""
             case .imported: "imported"
             case .runsCommand: "runs a command"
             case .runsScript: "runs a script"
             case .outside: "changed outside Drakkar"
             }
-        return why + " · waiting for Allow"
+        return why.isEmpty ? waiting : why + " · " + waiting
     }
 
     /// The files left out of the skill folder of `line` in `flow`, wherever the folder is:

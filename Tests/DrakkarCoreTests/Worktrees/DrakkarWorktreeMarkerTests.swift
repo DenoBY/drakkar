@@ -127,6 +127,17 @@ struct DrakkarWorktreeMarkerTests {
         #expect(SubagentCopy.agentID(name: "wf_27dbab16-c23-1") == nil)
     }
 
+    @Test("A copy's row is named by its own branch; the hook's branch or a detached HEAD keep the folder")
+    func copyRowName() {
+        #expect(SubagentCopy.rowName(branch: "fix/io", folder: "agent-a19") == "fix/io")
+        #expect(SubagentCopy.rowName(branch: "drakkar/agent-a19", folder: "agent-a19") == "agent-a19")
+        let workflow = "wf_27dbab16-c23-1"
+        #expect(SubagentCopy.rowName(branch: "drakkar/" + workflow, folder: workflow) == workflow)
+        #expect(SubagentCopy.rowName(branch: nil, folder: "agent-a19") == "agent-a19")
+        #expect(SubagentCopy.rowName(branch: "", folder: "agent-a19") == "agent-a19")
+        #expect(SubagentCopy.rowName(branch: "drakkar/feature", folder: "agent-a19") == "drakkar/feature")
+    }
+
     @Test("A folder may be a subagent's copy when it or a parent bears that copy's name or a workflow copy's")
     func mayBeCopy() {
         func folder(_ path: String) -> URL { URL(filePath: path, directoryHint: .isDirectory) }

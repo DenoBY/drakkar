@@ -31,6 +31,19 @@ package enum SubagentCopy {
         return agentID(name: name) != nil || isWorkflowName(name)
     }
 
+    /// The name a copy's sidebar row shows: its branch once the agent moved it onto one of its own,
+    /// otherwise its folder.
+    ///
+    /// - Parameters:
+    ///   - branch: The branch the copy is on; `nil` on a detached HEAD.
+    ///   - folder: The copy's folder name, such as `agent-a19`.
+    /// - Returns: `fix/io` for a branch of the agent's own; `folder` on the hook's `drakkar/agent-…` or
+    ///   `drakkar/wf_…` branch, which says no more than the folder, and on a detached HEAD.
+    package static func rowName(branch: String?, folder: String) -> String {
+        guard let branch, !branch.isEmpty, !isCopyBranch(branch) else { return folder }
+        return branch
+    }
+
     /// Returns whether a copy name is one Claude Code gives a workflow's agent.
     package static func isWorkflowName(_ name: String?) -> Bool {
         guard let name else { return false }

@@ -23,7 +23,10 @@ extension WorkspacesSidebar {
                 let tab = place.project.tab(for: place.workspace)
                 let status = place.project.status(of: place.workspace)
                 linked.status = tab == nil ? .idle : status.dotStyle
-                linked.note = LinkNames.secondaryNote(place.project.note(for: place.workspace), primary: primaryName)
+                linked.note = LinkNames.secondaryNote(
+                    place.project.noteNamingAgent(for: place.workspace),
+                    primary: primaryName
+                )
                 linked.noteColor = status == .needsYou ? Theme.Color.statusWaiting : Theme.Color.textMuted
             } else {
                 linked.status = .idle

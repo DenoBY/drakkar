@@ -26,12 +26,15 @@ enum LinkNames {
         root.standardizedFileURL.lastPathComponent
     }
 
-    /// `claude · working` of the primary member's row as `claude in backend · working`.
-    static func secondaryNote(_ note: String, primary: String) -> String {
-        for agent in ["claude", "shell"] where note == agent || note.hasPrefix(agent + " ·") {
-            return "\(agent) in \(primary)" + note.dropFirst(agent.count)
+    /// `working` of the primary member's claude as `claude in backend · working`, `shell` as
+    /// `shell in backend`; other lines as `backend · 2 tabs`.
+    static func secondaryNote(_ note: WorkspaceNote, primary: String) -> String {
+        if let agent = note.agent { return "\(agent.name) in \(primary) · \(note.text)" }
+        let shell = AgentKind.shell.name
+        if note.text == shell || note.text.hasPrefix(shell + " ·") {
+            return "\(shell) in \(primary)" + note.text.dropFirst(shell.count)
         }
-        return "\(primary) · \(note)"
+        return "\(primary) · \(note.text)"
     }
 
     /// A folder's path for comparing: git prints `/private/var/…` where Foundation says `/var/…`, and

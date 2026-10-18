@@ -813,7 +813,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
 // MARK: - Header
 
 /// `● fix-reattach [ Uncommitted | vs main ▾ ]  PR #12 · open  +56 −8 · 3 files  2 commits ahead of main
-/// claude · needs you` and the view switch.
+/// needs you` and the view switch.
 private final class ReviewHeader: Surface {
     let modes = ReviewModeSwitch([
         .init(title: "Whole file", key: "w", hint: "Every line of the file, changes inline"),
@@ -861,13 +861,10 @@ private final class ReviewHeader: Surface {
         dot.isHidden = dot.style == .idle || dot.style == .hidden
         dot.showsHalo = dot.style == .working
         name.stringValue = store.name(of: target)
-        // An agent's copy names the copy it was made from; a child workspace its parent
-        // (`Git.dc.html`, "Агенты создают воркспейсы": `by claude in login-redirect`).
-        let madeFrom =
-            target.ownerName != nil
-            ? target.parentPath.flatMap(project.workspace(at:)) : project.mergeParent(of: target)
-        let maker = target.isWorkspace && target.createdBy == .agent ? "by claude in " : "in "
-        parent.stringValue = madeFrom.map { maker + store.name(of: $0) } ?? ""
+        // An agent's copy names the copy it was made from; a workspace shows only its name, child or not
+        // (`Git.dc.html`, "Агенты создают воркспейсы").
+        let madeFrom = target.ownerName != nil ? target.parentPath.flatMap(project.workspace(at:)) : nil
+        parent.stringValue = madeFrom.map { "in " + store.name(of: $0) } ?? ""
         parent.isHidden = madeFrom == nil
         let base = store.compareBase
         // Without a base there is nothing but uncommitted changes to show.
@@ -945,7 +942,7 @@ private final class ReviewHeader: Surface {
         dot.isHidden = dot.style == .idle || dot.style == .hidden
         dot.showsHalo = dot.style == .working
         status.label.stringValue = LinkNames.secondaryNote(
-            place.project.note(for: place.workspace),
+            place.project.noteNamingAgent(for: place.workspace),
             primary: LinkNames.repository(place.project.project.root)
         )
         status.label.color = primaryStatus == .needsYou ? Theme.Color.statusWaiting : Theme.Color.textBody

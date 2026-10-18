@@ -8,9 +8,13 @@ import Foundation
 /// row of its own tab, and an agent's copy that tab's claude asked for stands under that tab's row, one
 /// step in, while a copy no tab asked for stays under YOUR BRANCH after the tabs.
 ///
+/// Once its subagent moves the copy onto a branch of its own, the row goes by that branch; the rows keep
+/// the sidebar's grid.
+///
 /// The boards: `SettingsUpdates.dc.html` (the context meter of a sidebar row), `Main.dc.html`
-/// ("Worktrees", copies under their tab). The copies are made as the `worktree-create` hook makes them,
-/// the marker naming the pane (`DRAKKAR_AGENT_ID`) and the session of the claude that asked.
+/// ("Worktrees", copies under their tab), `NoGit.dc.html` ("Сетка сайдбара"). The copies are made as the
+/// `worktree-create` hook makes them, the marker naming the pane (`DRAKKAR_AGENT_ID`) and the session of the
+/// claude that asked.
 enum TabRowsScenario {
     static let owned = "agent-b2c3d4e"
     static let unowned = "agent-c3d4e5f"
@@ -128,6 +132,58 @@ enum TabRowsScenario {
             )
         }
         await s.shot("tab-copy-open", of: window)
+
+        try await s.prepare("The subagent moves its copy onto a branch of its own") {
+            let copy = repo.appending(path: ".claude/worktrees/\(owned)", directoryHint: .isDirectory)
+            _ = try await s.disk.git(["checkout", "-q", "-b", ownBranch], in: copy)
+            await project.refreshGit()
+        }
+        try await s.step("Look at the sidebar's grid") {
+        } expect: {
+            // The copy goes by its branch now (`Main.dc.html`, "Worktrees", picture 1).
+            let copy = try s.ui.sidebarButton(ownBranch, in: window)
+            let rows = tabRows(in: window, s: s)
+            try s.check(rows.count == 2, "two tab rows", got: "\(rows.count)")
+            let group = groupRows("1 agent worktree", in: window, s: s)[0]
+            // Under a tab the group is level 2 and its copy level 3: each `⑂` 16 right of the one above
+            // (`NoGit.dc.html`, "Сетка сайдбара").
+            let glyph = try s.found(
+                UIProbe.subtree(rows[1]).first { ($0 as? NSTextField)?.stringValue == "✻" },
+                "the second tab's ✻"
+            )
+            let groupIcon = try s.found(icons(in: group).last, "the group's ⑂")
+            let copyIcon = try s.found(icons(in: copy).first, "the copy's ⑂")
+            let steps = [
+                frame(of: groupIcon).minX - frame(of: glyph).minX,
+                frame(of: copyIcon).minX - frame(of: groupIcon).minX,
+            ]
+            try s.check(
+                steps.allSatisfy { abs($0 - 16) < 1 },
+                "the ⑂ of the group and of its copy each 16 further in",
+                got: steps.map { "\($0)" }.joined(separator: ", ")
+            )
+            // The dots of the two tabs stand one under the other, at the start of the status column.
+            let dots = rows.compactMap { row in
+                UIProbe.subtree(row).first { $0 is StatusDotView && !$0.isHidden }
+                    .map { frame(of: $0).minX - frame(of: row).minX }
+            }
+            let column = (rows.first.map { $0.bounds.width } ?? 0) - 74
+            try s.check(
+                dots.count == 2 && dots.allSatisfy { abs($0 - column) < 1 },
+                "both tabs' dots at the status column, \(column)",
+                got: dots.map { "\($0)" }.joined(separator: ", ")
+            )
+        }
+        await s.shot("sidebar-grid", of: window)
+    }
+
+    /// The branch the subagent moves its copy onto, which names the copy's row.
+    static let ownBranch = "fix/io"
+
+    /// The icons of a sidebar row, left to right.
+    private static func icons(in row: NSView) -> [NSView] {
+        UIProbe.subtree(row).filter { $0 is IconView && !$0.isHidden }
+            .sorted { frame(of: $0).minX < frame(of: $1).minX }
     }
 
     /// Makes a copy as the `worktree-create` hook does, then commits a file in it so nothing removes it.

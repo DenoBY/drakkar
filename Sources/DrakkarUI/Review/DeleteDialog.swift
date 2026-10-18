@@ -282,10 +282,9 @@ final class DeleteDialog {
         let kept = keptChildren
         guard !kept.isEmpty, let project = store?.project else { return }
         let main = project.main.branch ?? "main"
-        let byAgent = kept.allSatisfy { $0.createdBy == .agent }
-        let count = ReviewNaming.plural(kept.count, "workspace", "workspaces")
+        let count = ReviewNaming.plural(kept.count, "child workspace", "child workspaces")
         let intro =
-            "\(facts.workspace.folderName) has \(count) \(byAgent ? "created by claude" : "made from it"). They stay: "
+            "\(facts.workspace.folderName) has \(count). They stay: "
             + (kept.count == 1 ? "it becomes a workspace of its own" : "each becomes a workspace of its own")
             + " and merges into \(main)."
         add(DialogParts.note(intro, color: Theme.Color.textBody), DesignTokens.Space.s12, nil, 0)

@@ -76,7 +76,7 @@ struct AgentWorktreeRowAccessibilityTests {
         #expect(row.accessibilityLabel() == "3 agent worktrees, working, 2 clean")
     }
 
-    @Test("A copy row is a button named by its folder that opens it as a click does")
+    @Test("A copy row is a button named as it reads that opens it as a click does")
     func copyRow() {
         let row = AgentCopyRow()
         row.show(name: "agent-a1b2c3d", state: .state(.clean), hint: "")
