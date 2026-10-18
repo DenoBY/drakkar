@@ -8,7 +8,8 @@ import Foundation
 /// Run with `DRAKKAR_HARNESS=terminal` and `DRAKKAR_HARNESS_STATE=claude-like`. The transcript uses
 /// the attributes Claude Code's dark theme draws with: default and bold text, faint (SGR 2), ANSI 8
 /// grey, truecolor greys (#999999, #666666, #888888 borders), the user-message row background and a
-/// diff with its added and removed backgrounds.
+/// diff with its added and removed backgrounds, and a row of glyphs from fallback fonts (⧉, emoji, CJK)
+/// that must stay within their cells.
 @MainActor
 final class ClaudeLikeHarness {
     private let app: TerminalApp
@@ -108,6 +109,10 @@ final class ClaudeLikeHarness {
             "\(faint)✻ Cooked for 2s · done 12:33 AM\(reset)",
             "",
             "\(claude)✶ Pondering…\(reset) \(faint)(12s · ↑ 1.2k tokens · esc to interrupt)\(reset)",
+            "",
+            // Glyphs from fallback faces stay inside their cells: ⧉ (Claude Code puts it before file
+            // names) and → take one, the emoji and CJK two, so no bracket or letter is covered.
+            "[⧉] [⧉Details] [→] [😀] [中文] [abc]",
             "",
             rule,
             "> \(faint)Try \"fix lint errors\"\(reset)",
