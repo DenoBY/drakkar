@@ -656,6 +656,14 @@ private final class FileRow: TreeRow {
         }
         onSelect?()
     }
+
+    override func isAccessibilityElement() -> Bool { true }
+
+    /// Selects the file as a click does.
+    override func accessibilityPerformPress() -> Bool {
+        onSelect?()
+        return true
+    }
 }
 
 /// The pencil of a file with a note draft, in the colour of notes; its hint names the line.

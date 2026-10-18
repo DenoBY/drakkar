@@ -44,6 +44,8 @@ private enum TitleBarMetrics {
 /// Project tabs can be dragged to reorder them, into another window's title bar, or out of every
 /// window into a new one.
 package final class TitleBarView: Surface {
+    /// The accessibility identifier of the branch widget, for UI automation.
+    package static let branchIdentifier = "titleBar.branch"
     private let model: WindowModel
     private let store: AppStore
     private let hooks: WindowHooks
@@ -709,6 +711,7 @@ private final class BranchButton: ChromeButton {
     init() {
         super.init(style: .secondary)
         toolTip = Self.hint
+        setAccessibilityIdentifier(TitleBarView.branchIdentifier)
         [branchIcon, name, counts, chevron].forEach(addSubview)
     }
 

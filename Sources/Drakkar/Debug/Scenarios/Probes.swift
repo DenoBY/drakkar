@@ -155,7 +155,13 @@ struct UIProbe {
         }.joined(separator: ", ")
     }
 
-    private static func subtree(_ view: NSView) -> [NSView] {
+    /// What has the keyboard in `window`, by its type, for a failure message.
+    func focus(in window: NSWindow) -> String {
+        window.firstResponder.map { String(describing: type(of: $0)) } ?? "nothing"
+    }
+
+    /// `view` and every view inside it, hidden ones too.
+    static func subtree(_ view: NSView) -> [NSView] {
         [view] + view.subviews.flatMap(subtree)
     }
 
