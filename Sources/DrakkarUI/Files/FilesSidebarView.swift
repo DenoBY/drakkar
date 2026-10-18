@@ -259,6 +259,18 @@ package final class FilesSidebarView: FlippedView {
         render()
     }
 
+    /// A press from VoiceOver, as a click on the row does: a file opens, a folder opens or closes.
+    private func pressed(_ row: FileTreeRow) {
+        cursor = row.id
+        if window?.firstResponder !== table { window?.makeFirstResponder(table) }
+        if row.isFolder {
+            store.toggle(row)
+        } else {
+            store.open(row.path, in: store.copyPath)
+        }
+        render()
+    }
+
     /// A double click opens or closes a folder anywhere on its row.
     @objc private func rowDoubleClicked() {
         let index = table.clickedRow
@@ -570,6 +582,7 @@ extension FilesSidebarView: NSTableViewDataSource, NSTableViewDelegate {
                     guard let self else { return }
                     self.showMenu(for: item, at: point)
                 }
+                cell.onPress = { [weak self] in self?.pressed(item) }
             }
         case .newFile(let folder, let depth):
             cell.showNewFile(depth: depth) { [weak store] name in
@@ -592,9 +605,14 @@ extension FilesSidebarView: NSTableViewDataSource, NSTableViewDelegate {
 }
 
 /// One tree row: chevron, icon, name in its git colour; right-click opens the row's menu.
-private final class TreeCell: Surface {
+///
+/// To VoiceOver a row is a button named by its path and mark: `src/`, `.env · ignored`.
+final class TreeCell: Surface {
     static let editingHeight: CGFloat = 44
     var onMenu: ((NSPoint) -> Void)?
+    /// What a click on the row does; a note or a name field has none and is no button.
+    var onPress: (() -> Void)?
+    private var spokenName: String?
     private(set) var field: InlineRenameField?
     private let chevron = IconView(.chevronRight, size: FilesMetrics.treeChevron, color: Theme.Color.textMuted)
     private let icon = FileIconView()
@@ -642,6 +660,12 @@ private final class TreeCell: Surface {
             toolTip = row.mark.map { "\(row.path) · \($0.word)" }
         }
         showsPointingHand = true
+        spokenName = Self.spokenName(of: row)
+    }
+
+    /// The row's path, a folder's with its `/`, then its mark: `src/`, `.env · ignored`.
+    static func spokenName(of row: FileTreeRow) -> String {
+        row.id + (row.mark.map { " · \($0.word)" } ?? "")
     }
 
     /// A muted line in place of a row's name, such as Loading…, with an icon where the folder's would be.
@@ -744,6 +768,19 @@ private final class TreeCell: Surface {
         guard field == nil else { return }
         let point = event.locationInWindow
         onMenu?(point)
+    }
+
+    override func isAccessibilityElement() -> Bool { spokenName != nil && field == nil }
+
+    override func accessibilityRole() -> NSAccessibility.Role? { .button }
+
+    override func accessibilityLabel() -> String? { spokenName }
+
+    /// Opens the file or folder as a click does.
+    override func accessibilityPerformPress() -> Bool {
+        guard field == nil, let onPress else { return false }
+        onPress()
+        return true
     }
 }
 
