@@ -139,8 +139,8 @@ struct AgentFilesEndToEndTests {
         #expect(read(Self.skill, in: disk.repo()) == "one\nmain's\nthree\nfour\n")
     }
 
-    @Test("Delete of an unmerged workspace goes as before and saves its agent-file edits outside the project")
-    func deleteUnmergedSaves() async throws {
+    @Test("Delete of an unmerged workspace goes as before; its agent-file edits go with it, main untouched")
+    func deleteUnmergedGoesAsBefore() async throws {
         let fixture = try await fixture()
         let (disk, project, workspace) = (fixture.disk, fixture.project, fixture.workspace)
         let path = workspace.path
@@ -150,10 +150,6 @@ struct AgentFilesEndToEndTests {
         await review.runDelete(choice: try review.deleteDialog().defaultChoice)
         #expect(!disk.exists(path))
         #expect(read(Self.skill, in: disk.repo()) == "one\ntwo\nthree\nfour\n")
-        let kept = try #require(project.agentFilesKept)
-        #expect(kept.kept.files == [AgentFileChange(path: Self.skill, kind: .modified)])
-        #expect(read(Self.skill, in: kept.kept.folder) == "unmerged\n")
-        #expect(kept.kept.folder.path(percentEncoded: false).hasPrefix(disk.base.path(percentEncoded: false)))
     }
 
     @Test("A project without agent files gets workspaces with nothing of them, as before")
@@ -169,6 +165,5 @@ struct AgentFilesEndToEndTests {
         await review.beginDelete(workspace)
         await review.runDelete(choice: try review.deleteDialog().defaultChoice)
         #expect(!disk.exists(workspace.path))
-        #expect(project.agentFilesKept == nil)
     }
 }
