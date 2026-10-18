@@ -1,0 +1,18 @@
+diff --git a/src/renderer/generic.zig b/src/renderer/generic.zig
+--- a/src/renderer/generic.zig
++++ b/src/renderer/generic.zig
+@@ -3492,6 +3492,14 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
+                     // its cell(s), we don't modify the alignment at all.
+                     .constraint = getConstraint(cp) orelse
+                         if (cellpkg.isSymbol(cp)) .{
++                            .size = .fit,
++                        }
++                        // A glyph from a fallback face (scaled to the primary
++                        // face's metrics, often wider than a cell) is shrunk to
++                        // fit its cell(s), never enlarged, so it does not cover
++                        // its neighbours (Drakkar patch: drakkar-fallback-glyph-fit).
++                        else if (shaper_run.font_index.idx != 0 and
++                            shaper_run.font_index.special() == null) .{
+                             .size = .fit,
+                         } else .none,
+                     .constraint_width = constraintWidth(
