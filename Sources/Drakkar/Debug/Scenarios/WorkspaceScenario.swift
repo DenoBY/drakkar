@@ -1,0 +1,160 @@
+import AppKit
+import DrakkarCore
+import DrakkarState
+import DrakkarUI
+import Foundation
+
+/// A workspace from the New workspace form, then deleted from its row's menu.
+///
+/// Delete moves the worktree folder to the trash: git keeps the entry, marked `drakkar-trashed` and
+/// prunable, and the branch until the trash is purged (Undo lasts two minutes), so the scenario checks
+/// the trash rather than waiting for the purge.
+enum WorkspaceScenario {
+    static let name = "fix-login"
+
+    static let scenario = Scenario(
+        summary: "New workspace fix-login from the form: worktree, branch, row, tab; Delete moves it to the trash"
+    ) { s in
+        let repo = try await s.prepare("Make the repository shop on main") {
+            try await s.disk.makeRepository("shop")
+        }
+        let window = try await s.openProject(repo)
+        let project = try s.ui.project(at: repo)
+
+        try await s.step("Press ⇧⌘N (New Workspace with Options…)") {
+            try s.user.press("N", .command, in: window)
+        } expect: {
+            _ = try s.ui.requireDialog("New workspace", in: window)
+            try s.check(
+                window.firstResponder is NSTextView,
+                "the name field focused",
+                got: "\(window.firstResponder.map { type(of: $0) } as Any)"
+            )
+        }
+
+        try await s.step("Type \(name) as the branch name") {
+            s.user.type(name, in: window)
+        } expect: {
+            let dialog = try s.ui.requireDialog("New workspace", in: window)
+            let field = try s.found(window.firstResponder as? NSTextView, "the name field focused")
+            try ScenarioCheckFailure.requireEqual(field.string, name, "the name field")
+            let create = try s.ui.button("Create workspace", in: window, inside: dialog)
+            try s.check(create.isEnabled, "Create workspace enabled", got: "disabled")
+        }
+        await s.shot("new-workspace", of: window)
+
+        var workspace: WorkspaceModel?
+        try await s.step("Click Create workspace", within: .seconds(30)) {
+            let dialog = try s.ui.requireDialog("New workspace", in: window)
+            try s.user.press(try s.ui.button("Create workspace", in: window, inside: dialog))
+        } expect: {
+            let made = try s.found(
+                project.workspaces.first { isFixLogin($0.branch) },
+                "a workspace on a \(name) branch",
+                got: "workspaces: \(project.workspaces.map { $0.branch ?? $0.folderName })"
+            )
+            let listed = try await s.disk.worktrees(of: repo)
+            try s.check(
+                listed.contains { same($0.path, made.path) && $0.branch == made.branch },
+                "git worktree list to hold \(made.path.path(percentEncoded: false))",
+                got: listed.map(\.path.lastPathComponent).joined(separator: ", ")
+            )
+            let branches = try await s.disk.branches(of: repo)
+            try s.check(branches.contains { isFixLogin($0) }, "a \(name) branch", got: branches.joined(separator: ", "))
+            _ = try s.ui.workspaceRow(name, in: window)
+            let tab = try s.found(
+                project.tabs.first { same($0.workspacePath, made.path) },
+                "a tab of the workspace",
+                got: "tabs of \(project.tabs.map(\.workspacePath.lastPathComponent))"
+            )
+            try s.check(tab.primaryKind == .claude, "a claude tab in it", got: "a \(tab.primaryKind) tab")
+            try s.check(project.activeTabID == tab.id, "its tab in front", got: "another tab")
+            workspace = made
+        }
+        await s.shot("created", of: window)
+        let made = try s.found(workspace, "the new workspace")
+        let branch = try s.found(made.branch, "the workspace's branch")
+
+        try await s.step("Right-click the \(name) row") {
+            try s.user.rightClick(try s.ui.workspaceRow(name, in: window))
+        } expect: {
+            _ = try s.ui.menuItem("Delete workspace…", in: window)
+        }
+
+        try await s.step("Click Delete workspace…") {
+            try s.user.press(try s.ui.menuItem("Delete workspace…", in: window))
+        } expect: {
+            let dialog = try s.ui.requireDialog("Delete workspace", in: window)
+            _ = try confirmButton(in: dialog, window: window, ui: s.ui)
+        }
+        await s.shot("delete", of: window)
+
+        let commonDir = try await s.disk.commonDir(of: repo)
+        try await s.step("Confirm the deletion", within: .seconds(30)) {
+            let dialog = try s.ui.requireDialog("Delete workspace", in: window)
+            try s.user.press(try confirmButton(in: dialog, window: window, ui: s.ui))
+        } expect: {
+            try s.check(s.ui.dialog("Delete workspace", in: window) == nil, "the dialog closed", got: "still open")
+            try s.check(!s.disk.exists(made.path), "the worktree folder gone", got: "it is still there")
+            try s.check(
+                !project.workspaces.contains { same($0.path, made.path) },
+                "no workspace \(name) in the project",
+                got: "still listed"
+            )
+            try s.check(
+                (try? s.ui.workspaceRow(name, in: window)) == nil,
+                "no \(name) row in the sidebar",
+                got: "the row"
+            )
+            try s.check(
+                !project.tabs.contains { same($0.workspacePath, made.path) },
+                "the workspace's tab closed",
+                got: "still open"
+            )
+            try await requireTrashed(made.path, branch: branch, repo: repo, commonDir: commonDir, s: s)
+        }
+        await s.shot("deleted", of: window)
+    }
+
+    private static func isFixLogin(_ branch: String?) -> Bool {
+        branch == name || branch?.hasSuffix("/\(name)") == true
+    }
+
+    private static func same(_ first: URL, _ second: URL) -> Bool {
+        first.standardizedFileURL.resolvingSymlinksInPath().path
+            == second.standardizedFileURL.resolvingSymlinksInPath().path
+    }
+
+    /// The button that runs the deletion: `Delete workspace`, or `Delete anyway` while a program runs in it.
+    private static func confirmButton(in dialog: DialogView, window: NSWindow, ui: UIProbe) throws -> ChromeButton {
+        if let plain = try? ui.button("Delete workspace", in: window, inside: dialog) { return plain }
+        return try ui.button("Delete anyway", in: window, inside: dialog)
+    }
+
+    /// Checks that the worktree went to the trash as Delete does it: git's entry marked trashed and prunable,
+    /// the folder in a trash folder, the branch kept for the purge.
+    private static func requireTrashed(
+        _ path: URL,
+        branch: String,
+        repo: URL,
+        commonDir: URL,
+        s: ScenarioContext
+    ) async throws {
+        let listed = try await s.disk.worktrees(of: repo)
+        let entry = listed.first { same($0.path, path) }
+        try s.check(entry?.isPrunable != false, "git's entry gone or prunable", got: "a live entry")
+        let entries = commonDir.appending(path: "worktrees", directoryHint: .isDirectory)
+        let ids = (try? FileManager.default.contentsOfDirectory(atPath: entries.path(percentEncoded: false))) ?? []
+        let marks = ids.map { entries.appending(path: "\($0)/\(TrashedWorktree.markFileName)") }.filter(s.disk.exists)
+        try s.check(marks.count == 1, "one entry marked \(TrashedWorktree.markFileName)", got: "\(marks.count)")
+        let record = try String(contentsOf: marks[0], encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
+        let folder = URL(filePath: record).deletingPathExtension()
+        try s.check(
+            s.disk.exists(folder) && folder.lastPathComponent.hasSuffix(path.lastPathComponent),
+            "the folder in the trash at \(folder.path(percentEncoded: false))",
+            got: "no folder there"
+        )
+        let branches = try await s.disk.branches(of: repo)
+        try s.check(branches.contains(branch), "\(branch) kept until the purge", got: branches.joined(separator: ", "))
+    }
+}

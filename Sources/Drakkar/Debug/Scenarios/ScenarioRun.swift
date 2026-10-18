@@ -1,0 +1,178 @@
+import AppKit
+import DrakkarCore
+import DrakkarState
+import DrakkarUI
+import Foundation
+import os
+
+/// The stores and terminals ``AppDelegate`` built for one launch.
+struct LaunchedApp {
+    let store: AppStore
+    let pool: TerminalPool
+    let coordinator: WindowCoordinator
+}
+
+/// The app a scenario drives: the delegate AppKit talks to and what its launch built.
+struct ScenarioApp {
+    let delegate: AppDelegate
+    let launched: LaunchedApp
+
+    var store: AppStore { launched.store }
+    var pool: TerminalPool { launched.pool }
+}
+
+/// One end-to-end scenario on the real app, as `Scripts/scenarios.sh` starts it.
+///
+/// Run with `DRAKKAR_HARNESS=scenario`, `DRAKKAR_SCENARIO=<name>` (one of ``Scenarios/catalog``),
+/// `DRAKKAR_SCENARIO_ROOT=<folder>` and `DRAKKAR_FAKE_CLAUDE=<program standing in for claude>`. The app
+/// launches with ``LaunchEnvironment/scenario(root:fakeClaude:)``, the scenario does what a user does,
+/// the report goes to `<root>/report.json` and the last stdout line is ``ScenarioReport/outcomeLine``.
+/// The process exits with 0 on a pass and 1 otherwise, without asking anything on the way out.
+final class ScenarioRun {
+    /// The value of `DRAKKAR_HARNESS` that runs a scenario.
+    static let harness = "scenario"
+    /// The whole run fails past this.
+    static let timeLimit = Duration.seconds(120)
+    /// After the time limit, how long the main thread gets to end the run before the process just exits.
+    private static let mainThreadGrace = 10.0
+
+    let scenario: Scenario
+    let root: ScenarioRoot
+    let environment: LaunchEnvironment
+    private let recorder: ScenarioRecorder
+    private var finished = false
+    private static let log = Logger(subsystem: "dev.drakkar", category: "app")
+
+    private init(scenario: Scenario, root: ScenarioRoot, fakeClaude: URL, recorder: ScenarioRecorder) {
+        self.scenario = scenario
+        self.root = root
+        self.recorder = recorder
+        environment = .scenario(root: root.url, fakeClaude: fakeClaude)
+    }
+
+    /// The run the environment asks for, with its root emptied; `nil` when it cannot run, after the
+    /// FAIL line says why.
+    static func requested(
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) -> ScenarioRun? {
+        let name = environment["DRAKKAR_SCENARIO"] ?? ""
+        do {
+            let scenario = try Scenarios.named(name)
+            let fakeClaude = try fakeClaude(environment["DRAKKAR_FAKE_CLAUDE"])
+            // Last: a run that cannot start leaves the root as it was.
+            let root = try ScenarioRoot.prepare(environment["DRAKKAR_SCENARIO_ROOT"])
+            let recorder = ScenarioRecorder(scenario: name, file: root.report)
+            return ScenarioRun(scenario: scenario, root: root, fakeClaude: fakeClaude, recorder: recorder)
+        } catch {
+            var report = ScenarioReport(scenario: name.isEmpty ? "unnamed" : name, startedAt: Date())
+            report.failRun(step: "launch", message: ScenarioOutput.describe(error), at: Date())
+            ScenarioOutput.line(report.outcomeLine)
+            log.error("Scenario not started: \(ScenarioOutput.describe(error), privacy: .public)")
+            return nil
+        }
+    }
+
+    private static func fakeClaude(_ path: String?) throws(ScenarioSetupError) -> URL {
+        guard let path, let url = URL(absolutePath: path, isDirectory: false) else { throw .noFakeClaude }
+        guard FileManager.default.isExecutableFile(atPath: url.path(percentEncoded: false)) else {
+            throw .fakeClaudeNotExecutable(path)
+        }
+        return url
+    }
+
+    /// Runs the scenario on the launched app, then ends the process.
+    func perform(on app: ScenarioApp) async {
+        watchTheClock()
+        let context = ScenarioContext(app: app, root: root, recorder: recorder)
+        do {
+            try await context.step("Drakkar starts") {
+            } expect: {
+                try context.check(
+                    app.delegate.launched && app.store.isReady,
+                    "the saved windows restored",
+                    got: "still starting"
+                )
+            }
+            try await scenario.body(context)
+        } catch let failed as ScenarioStepFailed {
+            Self.log.notice("Scenario failed at \(failed.step, privacy: .public)")
+        } catch {
+            recorder.failRun(step: recorder.runningStep ?? "scenario", message: ScenarioOutput.describe(error))
+        }
+        end()
+    }
+
+    /// Fails the run past ``timeLimit``; a main thread that does not answer then gets the process ended
+    /// from another thread.
+    private func watchTheClock() {
+        Task { [weak self] in
+            try? await Task.sleep(for: Self.timeLimit)
+            self?.timeOut()
+        }
+        let recorder = recorder
+        let seconds = Double(Self.timeLimit.components.seconds) + Self.mainThreadGrace
+        DispatchQueue.global().asyncAfter(deadline: .now() + seconds) {
+            recorder.failRun(step: recorder.runningStep ?? "end", message: "the main thread stopped answering")
+            ScenarioOutput.line(recorder.report.outcomeLine)
+            _exit(1)
+        }
+    }
+
+    private func timeOut() {
+        guard !finished else { return }
+        recorder.failRun(
+            step: recorder.runningStep ?? "end",
+            message: "the scenario ran out of its \(Self.timeLimit.components.seconds) s"
+        )
+        end()
+    }
+
+    /// Prints the outcome, closes the windows and exits: no Quit question, nothing left waiting.
+    private func end() {
+        guard !finished else { return }
+        finished = true
+        let report = recorder.finish()
+        ScenarioOutput.line(report.outcomeLine)
+        // Closed windows stop their projects' terminals; whatever still runs goes with the process.
+        for window in NSApp.windows { window.close() }
+        exit(report.status == .pass ? 0 : 1)
+    }
+}
+
+/// Why a scenario could not start.
+enum ScenarioSetupError: Error {
+    case unknownScenario(String, known: [String])
+    case brokenCatalog([String])
+    case noRoot
+    case notAHarnessFolder(String)
+    case rootTooLong(String)
+    case rootNotPrepared(String)
+    case noFakeClaude
+    case fakeClaudeNotExecutable(String)
+
+    var message: String {
+        switch self {
+        case .unknownScenario(let name, let known):
+            "no scenario named “\(name)”; there are \(known.joined(separator: ", "))"
+        case .brokenCatalog(let problems): problems.joined(separator: "; ")
+        case .noRoot: "DRAKKAR_SCENARIO_ROOT is not an absolute path"
+        case .notAHarnessFolder(let path): "\(path) holds files and no .drakkar-harness: left as is"
+        case .rootTooLong(let path): "\(path) is too long for a Unix socket path inside it; use $TMPDIR/ds-XXXXXXXX"
+        case .rootNotPrepared(let reason): "the root could not be emptied: \(reason)"
+        case .noFakeClaude: "DRAKKAR_FAKE_CLAUDE is not an absolute path: scenarios never run the real claude"
+        case .fakeClaudeNotExecutable(let path): "\(path) is not an executable file"
+        }
+    }
+}
+
+/// Lines for `Scripts/scenarios.sh`, which reads the run's stdout.
+enum ScenarioOutput {
+    nonisolated static func line(_ text: String) {
+        FileHandle.standardOutput.write(Data((text + "\n").utf8))
+    }
+
+    /// `error` as a report message.
+    nonisolated static func describe(_ error: any Error) -> String {
+        (error as? ScenarioSetupError)?.message ?? String(describing: error)
+    }
+}

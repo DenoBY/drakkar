@@ -1,0 +1,205 @@
+import AppKit
+import DrakkarCore
+import DrakkarUI
+import Foundation
+
+/// What a user does, done the way AppKit delivers it: Finder's open event, key presses routed as the
+/// keyboard's are, clicks through the window's hit testing.
+///
+/// Key presses and clicks go to a given window rather than to whatever is key: the app may not be
+/// active while the script runs, and the user's own typing must never land in it.
+struct UserInput {
+    let app: ScenarioApp
+
+    /// Hands `folders` to the app as Finder, the Dock and `open -a` do: `application(_:open:)`.
+    func openFromFinder(_ folders: URL...) {
+        app.delegate.application(NSApp, open: folders)
+    }
+
+    // MARK: - Keyboard
+
+    /// Presses a key combination as the keyboard does: the window's views get it first, then the menu
+    /// bar's item with that shortcut, validated and sent along the window's responder chain.
+    ///
+    /// - Parameters:
+    ///   - key: The key as the menu spells it: `w`, `N` for ⇧N, `d`.
+    ///   - modifiers: The modifiers held, ⇧ included.
+    ///   - window: The window the press goes to.
+    /// - Throws: ``ScenarioCheckFailure`` when nothing takes the press or its menu item is disabled.
+    func press(_ key: String, _ modifiers: NSEvent.ModifierFlags, in window: NSWindow) throws(ScenarioCheckFailure) {
+        let shortcut = KeyShortcut(key: key, modifiers: modifiers)
+        guard let event = keyEvent(.keyDown, characters: key, modifiers: shortcut.modifiers, in: window) else {
+            throw ScenarioCheckFailure(expected: "a key event for \(shortcut)", actual: "none")
+        }
+        if window.performKeyEquivalent(with: event) { return }
+        guard let item = NSApp.mainMenu.flatMap({ Self.item(for: shortcut, in: $0) }), let action = item.action else {
+            throw ScenarioCheckFailure(expected: "a menu item for \(shortcut)", actual: "none")
+        }
+        try Self.perform(item, action: action, in: window)
+    }
+
+    /// Chooses an item of the menu bar, such as `File`, `New Claude Tab`, as a click on it does.
+    ///
+    /// - Throws: ``ScenarioCheckFailure`` when there is no such item or it is disabled.
+    func choose(_ menu: String, _ title: String, in window: NSWindow) throws(ScenarioCheckFailure) {
+        let item = NSApp.mainMenu?.items.first { $0.title == menu }?.submenu?.items.first { $0.title == title }
+        guard let item, let action = item.action else {
+            throw ScenarioCheckFailure(expected: "\(menu) › \(title) in the menu bar", actual: "no such item")
+        }
+        try Self.perform(item, action: action, in: window)
+    }
+
+    /// Validates `item` with its target in the window's responder chain and sends its action there.
+    private static func perform(_ item: NSMenuItem, action: Selector, in window: NSWindow) throws(ScenarioCheckFailure)
+    {
+        guard let target = target(for: action, in: window) else {
+            throw ScenarioCheckFailure(expected: "a target for \(item.title)", actual: "none in the responder chain")
+        }
+        let enabled = (target as? NSMenuItemValidation)?.validateMenuItem(item) ?? true
+        guard enabled else {
+            throw ScenarioCheckFailure(expected: "\(item.title) enabled", actual: "disabled")
+        }
+        NSApp.sendAction(action, to: target, from: item)
+    }
+
+    /// Types `text` as key presses into the window's focused view; `\n` presses Return.
+    func type(_ text: String, in window: NSWindow) {
+        for character in text {
+            let characters = character == "\n" ? "\r" : String(character)
+            for type in [NSEvent.EventType.keyDown, .keyUp] {
+                guard let event = keyEvent(type, characters: characters, modifiers: [], in: window) else { continue }
+                window.sendEvent(event)
+            }
+        }
+    }
+
+    private func keyEvent(
+        _ type: NSEvent.EventType,
+        characters: String,
+        modifiers: NSEvent.ModifierFlags,
+        in window: NSWindow
+    ) -> NSEvent? {
+        NSEvent.keyEvent(
+            with: type,
+            location: .zero,
+            modifierFlags: modifiers,
+            timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber,
+            context: nil,
+            characters: characters,
+            charactersIgnoringModifiers: characters,
+            isARepeat: false,
+            keyCode: KeyCodes.code(for: characters)
+        )
+    }
+
+    /// The enabled-or-not menu item whose key equivalent is `shortcut`.
+    private static func item(for shortcut: KeyShortcut, in menu: NSMenu) -> NSMenuItem? {
+        for item in menu.items {
+            if let submenu = item.submenu, let found = Self.item(for: shortcut, in: submenu) { return found }
+            if !item.keyEquivalent.isEmpty,
+                KeyShortcut(key: item.keyEquivalent, modifiers: item.keyEquivalentModifierMask) == shortcut
+            {
+                return item
+            }
+        }
+        return nil
+    }
+
+    /// The first object that handles `action` from the window's first responder on, as AppKit looks
+    /// for the target of a menu item when the window is key: views, the window, its controller and
+    /// delegate, then the app and its delegate.
+    private static func target(for action: Selector, in window: NSWindow) -> AnyObject? {
+        var responder: NSResponder? = window.firstResponder ?? window
+        while let current = responder {
+            if current.responds(to: action) { return current }
+            responder = current.nextResponder
+        }
+        let others: [AnyObject?] = [window.delegate, NSApp, NSApp.delegate]
+        return others.compactMap(\.self).first { $0.responds(to: action) }
+    }
+
+    // MARK: - Pointer
+
+    /// Right-clicks the middle of `view` through its window, as for a context menu: the press goes to
+    /// whatever the window finds there.
+    ///
+    /// A right click reaches a window of an app that is not active; for a left click see ``press(_:)``.
+    ///
+    /// - Throws: ``ScenarioCheckFailure`` when the view is in no window.
+    func rightClick(_ view: NSView) throws(ScenarioCheckFailure) {
+        guard let window = view.window else {
+            throw ScenarioCheckFailure(expected: "the view in a window", actual: "a view without one")
+        }
+        let location = view.convert(NSPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil)
+        for type in [NSEvent.EventType.rightMouseDown, .rightMouseUp] {
+            guard
+                let event = NSEvent.mouseEvent(
+                    with: type,
+                    location: location,
+                    modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber,
+                    context: nil,
+                    eventNumber: 0,
+                    clickCount: 1,
+                    pressure: 1
+                )
+            else { continue }
+            window.sendEvent(event)
+        }
+    }
+
+    /// Presses a button or a menu item as VoiceOver does.
+    ///
+    /// A left click through the window would do the same while the app is active; while it is not, AppKit
+    /// spends the first click on bringing the window forward, and the press never reaches the view.
+    ///
+    /// - Throws: ``ScenarioCheckFailure`` when the view is disabled or cannot be pressed.
+    func press(_ view: NSView) throws(ScenarioCheckFailure) {
+        guard view.accessibilityPerformPress() else {
+            let name = view.accessibilityLabel() ?? String(describing: Swift.type(of: view))
+            throw ScenarioCheckFailure(expected: "“\(name)” pressed", actual: "disabled or not pressable")
+        }
+    }
+}
+
+/// A key with its modifiers, compared as a menu compares its key equivalents: `N` with ⌘ is ⇧⌘N.
+struct KeyShortcut: Equatable, CustomStringConvertible {
+    let key: String
+    let modifiers: NSEvent.ModifierFlags
+
+    init(key: String, modifiers: NSEvent.ModifierFlags) {
+        var held = modifiers.intersection([.command, .option, .control, .shift])
+        let lower = key.lowercased()
+        if lower != key { held.insert(.shift) }
+        self.key = lower
+        self.modifiers = held
+    }
+
+    static func == (lhs: KeyShortcut, rhs: KeyShortcut) -> Bool {
+        lhs.key == rhs.key && lhs.modifiers.rawValue == rhs.modifiers.rawValue
+    }
+
+    var description: String {
+        let symbols: [(NSEvent.ModifierFlags, String)] = [
+            (.control, "⌃"), (.option, "⌥"), (.shift, "⇧"), (.command, "⌘"),
+        ]
+        return symbols.filter { modifiers.contains($0.0) }.map(\.1).joined() + key.uppercased()
+    }
+}
+
+/// Virtual key codes of the US layout: libghostty encodes a key by its code as well as its text.
+private enum KeyCodes {
+    private static let codes: [Character: UInt16] = [
+        "a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7, "c": 8, "v": 9, "b": 11, "q": 12,
+        "w": 13, "e": 14, "r": 15, "y": 16, "t": 17, "1": 18, "2": 19, "3": 20, "4": 21, "6": 22, "5": 23,
+        "=": 24, "9": 25, "7": 26, "-": 27, "8": 28, "0": 29, "]": 30, "o": 31, "u": 32, "[": 33, "i": 34,
+        "p": 35, "\r": 36, "l": 37, "j": 38, "'": 39, "k": 40, ";": 41, "\\": 42, ",": 43, "/": 44, "n": 45,
+        "m": 46, ".": 47, "\t": 48, " ": 49, "`": 50,
+    ]
+
+    static func code(for characters: String) -> UInt16 {
+        characters.lowercased().first.flatMap { codes[$0] } ?? 0
+    }
+}
