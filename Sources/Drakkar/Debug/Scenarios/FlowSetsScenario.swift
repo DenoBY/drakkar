@@ -119,6 +119,16 @@ enum FlowSetsScenario {
                 "nothing waiting for Allow on the page",
                 got: "a line waiting"
             )
+            // The line being edited stays in sight: its set shows its lines, the line is still open in it.
+            try s.check(
+                !s.ui.accessibleButtons("Collapse", in: settings).isEmpty
+                    && s.ui.accessibleButtons("Expand", in: settings).isEmpty,
+                "\(setName) expanded",
+                got: "collapsed"
+            )
+            let field = try s.ui.accessibleButton(after: "Set", in: settings)
+            try s.check(field.reads(setName), "the open line's Set: \(setName)", got: field.description)
+            _ = try s.ui.accessibleButton("Done", in: settings)
         }
 
         try await s.step("Click Done") {

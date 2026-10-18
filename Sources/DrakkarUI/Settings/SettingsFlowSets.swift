@@ -38,7 +38,7 @@ struct FlowSetBlockView: View {
     private var set: FlowSet { block.set }
     private var isDraft: Bool { flow.set(set.id) == nil }
     private var isOpen: Bool { state.openSet == set.id }
-    private var isExpanded: Bool { state.isExpanded(set.id, in: flow.slug) }
+    private var isExpanded: Bool { state.isExpanded(set.id, in: flow) }
     private var menu: String { FlowBlockMenu.prefix + set.id }
     private var addMenu: String { menu + FlowBlockMenu.addSuffix }
     private var isMenuOpen: Bool { model.openMenu == menu || model.openMenu == addMenu }
@@ -107,10 +107,10 @@ struct FlowSetBlockView: View {
             .accessibilityAddTraits(.isToggle)
             .accessibilityValue(set.enabled ? "on" : "off")
             HStack(spacing: DesignTokens.Space.s8) {
-                FlowChevron(isExpanded: isExpanded) { state.toggleExpanded(set.id, in: flow.slug) }
+                FlowChevron(isExpanded: isExpanded) { state.toggleExpanded(set.id, in: flow) }
                 Button {
                     model.openMenu = nil
-                    state.toggleExpanded(set.id, in: flow.slug)
+                    state.toggleExpanded(set.id, in: flow)
                 } label: {
                     Text(set.name.isEmpty ? "New set — give it a name" : set.name)
                         .font(fonts.body)

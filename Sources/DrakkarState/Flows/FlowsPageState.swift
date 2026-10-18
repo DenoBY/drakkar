@@ -232,6 +232,34 @@ package final class FlowsPageState {
         expandedSets.contains(Self.key(id, in: flow))
     }
 
+    /// Whether set `id` of the shown `flow` shows its lines: the user expanded it, or the open line is
+    /// one of them.
+    ///
+    /// The open line always stays in sight, however it got into the set: Show on a notice, its Set field,
+    /// an agent moving it.
+    package func isExpanded(_ id: String, in flow: Flow) -> Bool {
+        isExpanded(id, in: flow.slug) || setOfOpenLine(in: flow) == id
+    }
+
+    /// Shows or hides the lines of set `id` of the shown `flow`; hiding them closes its Name and About,
+    /// and the open line when it is one of them.
+    package func toggleExpanded(_ id: String, in flow: Flow) {
+        guard isExpanded(id, in: flow) else {
+            expandedSets.insert(Self.key(id, in: flow.slug))
+            return
+        }
+        if setOfOpenLine(in: flow) == id { open(nil) }
+        expandedSets.remove(Self.key(id, in: flow.slug))
+        if openSet == id { openSet(nil, in: flow.slug) }
+    }
+
+    /// The set of the open line of `flow`, a new one included.
+    private func setOfOpenLine(in flow: Flow) -> String? {
+        guard let openLine else { return nil }
+        let line = openLine == FlowsPage.draftID ? draft.map(\.line) : flow.line(openLine)
+        return line.flatMap(flow.setOf)
+    }
+
     /// Shows or hides the lines of set `id`; hiding them closes its Name and About too.
     package func toggleExpanded(_ id: String, in flow: String) {
         let key = Self.key(id, in: flow)
@@ -343,8 +371,8 @@ package final class FlowsPageState {
     /// The line to write for a save made on the page, `nil` when it must not be written.
     ///
     /// A new line gets its file name from its title on its first save, also when it closed before
-    /// its fields saved; later saves keep that name. The open line moved into a set by its Set field
-    /// stays in sight: the set shows its lines.
+    /// its fields saved; later saves keep that name. A set the user moves the open line into with its
+    /// Set field stays expanded after the line closes, as one made with New set… does.
     package func lineToSave(_ line: FlowLine, in flow: Flow) -> FlowLine? {
         let saved = resolved(line, in: flow)
         if let saved, saved.id == openLine, let set = saved.set, flow.line(saved.id)?.set != set {

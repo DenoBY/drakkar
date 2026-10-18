@@ -525,6 +525,51 @@ struct FlowsPageTests {
         #expect(!page.isExpanded("plan", in: "work"))
     }
 
+    @Test("Show on a notice opens a line of a collapsed set in sight; once it closes the set is as it was")
+    func shownLineInSet() {
+        var rule = FlowLine(id: "rule", title: "Rule", kind: .rule(text: "x"))
+        rule.set = "review"
+        let flow = Flow(slug: "work", name: "Work", lines: [rule], sets: [FlowSet(id: "review", name: "Review")])
+        let page = FlowsPageState()
+        #expect(!page.isExpanded("review", in: flow))
+        page.show(flow: "work", line: "rule")
+        #expect(page.isExpanded("review", in: flow))
+        page.open(nil)
+        #expect(!page.isExpanded("review", in: flow))
+    }
+
+    @Test("An open line an agent moves into a collapsed set, or a role's finish line, keeps its set expanded")
+    func movedOrFinishLineInSet() {
+        let sets = [FlowSet(id: "review", name: "Review")]
+        var rule = FlowLine(id: "rule", title: "Rule", kind: .rule(text: "x"))
+        let page = FlowsPageState()
+        page.open("rule")
+        #expect(!page.isExpanded("review", in: Flow(slug: "work", name: "Work", lines: [rule], sets: sets)))
+        rule.set = "review"
+        #expect(page.isExpanded("review", in: Flow(slug: "work", name: "Work", lines: [rule], sets: sets)))
+
+        var worker = Self.role("worker", "Worker")
+        worker.set = "review"
+        let done = FlowLine(id: "done", title: "", kind: .roleDone(FlowRoleDone(role: "worker", command: "x")))
+        page.open("done")
+        #expect(page.isExpanded("review", in: Flow(slug: "work", name: "Work", lines: [worker, done], sets: sets)))
+    }
+
+    @Test("Collapsing the set of the open line closes the line; the set then stays collapsed")
+    func collapseWithOpenLine() {
+        var rule = FlowLine(id: "rule", title: "Rule", kind: .rule(text: "x"))
+        rule.set = "review"
+        let flow = Flow(slug: "work", name: "Work", lines: [rule], sets: [FlowSet(id: "review", name: "Review")])
+        let page = FlowsPageState()
+        page.toggleExpanded("review", in: flow)
+        page.open("rule")
+        page.toggleExpanded("review", in: flow)
+        #expect(page.openLine == nil)
+        #expect(!page.isExpanded("review", in: flow))
+        page.toggleExpanded("review", in: flow)
+        #expect(page.isExpanded("review", in: flow))
+    }
+
     @Test("A new line whose title is typed and closed with Done is saved under that title")
     func titleThenDone() async throws {
         let flowStore = FakeFlowStore([Flow(slug: "work", name: "Work")])
