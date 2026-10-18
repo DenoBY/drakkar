@@ -1,0 +1,128 @@
+import AppKit
+import DrakkarCore
+import DrakkarState
+import DrakkarUI
+import Foundation
+
+/// An agent that ends its turn while its background subagents run waits for them: `waiting · N agents`
+/// with a blue ring, no notice; a subagent's question needs the user at once; one "Finished" when the
+/// last is done (`Main.dc.html`, "waiting · N agents").
+///
+/// The stand-in claude sends no hooks: its agents' events are sent as the hook server hands them over.
+enum WaitingAgentsScenario {
+    static let scenario = Scenario(
+        summary:
+            "A claude tab out of sight stops with two background agents: waiting · 2 agents, a blue ring, ○ 1 waiting, "
+            + "no notice; one agent asks — needs you at once; the last one done — one Finished"
+    ) { s in
+        let repo = try await s.prepare("Make the repository backend on main") {
+            try await s.disk.makeGitRepository("backend")
+        }
+        let window = try await s.openProject(repo)
+        let project = try s.ui.project(at: repo)
+
+        var claudes: [PaneModel] = []
+        for count in 1...2 {
+            try await s.step("Choose File › New Claude Tab (tab \(count))", within: .seconds(30)) {
+                try s.user.choose("File", "New Claude Tab", in: window)
+            } expect: {
+                let pane = try s.runningClaude(in: project)
+                try s.check(!claudes.contains { $0 === pane }, "a new claude pane", got: "the one before")
+                if claudes.count < count { claudes.append(pane) }
+            }
+        }
+        let agent = claudes[0]
+        let tab = try s.found(project.tab(of: agent), "the first claude tab")
+
+        try await s.prepare("The user looks at the window: a scenario's app never becomes active by itself") {
+            s.app.store.isActive = true
+            s.app.store.keyWindowID = s.app.store.window(of: project)?.id
+        }
+        try await s.prepare("The claude of tab 2 is up and idle (SessionStart)") {
+            send(.sessionStart, from: claudes[1], s: s)
+        }
+        try await s.prepare("The claude of tab 1 starts two background agents and stops (SubagentStart ×2, Stop)") {
+            send(.userPromptSubmit, source: "user", from: agent, s: s)
+            send(.subagentStart, subagent: "a1", from: agent, s: s)
+            send(.subagentStart, subagent: "a2", from: agent, s: s)
+            send(.stop, from: agent, s: s)
+        }
+        try await s.step("Look at the tab row, the status bar and the dots") {
+        } expect: {
+            _ = try s.ui.label("waiting · 2 agents", in: window)
+            _ = try s.ui.label("○ 1 waiting", in: window)
+            let rings = s.ui.views(in: window).compactMap { $0 as? StatusDotView }.filter { $0.style == .workingRing }
+            // The tab in the strip, its row, the YOUR BRANCH row, the project tab and Workspaces.
+            try ScenarioCheckFailure.requireEqual(rings.count, 5, "blue rings")
+            try s.check(s.app.store.notices.isEmpty, "no notice", got: "\(s.app.store.notices.map(\.body))")
+            let unseen = project.unseenEvent(of: tab)
+            try s.check(unseen == nil, "no unseen event", got: "\(String(describing: unseen))")
+        }
+        await s.shot("waiting-two", of: window)
+
+        try await s.prepare("Background agent a2 asks to run Bash (PermissionRequest)") {
+            send(.permissionRequest, subagent: "a2", tool: "Bash", from: agent, s: s)
+        }
+        try await s.step("Look at the notice") {
+        } expect: {
+            let notice = try s.ui.label("backend · main · tab 1", in: window)
+            _ = try s.ui.label("Waiting for your confirmation · Bash", in: window, inside: notice.superview)
+            try ScenarioCheckFailure.requireEqual(agent.status, AgentStatus.needsYou, "the agent's status")
+        }
+
+        try await s.prepare("The user allows it; a2 runs Bash, a1 finishes (PostToolUse, SubagentStop)") {
+            send(.postToolUse, subagent: "a2", tool: "Bash", from: agent, s: s)
+            send(.subagentStop, subagent: "a1", from: agent, s: s)
+        }
+        try await s.step("Look at the tab row") {
+        } expect: {
+            _ = try s.ui.label("waiting · 1 agent", in: window)
+            try ScenarioCheckFailure.requireEqual(agent.status, AgentStatus.waitingForAgents(1), "the agent's status")
+        }
+
+        try await s.prepare(
+            "a2 finishes; claude takes up the results and stops (SubagentStop, UserPromptSubmit, Stop)"
+        ) {
+            send(.subagentStop, subagent: "a2", from: agent, s: s)
+            send(.userPromptSubmit, source: "system", from: agent, s: s)
+            send(.stop, from: agent, s: s)
+        }
+        try await s.step("Look at the notice, the tab row and the project tab") {
+        } expect: {
+            let notice = try s.ui.label("backend · main · tab 1", in: window)
+            _ = try s.ui.label("Finished", in: window, inside: notice.superview)
+            try ScenarioCheckFailure.requireEqual(s.ui.labels("Finished", in: window).count, 1, "Finished notices")
+            try ScenarioCheckFailure.requireEqual(project.unseenEvent(of: tab), AgentStatus.done, "the event of tab 1")
+            try s.check(
+                s.ui.labels("○ 1 waiting", in: window).isEmpty,
+                "no waiting count in the status bar",
+                got: "still there"
+            )
+            try UnseenRingScenario.requireRings(2, in: window, s: s)
+        }
+        await s.shot("finished", of: window)
+    }
+
+    /// Sends the hook event `name` from the claude of `pane`, or from its subagent `subagent`, as the hook
+    /// server hands it over.
+    @MainActor
+    private static func send(
+        _ name: HookEvent.Name,
+        subagent: String? = nil,
+        tool: String? = nil,
+        source: String? = nil,
+        from pane: PaneModel,
+        s: ScenarioContext
+    ) {
+        s.app.store.handle(
+            HookEvent(
+                name: name,
+                sessionID: pane.sessionID ?? "session",
+                agentID: pane.agentID,
+                subagentID: subagent,
+                toolName: tool,
+                source: source
+            )
+        )
+    }
+}

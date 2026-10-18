@@ -81,7 +81,7 @@ extension ReviewStore {
                     checked: checked,
                     revision: "HEAD",
                     head: targetFacts?.status.head.map { String($0.prefix(7)) },
-                    busyAgent: status == .working || status == .needsYou ? status : nil,
+                    busyAgent: status?.isBusy == true ? status : nil,
                     shown: shown
                 )
             )

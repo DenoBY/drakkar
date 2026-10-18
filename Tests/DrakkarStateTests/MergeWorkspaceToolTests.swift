@@ -227,6 +227,29 @@ struct MergeWorkspaceToolTests {
         #expect(pane.retirement != nil)
     }
 
+    @Test("Deleting its own workspace waits for the agent's background subagents too: their results wake it")
+    func ownDeleteAfterBackgroundAgents() async throws {
+        let fixture = try await fixture()
+        let agent = fixture.ownAgent
+        let app = fixture.disk.app
+        app.handle(HookEvent(name: .userPromptSubmit, sessionID: "ws", agentID: agent, source: "user"))
+        let result = await merge(fixture, ["delete": true], by: agent)
+        #expect(result.text.contains("Deleted when this turn ends."), "\(result.text)")
+        app.handle(HookEvent(name: .subagentStart, sessionID: "ws", agentID: agent, subagentID: "a1"))
+        app.handle(HookEvent(name: .stop, sessionID: "ws", agentID: agent))
+        // Longer than the turn's settle: the deletion would have run by now.
+        try await Task.sleep(for: ReviewStore.turnSettle + .milliseconds(500))
+        #expect(fixture.disk.exists(fixture.workspace.path))
+        #expect(fixture.review.deferredDeletes[agent] != nil)
+
+        // The subagent ends; Claude Code wakes the agent with its result, which keeps the deletion waiting.
+        app.handle(HookEvent(name: .subagentStop, sessionID: "ws", agentID: agent, subagentID: "a1"))
+        app.handle(HookEvent(name: .userPromptSubmit, sessionID: "ws", agentID: agent, source: "system"))
+        #expect(fixture.review.deferredDeletes[agent] != nil)
+        app.handle(HookEvent(name: .stop, sessionID: "ws", agentID: agent))
+        #expect(await eventuallyOnDisk { !fixture.disk.exists(fixture.workspace.path) })
+    }
+
     @Test("Its own workspace deferred to the turn's end stays when work appeared meanwhile, with a notice")
     func ownDeleteAfterTurnKept() async throws {
         let fixture = try await fixture()

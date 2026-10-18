@@ -67,7 +67,8 @@ package struct HookEvent: Sendable, Hashable {
     package var error: String?
     /// Details of a `StopFailure`, such as `429 Too Many Requests`.
     package var errorDetails: String?
-    /// Why the session started: `startup`, `resume`, `clear`, `compact`, `fork`.
+    /// Why the session started: `startup`, `resume`, `clear`, `compact`, `fork`; on `UserPromptSubmit`,
+    /// who wrote the prompt: `user`, `sdk`, or `system` and others for one Claude Code injected.
     package var source: String?
     /// Why the session ended: `clear`, `logout`, `prompt_input_exit`, `other`.
     package var reason: String?
@@ -183,6 +184,14 @@ package struct HookEvent: Sendable, Hashable {
         case .sessionStart, .sessionEnd, .notification, .subagentStart, .subagentStop, .other:
             nil
         }
+    }
+
+    /// True for a `UserPromptSubmit` Claude Code made itself, such as the result of a background
+    /// subagent that wakes the agent (`source` `system`); the user's own (`user`, `sdk`, or no `source`
+    /// from a Claude Code that does not send it yet) is not.
+    package var isInjectedPrompt: Bool {
+        guard name == .userPromptSubmit, let source else { return false }
+        return source != "user" && source != "sdk"
     }
 
     /// Top-level string fields of the hook input, and those of `tool_response`; other objects such as

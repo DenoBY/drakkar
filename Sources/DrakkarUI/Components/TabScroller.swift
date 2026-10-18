@@ -76,8 +76,9 @@ enum StripScroll {
         if let top = hiddenStatus(statuses) {
             let count = statuses.count(where: { $0.rollupRank == top.rollupRank })
             // Error, exited and not found share a rank; several of them read as errors, as in the
-            // status bar.
-            let word = top.isFailure && count > 1 ? "errors" : top.word
+            // status bar. Agents waiting for theirs read as the status bar counts them.
+            let word =
+                top.isFailure && count > 1 ? "errors" : top.isWaitingForAgents ? "waiting" : top.word
             text += ", \(count) \(word)"
         }
         return text

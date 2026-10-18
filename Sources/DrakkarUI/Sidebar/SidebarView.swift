@@ -351,9 +351,9 @@ package final class StatusBarView: Surface {
     private func countItems(_ counts: AgentCounts) -> [NSAttributedString] {
         let font = DesignTokens.Text.monoSmall.nsFont
         var items: [NSAttributedString] = []
-        func add(_ color: RGBA, _ words: String) {
+        func add(_ color: RGBA, _ words: String, glyph: String = "●") {
             let text = NSMutableAttributedString(
-                string: "● ",
+                string: glyph + " ",
                 attributes: [.font: font, .foregroundColor: color.nsColor]
             )
             text.append(
@@ -365,6 +365,8 @@ package final class StatusBarView: Surface {
             items.append(text)
         }
         if counts.working > 0 { add(Theme.Color.statusWorking, "\(counts.working) working") }
+        // The ring of the dot: the agents' turns are over, their background subagents work.
+        if counts.waiting > 0 { add(Theme.Color.statusWorking, "\(counts.waiting) waiting", glyph: "○") }
         if counts.needsYou > 0 { add(Theme.Color.statusWaiting, "\(counts.needsYou) needs you") }
         if counts.failures.count == 1, let word = counts.failures.first {
             add(Theme.Color.statusError, "1 \(word)")

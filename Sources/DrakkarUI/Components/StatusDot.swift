@@ -2,7 +2,7 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// How a status dot looks: a filled colour, the idle ring, or nothing.
+/// How a status dot looks: a filled colour, a ring, or nothing.
 package enum DotStyle: Sendable, Hashable {
     case working
     case waiting
@@ -10,6 +10,8 @@ package enum DotStyle: Sendable, Hashable {
     case error
     /// A ring without fill: the agent is idle or stopped.
     case idle
+    /// The idle ring in the working colour: the agent's turn is over, its background subagents work.
+    case workingRing
     /// Takes the space but draws nothing.
     case hidden
 
@@ -20,16 +22,18 @@ package enum DotStyle: Sendable, Hashable {
         case .waiting: Theme.Color.statusWaiting
         case .done: Theme.Color.statusDone
         case .error: Theme.Color.statusError
-        case .idle, .hidden: nil
+        case .idle, .workingRing, .hidden: nil
         }
     }
 }
 
 extension AgentStatus {
-    /// The dot of this status: working blue, needs you yellow, done green, errors red, idle ring.
+    /// The dot of this status: working blue, needs you yellow, done green, errors red, idle ring; a blue
+    /// ring while the agent waits for its background subagents.
     package var dotStyle: DotStyle {
         switch self {
         case .working: .working
+        case .waitingForAgents: .workingRing
         case .needsYou: .waiting
         case .done: .done
         case .error, .exited, .notFound: .error
@@ -101,11 +105,11 @@ package final class StatusDotView: NSView {
                 fill.nsColor.setStroke()
                 ring.stroke()
             }
-        } else if style == .idle {
+        } else if style == .idle || style == .workingRing {
             let inset = Metrics.idleRingWidth / 2
             let ring = NSBezierPath(ovalIn: rect.insetBy(dx: inset, dy: inset))
             ring.lineWidth = Metrics.idleRingWidth
-            ringColor.nsColor.setStroke()
+            (style == .workingRing ? Theme.Color.statusWorking : ringColor).nsColor.setStroke()
             ring.stroke()
         }
     }

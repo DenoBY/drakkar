@@ -436,6 +436,8 @@ package enum ProjectNotice: Sendable, Hashable {
 /// Totals for the status bar.
 package struct AgentCounts: Sendable, Hashable {
     package var working = 0
+    /// Agents whose turn is over while their background subagents work.
+    package var waiting = 0
     package var needsYou = 0
     /// Words of the red states, one per agent: `exited`, `not found`.
     package var failures: [String] = []

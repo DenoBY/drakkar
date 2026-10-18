@@ -131,7 +131,8 @@ extension AgentWorkspaceBroker {
         let panes = project.tabs(for: workspace).flatMap(\.orderedPanes).filter { $0.kind == .claude }
         guard !panes.isEmpty else { return "not running" }
         switch AgentStatus.rollup(panes.map(\.displayStatus)) {
-        case .working: return "working"
+        // Its turn is over, but its background subagents still work.
+        case .working, .waitingForAgents: return "working"
         case .needsYou: return "waiting"
         case .done: return "done"
         case .idle, .stopped: return "idle"

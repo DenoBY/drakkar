@@ -58,18 +58,23 @@ package enum AgentStatus: Sendable, Hashable, Codable {
     case idle
     case working
     case needsYou
+    /// The agent ended its turn (`Stop`) while this many of its background subagents still run:
+    /// `waiting · 2 agents`, no notice yet.
+    case waitingForAgents(Int)
     case done
     case error
     case exited(code: Int32)
     case notFound
     case stopped
 
-    /// Rank used to roll several statuses into one dot: error > needs you > working > done.
+    /// Rank used to roll several statuses into one dot: error > needs you > working > waiting for
+    /// agents > done.
     package var rollupRank: Int {
         switch self {
-        case .error, .exited, .notFound: 4
-        case .needsYou: 3
-        case .working: 2
+        case .error, .exited, .notFound: 5
+        case .needsYou: 4
+        case .working: 3
+        case .waitingForAgents: 2
         case .done: 1
         case .idle, .stopped: 0
         }

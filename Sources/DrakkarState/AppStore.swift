@@ -140,6 +140,9 @@ package final class AppStore {
     @ObservationIgnored var reservedWorkspaceNames: Set<String> = []
     /// How many names of ``reservedWorkspaceNames`` were given back.
     @ObservationIgnored var releasedWorkspaceNames = 0
+    /// How long an agent whose last background subagent stopped has to take up its result before its
+    /// turn counts as over; Claude Code wakes it within a second.
+    @ObservationIgnored var agentWakeGrace = Duration.seconds(3)
 
     private static let log = Logger(subsystem: "dev.drakkar", category: "app")
     private static let saveDelay = Duration.seconds(1)
@@ -627,23 +630,54 @@ package final class AppStore {
         }
         // An agent's child that stopped working may be merged into its parent already.
         if event.name == .stop { project.scheduleMergeChecks(after: [project.workspace(of: tab)]) }
-        followDeferredDelete(event, agentID: agentID, in: project)
+        followDeferredDelete(event, of: pane, in: project)
         followSubagentCopies(event)
         if wasInShell != pane.isInShell { scheduleSave() }
         statusChanged(of: pane, in: tab, of: project, from: before)
+        if pane.status == .waitingForAgents(0), before != pane.status { awaitWake(of: pane) }
     }
 
     /// Deletes a workspace its own agent merged with `delete` once that agent's turn is over (Stop,
-    /// StopFailure); a new prompt or the end of the session first means the turn ended otherwise.
-    private func followDeferredDelete(_ event: HookEvent, agentID: String, in project: ProjectStore) {
-        guard let review = project.review, review.deferredDeletes[agentID] != nil else { return }
+    /// StopFailure) and no background subagent of it runs; the user's new prompt or the end of the
+    /// session first means the turn ended otherwise.
+    private func followDeferredDelete(_ event: HookEvent, of pane: PaneModel, in project: ProjectStore) {
+        let agentID = pane.agentID
+        guard event.subagentID == nil, let review = project.review, review.deferredDeletes[agentID] != nil
+        else { return }
         switch event.name {
+        case .stop where !pane.subagents.running.isEmpty, .stopFailure where !pane.subagents.running.isEmpty:
+            // Deleting the workspace would end them: the last one's end ends the turn (``awaitWake(of:)``),
+            // or the agent's next Stop after it takes up their results.
+            break
         case .stop, .stopFailure:
             Task { await review.runDeferredDelete(afterTurnOf: agentID) }
-        case .userPromptSubmit, .sessionEnd:
+        case .userPromptSubmit where !event.isInjectedPrompt, .sessionEnd:
             review.dropDeferredDelete(of: agentID)
         default:
             break
+        }
+    }
+
+    /// Ends the turn of an agent whose last background subagent stopped, unless the agent takes up the
+    /// result within ``agentWakeGrace``: Claude Code wakes it with an injected prompt, and its next
+    /// Stop ends the turn instead, with the one "Finished".
+    private func awaitWake(of pane: PaneModel) {
+        let agentID = pane.agentID
+        // Every later status of the pane's hooks has a later date: this wait is over then.
+        let since = pane.hookStatusDate
+        Task { [weak self] in
+            guard let self else { return }
+            try? await Task.sleep(for: agentWakeGrace)
+            // Re-check after the wait: the agent may work again, the tab may have closed.
+            guard let place = place(ofAgent: agentID), place.pane.status == .waitingForAgents(0),
+                place.pane.hookStatusDate == since
+            else { return }
+            let before = place.pane.displayStatus
+            place.pane.finishWaiting()
+            statusChanged(of: place.pane, in: place.tab, of: place.project, from: before)
+            if let review = place.project.review, review.deferredDeletes[agentID] != nil {
+                await review.runDeferredDelete(afterTurnOf: agentID)
+            }
         }
     }
 
@@ -1060,12 +1094,9 @@ extension PaneModel {
     /// Updates status, session and title from one of the agent's hook events.
     func apply(_ event: HookEvent) {
         isStarting = false
-        if let status = event.agentStatus {
-            self.status = status
-            hookStatusDate = event.receivedAt ?? Date()
-            lastActivity = hookStatusDate
-            if status == .working { isQuietAfterRestore = false }
-        }
+        applyStatus(of: event)
+        // What a subagent runs is not the agent's; its question set its own detail.
+        if event.subagentID != nil { return }
         switch event.name {
         case .sessionStart:
             sessionID = event.sessionID
