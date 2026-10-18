@@ -4,8 +4,10 @@ import DrakkarState
 
 /// CHANGED FILES in the sidebar of the Review mode: the header and a ``ChangedFilesTree`` of the changed
 /// files with note counts and line counts; under it AGENT FILES, the agent files a workspace changed,
-/// while it has any (`Git.dc.html`, "Агентские файлы идут с merge").
+/// while it has any (`Git.dc.html`, "Агентские файлы идут с merge"): one row, closed until opened, and open
+/// a flat list of at most five rows, so CHANGED FILES keeps the rest of the height.
 ///
+/// The arrows go on from the last row of CHANGED FILES to the AGENT FILES row and its files.
 /// A file shows in the diff as the keyboard reaches it; →, Return and Tab on a file hand the keyboard to
 /// the diff. A right-click on a row or on the header opens its menu; ⌥⌘Z rolls back the current row.
 package final class ReviewFileList: Surface {
@@ -23,8 +25,13 @@ package final class ReviewFileList: Surface {
     }
     /// Whether the file ``onSelect`` reports was clicked rather than reached by the keyboard.
     var selectedByClick: Bool { (picker ?? tree).selectedByClick }
-    /// Carry agent files in the header of AGENT FILES.
-    var onCarryAgentFiles: (() -> Void)?
+    /// Carry agent files in the row of AGENT FILES.
+    var onCarryAgentFiles: (() -> Void)? {
+        get { agentHeader.onCarry }
+        set { agentHeader.onCarry = newValue }
+    }
+    /// AGENT FILES was opened or closed.
+    var onAgentFilesFold: ((Bool) -> Void)?
     /// The menu of a file, a folder or the header (`.all`).
     var menuEntries: ((ReviewScope) -> [MenuEntry])? {
         get { tree.menuEntries }
@@ -51,6 +58,7 @@ package final class ReviewFileList: Surface {
         set {
             tree.onEnterDiff = newValue
             agentTree.onEnterDiff = newValue
+            agentHeader.onEnterDiff = newValue
         }
     }
     /// Keys the tree does not use, such as the diff's own keys; true when handled.
@@ -59,6 +67,7 @@ package final class ReviewFileList: Surface {
         set {
             tree.onOtherKey = newValue
             agentTree.onOtherKey = newValue
+            agentHeader.onOtherKey = newValue
         }
     }
     /// The UNVERSIONED group was opened or closed.
@@ -74,18 +83,17 @@ package final class ReviewFileList: Surface {
     private let tree = ChangedFilesTree()
     /// The tree whose row was picked last: its click or key selected the file.
     private weak var picker: ChangedFilesTree?
-    private let agentHeader = TextLabel("AGENT FILES", style: DesignTokens.Text.labelCaps, color: Theme.Color.textMuted)
-    private let agentCount = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
-    private let carry = ChromeButton("Carry agent files", style: .link)
+    private let agentHeader = AgentFilesHeader()
     private let agentScrollView = ChromeScrollView()
     private let agentTree = ChangedFilesTree()
     /// What the list shows: changed files, agent files, or both.
     private var shows = (files: true, agentFiles: false)
+    /// True while AGENT FILES lists its files.
+    private var agentFilesOpen = false
 
     init() {
         super.init()
-        carry.textFont = DesignTokens.Text.caption.nsFont
-        carry.onPress = { [weak self] in self?.onCarryAgentFiles?() }
+        wireAgentFiles()
         agentScrollView.drawsBackground = false
         agentScrollView.hasVerticalScroller = true
         agentScrollView.autohidesScrollers = true
@@ -104,10 +112,43 @@ package final class ReviewFileList: Surface {
         noFiles.isHidden = true
         controls.update(TreeFolds(canExpand: false, canCollapse: false))
         [header, count, controls, noFiles, scrollView].forEach(addSubview)
-        [agentHeader, agentCount, carry, agentScrollView].forEach {
+        [agentHeader, agentScrollView].forEach {
             $0.isHidden = true
             addSubview($0)
         }
+    }
+
+    /// The fold of AGENT FILES and the arrows across the two sections.
+    private func wireAgentFiles() {
+        agentTree.isFlat = true
+        agentHeader.onFold = { [weak self] isOpen in
+            guard let self else { return }
+            setAgentFilesOpen(isOpen)
+            onAgentFilesFold?(isOpen)
+        }
+        tree.onPastEdge = { [weak self] edge in
+            guard let self, edge == .bottom, shows.agentFiles else { return }
+            agentHeader.takeFocus()
+        }
+        agentHeader.onLeave = { [weak self] edge in
+            guard let self else { return }
+            switch edge {
+            case .top: if shows.files { tree.takeFocus(at: .bottom) }
+            case .bottom: if agentFilesOpen { agentTree.takeFocus(at: .top) }
+            }
+        }
+        agentTree.onPastEdge = { [weak self] edge in
+            if edge == .top { self?.agentHeader.takeFocus() }
+        }
+    }
+
+    /// Shows AGENT FILES open or closed at once; the owner is told and shows the same back.
+    private func setAgentFilesOpen(_ isOpen: Bool) {
+        guard agentFilesOpen != isOpen else { return }
+        agentFilesOpen = isOpen
+        agentHeader.fold(isOpen)
+        agentScrollView.isHidden = !isOpen
+        needsLayout = true
     }
 
     @available(*, unavailable)
@@ -145,6 +186,7 @@ package final class ReviewFileList: Surface {
         if shows.files != showsFiles {
             shows.files = showsFiles
             [header, count, controls].forEach { $0.isHidden = !showsFiles }
+            agentHeader.canFold = showsFiles
             needsLayout = true
         }
     }
@@ -154,20 +196,34 @@ package final class ReviewFileList: Surface {
     ///
     /// Call before ``show(_:tracked:selected:notes:drafts:unversionedOpen:isLoading:)``, which hides
     /// CHANGED FILES when only agent files changed.
-    func showAgentFiles(_ files: [ReviewFile], conflicts: Set<String>, selected: String?, notes: [String: Int]) {
+    ///
+    /// - Parameters:
+    ///   - files: The changed agent files, in the order the section lists them.
+    ///   - conflicts: Paths of the files not carried.
+    ///   - selected: The file in the diff.
+    ///   - notes: Notes per path.
+    ///   - drafts: The pencil's hint of each path with a note draft.
+    ///   - isOpen: True when the section lists its files; closed it is one row.
+    func showAgentFiles(
+        _ files: [ReviewFile],
+        conflicts: Set<String>,
+        selected: String?,
+        notes: [String: Int],
+        drafts: [String: String] = [:],
+        isOpen: Bool
+    ) {
         let isShown = !files.isEmpty
-        if shows.agentFiles != isShown {
+        if shows.agentFiles != isShown || agentFilesOpen != isOpen {
             shows.agentFiles = isShown
-            [agentHeader, agentCount, carry, agentScrollView].forEach { $0.isHidden = !isShown }
+            agentFilesOpen = isOpen
+            agentHeader.isHidden = !isShown
+            agentScrollView.isHidden = !isShown || !isOpen
             needsLayout = true
         }
         guard isShown else { return }
-        let total = "\(files.count)"
-        if agentCount.stringValue != total {
-            agentCount.stringValue = total
-            needsLayout = true
-        }
-        agentTree.show(files, selected: selected, notes: notes, conflicts: conflicts)
+        let notCarried = files.filter { conflicts.contains($0.path) }.count
+        agentHeader.show(count: files.count, conflicts: notCarried, isOpen: isOpen)
+        agentTree.show(files, selected: selected, notes: notes, drafts: drafts, conflicts: conflicts)
     }
 
     /// Lays the section out again when a tree grows or shrinks: it sits right under the changed files.
@@ -237,35 +293,27 @@ package final class ReviewFileList: Surface {
         layoutAgentFiles(top: shows.files ? top : headerTop, room: shows.files ? room : room + top - headerTop)
     }
 
-    /// CHANGED FILES as tall as its rows, AGENT FILES under it; when both do not fit, each scrolls, the
-    /// agent files taking at most half.
+    /// CHANGED FILES as tall as its rows, the AGENT FILES row under it and, open, at most five of its
+    /// files; CHANGED FILES scrolls in what the section leaves.
     private func layoutAgentFiles(top: CGFloat, room: CGFloat) {
         typealias Dims = ReviewMetrics
         let padding = Dims.filesPadding
         let inner = bounds.width - padding * 2
-        let textInset = padding + Dims.fileRowPadding
         let sectionTop = shows.files ? Dims.agentFilesGap : 0
-        let head = sectionTop + Dims.fileRowHeight + Dims.filesHeaderBottom
-        let agentRows = min(agentTree.contentHeight, max(0, room / 2 - head))
-        let filesHeight = shows.files ? min(tree.contentHeight, max(0, room - head - agentRows)) : 0
+        let step = Dims.fileRowHeight + Dims.fileRowGap
+        let cap = CGFloat(Dims.agentFilesRows) * step
+        let agentRows = agentFilesOpen ? min(agentTree.contentHeight, cap) : 0
+        let rowsGap = agentFilesOpen ? Dims.filesHeaderBottom : 0
+        let section = sectionTop + Dims.fileRowHeight + rowsGap + agentRows
+        let filesHeight = shows.files ? min(tree.contentHeight, max(0, room - section)) : 0
         scrollView.frame = NSRect(x: padding, y: top, width: inner, height: filesHeight)
         tree.resize(width: scrollView.contentSize.width)
         let headerTop = top + filesHeight + sectionTop
-        let headerWidth = agentHeader.fittingWidth
-        place(agentHeader, x: textInset, top: headerTop, height: Dims.fileRowHeight, width: headerWidth)
-        let countX = textInset + headerWidth + Dims.filesCountGap
-        place(agentCount, x: countX, top: headerTop, height: Dims.fileRowHeight, width: agentCount.fittingWidth)
-        let carryWidth = carry.intrinsicContentSize.width
-        place(
-            carry,
-            x: padding + inner - Dims.fileRowPadding - carryWidth,
-            top: headerTop,
-            height: Dims.fileRowHeight,
-            width: carryWidth
-        )
-        let rowsTop = headerTop + Dims.fileRowHeight + Dims.filesHeaderBottom
-        let rowsHeight = max(agentRows, min(agentTree.contentHeight, room - (rowsTop - top)))
-        agentScrollView.frame = NSRect(x: padding, y: rowsTop, width: inner, height: max(0, rowsHeight))
+        agentHeader.frame = NSRect(x: padding, y: headerTop, width: inner, height: Dims.fileRowHeight)
+        let rowsTop = headerTop + Dims.fileRowHeight + rowsGap
+        // A panel too low for the section cuts its rows, never the row of AGENT FILES.
+        let rowsHeight = max(0, min(agentRows, top + room - rowsTop))
+        agentScrollView.frame = NSRect(x: padding, y: rowsTop, width: inner, height: rowsHeight)
         agentTree.resize(width: agentScrollView.contentSize.width)
     }
 }
