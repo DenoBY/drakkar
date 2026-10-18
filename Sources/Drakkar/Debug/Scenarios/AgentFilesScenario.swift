@@ -17,7 +17,8 @@ enum AgentFilesScenario {
 
     static let scenario = Scenario(
         summary:
-            "A workspace edits its own CLAUDE.md: Review lists it under AGENT FILES; Carry agent files takes it to main; "
+            "A workspace edits its own CLAUDE.md: Review lists it under AGENT FILES, one closed row beside code until "
+            + "clicked; Carry agent files takes it to main; "
             + "Delete of a new edit needs the tick; Merge with Delete keeps a workspace whose agent files cannot be read"
     ) { s in
         let repo = try await s.prepare("Make shop that keeps \(file) out of git, with a \(file)") {
@@ -56,6 +57,7 @@ enum AgentFilesScenario {
             try ScenarioCheckFailure.requireEqual(shown.diff.change.path, file, "the file in the diff")
         }
         await s.shot("agent-files", of: window)
+        try await foldBesideCode(made, window: window, s: s)
 
         var sawNotice = false
         try await s.step("Click Carry agent files") {
@@ -74,6 +76,41 @@ enum AgentFilesScenario {
 
         try await deleteWithEdits(made, repo: repo, window: window, s: s)
         try await keptAfterMerge(repo: repo, window: window, project: project, s: s)
+    }
+
+    static let ignore = ".gitignore"
+    static let ignored = "CLAUDE.md\n.claude/\n"
+
+    /// Beside a code change AGENT FILES is one closed row with Carry agent files; a click lists its files
+    /// flat, `CLAUDE.md` among them (`Git.dc.html`, "Агентские файлы идут с merge").
+    private static func foldBesideCode(_ made: WorkspaceModel, window: NSWindow, s: ScenarioContext) async throws {
+        try await s.prepare("claude in the workspace also edits its \(ignore)") {
+            try s.disk.write(ignored + "# Local notes\n", to: ignore, in: made.path)
+        }
+
+        try await s.step("Look at AGENT FILES beside \(ignore)") {
+        } expect: {
+            _ = try s.ui.changedFileRow(ignore, in: window)
+            let row = try s.ui.agentFilesRow(in: window)
+            try ScenarioCheckFailure.requireEqual(row.accessibilityValue() as? String, "closed", "AGENT FILES")
+            _ = try s.ui.button("Carry agent files", in: window)
+            try s.check((try? s.ui.changedFileRow(file, in: window)) == nil, "no \(file) row", got: "listed")
+        }
+        await s.shot("agent-files-closed", of: window)
+
+        try await s.step("Click AGENT FILES") {
+            try s.user.press(try s.ui.agentFilesRow(in: window))
+        } expect: {
+            let row = try s.ui.agentFilesRow(in: window)
+            try ScenarioCheckFailure.requireEqual(row.accessibilityValue() as? String, "open", "AGENT FILES")
+            _ = try s.ui.changedFileRow(file, in: window)
+            _ = try s.ui.changedFileRow(ignore, in: window)
+        }
+        await s.shot("agent-files-open", of: window)
+
+        try await s.prepare("claude puts its \(ignore) back") {
+            try s.disk.write(ignored, to: ignore, in: made.path)
+        }
     }
 
     static let skill = ".claude/skills/build/SKILL.md"

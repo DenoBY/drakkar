@@ -169,6 +169,14 @@ extension UIProbe {
         return row
     }
 
+    /// The AGENT FILES row of Review's sidebar; its VoiceOver value says whether it is open.
+    func agentFilesRow(in window: NSWindow) throws(ScenarioCheckFailure) -> AgentFilesHeader {
+        guard let row = views(in: window).compactMap({ $0 as? AgentFilesHeader }).first else {
+            throw ScenarioCheckFailure(expected: "the AGENT FILES row", actual: summary(of: window))
+        }
+        return row
+    }
+
     /// The diff on screen in `window`.
     func diffView(in window: NSWindow) throws(ScenarioCheckFailure) -> DiffView {
         guard let diff = views(in: window).compactMap({ $0 as? DiffView }).first else {

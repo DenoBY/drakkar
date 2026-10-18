@@ -10,6 +10,8 @@ import DrakkarState
 /// A click puts the keyboard here: arrows move through the rows. The current row is bright while the tree
 /// has the keyboard and dim otherwise. A right-click on a row opens its menu. Folders start open and the
 /// folds are not kept.
+///
+/// ``isFlat`` lists the files without folder rows, each with its folder after the name: AGENT FILES.
 package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
     /// A file was clicked, or reached by the keyboard when `selectsOnMove` is on.
     var onSelect: ((String) -> Void)?
@@ -37,6 +39,10 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
     var onFoldsChange: ((TreeFolds) -> Void)?
     /// The UNVERSIONED group was opened or closed here; the owner keeps it and shows it back.
     var onUnversionedFold: ((Bool) -> Void)?
+    /// ↑ on the first row or ↓ on the last: the owner may move the keyboard to the row past that edge.
+    var onPastEdge: ((TreeEdge) -> Void)?
+    /// Files without folder rows, in the order given, each with its folder in grey after the name.
+    var isFlat = false
     /// Keys (``ReviewTreeRow/key``) of the closed folders.
     private var collapsed: Set<String> = []
     /// Keys of the UNVERSIONED group's folders already closed on arrival; they fold as the user leaves them.
@@ -133,7 +139,10 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
         let width = frame.width
         let current = cursor ?? shown.selected
         let highlight = hasKeyboard ? Theme.Color.surfaceSelected : Theme.Color.surfaceSelectedInactive
-        rows = ReviewTree.groupedRows(shown.files, collapsed: collapsed, unversionedOpen: shown.unversionedOpen)
+        rows =
+            isFlat
+            ? shown.files.map { .file($0, depth: 0) }
+            : ReviewTree.groupedRows(shown.files, collapsed: collapsed, unversionedOpen: shown.unversionedOpen)
         for row in rows {
             let view: NSView
             let key = row.key
@@ -165,6 +174,7 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
                     notes: shown.notes[file.path] ?? 0,
                     draft: shown.drafts[file.path],
                     isConflict: shown.conflicts.contains(file.path),
+                    folder: isFlat ? file.folder : nil,
                     highlight: lit
                 )
                 fileRow.onSelect = { [weak self] in self?.pick(row, select: true, byClick: true) }
@@ -278,6 +288,18 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
         return window?.makeFirstResponder(self) ?? false
     }
 
+    /// Gives the tree the keyboard on its row at `edge`, as an arrow arriving from the next section does:
+    /// a file there is selected where moves select.
+    ///
+    /// - Returns: False when the tree has no rows.
+    @discardableResult
+    func takeFocus(at edge: TreeEdge) -> Bool {
+        guard let row = edge == .top ? rows.first : rows.last else { return false }
+        pick(row, select: selectsOnMove)
+        scrollToCursor()
+        return true
+    }
+
     // MARK: - Menu
 
     override package func rightMouseDown(with event: NSEvent) {
@@ -357,8 +379,17 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
         case .expand(let folder), .collapse(let folder):
             toggle(rows[folder].key)
         case nil:
-            if key == .right, case .file? = currentRow { onEnterDiff?() }
+            leave(by: key, from: index)
         }
+    }
+
+    /// A key that moves nowhere in the tree: → on a file goes into the diff, ↑ on the first row and ↓ on
+    /// the last past the tree's edge.
+    private func leave(by key: TreeKey, from index: Int?) {
+        if key == .right, case .file? = currentRow { onEnterDiff?() }
+        guard let index else { return }
+        if key == .up, index == rows.startIndex { onPastEdge?(.top) }
+        if key == .down, index == rows.endIndex - 1 { onPastEdge?(.bottom) }
     }
 
     private var currentKey: String? {
@@ -419,6 +450,12 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
         let step = ReviewMetrics.fileRowHeight + ReviewMetrics.fileRowGap
         scrollToVisible(NSRect(x: 0, y: CGFloat(index) * step, width: 1, height: ReviewMetrics.fileRowHeight))
     }
+}
+
+/// The first or the last row of a tree.
+enum TreeEdge {
+    case top
+    case bottom
 }
 
 /// Where a row of `depth` starts: the chevron of a folder, the room for one in front of a file.
@@ -579,18 +616,35 @@ private final class GroupRow: TreeRow {
     }
 }
 
-/// A file row: file icon, name in the colour of its change, the pencil of a note draft, notes, `+a −d`.
+/// A file row: file icon, name in the colour of its change, its folder in a flat list, the pencil of a note
+/// draft, notes, `+a −d`.
 private final class FileRow: TreeRow {
     var onSelect: (() -> Void)?
     private let icon: FileIconView
     private let name: TextLabel
+    /// The folder after the name, losing its start first when the row is narrow.
+    private let folder: TextLabel?
     private let draft: DraftMark?
     private let notes: TextLabel?
     private let stat: TextLabel
     private let depth: Int
 
-    init(_ file: ReviewFile, depth: Int, notes: Int, draft: String?, isConflict: Bool, highlight: RGBA?) {
+    init(
+        _ file: ReviewFile,
+        depth: Int,
+        notes: Int,
+        draft: String?,
+        isConflict: Bool,
+        folder: String?,
+        highlight: RGBA?
+    ) {
         self.depth = depth
+        self.folder = folder.flatMap { folder in
+            guard !folder.isEmpty else { return nil }
+            let label = TextLabel(folder, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+            label.lineBreakMode = .byTruncatingHead
+            return label
+        }
         icon = FileIconView(FileIconContent(fileName: file.name))
         icon.isIgnored = GitColors.dimsIcon(file.kind)
         name = GitColors.name(file.name, kind: file.kind, font: Typography.row)
@@ -611,7 +665,9 @@ private final class FileRow: TreeRow {
         super.init(background: highlight, cornerRadius: DesignTokens.Radius.sm)
         showsPointingHand = true
         toolTip = file.deletedHint
-        [icon, name, stat].forEach(addSubview)
+        // In reading order: name, folder, counts.
+        let parts: [NSView?] = [icon, name, self.folder, stat]
+        parts.compactMap(\.self).forEach(addSubview)
         if let notes = self.notes { addSubview(notes) }
         if let draft = self.draft { addSubview(draft) }
         setAccessibilityRole(.button)
@@ -653,7 +709,16 @@ private final class FileRow: TreeRow {
             right -= gap + side
             draft.frame = NSRect(x: right, y: (bounds.height - side) / 2, width: side, height: side)
         }
-        place(name, x: x, width: max(0, right - gap - x))
+        let room = max(0, right - gap - x)
+        guard let folder else {
+            place(name, x: x, width: room)
+            return
+        }
+        // The name keeps its whole width; the folder takes what is left.
+        let nameWidth = min(measured(name).width, room)
+        place(name, x: x, width: nameWidth)
+        let folderX = x + nameWidth + gap
+        place(folder, x: folderX, width: max(0, x + room - folderX))
     }
 
     override func mouseDown(with event: NSEvent) {

@@ -104,6 +104,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
             Task { await store.beginRollback(scope) }
         }
         fileList.onUnversionedFold = { [weak store] isOpen in store?.setUnversionedOpen(isOpen) }
+        fileList.onAgentFilesFold = { [weak store] isOpen in store?.setAgentFilesOpen(isOpen) }
         header.modes.onChange = { [weak self] index in
             guard let self else { return }
             self.diffView.mode = Self.modes[index]
@@ -213,7 +214,9 @@ final class ReviewView: FlippedView, DiffViewDelegate {
             agentFiles.files,
             conflicts: Set(agentFiles.conflicts.keys),
             selected: selection?.file.path,
-            notes: counts
+            notes: counts,
+            drafts: draftHints,
+            isOpen: store.isAgentFilesOpen
         )
         showAgentConflict(store.selectedAgentConflict, base: agentFiles.baseName, copy: store.name(of: target))
         fileList.show(

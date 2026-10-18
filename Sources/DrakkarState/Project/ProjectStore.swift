@@ -64,7 +64,7 @@ package final class ProjectStore: Identifiable {
     package internal(set) var reviewPosition: ReviewPosition?
     /// The UNVERSIONED group of the Commit window, per copy; the window comes and goes, the fold stays
     /// while Drakkar runs.
-    var commitUnversionedFolds = UnversionedFolds()
+    var commitUnversionedFolds = CopyFolds()
     package var isSidebarHidden = false
     /// The Git log panel at the bottom of the work area (⌘9).
     package var isGitLogOpen = false
