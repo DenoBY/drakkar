@@ -107,6 +107,28 @@ package struct ProjectWorkspaceSettings: Sendable, Hashable {
         return settings
     }
 
+    /// Tells whether a project's workspaces are set up, so its first New workspace need not ask.
+    ///
+    /// They are with `.drakkar/workspace.json` or `.worktreeinclude` in the project, or with a setup, a
+    /// teardown, a copy list, approved commands or commands waiting for Allow kept in Drakkar, or once
+    /// the user answered the question.
+    ///
+    /// - Parameters:
+    ///   - project: Root of the main checkout.
+    ///   - preferences: What the user set in Drakkar for the project.
+    /// - Returns: True when set up.
+    package static func isSetUp(project: URL, preferences: ProjectPreferences) -> Bool {
+        if preferences.workspaceSetupAnswered || preferences.copyPaths != nil || preferences.pendingCommands != nil
+            || !preferences.approvedCommands.isEmpty || nonEmpty(preferences.setupCommand) != nil
+            || nonEmpty(preferences.teardownCommand) != nil
+        {
+            return true
+        }
+        return [WorkspaceConfig.relativePath, WorkspaceConfig.worktreeIncludePath].contains { path in
+            FileManager.default.fileExists(atPath: project.appending(path: path).path(percentEncoded: false))
+        }
+    }
+
     /// Returns `needsApproval` when `command` runs only once approved and the user has not approved it.
     ///
     /// - Returns: `nil` when the command may run.

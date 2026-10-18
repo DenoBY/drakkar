@@ -606,6 +606,17 @@ final class FakeSleepGuard: SleepGuard, Sendable {
     func release() { state.withLock { $0.held = false } }
 }
 
+/// Workspace file tools that find `entries` not copied and fill no agent's copy.
+struct FakeWorkspaceFiles: WorkspaceFileTools {
+    var entries: [NotCopiedEntry] = []
+
+    func ignoredAgentRoots(in project: URL) async -> Set<String> { [] }
+
+    func notCopied(in project: URL, copy: [String]) async -> [NotCopiedEntry] { entries }
+
+    func copyIntoAgentCopy(_ request: AgentCopyFiles) async throws -> CopiedFiles { CopiedFiles() }
+}
+
 /// Files and folders that exist, by normalized path.
 final class FakeFiles: FileProbe, Sendable {
     private let known = Mutex<[String: FileKind]>([:])
@@ -656,6 +667,8 @@ struct Harness {
     ///   - fileWatcher: Follows the disk; nothing ever changes by default.
     ///   - hookServer: Takes the agents' hooks; one that never loses its port by default.
     ///   - writeHookSettings: Writes the hook files for an endpoint; writes nothing by default.
+    ///   - workspaceFiles: Tells what new workspaces miss; git on the disk by default.
+    ///   - asksFirstWorkspaceSetup: Whether the first New workspace asks "Set up workspaces for …?".
     init(
         repository: FakeRepository = FakeRepository(),
         root: URL? = nil,
@@ -667,7 +680,9 @@ struct Harness {
         hookServer: any HookServer = FakeHookServer(),
         writeHookSettings: @escaping @Sendable (HookEndpoint) throws -> HookFiles = { _ in
             HookFiles(settings: URL(filePath: "/hooks.json"))
-        }
+        },
+        workspaceFiles: (any WorkspaceFileTools)? = nil,
+        asksFirstWorkspaceSetup: Bool = false
     ) {
         self.root = root ?? URL(filePath: "/projects/\(UUID().uuidString)/project", directoryHint: .isDirectory)
         files.add(self.root, .folder)
@@ -697,7 +712,9 @@ struct Harness {
                 flowStore: flowStore,
                 flowPlugins: flowPlugins,
                 flowCommands: flowCommands,
-                commandLines: commandLines
+                commandLines: commandLines,
+                workspaceFiles: workspaceFiles,
+                asksFirstWorkspaceSetup: asksFirstWorkspaceSetup
             )
         )
     }

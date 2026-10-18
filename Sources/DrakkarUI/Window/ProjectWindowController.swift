@@ -141,11 +141,14 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
             case .closePane(let request): ProjectDialogs.closePane(request, project: project, hooks: hooks)
             case .closeTabs(let request): ProjectDialogs.closeTabs(request, project: project, hooks: hooks)
             case .firstCommit: ProjectDialogs.firstCommit(project: project, hooks: hooks)
+            case .setUpWorkspaces: nil
             }
         guard let dialog else {
             // None of its tabs is left to draw: answering Cancel clears it, so ⌘W does not wait on
             // it, and asks the busy-agent question that follows it.
             if case .closeTabs = wanted { project.answerCloseTabs(close: false) }
+            // "Set up workspaces for …?" has no view yet: closed as Esc would, so no question waits unseen.
+            if case .setUpWorkspaces = wanted { project.cancelWorkspaceSetupQuestion() }
             return
         }
         dialog.show(in: window)

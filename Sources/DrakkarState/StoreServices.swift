@@ -51,6 +51,9 @@ package struct StoreServices: Sendable {
     package var agentFiles: any AgentFilesSyncing
     /// Tells what new workspaces miss and which agent files git ignores, and fills agents' copies.
     package var workspaceFiles: any WorkspaceFileTools
+    /// True when the first New workspace of a project never set up asks "Set up workspaces for …?";
+    /// off in tests, so their New workspace makes the workspace at once.
+    package var asksFirstWorkspaceSetup: Bool
 
     package init(
         git: any GitClient,
@@ -78,7 +81,8 @@ package struct StoreServices: Sendable {
         flowCommands: any ProcessRunner = SystemProcessRunner(),
         commandLines: any ProcessCommandLines = SystemProcessCommandLines(),
         agentFiles: (any AgentFilesSyncing)? = nil,
-        workspaceFiles: (any WorkspaceFileTools)? = nil
+        workspaceFiles: (any WorkspaceFileTools)? = nil,
+        asksFirstWorkspaceSetup: Bool = false
     ) {
         self.git = git
         fetcher = RepositoryFetcher(git: git)
@@ -107,6 +111,7 @@ package struct StoreServices: Sendable {
         self.commandLines = commandLines
         self.agentFiles = agentFiles ?? AgentFilesSync(git: git)
         self.workspaceFiles = workspaceFiles ?? LocalWorkspaceFileTools(runner: SystemProcessRunner())
+        self.asksFirstWorkspaceSetup = asksFirstWorkspaceSetup
     }
 
     /// Drops the entry `<common dir>/worktrees/<id>/` with `WorktreeAdmin`, which first checks that it
@@ -385,6 +390,31 @@ package enum ProjectDialog: Sendable, Hashable {
     case closeTabs(TabCloseRequest)
     /// New workspace in a repository without commits: commit first.
     case firstCommit(agent: AgentKind, request: NewWorkspaceRequest)
+    /// "Set up workspaces for …?": the first New workspace of a project never set up.
+    case setUpWorkspaces(WorkspaceSetupQuestion)
+}
+
+/// "Set up workspaces for …?", asked before the first workspace of a project never set up is made.
+package struct WorkspaceSetupQuestion: Sendable, Hashable {
+    /// The New workspace that asked; Nothing to set up makes it, and so does Done after Set up….
+    package var request: NewWorkspaceRequest
+    /// The usual heavy untracked folders and files a new workspace would not get, for "Not copied yet".
+    package var notCopied: [NotCopiedEntry]
+
+    package init(request: NewWorkspaceRequest, notCopied: [NotCopiedEntry]) {
+        self.request = request
+        self.notCopied = notCopied
+    }
+}
+
+/// The user's answer to "Set up workspaces for …?".
+package enum WorkspaceSetupAnswer: Sendable, Hashable {
+    /// Nothing to set up: the project counts as set up, and the workspace is made.
+    case nothing
+    /// Set up…: Workspace settings open; the workspace is made after their Done.
+    case setUp
+    /// Ask claude: an agent sets the project up; no workspace is made.
+    case askAgent
 }
 
 /// A notice for the bottom right of the window.

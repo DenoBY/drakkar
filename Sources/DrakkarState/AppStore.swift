@@ -70,6 +70,8 @@ package final class AppStore {
     package internal(set) var workspaceNotices: [WorkspaceNotice] = []
     /// Agents' saves of workspace settings Undo can still revert, oldest first.
     @ObservationIgnored var workspaceSettingsChanges: [AgentWorkspaceSettingsChange] = []
+    /// Roots of the projects, normalized, whose "aren't set up" notice was shown since Drakkar started.
+    @ObservationIgnored var notSetUpNoticed: Set<String> = []
     /// The hook server lost its port, or listens again on a new one; one window shows it.
     package internal(set) var hookNotice: HookServerNotice?
     /// A click on a sidebar row handed to the project that lists the row, which takes it with

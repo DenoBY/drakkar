@@ -9,9 +9,10 @@ extension ProjectStore {
     /// Creates a workspace from the main branch and opens its tab (⌘N, "+ New workspace").
     ///
     /// Works as ``createWorkspace(_:)`` and shows what went wrong: without commits the "needs a first
-    /// commit" dialog opens, a refused creation replaces its "creating…" row with an error card, a
-    /// branch or name problem shows as a notice. Other projects in `request.alsoIn` make it a linked
-    /// workspace (``newLinkedWorkspace(_:)``).
+    /// commit" dialog opens, in a project never set up "Set up workspaces for …?" asks first
+    /// (``StoreServices/asksFirstWorkspaceSetup``), a refused creation replaces its "creating…" row
+    /// with an error card, a branch or name problem shows as a notice. Other projects in
+    /// `request.alsoIn` make it a linked workspace (``newLinkedWorkspace(_:)``).
     ///
     /// - Parameter request: Branch, base and what starts in the new tab.
     package func newWorkspace(_ request: NewWorkspaceRequest = NewWorkspaceRequest()) async {
@@ -20,6 +21,7 @@ extension ProjectStore {
             dialog = .firstCommit(agent: request.agent, request: request)
             return
         }
+        if await asksWorkspaceSetup(before: request) { return }
         workspaceError = nil
         let alsoIn = otherProjects(in: request.alsoIn)
         if !alsoIn.isEmpty {

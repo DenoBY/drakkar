@@ -113,6 +113,123 @@ struct WorkspaceCreationTests {
         #expect(PendingWorkspace(agent: .shell).note == "creating…")
         #expect(project.creatingWorkspaces.isEmpty)
     }
+
+    // MARK: - Set up workspaces for …?
+
+    private static let vendor = NotCopiedEntry(name: "Vendor", isFolder: true, bytes: 133_000_000)
+
+    private func asking(root: URL? = nil) -> Harness {
+        Harness(
+            root: root,
+            workspaceFiles: FakeWorkspaceFiles(entries: [Self.vendor]),
+            asksFirstWorkspaceSetup: true
+        )
+    }
+
+    private func created(_ harness: Harness) -> Int {
+        harness.worktrees.createdOptions.withLock { $0.count }
+    }
+
+    @Test("The first New workspace of a project never set up asks once; Nothing to set up makes it, never asking again")
+    func firstWorkspaceAsks() async throws {
+        let harness = asking()
+        let project = await harness.open()
+        #expect(!project.isWorkspaceSetUp)
+        await project.newWorkspace(NewWorkspaceRequest(branchType: "feature", branchName: "login"))
+        guard case .setUpWorkspaces(let question) = project.dialog else {
+            Issue.record("expected the setup question")
+            return
+        }
+        #expect(question.notCopied == [Self.vendor])
+        #expect(question.request.branchName == "login")
+        #expect(created(harness) == 0)
+        // ⌘N again while it is open: still one question, nothing made.
+        await project.newWorkspace(NewWorkspaceRequest(branchType: "feature", branchName: "login"))
+        #expect(created(harness) == 0)
+
+        await project.answerWorkspaceSetup(.nothing)
+        #expect(project.dialog == nil)
+        #expect(created(harness) == 1)
+        #expect(harness.worktrees.createdOptions.withLock { $0.first?.branch } == "feature/login")
+        #expect(harness.store.preferences(for: project.project.root).workspaceSetupAnswered)
+        #expect(project.isWorkspaceSetUp)
+        await project.newWorkspace(agent: .shell)
+        #expect(project.dialog == nil)
+        #expect(created(harness) == 2)
+    }
+
+    @Test("Esc, Set up… and Ask claude make nothing; only Set up…'s Done and the agent's save mark the project")
+    func otherAnswers() async {
+        let harness = asking()
+        let project = await harness.open()
+        for answer in [nil, WorkspaceSetupAnswer.setUp, .askAgent] {
+            await project.newWorkspace(agent: .claude)
+            #expect(project.dialog != nil)
+            if let answer {
+                await project.answerWorkspaceSetup(answer)
+            } else {
+                project.cancelWorkspaceSetupQuestion()
+            }
+            #expect(project.dialog == nil)
+            #expect(created(harness) == 0)
+            #expect(!harness.store.preferences(for: project.project.root).workspaceSetupAnswered)
+        }
+        // An answer with no question open does nothing.
+        await project.answerWorkspaceSetup(.nothing)
+        #expect(created(harness) == 0)
+        #expect(!project.isWorkspaceSetUp)
+    }
+
+    @Test("Settings kept in Drakkar, .worktreeinclude or .drakkar/workspace.json: no question")
+    func setUpProjectsDoNotAsk() async throws {
+        let kept: [(inout ProjectPreferences) -> Void] = [
+            { $0.setupCommand = "make" },
+            { $0.teardownCommand = "make clean" },
+            { $0.copyPaths = [".env"] },
+            { $0.approvedCommands = [WorkspaceCommands(setup: "make", teardown: nil)] },
+        ]
+        for change in kept {
+            let harness = asking()
+            let project = await harness.open()
+            project.updatePreferences(change)
+            await project.newWorkspace(agent: .shell)
+            #expect(project.dialog == nil)
+            #expect(created(harness) == 1)
+        }
+        let include = try repositoryFolder(config: nil)
+        defer { try? FileManager.default.removeItem(at: include) }
+        try Data("vendor/\n".utf8).write(to: include.appending(path: ".worktreeinclude"))
+        let file = try repositoryFolder(config: #"{"setup": "make"}"#)
+        defer { try? FileManager.default.removeItem(at: file) }
+        for root in [include, file] {
+            let harness = asking(root: root)
+            let project = await harness.open()
+            await project.newWorkspace(agent: .shell)
+            #expect(project.dialog == nil)
+            #expect(created(harness) == 1)
+        }
+        // A blank setup kept in Drakkar is no setup.
+        let harness = asking()
+        let project = await harness.open()
+        project.updatePreferences { $0.setupCommand = "  " }
+        #expect(!project.isWorkspaceSetUp)
+    }
+
+    @Test("Off, as in tests by default, New workspace never asks")
+    func questionOff() async {
+        let harness = Harness(workspaceFiles: FakeWorkspaceFiles(entries: [Self.vendor]))
+        let project = await harness.open()
+        await project.newWorkspace(agent: .shell)
+        #expect(project.dialog == nil)
+        #expect(created(harness) == 1)
+    }
+
+    @Test("Not copied yet lists names with their sizes when counted")
+    func notCopiedList() {
+        let env = NotCopiedEntry(name: ".env", isFolder: false, bytes: nil)
+        #expect(NotCopiedEntry.list([Self.vendor, env]) == "Vendor (133 MB), .env")
+        #expect(NotCopiedEntry.list([]).isEmpty)
+    }
 }
 
 @Suite("Workspace settings of a project")

@@ -30,7 +30,9 @@ package struct WorkspaceNotice: Identifiable, Sendable, Hashable {
     package let agent: AgentKind?
     package let kind: Kind
     package let title: String
-    /// `claude in backend · main`; `look at it again` on a follow-up.
+    /// `claude in backend · main`; `look at it again` on a follow-up; `claude made ws-4 and ws-5 without
+    /// setup.` on ``Kind/notSetUp(notCopied:)``, shown in place of the "Not copied" line when it lists
+    /// nothing.
     package let detail: String
 
     package init(
@@ -157,6 +159,38 @@ extension AppStore {
             }
         }
         workspaceNotices.append(notice)
+    }
+
+    /// Shows "Workspaces of … aren’t set up" after `agent` made workspaces in `project` never set up.
+    ///
+    /// Once per project while Drakkar runs: answered, closed or faded, it does not come back until a
+    /// restart, while the project is still not set up.
+    ///
+    /// - Parameters:
+    ///   - project: The project the workspaces were made in.
+    ///   - agent: The agent that made them.
+    ///   - made: The ids of the new workspaces, such as `ws-4`.
+    ///   - notCopied: What they did not get.
+    func showNotSetUp(_ project: ProjectStore, agent: AgentKind, made: [String], notCopied: [NotCopiedEntry]) {
+        guard let window = window(of: project),
+            notSetUpNoticed.insert(PathKey.normalized(project.project.root)).inserted
+        else { return }
+        showWorkspaceNotice(
+            WorkspaceNotice(
+                windowID: window.id,
+                project: project.project.root,
+                agent: agent,
+                kind: .notSetUp(notCopied: notCopied),
+                title: "Workspaces of \(project.project.name) aren’t set up",
+                detail: "\(agent.name) made \(Self.listed(made)) without setup."
+            )
+        )
+    }
+
+    /// `ws-4`, `ws-4 and ws-5`, `ws-4, ws-5 and ws-6`.
+    private static func listed(_ names: [String]) -> String {
+        guard let last = names.last, names.count > 1 else { return names.first ?? "" }
+        return names.dropLast().joined(separator: ", ") + " and " + last
     }
 
     /// Keeps an agent's save of the workspace settings of the project at `root` for a later Undo.
