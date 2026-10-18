@@ -307,6 +307,90 @@ struct SubagentCopiesTests {
         #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: path)) })
     }
 
+    @Test("A background subagent's copy no refresh has listed goes on its SubagentStop, whose cwd is the copy")
+    func unlistedCopyGoesOnStopInIt() async throws {
+        let fixture = try await fixture()
+        // As claude 2.1.302 runs a background Agent: its PostToolUse names no copy, no folder watcher refreshed.
+        send(fixture, .postToolUse, subagent: "a10", tool: "Agent", status: "async_launched")
+        let path = try await makeCopy(fixture, name: "agent-a10")
+        send(fixture, .subagentStart, subagent: "a10", cwd: path)
+        #expect(await settled(fixture))
+        #expect(copy(fixture, at: path) == nil)
+
+        send(fixture, .subagentStop, subagent: "a10", cwd: path)
+        #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: path)) })
+        #expect(await settled(fixture))
+        #expect(try await !branchExists(fixture, "drakkar/agent-a10"))
+    }
+
+    @Test("A subagent's SubagentStop in a folder inside its unlisted copy still frees the copy")
+    func unlistedCopyGoesOnStopInSubfolder() async throws {
+        let fixture = try await fixture()
+        let path = try await makeCopy(fixture, name: "agent-a11")
+        send(fixture, .subagentStart, subagent: "a11", cwd: path)
+        // The subagent ran `cd src`: an empty folder, which git does not see.
+        let inside = URL(filePath: path).appending(path: "src", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: inside, withIntermediateDirectories: true)
+        #expect(await settled(fixture))
+
+        send(fixture, .subagentStop, subagent: "a11", cwd: inside.path(percentEncoded: false))
+        #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: path)) })
+        #expect(await settled(fixture))
+        #expect(try await !branchExists(fixture, "drakkar/agent-a11"))
+    }
+
+    @Test("An unlisted copy that is dirty or holds commits its parent lacks stays with its branch after SubagentStop")
+    func unlistedCopyWithWorkStays() async throws {
+        let fixture = try await fixture()
+        let dirty = try await makeCopy(fixture, name: "agent-a12")
+        let committed = try await makeCopy(fixture, name: "agent-a13")
+        send(fixture, .subagentStart, subagent: "a12", cwd: dirty)
+        send(fixture, .subagentStart, subagent: "a13", cwd: committed)
+        try fixture.disk.write("notes.txt", "wip\n", in: URL(filePath: dirty))
+        try fixture.disk.write("feature.txt", "done\n", in: URL(filePath: committed))
+        try await fixture.disk.commitAll("subagent work", in: URL(filePath: committed))
+        #expect(await settled(fixture))
+
+        send(fixture, .subagentStop, subagent: "a12", cwd: dirty)
+        send(fixture, .subagentStop, subagent: "a13", cwd: committed)
+        // The stop asks for the refresh that lists them; the counts check keeps them.
+        #expect(await eventuallyOnDisk { copy(fixture, at: dirty) != nil && copy(fixture, at: committed) != nil })
+        #expect(await settled(fixture))
+        #expect(fixture.disk.exists(URL(filePath: dirty)))
+        #expect(fixture.disk.exists(URL(filePath: committed)))
+        #expect(try await branchExists(fixture, "drakkar/agent-a12"))
+        #expect(try await branchExists(fixture, "drakkar/agent-a13"))
+    }
+
+    @Test("A folder named like a subagent's copy but made without Drakkar's marker stays after SubagentStop in it")
+    func unmarkedCopyStays() async throws {
+        let fixture = try await fixture()
+        let folder = try #require(
+            fixture.project.workspaceEnvironment(of: fixture.tab)[WorkspaceEnvironment.agentWorktrees]
+        )
+        let path = folder + "/agent-a14"
+        let repo = fixture.disk.repo()
+        try await fixture.disk.git("worktree", "add", "--quiet", "-b", "agent-a14", path, "HEAD", in: repo)
+        send(fixture, .subagentStart, subagent: "a14", cwd: path)
+        #expect(await settled(fixture))
+
+        send(fixture, .subagentStop, subagent: "a14", cwd: path)
+        // Its name asks for a refresh; without a marker the refresh leaves it alone.
+        #expect(fixture.project.refreshTask != nil)
+        #expect(await settled(fixture))
+        #expect(fixture.disk.exists(URL(filePath: path)))
+        #expect(try await branchExists(fixture, "agent-a14"))
+    }
+
+    @Test("A SubagentStop in the main checkout asks for no refresh")
+    func stopOutsideCopiesRefreshesNothing() async throws {
+        let fixture = try await fixture()
+        #expect(await settled(fixture))
+        send(fixture, .subagentStart, subagent: "a15", cwd: fixture.disk.repo().path(percentEncoded: false))
+        send(fixture, .subagentStop, subagent: "a15", cwd: fixture.disk.repo().path(percentEncoded: false))
+        #expect(fixture.project.refreshTask == nil)
+    }
+
     @Test("A clean copy whose session no pane runs is swept; one of a live session waits for SessionEnd")
     func orphansSwept() async throws {
         let fixture = try await fixture()

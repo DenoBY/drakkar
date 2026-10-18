@@ -127,6 +127,21 @@ struct DrakkarWorktreeMarkerTests {
         #expect(SubagentCopy.agentID(name: "wf_27dbab16-c23-1") == nil)
     }
 
+    @Test("A folder may be a subagent's copy when it or a parent bears that copy's name or a workflow copy's")
+    func mayBeCopy() {
+        func folder(_ path: String) -> URL { URL(filePath: path, directoryHint: .isDirectory) }
+        let agents = "/Users/me/.drakkar/worktrees/repo-1/agents/main/"
+        #expect(SubagentCopy.mayBeCopy(folder(agents + "agent-a10"), of: "a10"))
+        #expect(SubagentCopy.mayBeCopy(folder(agents + "agent-a10/src/app"), of: "a10"))
+        #expect(!SubagentCopy.mayBeCopy(folder(agents + "agent-a11"), of: "a10"))
+        #expect(!SubagentCopy.mayBeCopy(folder(agents + "agent-a100"), of: "a10"))
+        #expect(SubagentCopy.mayBeCopy(folder(agents + "wf_x"), of: "a10"))
+        #expect(SubagentCopy.mayBeCopy(folder(agents + "wf_x/src"), of: "a10"))
+        #expect(!SubagentCopy.mayBeCopy(folder(agents + "wf_"), of: "a10"))
+        #expect(!SubagentCopy.mayBeCopy(folder("/Users/me/repo"), of: "a10"))
+        #expect(!SubagentCopy.mayBeCopy(nil, of: "a10"))
+    }
+
     @Test("Data that is not a marker decodes to nil")
     func notAMarker() {
         #expect(DrakkarWorktreeMarker.decode(Data("{\"name\": \"x\"}".utf8)) == nil)

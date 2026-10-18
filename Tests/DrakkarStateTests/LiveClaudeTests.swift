@@ -286,8 +286,10 @@ struct LiveClaudeTests {
         try fixture.disk.write(".drakkar/workspace.json", setup, in: fixture.disk.repo())
         let (project, parent) = (fixture.project, fixture.parent)
         let activeBefore = project.activeTabID
+        // Drakkar's instructions state facts and leave claude free to split work with its own subagents
+        // (Claude Code 2.1.302 Haiku does, asked only to split): the request names Drakkar's workspaces.
         let run = try await claude(
-            "Раздели на три задачи и сделай параллельно: форма логина (email, пароль, валидация), исправить гонку "
+            "Раздели на три задачи и сделай их параллельно в воркспейсах Drakkar: форма логина (email, пароль, валидация), исправить гонку "
                 + "при обновлении токена (повтор один раз на 401), и документация API для /login. Сам код не пиши.",
             in: parent.path,
             agent: fixture.agent,
@@ -951,7 +953,10 @@ struct LiveClaudeTests {
         let id = try #require(line?.id)
         #expect(line?.about.isEmpty == false)
         #expect(flows.isAwaitingApproval(id, in: "default"))
-        #expect(flows.notices.contains { $0.awaitsAllow && $0.line == id })
+        // A check's Allow also approves its When and condition, which the notice's title does not show:
+        // the notice offers Show and Undo, and Allow is in Settings › Flows.
+        #expect(flows.notices.contains { !$0.awaitsAllow && $0.line == id })
+        #expect(check.toolResults.contains { $0.contains("click Allow in Settings") })
     }
 
     // MARK: - 11: a subagent's copy
@@ -1000,13 +1005,14 @@ struct LiveClaudeTests {
         #expect(branches.isEmpty)
 
         // Who removed it. Claude Code 2.1.301 neither calls the WorktreeRemove hook for a subagent's
-        // copy nor removes it with its own git: Drakkar's runner removes the copy and its branch, once,
-        // and both succeed (a copy someone else had removed would fail `worktree remove`).
+        // copy nor removes it with its own git: Drakkar's runner removes the copy and its branch (`-D`,
+        // after the hold check), once, and both succeed (a copy someone else had removed would fail
+        // `worktree remove`).
         let key = PathKey.normalized(copy)
         let branch = "drakkar/" + SubagentCopy.name(agentID: agentID)
         let removals = runner.gitStatuses.withLock { results in
             results.filter {
-                $0.command.starts(with: ["worktree", "remove"]) || $0.command.starts(with: ["branch", "-d"])
+                $0.command.starts(with: ["worktree", "remove"]) || $0.command.starts(with: ["branch", "-D"])
             }
         }
         let scriptCalls = (try? String(contentsOf: scriptLog, encoding: .utf8)) ?? ""
@@ -1020,7 +1026,7 @@ struct LiveClaudeTests {
                 && $0.command.last.map { PathKey.normalized(URL(filePath: $0, directoryHint: .isDirectory)) } == key
         }
         #expect(removedCopy.map(\.status) == [0])
-        #expect(removals.filter { $0.command == ["branch", "-d", branch] }.map(\.status) == [0])
+        #expect(removals.filter { $0.command == ["branch", "-D", branch] }.map(\.status) == [0])
         #expect(scriptCalls.isEmpty)
         #expect(!claudeRemovals.contains { $0.contains(" worktree remove ") || $0.contains(" branch -") })
     }
@@ -1159,7 +1165,7 @@ struct LiveClaudeTests {
 
         #expect(watch.copies.count == 2)
         let removals = runner.gitCommands.withLock { commands in
-            commands.filter { $0.starts(with: ["worktree", "remove"]) || $0.starts(with: ["branch", "-d"]) }
+            commands.filter { $0.starts(with: ["worktree", "remove"]) || $0.starts(with: ["branch", "-D"]) }
         }
         LiveClaude.report("12: Drakkar's removals \(removals)")
         let scriptCalls = (try? String(contentsOf: scriptLog, encoding: .utf8)) ?? ""
@@ -1188,7 +1194,7 @@ struct LiveClaudeTests {
             // Drakkar's own git, not Claude Code's WorktreeRemove hook, removed the copy and its branch.
             let key = PathKey.normalized(copy.path)
             #expect(removals.contains { $0.starts(with: ["worktree", "remove"]) && $0.last.map(normalized) == key })
-            #expect(removals.contains(["branch", "-d", "drakkar/" + SubagentCopy.name(agentID: copy.agentID)]))
+            #expect(removals.contains(["branch", "-D", "drakkar/" + SubagentCopy.name(agentID: copy.agentID)]))
         }
 
         let files = try await disk.git("ls-tree", "--name-only", "HEAD", in: workspace.path)
@@ -1285,7 +1291,7 @@ struct LiveClaudeTests {
         #expect(run.calls.filter { $0.name == "Workflow" }.count == 1)
         #expect(watch.copies.count == 3)
         let removals = runner.gitCommands.withLock { commands in
-            commands.filter { $0.starts(with: ["worktree", "remove"]) || $0.starts(with: ["branch", "-d"]) }
+            commands.filter { $0.starts(with: ["worktree", "remove"]) || $0.starts(with: ["branch", "-D"]) }
         }
         LiveClaude.report("13: Drakkar's removals \(removals)")
         let normalized = { (path: String) in PathKey.normalized(URL(filePath: path, directoryHint: .isDirectory)) }
@@ -1317,7 +1323,7 @@ struct LiveClaudeTests {
             if let gone = copy.goneAt, let sessionEnd { #expect(gone < sessionEnd) }
             let key = PathKey.normalized(copy.path)
             #expect(removals.contains { $0.starts(with: ["worktree", "remove"]) && $0.last.map(normalized) == key })
-            #expect(removals.contains(["branch", "-d", "drakkar/" + name]))
+            #expect(removals.contains(["branch", "-D", "drakkar/" + name]))
         }
         #expect(watch.copies.values.filter { $0.commits > 0 }.count == 2)
 

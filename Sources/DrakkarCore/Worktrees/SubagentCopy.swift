@@ -26,6 +26,18 @@ package enum SubagentCopy {
         return name.hasPrefix(workflowPrefix) && name.count > workflowPrefix.count
     }
 
+    /// Returns whether `folder` may lie in the copy of the subagent `agentID`: it or one of its parents
+    /// has the name Claude Code gives that copy, or any workflow agent's copy, whose name says nothing
+    /// of its id.
+    ///
+    /// A subagent may have changed to a folder inside its copy. A true answer is only a guess; a false
+    /// one is certain.
+    package static func mayBeCopy(_ folder: URL?, of agentID: String) -> Bool {
+        guard let folder else { return false }
+        let own = name(agentID: agentID)
+        return folder.pathComponents.contains { $0 == own || isWorkflowName($0) }
+    }
+
     /// Returns whether removing a copy loses nothing: no uncommitted changes, and no commits beyond
     /// the one it was made from that its parent's branch does not hold.
     ///
