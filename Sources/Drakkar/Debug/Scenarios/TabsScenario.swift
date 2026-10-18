@@ -148,10 +148,11 @@ enum TabsScenario {
             try s.user.press(try s.ui.menuItem("Close other tabs", in: window))
         } expect: {
             _ = try s.ui.requireDialog(question, in: window)
+            // The board asks once, with the list; whether the idle tab goes before the answer is not drawn.
+            let open = Set(project.openTabs.map(\.id))
             try s.check(
-                project.openTabs.map(\.id) == [first.id, notes.id]
-                    || project.openTabs.map(\.id) == [notes.id, first.id],
-                "the idle tab closed at once, the one running sleep waiting for the answer",
+                open.isSuperset(of: [first.id, notes.id]) && open.isSubset(of: [first.id, notes.id, third.id]),
+                "\(renamed) and the tab running sleep still open, waiting for the answer",
                 got: project.openTabs.map(project.title).joined(separator: ", ")
             )
             try s.check(s.disk.isRunning(sleep), "sleep still running", got: "it ended")

@@ -48,7 +48,7 @@ extension UIProbe {
         guard let strip = all.compactMap({ $0 as? TabStripView }).first else {
             throw ScenarioCheckFailure(expected: "a tab strip", actual: summary(of: window))
         }
-        let inside = Self.descendants(of: strip)
+        let inside = Self.subtree(strip)
         guard let scroller = inside.compactMap({ $0 as? TabScroller }).first,
             let overflow = inside.compactMap({ $0 as? TabOverflowButton }).first,
             let newTab = inside.compactMap({ $0 as? ChromeButton }).first(where: {
@@ -65,19 +65,15 @@ extension UIProbe {
 
     /// The items of the pop-up menus open in `window`, top to bottom.
     func menuItems(in window: NSWindow) -> [NSView] {
-        views(in: window).compactMap { $0 as? PopupMenu }.flatMap(Self.descendants)
+        views(in: window).compactMap { $0 as? PopupMenu }.flatMap(Self.subtree)
             .filter { $0.accessibilityRole() == .menuItem && !$0.isHiddenOrHasHiddenAncestor }
             .sorted { $0.convert($0.bounds, to: nil).maxY > $1.convert($1.bounds, to: nil).maxY }
     }
 
     /// The name a tab shows.
     func title(of tab: NSView) -> String {
-        Self.descendants(of: tab).compactMap { $0 as? NSTextField }.map(\.stringValue)
+        Self.subtree(tab).compactMap { $0 as? NSTextField }.map(\.stringValue)
             .first { !$0.isEmpty && !$0.hasSuffix(" panes") } ?? ""
-    }
-
-    private static func descendants(of view: NSView) -> [NSView] {
-        [view] + view.subviews.flatMap(descendants)
     }
 }
 
