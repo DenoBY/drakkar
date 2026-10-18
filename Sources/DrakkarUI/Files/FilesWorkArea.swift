@@ -213,12 +213,21 @@ final class FilesWorkArea: FlippedView {
         }
     }
 
-    /// Puts the caret into a tab just shown, unless the tree has the focus: a click in the tree
+    /// Puts the caret into a tab just shown, unless the tree or a panel has the focus: a click in the tree
     /// keeps the keyboard there.
     private func focusEditor(_ pane: EditorPane) {
-        guard let window else { return }
-        if let responder = window.firstResponder as? NSView, responder is NSTableView { return }
+        guard let window, !Self.keepsKeyboard(window.firstResponder) else { return }
         window.makeFirstResponder(pane.keyView)
+    }
+
+    /// True while `responder` should keep the keyboard over a tab just shown: the tree, or a field of
+    /// Open file or Find in files.
+    ///
+    /// The tab shows a pass after the store opened it; ⇧⌘F pressed meanwhile must keep its field.
+    static func keepsKeyboard(_ responder: NSResponder?) -> Bool {
+        guard let view = responder as? NSView else { return false }
+        if view is NSTableView { return true }
+        return sequence(first: view, next: \.superview).contains { $0 is any KeyboardPanel }
     }
 
     /// Puts the caret into the active tab; a tab not shown yet takes it when it appears, since the
@@ -712,3 +721,11 @@ extension FilesWorkArea: EditorMenuCommands, NSMenuItemValidation {
         return activePane != nil
     }
 }
+
+/// A panel over the editor whose field holds the keyboard while it is open: a tab shown meanwhile
+/// does not take it.
+protocol KeyboardPanel: NSView {}
+
+extension QuickOpenPanel: KeyboardPanel {}
+
+extension FindInFilesPanel: KeyboardPanel {}

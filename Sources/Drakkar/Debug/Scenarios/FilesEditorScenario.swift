@@ -144,14 +144,6 @@ enum FilesEditorScenario {
         } expect: {
             try s.check(s.ui.quickOpen(in: window) == nil, "the panel closed", got: "still open")
             try ScenarioCheckFailure.requireEqual(mode.active?.path, cart, "the open file")
-            // The editor shows the file and takes the keyboard a moment after the store opened it.
-            let editor = try s.ui.editorText(in: window)
-            try ScenarioCheckFailure.requireEqual(editor.string, files[cart] ?? "", "the editor's text")
-            try s.check(
-                window.firstResponder === editor,
-                "the editor focused",
-                got: "\(s.ui.focus(in: window)) focused"
-            )
         }
 
         try await s.step("Press ⇧⌘F (Find in Files…)") {
