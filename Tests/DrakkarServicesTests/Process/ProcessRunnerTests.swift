@@ -6,7 +6,7 @@ import Testing
 
 @Suite("SystemProcessRunner")
 struct ProcessRunnerTests {
-    let runner = SystemProcessRunner()
+    let runner = SystemProcessRunner(environment: TestEnvironment.inherited)
 
     private func shell(_ script: String, timeout: Duration? = nil, grace: Duration = .seconds(2)) -> ProcessRequest {
         ProcessRequest(executable: "/bin/sh", arguments: ["-c", script], timeout: timeout, terminationGrace: grace)
@@ -31,7 +31,7 @@ struct ProcessRunnerTests {
 
     @Test("Output still in the pipes when the process exits is read whole, however short the drain")
     func readsOutputLeftAtExit() async throws {
-        let runner = SystemProcessRunner(environment: nil, drainAfterExit: .zero)
+        let runner = SystemProcessRunner(environment: TestEnvironment.inherited, drainAfterExit: .zero)
         for _ in 0..<20 {
             let result = try await runner.run(shell("head -c 60000 /dev/zero; head -c 60000 /dev/zero >&2"))
             #expect(result.stdout.count == 60000)

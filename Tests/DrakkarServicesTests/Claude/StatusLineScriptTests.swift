@@ -76,7 +76,7 @@ struct StatusLineScriptTests {
                 "HOME": temp.url.path(percentEncoded: false),
             ]
             environment.merge(extra) { $1 }
-            let result = try await SystemProcessRunner().run(
+            let result = try await SystemProcessRunner(environment: TestEnvironment.inherited).run(
                 ProcessRequest(
                     executable: script.path(percentEncoded: false),
                     environment: environment,

@@ -10,7 +10,7 @@ import Testing
 struct RealDiskTreeTests {
     /// Without the user's config: hooks and signing on the Mac do not change what the tests see.
     private static let runner: SystemProcessRunner = {
-        var environment = ProcessInfo.processInfo.environment
+        var environment = TestEnvironment.inherited
         environment["GIT_CONFIG_GLOBAL"] = "/dev/null"
         environment["GIT_CONFIG_NOSYSTEM"] = "1"
         return SystemProcessRunner(environment: environment)

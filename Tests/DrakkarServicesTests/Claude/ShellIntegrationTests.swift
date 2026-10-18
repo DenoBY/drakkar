@@ -239,7 +239,7 @@ struct ShellIntegrationTests {
         // An rc file that rebuilds PATH, as many do: the function must not depend on PATH.
         try setup.temp.write("export PATH=/usr/bin:/bin\nexport FROM_ZSHRC=1\n", to: "home/.zshrc")
         let environment = setup.integration.environment(paneID: "pane-7", shell: "/bin/zsh", inherited: [:])
-        let result = try await SystemProcessRunner().run(
+        let result = try await SystemProcessRunner(environment: TestEnvironment.inherited).run(
             ProcessRequest(
                 executable: "/bin/zsh",
                 arguments: [
@@ -355,7 +355,7 @@ private struct ShimSetup {
         variables.merge(environment) { $1 }
         // Only a guard against a hang: under the parallel suite a freshly written script took over 20 s
         // to run to its end.
-        let result = try await SystemProcessRunner().run(
+        let result = try await SystemProcessRunner(environment: TestEnvironment.inherited).run(
             ProcessRequest(
                 executable: command?.first ?? integration.shim.path(percentEncoded: false),
                 arguments: command.map { Array($0.dropFirst()) } ?? arguments,

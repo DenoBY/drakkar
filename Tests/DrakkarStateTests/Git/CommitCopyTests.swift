@@ -23,7 +23,7 @@ private struct DiskFiles: FileProbe {
 @MainActor
 private final class DiskRepository {
     static let environment: [String: String] = {
-        var environment = ProcessInfo.processInfo.environment
+        var environment = TestEnvironment.inherited
         environment["GIT_CONFIG_GLOBAL"] = "/dev/null"
         environment["GIT_CONFIG_NOSYSTEM"] = "1"
         environment["GIT_AUTHOR_NAME"] = "Test Author"

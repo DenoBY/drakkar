@@ -662,7 +662,7 @@ struct Harness {
         client: (any GitClient)? = nil,
         flowStore: (any FlowStore)? = nil,
         flowPlugins: (any FlowPlugins)? = nil,
-        flowCommands: any ProcessRunner = SystemProcessRunner(),
+        flowCommands: any ProcessRunner = SystemProcessRunner(environment: TestEnvironment.inherited),
         fileWatcher: any FileWatcher = FakeWatcher(),
         hookServer: any HookServer = FakeHookServer(),
         writeHookSettings: @escaping @Sendable (HookEndpoint) throws -> HookFiles = { _ in

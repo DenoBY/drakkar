@@ -74,7 +74,7 @@ struct ShellEnvironmentTests {
 
         let environment = try #require(
             await ShellEnvironment.resolve(
-                runner: SystemProcessRunner(),
+                runner: SystemProcessRunner(environment: TestEnvironment.inherited),
                 shell: "/bin/zsh",
                 environment: ["ZDOTDIR": folder.path(percentEncoded: false)]
             )
@@ -94,7 +94,7 @@ struct ShellEnvironmentTests {
         try "sleep 30\n".write(to: folder.appending(path: ".zshrc"), atomically: true, encoding: .utf8)
 
         let environment = await ShellEnvironment.resolve(
-            runner: SystemProcessRunner(),
+            runner: SystemProcessRunner(environment: TestEnvironment.inherited),
             shell: "/bin/zsh",
             environment: ["ZDOTDIR": folder.path(percentEncoded: false)],
             timeout: .milliseconds(500)

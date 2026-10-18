@@ -247,7 +247,7 @@ struct LiveClaudeTests {
         ]
         variables.merge(environment) { _, new in new }
         let started = ContinuousClock.now
-        let output = try await SystemProcessRunner().run(
+        let output = try await SystemProcessRunner(environment: TestEnvironment.inherited).run(
             ProcessRequest(
                 executable: LiveClaude.binary ?? "claude",
                 arguments: arguments,
@@ -655,7 +655,7 @@ struct LiveClaudeTests {
         let folder = try #require(
             await fixture.disk.app.flows.preparePluginFolder(forProject: fixture.project.project.root)
         )
-        let validate = try await SystemProcessRunner().run(
+        let validate = try await SystemProcessRunner(environment: TestEnvironment.inherited).run(
             ProcessRequest(
                 executable: LiveClaude.binary ?? "claude",
                 arguments: ["plugin", "validate", plugins.builtFolder(of: "default").path(percentEncoded: false)],
@@ -702,7 +702,7 @@ struct LiveClaudeTests {
         let folder = try #require(
             await fixture.disk.app.flows.preparePluginFolder(forProject: fixture.project.project.root)
         )
-        let validate = try await SystemProcessRunner().run(
+        let validate = try await SystemProcessRunner(environment: TestEnvironment.inherited).run(
             ProcessRequest(
                 executable: LiveClaude.binary ?? "claude",
                 arguments: ["plugin", "validate", plugins.builtFolder(of: "default").path(percentEncoded: false)],

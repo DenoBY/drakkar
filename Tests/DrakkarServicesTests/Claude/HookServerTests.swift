@@ -145,7 +145,7 @@ struct HookServerTests {
     func sessionStartWithCurl() async throws {
         let server = LocalHookServer(token: "t0k")
         let endpoint = try await server.start()
-        let result = try await SystemProcessRunner().run(
+        let result = try await SystemProcessRunner(environment: TestEnvironment.inherited).run(
             ProcessRequest(
                 executable: "/bin/sh",
                 arguments: ["-c", HookSettings.sessionStartCommand],
