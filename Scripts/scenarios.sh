@@ -66,18 +66,50 @@ done
 tmp=${TMPDIR:-/tmp}
 root=$(mktemp -d "${tmp%/}/ds-XXXXXXXX") || exit 2
 touch "$root/.drakkar-harness"
+pid=""
+
+# Stops the running app: SIGTERM, up to 3 s, then SIGKILL.
+stop_app() {
+    [ -n "$pid" ] || return 0
+    kill "$pid" 2>/dev/null
+    waited=0
+    while kill -0 "$pid" 2>/dev/null && [ "$waited" -lt 15 ]; do
+        sleep 0.2
+        waited=$((waited + 1))
+    done
+    kill -9 "$pid" 2>/dev/null
+    wait "$pid" 2>/dev/null
+    pid=""
+}
+
+# Ctrl-C, kill or any exit: no app left with its windows up, no root left behind. Only a root
+# that carries the harness marker is removed.
+clean_up() {
+    stop_app
+    if [ -e "$root/.drakkar-harness" ]; then rm -rf "$root"; fi
+}
+trap clean_up EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 # Takes the pictures the running scenario asked for: <n>-<name>.request holds
 # the window number, the picture goes next to it as <n>-<name>.png.
 take_shots() {
     for request in "$root"/shots/*.request; do
         [ -e "$request" ] || continue
-        window=$(cat "$request")
+        window=$(tr -d '[:space:]' <"$request")
         stem=${request%.request}
+        rm -f "$request"
+        # Only a window number: anything else could make screencapture take more than one window.
+        case $window in
+        '' | *[!0-9]*)
+            echo "Screenshot request $request is not a window number: $window" >>"$1"
+            continue
+            ;;
+        esac
         if screencapture -l "$window" -o -x -t png "$stem.partial.png" 2>>"$1"; then
             mv "$stem.partial.png" "$stem.png"
         fi
-        rm -f "$request"
     done
 }
 
@@ -101,14 +133,19 @@ for name in "$@"; do
     while kill -0 "$pid" 2>/dev/null; do
         take_shots "$out/stderr.log"
         if [ $(($(date +%s) - started)) -ge "$time_limit" ]; then
-            echo "SCENARIO $name FAIL step=launch: killed after $time_limit s" >>"$out/stdout.log"
-            kill -9 "$pid" 2>/dev/null
+            echo "SCENARIO $name FAIL step=launch: stopped after $time_limit s" >>"$out/stdout.log"
+            stop_app
             break
         fi
         sleep 0.2
     done
-    wait "$pid" 2>/dev/null
-    status=$?
+    if [ -n "$pid" ]; then
+        wait "$pid" 2>/dev/null
+        status=$?
+        pid=""
+    else
+        status=1
+    fi
     seconds=$(($(date +%s) - started))
     cp "$root/report.json" "$out/" 2>/dev/null
     for picture in "$root"/shots/*.png; do
@@ -126,11 +163,8 @@ for name in "$@"; do
 "
 done
 
-# Everything the runs left is inside the root, which carries the harness marker.
-[ -e "$root/.drakkar-harness" ] && rm -rf "$root"
-
 total=$#
 echo
 printf '%s' "$summary"
 echo "$((total - failed)) of $total passed; reports and screenshots in $results/"
-[ "$failed" -eq 0 ]
+if [ "$failed" -eq 0 ]; then exit 0; else exit 1; fi
