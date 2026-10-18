@@ -138,6 +138,15 @@ extension ProjectStore {
         return true
     }
 
+    /// The agent roots of the project git ignores, such as `CLAUDE.md` and `.claude`, in the agents' order.
+    ///
+    /// The agent files bring these into every workspace and agent copy, so the copy list of Workspace
+    /// settings shows them apart and leaves them out.
+    package func ignoredAgentRoots() async -> [String] {
+        let ignored = await services.workspaceFiles.ignoredAgentRoots(in: project.root)
+        return AgentFileSet.all.flatMap(\.roots).filter(ignored.contains)
+    }
+
     /// What each copy pattern finds in the main checkout, for the list of Workspace settings.
     package func copyMatches(_ patterns: [String]) async -> [String: CopyMatch] {
         await WorkspaceFiles.preview(patterns, in: project.root)

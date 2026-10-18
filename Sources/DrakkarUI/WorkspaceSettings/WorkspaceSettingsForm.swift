@@ -3,15 +3,29 @@ import DrakkarCore
 import DrakkarState
 import Observation
 
+/// A line of the copy list in Workspace settings.
+struct WorkspaceCopyRow: Identifiable, Hashable {
+    /// The pattern as the list keeps it; for an agent file, its root.
+    var pattern: String
+    /// What the line shows: a folder root ends with `/`.
+    var title: String
+    /// An agent root git ignores: the agent files bring it, the line has no ×.
+    var isAgentFile: Bool
+
+    var id: String { (isAgentFile ? "agent:" : "copy:") + pattern }
+}
+
 /// What the Workspace settings window edits: the project's setup, teardown and copy list.
 ///
-/// Settings from `.drakkar/workspace.json` are shown, not edited; only Committed / Kept local
-/// changes there. Drakkar's own settings are saved when the window closes.
+/// Stored in This Mac: Drakkar's own settings, saved when the window closes. Stored in Project:
+/// `.drakkar/workspace.json`, shown, not edited; only Committed / Kept local changes there.
 @Observable
 final class WorkspaceSettingsForm {
     @ObservationIgnored weak var project: ProjectStore?
     private var draft: WorkspaceSettingsDraft
     private(set) var matches: [String: CopyMatch] = [:]
+    /// The agent roots of the project git ignores, in the agents' order.
+    private(set) var agentRoots: [String] = []
     private(set) var sharing: WorkspaceFileSharing = .committed
     /// The open dropdown, as `SettingsSelect` wants it.
     var isSharingMenuOpen = false
@@ -52,6 +66,36 @@ final class WorkspaceSettingsForm {
     /// True when the copy list can be changed here.
     var canEditCopy: Bool { !isReadOnly && !snapshot.copyFromRepository }
 
+    /// True while setup or teardown is edited: Done makes them the user's own, and Allow waits.
+    var areCommandsEdited: Bool { draft.areCommandsEdited }
+
+    /// The lines of the copy list: agent files first, then the default rules that find something,
+    /// then the rest in the list's order.
+    ///
+    /// A pattern that names an ignored agent root is not copied (the agent files bring it), so only
+    /// the agent file's line shows it.
+    var copyRows: [WorkspaceCopyRow] {
+        let ignored = Set(agentRoots)
+        let agentFiles = agentRoots.map { root in
+            WorkspaceCopyRow(pattern: root, title: matches[root] == .folder ? root + "/" : root, isAgentFile: true)
+        }
+        let copied = copy.filter { !Self.namesAgentFile($0, ignored: ignored) }
+        let defaults = copied.filter { WorkspaceConfig.defaultCopy.contains($0) && finds($0) }
+        let added = copied.filter { !WorkspaceConfig.defaultCopy.contains($0) }
+        return agentFiles + (defaults + added).map { WorkspaceCopyRow(pattern: $0, title: $0, isAgentFile: false) }
+    }
+
+    private func finds(_ pattern: String) -> Bool {
+        switch matches[pattern] {
+        case .files, .file, .folder, .unknown: true
+        case .notFound, nil: false
+        }
+    }
+
+    private static func namesAgentFile(_ pattern: String, ignored: Set<String>) -> Bool {
+        AgentFileSet.all.contains { files in files.agentRoot(ofPattern: pattern).map(ignored.contains) == true }
+    }
+
     /// True once the user let the project's language servers run: the card offers Revoke.
     var languageServersAllowed: Bool { project?.languageServersAllowed ?? false }
 
@@ -64,15 +108,17 @@ final class WorkspaceSettingsForm {
     private func load() async {
         guard let project else { return }
         if isFromRepository { sharing = await project.workspaceFileSharing() }
+        agentRoots = await project.ignoredAgentRoots()
         await refreshMatches()
     }
 
     private func refreshMatches() async {
         guard let project else { return }
         let patterns = copy
-        let found = await project.copyMatches(patterns)
+        let roots = agentRoots
+        let found = await project.copyMatches(patterns + roots)
         // Re-check after await: the list may have changed while the folder was read.
-        guard patterns == copy else { return }
+        guard patterns == copy, roots == agentRoots else { return }
         matches = found
     }
 
@@ -93,15 +139,19 @@ final class WorkspaceSettingsForm {
     }
 
     /// Adds files or folders the user picked in the project; a folder is written `name/`.
+    ///
+    /// An agent file git ignores is left out: the agent files already bring it into every copy.
     func addCopy(_ urls: [URL]) {
         guard let root = project?.project.root else { return }
         let base = root.standardizedFileURL.path(percentEncoded: false)
+        let ignored = Set(agentRoots)
         for url in urls {
             let path = url.standardizedFileURL.path(percentEncoded: false)
             guard path.hasPrefix(base) else { continue }
             var relative = String(path.dropFirst(base.count)).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
             guard !relative.isEmpty else { continue }
             if url.hasDirectoryPath { relative += "/" }
+            guard !Self.namesAgentFile(relative, ignored: ignored) else { continue }
             if !copy.contains(relative) { draft.copy.append(relative) }
         }
         Task { await refreshMatches() }
@@ -138,7 +188,7 @@ final class WorkspaceSettingsForm {
         return true
     }
 
-    /// Save as .drakkar/workspace.json…: saves the fields, then moves them to the repository.
+    /// Stored in This Mac → Project: saves the fields, then moves them to `.drakkar/workspace.json`.
     func saveToRepository() {
         guard save() else { return }
         Task {
@@ -146,6 +196,22 @@ final class WorkspaceSettingsForm {
             draft = WorkspaceSettingsDraft(project.workspaceSettings())
             sharing = await project.workspaceFileSharing()
         }
+    }
+
+    /// Stored in Project → This Mac, once the user said Move: the file's settings become Drakkar's
+    /// and the file is deleted.
+    func moveToThisMac() {
+        Task {
+            guard let project, await project.moveWorkspaceSettingsToThisMac() else { return }
+            draft = WorkspaceSettingsDraft(project.workspaceSettings())
+        }
+    }
+
+    /// Allow: approves the setup and teardown waiting for it, exactly as the card shows them.
+    func allowCommands() {
+        guard let project, let pending = snapshot.pending, !isOverridden, !areCommandsEdited else { return }
+        // A refusal means they changed since they were shown; the card reloads with the change.
+        Task { await project.allowWorkspaceCommands(shown: pending.commands) }
     }
 
     /// What the copy list shows after a pattern: `2 files`, `not found`, `folder · cloned`.

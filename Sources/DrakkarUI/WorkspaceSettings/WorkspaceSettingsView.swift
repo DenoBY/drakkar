@@ -5,16 +5,17 @@ import SwiftUI
 
 /// Sizes of Workspace settings, from `Settings.dc.html`, block 2 of
 /// "Workspaces & Git: Location, типы веток; Workspace settings проекта": a
-/// 470-wide card, title row 44 tall, body `padding: 14px 16px 0` with `gap: 14px`, source chip 20 tall,
-/// Committed select 120×26, fields `padding: 7px 10px` with 19-point lines, copy rows 28 tall.
+/// 470-wide card, title row 44 tall, body `padding: 14px 16px 0` with `gap: 14px`, Committed select
+/// 120×26, fields `padding: 7px 10px` with 19-point lines, copy rows 28 tall; the agent file label 18
+/// tall (`WorkspaceSettings.dc.html`).
 enum WorkspaceSettingsMetrics {
     static let width: CGFloat = 470
     static let titleHeight: CGFloat = 44
     static let bodyInsets = EdgeInsets(top: 14, leading: 16, bottom: 0, trailing: 16)
     static let footerPadding: CGFloat = 14
-    static let chipHeight: CGFloat = 20
-    static let chipPadding: CGFloat = 8
-    static let chipRadius: CGFloat = 4
+    static let agentLabelHeight: CGFloat = 18
+    static let agentLabelPadding: CGFloat = 6
+    static let agentLabelRadius: CGFloat = 4
     static let sharingWidth: CGFloat = 120
     static let sharingHeight: CGFloat = 26
     static let fieldInsets = EdgeInsets(top: 7, leading: 10, bottom: 7, trailing: 10)
@@ -33,9 +34,11 @@ enum WorkspaceSettingsMetrics {
     static let buttonPadding: CGFloat = 14
     /// The card keeps this much of the window free around it.
     static let windowMargin: CGFloat = 64
+    /// "Move settings back to this Mac?" over the card.
+    static let moveWidth: CGFloat = 420
 }
 
-/// The Workspace settings card: where the settings come from, setup, teardown, files to copy.
+/// The Workspace settings card: where the settings are stored, setup, teardown, files to copy.
 struct WorkspaceSettingsView: View {
     @Bindable var form: WorkspaceSettingsForm
     /// The body scrolls inside a card shorter than its content.
@@ -44,6 +47,8 @@ struct WorkspaceSettingsView: View {
     var cancel: () -> Void
     var askClaude: () -> Void
     var addFiles: () -> Void
+    /// Project → This Mac: asks before the file is deleted.
+    var moveToThisMac: () -> Void
     /// Reload: drops the edits the repository's file took over from and shows the file.
     var reload: () -> Void
     @Environment(\.settingsFonts) private var fonts
@@ -77,11 +82,12 @@ struct WorkspaceSettingsView: View {
 
     private var content: some View {
         VStack(alignment: .leading, spacing: WorkspaceSettingsMetrics.bodyInsets.top) {
-            source.zIndex(1)
+            storedIn.zIndex(1)
+            if let pending = form.snapshot.pending, !form.isOverridden { pendingLine(pending) }
             VStack(alignment: .leading, spacing: DesignTokens.Space.s6) {
                 field(
                     "Setup",
-                    note: "runs in the new folder, before the agent",
+                    note: "runs in each new workspace, not in agent copies",
                     text: $form.setup,
                     minHeight: WorkspaceSettingsMetrics.setupMinHeight
                 )
@@ -89,7 +95,7 @@ struct WorkspaceSettingsView: View {
             }
             field(
                 "Teardown",
-                note: "runs before Delete removes the folder",
+                note: "runs before a workspace is deleted",
                 text: $form.teardown,
                 minHeight: WorkspaceSettingsMetrics.teardownMinHeight
             )
@@ -136,49 +142,100 @@ struct WorkspaceSettingsView: View {
         .overlay(alignment: .bottom) { Theme.Color.promptBorder.color.frame(height: 1) }
     }
 
-    private var source: some View {
-        HStack(spacing: DesignTokens.Space.s8) {
-            if form.isFromRepository {
-                chip("from " + WorkspaceConfig.relativePath, color: Theme.Color.statusDone)
-                    .help("The repository's file wins over what Drakkar keeps for the project")
-                SettingsSelect(
+    /// `Stored in [This Mac | Project]`, Committed / Kept local for the file, and what that means.
+    private var storedIn: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Space.s6) {
+            HStack(spacing: DesignTokens.Space.s10) {
+                Text("Stored in").font(fonts.small).foregroundStyle(Theme.Color.textMuted.color)
+                SettingsSegmented(
                     options: [
-                        SettingsOption(id: WorkspaceFileSharing.committed.rawValue, label: "Committed"),
-                        SettingsOption(id: WorkspaceFileSharing.keptLocal.rawValue, label: "Kept local"),
+                        SettingsSegment(
+                            id: StoredIn.thisMac.rawValue,
+                            label: "This Mac",
+                            isEnabled: !form.isOverridden,
+                            hint: "Kept in Drakkar on this Mac; runs without asking"
+                        ),
+                        SettingsSegment(
+                            id: StoredIn.project.rawValue,
+                            label: "Project",
+                            isEnabled: !form.isOverridden,
+                            hint: "Kept in \(WorkspaceConfig.relativePath) in the project"
+                        ),
                     ],
-                    selected: form.sharing.rawValue,
-                    footnote: "Kept local adds .drakkar/ to .git/info/exclude.",
-                    width: WorkspaceSettingsMetrics.sharingWidth,
-                    height: WorkspaceSettingsMetrics.sharingHeight,
-                    isOpen: $form.isSharingMenuOpen
+                    selected: (form.isFromRepository ? StoredIn.project : StoredIn.thisMac).rawValue
                 ) { id in
-                    form.setSharing(WorkspaceFileSharing(rawValue: id) ?? .committed)
+                    store(in: StoredIn(rawValue: id) ?? .thisMac)
                 }
-            } else {
-                chip("saved in Drakkar", color: Theme.Color.textBody)
-                    .help("Kept in Drakkar's preferences for this project; runs without asking")
-                if !form.isOverridden {
-                    SettingsLink(title: "Save as \(WorkspaceConfig.relativePath)…") { form.saveToRepository() }
-                        .help("Writes these settings to the repository, to commit or keep local")
+                if form.isFromRepository {
+                    SettingsSelect(
+                        options: [
+                            SettingsOption(id: WorkspaceFileSharing.committed.rawValue, label: "Committed"),
+                            SettingsOption(id: WorkspaceFileSharing.keptLocal.rawValue, label: "Kept local"),
+                        ],
+                        selected: form.sharing.rawValue,
+                        footnote: "Kept local adds .drakkar/ to .git/info/exclude.",
+                        width: WorkspaceSettingsMetrics.sharingWidth,
+                        height: WorkspaceSettingsMetrics.sharingHeight,
+                        isOpen: $form.isSharingMenuOpen
+                    ) { id in
+                        form.setSharing(WorkspaceFileSharing(rawValue: id) ?? .committed)
+                    }
                 }
+                Spacer(minLength: 0)
             }
-            Spacer(minLength: 0)
+            // The Committed list opens over the line under it.
+            .zIndex(1)
+            Text(storedInLine)
+                .font(fonts.small)
+                .foregroundStyle(Theme.Color.textMuted.color)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
-    private func chip(_ text: String, color: RGBA) -> some View {
-        Text(text)
-            .font(fonts.font(DesignTokens.Text.monoSmall, size: DesignTokens.Text.caption.size))
-            .foregroundStyle(color.color)
-            .lineLimit(1)
-            .fixedSize()
-            .padding(.horizontal, WorkspaceSettingsMetrics.chipPadding)
-            .frame(height: WorkspaceSettingsMetrics.chipHeight)
-            .fixedSize()
-            .overlay(
-                RoundedRectangle(cornerRadius: WorkspaceSettingsMetrics.chipRadius)
-                    .strokeBorder(Theme.Color.borderControl.color)
-            )
+    private enum StoredIn: String {
+        case thisMac
+        case project
+    }
+
+    private func store(in place: StoredIn) {
+        guard !form.isOverridden else { return }
+        switch (place, form.isFromRepository) {
+        case (.project, false): form.saveToRepository()
+        case (.thisMac, true): moveToThisMac()
+        default: break
+        }
+    }
+
+    private var storedInLine: String {
+        guard form.isFromRepository else { return "Only you see these settings." }
+        return form.sharing == .keptLocal
+            ? "In \(WorkspaceConfig.relativePath), kept out of git."
+            : "In \(WorkspaceConfig.relativePath) — commit it to share."
+    }
+
+    /// `Added by claude · waiting for Allow` over Setup: one Allow for both commands, as "Run this
+    /// setup?" asks about both.
+    private func pendingLine(_ pending: WorkspaceCommandsAwaitingAllow) -> some View {
+        let author =
+            switch pending.by {
+            case .agent(let agent): "Added by \(agent.name)"
+            case .projectFile: "Moved from \(WorkspaceConfig.relativePath)"
+            }
+        // Edited commands become the user's own on Done; Allow would approve what is no longer shown.
+        let canAllow = !form.areCommandsEdited
+        return HStack(alignment: .firstTextBaseline, spacing: DesignTokens.Space.s10) {
+            Text("\(author) · waiting for Allow")
+                .foregroundStyle(Theme.Color.statusWaiting.color)
+                .fixedSize(horizontal: false, vertical: true)
+            Button(action: form.allowCommands) {
+                Text("Allow").foregroundStyle((canAllow ? Theme.Color.accentText : Theme.Color.textDisabled).color)
+            }
+            .settingsButtonStyle(enabled: canAllow)
+            .disabled(!canAllow)
+            .help("Runs them in new workspaces from now on, without asking")
+            Spacer(minLength: 0)
+        }
+        .font(fonts.small)
     }
 
     // MARK: - Fields
@@ -222,12 +279,15 @@ struct WorkspaceSettingsView: View {
     // MARK: - Copy
 
     private var copyList: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.Space.s6) {
-            header("Copy into new workspaces", note: "from your branch")
+        let rows = form.copyRows
+        return VStack(alignment: .leading, spacing: DesignTokens.Space.s6) {
+            Text("Copy into workspaces and agent copies")
+                .font(fonts.small)
+                .foregroundStyle(Theme.Color.textMuted.color)
             VStack(spacing: 0) {
-                ForEach(Array(form.copy.enumerated()), id: \.element) { index, pattern in
-                    copyRow(pattern)
-                    if index < form.copy.count - 1 || form.canEditCopy {
+                ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                    copyRow(row)
+                    if index < rows.count - 1 || form.canEditCopy {
                         Theme.Color.borderDivider.color.frame(height: 1)
                     }
                 }
@@ -245,6 +305,16 @@ struct WorkspaceSettingsView: View {
                     }
                     .settingsButtonStyle()
                     .help("Pick an untracked file or folder of the project")
+                } else if rows.isEmpty {
+                    Text("Nothing is copied.")
+                        .font(fonts.small)
+                        .foregroundStyle(Theme.Color.textMuted.color)
+                        .padding(.horizontal, WorkspaceSettingsMetrics.copyRowInsets.leading)
+                        .frame(
+                            maxWidth: .infinity,
+                            minHeight: WorkspaceSettingsMetrics.copyRowHeight,
+                            alignment: .leading
+                        )
                 }
             }
             .background(
@@ -268,36 +338,60 @@ struct WorkspaceSettingsView: View {
                 : "Also reads .worktreeinclude if there is one.")
     }
 
-    private func copyRow(_ pattern: String) -> some View {
+    private func copyRow(_ row: WorkspaceCopyRow) -> some View {
         HStack(spacing: DesignTokens.Space.s10) {
-            Text(pattern)
+            Text(row.title)
                 .font(fonts.mono)
                 .foregroundStyle(Theme.Color.textPrimary.color)
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Text(form.matchText(pattern))
-                .font(fonts.font(DesignTokens.Text.caption))
-                .foregroundStyle(Theme.Color.textMuted.color)
-            if form.canEditCopy {
-                Button {
-                    form.removeCopy(pattern)
-                } label: {
-                    SettingsIcon(data: Icon.close.pathData)
-                        .icon(
-                            size: WorkspaceSettingsMetrics.copyClose,
-                            color: Theme.Color.textMuted.color,
-                            lineWidth: Icon.close.strokeWidth
-                        )
-                        .frame(width: DesignTokens.Space.s16)
-                        .contentShape(Rectangle())
+            if row.isAgentFile {
+                agentFileLabel
+            } else {
+                Text(form.matchText(row.pattern))
+                    .font(fonts.font(DesignTokens.Text.caption))
+                    .foregroundStyle(Theme.Color.textMuted.color)
+            }
+            Group {
+                if form.canEditCopy, !row.isAgentFile {
+                    Button {
+                        form.removeCopy(row.pattern)
+                    } label: {
+                        SettingsIcon(data: Icon.close.pathData)
+                            .icon(
+                                size: WorkspaceSettingsMetrics.copyClose,
+                                color: Theme.Color.textMuted.color,
+                                lineWidth: Icon.close.strokeWidth
+                            )
+                            .frame(width: DesignTokens.Space.s16)
+                            .contentShape(Rectangle())
+                    }
+                    .settingsButtonStyle()
+                    .help("Stop copying \(row.pattern)")
+                } else {
+                    // The × column stays, so the labels line up with those of rows that have one.
+                    Color.clear.frame(width: DesignTokens.Space.s16)
                 }
-                .settingsButtonStyle()
-                .help("Stop copying \(pattern)")
             }
         }
         .padding(WorkspaceSettingsMetrics.copyRowInsets)
         .frame(height: WorkspaceSettingsMetrics.copyRowHeight)
+    }
+
+    private var agentFileLabel: some View {
+        Text("agent file")
+            .font(fonts.font(DesignTokens.Text.caption))
+            .foregroundStyle(Theme.Color.textMuted.color)
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, WorkspaceSettingsMetrics.agentLabelPadding)
+            .frame(height: WorkspaceSettingsMetrics.agentLabelHeight)
+            .background(
+                RoundedRectangle(cornerRadius: WorkspaceSettingsMetrics.agentLabelRadius)
+                    .fill(Theme.Color.borderDivider.color)
+            )
+            .help("Drakkar gives every workspace and agent copy its own copy and brings edits back on merge")
     }
 
     /// The block of ports each workspace gets, read-only under Setup.
