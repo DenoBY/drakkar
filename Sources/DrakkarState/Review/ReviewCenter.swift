@@ -10,6 +10,10 @@ package final class ReviewCenter {
     ///
     /// The UI fills it: only the terminal views can type into the agent.
     @ObservationIgnored package var sendToAgent: ((ProjectStore, PaneModel, String) -> Bool)?
+    /// Makes the project's window show the dialogs and notices of its review before Review was opened.
+    ///
+    /// The UI fills it: only the window can show them.
+    @ObservationIgnored package var present: ((ProjectStore) -> Void)?
     @ObservationIgnored private var stores: [ObjectIdentifier: ReviewStore] = [:]
 
     /// Creates the center with the services Review needs beyond the project's own.
@@ -24,5 +28,12 @@ package final class ReviewCenter {
         let store = ReviewStore(project: project, center: self)
         stores[ObjectIdentifier(project)] = store
         return store
+    }
+
+    /// The review of `project` with its notices shown in the project's window, for a merge an agent
+    /// asked for: the user sees what it did as after a Merge in Review.
+    func presentedStore(for project: ProjectStore) -> ReviewStore {
+        present?(project)
+        return store(for: project)
     }
 }

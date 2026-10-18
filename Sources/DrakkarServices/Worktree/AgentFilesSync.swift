@@ -71,6 +71,14 @@ package protocol AgentFilesSyncing: Sendable {
     func resolve(_ conflict: AgentFileConflict, choice: AgentFileChoice, copy: URL, base: AgentFilesBase)
         async throws(AgentFilesError) -> AgentFilesCarry
 
+    /// Brings the base's edits of `paths` into the copy's files, the lines both changed between conflict
+    /// markers, as ``AgentFileChoice/joinIntoCopy`` does, whether a carry left them open or Merge's check
+    /// found them overlapping before anything was carried.
+    ///
+    /// - Throws: `AgentFilesError`.
+    func joinIntoCopy(_ paths: [String], copy: URL, base: AgentFilesBase) async throws(AgentFilesError)
+        -> AgentFilesCarry
+
     /// The copy's and the base's changes since the snapshot; `nil` when the copy is not synced.
     func summary(of copy: URL) async -> AgentFilesSummary?
 
@@ -438,20 +446,51 @@ package struct AgentFilesSync: AgentFilesSyncing {
             guard var record = Self.readRecord(in: store) else { throw .notSynced }
             guard Self.samePlace(record.base, base.folder) else { throw .elsewhere(base: record.base) }
             guard record.conflicts.contains(conflict) else { throw .noConflict }
-            let carry = try await withLock(of: copy) { () async throws(AgentFilesError) -> AgentFilesCarry in
-                var pass = Pass(
-                    direction: conflict.direction,
-                    copy: copy,
-                    base: base.folder,
-                    store: store,
-                    set: Self.fileSet(of: record)
-                )
-                await pass.settle(conflict.path, choice: choice, git: git)
-                return pass.finish(into: &record)
-            }
+            let pass = Pass(
+                direction: conflict.direction,
+                copy: copy,
+                base: base.folder,
+                store: store,
+                set: Self.fileSet(of: record)
+            )
+            let carry = try await settle([conflict.path], choice: choice, in: pass, record: &record)
             try Self.writeRecord(record, in: store)
             return carry
         }
+    }
+
+    package func joinIntoCopy(_ paths: [String], copy: URL, base: AgentFilesBase) async throws(AgentFilesError)
+        -> AgentFilesCarry
+    {
+        try await gate.run { () async throws(AgentFilesError) -> AgentFilesCarry in
+            let store = try await storeFolder(of: copy)
+            guard var record = Self.readRecord(in: store) else { throw .notSynced }
+            guard Self.samePlace(record.base, base.folder) else { throw .elsewhere(base: record.base) }
+            let pass = Pass(
+                direction: .toBase,
+                copy: copy,
+                base: base.folder,
+                store: store,
+                set: Self.fileSet(of: record)
+            )
+            let carry = try await settle(paths, choice: .joinIntoCopy, in: pass, record: &record)
+            try Self.writeRecord(record, in: store)
+            return carry
+        }
+    }
+
+    /// Settles each of `paths` as `choice` says in `pass`, under the repository's carry lock.
+    private func settle(_ paths: [String], choice: AgentFileChoice, in pass: Pass, record: inout AgentFilesRecord)
+        async throws(AgentFilesError) -> AgentFilesCarry
+    {
+        var current = record
+        let carry = try await withLock(of: pass.copy) { () async throws(AgentFilesError) -> AgentFilesCarry in
+            var pass = pass
+            for path in paths { await pass.settle(path, choice: choice, git: git) }
+            return pass.finish(into: &current)
+        }
+        record = current
+        return carry
     }
 
     // MARK: - The carry

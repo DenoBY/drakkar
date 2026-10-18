@@ -113,10 +113,63 @@ extension ProjectStore {
 
     /// Carries the agent files of `copy` now, merged or not: "Carry now" for a squash or rebase
     /// Drakkar cannot tell from git, or to bring the base's in.
-    package func carryAgentFiles(of copy: WorkspaceModel, _ direction: AgentFilesDirection) async {
+    ///
+    /// - Returns: What the carry did; `nil` when it did not run, with a notice that says why.
+    @discardableResult
+    package func carryAgentFiles(of copy: WorkspaceModel, _ direction: AgentFilesDirection) async -> AgentFilesCarry? {
         await runAgentFiles(of: copy) { base throws(AgentFilesError) in
             try await services.agentFiles.carry(direction, copy: copy.path, base: base)
         }
+    }
+
+    /// Brings the base's edits of the agent files at `paths` into `copy`, the lines both changed between
+    /// conflict markers, as Update project does for one file: once the copy's agent settles the markers,
+    /// a carry takes its files as they are.
+    ///
+    /// - Returns: The conflicts still open; `nil` when the join did not run: the copy has no base to join
+    ///   from, it is gone, or the join failed, with a notice that says why.
+    func joinAgentFilesIntoCopy(_ paths: [String], of copy: WorkspaceModel) async -> [AgentFileConflict]? {
+        guard !paths.isEmpty else { return copy.agentFileConflicts }
+        guard let base = agentFilesBase(of: copy) else { return nil }
+        do {
+            let carry = try await services.agentFiles.joinIntoCopy(paths, copy: copy.path, base: base)
+            let edits = await uncarriedAgentFiles(of: copy)
+            // Re-check after await: the copy may have been removed meanwhile.
+            guard copies.contains(where: { $0 === copy }) else { return nil }
+            copy.agentFileConflicts = carry.conflicts
+            copy.update(agentFileEdits: edits)
+            return carry.conflicts
+        } catch {
+            notice = .failure(title: "Agent files of \(copy.name) not updated", detail: Self.explanation(of: error))
+            return nil
+        }
+    }
+
+    /// Of the agent files at `paths`, those Update project can join: text files on both sides.
+    func joinableAgentFiles(_ paths: [String], of copy: WorkspaceModel) async -> [String] {
+        var joinable: [String] = []
+        for path in paths {
+            guard let versions = await agentFileVersions(of: path, in: copy), let mine = versions.copy,
+                let theirs = versions.base, (try? ReviewStore.text(of: mine)) != nil,
+                (try? ReviewStore.text(of: theirs)) != nil
+            else { continue }
+            joinable.append(path)
+        }
+        return joinable
+    }
+
+    /// The agent files `copy` changed that still hold conflict markers (`<<<<<<<` lines), which a carry
+    /// would take into the base as they are.
+    func agentFilesWithMarkers(of copy: WorkspaceModel) async -> [String] {
+        guard let summary = await agentFilesSummary(of: copy) else { return [] }
+        var marked: [String] = []
+        for change in summary.copyChanges where change.kind != .deleted {
+            guard let data = await agentFileVersions(of: change.path, in: copy)?.copy,
+                let text = try? ReviewStore.text(of: data), ReviewNaming.conflictCount(in: text) > 0
+            else { continue }
+            marked.append(change.path)
+        }
+        return marked
     }
 
     /// Settles one conflict in the agent files of `copy` as the user chose.
@@ -125,7 +178,7 @@ extension ProjectStore {
         in copy: WorkspaceModel,
         choice: AgentFileChoice
     ) async {
-        await runAgentFiles(of: copy) { base throws(AgentFilesError) in
+        _ = await runAgentFiles(of: copy) { base throws(AgentFilesError) in
             try await services.agentFiles.resolve(conflict, choice: choice, copy: copy.path, base: base)
         }
     }
@@ -263,19 +316,21 @@ extension ProjectStore {
     private func runAgentFiles(
         of copy: WorkspaceModel,
         _ body: (AgentFilesBase) async throws(AgentFilesError) -> AgentFilesCarry
-    ) async {
-        guard let base = agentFilesBase(of: copy) else { return }
+    ) async -> AgentFilesCarry? {
+        guard let base = agentFilesBase(of: copy) else { return nil }
         do {
             let carry = try await body(base)
             let edits = await uncarriedAgentFiles(of: copy)
             // Re-check after await: the copy may have been removed meanwhile.
-            guard copies.contains(where: { $0 === copy }) else { return }
+            guard copies.contains(where: { $0 === copy }) else { return nil }
             show(carry, of: copy, base: base, byUser: true)
             copy.update(agentFileEdits: edits)
             // Its edits may have been all that kept a subagent's copy.
             scheduleSubagentCopyChecks(of: [copy])
+            return carry
         } catch {
             notice = .failure(title: "Agent files of \(copy.name) not carried", detail: Self.explanation(of: error))
+            return nil
         }
     }
 
@@ -292,7 +347,7 @@ extension ProjectStore {
         )
     }
 
-    private static func explanation(of error: AgentFilesError) -> String {
+    static func explanation(of error: AgentFilesError) -> String {
         switch error {
         case .notSynced: "It has no agent files of its own: it was made before they were copied."
         case .elsewhere(let base): "They belong to \(base), which is not where it merges now."

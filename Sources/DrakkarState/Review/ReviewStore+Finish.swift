@@ -150,56 +150,57 @@ extension ReviewStore {
 
     /// Opens the Merge dialog for a workspace.
     package func beginMerge(_ workspace: WorkspaceModel) async {
-        guard canMerge(workspace), let project else { return }
+        guard canMerge(workspace) else { return }
         do {
-            let into = project.mergeTarget(of: workspace)
-            let base = into.branch
-            let facts = try await copyFacts(of: workspace, base: base)
-            // Merge takes the branch's commits; what is uncommitted stays in the workspace.
-            let stats = try await project.services.git.numstat(
-                .committedSinceMergeBase(base: base),
-                paths: [],
-                in: workspace.path
-            )
-            guard let branch = facts.branch ?? workspace.branch else {
+            guard let facts = try await mergeFacts(of: workspace) else {
                 notice = .failure(title: "Nothing to merge", detail: "\(workspace.name) has no branch checked out.")
                 return
             }
-            let uncommittedInTarget = try await uncommittedCount(in: into)
             // Re-check after await: the workspace may have been deleted meanwhile.
             guard isCurrent(workspace) else { return }
-            let message = ChildMergeMessage(branch: branch, target: base, lastSubject: facts.commits.first?.subject)
-            let task = project.workspaceMarker(of: workspace)?.task
-            show(
-                .merge(
-                    MergeFacts(
-                        workspace: workspace,
-                        branch: branch,
-                        target: base,
-                        into: into,
-                        commits: facts.commits,
-                        fileCount: stats.count,
-                        additions: stats.reduce(0) { $0 + ($1.additions ?? 0) },
-                        deletions: stats.reduce(0) { $0 + ($1.deletions ?? 0) },
-                        uncommittedInTarget: uncommittedInTarget,
-                        refusal: Self.refusal(into: into, uncommitted: uncommittedInTarget),
-                        message: message.text,
-                        squashMessage: defaultSquashMessage(
-                            of: workspace,
-                            commits: facts.commits,
-                            branch: branch,
-                            task: task
-                        ),
-                        task: task,
-                        unsentNotes: notes(of: workspace).count,
-                        uncommittedInWorkspace: facts.uncommitted,
-                        tip: facts.status.head
-                    )
-                )
-            )
+            show(.merge(facts))
         } catch {
             notice = .failure(title: "Merge not started", detail: ProjectStore.message(of: error))
         }
+    }
+
+    /// Reads what a Merge of `workspace` goes by: the Merge dialog shows it, `merge_workspace` merges by it.
+    ///
+    /// - Returns: The facts with the default messages; `nil` when the workspace has no branch checked out.
+    /// - Throws: Git's error.
+    func mergeFacts(of workspace: WorkspaceModel) async throws -> MergeFacts? {
+        guard let project else { throw CancellationError() }
+        let into = project.mergeTarget(of: workspace)
+        let base = into.branch
+        let facts = try await copyFacts(of: workspace, base: base)
+        // Merge takes the branch's commits; what is uncommitted stays in the workspace.
+        let stats = try await project.services.git.numstat(
+            .committedSinceMergeBase(base: base),
+            paths: [],
+            in: workspace.path
+        )
+        guard let branch = facts.branch ?? workspace.branch else { return nil }
+        let uncommittedInTarget = try await uncommittedCount(in: into)
+        let message = ChildMergeMessage(branch: branch, target: base, lastSubject: facts.commits.first?.subject)
+        let task = project.workspaceMarker(of: workspace)?.task
+        return MergeFacts(
+            workspace: workspace,
+            branch: branch,
+            target: base,
+            into: into,
+            commits: facts.commits,
+            fileCount: stats.count,
+            additions: stats.reduce(0) { $0 + ($1.additions ?? 0) },
+            deletions: stats.reduce(0) { $0 + ($1.deletions ?? 0) },
+            uncommittedInTarget: uncommittedInTarget,
+            refusal: Self.refusal(into: into, uncommitted: uncommittedInTarget),
+            message: message.text,
+            squashMessage: defaultSquashMessage(of: workspace, commits: facts.commits, branch: branch, task: task),
+            task: task,
+            unsentNotes: notes(of: workspace).count,
+            uncommittedInWorkspace: facts.uncommitted,
+            tip: facts.status.head
+        )
     }
 
     /// Uncommitted files of the folder a merge goes into, the worktrees nested in it left out.
@@ -250,16 +251,34 @@ extension ReviewStore {
             isRunning = false
             project.finishingByUser.remove(key)
         }
-        await merge(facts, way: way, deleteAfter: deleteAfter, generation: generation)
+        await merge(facts, way: way, deleteAfter: deleteAfter, asker: .dialog(generation: generation))
     }
 
-    /// Runs the merge of the dialog once its checks passed and the workspace is claimed for it.
-    private func merge(_ facts: MergeFacts, way: MergeWay, deleteAfter: Bool, generation: Int) async {
-        guard let project else { return }
+    /// True while whoever asked for the merge still waits for it: the dialog shown as its generation is
+    /// still open; an agent always does.
+    private func isStillAsked(_ asker: MergeAsker) -> Bool {
+        guard case .dialog(let generation) = asker else { return true }
+        return dialogGeneration == generation
+    }
+
+    /// Closes the Merge dialog of a merge it asked for while that dialog is still the one shown.
+    private func dismiss(_ asker: MergeAsker) {
+        if case .dialog(let generation) = asker { closeDialog(ifStill: generation) }
+    }
+
+    /// Runs a merge once its checks passed and the workspace is claimed for it: the Merge dialog's, or
+    /// one an agent asked for, which shows its outcome in notices only, never in a dialog.
+    ///
+    /// - Returns: How it ended; the notices tell the user the same.
+    @discardableResult
+    func merge(_ facts: MergeFacts, way: MergeWay, deleteAfter: Bool, asker: MergeAsker) async -> MergeEnd {
+        guard let project else { return .stopped(nil) }
         let workspace = facts.workspace
-        guard await isAsShown(facts, generation: generation) else { return }
-        if facts.into.isParent, await !parentIsClean(facts, generation: generation) { return }
-        if workspace.syncsAgentFiles, await !agentFilesMergeCleanly(facts, generation: generation) { return }
+        if let stopped = await isAsShown(facts, asker: asker) { return stopped }
+        if facts.into.isParent, let stopped = await parentIsClean(facts, asker: asker) { return stopped }
+        if workspace.syncsAgentFiles, let stopped = await agentFilesMergeCleanly(facts, asker: asker) {
+            return stopped
+        }
         let outcome: MergeOutcome
         do {
             outcome = try await project.services.git.merge(
@@ -270,10 +289,11 @@ extension ReviewStore {
                 in: facts.into.folder
             )
         } catch {
-            closeDialog(ifStill: generation)
-            notice = .failure(title: "Merge failed", detail: ProjectStore.message(of: error))
+            dismiss(asker)
+            let detail = ProjectStore.message(of: error)
+            notice = .failure(title: "Merge failed", detail: detail)
             await project.refreshGit()
-            return
+            return .stopped(detail)
         }
         switch outcome {
         case .conflicted(let paths, let withUncommitted):
@@ -284,36 +304,36 @@ extension ReviewStore {
                 in: facts.into.folder
             )
             // Re-check after await: the merge dialog may have been closed meanwhile.
-            guard dialogGeneration == generation else { return }
-            show(
-                .conflict(
-                    ConflictFacts(
-                        workspace: workspace,
-                        branch: facts.branch,
-                        target: facts.target,
-                        files: files,
-                        withUncommittedChanges: withUncommitted,
-                        folder: facts.into.folder
-                    )
-                )
+            guard isStillAsked(asker) else { return .stopped(nil) }
+            let conflict = ConflictFacts(
+                workspace: workspace,
+                branch: facts.branch,
+                target: facts.target,
+                files: files,
+                withUncommittedChanges: withUncommitted,
+                folder: facts.into.folder
             )
+            if case .dialog = asker { show(.conflict(conflict)) }
+            return .conflicted(conflict)
         case .merged(_, let uncommitted):
-            closeDialog(ifStill: generation)
-            await finishMerged(facts, way: way, deleteAfter: deleteAfter, uncommitted: uncommitted)
+            dismiss(asker)
+            return .merged(
+                await finishMerged(facts, way: way, deleteAfter: deleteAfter, uncommitted: uncommitted, asker: asker)
+            )
         }
     }
 
     /// Checks the workspace's agent files before anything is merged: ones both it and the target changed
     /// in the same lines stop the merge as code conflicts do, listed with them in "Can't merge cleanly".
     ///
-    /// - Returns: True when they join cleanly; false with the conflict dialog shown, or when the dialog
-    ///   was closed meanwhile.
-    private func agentFilesMergeCleanly(_ facts: MergeFacts, generation: Int) async -> Bool {
-        guard let project else { return false }
+    /// - Returns: `nil` when they join cleanly; the conflict, shown in the dialog the dialog's merge
+    ///   asked for, or a stop when the dialog was closed or the workspace deleted meanwhile.
+    private func agentFilesMergeCleanly(_ facts: MergeFacts, asker: MergeAsker) async -> MergeEnd? {
+        guard let project else { return .stopped(nil) }
         let agentFiles = await project.agentFileMergeConflicts(of: facts.workspace)
         // Re-check after await: the dialog may have been closed or the workspace deleted meanwhile.
-        guard dialogGeneration == generation, isCurrent(facts.workspace) else { return false }
-        guard !agentFiles.isEmpty else { return true }
+        guard isStillAsked(asker), isCurrent(facts.workspace) else { return .stopped(nil) }
+        guard !agentFiles.isEmpty else { return nil }
         var code: [ConflictFile] = []
         if let check = try? await project.services.git.checkMerge(facts.branch, into: "HEAD", in: facts.into.folder),
             !check.isClean
@@ -325,20 +345,17 @@ extension ReviewStore {
                 in: facts.into.folder
             )
         }
-        guard dialogGeneration == generation else { return false }
-        show(
-            .conflict(
-                ConflictFacts(
-                    workspace: facts.workspace,
-                    branch: facts.branch,
-                    target: facts.target,
-                    files: code + agentFiles,
-                    withUncommittedChanges: false,
-                    folder: facts.into.folder
-                )
-            )
+        guard isStillAsked(asker) else { return .stopped(nil) }
+        let conflict = ConflictFacts(
+            workspace: facts.workspace,
+            branch: facts.branch,
+            target: facts.target,
+            files: code + agentFiles,
+            withUncommittedChanges: false,
+            folder: facts.into.folder
         )
-        return false
+        if case .dialog = asker { show(.conflict(conflict)) }
+        return .conflicted(conflict)
     }
 
     /// Marks the workspace merged, deletes it when asked and tells how it went.
@@ -346,22 +363,27 @@ extension ReviewStore {
         _ facts: MergeFacts,
         way: MergeWay,
         deleteAfter: Bool,
-        uncommitted: UncommittedRestore
-    ) async {
-        guard let project else { return }
+        uncommitted: UncommittedRestore,
+        asker: MergeAsker
+    ) async -> MergedWorkspace {
+        guard let project else { return MergedWorkspace() }
         // A rebase gives the branch new commits; the other ways merged the tip the dialog showed.
         await markMerged(facts.workspace, tip: way == .rebase ? nil : facts.tip, into: facts.into)
-        var agentFiles = 0
-        if facts.workspace.syncsAgentFiles { agentFiles = await carryAgentFiles(of: facts.workspace) }
-        var stash: String?
-        if case .keptInStash(let commit) = uncommitted { stash = commit }
+        var merged = MergedWorkspace()
+        if facts.workspace.syncsAgentFiles { merged.agentFiles = await carryAgentFiles(of: facts.workspace) }
+        if case .keptInStash(let commit) = uncommitted { merged.stash = commit }
         // From here on a notice is the Delete's: one shown before must not pass for it.
         if deleteAfter { notice = nil }
-        let deleted = deleteAfter ? await deleteAfterMerge(way, facts: facts) : false
-        if !deleteAfter || deleted || notice == nil {
+        if deleteAfter {
+            switch await deleteAfterMerge(way, facts: facts, asker: asker) {
+            case .deleted: merged.deleted = true
+            case .kept(let reason): merged.kept = reason
+            }
+        }
+        if !deleteAfter || merged.deleted || notice == nil {
             // A workspace gone meanwhile leaves no notice of a Delete: the merge itself is told.
-            tellMerged(facts, deleted: deleted, stash: stash, agentFiles: agentFiles)
-        } else if let stash {
+            tellMerged(facts, deleted: merged.deleted, stash: merged.stash, agentFiles: merged.agentFiles)
+        } else if let stash = merged.stash {
             // A Delete that did not go through keeps its notice of why, with the stash the merge left.
             switch notice {
             case .failure(let title, let detail)?:
@@ -379,6 +401,7 @@ extension ReviewStore {
         }
         await project.refreshGit()
         if target != nil { reload() }
+        return merged
     }
 
     /// Says the merge went through, unless the Delete after it has something to tell (a failed teardown,
@@ -434,11 +457,11 @@ extension ReviewStore {
     /// Reads the workspace and the main checkout again right before the merge.
     ///
     /// The agent may have committed since the dialog opened, and the main checkout may be on another
-    /// branch now: git merges into whatever the folder has checked out. Returns false, with the dialog
+    /// branch now: git merges into whatever the folder has checked out. Returns a stop, with the dialog
     /// closed and a notice, when either changed. A merge into a parent workspace reads the parent in
-    /// ``parentIsClean(_:generation:)``.
-    private func isAsShown(_ facts: MergeFacts, generation: Int) async -> Bool {
-        guard let project else { return false }
+    /// ``parentIsClean(_:asker:)``.
+    private func isAsShown(_ facts: MergeFacts, asker: MergeAsker) async -> MergeEnd? {
+        guard let project else { return .stopped(nil) }
         let git = project.services.git
         let workspace: StatusSnapshot
         let targetBranch: String?
@@ -446,19 +469,27 @@ extension ReviewStore {
             workspace = try await git.status(in: facts.workspace.path)
             targetBranch = facts.into.isParent ? facts.into.branch : try await git.status(in: facts.into.folder).branch
         } catch {
-            notice = .failure(title: "Nothing merged", detail: ProjectStore.message(of: error))
-            return false
+            let detail = ProjectStore.message(of: error)
+            notice = .failure(title: "Nothing merged", detail: detail)
+            return .stopped(detail)
         }
         // Re-check after await: the dialog may have been closed or the workspace deleted meanwhile.
-        guard dialogGeneration == generation, isCurrent(facts.workspace) else { return false }
+        guard isStillAsked(asker), isCurrent(facts.workspace) else { return .stopped(nil) }
         let tipMoved = facts.tip.map { $0 != workspace.head } ?? false
-        guard tipMoved || workspace.branch != facts.branch || targetBranch != facts.into.branch else { return true }
-        closeDialog()
-        notice = .failure(
-            title: "Nothing merged",
-            detail: "\(facts.target) or \(facts.workspace.name) changed since the dialog opened. Open it again."
-        )
-        return false
+        guard tipMoved || workspace.branch != facts.branch || targetBranch != facts.into.branch else { return nil }
+        dismiss(asker)
+        let detail = Self.changedMeanwhile("\(facts.target) or \(facts.workspace.name)", asker: asker)
+        notice = .failure(title: "Nothing merged", detail: detail)
+        return .stopped(detail)
+    }
+
+    /// Returns the sentence of a merge stopped because `subject` changed since its facts were read.
+    ///
+    /// The dialog's: `main or ws-3 changed since the dialog opened. Open it again.`; an agent's merge,
+    /// which read them a moment before: `… changed while the merge started. Try again.`
+    private static func changedMeanwhile(_ subject: String, asker: MergeAsker) -> String {
+        guard case .dialog = asker else { return "\(subject) changed while the merge started. Try again." }
+        return "\(subject) changed since the dialog opened. Open it again."
     }
 
     /// What git merges: the tip the dialog listed the commits of.
@@ -476,36 +507,37 @@ extension ReviewStore {
     /// Reads the parent workspace again right before the merge into it.
     ///
     /// Its agent may have written files or switched branches since the dialog opened: git merges into
-    /// whatever the folder has checked out. Returns false, with the refusal in the dialog and a notice,
+    /// whatever the folder has checked out. Returns a stop, with the refusal in the dialog and a notice,
     /// when it holds changes, and closes the dialog when it is on another branch now.
-    private func parentIsClean(_ facts: MergeFacts, generation: Int) async -> Bool {
-        guard let project else { return false }
+    private func parentIsClean(_ facts: MergeFacts, asker: MergeAsker) async -> MergeEnd? {
+        guard let project else { return .stopped(nil) }
         let status: StatusSnapshot
         do {
             status = try await project.services.git.status(in: facts.into.folder)
         } catch {
-            notice = .failure(title: "Nothing merged", detail: ProjectStore.message(of: error))
-            return false
+            let detail = ProjectStore.message(of: error)
+            notice = .failure(title: "Nothing merged", detail: detail)
+            return .stopped(detail)
         }
         // Re-check after await: the dialog may have been closed or the workspace deleted meanwhile.
-        guard dialogGeneration == generation, isCurrent(facts.workspace) else { return false }
+        guard isStillAsked(asker), isCurrent(facts.workspace) else { return .stopped(nil) }
         guard status.branch == facts.into.branch, project.mergeTarget(of: facts.workspace) == facts.into else {
-            closeDialog()
-            notice = .failure(
-                title: "Nothing merged",
-                detail: "\(facts.target) changed since the dialog opened. Open it again."
-            )
-            return false
+            dismiss(asker)
+            let detail = Self.changedMeanwhile(facts.target, asker: asker)
+            notice = .failure(title: "Nothing merged", detail: detail)
+            return .stopped(detail)
         }
         let nested = project.inventory.map { project.nested(in: $0, of: facts.into.folder) } ?? []
         let uncommitted = status.excluding(nested: nested).changes.count
-        guard let refusal = Self.refusal(into: facts.into, uncommitted: uncommitted) else { return true }
-        var refused = facts
-        refused.uncommittedInTarget = uncommitted
-        refused.refusal = refusal
-        dialog = .merge(refused)
+        guard let refusal = Self.refusal(into: facts.into, uncommitted: uncommitted) else { return nil }
+        if case .dialog = asker {
+            var refused = facts
+            refused.uncommittedInTarget = uncommitted
+            refused.refusal = refusal
+            dialog = .merge(refused)
+        }
         notice = .failure(title: "Nothing merged", detail: refusal.reason)
-        return false
+        return .stopped(refusal.reason)
     }
 
     private func strategy(_ way: MergeWay, facts: MergeFacts) -> MergeStrategy {
@@ -537,19 +569,12 @@ extension ReviewStore {
     /// was squashed. A branch merged into a parent workspace is in the parent's branch, not in main, which
     /// `branch -d` checks in the main checkout: it goes like a squashed one, only at the tip found in the
     /// parent's branch. The branch follows Settings › Delete its branch when it is merged. Agents' copies
-    /// inside the workspace that hold work or are busy keep it: that needs the Delete dialog.
-    private func deleteAfterMerge(_ way: MergeWay, facts: MergeFacts) async -> Bool {
+    /// inside the workspace that hold work or are busy keep it: that needs the Delete dialog. An agent's
+    /// merge has no dialog where the user agreed to lose anything: ``agentKeeps(_:caller:)`` keeps
+    /// the workspace for what the dialog would have listed.
+    func deleteAfterMerge(_ way: MergeWay, facts: MergeFacts, asker: MergeAsker) async -> DeleteAfterMerge {
         let workspace = facts.workspace
-        // Its agent files go to the target before its folder does; a conflict among them keeps it.
-        if let conflicts = await project?.syncAgentFiles(of: workspace), !conflicts.isEmpty {
-            let files = conflicts.map(\.path).joined(separator: ", ")
-            // AGENT FILES in its Review shows the conflict and settles it.
-            notice = .failure(
-                title: "Merged; \(workspace.name) kept",
-                detail: "agent file conflict: \(files). Settle it in Review."
-            )
-            return false
-        }
+        if let reason = await keepsBeforeDelete(workspace, asker: asker) { return keep(workspace, reason) }
         let changed: String?
         var mergedTip = way == .squash ? facts.tip : nil
         do {
@@ -568,28 +593,20 @@ extension ReviewStore {
         } catch {
             changed = ProjectStore.message(of: error)
         }
-        if let changed {
-            notice = .failure(title: "Merged; \(workspace.name) kept", detail: changed)
-            return false
-        }
+        if let changed { return keep(workspace, changed) }
         let removal: DeleteFacts
         do {
             removal = try await deleteFacts(of: workspace, mergedTip: mergedTip)
         } catch {
-            notice = .failure(title: "Merged; \(workspace.name) kept", detail: Self.removalMessage(error))
-            return false
+            return keep(workspace, Self.removalMessage(error))
         }
         // Re-check after await: the workspace may have been deleted meanwhile.
-        guard isCurrent(workspace) else { return false }
+        guard isCurrent(workspace) else { return .kept(nil) }
         // The agent may have written files since the check above: only what the Merge dialog listed is
         // agreed to be lost. Nested copies' folders it listed are not the workspace's own files here.
         let unseen = Set(removal.removed.uncommitted).subtracting(facts.uncommittedInWorkspace)
         if !unseen.isEmpty {
-            notice = .failure(
-                title: "Merged; \(workspace.name) kept",
-                detail: "New uncommitted files: " + unseen.sorted().joined(separator: ", ")
-            )
-            return false
+            return keep(workspace, "New uncommitted files: " + unseen.sorted().joined(separator: ", "))
         }
         // Edits a carry left behind, or files it could not read, would go with the folder unasked.
         if !removal.lostAgentFiles.isEmpty {
@@ -598,23 +615,75 @@ extension ReviewStore {
             }
             // Its own edits first; else those of the first copy inside that holds some.
             let shown = removal.lostAgentFiles.first(where: \.isTarget) ?? removal.lostAgentFiles.first
+            let detail = lost.joined(separator: " ")
+            // Its own notice, with Open in Review: `keep` would replace it with a plain failure.
             notice = .keptAgentFiles(
                 title: "Merged; \(workspace.name) kept",
-                detail: lost.joined(separator: " "),
+                detail: detail,
                 workspace: shown?.worktree ?? workspace.path,
                 file: shown?.paths.first
             )
-            return false
+            return .kept(detail)
         }
         let choice = removal.confirmingOwnWork(removal.defaultChoice)
         guard case .success(.steps(let steps)) = removal.snapshot.plan(choice) else {
-            notice = .failure(
-                title: "Merged; \(workspace.name) kept",
-                detail: "Agent worktrees in it hold work or are in use. Delete it from Review to see them."
-            )
-            return false
+            return keep(workspace, "Agent worktrees in it hold work or are in use. Delete it from Review to see them.")
         }
-        return await executeRemoval(steps, of: workspace, snapshot: removal.snapshot, choice: choice)
+        if await executeRemoval(steps, of: workspace, snapshot: removal.snapshot, choice: choice) { return .deleted }
+        // The removal stopped and its notice says why.
+        guard case .failure(_, let detail)? = notice else { return .kept(nil) }
+        return .kept(detail)
+    }
+
+    /// Keeps a merged workspace a Delete after the merge would remove, with a notice of why.
+    private func keep(_ workspace: WorkspaceModel, _ reason: String) -> DeleteAfterMerge {
+        notice = .failure(title: "Merged; \(workspace.name) kept", detail: reason)
+        return .kept(reason)
+    }
+
+    /// Carries the merged workspace's agent files to the target before its folder goes, and returns why
+    /// it stays: a conflict among them, or for an agent's merge ``agentKeeps(_:caller:)``.
+    private func keepsBeforeDelete(_ workspace: WorkspaceModel, asker: MergeAsker) async -> String? {
+        if let conflicts = await project?.syncAgentFiles(of: workspace), !conflicts.isEmpty {
+            let files = conflicts.map(\.path).joined(separator: ", ")
+            // AGENT FILES in its Review shows the conflict and settles it.
+            return "agent file conflict: \(files). Settle it in Review."
+        }
+        guard case .agent(let caller) = asker else { return nil }
+        return await agentKeeps(workspace, caller: caller)
+    }
+
+    /// Returns why a Delete an agent asked for after its merge keeps the workspace.
+    ///
+    /// That is what the Merge dialog would have shown the user to agree to lose, or a link only Review
+    /// deletes whole. Agent files not carried keep it for every Merge (``DeleteFacts/lostAgentFiles``).
+    ///
+    /// - Parameters:
+    ///   - workspace: The merged workspace.
+    ///   - caller: The pane of the agent that asked: its working is the call itself.
+    /// - Returns: One sentence; `nil` when the workspace may go.
+    private func agentKeeps(_ workspace: WorkspaceModel, caller: String) async -> String? {
+        guard let project else { return nil }
+        if project.app?.link(of: workspace) != nil {
+            return "It is a linked workspace: delete it from Review, where its repositories go together."
+        }
+        let notes = notes(of: workspace).count
+        if notes > 0 {
+            return "It has " + ReviewNaming.plural(notes, "unsent review note", "unsent review notes") + "."
+        }
+        let others = project.tabs(for: workspace).flatMap(\.orderedPanes).filter { $0.agentID != caller }
+        if others.contains(where: { $0.kind == .claude && $0.displayStatus.isBusy }) {
+            return "An agent in it is working."
+        }
+        do {
+            let nested = project.inventory.map { project.nested(in: $0, of: workspace.path) } ?? []
+            let status = try await project.services.git.status(in: workspace.path).excluding(nested: nested)
+            let files = status.changes.map(\.path)
+            guard files.isEmpty else { return "Uncommitted files: " + files.sorted().joined(separator: ", ") + "." }
+        } catch {
+            return ProjectStore.message(of: error)
+        }
+        return nil
     }
 
     /// What changed in a workspace since a dialog read it, `nil` when nothing did.

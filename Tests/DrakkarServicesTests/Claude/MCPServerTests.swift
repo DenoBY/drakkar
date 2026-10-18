@@ -61,7 +61,7 @@ struct MCPServerTests {
 
         let list = try await post(#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#, to: endpoint.mcpURL)
         let tools = try #require(list.json?["result"]?["tools"]?.arrayValue)
-        #expect(tools.compactMap { $0["name"]?.stringValue }.count == 4)
+        #expect(tools.compactMap { $0["name"]?.stringValue }.count == DrakkarMCPTools.names.count)
         await server.stop()
     }
 

@@ -28,6 +28,9 @@ package final class ReviewCoordinator {
             terminal.sendText(text, submit: true)
             return true
         }
+        center.present = { [weak self] project in
+            _ = self?.store(for: project)
+        }
         hooks.review = { [weak self] project, workspace in
             self?.store(for: project).review(workspace)
         }

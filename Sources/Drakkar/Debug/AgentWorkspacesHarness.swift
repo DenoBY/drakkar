@@ -65,6 +65,7 @@ final class AgentWorkspacesHarness {
                 rollBackBlocks: { try await blocks.rollBack($0) }
             )
         )
+        store.reviews = center
         review = ReviewCoordinator(center: center, pool: pool)
         review.install(in: hooks)
     }
