@@ -163,6 +163,8 @@ final class WorktreeGroupRow: Surface, DepthIndented {
     private var clean = 0
     /// The press began on this row as a plain click.
     private var isPressed = false
+    /// The copies are listed under the row.
+    private var isShownOpen = false
 
     init() {
         super.init(cornerRadius: DesignTokens.Radius.sm)
@@ -194,6 +196,7 @@ final class WorktreeGroupRow: Surface, DepthIndented {
         state.isHidden = rollup == nil || (showsClean && saysClean)
         if let rollup { state.show(rollup) }
         toolTip = isOpen ? "Hide the copies agents made here" : "Show the copies agents made here"
+        isShownOpen = isOpen
         needsLayout = true
     }
 
@@ -244,6 +247,22 @@ final class WorktreeGroupRow: Surface, DepthIndented {
         let isClick = isPressed && bounds.contains(convert(event.locationInWindow, from: nil))
         isPressed = false
         if isClick { onToggle?() }
+    }
+
+    override func isAccessibilityElement() -> Bool { true }
+
+    override func accessibilityRole() -> NSAccessibility.Role? { .button }
+
+    /// `1 agent worktree`, as the row reads.
+    override func accessibilityLabel() -> String? { title.stringValue }
+
+    override func isAccessibilityExpanded() -> Bool { isShownOpen }
+
+    /// Shows or hides the copies, as a click does.
+    override func accessibilityPerformPress() -> Bool {
+        guard let onToggle else { return false }
+        onToggle()
+        return true
     }
 
     // ⌃-click is a right click on the Mac: it opens the menu, and its mouse-up does nothing.
@@ -318,6 +337,20 @@ final class AgentCopyRow: Surface, DepthIndented {
         let isClick = isPressed && bounds.contains(convert(event.locationInWindow, from: nil))
         isPressed = false
         if isClick { onOpen?() }
+    }
+
+    override func isAccessibilityElement() -> Bool { true }
+
+    override func accessibilityRole() -> NSAccessibility.Role? { .button }
+
+    /// The copy's folder name, as the row reads.
+    override func accessibilityLabel() -> String? { name.stringValue }
+
+    /// Opens the copy in Review, as a click does.
+    override func accessibilityPerformPress() -> Bool {
+        guard let onOpen else { return false }
+        onOpen()
+        return true
     }
 
     // ⌃-click is a right click on the Mac: it opens the menu, and its mouse-up does nothing.
