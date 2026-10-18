@@ -194,6 +194,24 @@ struct CheckoutTargetsTests {
         #expect(targets[0].revision == "refs/tags/v0.2")
         #expect(targets[2].isAvailable == false)
     }
+
+    @Test("A branch row's Checkout: a local branch switches, a remote one tracks, a workspace's one cannot")
+    func branchRowTarget() {
+        let holders = ["feature/x": "ws-1"]
+        let local = BranchRef(name: "fix", fullName: "refs/heads/fix", kind: .local, target: "1")
+        let held = BranchRef(name: "feature/x", fullName: "refs/heads/feature/x", kind: .local, target: "2")
+        let remote = BranchRef(
+            name: "origin/feature/x",
+            fullName: "refs/remotes/origin/feature/x",
+            kind: .remote,
+            target: "2"
+        )
+        #expect(CheckoutStore.target(for: local, inWorkspace: holders).kind == .local)
+        #expect(CheckoutStore.target(for: local, inWorkspace: holders).revision == "fix")
+        #expect(CheckoutStore.target(for: held, inWorkspace: holders).kind == .inWorkspace("ws-1"))
+        #expect(CheckoutStore.target(for: held, inWorkspace: holders).isAvailable == false)
+        #expect(CheckoutStore.target(for: remote, inWorkspace: holders).kind == .remote)
+    }
 }
 
 @Suite("Git log")

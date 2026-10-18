@@ -116,6 +116,9 @@ extension FileDiff {
 
 /// Short forms of git values for people.
 package enum GitText {
+    /// The hint of a branch another worktree has checked out, which can't be checked out here.
+    package static let heldByAnotherWorktree = "Checked out in another worktree; git keeps a branch in one place"
+
     /// The first seven characters of a hash, as git prints it.
     package static func short(_ hash: String) -> String {
         String(hash.prefix(7))

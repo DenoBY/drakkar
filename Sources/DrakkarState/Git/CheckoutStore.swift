@@ -72,7 +72,6 @@ package final class CheckoutStore {
     @ObservationIgnored private var targets: [CheckoutTarget] = []
     @ObservationIgnored private var commits: [CheckoutTarget] = []
     @ObservationIgnored private let details: any GitDetails
-    @ObservationIgnored private var preselect: String?
 
     /// Commits searched by message or hash.
     private static let commitLimit = 1000
@@ -84,11 +83,9 @@ package final class CheckoutStore {
     /// - Parameters:
     ///   - project: The project whose main checkout changes.
     ///   - details: Reads the remotes.
-    ///   - preselect: A tag or branch to highlight first, such as a branch row's.
-    package init(project: ProjectStore, details: any GitDetails, preselect: String? = nil) {
+    package init(project: ProjectStore, details: any GitDetails) {
         self.project = project
         self.details = details
-        self.preselect = preselect
     }
 
     /// The remote and the branch there of a remote target such as `origin/feature/x`.
@@ -198,10 +195,6 @@ package final class CheckoutStore {
             CheckoutGroup(title: "BRANCHES", targets: targets.filter { $0.kind != .tag && matches($0) }),
             CheckoutGroup(title: needle.isEmpty ? "RECENT COMMITS" : "COMMITS", targets: shownCommits),
         ].filter { !$0.targets.isEmpty }
-        if let preselect, !isLoading, let wanted = available.first(where: { $0.name == preselect }) {
-            selectedID = wanted.id
-            self.preselect = nil
-        }
         if selected == nil { selectedID = available.first?.id }
     }
 
@@ -230,7 +223,7 @@ package final class CheckoutStore {
         error = nil
         let report: GitActionReport
         do {
-            report = try await run(target)
+            report = try await Self.checkout(target, remotes: remotes, in: project)
         } catch {
             self.error = ProjectStore.message(of: error)
             isCheckingOut = false
@@ -240,15 +233,59 @@ package final class CheckoutStore {
         return report
     }
 
+    /// Checks out a branch of the branch menu at once, as Checkout in its `›` menu does.
+    ///
+    /// The same path as the window's Checkout: a remote branch becomes a local one that tracks it, or
+    /// switches to the local one of the same name.
+    /// - Parameters:
+    ///   - ref: A local or remote branch.
+    ///   - project: The project whose main checkout changes.
+    ///   - details: Reads the remotes, to split a remote branch's name.
+    /// - Returns: The notice to show.
+    /// - Throws: `GitError` when git refuses, such as for a branch checked out in a workspace or changes the
+    ///   checkout would overwrite.
+    package static func checkout(
+        _ ref: BranchRef,
+        in project: ProjectStore,
+        details: any GitDetails
+    ) async throws -> GitActionReport {
+        let target = target(for: ref, inWorkspace: project.branchHolders)
+        let remotes = target.kind == .remote ? try await details.remotes(in: project.project.root) : []
+        return try await checkout(target, remotes: remotes, in: project)
+    }
+
+    /// The Checkout match of a branch: local, remote, a tag, or held by the copy in `inWorkspace`.
+    package static func target(for ref: BranchRef, inWorkspace: [String: String]) -> CheckoutTarget {
+        let kind: CheckoutTarget.Kind
+        switch ref.kind {
+        case .remote: kind = .remote
+        case .tag: kind = .tag
+        case .local, .head: kind = inWorkspace[ref.name].map { .inWorkspace($0) } ?? .local
+        }
+        let revision = ref.kind == .tag ? ref.fullName : ref.name
+        return CheckoutTarget(name: ref.name, revision: revision, kind: kind, subject: "", hash: ref.target)
+    }
+
     /// Checks out `target` in the project's main checkout and reads git's state again.
-    private func run(_ target: CheckoutTarget) async throws -> GitActionReport {
+    ///
+    /// - Parameters:
+    ///   - target: The tag, branch or commit to check out.
+    ///   - remotes: Names of the configured remotes, to split a remote branch's name.
+    ///   - project: The project whose main checkout changes.
+    /// - Returns: The notice to show.
+    /// - Throws: `GitError` when git refuses.
+    private static func checkout(
+        _ target: CheckoutTarget,
+        remotes: [String],
+        in project: ProjectStore
+    ) async throws -> GitActionReport {
         let root = project.project.root
         let git = project.services.git
         let report: GitActionReport
         do {
             switch target.kind {
             case .remote:
-                let local = remoteBranch(of: target).branch
+                let local = GitText.remoteBranch(target.name, remotes: remotes).branch
                 let refs = try await git.refs(in: root)
                 if refs.contains(where: { $0.kind == .local && $0.name == local }) {
                     try await git.checkout(local, track: false, in: root)
