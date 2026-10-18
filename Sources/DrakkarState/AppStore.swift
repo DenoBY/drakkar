@@ -178,6 +178,9 @@ package final class AppStore {
         await services.hookServer.provideFlowChecks { [weak self] request in
             await self?.flowChecks.reply(to: request)
         }
+        await services.hookServer.provideAgentCopyFiles { [weak self] request in
+            await self?.copyWorkspaceFiles(into: request)
+        }
         listenForHooks()
         listenForHookOutages()
         listenForRegistry()
