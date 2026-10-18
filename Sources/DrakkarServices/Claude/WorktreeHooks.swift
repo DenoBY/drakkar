@@ -16,7 +16,7 @@ import Foundation
 /// it made without `--force` and its branch with `-d`, and never fails.
 ///
 /// Both are POSIX `sh` with every value quoted, read the hook input with `/usr/bin/plutil` and run
-/// only `git`. They hold no secret; they are owner-only like the shim.
+/// only `git` and tools in `/usr/bin`. They hold no secret; they are owner-only like the shim.
 package enum WorktreeHooks {
     /// Where the scripts are.
     package struct Paths: Sendable, Hashable {
@@ -215,6 +215,10 @@ package enum WorktreeHooks {
     /// A detached HEAD keeps the copy unless it is still at the copy's base: `worktree remove` takes
     /// the reflog, the only thing that holds its commits. A branch the agent checked out in the copy
     /// keeps it too, so a branch the hook did not make is never deleted (SEC-5).
+    ///
+    /// A copy whose agent files differ from their snapshot (``AgentFileCopies``) stays as well: git
+    /// ignores them, so `worktree remove` would take edits Drakkar has not carried yet. A copy without a
+    /// snapshot goes by git alone.
     static let removeScript = #"""
         #!/bin/sh
         # Drakkar's WorktreeRemove hook, written on every launch. It never fails: a copy that holds
@@ -270,6 +274,63 @@ package enum WorktreeHooks {
         held "$head" || keep "kept $path: it has commits $parent lacks"
         if [ -n "$own_tip" ]; then
           held "$own_tip" || keep "kept $path: $own has commits $parent lacks"
+        fi
+
+        store=$gitdir/\#(AgentFilesRecord.folderName)
+        snapshot=$store/\#(AgentFilesRecord.snapshotFolder)
+
+        # True when the copy's entry $1 differs from the snapshot's, or only one of them has it.
+        entry_changed() {
+          case $1 in
+            \#(AgentFileCopies.neverCopied)) return 1 ;;
+          esac
+          mine=$path/$1
+          agreed=$snapshot/$1
+          if [ ! -e "$mine" ] && [ ! -L "$mine" ]; then
+            [ -e "$agreed" ] || [ -L "$agreed" ]
+            return
+          fi
+          [ -e "$agreed" ] || [ -L "$agreed" ] || return 0
+          if [ -L "$mine" ] || [ -L "$agreed" ]; then
+            [ -L "$mine" ] && [ -L "$agreed" ] || return 0
+            [ "$(/usr/bin/readlink "$mine")" != "$(/usr/bin/readlink "$agreed")" ]
+            return
+          fi
+          if [ -d "$mine" ] || [ -d "$agreed" ]; then
+            [ -d "$mine" ] && [ -d "$agreed" ] || return 0
+            ! /usr/bin/diff -rq -x .DS_Store "$mine" "$agreed" >/dev/null 2>&1
+            return
+          fi
+          ! /usr/bin/cmp -s "$mine" "$agreed"
+        }
+
+        # True when the agent files git ignores differ from what the copy started with or last carried:
+        # each root the record names, a folder root entry by entry, so its never-carried ones stay out.
+        agent_files_changed() {
+          record=$store/\#(AgentFilesRecord.fileName)
+          [ -f "$record" ] || return 1
+          n=0
+          while root=$(/usr/bin/plutil -extract "roots.$n" raw -o - "$record" 2>/dev/null); do
+            n=$((n + 1))
+            if [ ! -d "$snapshot/$root" ] || [ -L "$snapshot/$root" ]; then
+              entry_changed "$root" && return 0
+              continue
+            fi
+            [ -d "$path/$root" ] && [ ! -L "$path/$root" ] || return 0
+            for entry in "$path/$root"/* "$path/$root"/.[!.]* "$path/$root"/..?*; do
+              [ -e "$entry" ] || [ -L "$entry" ] || continue
+              entry_changed "$root/${entry##*/}" && return 0
+            done
+            for entry in "$snapshot/$root"/* "$snapshot/$root"/.[!.]* "$snapshot/$root"/..?*; do
+              [ -e "$entry" ] || [ -L "$entry" ] || continue
+              [ -e "$path/$root/${entry##*/}" ] || [ -L "$path/$root/${entry##*/}" ] || return 0
+            done
+          done
+          return 1
+        }
+
+        if agent_files_changed; then
+          keep "kept $path: its agent files changed"
         fi
 
         git -C "$main" worktree remove "$path" >&2 || keep "kept $path: it has changes"
