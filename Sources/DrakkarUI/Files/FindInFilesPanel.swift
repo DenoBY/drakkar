@@ -526,6 +526,9 @@ final class HitList: FlippedView {
     func show(_ hits: [SearchHit], selected: Int, query: TextQuery) {
         if hits != self.hits {
             self.hits = hits
+            // Elements of the old hits would name and press other rows now: VoiceOver reads the list again.
+            rowElements = nil
+            NSAccessibility.post(element: self, notification: .layoutChanged)
             // Rows are coloured when first drawn and kept until the hits change: a broad search
             // finds thousands, and colouring them all at once held up typing.
             rendered = [:]
@@ -539,6 +542,12 @@ final class HitList: FlippedView {
                 file: Self.file(hit, isSelected: true)
             )
         }
+        if selected != self.selected, let rowElements {
+            if rowElements.indices.contains(self.selected) {
+                rowElements[self.selected].setAccessibilitySelected(false)
+            }
+            if rowElements.indices.contains(selected) { rowElements[selected].setAccessibilitySelected(true) }
+        }
         self.selected = selected
         self.query = query
         frame.size.height = max(contentHeight, superview?.bounds.height ?? 0)
@@ -547,6 +556,8 @@ final class HitList: FlippedView {
     }
 
     private var rendered: [Int: (line: NSAttributedString, file: NSAttributedString)] = [:]
+    /// The rows to VoiceOver, kept while the hits stay the same; `nil` until asked for.
+    private var rowElements: [HitRowElement]?
     private var selectedRow: SelectedRow?
 
     /// The selected hit drawn with its match lit as the current one.
@@ -641,14 +652,32 @@ final class HitList: FlippedView {
     override package func accessibilityLabel() -> String? { "Matches" }
 
     override package func accessibilityChildren() -> [Any]? {
-        hits.indices.map { index in
-            HitRowElement(
+        if let rowElements { return rowElements }
+        // Made once per list of hits, when VoiceOver first asks: a broad search finds thousands.
+        let made = hits.indices.map { index in
+            let id = hits[index].id
+            return HitRowElement(
                 label: Self.spokenName(of: hits[index]),
                 frame: rowRect(index),
                 parent: self,
                 isSelected: index == selected
-            ) { [weak self] in self?.onPick?(index, false) }
+            ) { [weak self] in self?.pick(id) ?? false }
         }
+        rowElements = made
+        return made
+    }
+
+    override package func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        guard let rowElements else { return }
+        for (index, element) in rowElements.enumerated() { element.setAccessibilityFrameInParentSpace(rowRect(index)) }
+    }
+
+    /// Selects the match `id` as a click does; false when the hits no longer hold it.
+    private func pick(_ id: SearchHit.ID) -> Bool {
+        guard let index = hits.firstIndex(where: { $0.id == id }) else { return false }
+        onPick?(index, false)
+        return true
     }
 
     /// The file, the line number and the line, as VoiceOver reads a row: `src/cart.py:3 · fee = 5`.
@@ -659,11 +688,11 @@ final class HitList: FlippedView {
 
 /// A row of ``HitList`` to VoiceOver: a button named by its match.
 nonisolated final class HitRowElement: NSAccessibilityElement {
-    private let press: @MainActor () -> Void
+    private let press: @MainActor () -> Bool
 
     /// Creates the row; `frame` is in the list's coordinates.
     @MainActor
-    init(label: String, frame: NSRect, parent: NSView, isSelected: Bool, press: @escaping @MainActor () -> Void) {
+    init(label: String, frame: NSRect, parent: NSView, isSelected: Bool, press: @escaping @MainActor () -> Bool) {
         self.press = press
         super.init()
         setAccessibilityRole(.button)
@@ -674,12 +703,11 @@ nonisolated final class HitRowElement: NSAccessibilityElement {
         setAccessibilityEnabled(true)
     }
 
-    /// Selects the match as a click does; Return then opens it.
+    /// Selects the match as a click does, Return then opens it; false once the list no longer shows it.
     override func accessibilityPerformPress() -> Bool {
         // AppKit asks accessibility elements for their actions on the main thread.
         let press = press
-        MainActor.assumeIsolated { press() }
-        return true
+        return MainActor.assumeIsolated { press() }
     }
 }
 

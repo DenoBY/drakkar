@@ -70,6 +70,36 @@ struct FilesAccessibilityTests {
         #expect(rows.allSatisfy { $0.isAccessibilityEnabled() })
     }
 
+    @Test("The rows stay the same elements while the hits do; another selection moves their selected state")
+    func hitIdentity() throws {
+        let list = HitList(frame: NSRect(x: 0, y: 0, width: 600, height: 200))
+        let hits = [hit("a.txt", line: 1, text: "FEE"), hit("b.txt", line: 2, text: "FEE")]
+        list.show(hits, selected: 0, query: TextQuery("FEE"))
+        let first = try #require(list.accessibilityChildren() as? [NSAccessibilityElement])
+        list.show(hits, selected: 1, query: TextQuery("FEE"))
+        let again = try #require(list.accessibilityChildren() as? [NSAccessibilityElement])
+        #expect(zip(first, again).allSatisfy { $0 === $1 })
+        #expect(again.map { $0.isAccessibilitySelected() } == [false, true])
+    }
+
+    @Test("A row of an earlier search presses nothing once its match is gone")
+    func staleHit() throws {
+        let list = HitList(frame: NSRect(x: 0, y: 0, width: 600, height: 200))
+        list.show(
+            [hit("a.txt", line: 1, text: "FEE"), hit("b.txt", line: 2, text: "FEE")],
+            selected: 0,
+            query: TextQuery("FEE")
+        )
+        let old = try #require(list.accessibilityChildren() as? [NSAccessibilityElement])
+        var picks: [Int] = []
+        list.onPick = { index, _ in picks.append(index) }
+        list.show([hit("c.txt", line: 7, text: "FEE")], selected: 0, query: TextQuery("FEE"))
+        #expect(!old[1].accessibilityPerformPress())
+        #expect(picks.isEmpty)
+        let rows = try #require(list.accessibilityChildren() as? [NSAccessibilityElement])
+        #expect(rows.map { $0.accessibilityLabel() } == ["c.txt:7 · FEE"])
+    }
+
     @Test("Pressing a match selects it as a click does, without opening it")
     func hitPress() throws {
         let list = HitList(frame: NSRect(x: 0, y: 0, width: 600, height: 200))
