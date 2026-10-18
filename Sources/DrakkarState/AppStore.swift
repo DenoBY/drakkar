@@ -320,6 +320,7 @@ package final class AppStore {
         } else if source.selectedProjectID == project.id {
             source.selectedProjectID = source.projects.first?.id
         }
+        visibilityChanged()
         scheduleSave()
     }
 
@@ -452,9 +453,11 @@ package final class AppStore {
         guard let (project, tab) = owner(of: pane) else { return }
         switch location {
         case .notFound(let configuredPath):
+            let before = pane.displayStatus
             pane.unlaunchedStart = start
             pane.claudeMissing = ClaudeMissing(configuredPath: configuredPath)
             pane.command = nil
+            statusChanged(of: pane, in: tab, of: project, from: before)
         case .found(let executable):
             pane.unlaunchedStart = nil
             let launch = launcher.launch(
@@ -616,15 +619,19 @@ package final class AppStore {
         statusChanged(of: pane, in: tab, of: project, from: before)
     }
 
-    /// Notifies a status that needs it, after a hook or the registry changed the pane's.
-    private func statusChanged(of pane: PaneModel, in tab: TabModel, of project: ProjectStore, from before: AgentStatus)
-    {
+    /// Notifies a status that needs it, and rings the dots of an event the user does not see, after a
+    /// hook, the registry or the agent's exit changed the pane's.
+    func statusChanged(of pane: PaneModel, in tab: TabModel, of project: ProjectStore, from before: AgentStatus) {
         let after = pane.displayStatus
         guard before != after else { return }
+        noteUnseen(of: pane, in: tab, of: project, from: before)
         if after == .needsYou, settings.notifyWhenNeedsYou {
             notify(.needsYou, project: project, tab: tab, pane: pane)
         } else if after == .done, before.isBusy, settings.notifyWhenFinished {
             notify(.finished, project: project, tab: tab, pane: pane)
+        } else if after == .error, settings.notifyWhenFinished {
+            // A failed turn is a finish too: the same switch tells about it.
+            notify(.failed, project: project, tab: tab, pane: pane)
         }
         scheduleSave()
     }
@@ -646,7 +653,7 @@ package final class AppStore {
         pane: PaneModel
     ) {
         guard !pane.isQuietAfterRestore, !isVisible(tab, in: project) else { return }
-        let place = "\(project.project.name) · \(project.title(of: tab))"
+        let place = project.noticeTitle(of: tab)
         let body = Self.notificationBody(kind, detail: pane.statusDetail)
         notifiedPanes[tab.id.uuidString] = pane.id
         // macOS files a banner of the frontmost app straight into Notification Center without showing
@@ -685,7 +692,7 @@ package final class AppStore {
         guard !names.isEmpty, let tab = asking ?? project.tab(for: parent), !isVisible(tab, in: project) else {
             return
         }
-        let place = "\(project.project.name) · \(project.title(of: tab))"
+        let place = project.noticeTitle(of: tab)
         let body = Self.createdBody(names)
         if isActive, let windowID = noticeWindow(for: project) {
             let notice = AgentNotice(
@@ -747,6 +754,10 @@ package final class AppStore {
     /// Opens the tab of a notice, as a click on the macOS notification does, and removes the notice.
     package func openNotice(_ notice: AgentNotice) {
         dismissNotice(id: notice.id)
+        // Go to tab is looking at it, even while its window is still on its way to the front.
+        for project in projects {
+            if let tab = project.tab(id: notice.tabID) { project.markSeen(tab) }
+        }
         showTab(id: notice.tabID.uuidString)
     }
 
@@ -760,12 +771,20 @@ package final class AppStore {
         switch kind {
         case .needsYou: "Waiting for your confirmation" + (detail.map { " · \($0)" } ?? "")
         case .finished: "Finished"
+        case .failed: "Failed" + (detail.flatMap(failureReason).map { " · \($0)" } ?? "")
         case .workspacesCreated: detail ?? ""
         }
     }
 
-    /// Clears the notification of the tab the user now sees.
+    /// A `StopFailure` error class in words: `rate_limit` → `rate limit`; `nil` for `unknown`.
+    package static func failureReason(_ error: String) -> String? {
+        let words = error.replacingOccurrences(of: "_", with: " ").trimmingCharacters(in: .whitespaces)
+        return words.isEmpty || words == "unknown" ? nil : words
+    }
+
+    /// Clears the notification and the unseen rings of what the user now sees.
     func visibilityChanged() {
+        markVisibleSeen()
         for project in projects {
             guard let tab = project.activeTab, isVisible(tab, in: project) else { continue }
             dismissNotices(ofTab: tab.id)

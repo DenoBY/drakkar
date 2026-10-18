@@ -292,6 +292,19 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         store.fetchOnActivation(of: model)
     }
 
+    // Settings in front or the window in the Dock: the user no longer looks at its tabs.
+    package func windowDidResignKey(_ notification: Notification) {
+        forgetKey()
+    }
+
+    package func windowDidMiniaturize(_ notification: Notification) {
+        forgetKey()
+    }
+
+    private func forgetKey() {
+        if store.keyWindowID == model.id { store.keyWindowID = nil }
+    }
+
     package func windowDidResize(_ notification: Notification) {
         rememberFrame()
         titleBar.positionTrafficLights()

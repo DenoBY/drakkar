@@ -250,6 +250,8 @@ package final class ReviewStore {
             foundBase = foundBases[key]
             comparison = comparisons[key] ?? .initial(kind: workspace.kind)
             commitsAhead = 0
+            // An agent's copy shown in Review is seen: its ring goes.
+            project.app?.markVisibleSeen()
         }
         rememberPosition(file: pickedFile ?? selection?.file.path ?? lastFiles[Self.key(workspace)])
         reload()

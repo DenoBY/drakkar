@@ -146,6 +146,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                 context: project.mainContextMeter
             )
         )
+        mainRow.showUnseen(project.unseenEvent(ofRow: project.main))
         order.append(Slot(mainRow, mainRow.height, 0))
 
         var shownTabRows = Set<UUID>()
@@ -328,6 +329,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                 ? missingContent(content)
                 : linkedContent(content, of: workspace, project: project)
         )
+        row.showUnseen(isMissing ? nil : project.unseenEvent(ofRow: workspace))
         row.showLinks(isMissing ? missingLinks(for: workspace, project: project) : [])
         order.append(Slot(row, row.height(forWidth: bounds.width), 0))
         let under = order.count
@@ -472,7 +474,8 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             tab: tab,
             title: tab.customTitle ?? kindName,
             isCurrent: isCurrent,
-            context: project?.contextMeter(of: tab)
+            context: project?.contextMeter(of: tab),
+            unseen: project?.unseenEvent(of: tab)
         )
         return Slot(row, Metrics.subRowHeight, 0)
     }

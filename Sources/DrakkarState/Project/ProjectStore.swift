@@ -23,13 +23,17 @@ package final class ProjectStore: Identifiable {
     /// A child whose parent is not listed is not here: it is a top-level workspace.
     package internal(set) var childWorkspaces: [URL: [WorkspaceModel]] = [:]
     /// Agents' copies by the path of the copy they are shown under: ``main`` or one of ``workspaces``.
-    package internal(set) var agentWorktrees: [URL: [WorkspaceModel]] = [:]
+    package internal(set) var agentWorktrees: [URL: [WorkspaceModel]] = [:] {
+        didSet { forgetUnseenOfGoneCopies() }
+    }
     /// Worktrees of the repository that are neither the project's nor its agents', for the EXTERNAL group.
     package internal(set) var externalWorktrees: [WorkspaceModel] = []
     /// Every tab, open or running in the background, in creation order as the user reordered it
     /// (``moveTab(_:to:)``).
     package internal(set) var tabs: [TabModel] = []
     package internal(set) var activeTabID: UUID?
+    /// What agents did while the user did not look: the rows and the project tab ring their dots.
+    var unseen = UnseenEvents()
     /// Commits the main branch is ahead of and behind its upstream.
     package internal(set) var ahead = 0
     package internal(set) var behind = 0

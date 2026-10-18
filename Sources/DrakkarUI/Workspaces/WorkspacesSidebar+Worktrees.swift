@@ -125,7 +125,8 @@ extension WorkspacesSidebar {
             count: copies.count,
             isOpen: isOpen,
             rollup: isOpen ? nil : Self.rollup(of: copies, in: project),
-            clean: project.cleanCopyCount(under: parent.path, tab: tab?.id)
+            clean: project.cleanCopyCount(under: parent.path, tab: tab?.id),
+            unseen: !isOpen && project.hasUnseenCopy(under: parent.path, tab: tab?.id)
         )
         order.append(Slot(group, Metrics.subRowHeight, 0))
         guard isOpen else { return }
@@ -138,7 +139,8 @@ extension WorkspacesSidebar {
                 name: copy.folderName,
                 state: display,
                 hint: copyHint(copy, parent: parent),
-                stateHint: display == .state(.merged) ? mergedHint : nil
+                stateHint: display == .state(.merged) ? mergedHint : nil,
+                unseen: project.isUnseen(copy: copy)
             )
             let isSelected = project.activeTab?.workspacePath == copy.path
             row.background = isSelected ? Theme.Color.surfaceSelected : nil

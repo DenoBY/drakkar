@@ -426,6 +426,7 @@ extension ProjectStore {
         tabs.removeAll { $0 === tab }
         if lastTabIDs[tab.workspacePath] == tab.id { lastTabIDs[tab.workspacePath] = nil }
         if renaming == .tab(tab.id) { renaming = nil }
+        markSeen(tab)
         app?.tabClosed(tab)
         app?.scheduleSave()
         // Nothing busy is left to ask about, which is when Forget does not ask at all. After the
@@ -481,7 +482,10 @@ extension ProjectStore {
     private func activateNeighbor(of tab: TabModel) {
         let open = openTabs
         guard let index = open.firstIndex(where: { $0 === tab }) else {
-            if activeTabID == tab.id { activeTabID = open.first?.id }
+            if activeTabID == tab.id {
+                activeTabID = open.first?.id
+                app?.visibilityChanged()
+            }
             return
         }
         let next = index + 1 < open.count ? open[index + 1] : (index > 0 ? open[index - 1] : nil)
@@ -576,11 +580,13 @@ extension ProjectStore {
         // The meter of an agent that is gone would only mislead.
         pane.claudeStatus = nil
         guard pane.kind == .claude, pane.command != nil, pane.exit == nil else { return }
+        let before = pane.displayStatus
         pane.exit = PaneExit(code: code, date: Date())
         pane.lastActivity = pane.exit?.date
         pane.isStarting = false
         // The code is often the one of the `login` wrapper, not of claude, so 0 does not mean a clean exit.
         pane.status = .exited(code: code)
+        if let tab = tab(of: pane) { app?.statusChanged(of: pane, in: tab, of: self, from: before) }
         app?.scheduleSave()
     }
 

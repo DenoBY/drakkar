@@ -4,9 +4,11 @@ import DrakkarState
 import DrakkarUI
 import Foundation
 
-/// A subagent's copy shows under YOUR BRANCH as `⑂ 1 agent worktree`; Delete… asks and moves it to the trash.
+/// A subagent's copy shows under YOUR BRANCH as `⑂ 1 agent worktree`; its finish is ringed until Review
+/// shows the copy; Delete… asks and moves it to the trash.
 ///
-/// The boards: `Main.dc.html`, the Delete block of `ReviewHunkRollback.dc.html`. The copy is made as
+/// The boards: `Main.dc.html`, the Delete block of `ReviewHunkRollback.dc.html`, the unseen ring of
+/// `AppDialogs.dc.html`. The copy is made as
 /// Drakkar's `worktree-create` hook makes it (`worktrees.md`): `git worktree add -b drakkar/<name>
 /// <main>/.claude/worktrees/<name>` with a subagent marker in its gitdir.
 ///
@@ -22,7 +24,7 @@ enum AgentCopiesScenario {
     static let scenario = Scenario(
         summary:
             "A subagent's copy shows as ⑂ 1 agent worktree under YOUR BRANCH, working while its subagent runs; "
-            + "Delete… asks and moves it to the trash"
+            + "its finish is ringed until Review shows the copy; Delete… asks and moves it to the trash"
     ) { s in
         let (repo, copy) = try await s.prepare("Make shop and a subagent's copy with a commit of its own") {
             let repo = try await s.disk.makeGitRepository("shop")
@@ -66,6 +68,10 @@ enum AgentCopiesScenario {
         }
         await s.shot("working", of: window)
 
+        try await s.prepare("The user looks at the window: a scenario's app never becomes active by itself") {
+            s.app.store.isActive = true
+            s.app.store.keyWindowID = s.app.store.window(of: project)?.id
+        }
         try await s.prepare("The subagent stops (SubagentStop)") {
             s.app.store.handle(
                 HookEvent(name: .subagentStop, sessionID: session, agentID: pane.agentID, subagentID: agentID)
@@ -77,14 +83,34 @@ enum AgentCopiesScenario {
             // Its commit is not in main: the copy stays, as unmerged work.
             try s.check(label.hasSuffix("unmerged"), "“… unmerged” on the row", got: label)
             try s.check(s.disk.exists(copy), "the copy kept", got: "removed")
+            // Not seen yet: the closed group's dot and the project tab's are ringed.
+            try UnseenRingScenario.requireRings(2, in: window, s: s)
         }
 
         try await s.step("Click ⑂ 1 agent worktree") {
             try s.user.press(try s.ui.sidebarButton("1 agent worktree", in: window))
         } expect: {
             _ = try s.ui.sidebarButton(name, in: window)
+            // The ring moves to the copy's own row.
+            try UnseenRingScenario.requireRings(2, in: window, s: s)
         }
         await s.shot("copies", of: window)
+
+        try await s.step("Click \(name)") {
+            try s.user.press(try s.ui.sidebarButton(name, in: window))
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(project.mode, .review, "the mode")
+            try s.check(project.unseenEvent == nil, "the copy seen in Review", got: "still unseen")
+            try UnseenRingScenario.requireRings(0, in: window, s: s)
+        }
+
+        try await s.step("Press ⌘1 (Workspaces)") {
+            try s.user.press("1", .command, in: window)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
+            _ = try s.ui.sidebarButton(name, in: window)
+            try UnseenRingScenario.requireRings(0, in: window, s: s)
+        }
 
         try await s.step("Right-click \(name)") {
             try s.user.rightClick(try s.ui.sidebarButton(name, in: window))
