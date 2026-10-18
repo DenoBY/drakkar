@@ -127,9 +127,9 @@ package struct MenuItem {
     /// highlighted, and a pick in the submenu closes both.
     ///
     /// The submenu has a window of its own (``SubmenuPanel``), so it may reach past the window's edge.
-    /// A click, ↩, → or the pointer resting on the item opens it; a second click keeps it. After a click
-    /// or a key the keys go to the submenu; after the pointer they stay with this menu, where ↩ on the
-    /// item closes the submenu again. Esc and ← close only the submenu; a click outside both menus, or
+    /// A click, ↩, → or, unless ``PopupMenu/opensSubmenusOnHover`` is off, the pointer resting on the item
+    /// opens it; a second click keeps it. After a click or a key the keys go to the submenu; after the
+    /// pointer they stay with this menu, where ↩ on the item closes the submenu again. Esc and ← close only the submenu; a click outside both menus, or
     /// the window resizing or changing screen, closes both.
     package var submenu: (() -> PopupMenu)?
     /// Picked in a submenu, closes only the submenu and leaves the menu it opened from open, its stars
@@ -223,6 +223,9 @@ package final class PopupMenu: Surface, OverlayMenu {
 
     /// Where the submenus of this menu's rows open.
     package var submenuPlacement = SubmenuPlacement.left
+    /// Whether the pointer resting on a row opens its submenu or moves the open one there; without it
+    /// only a click, ↩ and → open a submenu, and the pointer leaves an open one where it is.
+    package var opensSubmenusOnHover = true
 
     private var entries: [MenuEntry]
     private let menuWidth: CGFloat
@@ -548,7 +551,7 @@ package final class PopupMenu: Surface, OverlayMenu {
     private func waitForHoverToRest(on row: MenuRowView) {
         hoverTask?.cancel()
         hoverTask = nil
-        guard row.item.submenu != nil || openSubmenu != nil else { return }
+        guard opensSubmenusOnHover, row.item.submenu != nil || openSubmenu != nil else { return }
         hoverTask = Task { [weak self, weak row] in
             try? await Task.sleep(for: MenuMetrics.submenuHoverDelay)
             // Re-check after the wait: the pointer may have moved on, or the menu closed.
@@ -563,7 +566,7 @@ package final class PopupMenu: Surface, OverlayMenu {
     /// Opens the submenu of the row at `index`, or closes the open one of another row and
     /// highlights this one, as the pointer resting there does.
     func hoverRested(onRow index: Int) {
-        guard isShown, index < rows.count, rows[index].item.isEnabled else { return }
+        guard opensSubmenusOnHover, isShown, index < rows.count, rows[index].item.isEnabled else { return }
         if let make = rows[index].item.submenu {
             ensureSubmenuOpen(make, at: index, by: .hover)
         } else {

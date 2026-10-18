@@ -100,6 +100,27 @@ struct PopupSubmenuTests {
         #expect(third.superview == nil && parent.superview == nil)
     }
 
+    @Test("Without hover, resting opens no submenu and leaves an open one with its row highlighted; a click opens")
+    func clickOnly() throws {
+        var children: [PopupMenu] = []
+        var move = MenuItem("Move to group")
+        move.submenu = {
+            let child = PopupMenu([.item(MenuItem("Work"))], width: 190)
+            children.append(child)
+            return child
+        }
+        let parent = PopupMenu([.item(move), .item(MenuItem("Rename…"))], width: 210)
+        parent.opensSubmenusOnHover = false
+        parent.show(in: window, anchor: nil, placement: .at(NSPoint(x: 600, y: 200)))
+        parent.hoverRested(onRow: 0)
+        #expect(children.isEmpty)
+        try #require(rows(in: parent).first { $0.item.title == "Move to group" }).onPick?(false)
+        let child = try #require(children.last)
+        parent.hoverRested(onRow: 1)
+        #expect(child.superview != nil && parent.superview != nil)
+        #expect(try #require(rows(in: parent).first { $0.item.title == "Move to group" }).isHighlighted)
+    }
+
     /// The middle of the row titled `title`, in window coordinates.
     private func point(onRow title: String, of menu: PopupMenu) throws -> NSPoint {
         let row = try #require(rows(in: menu).first { $0.item.title == title })
@@ -142,11 +163,11 @@ struct PopupSubmenuTests {
         return window.convertToScreen(menu.convert(menu.bounds, to: nil))
     }
 
-    @Test("The submenu has a child window of its own that never becomes key; closing the menu takes it away")
+    @Test("The submenu has a child window of its own, never key and without the system's rimmed shadow")
     func childWindow() throws {
         let opened = try openMoveToGroup()
         let panel = try #require(opened.child.window as? SubmenuPanel)
-        #expect(panel !== window && panel.parent === window && !panel.canBecomeKey)
+        #expect(panel !== window && panel.parent === window && !panel.canBecomeKey && !panel.hasShadow)
         #expect(window.childWindows?.contains(panel) == true)
         opened.parent.close()
         #expect(opened.child.superview == nil && window.childWindows?.contains(panel) != true)
