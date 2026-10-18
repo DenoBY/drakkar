@@ -846,8 +846,8 @@ package nonisolated enum ReviewNotice: Sendable, Hashable {
     )
     case failure(title: String, detail: String)
     /// A merge went through and kept its workspace: agent-file edits a carry left, or files it could not
-    /// read, would have gone with the folder. Open in Review shows them in AGENT FILES of `workspace`,
-    /// at `file` when one is known.
+    /// read, would have gone with the folder. Open in Review shows `workspace`, the worktree that holds
+    /// them (the merged one, or a copy inside it), at `file` when one is known.
     case keptAgentFiles(title: String, detail: String, workspace: URL, file: String?)
     /// Delete went through: `ws-3 deleted`, or with something to tell, such as a branch that stays;
     /// `teardownFailed` when the project's teardown failed before the folder went, `output` what that

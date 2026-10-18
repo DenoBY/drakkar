@@ -469,7 +469,9 @@ extension ReviewStore {
     /// the workspace's own, an agent's copy's, and those of the copies inside it.
     ///
     /// Merged edits are carried to their base first, as the removal itself does, the copies inside first
-    /// so that theirs reach the workspace before it is read: only those left go with the folders.
+    /// so that theirs reach the workspace before it is read: only those left go with the folders. Files
+    /// made from another base than the one it merges into now count as not synced, as before Delete
+    /// asked for them: no carry can take them, so asking would keep the worktree for good.
     private func lostAgentFiles(in snapshot: RemovalSnapshot) async -> [LostAgentFiles] {
         guard let project else { return [] }
         var lost: [LostAgentFiles] = []
@@ -479,11 +481,12 @@ extension ReviewStore {
                 let base = project.agentFilesBaseName(of: copy)
             else { continue }
             await project.syncAgentFiles(of: copy)
+            guard !copy.agentFilesElsewhere else { continue }
             let edits = await project.uncarriedAgentFiles(of: copy)
             guard edits.keepsCopy else { continue }
             lost.append(
                 LostAgentFiles(
-                    worktree: member.path,
+                    worktree: copy.path,
                     name: member.name,
                     isTarget: snapshot.isTarget(member),
                     edits: edits,

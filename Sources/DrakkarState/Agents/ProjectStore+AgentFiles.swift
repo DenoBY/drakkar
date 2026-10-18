@@ -88,12 +88,19 @@ extension ProjectStore {
         switch check {
         case .notSynced:
             copy.syncsAgentFiles = false
+            copy.agentFilesElsewhere = false
             copy.agentFileConflicts = []
-        case .elsewhere(let conflicts), .unchanged(let conflicts):
+        case .elsewhere(let conflicts):
             copy.syncsAgentFiles = true
+            copy.agentFilesElsewhere = true
+            copy.agentFileConflicts = conflicts
+        case .unchanged(let conflicts):
+            copy.syncsAgentFiles = true
+            copy.agentFilesElsewhere = false
             copy.agentFileConflicts = conflicts
         case .carried(var carry):
             copy.syncsAgentFiles = true
+            copy.agentFilesElsewhere = false
             if carry.direction == .fromBase { carry = await joinIntoCopy(carry, of: copy, base: base) }
             // Re-check after await: the copy may have been removed meanwhile.
             guard copies.contains(where: { $0 === copy }) else { return [] }

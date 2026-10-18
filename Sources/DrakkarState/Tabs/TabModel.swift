@@ -285,6 +285,9 @@ package final class WorkspaceModel: Identifiable {
     /// True when the copy has its own agent files Drakkar carries to and from its base, as the last
     /// check found; false for the main checkout and copies made with links or without a record.
     package internal(set) var syncsAgentFiles = false
+    /// True when the last check found its agent files made from another base than the one it merges
+    /// into now (its parent went away): nothing carries them, so nothing waits for them either.
+    package internal(set) var agentFilesElsewhere = false
     /// Agent files a carry could not write because both sides changed them, as the last check found.
     package internal(set) var agentFileConflicts: [AgentFileConflict] = []
     /// Counts the git reads of the copy that a change on disk or a git action asked for.

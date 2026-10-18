@@ -216,7 +216,7 @@ package final class ReviewStore {
     /// A file without changes is not in the list: the review then keeps its own choice.
     package func review(_ workspace: WorkspaceModel, file: String) {
         guard let project, project.repository.isGit else { return }
-        if target === workspace, files.contains(where: { $0.path == file }) {
+        if target === workspace, files.contains(where: { $0.path == file }) || agentFiles.file(file) != nil {
             select(file)
             review(workspace)
             return
