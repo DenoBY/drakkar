@@ -168,7 +168,8 @@ extension ReviewStore {
             let uncommittedInTarget = try await uncommittedCount(in: into)
             // Re-check after await: the workspace may have been deleted meanwhile.
             guard isCurrent(workspace) else { return }
-            let message = project.mergeMessage(of: workspace, branch: branch, into: base)
+            let message = ChildMergeMessage(branch: branch, target: base, lastSubject: facts.commits.first?.subject)
+            let task = project.workspaceMarker(of: workspace)?.task
             show(
                 .merge(
                     MergeFacts(
@@ -187,9 +188,9 @@ extension ReviewStore {
                             of: workspace,
                             commits: facts.commits,
                             branch: branch,
-                            task: message.task
+                            task: task
                         ),
-                        task: message.task,
+                        task: task,
                         unsentNotes: notes(of: workspace).count,
                         uncommittedInWorkspace: facts.uncommitted,
                         tip: facts.status.head

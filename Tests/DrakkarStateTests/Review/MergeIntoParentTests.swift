@@ -53,7 +53,7 @@ struct MergeIntoParentTests {
         return facts
     }
 
-    @Test("A child merges into its parent's branch in the parent's folder, with the task in the message")
+    @Test("A child merges into its parent's branch in the parent's folder, the message one line without the task")
     func mergesIntoParent() async throws {
         let family = try await family(task: "Build the login form", createdBy: .agent)
         let disk = family.disk
@@ -67,9 +67,7 @@ struct MergeIntoParentTests {
         #expect(facts.target == "feature/parent")
         #expect(facts.commits.map(\.subject) == ["child work"])
         #expect(facts.refusal == nil)
-        let expected =
-            "Merge feature/child into feature/parent\n\nTask: Build the login form\n\n"
-            + "Created by claude in \(family.parent.folderName) via Drakkar"
+        let expected = "Merge feature/child: child work"
         #expect(review.mergeMessage == expected)
 
         await review.runMerge(.mergeCommit, deleteAfter: false)
@@ -95,7 +93,7 @@ struct MergeIntoParentTests {
         let family = try await family(task: nil, createdBy: .user)
         let review = family.review
         await review.beginMerge(family.child)
-        #expect(review.mergeMessage == "Merge feature/child into feature/parent")
+        #expect(review.mergeMessage == "Merge feature/child: child work")
         review.mergeMessage = "Bring the child in"
         await review.runMerge(.mergeCommit, deleteAfter: false)
         #expect(try await family.disk.git("log", "-1", "--format=%B", in: family.parent.path) == "Bring the child in")
@@ -167,8 +165,6 @@ struct MergeIntoParentTests {
         #expect(project.workspaceTree.map(\.depth) == [0, 1])
         #expect(project.creatorName(of: family.child) == family.parent.folderName)
         #expect(project.creatorName(of: family.parent) == nil)
-        let message = project.mergeMessage(of: family.child, branch: "feature/child", into: "feature/parent")
-        #expect(message.parentName == family.parent.folderName)
 
         try await family.disk.git(
             "worktree",
@@ -204,7 +200,7 @@ struct MergeIntoParentTests {
         #expect(facts.target == "main")
         #expect(facts.commits.count == 2)
         await review.runMerge(.mergeCommit, deleteAfter: false)
-        #expect(try await disk.git("log", "-1", "--format=%s", in: family.repo) == "Merge feature/child into main")
+        #expect(try await disk.git("log", "-1", "--format=%s", in: family.repo) == "Merge feature/child: child work")
     }
 
     @Test("An ordinary workspace still merges into main, its changes in main put aside and back")
@@ -225,9 +221,9 @@ struct MergeIntoParentTests {
         let facts = try mergeDialog(review)
         #expect(facts.refusal == nil)
         #expect(facts.uncommittedInTarget == 1)
-        #expect(review.mergeMessage == "Merge fix/crash into main")
+        #expect(review.mergeMessage == "Merge fix/crash: fix it")
         await review.runMerge(.mergeCommit, deleteAfter: false)
-        #expect(try await disk.git("log", "-1", "--format=%B", in: repo) == "Merge fix/crash into main")
+        #expect(try await disk.git("log", "-1", "--format=%B", in: repo) == "Merge fix/crash: fix it")
         #expect(disk.exists(repo.appending(path: "local.txt")))
     }
 
