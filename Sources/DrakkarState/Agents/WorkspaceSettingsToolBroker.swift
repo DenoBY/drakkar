@@ -36,7 +36,7 @@ final class WorkspaceSettingsToolBroker {
 
     /// Runs workspace settings tool `tool` for the agent in pane `agentID`.
     func call(tool: String, arguments: [String: LSPAny], agentID: String) async -> MCPToolResult {
-        guard let app, let place = app.place(ofAgent: agentID) else {
+        guard let app, let place = app.place(ofAgent: agentID), place.tab.retirement == nil else {
             return .error("Drakkar has no pane \(agentID); this agent cannot use Drakkar's tools.")
         }
         guard tool == WorkspaceSettingsMCPTools.saveWorkspaceSettings else {
