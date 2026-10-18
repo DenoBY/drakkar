@@ -44,6 +44,8 @@ private enum TitleBarMetrics {
 /// Project tabs can be dragged to reorder them, into another window's title bar, or out of every
 /// window into a new one.
 package final class TitleBarView: Surface {
+    /// The accessibility identifier of the branch widget, for UI automation.
+    package static let branchIdentifier = "titleBar.branch"
     private let model: WindowModel
     private let store: AppStore
     private let hooks: WindowHooks
@@ -709,6 +711,7 @@ private final class BranchButton: ChromeButton {
     init() {
         super.init(style: .secondary)
         toolTip = Self.hint
+        setAccessibilityIdentifier(TitleBarView.branchIdentifier)
         [branchIcon, name, counts, chevron].forEach(addSubview)
     }
 
@@ -716,14 +719,12 @@ private final class BranchButton: ChromeButton {
     ///
     /// `upstreamHint` is the tooltip's second line: the counts in words, or why there are none.
     func show(branch: String, ahead: Int, behind: Int, upstreamHint: String?, operation: GitOperation?) {
+        name.stringValue = branch
         if let operation {
-            // A rebase runs on a detached HEAD: the branch it rebases is the one to name.
-            name.stringValue = operation.branch ?? branch
             counts.stringValue = OperationText.branchState(operation)
             counts.color = Theme.Color.statusWaiting
             toolTip = OperationText.branchHint(operation)
         } else {
-            name.stringValue = branch
             counts.attributedStringValue = Self.counts(ahead: ahead, behind: behind)
             toolTip = [Self.hint, upstreamHint].compactMap(\.self).joined(separator: "\n")
         }

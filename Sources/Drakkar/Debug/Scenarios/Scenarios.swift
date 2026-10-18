@@ -11,6 +11,10 @@ enum Scenarios {
         ("open-project", OpenProjectScenario.scenario),
         ("workspace", WorkspaceScenario.scenario),
         ("split-close", SplitCloseScenario.scenario),
+        ("branch-switch", BranchSwitchScenario.scenario),
+        ("merge-in-progress", MergeInProgressScenario.scenario),
+        ("rebase-in-progress", RebaseInProgressScenario.scenario),
+        ("review-rollback", ReviewRollbackScenario.scenario),
         ("tabs", TabsScenario.scenario),
         ("flow-sets", FlowSetsScenario.scenario),
         ("second-launch", SecondLaunchScenario.scenario),
@@ -94,7 +98,7 @@ extension ScenarioContext {
     /// Fails unless the terminal of `pane` has the keyboard in `window`.
     func requireTyping(into pane: PaneModel, in window: NSWindow) throws {
         let terminal = try ui.terminal(of: pane)
-        let responder = window.firstResponder.map { String(describing: type(of: $0)) } ?? "nothing"
-        try check(window.firstResponder === terminal, "the pane's terminal focused", got: "\(responder) focused")
+        let focused = ui.focus(in: window)
+        try check(window.firstResponder === terminal, "the pane's terminal focused", got: "\(focused) focused")
     }
 }

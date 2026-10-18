@@ -76,6 +76,15 @@ struct UserInput {
         }
     }
 
+    /// Presses a key combination that no menu item has, such as the diff's ⌥⌘Z: down and up in `window`,
+    /// to its focused view, as the keyboard sends it.
+    func pressInFocus(_ key: String, _ modifiers: NSEvent.ModifierFlags, in window: NSWindow) {
+        for type in [NSEvent.EventType.keyDown, .keyUp] {
+            guard let event = keyEvent(type, characters: key, modifiers: modifiers, in: window) else { continue }
+            window.sendEvent(event)
+        }
+    }
+
     private func keyEvent(
         _ type: NSEvent.EventType,
         characters: String,
