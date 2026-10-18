@@ -27,6 +27,11 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     private lazy var agentNotices = AgentNoticeStack(window: window, store: store)
     private lazy var flowNotices = FlowNoticeStack(window: window, flows: store.flows, hooks: hooks)
     private lazy var hookNotice = HookNoticeStack(window: window, store: store)
+    private lazy var workspaceNotices = WorkspaceSetupNoticeStack(window: window, store: store) { [weak self] project in
+        guard let self else { return }
+        // The coordinator also brings the project forward in its window.
+        if let open = hooks.openWorkspaceSettings { open(project) } else { showWorkspaceSettings(for: project) }
+    }
     private var loop: ObservationLoop?
     /// Set once `beforeClose` agreed, so the close it starts goes through.
     private var closeConfirmed = false
@@ -121,6 +126,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         agentNotices.update(store.notices(in: model))
         flowNotices.update(store.flows.notices(in: model))
         hookNotice.update(store.hookNotice(in: model))
+        workspaceNotices.update(store.workspaceNotices(in: model))
         if store.windowToFocus == model.id {
             if window?.isMiniaturized == true { window?.deminiaturize(nil) }
             NSApp.activate()
@@ -141,14 +147,16 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
             case .closePane(let request): ProjectDialogs.closePane(request, project: project, hooks: hooks)
             case .closeTabs(let request): ProjectDialogs.closeTabs(request, project: project, hooks: hooks)
             case .firstCommit: ProjectDialogs.firstCommit(project: project, hooks: hooks)
-            case .setUpWorkspaces: nil
+            case .setUpWorkspaces(let question):
+                ProjectDialogs.setUpWorkspaces(question, project: project) { [weak self, weak project] onDone in
+                    guard let self, let project else { return }
+                    self.showWorkspaceSettings(for: project, onDone: onDone)
+                }
             }
         guard let dialog else {
             // None of its tabs is left to draw: answering Cancel clears it, so ⌘W does not wait on
             // it, and asks the busy-agent question that follows it.
             if case .closeTabs = wanted { project.answerCloseTabs(close: false) }
-            // "Set up workspaces for …?" has no view yet: closed as Esc would, so no question waits unseen.
-            if case .setUpWorkspaces = wanted { project.cancelWorkspaceSetupQuestion() }
             return
         }
         dialog.show(in: window)

@@ -61,8 +61,8 @@ final class RunSetupSheet {
 /// Builds "Run this setup?" for ``ProjectStore/setupApproval`` and the Show output window.
 @MainActor
 enum RunSetupDialog {
-    /// "Run this setup?": the repository's setup and teardown, Run or Skip; one question for every
-    /// workspace of a batch.
+    /// "Run this setup?": setup and teardown the user did not type (the repository's, an agent's, or
+    /// moved from the repository's file), Run or Skip; one question for every workspace of a batch.
     static func make(_ approval: SetupApproval, project: ProjectStore) -> RunSetupSheet {
         let intro = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textBody).wraps()
         let batch = DialogBox(padding: RunSetupMetrics.batchInsets)
@@ -136,15 +136,18 @@ enum RunSetupDialog {
         let isBatch = count > 1
         let name = names.first ?? ""
         let when = approval.startsAgent ? "before claude starts" : "now, while claude runs"
-        intro.attributedStringValue = introText(
-            "These commands come from ",
-            WorkspaceConfig.relativePath,
+        let runs =
             isBatch
-                ? " in the repository, not from you. Drakkar runs them in each new workspace before its claude "
-                    + "starts, and the teardown before Delete."
-                : " in the repository, not from you. Drakkar runs them in \(name) \(when), and the teardown "
-                    + "before Delete."
-        )
+            ? " Drakkar runs them in each new workspace before its claude starts, and the teardown before Delete."
+            : " Drakkar runs them in \(name) \(when), and the teardown before Delete."
+        let file = WorkspaceConfig.relativePath
+        intro.attributedStringValue =
+            switch approval.origin {
+            case .repository: introText("These commands come from ", file, " in the repository, not from you." + runs)
+            case .agent(let agent): introText("These commands were saved by \(agent.name), not by you." + runs)
+            case .projectFile:
+                introText("These commands were moved to this Mac from ", file, " before you approved them." + runs)
+            }
         accessory.stringValue = "\(project.project.name) · " + (isBatch ? "\(count) new workspaces" : name)
         accessory.font = DesignTokens.Text.monoSmall.resized(to: DesignTokens.Text.small.size)
         batch.isHidden = !isBatch
@@ -199,7 +202,8 @@ enum RunSetupDialog {
         return dialog
     }
 
-    private static func introText(_ before: String, _ path: String, _ after: String) -> NSAttributedString {
+    /// `before`, then `path` in mono, then `after`, in the intro's style.
+    private static func introText(_ before: String, _ path: String = "", _ after: String = "") -> NSAttributedString {
         let body: [NSAttributedString.Key: Any] = [
             .font: DesignTokens.Text.small.nsFont, .foregroundColor: Theme.Color.textBody.nsColor,
         ]

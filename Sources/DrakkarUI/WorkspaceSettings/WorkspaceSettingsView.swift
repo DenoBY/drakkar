@@ -526,9 +526,6 @@ struct WorkspaceSettingsView: View {
             .contentShape(Rectangle())
         }
         .settingsButtonStyle()
-        .help(
-            "Types a request in claude on your branch: it reads the project and writes "
-                + "\(WorkspaceConfig.relativePath). You send it."
-        )
+        .help("Opens a claude tab that sets up workspaces and saves them through Drakkar")
     }
 }

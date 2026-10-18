@@ -10,6 +10,12 @@ enum DialogMetrics {
     static let windowMargin: CGFloat = 64
     /// The card's border.
     static let border: CGFloat = 1
+    /// A footer with buttons on the left puts its key hint on a row of its own under them
+    /// (`NewWorkspace.dc.html`, first New workspace: buttons `padding: 14px 16px 6px`, hint
+    /// `padding: 0 16px 12px`, mono 11).
+    static let hintRowGap: CGFloat = 6
+    static let hintRowHeight = CGFloat(DesignTokens.Text.monoSmall.lineHeight)
+    static let hintRowBottom: CGFloat = 12
 }
 
 private enum DialogKey {
@@ -42,6 +48,7 @@ package final class DialogView: Surface {
     private let body: any DialogBody
     private let hint: TextLabel
     private let buttons: [ChromeButton]
+    private let leadingButtons: [ChromeButton]
     private let dialogWidth: CGFloat
     private weak var host: OverlayHost?
 
@@ -53,20 +60,24 @@ package final class DialogView: Surface {
     ///   - width: Width of the card; it shrinks to fit narrow windows.
     ///   - body: The content between title and footer.
     ///   - hint: Keyboard hint at the left of the footer: `⌘↵ create · Esc close`.
-    ///   - buttons: Footer buttons, left to right.
+    ///   - buttons: Footer buttons at the right, left to right.
+    ///   - leadingButtons: Footer buttons at the left, left to right, such as `Nothing to set up`; with
+    ///     them the key hint moves to a row of its own under the buttons.
     package init(
         title: String,
         accessory: NSView? = nil,
         width: CGFloat,
         body: any DialogBody,
         hint: String,
-        buttons: [ChromeButton]
+        buttons: [ChromeButton],
+        leadingButtons: [ChromeButton] = []
     ) {
         titleLabel = TextLabel(title, style: DesignTokens.Text.title, color: Theme.Color.textPrimary)
         titleAccessory = accessory
         self.body = body
         self.hint = TextLabel(hint, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
         self.buttons = buttons
+        self.leadingButtons = leadingButtons
         dialogWidth = width
         super.init(
             background: Theme.Color.surfaceChrome,
@@ -79,7 +90,7 @@ package final class DialogView: Surface {
         addSubview(titleRow)
         addSubview(body)
         addSubview(self.hint)
-        buttons.forEach(addSubview)
+        (leadingButtons + buttons).forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -118,7 +129,9 @@ package final class DialogView: Surface {
     }
 
     private var footerHeight: CGFloat {
-        Metrics.dialogButtonHeight + DialogMetrics.footerPadding * 2
+        guard !leadingButtons.isEmpty else { return Metrics.dialogButtonHeight + DialogMetrics.footerPadding * 2 }
+        return DialogMetrics.footerPadding + Metrics.dialogButtonHeight + DialogMetrics.hintRowGap
+            + DialogMetrics.hintRowHeight + DialogMetrics.hintRowBottom
     }
 
     private func frameIn(_ host: OverlayHost) -> NSRect {
@@ -157,18 +170,25 @@ package final class DialogView: Surface {
         )
 
         let footerTop = bounds.height - footerHeight
+        let buttonTop = footerTop + DialogMetrics.footerPadding
         var right = bounds.width - inset
         for button in buttons.reversed() {
             let width = button.intrinsicContentSize.width
-            button.frame = NSRect(
-                x: right - width,
-                y: footerTop + DialogMetrics.footerPadding,
-                width: width,
-                height: Metrics.dialogButtonHeight
-            )
+            button.frame = NSRect(x: right - width, y: buttonTop, width: width, height: Metrics.dialogButtonHeight)
             right -= width + DesignTokens.Space.s8
         }
-        place(hint, x: inset, top: footerTop, height: footerHeight, width: max(0, right - inset))
+        guard !leadingButtons.isEmpty else {
+            place(hint, x: inset, top: footerTop, height: footerHeight, width: max(0, right - inset))
+            return
+        }
+        var left = inset
+        for button in leadingButtons {
+            let width = button.intrinsicContentSize.width
+            button.frame = NSRect(x: left, y: buttonTop, width: width, height: Metrics.dialogButtonHeight)
+            left += width + DesignTokens.Space.s8
+        }
+        let hintTop = buttonTop + Metrics.dialogButtonHeight + DialogMetrics.hintRowGap
+        place(hint, x: inset, top: hintTop, height: DialogMetrics.hintRowHeight, width: bounds.width - inset * 2)
     }
 
     // MARK: - Keyboard

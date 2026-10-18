@@ -63,3 +63,8 @@ extension NotCopiedEntry {
         .joined(separator: ", ")
     }
 }
+
+extension [NotCopiedEntry] {
+    /// The entries as "Not copied yet" lists them, for views that do not name ``NotCopiedEntry``.
+    package var listed: String { NotCopiedEntry.list(self) }
+}

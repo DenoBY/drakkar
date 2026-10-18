@@ -80,6 +80,11 @@ package class ChromeButton: NSControl {
     package var fillColor: RGBA? {
         didSet { needsDisplay = true }
     }
+    /// Draws the agent mark `✻` in the title in the accent colour while enabled, as the boards'
+    /// `Ask ✻ claude`; for a button without a fill, where the accent shows.
+    package var accentsAgentMark = false {
+        didSet { needsDisplay = true }
+    }
     /// Size of the icon in points.
     package var iconSize: CGFloat = ButtonMetrics.icon {
         didSet { contentChanged() }
@@ -249,12 +254,22 @@ package class ChromeButton: NSControl {
             let attributes: [NSAttributedString.Key: Any] = [
                 .font: titleFont, .foregroundColor: foreground.nsColor,
             ]
-            let size = (title as NSString).size(withAttributes: attributes)
+            let text = NSMutableAttributedString(string: title, attributes: attributes)
+            if accentsAgentMark, isEnabled, !isFilled {
+                for range in title.ranges(of: "✻") {
+                    text.addAttribute(
+                        .foregroundColor,
+                        value: Theme.Color.accent.nsColor,
+                        range: NSRange(range, in: title)
+                    )
+                }
+            }
+            let size = text.size()
             let available = bounds.width - x - padding
-            (title as NSString).draw(
+            text.draw(
                 with: NSRect(x: x, y: (bounds.height - size.height) / 2, width: available, height: size.height),
                 options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine],
-                attributes: attributes
+                context: nil
             )
             x += min(titleWidth, available)
         }
