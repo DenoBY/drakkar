@@ -144,9 +144,7 @@ enum RunSetupDialog {
         intro.attributedStringValue =
             switch approval.origin {
             case .repository: introText("These commands come from ", file, " in the repository, not from you." + runs)
-            case .agent(let agent): introText("These commands were saved by \(agent.name), not by you." + runs)
-            case .projectFile:
-                introText("These commands were moved to this Mac from ", file, " before you approved them." + runs)
+            case .agent, .projectFile: introText("Check these commands before they run." + runs)
             }
         accessory.stringValue = "\(project.project.name) · " + (isBatch ? "\(count) new workspaces" : name)
         accessory.font = DesignTokens.Text.monoSmall.resized(to: DesignTokens.Text.small.size)
