@@ -430,6 +430,39 @@ struct GitClientTests {
         #expect(try await git.status(in: theirs).behind == 1)
     }
 
+    @Test("A remote added by hand has no HEAD: the remote's main, then its master, then the local ones")
+    func defaultBranchWithoutRemoteHead() async throws {
+        let remote = try await TempRepository(bare: true)
+        let mine = try await TempRepository()
+        try mine.write("a.txt", "a")
+        try await mine.commitAll("init")
+        try await mine.git("remote", "add", "origin", remote.url.path())
+        try await git.push(PushRequest(branch: "main", setUpstream: true), in: mine.url)
+        try await mine.git("switch", "--quiet", "--create", "feature/x")
+        #expect(try await git.defaultBranch(remote: "origin", in: mine.url) == "main")
+
+        try await mine.git("branch", "--quiet", "--move", "main", "master")
+        #expect(try await git.defaultBranch(remote: "origin", in: mine.url) == "main")
+        try await mine.git("update-ref", "-d", "refs/remotes/origin/main")
+        #expect(try await git.defaultBranch(remote: "origin", in: mine.url) == "master")
+        try await mine.git("branch", "--quiet", "--move", "master", "trunk")
+        try await mine.git("branch", "--quiet", "main/old")
+        #expect(try await git.defaultBranch(remote: "origin", in: mine.url) == nil)
+    }
+
+    @Test("Without origin/HEAD, origin/master wins over a local main")
+    func defaultBranchPrefersRemoteOverLocal() async throws {
+        let remote = try await TempRepository(bare: true)
+        let mine = try await TempRepository()
+        try mine.write("a.txt", "a")
+        try await mine.commitAll("init")
+        try await mine.git("remote", "add", "origin", remote.url.path())
+        try await git.push(PushRequest(branch: "main", remoteBranch: "master", setUpstream: true), in: mine.url)
+        let remoteRefs = try await mine.git("for-each-ref", "--format=%(refname)", "refs/remotes")
+        #expect(remoteRefs == "refs/remotes/origin/master")
+        #expect(try await git.defaultBranch(remote: "origin", in: mine.url) == "master")
+    }
+
     @Test("The default branch comes from origin/HEAD once it is set; commits ahead are counted")
     func defaultBranchAndCount() async throws {
         let remote = try await TempRepository(bare: true)
@@ -438,10 +471,11 @@ struct GitClientTests {
         try await mine.commitAll("init")
         try await mine.git("remote", "add", "origin", remote.url.path())
         try await git.push(PushRequest(branch: "main", setUpstream: true), in: mine.url)
-        #expect(try await git.defaultBranch(remote: "origin", in: mine.url) == nil)
-        try await mine.git("remote", "set-head", "origin", "main")
-        #expect(try await git.defaultBranch(remote: "origin", in: mine.url) == "main")
-        #expect(try await git.defaultBranch(remote: "upstream", in: mine.url) == nil)
+        try await mine.git("switch", "--quiet", "--create", "release")
+        try await git.push(PushRequest(branch: "release"), in: mine.url)
+        try await mine.git("remote", "set-head", "origin", "release")
+        #expect(try await git.defaultBranch(remote: "origin", in: mine.url) == "release")
+        try await mine.git("switch", "--quiet", "main")
         try mine.write("b.txt", "b")
         try await mine.commitAll("second")
         try mine.write("c.txt", "c")

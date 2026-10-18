@@ -28,7 +28,7 @@ package nonisolated struct ReviewBase: Sendable, Hashable {
         case notPushed
         /// The branch the pull request of this branch goes into.
         case pullRequest(number: Int)
-        /// The repository's default branch, which `origin/HEAD` points to.
+        /// The repository's default branch: the one `origin/HEAD` points to, else `main` or `master`.
         case defaultBranch
         /// The branch of the main checkout, which workspaces merge into.
         case mainCheckout
@@ -81,7 +81,7 @@ nonisolated struct ReviewBaseLookup {
     var parent: Parent?
     /// The target of the branch's open pull request, as GitHub names it.
     var pullRequest: ReviewBase?
-    /// The branch `origin/HEAD` points to, without the remote.
+    /// The branch `origin/HEAD` points to, without the remote; `main` or `master` when origin has no HEAD.
     var defaultBranch: String?
     /// The main checkout's branch.
     var mainBranch: String?

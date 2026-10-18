@@ -50,8 +50,10 @@ package protocol GitClient: Sendable {
     /// Returns how many commits `revisions` selects (`git rev-list --count`), such as `main..HEAD`.
     func commitCount(_ revisions: String, in repository: URL) async throws -> Int
 
-    /// Returns the branch a remote's `HEAD` points to, without the remote: `main` for `origin/HEAD`;
-    /// `nil` when the remote has no `HEAD` recorded.
+    /// Returns the branch a remote's `HEAD` points to, without the remote: `main` for `origin/HEAD`.
+    ///
+    /// A remote added by hand has no `HEAD` recorded; then the remote's `main`, else its `master`, stands
+    /// in, and only when the remote has neither, the local `main`, else `master`. `nil` when none is.
     func defaultBranch(remote: String, in repository: URL) async throws -> String?
 
     // MARK: - History

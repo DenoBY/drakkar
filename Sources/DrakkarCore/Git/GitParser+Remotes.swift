@@ -30,6 +30,33 @@ extension GitParser {
         return UpstreamRef(remote: parts[0], branch: String(parts[1].dropFirst("refs/heads/".count)))
     }
 
+    /// Arguments to pass to git for `conventionalDefaultBranch(_:remote:)`: lists the remote's and the local
+    /// `main` and `master`.
+    package static func conventionalDefaultBranchArguments(remote: String) -> [String] {
+        ["for-each-ref", "--format=%(refname)", "--"] + conventionalDefaultBranchRefs(remote: remote).map(\.ref)
+    }
+
+    /// Parses `git for-each-ref` run with `conventionalDefaultBranchArguments(remote:)` for the branch that
+    /// stands in for a remote without `HEAD`.
+    ///
+    /// The remote's `main` wins, then its `master`, then the local `main`, then `master`. A pattern also
+    /// matches the refs below it, such as `refs/heads/main/x`, so only exact names count.
+    /// - Parameters:
+    ///   - output: The text git printed, one full ref name per line.
+    ///   - remote: The remote the arguments were built for.
+    /// - Returns: `main` or `master`, `nil` when neither is there.
+    package static func conventionalDefaultBranch(_ output: String, remote: String) -> String? {
+        let present = Set(fields(output, separator: UInt8(ascii: "\n")))
+        return conventionalDefaultBranchRefs(remote: remote).first { present.contains($0.ref) }?.name
+    }
+
+    /// The refs that may stand in for a remote's `HEAD`, in the order they are preferred.
+    private static func conventionalDefaultBranchRefs(remote: String) -> [(ref: String, name: String)] {
+        ["refs/remotes/\(remote)/", "refs/heads/"].flatMap { prefix in
+            ["main", "master"].map { (ref: prefix + $0, name: $0) }
+        }
+    }
+
     /// Parses NUL-separated paths, as `git ls-files -z` prints them.
     package static func paths(_ output: String) -> [String] {
         nulFields(output).filter { !$0.isEmpty }
