@@ -84,6 +84,13 @@ struct SetupAssistantPromptTests {
         #expect(prompt.contains("teardown runs after the link is gone and does not"))
     }
 
+    @Test("The request copies the main checkout's .env and only rewrites the workspace's own values")
+    func copiesWorkingEnv() {
+        #expect(prompt.contains("Put the main checkout's untracked env files (.env and the like) in \"copy\""))
+        #expect(prompt.contains("it starts from the example only when the main checkout has no .env"))
+        #expect(!prompt.contains(".env from its example"))
+    }
+
     @Test("The request asks before editing code and puts helper scripts in .drakkar/, out of copy, Drakkar's to carry")
     func asksBeforeEditing() {
         #expect(prompt.contains("list the exact changes and ask before editing application code"))
