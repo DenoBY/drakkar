@@ -356,10 +356,10 @@ extension MergedHalf {
         staysIdle && !store.finishingByUser.contains(PathKey.normalized(workspace.path))
     }
 
-    /// True when the half is still listed on the same parent and its tabs hold only agents that do not
-    /// work.
+    /// True when the half is still listed on the same parent, its tabs hold only agents that do not
+    /// work, and no setup or other removal runs in it.
     var staysIdle: Bool {
         store.workspaces.contains { $0 === workspace } && store.mergeTarget(of: workspace) == target
-            && store.onlyIdleAgents(in: workspace)
+            && store.onlyIdleAgents(in: workspace) && !store.runsCommand(at: workspace.path)
     }
 }

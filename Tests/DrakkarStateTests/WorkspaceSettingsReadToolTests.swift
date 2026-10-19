@@ -244,6 +244,61 @@ struct WorkspaceSettingsReadToolTests {
         #expect(result.isError && result.text.contains("already running"), "\(result.text)")
     }
 
+    @Test("A workspace still being created or being deleted does not run its setup again")
+    func refusedWhileCreatedOrRemoved() async throws {
+        let fixture = try await fixture()
+        setUp(fixture, setup: "echo ok")
+        let workspace = try await fixture.disk.newWorkspace(in: fixture.project)
+        let key = PathKey.normalized(workspace.path)
+
+        // A refresh lists the worktree before its creation ends.
+        fixture.project.creatingWorkspaces.append(PendingWorkspace(name: workspace.folderName, agent: .claude))
+        let creating = await fixture.run(workspace.folderName)
+        #expect(creating.isError && creating.text.contains("still being created"), "\(creating.text)")
+        fixture.project.creatingWorkspaces.removeAll()
+
+        fixture.project.removingWorktrees.insert(key)
+        let removing = await fixture.run(workspace.folderName)
+        #expect(removing.isError && removing.text.contains("is being deleted"), "\(removing.text)")
+        fixture.project.removingWorktrees.remove(key)
+        #expect(fixture.project.runningSetups.isEmpty)
+    }
+
+    @Test("Delete keeps a workspace whose setup runs, and says so")
+    func deleteWaitsForSetup() async throws {
+        let fixture = try await fixture()
+        setUp(fixture, setup: "echo ok")
+        let workspace = try await fixture.disk.newWorkspace(in: fixture.project)
+        let review = fixture.disk.center.store(for: fixture.project)
+        await review.beginDelete(workspace)
+        let choice = try review.deleteDialog().defaultChoice
+        fixture.project.runningSetups[PathKey.normalized(workspace.path)] = "echo ok"
+        await review.runDelete(choice: choice)
+        #expect(fixture.disk.exists(workspace.path))
+        #expect(fixture.project.workspaces.contains { $0 === workspace })
+        guard case .failure(let title, let detail) = review.notice else {
+            Issue.record("expected a failure notice, got \(String(describing: review.notice))")
+            return
+        }
+        #expect(title == "\(workspace.name) not deleted" && detail.contains("Its setup is running"))
+    }
+
+    @Test("An agent in a folder that is no listed workspace is not taken for main's agent")
+    func unlistedCaller() async throws {
+        let fixture = try await fixture()
+        setUp(fixture, setup: "echo ok")
+        let workspace = try await fixture.disk.newWorkspace(in: fixture.project)
+        let elsewhere = fixture.disk.base.appending(path: "elsewhere", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: elsewhere, withIntermediateDirectories: true)
+        let tab = fixture.project.addTab(in: elsewhere, kind: .shell, start: nil)
+        let agent = try #require(tab.orderedPanes.first).agentID
+        #expect(fixture.project.workspace(of: tab).isMain)
+
+        let result = await fixture.run(workspace.folderName, agent: agent)
+        #expect(result.isError && result.text.contains("is not a workspace of"), "\(result.text)")
+        #expect(fixture.project.runningSetups.isEmpty)
+    }
+
     @Test("Two calls at once run the setup once: the second is refused while the first runs")
     func concurrentCalls() async throws {
         let fixture = try await fixture()

@@ -53,6 +53,21 @@ extension WorkspaceSettingsToolBroker {
     private func target(_ name: String?, for caller: Caller) -> Result<WorkspaceModel, Refusal> {
         let project = caller.project
         let own = project.workspace(of: caller.tab)
+        // `workspace(of:)` falls back to main for a tab in no listed workspace: such a caller is neither.
+        let ownKey = PathKey.normalized(caller.tab.workspacePath)
+        let isListed =
+            own.isMain
+            ? ownKey == PathKey.normalized(project.main.path)
+            : project.workspaces.contains { $0 === own } && ownKey == PathKey.normalized(own.path)
+        guard isListed else {
+            return .failure(
+                Refusal(
+                    message: "This agent runs in \(WorkspaceEnvironment.path(of: caller.tab.workspacePath)), which "
+                        + "is not a workspace of \(project.project.name) (an agent's copy or another worktree): "
+                        + "it cannot run a workspace's setup."
+                )
+            )
+        }
         let name = name?.trimmingCharacters(in: .whitespaces) ?? ""
         let target: WorkspaceModel
         if name.isEmpty {
@@ -76,6 +91,9 @@ extension WorkspaceSettingsToolBroker {
                     message: "main is the project's main checkout: setup runs only in workspaces. Name a workspace."
                 )
             )
+        }
+        guard project.workspaces.contains(where: { $0 === target }) else {
+            return .failure(Refusal(message: Self.notFound(name, in: project)))
         }
         guard own.isMain || target === own else {
             let ownID = workspaces.id(of: own, in: project)
@@ -103,6 +121,12 @@ extension WorkspaceSettingsToolBroker {
     /// Why the setup must not run in `workspace` now, `nil` when it may.
     private static func refusal(toRun workspace: WorkspaceModel, named id: String, in project: ProjectStore) -> String?
     {
+        if project.isBeingCreated(workspace) {
+            return "\(id) is still being created; its setup runs as part of that."
+        }
+        if project.removingWorktrees.contains(PathKey.normalized(workspace.path)) {
+            return "\(id) is being deleted, so its setup does not run."
+        }
         if project.runsCommand(at: workspace.path) {
             return "\(id)'s setup or teardown is already running; call workspace_settings once it ends."
         }

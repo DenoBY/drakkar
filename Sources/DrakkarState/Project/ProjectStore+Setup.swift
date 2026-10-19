@@ -232,7 +232,11 @@ extension ProjectStore {
     func runSetup(in path: URL, agent: AgentKind, agentRuns: Bool) async -> WorkspaceCommandRun? {
         let preferences = app?.preferences(for: project.root) ?? ProjectPreferences(root: project.root)
         let key = PathKey.normalized(path)
-        guard let workspace = workspaces.first(where: { PathKey.normalized($0.path) == key }) else { return nil }
+        guard let workspace = workspaces.first(where: { PathKey.normalized($0.path) == key }) else {
+            // Not a listed workspace: nothing runs, so nothing may show as running there.
+            runningSetups[key] = nil
+            return nil
+        }
         let setup = workspaceSettings().setup
         runningSetups[key] = Self.firstCommand(of: setup)
         let started = Date()
@@ -249,10 +253,12 @@ extension ProjectStore {
         return run
     }
 
-    /// True while a setup or teardown runs in the workspace at `path`, or one of its strips runs one.
+    /// True while a setup or teardown runs in the workspace at `path`, one of its strips runs one, a
+    /// removal of it is under way or it is still being created.
     func runsCommand(at path: URL) -> Bool {
         let key = PathKey.normalized(path)
-        if runningSetups[key] != nil || runningTeardowns.contains(key) { return true }
+        if runningSetups[key] != nil || removingWorktrees.contains(key) { return true }
+        if let workspace = workspace(at: path), isBeingCreated(workspace) { return true }
         switch setupStatus(at: path) {
         case .failed(let failure): return failure.isRunning
         case .skipped(let setup), .setupReady(let setup): return setup.isRunning
@@ -260,10 +266,18 @@ extension ProjectStore {
         }
     }
 
+    /// True while `workspace`, listed already, still copies files or runs its first setup: a refresh lists
+    /// a new worktree before its creation ends.
+    func isBeingCreated(_ workspace: WorkspaceModel) -> Bool {
+        let link = app?.link(of: workspace)?.name
+        return creatingWorkspaces.contains { $0.name == workspace.folderName || $0.name == link }
+    }
+
     /// Runs a removal plan of this project's worktrees and keeps each teardown's run.
     ///
     /// The run is the workspace's last when the workspace stays, the project's last teardown of a deleted
-    /// workspace when it went. The teardowns count as running (``runsCommand(at:)``) until the plan ends.
+    /// workspace when it went. Every worktree the plan tears down, removes or drops counts as busy
+    /// (``runsCommand(at:)``) until the plan ends.
     ///
     /// - Parameters:
     ///   - steps: The plan's steps.
@@ -275,20 +289,26 @@ extension ProjectStore {
         preferences: ProjectPreferences,
         trash: TrashRequest?
     ) async -> RemovalResult {
-        let tearingDown = Set(
+        let busy = Set(
             steps.compactMap { step -> String? in
-                if case .teardown(let worktree) = step { return PathKey.normalized(worktree) }
-                return nil
+                switch step {
+                case .teardown(let worktree), .remove(let worktree, _, _), .dropStaleEntry(let worktree):
+                    PathKey.normalized(worktree)
+                case .unlock, .deleteBranch, .keepBranch:
+                    nil
+                }
             }
         )
-        runningTeardowns.formUnion(tearingDown)
+        // Only the paths this plan added: another removal may hold some of them too.
+        let added = busy.subtracting(removingWorktrees)
+        removingWorktrees.formUnion(added)
         let result = await services.worktrees.remove(
             plan: steps,
             in: project.root,
             preferences: preferences,
             trash: trash
         )
-        runningTeardowns.subtract(tearingDown)
+        removingWorktrees.subtract(added)
         let removed = Set(
             result.steps.compactMap { done -> String? in
                 if case .remove(let worktree, _, _) = done.step, !done.failed { return PathKey.normalized(worktree) }
@@ -371,7 +391,9 @@ extension ProjectStore {
     /// - Returns: The setup's task, whose value is the run, `nil` when the project has no setup or the
     ///   workspace went meanwhile.
     func startSetupAgain(in path: URL) -> Task<WorkspaceCommandRun?, Never> {
-        runningSetups[PathKey.normalized(path)] = Self.firstCommand(of: workspaceSettings().setup)
+        let key = PathKey.normalized(path)
+        guard workspaces.contains(where: { PathKey.normalized($0.path) == key }) else { return Task { nil } }
+        runningSetups[key] = Self.firstCommand(of: workspaceSettings().setup)
         var agent = workspace(at: path)?.lastAgent ?? .claude
         var agentRuns = true
         switch setupStatus(at: path) {

@@ -87,7 +87,11 @@ extension ReviewStore {
         // Re-check after await: the dialog may have been closed or the workspace deleted meanwhile.
         guard dialogGeneration == generation, isCurrent(workspace) else { return }
         let change = Self.change(of: fresh, since: facts, choice: choice)
-        if refuses(fresh, since: facts, choice: choice, change: change) { return }
+        if refusesWhileRunning(fresh, project: project, app: app)
+            || refuses(fresh, since: facts, choice: choice, change: change)
+        {
+            return
+        }
         let plans: [[RemovalStep]]
         switch Self.plans(of: fresh, choice: choice) {
         case .success(let steps):
@@ -149,6 +153,26 @@ extension ReviewStore {
         }
     }
 
+    /// Refuses with a notice while a setup runs, or a removal is under way, in any worktree Delete both
+    /// would remove.
+    ///
+    /// - Returns: True when it refused.
+    private func refusesWhileRunning(_ facts: DeleteFacts, project: ProjectStore, app: AppStore) -> Bool {
+        let busy =
+            facts.snapshot.members.contains { project.runsCommand(at: $0.path) }
+            || facts.linkedMembers.contains { member in
+                let store = app.project(at: member.projectRoot)
+                return member.snapshot.members.contains { store?.runsCommand(at: $0.path) == true }
+            }
+        if busy {
+            notice = .failure(
+                title: "\(facts.workspace.name) not deleted",
+                detail: "Its setup is running. Try again once it ends."
+            )
+        }
+        return busy
+    }
+
     /// Runs the plan of a member whose tabs are already closed.
     private func removeMember(
         _ member: LinkedRemoval,
@@ -167,6 +191,10 @@ extension ReviewStore {
                 preferences: app.preferences(for: root),
                 trash: trash
             )
+        }
+        // Re-checked after the unlink's await: a setup started meanwhile keeps the member.
+        if member.snapshot.members.contains(where: { store.runsCommand(at: $0.path) }) {
+            return RemovalResult(skipped: steps)
         }
         let result = await store.removeWorktrees(plan: steps, preferences: app.preferences(for: root), trash: trash)
         await store.refreshGit()
