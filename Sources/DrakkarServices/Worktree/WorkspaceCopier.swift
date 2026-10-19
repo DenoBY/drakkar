@@ -67,7 +67,7 @@ struct WorkspaceCopier: Sendable {
     /// Lists untracked paths matching `patterns`; a folder ends with `/` when matched as a whole.
     func matchingUntracked(_ patterns: [String], in project: URL) async throws -> [String] {
         let arguments =
-            ["-c", "core.quotepath=off", "ls-files", "-z", "--others", "--ignored", "--directory"]
+            GitOptions.config + ["ls-files", "-z", "--others", "--ignored", "--directory"]
             + patterns.map { "--exclude=\($0)" }
         let result = try await runner.run(
             ProcessRequest(
@@ -126,7 +126,7 @@ struct WorkspaceCopier: Sendable {
         let result = try await runner.run(
             ProcessRequest(
                 executable: "git",
-                arguments: ["check-ignore", "-z", "--stdin"],
+                arguments: GitOptions.config + ["check-ignore", "-z", "--stdin"],
                 currentDirectory: project,
                 environment: ["GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0"],
                 input: Data(paths.map { $0 + "\0" }.joined().utf8),

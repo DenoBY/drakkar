@@ -73,8 +73,7 @@ package struct CLIGitClient: GitClient {
         ]
         return ProcessRequest(
             executable: executable,
-            // Non-ASCII paths come out as they are instead of octal escapes.
-            arguments: ["-c", "core.quotepath=off"] + arguments,
+            arguments: GitOptions.config + arguments,
             currentDirectory: repository,
             environment: base.merging(environment) { _, own in own },
             input: input,
