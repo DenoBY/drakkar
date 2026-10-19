@@ -205,6 +205,9 @@ struct BackgroundAgentsTests {
         #expect(try !prompt("user").isInjectedPrompt)
         #expect(try !prompt("sdk").isInjectedPrompt)
         #expect(try !prompt(nil).isInjectedPrompt)
+        // Claude Code 2.1.303 sends no source: its wake-up is the task-notification XML.
+        #expect(try HookEvent(json: Data(Real.wakeUp("a1").utf8)).isInjectedPrompt)
+        #expect(try !HookEvent(json: Data(Real.prompt("Check <task-notification> handling").utf8)).isInjectedPrompt)
     }
 
     // MARK: - Hook inputs as Claude Code 2.1.303 sends them
@@ -240,13 +243,13 @@ struct BackgroundAgentsTests {
         try agent.post(Real.subagentStop("a1", running: ["a1", "a2"]))
         #expect(agent.pane.status == .waitingForAgents(1))
         // Claude Code wakes the agent with a1's result: a prompt without source.
-        try agent.post(Real.prompt("<task-notification>a1 completed</task-notification>"))
+        try agent.post(Real.wakeUp("a1"))
         #expect(agent.pane.status == .working)
         try agent.post(Real.stop(running: ["a2"]))
         #expect(agent.pane.status == .waitingForAgents(1))
 
         try agent.post(Real.subagentStop("a2", running: ["a2"]))
-        try agent.post(Real.prompt("<task-notification>a2 completed</task-notification>"))
+        try agent.post(Real.wakeUp("a2"))
         try agent.post(Real.stop(running: []))
         #expect(agent.pane.status == .done)
         #expect(await eventually { agent.posted == ["Finished"] })
@@ -260,13 +263,28 @@ struct BackgroundAgentsTests {
         try agent.post(Real.prompt())
         try agent.post(Real.subagentStart("a1"))
         try agent.post(Real.stop(running: ["a1"]))
-        #expect(agent.pane.subagents.isWakeUp(try HookEvent(json: Data(Real.prompt().utf8))) == false)
         try agent.post(Real.prompt("and also this"))
         #expect(agent.pane.subagents.running.isEmpty)
         // a1 still runs: the list of the next Stop brings it back.
         try agent.post(Real.stop(running: ["a1"]))
         #expect(agent.pane.status == .waitingForAgents(1))
         #expect(agent.posted.isEmpty)
+    }
+
+    @Test("The user's prompt right after a subagent's end is the user's, not the wake-up: it forgets the count")
+    func userPromptAfterSubagentEnd() async throws {
+        let agent = try await agent()
+        try agent.post(Real.prompt())
+        try agent.post(Real.subagentStart("a1"))
+        try agent.post(Real.subagentStart("a2"))
+        try agent.post(Real.stop(running: ["a1", "a2"]))
+        try agent.post(Real.subagentStop("a1", running: ["a1", "a2"]))
+        try agent.post(Real.prompt("now the docs"))
+        #expect(agent.pane.status == .working)
+        #expect(agent.pane.subagents.running.isEmpty)
+        // Its Stop's list still has a2.
+        try agent.post(Real.stop(running: ["a2"]))
+        #expect(agent.pane.status == .waitingForAgents(1))
     }
 
     @Test("A background agent stopped from /tasks sends no SubagentStop: the next list drops it")
@@ -283,7 +301,7 @@ struct BackgroundAgentsTests {
         #expect(await eventually { agent.posted == ["Finished"] })
     }
 
-    @Test("A foreground subagent's API error is its stop; a failed Agent call leaves nothing to wait for")
+    @Test("A foreground subagent's API error is its stop, with no SubagentStop and no list")
     func failedSubagent() async throws {
         let agent = try await agent()
         try agent.post(Real.prompt())
@@ -291,7 +309,6 @@ struct BackgroundAgentsTests {
         try agent.post(Real.subagentFailure("f1"))
         #expect(agent.pane.status == .working)
         #expect(agent.pane.subagents.running.isEmpty)
-        try agent.post(Real.agentCallFailed())
         // An older Claude Code without the list: the set alone decides.
         try agent.post(Real.stop(tasks: nil))
         #expect(agent.pane.status == .done)
@@ -385,8 +402,12 @@ private enum Real {
         #"{"hook_event_name":"StopFailure",\#(common),"agent_id":"\#(id)","agent_type":"general-purpose","error":"server_error"}"#
     }
 
-    static func agentCallFailed() -> String {
-        #"{"hook_event_name":"PostToolUseFailure",\#(common),"tool_name":"Agent","tool_use_id":"t1","error":"API Error: 500"}"#
+    /// The prompt Claude Code wakes the agent with when background agent `id` finished.
+    static func wakeUp(_ id: String) -> String {
+        let xml =
+            #"<task-notification>\n<task-id>\#(id)</task-id>\n<tool-use-id>toolu_1</tool-use-id>\n"#
+            + #"<status>completed</status>\n<summary>Agent \"Task \#(id)\" finished</summary>\n</task-notification>"#
+        return prompt(xml)
     }
 
     static func permission(by id: String) -> String {

@@ -84,7 +84,7 @@ enum WaitingAgentsScenario {
             "a2 finishes; claude takes up the results and stops (SubagentStop, UserPromptSubmit, Stop)"
         ) {
             send(.subagentStop, subagent: "a2", running: ["a2"], from: agent, s: s)
-            send(.userPromptSubmit, from: agent, s: s)
+            send(.userPromptSubmit, prompt: wakeUp("a2"), from: agent, s: s)
             send(.stop, running: [], from: agent, s: s)
         }
         try await s.step("Look at the notice, the tab row and the project tab") {
@@ -112,6 +112,7 @@ enum WaitingAgentsScenario {
         subagent: String? = nil,
         tool: String? = nil,
         running: Set<String>? = nil,
+        prompt: String? = nil,
         from pane: PaneModel,
         s: ScenarioContext
     ) {
@@ -122,8 +123,14 @@ enum WaitingAgentsScenario {
                 agentID: pane.agentID,
                 subagentID: subagent,
                 toolName: tool,
+                prompt: prompt,
                 backgroundAgents: running
             )
         )
+    }
+
+    /// The prompt Claude Code wakes the agent with when its background agent `id` finished.
+    private static func wakeUp(_ id: String) -> String {
+        "<task-notification>\n<task-id>\(id)</task-id>\n<status>completed</status>\n</task-notification>"
     }
 }

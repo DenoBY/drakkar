@@ -193,13 +193,21 @@ package struct HookEvent: Sendable, Hashable {
         }
     }
 
-    /// True for a `UserPromptSubmit` Claude Code made itself, such as the result of a background
-    /// subagent that wakes the agent (`source` `system`); the user's own (`user`, `sdk`, or no `source`
-    /// from a Claude Code that does not send it yet) is not.
+    /// True for a `UserPromptSubmit` Claude Code made itself to wake the agent: the result of a
+    /// background subagent, shell or monitor, or a stopped task.
+    ///
+    /// Such a prompt is the `<task-notification>` XML Claude Code queues for the agent; a Claude Code
+    /// that sends `source` says `system` (or another machine source) too. Claude Code 2.1.303 sends no
+    /// `source`, so the text tells.
     package var isInjectedPrompt: Bool {
-        guard name == .userPromptSubmit, let source else { return false }
-        return source != "user" && source != "sdk"
+        guard name == .userPromptSubmit else { return false }
+        if let source, source != "user", source != "sdk" { return true }
+        let text = prompt?.drop { $0.isWhitespace } ?? ""
+        return text.hasPrefix(Self.taskNotificationTag)
     }
+
+    /// How Claude Code's prompt of a finished background task starts.
+    private static let taskNotificationTag = "<task-notification>"
 
     /// Top-level string fields of the hook input, those of `tool_response` and the subagents of
     /// `background_tasks`; other objects such as `tool_input` are not needed.

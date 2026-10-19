@@ -17,11 +17,6 @@ struct PaneSubagents: Equatable {
     private(set) var asking: String?
     /// The pane's status under that question: what it goes back to once the question is answered.
     var statusUnderAsk: AgentStatus?
-    /// True from the agent's `Stop` until its next prompt: no turn of it runs.
-    private(set) var isTurnOver = false
-    /// True once a subagent ended while no turn of the agent ran: Claude Code wakes the agent with its
-    /// result, a prompt that comes without `source` (Claude Code 2.1.303 sends none).
-    private(set) var isWakePending = false
 
     mutating func start(_ id: String) {
         running.insert(id)
@@ -29,7 +24,6 @@ struct PaneSubagents: Equatable {
 
     mutating func stop(_ id: String) {
         running.remove(id)
-        if isTurnOver { isWakePending = true }
     }
 
     /// Takes `list`, the session's background subagents in flight, as the ones that run; `stopping`,
@@ -56,29 +50,6 @@ struct PaneSubagents: Equatable {
             statusUnderAsk = nil
         }
         return statusUnderAsk
-    }
-
-    /// The agent's turn ended: until its next prompt, a subagent that ends wakes it.
-    mutating func endTurn() {
-        isTurnOver = true
-        isWakePending = false
-    }
-
-    /// The agent's turn started; `wakeUp` when Claude Code woke it with its subagents' results.
-    mutating func startTurn(wakeUp: Bool) {
-        isTurnOver = false
-        isWakePending = false
-        // The user's prompt or the end of the session: a lost `SubagentStop` must not keep the pane
-        // waiting; the next `Stop`'s list tells which still run.
-        if !wakeUp { self = PaneSubagents() }
-    }
-
-    /// True when `event` is the prompt Claude Code wakes the agent with, a background subagent's result,
-    /// rather than the user's: it says so in `source`, or comes without `source` after such an end.
-    func isWakeUp(_ event: HookEvent) -> Bool {
-        guard event.name == .userPromptSubmit, event.subagentID == nil else { return false }
-        if event.isInjectedPrompt { return true }
-        return event.source == nil && isWakePending
     }
 
     /// The status of a pane whose agent reports `status`: the end of a turn while background subagents
@@ -116,17 +87,16 @@ extension PaneModel {
     /// Takes what an event of the agent itself tells about its subagents and its turn.
     private func noteSubagents(inOwn event: HookEvent) {
         switch event.name {
-        case .userPromptSubmit:
-            subagents.startTurn(wakeUp: subagents.isWakeUp(event))
-        case .sessionEnd:
+        case .userPromptSubmit where !event.isInjectedPrompt, .sessionEnd:
+            // The user's prompt or the end of the session: a lost `SubagentStop` must not keep the pane
+            // waiting; the next `Stop`'s list tells which still run. Claude Code's prompt that wakes the
+            // agent with a background task's result continues the work.
             subagents = PaneSubagents()
-        case .postToolUse where event.toolStatus == "completed", .postToolUseFailure where event.toolName == "Agent":
-            // The `Agent` call returned its subagent's answer, or failed, even when its `SubagentStop`
-            // got lost.
+        case .postToolUse where event.toolStatus == "completed":
+            // The `Agent` call returned its subagent's answer, even when its `SubagentStop` got lost.
             if let id = event.toolAgentID { subagents.stop(id) }
         case .stop, .stopFailure:
             if let list = event.backgroundAgents { subagents.take(list) }
-            subagents.endTurn()
             // A turn ends only once a foreground subagent's question is over: one still up is a
             // background subagent's.
             if let asker = subagents.asking, !subagents.running.contains(asker) { _ = subagents.endAsk() }
