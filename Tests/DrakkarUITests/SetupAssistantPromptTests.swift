@@ -40,6 +40,13 @@ struct SetupAssistantPromptTests {
         #expect(prompt.contains("Setup may still run the install to catch up with the lock file."))
     }
 
+    @Test("The request keeps .claude/settings.local.json in copy: Drakkar's agent files leave it out")
+    func settingsLocalInCopy() {
+        #expect(prompt.contains("Keep .claude/settings.local.json in \"copy\""))
+        #expect(prompt.contains("Drakkar brings CLAUDE.md and .claude/ itself, but not this file."))
+        #expect(AgentFileSet.claude.neverCarried.contains(".claude/settings.local.json"))
+    }
+
     @Test("The request ends with the settings the project has now, as JSON")
     func endsWithCurrentSettings() throws {
         let current = SetupAssistant.prompt(current: Self.settings(setup: "npm ci", copy: [".env*", "vendor/"]))

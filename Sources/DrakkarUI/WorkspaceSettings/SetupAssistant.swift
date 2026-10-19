@@ -22,6 +22,8 @@ enum SetupAssistant {
         + "Put dependency folders such as vendor/ and node_modules/ in \"copy\": they are cloned in seconds, "
         + "and agent copies (the folders subagents work in) get \"copy\" but never run setup. "
         + "Setup may still run the install to catch up with the lock file. "
+        + "Keep .claude/settings.local.json in \"copy\": Drakkar brings CLAUDE.md and .claude/ itself, "
+        + "but not this file. "
         + "Reuse the services the main checkout already runs (docker containers, database server, Redis, queues); "
         + "do not start a second copy of the stack unless the project cannot share it. "
         + "Give each workspace its own database and test database on the shared server, named from "
