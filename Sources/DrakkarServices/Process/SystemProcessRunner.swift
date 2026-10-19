@@ -40,9 +40,18 @@ package struct SystemProcessRunner: ProcessRunner {
                 continuation.finish(throwing: ProcessError.executableNotFound(request.executable))
                 return
             }
+            let script: URL?
+            do {
+                script = try request.script.map(ScriptFile.write)
+            } catch {
+                continuation.finish(
+                    throwing: ProcessError.launchFailed(executable: request.executable, reason: "\(error)")
+                )
+                return
+            }
             let process = Process()
             process.executableURL = executable
-            process.arguments = request.arguments
+            process.arguments = (script.map { [$0.path(percentEncoded: false)] } ?? []) + request.arguments
             process.environment = environment
             if let directory = request.currentDirectory {
                 process.currentDirectoryURL = directory
@@ -69,6 +78,10 @@ package struct SystemProcessRunner: ProcessRunner {
             continuation.onTermination = { termination in
                 if case .cancelled = termination {
                     run.terminate(grace: request.terminationGrace)
+                }
+                // A shell still running after a cancel keeps reading the script from its open descriptor.
+                if let script {
+                    ScriptFile.remove(script)
                 }
             }
 
@@ -122,6 +135,33 @@ package struct SystemProcessRunner: ProcessRunner {
             }
         }
         return nil
+    }
+}
+
+/// The private file of a request's ``ProcessRequest/script``.
+private enum ScriptFile {
+    /// Writes `script` to a new file in the user's temporary folder that only the user can read.
+    static func write(_ script: String) throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appending(path: "drakkar-script-\(UUID().uuidString)")
+        // O_EXCL: never write into a file someone else placed under that name.
+        let descriptor = open(url.path(percentEncoded: false), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
+        guard descriptor >= 0 else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
+        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        do {
+            try handle.write(contentsOf: Data(script.utf8))
+            try handle.close()
+        } catch {
+            remove(url)
+            throw error
+        }
+        return url
+    }
+
+    static func remove(_ url: URL) {
+        // Gone already is fine; anything else is left to the system's cleaning of temporary files.
+        try? FileManager.default.removeItem(at: url)
     }
 }
 

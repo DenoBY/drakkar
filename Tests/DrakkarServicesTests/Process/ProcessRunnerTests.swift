@@ -77,6 +77,56 @@ struct ProcessRunnerTests {
         #expect(ContinuousClock.now - start < .seconds(5))
     }
 
+    @Test("A script reaches the shell byte for byte: composed letters in it match composed input")
+    func scriptKeepsComposedLetters() async throws {
+        var request = ProcessRequest(executable: "/bin/sh", input: Data("план: й, ё, é".utf8))
+        request.script = "grep -q 'й, ё, é'"
+        #expect(try await runner.run(request).status == 0)
+    }
+
+    @Test("The script's file is the shell's first argument, private, and gone when the run ends")
+    func scriptFile() async throws {
+        var request = ProcessRequest(executable: "/bin/sh", arguments: ["one"])
+        request.script = #"printf '%s\n' "$0" "$1"; stat -f %Lp "$0""#
+        let result = try await runner.run(request)
+        let lines = result.stdoutText.split(separator: "\n").map(String.init)
+        try #require(lines.count == 3)
+        #expect(lines[1] == "one")
+        #expect(lines[2] == "600")
+        #expect(!FileManager.default.fileExists(atPath: lines[0]))
+    }
+
+    @Test("The script's file is gone after a timeout and after the caller stops reading")
+    func scriptFileAfterStop() async throws {
+        var request = ProcessRequest(executable: "/bin/sh", timeout: .milliseconds(500))
+        request.script = #"echo "$0"; sleep 60"#
+        var path = ""
+        await #expect(throws: ProcessError.timedOut(executable: "/bin/sh")) {
+            for try await case .stdout(let data) in runner.stream(request) {
+                path += data.lossyUTF8
+            }
+        }
+        #expect(await gone(path.trimmingCharacters(in: .whitespacesAndNewlines)))
+
+        request.timeout = nil
+        path = ""
+        for try await case .stdout(let data) in runner.stream(request) {
+            path = data.lossyUTF8.trimmingCharacters(in: .whitespacesAndNewlines)
+            break
+        }
+        #expect(await gone(path))
+    }
+
+    /// True once nothing is at `path`, a non-empty path, within a few seconds.
+    private func gone(_ path: String) async -> Bool {
+        guard !path.isEmpty else { return false }
+        for _ in 0..<100 {
+            if !FileManager.default.fileExists(atPath: path) { return true }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        return false
+    }
+
     @Test("Stdin is /dev/null when there is no input")
     func closedStdin() async throws {
         let result = try await runner.run(ProcessRequest(executable: "cat", timeout: .seconds(5)))

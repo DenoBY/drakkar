@@ -5,6 +5,13 @@ package struct ProcessRequest: Sendable, Hashable {
     /// Program name looked up in `PATH`, or an absolute path.
     package var executable: String
     package var arguments: [String]
+    /// Text the runner writes to a private temporary file, passed as the first argument and removed
+    /// when the run ends, `nil` for none.
+    ///
+    /// Its bytes reach the program unaltered, unlike ``arguments`` and ``environment``: Foundation
+    /// passes those decomposed (`й` becomes `и` and a combining breve), so a script given as
+    /// `sh -c <script>` no longer matches composed text it reads.
+    package var script: String?
     /// Working directory, `nil` for the app's own.
     package var currentDirectory: URL?
     /// Variables set on top of the inherited environment.

@@ -15,9 +15,10 @@ import os
 /// a live agent id can run another flow's enabled and allowed line in this pane's folder. This is an
 /// open risk until the session is bound to its flow when it starts.
 ///
-/// A command runs as `/bin/sh -c <command>` (one argument, never spliced into another command line)
-/// in the pane's workspace folder, with the hook's JSON input on stdin and without `DRAKKAR_TOKEN`;
-/// an after-tool check gets the edited file in `$FILE`. It is stopped at the line's time limit.
+/// A command runs as a script of `/bin/sh` from a private temporary file, byte for byte as the user
+/// wrote it and never spliced into another command line, in the pane's workspace folder, with the
+/// hook's JSON input on stdin and without `DRAKKAR_TOKEN`; an after-tool check gets the edited file
+/// in `$FILE`. It is stopped at the line's time limit.
 final class FlowCheckRunner {
     weak var app: AppStore?
 
@@ -76,7 +77,7 @@ final class FlowCheckRunner {
         switch (line.kind, input.event) {
         case (.messageCommand(let command), .userPromptSubmit):
             let result = await run(command.command, line: line, in: target.folder, input: body)
-            return .messageOutput(title: line.title, command: command.command, result: result)
+            return .messageOutput(title: line.title, result: result)
         case (.finishCheck(let check), .userPromptSubmit):
             if check.condition == .filesChanged {
                 await snapshot(session: input.sessionID, folders: target.folders)
@@ -89,7 +90,7 @@ final class FlowCheckRunner {
             case .command(let command):
                 let file = check.timing == .before ? nil : input.filePath
                 let result = await run(command, line: line, in: target.folder, input: body, file: file)
-                return .check(title: line.title, command: command, result: result)
+                return .check(title: line.title, result: result)
             case .reminder(let text):
                 return .context(text)
             }
@@ -98,7 +99,7 @@ final class FlowCheckRunner {
                 return .proceed
             }
             let result = await run(done.command, line: line, in: target.folder, input: body)
-            return .check(title: line.title, command: done.command, result: result)
+            return .check(title: line.title, result: result)
         default:
             return .proceed
         }
@@ -115,7 +116,7 @@ final class FlowCheckRunner {
         switch check.action {
         case .command(let command):
             let result = await run(command, line: target.line, in: target.folder, input: body)
-            return .check(title: target.line.title, command: command, result: result)
+            return .check(title: target.line.title, result: result)
         case .handTo(let role, let message):
             return .handTo(role: role, message: message)
         case .reminder(let text):
@@ -136,7 +137,7 @@ final class FlowCheckRunner {
     /// Runs `command` for `line` within the line's time limit.
     ///
     /// - Parameters:
-    ///   - command: The command as the user wrote it, run by `/bin/sh -c`.
+    ///   - command: The command as the user wrote it, run by `/bin/sh` as a script.
     ///   - line: The line, for its time limit.
     ///   - folder: The working directory.
     ///   - input: The hook's JSON input, written to the command's stdin.
@@ -152,12 +153,14 @@ final class FlowCheckRunner {
         let limit = line.timeLimit ?? FlowLine.defaultTimeLimit
         var request = ProcessRequest(
             executable: "/bin/sh",
-            arguments: ["-c", command],
             currentDirectory: folder,
             environment: file.map { ["FILE": $0] } ?? [:],
             input: input,
             timeout: limit
         )
+        // Not `-c`: Foundation decomposes accented letters in arguments, and `grep 'й'` would not
+        // match the composed text on stdin.
+        request.script = command
         request.removedEnvironment = [ClaudeEnvironment.token]
         request.stopsProcessGroup = true
         do {
