@@ -37,6 +37,18 @@ package enum ConflictMarkers {
         }
     }
 
+    /// Returns true when the file `data` holds a whole conflict with the labels `ours` and `theirs`, as
+    /// ``wholeConflict(in:ours:theirs:)`` says, whatever its size or encoding.
+    ///
+    /// A file that is not UTF-8 is read as Latin-1: every byte stands, so the markers show.
+    package static func wholeConflict(in data: Data, ours: String, theirs: String) -> Bool {
+        if let text = String(bytes: data, encoding: .utf8) {
+            return wholeConflict(in: text, ours: ours, theirs: theirs)
+        }
+        guard let text = String(bytes: data, encoding: .isoLatin1) else { return false }
+        return wholeConflict(in: text, ours: ours, theirs: theirs)
+    }
+
     private static func wholeConflict(
         in text: String,
         opening: (Substring) -> Bool,

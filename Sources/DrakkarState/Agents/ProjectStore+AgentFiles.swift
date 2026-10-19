@@ -158,14 +158,17 @@ extension ProjectStore {
         return joinable
     }
 
-    /// The agent files Drakkar wrote conflict markers into in `copy` that still hold a whole conflict,
-    /// which a carry would take into the base as it is.
+    /// The agent files Drakkar wrote conflict markers into in `copy` that still hold a whole conflict
+    /// with the join's labels, which a carry into the base leaves open.
     func agentFilesWithMarkers(of copy: WorkspaceModel) async -> [String] {
-        guard let record = await services.agentFiles.record(of: copy.path) else { return [] }
+        guard let base = agentFilesBase(of: copy), let record = await services.agentFiles.record(of: copy.path)
+        else { return [] }
+        // The labels `AgentFilesSyncing.joinIntoCopy` writes, which the carry looks for too.
+        let (ours, theirs) = (copy.path.lastPathComponent, base.folder.lastPathComponent)
         var marked: [String] = []
         for path in record.marked {
             guard let data = await agentFileVersions(of: path, in: copy)?.copy,
-                let text = try? ReviewStore.text(of: data), ConflictMarkers.wholeConflict(in: text)
+                ConflictMarkers.wholeConflict(in: data, ours: ours, theirs: theirs)
             else { continue }
             marked.append(path)
         }

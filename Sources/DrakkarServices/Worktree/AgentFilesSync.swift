@@ -747,8 +747,9 @@ private struct Pass {
     /// The carry's result; the record's conflicts become those still open.
     func finish(into record: inout AgentFilesRecord) -> AgentFilesCarry {
         record.conflicts = record.conflicts.filter { !decided.contains($0.path) } + conflicts
-        // A carried file went as its copy had it: it no longer waits on its markers.
-        let carriedPaths = Set(carried.map(\.path))
+        // A file carried into the base went as its copy had it: it no longer waits on its markers. One
+        // carried from the base may keep them, its other lines joined.
+        let carriedPaths = direction == .toBase ? Set(carried.map(\.path)) : []
         let stillMarked = record.marked.filter { !carriedPaths.contains($0) && !joined.contains($0) }
         record.marked = stillMarked + joined
         return AgentFilesCarry(direction: direction, carried: carried, merged: merged, conflicts: record.conflicts)
@@ -806,16 +807,15 @@ private struct Pass {
     ///
     /// Only a file the record marks counts, and only a conflict with the join's labels, so a document
     /// quoting a conflict of its own goes. The copy staged here is checked: it is the version `new`, the
-    /// one the write takes.
+    /// one the write takes. A file grown past ``AgentFileSet/textLimit`` is checked too: it would go whole.
     private func bringsMarkers(_ path: String, source new: AgentFileState?) -> Bool {
-        guard direction == .toBase, marked.contains(path), let new, case .file = new.kind, new.isText,
+        guard direction == .toBase, marked.contains(path), let new, case .file = new.kind,
             case .file(let staged, _)? = try? AgentFileTree.stage(path, from: source, expecting: new, into: staging)
         else { return false }
         let file = staged.path(percentEncoded: false)
         defer { unlink(file) }
-        guard let data = FileManager.default.contents(atPath: file), let text = String(bytes: data, encoding: .utf8)
-        else { return false }
-        return ConflictMarkers.wholeConflict(in: text, ours: copy.lastPathComponent, theirs: target.lastPathComponent)
+        guard let data = FileManager.default.contents(atPath: file) else { return false }
+        return ConflictMarkers.wholeConflict(in: data, ours: copy.lastPathComponent, theirs: target.lastPathComponent)
     }
 
     /// Puts the source's version of `path` in the snapshot and, unless `target` is `nil`, in the target
