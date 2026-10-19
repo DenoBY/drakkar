@@ -19,6 +19,8 @@ package enum AgentFileWording {
         switch conflict.reason {
         case .bothChanged:
             return Sentence(lead: "Not carried: \(base) changed the same lines of ", path: path, tail: "")
+        case .markers:
+            return Sentence(lead: "Not carried: ", path: path, tail: " still has conflict markers")
         case .deletedOnOneSide, .wholeFile:
             return Sentence(lead: "Not carried: \(base) changed ", path: path, tail: " too")
         case .throughLink:
@@ -33,6 +35,7 @@ package enum AgentFileWording {
         let name = conflict.path.split(separator: "/").last.map(String.init) ?? conflict.path
         switch conflict.reason {
         case .bothChanged: return "\(name) not carried: \(base) changed the same lines"
+        case .markers: return "\(name) not carried: it still has conflict markers"
         case .deletedOnOneSide, .wholeFile: return "\(name) not carried: \(base) changed it too"
         case .throughLink: return "\(name) not carried: a folder on the way to it is a link"
         case .changedMeanwhile: return "\(name) not carried: it changed while it was carried"

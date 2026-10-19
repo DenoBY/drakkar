@@ -115,11 +115,14 @@ package enum AgentFilesDirection: String, Sendable, Hashable, Codable {
     case fromBase
 }
 
-/// An agent file that could not be carried because both sides changed it.
+/// An agent file that could not be carried: both sides changed it, or it is not fit to go.
 package struct AgentFileConflict: Sendable, Hashable, Codable {
     package enum Reason: String, Sendable, Hashable, Codable {
         /// Both sides changed the same lines.
         case bothChanged
+        /// The copy's text still holds a whole conflict (``ConflictMarkers/wholeConflict(in:)``) the base
+        /// does not: its markers would land in the base.
+        case markers
         /// One side deleted the file, the other changed it.
         case deletedOnOneSide
         /// Both changed a file carried whole: binary, larger than ``AgentFileSet/textLimit`` or a link.

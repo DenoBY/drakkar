@@ -674,6 +674,10 @@ private struct Pass {
             }
             note(path, failure)
         case .useSource:
+            guard !bringsMarkers(path, source: new, target: there) else {
+                conflicts.append(AgentFileConflict(path: path, direction: direction, reason: .markers))
+                return
+            }
             let failure = Self.failure { () throws(AgentFileTree.Failure) in
                 try copyOver(path, source: new, target: .state(there))
             }
@@ -747,6 +751,10 @@ private struct Pass {
         let step = AgentFileStep.plan(snapshot: old, source: new, target: there)
         guard step != .skip else { return }
         decided.insert(path)
+        if step == .apply || step == .merge, bringsMarkers(path, source: new, target: there) {
+            conflicts.append(AgentFileConflict(path: path, direction: direction, reason: .markers))
+            return
+        }
         switch step {
         case .skip:
             return
@@ -778,6 +786,24 @@ private struct Pass {
         case .conflict(let reason):
             conflicts.append(AgentFileConflict(path: path, direction: direction, reason: reason))
         }
+    }
+
+    /// True when writing the source's `path` into the base would bring it conflict markers: the copy's text
+    /// holds a whole conflict, such as one a join left unsettled, and the base's file holds none.
+    ///
+    /// A document whose base version already quotes a whole conflict still goes.
+    private func bringsMarkers(_ path: String, source new: AgentFileState?, target there: AgentFileState?) -> Bool {
+        guard direction == .toBase, let new, case .file = new.kind, new.isText,
+            Self.holdsWholeConflict(path, in: source)
+        else { return false }
+        guard let there, case .file = there.kind, there.isText else { return true }
+        return !Self.holdsWholeConflict(path, in: target)
+    }
+
+    private static func holdsWholeConflict(_ path: String, in folder: URL) -> Bool {
+        guard let data = AgentFileTree.contents(of: path, in: folder), let text = String(bytes: data, encoding: .utf8)
+        else { return false }
+        return ConflictMarkers.wholeConflict(in: text)
     }
 
     /// Puts the source's version of `path` in the snapshot and, unless `target` is `nil`, in the target
