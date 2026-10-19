@@ -2,7 +2,7 @@ import AppKit
 import DrakkarCore
 import SwiftUI
 
-/// Sizes of the Settings window, read off `Settings.dc.html` (1100×760).
+/// Sizes of the Settings window (1100×760).
 enum SettingsMetrics {
     static let windowSize = NSSize(width: 1100, height: 760)
     static let minimumSize = NSSize(width: 860, height: 520)
@@ -45,7 +45,7 @@ enum SettingsMetrics {
     static let menuDetailGap: CGFloat = 1
     /// The shadow of menus and dropdown lists.
     ///
-    /// `Settings.dc.html`, `box-shadow: 0 8px 24px` in `shadow-menu`. Without it a list over an open
+    /// `box-shadow: 0 8px 24px` in `shadow-menu`. Without it a list over an open
     /// flow line, of the same colour, looks see-through.
     static let menuShadow = SettingsShadow(color: Theme.Color.shadowMenu, radius: 12, y: 8)
     /// The note under a dropdown's options lines up with their labels.

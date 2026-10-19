@@ -2,8 +2,8 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// Sizes of "Move settings to the project?" (`WorkspaceSettings.dc.html`): script rows 26 tall in a
-/// box with 6-point corners, the Committed select 120×26 beside its note.
+/// Sizes of "Move settings to the project?": script rows 26 tall in a box with 6-point corners, the
+/// Committed select 120×26 beside its note.
 enum MoveToProjectMetrics {
     static let rowHeight: CGFloat = 26
     static let rowInset: CGFloat = 10

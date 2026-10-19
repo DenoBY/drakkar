@@ -210,7 +210,7 @@ final class DiffContentView: NSView {
 
     private func prepare(_ line: DiffRowLine, index: Int, picked: Bool) -> DiffLineRenderer.Line {
         var highlights: [LineHighlight] = []
-        // On picked rows the selection colour alone shows, as the board draws them.
+        // On picked rows the selection colour alone shows, without word highlights.
         if mode != .final, !picked {
             let style: LineHighlight.Style = line.kind == .removed ? .removedWord : .addedWord
             highlights = line.changedRanges.map { LineHighlight(range: $0, style: style) }

@@ -127,7 +127,7 @@ final class SessionFiltersBar: Panel, NSTextFieldDelegate {
 
     /// All branches and In workspaces, the checkout's branch with a star, then the other branches
     /// of the sessions, newest first, each with its number of sessions; a branch that ran in a
-    /// workspace has the workspaces icon (`AllSessions.dc.html`, the Branch list).
+    /// workspace has the workspaces icon.
     private func branchEntries() -> [MenuEntry] {
         let selected = store.filter.branch
         func choice(

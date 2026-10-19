@@ -146,7 +146,7 @@ struct SettingsMenu: View {
     }
 }
 
-/// Sizes of menus, from the menus of Settings › Flows in `Settings.dc.html`: dividers `margin: 5px 4px`;
+/// Sizes of the menus of Settings › Flows: dividers `margin: 5px 4px`;
 /// Import's items `padding: 5px 8px` with the note `gap: 1px` under the label, 11.5 points.
 private enum SettingsMenuMetrics {
     static let dividerGap: CGFloat = 5

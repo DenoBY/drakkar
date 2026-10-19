@@ -2,7 +2,7 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// The menu under a row without tabs, from the block "row menu without tabs" of `Main.dc.html`.
+/// Sizes of the menu under a row without tabs.
 private enum RowMenuMetrics {
     /// `width: 300px`.
     static let width: CGFloat = 300

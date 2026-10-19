@@ -2,8 +2,7 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// Sizes of "Run this setup?" and Show output, from `Settings.dc.html` (picture 3, 560 wide, body
-/// `gap: 12px`, label to field 6) and `Errors.dc.html`.
+/// Sizes of "Run this setup?" (560 wide, body `gap: 12px`, label to field 6) and Show output.
 private enum RunSetupMetrics {
     static let width: CGFloat = 560
     static let outputWidth: CGFloat = 640
@@ -14,8 +13,7 @@ private enum RunSetupMetrics {
     static let fieldInsets = NSEdgeInsets(top: 7, left: 10, bottom: 7, right: 10)
     /// Show output keeps its text this tall at most and scrolls the rest.
     static let outputMaxHeight: CGFloat = 360
-    /// The box naming a batch: `padding: 8px 10px`, one line at 12.5 points (`Settings.dc.html`,
-    /// "Агенты создают воркспейсы", block 2).
+    /// The box naming a batch: `padding: 8px 10px`, one line at 12.5 points.
     static let batchInsets = NSEdgeInsets(top: 8, left: 10, bottom: 8, right: 10)
     static let batchFontSize: CGFloat = 12.5
     static let batchRow: CGFloat = 22
@@ -359,7 +357,7 @@ private final class OutputView: FlippedView, DialogBody {
     }
 }
 
-/// The 12-point mono of commands and output, as the boards' fields have it.
+/// The 12-point mono of commands and output in fields.
 enum CodeFont {
     static var field: NSFont { DesignTokens.Text.monoSmall.resized(to: DesignTokens.Text.small.size) }
 }

@@ -2,8 +2,7 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// Sizes of the log rows, from the Git panel of `Main.dc.html` and `CommitDiff.dc.html`:
-/// `grid-template-columns: 36px 1fr 84px 108px`, `column-gap: 10px`, `padding: 0 12px 0 4px`, rows 26.
+/// Sizes of the log rows: `grid-template-columns: 36px 1fr 84px 108px`, `column-gap: 10px`, `padding: 0 12px 0 4px`, rows 26.
 enum LogTableMetrics {
     static let row: CGFloat = 26
     static let leftPadding: CGFloat = 4

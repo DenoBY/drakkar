@@ -103,9 +103,9 @@ extension WorkspacesSidebar {
     /// claude asked for, and, while it is open, a row per copy, with Review · Send to claude · Delete…
     /// under the selected one when it is abandoned.
     ///
-    /// Under a tab the rows sit one step in (`Main.dc.html`, "Worktrees", copies under their tab). The
-    /// board shows the links on the selected row only: under every abandoned copy they nearly doubled
-    /// each row of a long list, and the right-click menu holds the same actions.
+    /// Under a tab the rows sit one step in. The links show on the selected row only: under every
+    /// abandoned copy they nearly doubled each row of a long list, and the right-click menu holds the
+    /// same actions.
     func appendAgentCopies(
         of parent: WorkspaceModel,
         madeBy tab: TabModel?,
@@ -119,8 +119,8 @@ extension WorkspacesSidebar {
         let isOpen = openGroups.show(key)
         let group = worktreeRows.groups[key] ?? makeGroupRow(for: key)
         group.tabIndent = tabIndent
-        // "N clean · Clean up" shows whenever there are clean copies, open or closed (`Details.dc.html`,
-        // clean copies at once); a closed row keeps telling first who works or what is left.
+        // "N clean · Clean up" shows whenever there are clean copies, open or closed; a closed row
+        // keeps telling first who works or what is left.
         group.show(
             count: copies.count,
             isOpen: isOpen,
@@ -197,7 +197,7 @@ extension WorkspacesSidebar {
         render()
     }
 
-    /// Opens every `⑂ agent worktrees` row and EXTERNAL, as the open pictures of the board show them.
+    /// Opens every `⑂ agent worktrees` row and EXTERNAL.
     package func openWorktreeGroups() {
         guard let project else { return }
         openGroups.open(
@@ -339,8 +339,8 @@ extension WorkspacesSidebar {
         hooks.typeInAgent?(project, pane, Self.pickUpRequest(for: copy, parent: parent))
     }
 
-    /// `Pick up the work left in .claude/worktrees/agent-e9b1 (branch …, 2 commits, 3 files not
-    /// committed). …`, as the board's Send to claude types it.
+    /// The request Send to claude types: `Pick up the work left in .claude/worktrees/agent-e9b1
+    /// (branch …, 2 commits, 3 files not committed). …`.
     private static func pickUpRequest(for copy: WorkspaceModel, parent: WorkspaceModel) -> String {
         let copyPath = copy.path.standardizedFileURL.path(percentEncoded: false)
         let parentPath = parent.path.standardizedFileURL.path(percentEncoded: false)

@@ -138,7 +138,7 @@ package final class GitFeature {
     }
 
     /// "Updated main · your changes stay in stash 3f2a9c1": the update went through, so no error, but the
-    /// notice stays until closed, as the yellow notice of `BranchActions.dc.html` (block D4).
+    /// yellow notice stays until closed.
     private func showKeptStash(
         _ stash: String,
         report: GitActionReport,

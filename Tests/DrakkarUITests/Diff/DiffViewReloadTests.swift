@@ -53,7 +53,7 @@ private func dragged(to point: NSPoint) throws -> NSEvent {
 @MainActor
 @Suite("Diff view reading the same file again")
 struct DiffViewReloadTests {
-    // Regression: a drag on row 90 trapped once an agent's write left fewer rows (B14).
+    // Regression: a drag on row 90 trapped once an agent's write left fewer rows.
     @Test("A drag goes on safely after the rows were rebuilt with fewer of them")
     func dragAcrossRebuild() throws {
         let view = makeView(mode: .wholeFile)
@@ -67,7 +67,7 @@ struct DiffViewReloadTests {
         #expect(view.rows.count < 55)
     }
 
-    // Regression: each write of an agent closed the folds, dropped the colours and the notes below lines (B62, B13).
+    // Regression: each write of an agent closed the folds, dropped the colours and the notes below lines.
     @Test("The same file read again keeps open folds, colours and views below lines; another file drops them")
     func sameFileKeepsState() async throws {
         let view = makeView()
@@ -119,7 +119,7 @@ struct DiffViewReloadTests {
         #expect(added.nearestLine(to: .new(3)) == nil)
     }
 
-    // Regression: each write of an agent scrolled the diff back to the cursor (B62).
+    // Regression: each write of an agent scrolled the diff back to the cursor.
     @Test("The same file read again keeps the cursor without scrolling to it")
     func sameFileKeepsScroll() {
         let view = makeView(mode: .wholeFile)

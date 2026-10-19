@@ -2,7 +2,7 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// Sizes of Clean up's confirmation, from the "убрать чистые копии" block of `Details.dc.html`.
+/// Sizes of Clean up's confirmation, which removes the clean agent copies.
 private enum CleanCopiesMetrics {
     static let width: CGFloat = 440
     /// Copies that stay listed by name; more are counted.

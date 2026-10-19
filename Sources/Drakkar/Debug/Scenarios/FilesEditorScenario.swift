@@ -4,8 +4,7 @@ import DrakkarState
 import DrakkarUI
 import Foundation
 
-/// The Files mode (`Editor.dc.html`, `Quick.dc.html`, `FindInFiles.dc.html`): the tree is the folder on
-/// disk with ignored entries hidden until the eye shows them; a file opened from the tree, edited and
+/// The Files mode: the tree is the folder on disk with ignored entries hidden until the eye shows them; a file opened from the tree, edited and
 /// saved with ⌘S; ⌘P opens a file by part of its name; ⇧⌘F finds a line, a click picks the match and
 /// Return opens the file on that line.
 enum FilesEditorScenario {

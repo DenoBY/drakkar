@@ -2,7 +2,7 @@ import DrakkarCore
 import DrakkarState
 import Foundation
 
-/// The flows of the Settings › Flows board, written as files.
+/// Sample flows for Settings › Flows, written as files.
 ///
 /// Mine (the default, its swift test waiting for Allow), Strict review with every group, a Swift set
 /// of two lines and a plan check before approving a plan, and Fast. Some lines have an About, some
@@ -194,7 +194,7 @@ enum FlowsHarnessFixture {
         )
     }
 
-    /// The imported plugin of the board, team-conventions from git: 4 skills, 1 agent, hooks.
+    /// An imported plugin, team-conventions from git: 4 skills, 1 agent, hooks.
     private static func writePlugin(into plugins: URL, broken: Bool) {
         let root = plugins.appending(path: "imported/team-conventions", directoryHint: .isDirectory)
         let files = [
@@ -221,7 +221,7 @@ enum FlowsHarnessFixture {
         }
     }
 
-    /// Allows the lines the board shows as allowed, and puts drakkar on Strict review.
+    /// Allows the lines listed in `allowed`, and puts drakkar on Strict review.
     @MainActor
     static func settle(_ store: AppStore, projects: URL) async {
         for (flow, line) in allowed {

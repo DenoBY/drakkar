@@ -209,7 +209,7 @@ package final class WelcomeListView: FlippedView, WelcomeRowActions {
         show(PopupMenu(entries, width: WelcomeMetrics.menuWidth), in: window, at: point, anchor: anchor)
     }
 
-    /// Move to group ›: its groups open in a submenu to the left of the project menu (`WelcomeMore.dc.html`).
+    /// Move to group ›: its groups open in a submenu to the left of the project menu.
     private func moveToGroup(_ row: WelcomeProjectRow) -> MenuItem {
         var move = item("Move to group", icon: .folder, more: true) {}
         move.submenu = { [weak self] in self?.moveMenu(row) ?? PopupMenu([], width: WelcomeMetrics.submenuWidth) }

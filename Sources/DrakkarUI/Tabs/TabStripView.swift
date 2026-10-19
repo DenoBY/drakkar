@@ -2,8 +2,8 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// Sizes of the inner tab strip, from the tab bar of `Main.dc.html`; the × of a tab is the one
-/// of the file tabs in `Editor.dc.html`, so every tab closes the same way.
+/// Sizes of the inner tab strip; the × of a tab is the one of the editor's file tabs, so every
+/// tab closes the same way.
 private enum StripMetrics {
     /// Split buttons: 32×28.
     static let splitWidth: CGFloat = 32
@@ -12,8 +12,8 @@ private enum StripMetrics {
     static let newHeight: CGFloat = 26
     static let newGap: CGFloat = 4
     static let icon: CGFloat = 13
-    /// After "+" of a strip that scrolls, before the split buttons (`Details.dc.html`, "Proposal:
-    /// many tabs scroll"); the ▾ before it is 26 tall, as "+".
+    /// After "+" of a strip that scrolls, before the split buttons; the ▾ before it is 26 tall,
+    /// as "+".
     static let overflowTrailing: CGFloat = 2
     /// A tab: `padding: 0 14px`, glyph column 14 points.
     static let tabPadding: CGFloat = 14
@@ -24,7 +24,7 @@ private enum StripMetrics {
     static let renamePull: CGFloat = 4
     static let renameRight: CGFloat = 10
     /// The × of a tab: a 20-point button with a 12-point icon, 6 after the name, 8 from the
-    /// right edge (`padding: 0 8px 0 14px; gap: 6px` of the Editor board's file tab).
+    /// right edge (`padding: 0 8px 0 14px; gap: 6px`, as the editor's file tab).
     static let closeButton: CGFloat = 20
     static let closeIcon: CGFloat = 12
     static let closeGap: CGFloat = 6
@@ -794,7 +794,7 @@ private final class TabButton: Surface {
             ? Theme.Color.textPrimary : (tab.primaryKind == .shell ? Theme.Color.textMuted : Theme.Color.textBody)
         switch tab.content {
         case .custom(let content):
-            // The boards draw a custom tab's icon in the colour of its name.
+            // A custom tab's icon takes the colour of its name.
             if let symbol = hooks.tabIcons[content.kind] {
                 icon = IconView(symbol, size: StripMetrics.icon, color: nameColor)
             } else {

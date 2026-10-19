@@ -2,7 +2,7 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// The Sessions list (`AllSessions.dc.html`): filters row on top, sessions by day under it.
+/// The Sessions list: filters row on top, sessions by day under it.
 final class SessionListScreen: Panel {
     private let store: SessionsStore
     private let filters: SessionFiltersBar

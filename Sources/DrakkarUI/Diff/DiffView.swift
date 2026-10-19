@@ -48,14 +48,14 @@ package struct DiffTextMatch: Sendable, Hashable {
     }
 }
 
-/// A read-only view of one file diff: Whole file, Changes and Final, as on the Git board.
+/// A read-only view of one file diff: Whole file, Changes and Final.
 ///
 /// Keys while focused: `w` Whole file, `c` Changes, `f` Final and back (`a` toggles Whole file and Changes), `[` and `]`
 /// go to the previous and next change, Return opens the first fold on screen. Clicking a
 /// line number calls the delegate; views placed below lines (notes) scroll with the rows.
 ///
 /// With ``Options/lines`` on, the view also has a line cursor, picks rows and text and copies
-/// them, as on `ReviewNavigation.dc.html` (see `DiffView+Lines.swift`).
+/// them (see `DiffView+Lines.swift`).
 package final class DiffView: NSView {
     /// What the line cursor and selection can do.
     package enum Lines: Sendable {
@@ -76,8 +76,8 @@ package final class DiffView: NSView {
         /// Space left of the note column: ``DiffMetrics/noteInset``.
         package var noteInset: CGFloat
         /// True when a file without text is named with the reason (`dump.sql is too large to show
-        /// (3.1 MB)`), as on the Review board; otherwise it reads `Binary file`, as the Commit window
-        /// and the Git log are drawn, where a new file's lines do not say why they are missing.
+        /// (3.1 MB)`), as in Review; otherwise it reads `Binary file`, as in the Commit window and
+        /// the Git log, where a new file's lines do not say why they are missing.
         package var namesUnreadable: Bool
 
         package init(
@@ -161,7 +161,7 @@ package final class DiffView: NSView {
 
     /// True when blocks of changes roll back one at a time; never in Final.
     ///
-    /// ↶ over a hovered block, Rollback this change in the menu and ⌥⌘Z, as on `ReviewHunkRollback.dc.html`.
+    /// ↶ over a hovered block, Rollback this change in the menu and ⌥⌘Z.
     package var rollsBackBlocks = false {
         didSet { if rollsBackBlocks != oldValue { updateRollbackHover() } }
     }

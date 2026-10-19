@@ -2,8 +2,7 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// Sizes of the sidebar and status bar, from the sidebar block `<!-- Modes -->` and the status bar
-/// of `Main.dc.html` (the same on every window board).
+/// Sizes of the sidebar's mode items and of the status bar, the same in every window.
 private enum SidebarMetrics {
     /// Divider under the mode items: `margin: 8px 4px`.
     static let dividerMargin: CGFloat = 8

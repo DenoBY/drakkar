@@ -2,8 +2,7 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// Sizes shared by the Git screens, from `Commit.dc.html`, `BranchActions.dc.html` and
-/// `CommitDiff.dc.html`.
+/// Sizes shared by the Git screens: the Commit window, the branch actions and the commit diff tab.
 enum GitMetrics {
     /// The branch icon in titles: 13 points, 6 before the name.
     static let titleIcon: CGFloat = 13
@@ -24,7 +23,7 @@ enum GitMetrics {
     static let dashInset: CGFloat = 0.27
     /// Small icons of chips and links.
     static let smallIcon: CGFloat = 12
-    /// "Updated main · your changes stay in stash …" (`BranchActions.dc.html`, block D4) stays until it is closed; a day stands in for that.
+    /// "Updated main · your changes stay in stash …" stays until it is closed; a day stands in for that.
     static let stashNoticeLifetime: Duration = .seconds(24 * 60 * 60)
 }
 
@@ -99,7 +98,7 @@ enum GitColors {
     }
 }
 
-/// Dates and counts as the Git boards write them.
+/// Dates and counts as the Git screens write them.
 enum GitFormat {
     /// `Today 17:01`, `Yesterday 09:12`, `11.10.26, 20:53`.
     static func date(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
@@ -114,7 +113,7 @@ enum GitFormat {
         return "\(day(date, calendar: calendar)), \(time)"
     }
 
-    /// `11.10.26`, or `11.10` without the year; the boards write days this way whatever the locale.
+    /// `11.10.26`, or `11.10` without the year, whatever the locale.
     static func day(_ date: Date, withYear: Bool = true, calendar: Calendar = .current) -> String {
         let parts = calendar.dateComponents([.day, .month, .year], from: date)
         let day = String(format: "%02d.%02d", parts.day ?? 0, parts.month ?? 0)
@@ -164,7 +163,7 @@ enum GitFormat {
         return text
     }
 
-    /// An uppercase panel label with the boards' letter spacing.
+    /// An uppercase panel label with the caps letter spacing.
     static func caps(_ text: String, color: RGBA = Theme.Color.textMuted) -> NSAttributedString {
         let style = DesignTokens.Text.labelCaps
         return NSAttributedString(

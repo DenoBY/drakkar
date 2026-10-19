@@ -3,7 +3,7 @@ import DrakkarCore
 import DrakkarState
 
 /// `[feature ▾] / [login-redirect]` with a note under it: the one name a workspace branch gets here and
-/// on origin before its first push (`Git.dc.html`, worktrees block, part 3).
+/// on origin before its first push.
 ///
 /// The name is checked as it is typed; a taken one turns the field red and offers a free one.
 @MainActor

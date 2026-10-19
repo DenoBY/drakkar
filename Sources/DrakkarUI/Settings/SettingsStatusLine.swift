@@ -1,7 +1,7 @@
 import DrakkarCore
 import SwiftUI
 
-/// Sizes of the STATUS LINE group, from `SettingsUpdates.dc.html` ("строка состояния claude").
+/// Sizes of the STATUS LINE group: the options of claude's status line.
 private enum StatusLineMetrics {
     /// The checkboxes: 16-point boxes with 4-point corners, the label 8 after, rows 24 tall.
     static let box: CGFloat = 16

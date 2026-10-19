@@ -1,8 +1,7 @@
 import AppKit
 import DrakkarCore
 
-/// Sizes of dialogs, from the dialogs of `Main.dc.html`, `NewWorkspace.dc.html` and `NoGit.dc.html`:
-/// footer `padding: 14px 16px`, body `padding: 14px 16px 0`, margins around the card.
+/// Sizes of dialogs: footer `padding: 14px 16px`, body `padding: 14px 16px 0`, margins around the card.
 enum DialogMetrics {
     static let footerPadding: CGFloat = 14
     static let bodyInsets = NSEdgeInsets(top: 14, left: 16, bottom: 0, right: 16)
@@ -11,8 +10,7 @@ enum DialogMetrics {
     /// The card's border.
     static let border: CGFloat = 1
     /// A footer with buttons on the left puts its key hint on a row of its own under them
-    /// (`NewWorkspace.dc.html`, first New workspace: buttons `padding: 14px 16px 6px`, hint
-    /// `padding: 0 16px 12px`, mono 11).
+    /// (buttons `padding: 14px 16px 6px`, hint `padding: 0 16px 12px`, mono 11).
     static let hintRowGap: CGFloat = 6
     static let hintRowHeight = CGFloat(DesignTokens.Text.monoSmall.lineHeight)
     static let hintRowBottom: CGFloat = 12

@@ -6,8 +6,7 @@ import DrakkarUI
 import Foundation
 
 /// An MCP request whose token header Claude Code left as `${DRAKKAR_TOKEN}` raises the red "claude can’t
-/// use Drakkar’s tools" in the window; × closes it, and it does not come back that launch
-/// (`Errors.dc.html`, the block after "Drakkar потерял связь с claude").
+/// use Drakkar’s tools" in the window; × closes it, and it does not come back that launch.
 ///
 /// The stand-in claude has no version, so the notice says "This Claude Code".
 enum ToolsNoticeScenario {

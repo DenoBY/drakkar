@@ -2,11 +2,11 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// Sizes of the bar and the question of a merge or rebase in progress, from `Commit.dc.html`, block
-/// "Merge or rebase in progress": the bar `min-height: 40px; padding: 4px 16px`, its text 12 with the
-/// ref in mono 12, buttons 26 tall 10 apart; the question 440 wide, its lines 10 apart.
+/// Sizes of the bar and the question of a merge or rebase in progress: the bar
+/// `min-height: 40px; padding: 4px 16px`, its text 12 with the ref in mono 12, buttons 26 tall
+/// 10 apart; the question 440 wide, its lines 10 apart.
 ///
-/// Block "Rebase skip": the text wraps and the bar grows; Skip's question is 460 wide.
+/// A long text wraps and the bar grows; Skip's question is 460 wide.
 private enum OperationMetrics {
     static let barHeight: CGFloat = 40
     static let barPadding: CGFloat = 4

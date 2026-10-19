@@ -3,17 +3,17 @@ import DrakkarCore
 import DrakkarState
 import DrakkarTerminal
 
-/// Sizes of a pane, from the panes of `Main.dc.html` (header `gap: 8px; padding: 0 12px`) and the
-/// exit and start strips of `Errors.dc.html` (`min-height: 44px`, buttons 28 tall).
+/// Sizes of a pane: the header (`gap: 8px; padding: 0 12px`) and the exit and start strips
+/// (`min-height: 44px`, buttons 28 tall).
 enum PaneMetrics {
-    /// The terminal icon of a shell's header: 12 points (`Main.dc.html`, the panes of fix-reattach).
+    /// The terminal icon of a shell's header: 12 points.
     static let shellIconSize: CGFloat = 12
     static let exitStripHeight: CGFloat = 44
     static let buttonHeight: CGFloat = 28
     /// Labels carry a little slack on the right; the gaps take it back.
     static let headerSlack: CGFloat = 4
     static let stripSlack: CGFloat = 2
-    /// A dragged pane fades to 45 % (`PaneToTab.dc.html`, picture 5).
+    /// A dragged pane fades to 45 %.
     static let liftedAlpha: CGFloat = 0.45
 }
 
@@ -128,7 +128,7 @@ package final class PaneView: Surface {
         header.convert(header.bounds, to: nil)
     }
 
-    /// True while the header is dragged: the header lifts and the pane fades (`PaneToTab.dc.html`, picture 5).
+    /// True while the header is dragged: the header lifts and the pane fades.
     var isLifted = false {
         didSet {
             header.background = isLifted ? Theme.Color.surfaceSelected : Theme.Color.surfaceSidebar
@@ -460,7 +460,7 @@ private final class ExitStrip: Surface {
 }
 
 /// The strip under the last answer of an agent whose own workspace was merged and deleted: Close tab
-/// only, since its folder is gone (`Errors.dc.html`, "Вкладка после удаления своего воркспейса").
+/// only, since its folder is gone.
 private final class RetiredStrip: Surface {
     var onClose: (() -> Void)?
     private let dot = StatusDotView(.done, diameter: Metrics.dotLarge)

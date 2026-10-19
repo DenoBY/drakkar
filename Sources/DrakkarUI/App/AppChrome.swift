@@ -1,8 +1,8 @@
 import AppKit
 import DrakkarCore
 
-/// Sizes shared by the app windows (Welcome, Settings), from `Welcome.dc.html` and
-/// `Settings.dc.html`: a 40-point title bar with the title centred, a 28-point status bar.
+/// Sizes shared by the app windows (Welcome, Settings): a 40-point title bar with the title
+/// centred, a 28-point status bar.
 package enum AppChromeMetrics {
     /// The status bar under Welcome and Settings: `min-height: 28px`.
     package static let statusBarHeight: CGFloat = 28

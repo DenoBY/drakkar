@@ -6,7 +6,7 @@ import DrakkarTerminal
 import DrakkarUI
 import Foundation
 
-/// The Files mode on a real repository, in the states the Files boards draw.
+/// The Files mode on a real repository, in the states listed below.
 ///
 /// Run with `DRAKKAR_HARNESS=files`, `DRAKKAR_DEMO_ROOT=<a git repository with a
 /// .worktrees/fix-reattach worktree>`, `DRAKKAR_SUPPORT_DIR=<scratch folder>` and
@@ -92,7 +92,7 @@ final class FilesHarness {
         await settle(1.0)
         project.show(.files)
         let files = provider.store(for: project)
-        // The boards of the other states draw a running server; `serveroff` draws the question,
+        // The other states show a running server; `serveroff` shows the question,
         // even when an earlier run with the same support folder saved Start.
         if state == "serveroff" {
             await project.revokeLanguageServers()

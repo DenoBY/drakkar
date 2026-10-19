@@ -2,7 +2,7 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// Sizes of the title bar, from the title bar of `Main.dc.html` (shared by every window board).
+/// Sizes of the title bar, the same in every window.
 private enum TitleBarMetrics {
     /// A traffic light circle; the window buttons are centred on it.
     static let trafficLight: CGFloat = 12
@@ -15,9 +15,9 @@ private enum TitleBarMetrics {
     /// Project tabs: smallest width, gap opened where a tab drops.
     static let tabMinWidth: CGFloat = 160
     static let dropGap: CGFloat = 24
-    /// After "+" of project tabs that scroll (`Details.dc.html`, "Proposal: many tabs scroll").
+    /// After "+" of project tabs that scroll.
     static let overflowTrailing: CGFloat = 4
-    /// The × of a project tab, the same as on the file tabs of `Editor.dc.html`: a 20-point button
+    /// The × of a project tab, the same as on the editor's file tabs: a 20-point button
     /// with a 12-point icon, 6 after the name, 8 from the right edge.
     static let closeButton: CGFloat = 20
     static let closeIcon: CGFloat = 12
@@ -490,7 +490,7 @@ package final class TitleBarView: Surface {
                 self?.showMissingFolder(root)
             }
         }
-        // The menu hangs from where the tabs end, as on the board: 8 left of "+".
+        // The menu hangs from where the tabs end: 8 left of "+".
         let anchor = openButton.frame.insetBy(dx: -TitleBarMetrics.openGap, dy: 0)
         menu.show(in: nsWindow, anchor: convert(anchor, to: nil)) { [weak self] in
             self?.pickerShown = false

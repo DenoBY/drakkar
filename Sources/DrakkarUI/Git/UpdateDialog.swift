@@ -2,7 +2,7 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// Sizes of Update project, from `BranchActions.dc.html`.
+/// Sizes of Update project.
 private enum UpdateMetrics {
     static let width: CGFloat = 460
     /// Body `padding: 14px 16px 4px`, 10 between parts, 6 between the mode cards.

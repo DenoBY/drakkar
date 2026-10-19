@@ -2,8 +2,7 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// Sizes of the confirmations before busy agents stop, in the style of the close dialog of
-/// `Main.dc.html`.
+/// Sizes of the confirmations before busy agents stop, in the style of the project close dialog.
 private enum BusyAgentsMetrics {
     static let width: CGFloat = 460
     /// Agents listed by name; more are counted.

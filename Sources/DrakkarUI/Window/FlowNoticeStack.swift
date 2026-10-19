@@ -3,7 +3,7 @@ import DrakkarCore
 import DrakkarState
 
 /// The notices of flow changes agents made in a window's tabs: `✻ claude added a check · swift test`
-/// with Allow, Show and Undo (`Settings.dc.html`, picture 2), in the window's notice stack.
+/// with Allow, Show and Undo, in the window's notice stack.
 ///
 /// The store decides which notices exist; this draws them and reports the ones that closed. They
 /// last as long as an Undo notice and hold while the pointer is over them. A notice the store
@@ -62,7 +62,7 @@ final class FlowNoticeStack {
                 }
             )
         }
-        // A follow-up about a failed Allow or Undo keeps the agent's mark (board v182, picture 2).
+        // A follow-up about a failed Allow or Undo keeps the agent's mark.
         let view = NoticeView(mark: .agent(notice.agent.mark), title: notice.title, detail: notice.detail, links: links)
         view.pausesOnHover = true
         view.onClose = { [weak flows] in flows?.dismissNotice(id: notice.id) }

@@ -6,7 +6,7 @@ import Foundation
 
 /// The user asks the workspace's claude to merge and delete: it calls `merge_workspace` on Drakkar's MCP
 /// server, as claude does, and the branch goes into main as with Merge in Review, with the merged notice;
-/// once its turn ends the workspace goes and its tab stays with the last answer (`Errors.dc.html`).
+/// once its turn ends the workspace goes and its tab stays with the last answer.
 ///
 /// The stand-in claude makes the call itself (`mcp <tool> <arguments>` in `Scripts/fake-claude.sh`), with
 /// the pane's hook address, token and agent id, so the whole path runs: HookServer, the broker, Review.

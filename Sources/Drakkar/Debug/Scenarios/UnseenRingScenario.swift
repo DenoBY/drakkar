@@ -5,7 +5,7 @@ import DrakkarUI
 import Foundation
 
 /// An agent's finish or failure in a tab out of sight rings the status dot of its row and of the project
-/// tab, and the notice says where it came from (`AppDialogs.dc.html`, "Точка „не видели“").
+/// tab, and the notice says where it came from.
 ///
 /// The stand-in claude sends no hooks: its agents' events are sent as the hook server hands them over.
 enum UnseenRingScenario {

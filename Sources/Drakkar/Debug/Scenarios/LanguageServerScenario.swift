@@ -4,8 +4,7 @@ import DrakkarState
 import DrakkarUI
 import Foundation
 
-/// A language server in Files (`EditorStates.dc.html` › B166, `Editor.dc.html` › Go to definition): a
-/// Python file opened, the yellow bar asks before the project's servers run; Start starts it, the status
+/// A language server in Files: a Python file opened, the yellow bar asks before the project's servers run; Start starts it, the status
 /// bar names it, and Go to definition from the editor's menu moves the caret to what the server answers.
 ///
 /// The server is a stand-in: `<root>/support/lsp.json` points Python at a small Python script named

@@ -2,8 +2,6 @@ import AppKit
 import DrakkarCore
 
 /// The left column of Welcome: mark and version, the Projects item, and Settings at the bottom.
-///
-/// Machines and Connect a server are on the board but wait for remote projects, after v1.
 package final class WelcomeSidebar: Surface {
     var onSettings: (() -> Void)?
     private let mark = MarkView()

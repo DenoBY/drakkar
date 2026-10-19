@@ -1,9 +1,8 @@
 import AppKit
 import DrakkarCore
 
-/// Sizes of the small controls, from `NewWorkspace.dc.html` (checkbox, segmented control),
-/// `Editor.dc.html` (the compact `All | Changes` control), `CommitDiff.dc.html` (filter chips) and the
-/// `+a −d` chips of `Main.dc.html`.
+/// Sizes of the small controls: checkbox, segmented control, the compact `All | Changes` control,
+/// filter chips and the `+a −d` chips.
 private enum ControlMetrics {
     /// Height of a checkbox row.
     static let checkboxRow: CGFloat = 22
@@ -20,7 +19,7 @@ private enum ControlMetrics {
     static let compactFont: Double = 11.5
     /// Segments sit inside the track's border.
     static let border: CGFloat = 1
-    /// Labels in segments sit a little left of the padding, as the board's text does.
+    /// Labels in segments sit a little left of the padding.
     static let segmentPull: CGFloat = 2
     static let segmentTrim: CGFloat = 4
     /// Filter chip: `padding: 0 6px`, 18 points tall, × 16 points.

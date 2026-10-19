@@ -8,7 +8,7 @@ package enum TerminalStartFailure: Equatable {
     /// libghostty itself failed.
     case engine(TerminalError)
 
-    /// The reason line of the alert (`Errors.dc.html`, "Terminal didn't start", B96).
+    /// The reason line of the "Terminal didn't start" alert.
     package var reason: String {
         switch self {
         case .resourcesMissing:

@@ -2,8 +2,7 @@ import Foundation
 
 /// The kind of a file as its icon shows it in every list of files.
 ///
-/// v1 knows 32 types (the type table on `Editor.dc.html`, section "File icons"); any other file
-/// has no type and keeps the plain file outline.
+/// There are 32 types; any other file has no type and keeps the plain file outline.
 package enum FileType: String, Sendable, CaseIterable {
     case php, blade, phpunit, javascript, typescript, react, vue, html, css, sass, json, npm
     case markdown, readme, yaml, xml, toml, env, shell, database, lock, image, svg, docker, git

@@ -7,8 +7,8 @@ import DrakkarUI
 import Foundation
 import os
 
-/// Workspaces an agent created, on real throwaway repositories, as the "Агенты создают воркспейсы"
-/// blocks of Main and Git draw them.
+/// Workspaces an agent created, on real throwaway repositories: children nested under their parent,
+/// linked across projects, merged and deleted.
 ///
 /// Run with `DRAKKAR_HARNESS=agents`, `DRAKKAR_DEMO_ROOT=<empty folder>` and `DRAKKAR_HARNESS_STATE`:
 /// nested (three children under `login-redirect` in `backend`), linked (a parent linked with `frontend`:
@@ -201,7 +201,7 @@ final class AgentWorkspacesHarness {
         )
     }
 
-    /// Puts the agents at work, as the board draws them.
+    /// Puts the agents at work.
     private func injectStatus(_ project: ProjectStore) {
         for tab in project.tabs {
             guard let pane = tab.agentPane else { continue }

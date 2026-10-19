@@ -2,8 +2,8 @@ import DrakkarCore
 import DrakkarServices
 import Foundation
 
-/// The agents' copies and external worktrees of the window harness's `worktrees` states, as
-/// `Main.dc.html` draws them in the block "Worktree: копии агентов, пропавшие папки, External, связанные воркспейсы".
+/// The agents' copies and external worktrees of the window harness's `worktrees` states: agent
+/// copies, missing folders, external worktrees and linked workspaces.
 nonisolated enum DemoWorktreeCopies {
     private static let claude = AgentWorktreeOwner(
         agent: AgentWorktreeConventions.claude.id,

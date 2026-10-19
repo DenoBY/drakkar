@@ -2,7 +2,7 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// One session read in place of the list, as `Session.dc.html` draws it.
+/// One session read in place of the list.
 ///
 /// From the top: the path bar with the way back to the list, the session bar with Find, Unfold
 /// all, Fork and Continue, then the conversation and the PROMPTS column.

@@ -13,7 +13,7 @@ package struct RowMenuSession: Sendable, Hashable, Identifiable {
 }
 
 /// What a click on a sidebar row without tabs offers: sessions of its folder to continue, and new
-/// tabs (`Main.dc.html`, "row menu without tabs").
+/// tabs.
 package struct RowMenu: Sendable, Hashable {
     /// The folder of the row.
     package var workspacePath: URL

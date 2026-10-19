@@ -2,8 +2,7 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// Sizes of the scrolling tab strips and their ▾, from the block "Proposal: many tabs scroll" of
-/// `Details.dc.html`.
+/// Sizes of the scrolling tab strips and their ▾.
 enum TabOverflowMetrics {
     /// The ▾: at least 28 wide, `padding: 0 7px; gap: 5px` around the dot and the 12-point chevron.
     static let buttonMinWidth: CGFloat = 28
@@ -16,11 +15,9 @@ enum TabOverflowMetrics {
     static let gap: CGFloat = 2
     /// Points one line of a mouse wheel moves the strip; trackpads give points themselves.
     ///
-    /// Not on the board, which draws no motion: about one short tab name per few lines.
+    /// About one short tab name per few lines.
     static let wheelLine: CGFloat = 16
     /// A dragged tab within this far of a cut edge moves the strip by `edgeStep` each frame.
-    ///
-    /// Not on the board either: the board says only that the strip follows a tab dragged to its edge.
     static let edgeZone: CGFloat = 24
     static let edgeStep: CGFloat = 8
     /// A frame of the strip following a dragged tab.

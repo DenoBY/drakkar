@@ -2,7 +2,7 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// Sizes of the Git log panel, from the Git panel of `Main.dc.html` and `CommitDiff.dc.html`.
+/// Sizes of the Git log panel.
 private enum LogPanelMetrics {
     /// Branches 200 wide, details 260 by default (see `PanelLimits.gitColumns`); the log takes the rest.
     static let treePadding: CGFloat = 6
@@ -894,8 +894,7 @@ final class BranchTree: FlippedView, ClipWidthDocument {
     private var width: CGFloat = 0
     private var shown: (rows: [Row], selected: String?)?
 
-    /// Left edges of the chevron slot and the icon of a row at `depth` (`Commit.dc.html`, "Дерево веток
-    /// Git-лога").
+    /// Left edges of the chevron slot and the icon of a row at `depth` in the branch tree.
     ///
     /// Every row keeps the slot, empty without a chevron, as the Files tree does: ★ main and the folders
     /// share one icon column, and a branch in a folder sits one step right of the folder's icon.

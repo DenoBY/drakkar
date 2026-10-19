@@ -5,8 +5,8 @@ import DrakkarUI
 import Foundation
 
 /// The tabs of a project window: open, rename, close, Reopen Closed Tab, Close other tabs with a
-/// program running, and more tabs than the strip holds (skill `design`, "Много табов": tabs keep their
-/// width, the strip scrolls, ▾ after a line lists every tab, "+" after it).
+/// program running, and more tabs than the strip holds (tabs keep their width, the strip scrolls, ▾
+/// after a line lists every tab, "+" after it).
 ///
 /// A reopened tab comes back to its place, between the tabs it was between.
 enum TabsScenario {
@@ -152,7 +152,7 @@ enum TabsScenario {
             try s.user.press(try s.ui.menuItem("Close other tabs", in: window))
         } expect: {
             _ = try s.ui.requireDialog(question, in: window)
-            // The board asks once, with the list; whether the idle tab goes before the answer is not drawn.
+            // One question, with the list; the idle tab may close before the answer or with it.
             let open = Set(project.openTabs.map(\.id))
             try s.check(
                 open.isSuperset(of: [first.id, notes.id]) && open.isSubset(of: [first.id, notes.id, third.id]),

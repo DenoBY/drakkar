@@ -6,15 +6,14 @@ import DrakkarTerminal
 import DrakkarUI
 import Foundation
 
-/// The project window in the Sessions mode with the sessions of the AllSessions board:
-/// `DRAKKAR_HARNESS=sessions`.
+/// The project window in the Sessions mode with made-up sessions: `DRAKKAR_HARNESS=sessions`.
 ///
 /// The project is a fresh git folder `drakkar` in a temporary directory, with real services except
-/// the session store. `DRAKKAR_HARNESS_STATE` picks a board state: `list` (default), `rename`,
+/// the session store. `DRAKKAR_HARNESS_STATE` picks a state: `list` (default), `rename`,
 /// `live` (the waiting session selected), `query` (`ghostty`), `branches` (the Branch menu open),
 /// `branch` (`main` picked in it), `empty`, `session` (the Session screen at prompt 2), `find`
 /// (with `attach` found), `unfold`, `continue` (Continue pressed), `gitlog` (the Git log open
-/// under the list), `stars` (three favourites, as `AllSessions.dc.html` draws them), `favourites` (the
+/// under the list), `stars` (three favourites), `favourites` (the
 /// same with the Favourites toggle on), `nofavourites` (the toggle on, nothing starred), `notices`
 /// (the Session screen at a last turn with a task list, a long output line, peer messages and a recap).
 ///
@@ -86,7 +85,7 @@ final class SessionsHarness {
         Task {
             if isDemo {
                 try? await git.initRepository(at: root)
-                // The board's checkout is on main, whatever init.defaultBranch says.
+                // The checkout is on main, whatever init.defaultBranch says.
                 _ = try? await runner.run(
                     ProcessRequest(
                         executable: "git",
@@ -99,7 +98,7 @@ final class SessionsHarness {
         }
     }
 
-    /// The board's favourites: Fix reattach, TerminalSurface protocol design, Port the session kitten.
+    /// The starred sessions: Fix reattach, TerminalSurface protocol design, Port the session kitten.
     private static func favourites(of root: URL, state: String) -> ProjectPreferences? {
         let starred = ["s1", "s12", "s17"]
         return switch state {
@@ -130,7 +129,7 @@ final class SessionsHarness {
         guard let window = NSApp.windows.first(where: { $0.isVisible }) else { return }
         window.setContentSize(NSSize(width: 1440, height: 860))
         window.center()
-        // The board selects "Daemon: one pty per session", the fourth row without sdk sessions.
+        // Selects "Daemon: one pty per session", the fourth row without sdk sessions.
         if state != "live", !isReal {
             for _ in 0..<3 { send(key: "", modifiers: [], keyCode: Self.downArrow, in: window) }
         }
@@ -161,7 +160,7 @@ final class SessionsHarness {
     private func openSession(in window: NSWindow) async {
         press("View", in: window)
         try? await Task.sleep(for: .milliseconds(500))
-        // It opens at the last prompt; the board shows the second one, or the fourth unfolded.
+        // It opens at the last prompt; steps back to the second one, or the fourth unfolded.
         let steps = ["unfold": 2, "notices": 0][state] ?? 4
         for _ in 0..<steps { press("Previous prompt", in: window) }
         if state == "find" {
@@ -252,10 +251,10 @@ final class SessionsHarness {
     }
 }
 
-/// The sessions of the AllSessions board, in the harness project; every one reads as the Session board.
+/// The made-up sessions, in the harness project; every one reads as the same sample conversation.
 private struct BoardSessions: SessionStore {
     let root: URL
-    /// The Session board's conversation, moved into `root`.
+    /// The sample conversation, moved into `root`.
     let items: [TranscriptItem]
 
     init(root: URL, sample: [TranscriptItem], sampleRoot: URL) {
@@ -484,7 +483,7 @@ private struct BoardSessions: SessionStore {
 
     func rename(_ session: SessionSummary, to title: String) async throws(SessionStoreError) {}
 
-    /// The sample's paths moved into the harness project, so they show relative as on the board.
+    /// The sample's paths moved into the harness project, so they show relative to it.
     private static func relocated(_ items: [TranscriptItem], from old: URL, to new: URL) -> [TranscriptItem] {
         let oldPath = old.path(percentEncoded: false)
         let newPath =

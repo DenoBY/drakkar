@@ -11,10 +11,8 @@ import Foundation
 /// A copy kept by agent-file edits alone reads `2 agent files`, and its Delete asks for "Delete this
 /// work too".
 ///
-/// The boards: `Main.dc.html`, the Delete block of `ReviewHunkRollback.dc.html`, the unseen ring of
-/// `AppDialogs.dc.html`. The copy is made as
-/// Drakkar's `worktree-create` hook makes it (`worktrees.md`): `git worktree add -b drakkar/<name>
-/// <main>/.claude/worktrees/<name>` with a subagent marker in its gitdir.
+/// The copy is made as Drakkar's `worktree-create` hook makes it (`worktrees.md`): `git worktree add
+/// -b drakkar/<name> <main>/.claude/worktrees/<name>` with a subagent marker in its gitdir.
 ///
 /// The copy holds a commit its parent lacks: a clean subagent copy is removed by itself when the
 /// project loads.
@@ -126,8 +124,8 @@ enum AgentCopiesScenario {
         try await s.step("Click Delete…") {
             try s.user.press(try s.ui.menuItem("Delete…", in: window))
         } expect: {
-            // The board's unmerged branch (ReviewHunkRollback, Delete › 3): the commit is on the copy's branch,
-            // which stays, so nothing is LOST WITH IT; the branch goes only with its own tick, off by default.
+            // An unmerged branch: the commit is on the copy's branch, which stays, so nothing is
+            // LOST WITH IT; the branch goes only with its own tick, off by default.
             let dialog = try s.ui.requireDialog("Delete agent worktree", in: window)
             _ = try s.ui.label("not merged · kept", in: window, inside: dialog)
             let branchTick = try s.ui.checkbox("Delete the branch too and lose 1 commit", in: window, inside: dialog)
@@ -167,8 +165,7 @@ enum AgentCopiesScenario {
     static let skill = ".claude/skills/build/SKILL.md"
 
     /// A copy whose only work is edits of agent files git ignores: its row names them in place of
-    /// `unmerged`, and Delete lists them under LOST WITH IT and asks for "Delete this work too"
-    /// (`Main.dc.html`, "Worktrees"; the Delete block of `ReviewHunkRollback.dc.html`).
+    /// `unmerged`, and Delete lists them under LOST WITH IT and asks for "Delete this work too".
     private static func keptByAgentFiles(
         repo: URL,
         window: NSWindow,

@@ -6,7 +6,7 @@ import Foundation
 
 /// An agent that ends its turn while its background subagents run waits for them: `waiting · N agents`
 /// with a blue ring, no notice; a subagent's question needs the user at once; one "Finished" when the
-/// last is done (`Main.dc.html`, "waiting · N agents").
+/// last is done.
 ///
 /// The stand-in claude sends no hooks: its agents' events are sent as the hook server hands them over.
 enum WaitingAgentsScenario {

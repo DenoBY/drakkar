@@ -6,7 +6,7 @@ import DrakkarTerminal
 import DrakkarUI
 import Foundation
 
-/// The project window on made-up projects, in the states the boards draw, for comparing screenshots.
+/// The project window on made-up projects, in the states listed below, for comparing screenshots.
 ///
 /// Run with `DRAKKAR_HARNESS=window`, `DRAKKAR_DEMO_ROOT=<folder for the demo projects>`,
 /// `DRAKKAR_FAKE_CLAUDE=<script standing in for claude>` and `DRAKKAR_HARNESS_STATE=<state>`:
@@ -121,7 +121,7 @@ final class WindowHarness {
 
     // MARK: - Project picker
 
-    /// Projects of the Welcome list that are not open, in their groups, as `ProjectPicker.dc.html` lists them.
+    /// Projects of the Welcome list that are not open, in their groups, as the project picker lists them.
     private static let recentProjects: [(path: String, group: String?)] = [
         ("ml", nil), (".config/kitty-config", nil), ("clients/landing", "Clients"), ("clients/shop-web", "Clients"),
     ]
@@ -192,7 +192,8 @@ final class WindowHarness {
         }
     }
 
-    /// Sends the hook events that put the agents in the boards' statuses.
+    /// Sends the hook events that put the agents in their statuses: fix-reattach waits for a
+    /// permission, docs-update is done, the rest work.
     ///
     /// Drakkar counts as in the background meanwhile, so the agents raise no notices in the window;
     /// only the notices state draws them.
@@ -222,7 +223,7 @@ final class WindowHarness {
                 _ = store.statusLine(ClaudeStatusLine(model: "Opus 5.5", context: context), fromAgent: pane.agentID)
             }
         }
-        // The boards draw no events the user has not seen, but the one of the notices.
+        // No events left unseen, except in the notices state.
         if state != "notices" { project.markAllSeen() }
     }
 
@@ -314,7 +315,7 @@ final class WindowHarness {
         }
     }
 
-    /// Strips that scroll (`Details.dc.html`, "Proposal: many tabs scroll"): shell tabs after the
+    /// Strips that scroll: shell tabs after the
     /// workspaces and projects after familiar until neither fits, fix-reattach active.
     private func showManyTabs(_ project: ProjectStore) async {
         for name in ["tests", "build", "logs", "server", "preview", "lint"] {
@@ -371,8 +372,8 @@ final class WindowHarness {
         }
     }
 
-    /// The states of `PaneToTab.dc.html`: the pane menu, ⌃⌘T, the Move to list and the drag over the
-    /// strip; false when the state is none of them.
+    /// The states that move a pane into a tab: the pane menu, ⌃⌘T, the Move to list and the drag over
+    /// the strip; false when the state is none of them.
     ///
     /// fix-reattach's tab holds claude, a shell on the right and one under it; the right one moves.
     private func movePane(
@@ -533,7 +534,8 @@ final class WindowHarness {
         return true
     }
 
-    /// Marks fix-reattach's first shell as refused by libghostty: the strip and header of B97 over a live terminal.
+    /// Marks fix-reattach's first shell as refused by libghostty: the not-started strip and header over a
+    /// live terminal.
     private func markShellNotStarted(_ project: ProjectStore) async {
         guard let fix = project.workspaces.first(where: { $0.folderName == "fix-reattach" }),
             let tab = project.tab(for: fix)
@@ -586,7 +588,7 @@ final class WindowHarness {
         return 280 + CGFloat(index) * 120 + 60
     }
 
-    /// Posts a click at a point given top-down in window coordinates, as the boards measure.
+    /// Posts a click at a point given top-down in window coordinates.
     private func click(_ window: NSWindow, at point: NSPoint, right: Bool) {
         let location = NSPoint(x: point.x, y: window.frame.height - point.y)
         let types: [NSEvent.EventType] = right ? [.rightMouseDown, .rightMouseUp] : [.leftMouseDown, .leftMouseUp]
@@ -625,14 +627,14 @@ final class WindowHarness {
 
     // MARK: - Workspace settings and setup
 
-    /// The setup of the backend (Laravel) example of `WorkspaceSettings.dc.html`.
+    /// The setup of a backend (Laravel) project.
     private static let backendSetup = "composer install\n.drakkar/workspace-db.sh create\nphp artisan migrate --force"
     private static let backendTeardown = ".drakkar/workspace-db.sh drop"
     /// Its copy list: `.env*`, and the dependencies claude added.
     private static let backendCopy = [".env*", "vendor/", "node_modules/"]
 
-    /// True for the states of the workspace settings boards that draw `vendor/` and the agent file
-    /// `CLAUDE.local.md` (`WorkspaceSettings.dc.html`, `NewWorkspace.dc.html`, `AppDialogs.dc.html`).
+    /// True for the workspace settings and setup states that show `vendor/` and the agent file
+    /// `CLAUDE.local.md`.
     private var showsAgentFileAndVendor: Bool {
         ["wssettings-agent", "wssettings-project", "wssettings-moveback", "setupquestion", "notices-wssetup"]
             .contains(state)
@@ -809,7 +811,7 @@ final class WindowHarness {
     }
 }
 
-/// Made-up services for the harness: three workspaces, statuses, numbers like the boards.
+/// Made-up services for the harness: three workspaces, their statuses and numbers.
 private final class DemoServices: Sendable {
     let services: StoreServices
     private let git: DemoGit
@@ -1243,7 +1245,7 @@ private actor DemoHookServer: HookServer {
 }
 
 /// What the demo project's git would say about its files: the agent roots on disk are ignored, and an
-/// ignored `vendor/` of 133 MB is not copied unless the copy list names it (`NewWorkspace.dc.html`).
+/// ignored `vendor/` of 133 MB is not copied unless the copy list names it.
 private struct DemoWorkspaceFiles: WorkspaceFileTools {
     func ignoredAgentRoots(in project: URL) async -> Set<String> {
         Set(AgentFileSet.claude.roots.filter { Self.exists($0, in: project) })
@@ -1267,7 +1269,7 @@ private struct DemoSessions: SessionStore {
     /// The folder whose sessions the row menu states list; `nil` lists none.
     var rowMenuFolder: URL?
 
-    /// The sessions of the row menu block in `Main.dc.html`, then older ones up to seven.
+    /// Recent sessions for the row menu states, seven of them from two hours to six days old.
     func sessions(in scope: SessionScope) async -> [SessionSummary] {
         guard let folder = rowMenuFolder else { return [] }
         let titles = [
@@ -1357,8 +1359,10 @@ private struct DemoWatcher: FileWatcher {
     }
 }
 
-/// Demo processes run `npm run dev`, as on the board of Close the pane?; ``vim`` runs `vim notes.md`,
-/// the second program of Close the tab?.
+/// Command lines of the demo processes.
+///
+/// The process the "Close the pane?" dialog names runs `npm run dev`; ``vim`` runs `vim notes.md`,
+/// the second program of "Close the tab?".
 nonisolated private struct DemoCommandLines: ProcessCommandLines {
     static let npm: Int32 = 1
     static let vim: Int32 = 2

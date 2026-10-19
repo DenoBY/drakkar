@@ -436,8 +436,8 @@ package final class SaveFailedBanner: Surface {
     }
 }
 
-/// The yellow bar that asks once per project whether its language servers may start
-/// (`EditorStates.dc.html`, B166, picture 1): a server can run the repository's code.
+/// The yellow bar that asks once per project whether its language servers may start: a server can
+/// run the repository's code.
 final class ServerPermissionBar: Surface {
     var onStart: (() -> Void)?
     var onNotNow: (() -> Void)?
@@ -583,7 +583,7 @@ package final class MergeToolbar: Surface {
         clock.start()
         let total = session.choices.count
         count.stringValue = total == 1 ? "1 difference" : "\(total) differences"
-        // Chips group like the board: the chosen ones by side, then the ones still open.
+        // Chips group the chosen ones by side, then the ones still open.
         chips.forEach { $0.removeFromSuperview() }
         chips = []
         let theirsName = session.agent.map { "\($0)'s" } ?? "disk"

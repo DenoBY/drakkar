@@ -2,7 +2,7 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// Icons of the Sessions boards that the shared ``Icon`` set does not have, on the 24-point grid.
+/// Icons of the Sessions mode that the shared ``Icon`` set does not have, on the 24-point grid.
 enum SessionGlyph {
     static let chevronUp = "m6 15 6-6 6 6"
     static let chevronDown = "m6 9 6 6 6-6"
@@ -23,7 +23,7 @@ enum SessionGlyph {
         paths[data] ?? SVGPath.path(data)
     }
 
-    /// Strokes `data` into `rect` with the boards' round caps.
+    /// Strokes `data` into `rect` with round caps and joins.
     static func draw(_ data: String, in rect: NSRect, color: NSColor, width: CGFloat = lineWidth) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         let scale = min(rect.width, rect.height) / 24
@@ -42,8 +42,8 @@ enum SessionGlyph {
 
 /// A button of the Sessions screens: 12-point text with an optional icon and key hint.
 ///
-/// Sizes vary between the bars of the boards (24, 26 and 28 points tall, padding 8 to 14), so the
-/// owner sets the frame from ``fittingWidth``.
+/// Sizes vary between the bars (24, 26 and 28 points tall, padding 8 to 14), so the owner sets the
+/// frame from ``fittingWidth``.
 final class SessionButton: NSControl {
     enum Look {
         /// Control border, primary text: Fork, View, Find.
@@ -130,7 +130,7 @@ final class SessionButton: NSControl {
         return (keyHint as NSString).size(withAttributes: [.font: DesignTokens.Text.monoSmall.nsFont])
     }
 
-    /// Width with the padding of the board.
+    /// Width of the title, icon and key hint with the padding on both sides.
     var fittingWidth: CGFloat {
         let gap = SessionScreenMetrics.buttonGap
         var width = padding * 2 + ceil(titleSize.width)

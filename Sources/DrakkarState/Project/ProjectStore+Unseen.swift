@@ -12,7 +12,7 @@ enum UnseenOrigin: Hashable {
 /// or a subagent finished in its copy.
 ///
 /// Until the user looks, the status dot of the row the event came from and of its project's tab take
-/// the event's colour, in a ring (`AppDialogs.dc.html`, "Точка „не видели“").
+/// the event's colour, in a ring.
 struct UnseenEvents: Equatable {
     /// One event per origin: the newest.
     private var events: [UnseenOrigin: AgentStatus] = [:]
@@ -149,8 +149,8 @@ extension ProjectStore {
         if kept.keepCopies(listed) { unseen = kept }
     }
 
-    /// Takes every ring off, as if the user had looked at each row: the harness pictures of the boards
-    /// that draw no events.
+    /// Takes every ring off, as if the user had looked at each row: the harness screenshots that show
+    /// no events.
     package func markAllSeen() {
         if !unseen.isEmpty { unseen = UnseenEvents() }
     }

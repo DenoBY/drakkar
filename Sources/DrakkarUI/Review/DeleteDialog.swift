@@ -3,14 +3,13 @@ import DrakkarCore
 import DrakkarState
 
 /// Delete of a workspace, an agent's copy or an external worktree: the removal plan in order, what is
-/// busy, the work lost with it and what happens to the branch (`ReviewRollback.dc.html`, worktrees block).
+/// busy, the work lost with it and what happens to the branch.
 ///
 /// Nothing that loses work goes without a tick: Delete stays off until "Delete this work too" is
 /// checked, and an unmerged branch goes only with "Delete the branch too and lose N commits".
 ///
-/// A linked workspace offers Delete both and Unlink instead (`ReviewRollback.dc.html`, block 5): each
-/// member is listed under its project, by the rules of its own repository, and the confirmations of all
-/// of them are one. It always goes through ``ReviewStore/runLinkedDelete(_:choice:)``: the ordinary
+/// A linked workspace offers Delete both and Unlink instead: each member is listed under its project,
+/// by the rules of its own repository, and the confirmations of all of them are one. It always goes through ``ReviewStore/runLinkedDelete(_:choice:)``: the ordinary
 /// Delete would remove one half.
 @MainActor
 final class DeleteDialog {
@@ -59,7 +58,7 @@ final class DeleteDialog {
         unlink.toolTip = "Keep every copy as an ordinary workspace; only the link goes"
         unlink.onPress = { [weak self] in self?.unlinkWorkspaces() }
         run.onPress = { [weak self] in self?.delete() }
-        // Two ways out of a linked workspace, so neither is the default (the board's hint has no ⌘↵).
+        // Two ways out of a linked workspace, so neither is the default and ⌘↵ does nothing.
         if !isLinked { view.onDefault = { [weak self] in self?.delete() } }
         view.onCancel = { store.closeDialog() }
         view.requiresCommandForDefault = true
@@ -276,8 +275,7 @@ final class DeleteDialog {
         return store?.project?.children(of: facts.workspace) ?? []
     }
 
-    /// THESE STAY: the child workspaces with their agents, each now merging into main
-    /// (`ReviewRollback.dc.html`, "Агенты создают воркспейсы").
+    /// THESE STAY: the child workspaces with their agents, each now merging into main.
     private func addKeptChildren(_ add: (NSView, CGFloat, CGFloat?, CGFloat) -> Void) {
         let kept = keptChildren
         guard !kept.isEmpty, let project = store?.project else { return }
@@ -414,8 +412,7 @@ final class DeleteDialog {
 
     /// What happens to the branch with the current ticks.
     ///
-    /// A branch that stays under children that stay is no lost work: its commits are in theirs
-    /// (`ReviewRollback.dc.html`, "Агенты создают воркспейсы").
+    /// A branch that stays under children that stay is no lost work: its commits are in theirs.
     private func branchState() -> (String, RGBA) {
         let kept = keptChildren
         if !kept.isEmpty, !isBranchMerged, !losesBranch {
@@ -636,7 +633,7 @@ final class DeleteDialog {
         return key(one) == key(other)
     }
 
-    /// An absolute folder with the home folder as `~`, as the board shows it.
+    /// An absolute folder with the home folder as `~`.
     private static func shown(folder: String) -> String {
         folder.hasPrefix("/") ? (folder as NSString).abbreviatingWithTildeInPath : folder
     }

@@ -1,8 +1,8 @@
 import AppKit
 import DrakkarCore
 
-/// Sizes of buttons, from the boards' buttons: primary `padding: 0 14px`, icon buttons 32×28, the
-/// `▾` of "+ New workspace" with an 11-point chevron.
+/// Sizes of buttons: primary `padding: 0 14px`, icon buttons 32×28, the `▾` of "+ New workspace"
+/// with an 11-point chevron.
 private enum ButtonMetrics {
     static let icon: CGFloat = 15
     static let primaryPadding: CGFloat = 14
@@ -15,7 +15,7 @@ private enum ButtonMetrics {
 
 /// A button drawn in the Drakkar style.
 ///
-/// Styles follow the boards: the accent-filled primary action, bordered secondary and destructive
+/// Styles: the accent-filled primary action, bordered secondary and destructive
 /// buttons, plain text buttons (Cancel), text links, toolbar icon buttons, and full-width rows
 /// such as "+ New workspace".
 ///
@@ -80,7 +80,7 @@ package class ChromeButton: NSControl {
     package var fillColor: RGBA? {
         didSet { needsDisplay = true }
     }
-    /// Draws the agent mark `✻` in the title in the accent colour while enabled, as the boards'
+    /// Draws the agent mark `✻` in the title in the accent colour while enabled, as in
     /// `Ask ✻ claude`; for a button without a fill, where the accent shows.
     package var accentsAgentMark = false {
         didSet { needsDisplay = true }

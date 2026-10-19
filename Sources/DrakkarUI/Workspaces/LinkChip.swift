@@ -2,8 +2,7 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// Sizes of the `⇄ frontend` chip, from the linked rows of `Main.dc.html` (block 4 of
-/// "Worktree: копии агентов, пропавшие папки, External, связанные воркспейсы").
+/// Sizes of the `⇄ frontend` chip of a linked sidebar row.
 enum LinkChipMetrics {
     /// `height: 18px; padding: 0 5px; gap: 4px`.
     static let height: CGFloat = 18
@@ -63,7 +62,7 @@ enum LinkNames {
     }
 }
 
-/// What the `⇄` chip of a sidebar row shows (`Main.dc.html`, "Агенты создают воркспейсы", block 3).
+/// What the `⇄` chip of a sidebar row shows.
 struct LinkChipContent: Equatable {
     /// The other project, such as `frontend`; `nil` under a linked parent, whose chip names it already.
     var project: String?

@@ -5,7 +5,7 @@ import Foundation
 ///
 /// A server can run code from the repository it serves (rust-analyzer builds `build.rs`, tsserver
 /// loads the plugins `tsconfig.json` names), so none starts before the user allows it once per
-/// project (`EditorStates.dc.html`, B166).
+/// project.
 package enum LanguageServerTrust: Sendable, Hashable {
     /// Start: kept in the project's preferences.
     case allowed

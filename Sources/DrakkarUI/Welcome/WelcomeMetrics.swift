@@ -1,8 +1,7 @@
 import AppKit
 import DrakkarCore
 
-/// Sizes of Welcome and the first run, read off `Welcome.dc.html`, `WelcomeMore.dc.html` and
-/// `FirstRun.dc.html` (1200×760 window).
+/// Sizes of Welcome and the first run (1200×760 window).
 enum WelcomeMetrics {
     static let windowSize = NSSize(width: 1200, height: 760)
     static let minimumSize = NSSize(width: 820, height: 520)

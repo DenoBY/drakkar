@@ -2,9 +2,8 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// The yellow strip over the diff of an agent file that was not carried (`Git.dc.html`, "Агентские файлы
-/// идут с merge", section 2): why, and Update project, which brings the base's lines into the copy with
-/// conflict markers.
+/// The yellow strip over the diff of an agent file that was not carried: why, and Update project,
+/// which brings the base's lines into the copy with conflict markers.
 final class AgentFileConflictBar: Surface {
     var onUpdate: (() -> Void)?
     private let message = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textPrimary)
@@ -29,7 +28,7 @@ final class AgentFileConflictBar: Surface {
     func show(_ conflict: AgentFileConflict, base: String, copy: String) {
         let sentence = AgentFileWording.notCarried(conflict, base: base)
         let small = DesignTokens.Text.small.nsFont
-        // The file in mono at the sentence's size, as the board sets it.
+        // The file in mono at the sentence's size.
         let mono = DesignTokens.Text.monoSmall.resized(to: DesignTokens.Text.small.size)
         let text = NSMutableAttributedString(
             attributedString: GitFormat.text(sentence.lead, small, Theme.Color.textPrimary)

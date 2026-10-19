@@ -2,7 +2,7 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// Sizes of the sidebar rows, from the YOUR BRANCH and WORKSPACES rows of `Main.dc.html`.
+/// Sizes of the sidebar rows under YOUR BRANCH and WORKSPACES.
 private enum RowMetrics {
     /// Left padding of a row and the dot's column (`grid-template-columns: 10px …; padding-left: 10px`).
     static let padding: CGFloat = 10
@@ -16,8 +16,7 @@ private enum RowMetrics {
     static let renameBottom: CGFloat = 8
     static let renameDotTop: CGFloat = 8
     static let renameFieldPull: CGFloat = 7
-    /// A child workspace sits one step in: `padding-left: 30px` against 10
-    /// (`Main.dc.html`, "Агенты создают воркспейсы").
+    /// A child workspace sits one step in: `padding-left: 30px` against 10.
     static let childIndent: CGFloat = 20
     /// A child that lives only in another project is dimmed (`opacity: .55`).
     static let elsewhereOpacity: CGFloat = 0.55
@@ -31,8 +30,7 @@ private enum RowMetrics {
     static let linksGap: CGFloat = 2
 }
 
-/// The grid of the rows under a workspace or main: tabs, `⑂ N agent worktrees` and copies
-/// (`NoGit.dc.html`, block "Сетка сайдбара").
+/// The grid of the rows under a workspace or main: tabs, `⑂ N agent worktrees` and copies.
 ///
 /// Left: a row of level L has a 10-point chevron slot and a 6-point gap (empty without a chevron), the
 /// icon in a 14-point column, a gap of 8, then the name; each level is 16 further in. Right: one status

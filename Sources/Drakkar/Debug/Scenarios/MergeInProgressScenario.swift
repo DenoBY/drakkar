@@ -4,8 +4,7 @@ import DrakkarState
 import DrakkarUI
 import Foundation
 
-/// A merge stopped on a conflict, as `Commit.dc.html` draws it in its block "Merge or rebase in progress":
-/// `main · merging` in the title bar, the yellow bar in the Git log with Continue grey while the conflict
+/// A merge stopped on a conflict: `main · merging` in the title bar, the yellow bar in the Git log with Continue grey while the conflict
 /// stays; Abort merge asks and puts main back; a second merge resolved and staged goes on with Continue.
 ///
 /// Drakkar starts no merge that conflicts (Merge and Update project stop before), so git starts it.

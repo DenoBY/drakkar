@@ -1,7 +1,6 @@
 import AppKit
 
-/// Geometry and fonts of diff rows, taken from the review diff on the approved board
-/// `.claude/boards/Git.dc.html` (the same rows appear on CommitDiff.dc.html).
+/// Geometry and fonts of diff rows, shared by Review, the commit diff tab and the Commit dialog.
 package struct DiffMetrics {
     /// Which line numbers the gutter shows.
     package enum NumberColumns: Sendable {
@@ -22,15 +21,14 @@ package struct DiffMetrics {
     package let rowHeight: CGFloat
     package let foldHeight: CGFloat = 24
     /// Space above the first row: none, so the first row starts right under whatever sits above the
-    /// diff (the board's `padding: 8px 0` left an empty band there).
+    /// diff, with no empty band between them.
     package let topPadding: CGFloat = 0
     /// Space below the last row.
     package let bottomPadding: CGFloat = Theme.Space.s8
 
     /// Column for note dots; clicking a line number adds a note there.
     package let noteColumn: CGFloat = Theme.Space.s16
-    /// Space left of the note column: Review's 4 points keep the background of ↶ off the diff's edge
-    /// (`.claude/boards/ReviewHunkRollback.dc.html`).
+    /// Space left of the note column: Review's 4 points keep the background of ↶ off the diff's edge.
     package let noteInset: CGFloat
     /// Fewest digits a number column is sized for.
     package let minimumNumberDigits = 2
@@ -60,17 +58,17 @@ package struct DiffMetrics {
 
     package let numberColumns: NumberColumns
 
-    /// Width of the menu of picked lines, from `.claude/boards/ReviewNavigation.dc.html`.
+    /// Width of the menu of picked lines.
     package static let lineMenuWidth: CGFloat = 330
     /// How far into the code the menu opens when a key, not a click, opens it.
     package static let lineMenuIndent: CGFloat = 160
-    /// The "Copied …" notice fades sooner than other notices: 3 s on the ReviewNavigation board.
+    /// The "Copied …" notice fades sooner than other notices: after 3 s.
     package static let copyNoticeLifetime: Duration = .seconds(3)
 
-    /// The ↶ button of a hovered block of changes in the note column, from `ReviewHunkRollback.dc.html`.
+    /// The ↶ button of a hovered block of changes in the note column.
     static let rollbackButton: CGFloat = 16
     static let rollbackIcon: CGFloat = 12
-    /// Opacity of the primary text colour behind ↶ under the mouse: the board's `rgba(255,255,255,.08)`.
+    /// Opacity of the primary text colour behind ↶ under the mouse.
     static let rollbackHoverAlpha: CGFloat = 0.08
 
     /// Creates metrics for the code text style.

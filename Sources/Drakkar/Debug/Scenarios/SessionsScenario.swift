@@ -4,8 +4,7 @@ import DrakkarState
 import DrakkarUI
 import Foundation
 
-/// The Sessions mode (`AllSessions.dc.html`, `Session.dc.html`): the project's Claude Code sessions,
-/// written as Claude Code writes them, listed under ⌘2; the text filter narrows the list, Return opens
+/// The Sessions mode: the project's Claude Code sessions, written as Claude Code writes them, listed under ⌘2; the text filter narrows the list, Return opens
 /// the session and its transcript reads as the session went.
 enum SessionsScenario {
     struct Session {

@@ -4,9 +4,7 @@ import DrakkarState
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Sizes of Settings › Workspaces & Git, from `Settings.dc.html`, block 1 of
-/// "Workspaces & Git: Location, типы веток; Workspace settings проекта":
-/// type chips 26 tall (`padding: 0 6px 0 10px`, `gap: 6px`, up to 560 wide), the add field 120 wide,
+/// Sizes of Settings › Workspaces & Git: type chips 26 tall (`padding: 0 6px 0 10px`, `gap: 6px`, up to 560 wide), the add field 120 wide,
 /// project rows 32 tall in a `140px 1fr auto` grid up to 760 wide.
 enum WorkspacesSettingsMetrics {
     static let chipHeight: CGFloat = 26

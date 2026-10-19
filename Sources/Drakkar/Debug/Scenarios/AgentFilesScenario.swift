@@ -6,7 +6,7 @@ import Foundation
 
 /// A workspace's own edit of an agent file git ignores (`CLAUDE.md`): Review lists it under AGENT FILES,
 /// apart from CHANGED FILES, and Carry agent files copies it into the main checkout with the notice
-/// "Agent files updated: 1" (`Git.dc.html`, "Агентские файлы идут с merge").
+/// "Agent files updated: 1".
 ///
 /// A new edit not carried waits for "Delete this work too" in Delete; a Merge with Delete of a workspace
 /// whose agent files cannot be read keeps it, and its notice opens it in Review. A file merged in a
@@ -103,7 +103,7 @@ enum AgentFilesScenario {
     static let ignored = "CLAUDE.md\n.claude/\n"
 
     /// Beside a code change AGENT FILES is one closed row with Carry agent files; a click lists its files
-    /// as a tree, `CLAUDE.md` among them (`Git.dc.html`, "Агентские файлы идут с merge").
+    /// as a tree, `CLAUDE.md` among them.
     private static func foldBesideCode(_ made: WorkspaceModel, window: NSWindow, s: ScenarioContext) async throws {
         try await s.prepare("claude in the workspace also edits its \(ignore)") {
             try s.disk.write(ignored + "# Local notes\n", to: ignore, in: made.path)
@@ -296,7 +296,7 @@ enum AgentFilesScenario {
 
     /// A workspace whose `.claude/agents/reviewer.md` cannot be read: Review marks it `can’t read` and
     /// counts it in red on the closed AGENT FILES row; Merge carries the rest and leaves main's copy of it
-    /// as it was (`Git.dc.html`, "Агентские файлы идут с merge").
+    /// as it was.
     private static func unreadableStaysOut(repo: URL, window: NSWindow, project: ProjectStore, s: ScenarioContext)
         async throws
     {
@@ -374,7 +374,7 @@ enum AgentFilesScenario {
     }
 
     /// A workspace whose agent files record cannot be read: the AGENT FILES row says `could not be read`
-    /// and a click does not open it (`Git.dc.html`, "Агентские файлы идут с merge").
+    /// and a click does not open it.
     private static func recordUnread(window: NSWindow, project: ProjectStore, s: ScenarioContext) async throws {
         try await s.step("Press ⌘1 (Workspaces)") {
             try s.user.press("1", .command, in: window)
@@ -428,7 +428,7 @@ enum AgentFilesScenario {
     static let editedAgain = "# Shop\n\n## Tests\n- Run the tests twice.\n"
 
     /// Delete of the workspace after its agent edited `CLAUDE.md` again: the edit is not carried, so LOST
-    /// WITH IT lists it and Delete waits for "Delete this work too" (`ReviewHunkRollback.dc.html`).
+    /// WITH IT lists it and Delete waits for "Delete this work too".
     private static func deleteWithEdits(_ made: WorkspaceModel, repo: URL, window: NSWindow, s: ScenarioContext)
         async throws
     {

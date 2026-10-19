@@ -508,7 +508,7 @@ struct FlowSetLines<Content: View>: View {
                 )
                 .frame(width: 1)
         }
-        // The line ends with the last line, not at the card's edge (board: `margin-bottom: 6px`).
+        // The line ends with the last line, not at the card's edge (`margin-bottom: 6px`).
         .padding(.bottom, DesignTokens.Space.s6)
         .padding(.leading, FlowsSettingsMetrics.setIndent)
     }

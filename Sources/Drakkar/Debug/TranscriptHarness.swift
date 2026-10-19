@@ -6,8 +6,8 @@ import os
 /// A window with one ``TranscriptView``: `DRAKKAR_HARNESS=transcript`.
 ///
 /// Shows a real session from `~/.claude/projects`: `DRAKKAR_TRANSCRIPT=<path>`, or by default the
-/// most recent one of a middling size. `DRAKKAR_TRANSCRIPT=board` shows the conversation of the
-/// Session board instead, to compare with its render (`DRAKKAR_TRANSCRIPT_FIND=<text>` and
+/// most recent one of a middling size. `DRAKKAR_TRANSCRIPT=board` shows the made-up conversation of
+/// ``TranscriptBoardSample`` instead (`DRAKKAR_TRANSCRIPT_FIND=<text>` and
 /// `DRAKKAR_TRANSCRIPT_UNFOLD=1` set up its find and fold states, `DRAKKAR_TRANSCRIPT_PROMPT=<n>` the
 /// prompt it opens at). `DRAKKAR_TRANSCRIPT=wide` shows tables and code wider than a narrow window; with
 /// `DRAKKAR_TRANSCRIPT_FIND=<text>` it also shows the first match, scrolling a table sideways to it.
@@ -157,7 +157,7 @@ final class TranscriptHarness: NSObject, NSWindowDelegate, NSSearchFieldDelegate
         }
     }
 
-    /// The fold, prompt and find states of a real session, as for the board.
+    /// Unfolds, opens at a prompt and finds, as the `DRAKKAR_TRANSCRIPT_*` variables ask.
     private func applyNavigation() {
         let environment = ProcessInfo.processInfo.environment
         guard let transcript else { return }
@@ -254,7 +254,7 @@ final class TranscriptHarness: NSObject, NSWindowDelegate, NSSearchFieldDelegate
         return true
     }
 
-    /// The keys of the Session board: `/` find, `n` `N`, `[` `]`, `g` `G`.
+    /// The keys of the Session screen: `/` find, `n` `N`, `[` `]`, `g` `G`.
     private func navigate(_ key: String?, in transcript: TranscriptView) -> Bool {
         let prompt = transcript.currentPrompt ?? -1
         switch key {
@@ -328,7 +328,7 @@ final class TranscriptHarness: NSObject, NSWindowDelegate, NSSearchFieldDelegate
     }
 }
 
-/// The conversation drawn on the Session board, as transcript items.
+/// A made-up conversation about a daemon that keeps the ptys, as transcript items.
 enum TranscriptBoardSample {
     static let root = URL(fileURLWithPath: "/Users/dev/drakkar")
 

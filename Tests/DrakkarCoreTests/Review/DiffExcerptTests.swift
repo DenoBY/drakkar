@@ -1,7 +1,7 @@
 import DrakkarCore
 import Testing
 
-/// The rows of the ReviewNavigation board: old 46–47 removed, new 47–49 added in their place.
+/// The rows of a sample hunk: old 46–47 removed, new 47–49 added in their place.
 private let boardRows: [DiffExcerpt.Row] = [
     .init(kind: .removed, text: "        argv = ['ssh', self.host, 'python3', '-', '--helper']", line: 47),
     .init(kind: .removed, text: "        self._proc = subprocess.Popen(argv, stdin=PIPE, stdout=PIPE)", line: 47),

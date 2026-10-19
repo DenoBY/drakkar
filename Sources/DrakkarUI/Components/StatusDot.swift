@@ -52,8 +52,7 @@ package final class StatusDotView: NSView {
     package var showsHalo = false {
         didSet { needsDisplay = true }
     }
-    /// Draws a ring of the dot's colour around it: an event the user has not seen
-    /// (`AppDialogs.dc.html`, "Точка „не видели“").
+    /// Draws a ring of the dot's colour around it: an event the user has not seen.
     package var showsUnseenRing = false {
         didSet { if showsUnseenRing != oldValue { needsDisplay = true } }
     }

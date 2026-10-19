@@ -6,7 +6,7 @@ import Testing
 @testable import DrakkarState
 
 /// `.drakkar/` beside the workspace settings: kept out of git on this Mac, the choice on the way to the
-/// project, the way back, and what the agent's tool says about it (`WorkspaceSettings.dc.html`).
+/// project, the way back, and what the agent's tool says about it.
 @Suite("The .drakkar folder")
 @MainActor
 struct DrakkarFolderTests {

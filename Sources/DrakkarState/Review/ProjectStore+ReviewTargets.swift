@@ -6,7 +6,7 @@ extension ProjectStore {
     ///
     /// A copy is listed while it holds work or something runs in it; `current` is listed whatever it
     /// holds, so the target is always in the list. Missing copies are left out silently: there is
-    /// nothing to review (board Git, "Копии агентов в списке целей Review").
+    /// nothing to review.
     ///
     /// - Parameters:
     ///   - parent: The main checkout or a workspace.

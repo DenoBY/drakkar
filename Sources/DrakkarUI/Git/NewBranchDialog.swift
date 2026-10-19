@@ -2,7 +2,7 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// Sizes of New branch, from `BranchActions.dc.html`.
+/// Sizes of New branch.
 private enum NewBranchMetrics {
     static let width: CGFloat = 460
     /// A two-column form: labels 44 wide, 12 to the fields, 10 between rows; `padding: 16px 16px 4px`.

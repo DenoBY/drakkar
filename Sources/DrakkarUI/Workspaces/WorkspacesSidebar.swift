@@ -2,8 +2,7 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// Sizes of the Workspaces sidebar, from `Main.dc.html` (section labels, New workspace) and
-/// `NoGit.dc.html` (the Initialize git block).
+/// Sizes of the Workspaces sidebar: section labels, New workspace and the Initialize git block.
 enum WorkspacesSidebarMetrics {
     /// Section labels and the "No workspaces yet" line: 28 tall, `padding: 0 10px`.
     static let labelHeight: CGFloat = 28
@@ -214,8 +213,8 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             rows[path] = nil
         }
         let context = RowContext(project: project, activeTab: activeTab, renamingPath: Self.renamingPath(of: project))
-        // One an agent in the main checkout made is listed here too, as one made with New workspace
-        // (`Main.dc.html`, "Агенты создают воркспейсы", section 4): nothing stands under YOUR BRANCH.
+        // One an agent in the main checkout made is listed here too, as one made with New workspace:
+        // nothing stands under YOUR BRANCH.
         for workspace in project.topLevelWorkspaces {
             appendWorkspace(workspace, depth: 0, context: context, into: &order, shown: &shownTabRows)
             appendChildren(of: workspace, depth: 1, context: context, into: &order, shown: &shownTabRows)
@@ -226,7 +225,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         }
         appendPending(project, into: &order)
         // The rows this section shows, those of other projects' children and of the ones being made
-        // included (`Main.dc.html`, "Агенты создают воркспейсы", blocks 2 and 3).
+        // included.
         let listed = order[firstRow...].count { $0.view is WorkspaceRowView || $0.view is WorkspaceRenameRow }
         workspacesCount.stringValue = listed == 0 ? "" : "\(listed)"
         // A workspace whose ws-N is still being picked has no row yet.
@@ -267,8 +266,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         project.creatingWorkspaces.filter { !$0.name.isEmpty }
     }
 
-    /// The "creating…" row of a workspace being made: one an agent asked for has a grey ring
-    /// (`Main.dc.html`, "Агенты создают воркспейсы", block 2).
+    /// The "creating…" row of a workspace being made: one an agent asked for has a grey ring.
     private func pendingRow(_ pending: PendingWorkspace, depth: Int) -> Slot {
         let row = creatingRows[pending.id] ?? makeCreatingRow(pending.id)
         var content = WorkspaceRowContent(
@@ -409,11 +407,10 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
     /// Lists the tabs of a workspace with several under its row, each with the copies its claude asked for.
     ///
     /// A pane moved out to a tab of its own: the tabs are listed under the row, as under main, and
-    /// the row stays the one that is lit (`PaneToTab.dc.html`, picture 2).
+    /// the row stays the one that is lit.
     ///
     /// A missing workspace's tabs are folded into its block: their status no longer means anything
-    /// there (`Main.dc.html`, block 2 of "Worktree: копии агентов, пропавшие папки, External, связанные
-    /// воркспейсы").
+    /// there.
     private func appendTabRows(
         of workspace: WorkspaceModel,
         project: ProjectStore,
@@ -445,12 +442,12 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                 ? Theme.Color.statusWaiting : (isCurrent ? Theme.Color.textBody : Theme.Color.textMuted),
             isCurrent: isCurrent,
             diff: workspace.isMerged ? (0, 0) : (workspace.additions, workspace.deletions),
-            // No tooltip on a workspace row (`Main.dc.html`, "Агенты создают воркспейсы", section 4).
+            // No tooltip on a workspace row.
             hint: nil
         )
         content.context = project.contextMeter(for: workspace)
         if project.isPreparing(workspace) {
-            // creating… and setting up: a grey ring and no counts yet (`Main.dc.html`, agent workspaces, block 2).
+            // creating… and setting up: a grey ring and no counts yet.
             content.status = .idle
             content.diff = nil
         }

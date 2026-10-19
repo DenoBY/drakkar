@@ -1,7 +1,7 @@
 import AppKit
 import DrakkarCore
 
-/// Sizes of the Sessions list, read off `AllSessions.dc.html`.
+/// Sizes of the Sessions list.
 enum SessionListMetrics {
     // MARK: - Filters row
 
@@ -53,8 +53,7 @@ enum SessionListMetrics {
     static let tagPadding: CGFloat = 5
     static let tagHeight: CGFloat = 16
     static let tagGap: CGFloat = 8
-    /// The star slot after the title (`AllSessions.dc.html`): 18 square, 6 after the title,
-    /// a 13-point star.
+    /// The star slot after the title: 18 square, 6 after the title, a 13-point star.
     static let starSlot: CGFloat = 18
     static let starGap: CGFloat = 6
     static let starIcon: CGFloat = 13
@@ -88,7 +87,7 @@ enum SessionListMetrics {
     static var branchFont: NSFont { DesignTokens.Text.monoSmall.resized(to: 11.5) }
 }
 
-/// Sizes of the Session screen, read off `Session.dc.html`.
+/// Sizes of the Session screen.
 enum SessionScreenMetrics {
     /// Path bar: `min-height: 32px; padding: 0 16px 0 8px; gap: 6px`; back link 24 tall with
     /// `padding: 0 8px 0 4px`, chevron 14 and `gap: 4px`.
@@ -148,7 +147,7 @@ enum SessionScreenMetrics {
     static let badgePadding: CGFloat = 5
 }
 
-/// Fonts of the Sessions boards between the token sizes.
+/// Fonts of the Sessions mode between the token sizes.
 enum SessionFonts {
     /// Bold text of accent buttons (Continue, Rename): 12 points, semibold.
     static var accentButton: NSFont { DesignTokens.Text.title.resized(to: 12) }
@@ -158,14 +157,13 @@ enum SessionFonts {
     static var findHint: NSFont { DesignTokens.Text.caption.resized(to: 11.5) }
 }
 
-/// Divider lines and borders of the boards: one point.
+/// Divider lines and borders of the Sessions mode: one point.
 enum SessionLine {
     static let width: CGFloat = 1
 }
 
-/// Sizes of the status bars of the Sessions mode, from the status bar of `AllSessions.dc.html` and
-/// `Session.dc.html`: `gap: 18px; padding: 0 14px`, as the project's own bar (whose metrics are
-/// private to `SidebarView`).
+/// Sizes of the status bars of the Sessions list and screen: `gap: 18px; padding: 0 14px`, as the
+/// project's own bar (whose metrics are private to `SidebarView`).
 enum SessionStatusMetrics {
     static let gap: CGFloat = 18
     static let padding: CGFloat = 14

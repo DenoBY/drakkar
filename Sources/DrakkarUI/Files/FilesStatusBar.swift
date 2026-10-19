@@ -148,7 +148,7 @@ package final class FilesStatusBar: Surface {
         super.layout()
         let height = bounds.height
         let padding = FilesMetrics.panelInset
-        // Labels carry 2 points of inset on each side; the gap between their texts is the board's.
+        // Labels carry 2 points of inset on each side; the gap between their texts is `statusGap`.
         let gap = FilesMetrics.statusGap - DesignTokens.Space.s4
         let start = padding
         let font = FilesFonts.monoSmall
