@@ -49,8 +49,6 @@ enum SetupAssistant {
         + "If the project needs code or config changes to isolate workspaces (hardcoded database/connection names, "
         + "test config such as phpunit.xml, Redis flushes or prefixes, fixed ports), list the exact changes and ask "
         + "before editing application code. Put helper scripts in .drakkar/. "
-        + "If .drakkar/ is not in git, add it to .git/info/exclude so it stays out of the changes, and keep it "
-        + "in \"copy\" so new workspaces get it. "
         + "In your answer put first what the user must do or watch out for (busy ports, stopped services, "
         + "risks), then how the setup works."
 
