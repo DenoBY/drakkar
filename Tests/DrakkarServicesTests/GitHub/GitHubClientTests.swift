@@ -58,6 +58,55 @@ struct GitHubClientTests {
         #expect(runner.requests.allSatisfy { $0.environment["GH_PROMPT_DISABLED"] == "1" })
     }
 
+    /// A runner whose create answers `created` or times out, and whose lookup by branch prints `found`.
+    private static func lostAnswer(_ created: ProcessResult?, found: ProcessResult) -> FakeProcessRunner {
+        FakeProcessRunner { request in
+            if request.arguments.starts(with: ["repo", "view"]) {
+                return ProcessResult(status: 0, stdout: Data(Self.repositoryJSON.utf8))
+            }
+            if request.arguments.first == "api" {
+                guard let created else { throw ProcessError.timedOut(executable: "gh") }
+                return created
+            }
+            return found
+        }
+    }
+
+    @Test("A create whose answer is lost finds the pull request by its branch; without one it fails")
+    func createLostAnswer() async throws {
+        let draft = PullRequestDraft(base: "main", head: "fix-login", title: "Fix login", body: "", isDraft: true)
+        let found = ProcessResult(status: 0, stdout: Data(Self.pullRequestJSON.utf8))
+        let garbled = Self.lostAnswer(ProcessResult(status: 0, stdout: Data("not json".utf8)), found: found)
+        let pullRequest = try await CLIGitHubClient(runner: garbled).createPullRequest(draft, in: repository)
+        #expect(pullRequest.number == 12 && pullRequest.url.absoluteString == "https://github.com/o/r/pull/12")
+        #expect(
+            garbled.requests.last?.arguments == [
+                "pr", "view", "fix-login", "--repo", "github.example.com/o/r", "--json",
+                CLIGitHubClient.pullRequestFields,
+            ]
+        )
+        let timedOut = Self.lostAnswer(nil, found: found)
+        #expect(try await CLIGitHubClient(runner: timedOut).createPullRequest(draft, in: repository).number == 12)
+
+        let none = ProcessResult(status: 1, stderr: Data("no pull requests found for branch \"fix-login\"\n".utf8))
+        await #expect(throws: GitHubError.unexpectedOutput(command: "api pulls")) {
+            try await CLIGitHubClient(runner: Self.lostAnswer(ProcessResult(status: 0), found: none))
+                .createPullRequest(draft, in: repository)
+        }
+        await #expect(throws: GitHubError.timedOut) {
+            try await CLIGitHubClient(runner: Self.lostAnswer(nil, found: none)).createPullRequest(
+                draft,
+                in: repository
+            )
+        }
+        // A pull request of the branch into another base is not this one.
+        let otherBase = Self.pullRequestJSON.replacingOccurrences(of: "\"main\"", with: "\"release\"")
+        let wrong = Self.lostAnswer(nil, found: ProcessResult(status: 0, stdout: Data(otherBase.utf8)))
+        await #expect(throws: GitHubError.timedOut) {
+            try await CLIGitHubClient(runner: wrong).createPullRequest(draft, in: repository)
+        }
+    }
+
     @Test("A refused create says why in the API's words: an existing pull request, a missing remote")
     func createRefused() async {
         let existing = FakeProcessRunner { request in
@@ -83,6 +132,8 @@ struct GitHubClientTests {
         ) {
             try await CLIGitHubClient(runner: existing).createPullRequest(draft, in: repository)
         }
+        // A refusal is no lost answer: nothing is looked up.
+        #expect(existing.requests.count == 2)
         let noRemote = FakeProcessRunner { _ in
             ProcessResult(
                 status: 1,

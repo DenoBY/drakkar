@@ -47,13 +47,44 @@ package struct CLIGitHubClient: GitHubClient {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         let fields = try encoder.encode(CreateFields(draft))
-        let created = try await gh(
-            Self.createArguments(repository: target.nameWithOwner, host: host),
-            in: repository,
-            input: fields,
-            name: "api pulls"
-        )
-        return try Self.decode(CreatedPullRequest.self, from: created.stdout, command: "api pulls").pullRequest
+        do {
+            let created = try await gh(
+                Self.createArguments(repository: target.nameWithOwner, host: host),
+                in: repository,
+                input: fields,
+                name: "api pulls"
+            )
+            return try Self.decode(CreatedPullRequest.self, from: created.stdout, command: "api pulls").pullRequest
+        } catch let error as GitHubError where Self.mayHaveCreated(error) {
+            // GitHub may have made it before the answer was lost; a retry would only hear it already exists.
+            guard let made = await openPullRequest(of: draft, in: repository, at: "\(host)/\(target.nameWithOwner)")
+            else { throw error }
+            Self.log.error("A pull request's create gave no answer; it was found by its branch")
+            return made
+        }
+    }
+
+    /// Whether a create that failed so may have opened the pull request all the same.
+    ///
+    /// gh was stopped, or its answer could not be read. A refusal from the API, such as one that already
+    /// exists, opened nothing.
+    private static func mayHaveCreated(_ error: GitHubError) -> Bool {
+        switch error {
+        case .timedOut, .unexpectedOutput: true
+        default: false
+        }
+    }
+
+    /// The open pull request of the draft's head into its base in `target` (`host/owner/name`), `nil` when
+    /// there is none or it cannot be read.
+    private func openPullRequest(of draft: PullRequestDraft, in repository: URL, at target: String) async
+        -> PullRequest?
+    {
+        guard let found = try? await gh(Self.lookupArguments(head: draft.head, repository: target), in: repository),
+            let pullRequest = try? Self.decode(PullRequest.self, from: found.stdout, command: "pr view"),
+            pullRequest.state == .open, pullRequest.base == draft.base
+        else { return nil }
+        return pullRequest
     }
 
     /// The repository `gh repo view` names.
@@ -170,6 +201,11 @@ package struct CLIGitHubClient: GitHubClient {
     static let authStatusArguments = ["auth", "status", "--hostname", "github.com"]
 
     static let repositoryArguments = ["repo", "view", "--json", "nameWithOwner,url"]
+
+    /// The arguments that read the pull request of `head` in `repository` (`host/owner/name`).
+    static func lookupArguments(head: String, repository: String) -> [String] {
+        ["pr", "view", head, "--repo", repository, "--json", pullRequestFields]
+    }
 
     /// The arguments that create a pull request in `repository` (`owner/name`) on `host`, its fields on stdin.
     static func createArguments(repository: String, host: String) -> [String] {
