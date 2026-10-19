@@ -62,7 +62,7 @@ final class AgentWorkspaceBroker: MCPToolHandler {
         }
         switch tool {
         case DrakkarMCPTools.workspaceInfo:
-            return MCPToolResult(text: Self.text(of: workspaceInfo(info)))
+            return MCPToolResult(text: Self.text(of: await workspaceInfo(info)))
         case DrakkarMCPTools.createWorkspaces:
             return await createWorkspaces(arguments, for: info, agentID: agentID)
         case DrakkarMCPTools.listWorkspaces:
@@ -122,7 +122,7 @@ final class AgentWorkspaceBroker: MCPToolHandler {
         (app?.projects ?? []).filter { $0 !== project }.map(\.project.name)
     }
 
-    private func workspaceInfo(_ info: AgentInfo) -> LSPAny {
+    private func workspaceInfo(_ info: AgentInfo) async -> LSPAny {
         var object: [String: LSPAny] = [
             "workspace": .string(info.workspaceName),
             "project": .string(info.project.project.name),
@@ -153,7 +153,31 @@ final class AgentWorkspaceBroker: MCPToolHandler {
             object["parent"] = .string(id(of: parent, in: info.project))
             if let branch = parent.branch { object["parent_branch"] = .string(branch) }
         }
+        object.merge(await agentFilesFacts(of: info), uniquingKeysWith: { _, read in read })
         return .object(object)
+    }
+
+    /// What `workspace_info` says of the caller's agent files: the unreadable ones, or why none were compared.
+    ///
+    /// Each unreadable file comes with its side, absolute path and why. Nothing for main, a workspace that
+    /// does not sync its agent files, or one whose files were all read.
+    private func agentFilesFacts(of info: AgentInfo) async -> [String: LSPAny] {
+        guard !info.workspace.isMain, info.workspace.syncsAgentFiles else { return [:] }
+        switch await info.project.agentFilesSummary(of: info.workspace) {
+        case .read(let summary) where !summary.unreadable.isEmpty:
+            let files = summary.unreadable.map { file -> LSPAny in
+                [
+                    "side": .string(file.side.rawValue),
+                    "path": .string(WorkspaceEnvironment.path(of: file.folder.appending(path: file.path))),
+                    "reason": .string(file.reason),
+                ]
+            }
+            return ["agent_files_unreadable": .array(files)]
+        case .failed(let reason):
+            return ["agent_files": .string("could not be read — \(reason)")]
+        case .notSynced, .read:
+            return [:]
+        }
     }
 
     static func text(of json: LSPAny) -> String {

@@ -67,8 +67,9 @@ package enum DrakkarMCPTools {
             ),
             MCPTool(
                 name: workspaceInfo,
-                description: "Information about the current workspace: id, branch, base branch and linked "
-                    + "repositories.",
+                description: "Information about the current workspace: id, branch, base branch, linked "
+                    + "repositories and agent files Drakkar could not read, with why; side \"snapshot\" is "
+                    + "Drakkar's own copy, not for the agent to fix.",
                 inputSchema: emptySchema
             ),
             mergeDefinition,

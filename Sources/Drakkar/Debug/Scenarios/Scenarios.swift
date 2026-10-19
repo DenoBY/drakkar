@@ -1,6 +1,7 @@
 import AppKit
 import DrakkarCore
 import DrakkarState
+import DrakkarUI
 import Foundation
 
 /// The end-to-end scenarios by name: `DRAKKAR_SCENARIO=<name>`, `Scripts/scenarios.sh <name>`.
@@ -30,6 +31,7 @@ enum Scenarios {
         ("agent-copy-files", AgentCopyFilesScenario.scenario),
         ("merge-tool", MergeToolScenario.scenario),
         ("waiting-agents", WaitingAgentsScenario.scenario),
+        ("tools-notice", ToolsNoticeScenario.scenario),
     ])
 
     /// The value of `DRAKKAR_SCENARIO` that prints ``listing`` instead of running a scenario.
@@ -105,6 +107,18 @@ extension ScenarioContext {
         let screen = try ui.screen(of: pane)
         try check(screen.contains(FakeClaude.banner), "“\(FakeClaude.banner)” in the pane", got: tail(screen))
         return pane
+    }
+
+    /// The × of the notice whose title is `title`.
+    func noticeCloseButton(of title: NSTextField) throws -> ChromeButton {
+        let notice = try found(
+            sequence(first: title as NSView, next: \.superview).first { $0 is NoticeView },
+            "the notice of “\(title.stringValue)”"
+        )
+        return try found(
+            UIProbe.subtree(notice).compactMap { $0 as? ChromeButton }.first { $0.toolTip == "Dismiss" },
+            "the × of the notice"
+        )
     }
 
     /// Fails unless the terminal of `pane` has the keyboard in `window`.

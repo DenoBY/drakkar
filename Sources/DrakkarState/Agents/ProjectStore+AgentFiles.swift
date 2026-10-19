@@ -186,9 +186,9 @@ extension ProjectStore {
         }
     }
 
-    /// The copy's and its base's agent-file changes since they last agreed, for Review; `nil` when the
-    /// copy's agent files are not synced.
-    package func agentFilesSummary(of copy: WorkspaceModel) async -> AgentFilesSummary? {
+    /// The copy's and its base's agent-file changes since they last agreed, and the files a side could
+    /// not read, for Review.
+    package func agentFilesSummary(of copy: WorkspaceModel) async -> AgentFilesReading {
         await services.agentFiles.summary(of: copy.path)
     }
 
@@ -279,7 +279,7 @@ extension ProjectStore {
     /// Merge checks them with the code, before anything is merged; empty for a copy without synced
     /// agent files.
     package func agentFileMergeConflicts(of copy: WorkspaceModel) async -> [ConflictFile] {
-        guard let summary = await agentFilesSummary(of: copy) else { return [] }
+        guard case .read(let summary) = await agentFilesSummary(of: copy) else { return [] }
         let baseChanged = Set(summary.baseChanges.map(\.path))
         var files: [ConflictFile] = []
         for change in summary.copyChanges where baseChanged.contains(change.path) {

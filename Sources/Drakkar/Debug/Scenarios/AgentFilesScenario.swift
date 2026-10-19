@@ -22,7 +22,9 @@ enum AgentFilesScenario {
             + "Review lists it under AGENT FILES, one closed row beside code until clicked; Carry agent files takes it "
             + "to main; "
             + "Delete of a new edit needs the tick; Merge with Delete keeps a workspace whose agent files cannot be read; "
-            + "conflict markers merged in a terminal stay out of main until settled"
+            + "conflict markers merged in a terminal stay out of main until settled; an agent file claude cannot read "
+            + "is marked can’t read and counted in red, and Merge carries the rest without touching main's copy; "
+            + "a workspace whose agent files record is spoilt says could not be read and does not open"
     ) { s in
         let repo = try await s.prepare("Make shop that keeps \(file) out of git, with a \(file)") {
             let repo = try await s.disk.makeGitRepository("shop")
@@ -93,13 +95,15 @@ enum AgentFilesScenario {
         try await deleteWithEdits(made, repo: repo, window: window, s: s)
         try await keptAfterMerge(repo: repo, window: window, project: project, s: s)
         try await markersStayOut(repo: repo, window: window, project: project, s: s)
+        try await unreadableStaysOut(repo: repo, window: window, project: project, s: s)
+        try await recordUnread(window: window, project: project, s: s)
     }
 
     static let ignore = ".gitignore"
     static let ignored = "CLAUDE.md\n.claude/\n"
 
     /// Beside a code change AGENT FILES is one closed row with Carry agent files; a click lists its files
-    /// flat, `CLAUDE.md` among them (`Git.dc.html`, "Агентские файлы идут с merge").
+    /// as a tree, `CLAUDE.md` among them (`Git.dc.html`, "Агентские файлы идут с merge").
     private static func foldBesideCode(_ made: WorkspaceModel, window: NSWindow, s: ScenarioContext) async throws {
         try await s.prepare("claude in the workspace also edits its \(ignore)") {
             try s.disk.write(ignored + "# Local notes\n", to: ignore, in: made.path)
@@ -282,6 +286,142 @@ enum AgentFilesScenario {
             if !s.ui.labels("Agent files updated: 1", in: window).isEmpty { sawNotice = true }
             try ScenarioCheckFailure.requireEqual(try s.disk.read(file, in: repo), settled, "main's \(file)")
             try s.check(sawNotice, "the notice “Agent files updated: 1”", got: "none yet")
+        }
+    }
+
+    static let reviewer = ".claude/agents/reviewer.md"
+    static let reviews = "Review the diff.\n"
+    static let reviewsHarder = "Review the diff twice.\n"
+    static let carriedPast = "# Shop\n\n## Tests\n- Run the tests before each commit.\n"
+
+    /// A workspace whose `.claude/agents/reviewer.md` cannot be read: Review marks it `can’t read` and
+    /// counts it in red on the closed AGENT FILES row; Merge carries the rest and leaves main's copy of it
+    /// as it was (`Git.dc.html`, "Агентские файлы идут с merge").
+    private static func unreadableStaysOut(repo: URL, window: NSWindow, project: ProjectStore, s: ScenarioContext)
+        async throws
+    {
+        try await s.step("Press ⌘1 (Workspaces)") {
+            try s.user.press("1", .command, in: window)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
+        }
+        try await s.prepare("shop keeps a reviewer agent in .claude/agents") {
+            try s.disk.write(reviews, to: reviewer, in: repo)
+        }
+        let known = Set(project.workspaces.map(\.path))
+        var workspace: WorkspaceModel?
+        try await s.step("Press ⌘N (claude in a new workspace)", within: .seconds(30)) {
+            try s.user.press("n", .command, in: window)
+        } expect: {
+            let fresh = project.workspaces.first { !known.contains($0.path) && s.disk.exists($0.path) }
+            let made = try s.found(fresh, "a new workspace", got: "none")
+            try s.check(made.syncsAgentFiles, "its own agent files, synced", got: "not synced yet")
+            try ScenarioCheckFailure.requireEqual(try s.disk.read(reviewer, in: made.path), reviews, "its reviewer")
+            workspace = made
+        }
+        let made = try s.found(workspace, "the new workspace")
+        let locked = made.path.appending(path: reviewer).path(percentEncoded: false)
+        try await s.prepare("claude in \(made.name) commits, edits \(file) and \(reviewer); the reviewer is unreadable")
+        {
+            try await s.disk.commit("Add the payment", writing: ["payment.txt": "payment\n"], in: made.path)
+            try s.disk.write(carriedPast, to: file, in: made.path)
+            try s.disk.write(reviewsHarder, to: reviewer, in: made.path)
+            try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: locked)
+        }
+        // Back to readable whether the steps pass or fail: the workspace outlives them.
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: locked) }
+
+        try await s.step("Press ⌘3 (Review of the workspace)", within: .seconds(30)) {
+            try s.user.press("3", .command, in: window)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(project.mode, .review, "the mode")
+            let row = try s.ui.agentFilesRow(in: window)
+            try ScenarioCheckFailure.requireEqual(row.accessibilityValue() as? String, "closed", "AGENT FILES")
+            // Two files changed; the red number past them counts the one not read.
+            _ = try s.ui.label("2", in: window, inside: row)
+            _ = try s.ui.label("1", in: window, inside: row)
+            // On once Review has read the commit the workspace is ahead with.
+            let merge = try s.ui.button("Merge into main…", in: window)
+            try s.check(merge.isEnabled, "Merge into main… enabled", got: "disabled")
+        }
+        await s.shot("unreadable-closed", of: window)
+
+        try await s.step("Click AGENT FILES") {
+            try s.user.press(try s.ui.agentFilesRow(in: window))
+        } expect: {
+            let row = try s.ui.agentFilesRow(in: window)
+            try ScenarioCheckFailure.requireEqual(row.accessibilityValue() as? String, "open", "AGENT FILES")
+            let unread = try s.ui.changedFileRow(reviewer, in: window)
+            try ScenarioCheckFailure.requireEqual(unread.accessibilityLabel(), "\(reviewer) · can’t read", "its row")
+            _ = try s.ui.changedFileRow(file, in: window)
+        }
+        await s.shot("unreadable-open", of: window)
+
+        try await s.step("Click Merge into main…") {
+            try s.user.press(try s.ui.button("Merge into main…", in: window))
+        } expect: {
+            _ = try s.ui.requireDialog("Merge into", in: window)
+        }
+
+        try await s.step("Click Merge", within: .seconds(30)) {
+            let dialog = try s.ui.requireDialog("Merge into", in: window)
+            try s.user.press(try s.ui.button("Merge", in: window, inside: dialog))
+        } expect: {
+            try s.check(s.disk.exists(repo.appending(path: "payment.txt")), "the merge in main", got: "not merged")
+            try ScenarioCheckFailure.requireEqual(try s.disk.read(file, in: repo), carriedPast, "main's \(file)")
+            try ScenarioCheckFailure.requireEqual(try s.disk.read(reviewer, in: repo), reviews, "main's reviewer")
+        }
+    }
+
+    /// A workspace whose agent files record cannot be read: the AGENT FILES row says `could not be read`
+    /// and a click does not open it (`Git.dc.html`, "Агентские файлы идут с merge").
+    private static func recordUnread(window: NSWindow, project: ProjectStore, s: ScenarioContext) async throws {
+        try await s.step("Press ⌘1 (Workspaces)") {
+            try s.user.press("1", .command, in: window)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
+        }
+        let known = Set(project.workspaces.map(\.path))
+        var workspace: WorkspaceModel?
+        try await s.step("Press ⌘N (claude in a new workspace)", within: .seconds(30)) {
+            try s.user.press("n", .command, in: window)
+        } expect: {
+            let fresh = project.workspaces.first { !known.contains($0.path) && s.disk.exists($0.path) }
+            let made = try s.found(fresh, "a new workspace", got: "none")
+            try s.check(made.syncsAgentFiles, "its own agent files, synced", got: "not synced yet")
+            workspace = made
+        }
+        let made = try s.found(workspace, "the new workspace")
+        try await s.prepare("claude in \(made.name) edits \(file); its agent files record gets spoilt") {
+            try s.disk.write(editedAgain, to: file, in: made.path)
+            let gitdir = try await s.disk.git(["rev-parse", "--absolute-git-dir"], in: made.path)
+            let record = URL(filePath: gitdir)
+                .appending(path: "\(AgentFilesRecord.folderName)/\(AgentFilesRecord.fileName)")
+            try Data("garbage".utf8).write(to: record)
+        }
+
+        try await s.step("Press ⌘3 (Review of the workspace)", within: .seconds(30)) {
+            try s.user.press("3", .command, in: window)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(project.mode, .review, "the mode")
+            let row = try s.ui.agentFilesRow(in: window)
+            try ScenarioCheckFailure.requireEqual(
+                row.accessibilityLabel(),
+                "Agent files could not be read",
+                "the AGENT FILES row"
+            )
+            _ = try s.ui.label("could not be read", in: window, inside: row)
+        }
+        await s.shot("record-unread", of: window)
+
+        var pressed: Bool?
+        try await s.step("Click AGENT FILES") {
+            pressed = try s.ui.agentFilesRow(in: window).accessibilityPerformPress()
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(pressed, false, "the row taking the click")
+            let row = try s.ui.agentFilesRow(in: window)
+            try s.check(row.accessibilityValue() as? String != "open", "AGENT FILES closed", got: "open")
+            try s.check((try? s.ui.changedFileRow(file, in: window)) == nil, "no \(file) row", got: "listed")
         }
     }
 

@@ -79,8 +79,9 @@ package protocol AgentFilesSyncing: Sendable {
     func joinIntoCopy(_ paths: [String], copy: URL, base: AgentFilesBase) async throws(AgentFilesError)
         -> AgentFilesCarry
 
-    /// The copy's and the base's changes since the snapshot; `nil` when the copy is not synced.
-    func summary(of copy: URL) async -> AgentFilesSummary?
+    /// The copy's and the base's changes since the snapshot, and the agent files a side could not read,
+    /// whose changes are left out.
+    func summary(of copy: URL) async -> AgentFilesReading
 
     /// The copy's changes since the snapshot, read without its base; `nil` when the copy is not synced.
     ///
@@ -146,24 +147,57 @@ package struct AgentFilesSync: AgentFilesSyncing {
         return Self.readRecord(in: store)
     }
 
-    package func summary(of copy: URL) async -> AgentFilesSummary? {
-        await gate.run {
-            guard let store = try? await storeFolder(of: copy), let record = Self.readRecord(in: store) else {
-                return nil
+    package func summary(of copy: URL) async -> AgentFilesReading {
+        await gate.run { () async -> AgentFilesReading in
+            let store: URL
+            do throws(AgentFilesError) {
+                store = try await storeFolder(of: copy)
+            } catch {
+                return .failed(reason: Self.describe(error))
+            }
+            guard let record = Self.readRecord(in: store) else {
+                // One a newer Drakkar wrote, or a broken one, may stand for edits: unread, not none.
+                guard !Self.hasRecordFile(in: store) else {
+                    return .failed(reason: "its agent files record could not be read")
+                }
+                return .notSynced
             }
             let set = Self.fileSet(of: record)
             let base = URL(filePath: record.base, directoryHint: .isDirectory)
             let roots = record.roots
-            guard let snapshot = try? AgentFileTree.scan(Self.snapshot(in: store), roots: roots, set: set),
-                let copied = try? AgentFileTree.scan(copy, roots: roots, set: set),
-                let based = try? AgentFileTree.scan(base, roots: roots, set: set)
-            else { return nil }
-            return AgentFilesSummary(
-                base: base,
-                roots: roots,
-                copyChanges: AgentFileChange.changes(from: snapshot, to: copied),
-                baseChanges: AgentFileChange.changes(from: snapshot, to: based),
-                conflicts: record.conflicts
+            let folders: [(side: AgentFileUnreadable.Side, folder: URL)] = [
+                (.workspace, copy), (.base, base), (.snapshot, Self.snapshot(in: store)),
+            ]
+            var scans: [AgentFileTree.Scan] = []
+            do throws(AgentFileTree.Failure) {
+                for (_, folder) in folders { scans.append(try AgentFileTree.read(folder, roots: roots, set: set)) }
+            } catch {
+                return .failed(reason: Self.describe(error))
+            }
+            let (copied, based, snapshot) = (scans[0], scans[1], scans[2])
+            let unreadable = Self.unreadable(of: scans)
+            // A file one side cannot read would look deleted on it, and its change in the other would
+            // look like one to carry.
+            let readable = { (scan: AgentFileTree.Scan) in
+                scan.found.filter { !AgentFilePaths.isUnder($0.key, anyOf: unreadable) }
+            }
+            var named: [AgentFileUnreadable] = []
+            for (side, scan) in zip(folders, scans) {
+                for (path, reason) in scan.unreadable.sorted(by: { $0.key < $1.key }) {
+                    named.append(AgentFileUnreadable(path: path, side: side.side, folder: side.folder, reason: reason))
+                }
+            }
+            // By path; one path's sides in the order of `folders`, which the sort keeps.
+            named.sort { $0.path < $1.path }
+            return .read(
+                AgentFilesSummary(
+                    base: base,
+                    roots: roots,
+                    copyChanges: AgentFileChange.changes(from: readable(snapshot), to: readable(copied)),
+                    baseChanges: AgentFileChange.changes(from: readable(snapshot), to: readable(based)),
+                    conflicts: record.conflicts,
+                    unreadable: named
+                )
             )
         }
     }
@@ -206,10 +240,56 @@ package struct AgentFilesSync: AgentFilesSyncing {
     }
 
     private func checkInGate(_ copy: URL, base: AgentFilesBase, mergedTip: String?) async -> AgentFilesCheck {
-        guard let store = try? await storeFolder(of: copy), let record = Self.readRecord(in: store) else {
+        guard let store = try? await storeFolder(of: copy), var record = Self.readRecord(in: store) else {
             return .notSynced
         }
         guard Self.samePlace(record.base, base.folder) else { return .elsewhere(record.conflicts) }
+        // Before the memory of checks: a path comes back readable without any commit moving.
+        let caughtUp = await catchUpSkipped(copy, base: base.folder, store: store, record: &record)
+        let outcome = await checkCommits(copy, base: base, mergedTip: mergedTip, store: store, record: record)
+        if case .carried = outcome { return outcome }
+        return caughtUp.map(AgentFilesCheck.carried) ?? outcome
+    }
+
+    /// Carries the paths earlier carries set aside unread (``AgentFilesRecord/skipped``), each in its own
+    /// direction, and nothing else: an edit made since the merge waits for the next one.
+    ///
+    /// - Returns: The carry that wrote a file or left a new conflict, the first one in
+    ///   ``AgentFilesDirection/toBase``, `fromBase` order; `nil` when none did.
+    private func catchUpSkipped(_ copy: URL, base: URL, store: URL, record: inout AgentFilesRecord) async
+        -> AgentFilesCarry?
+    {
+        var reported: AgentFilesCarry?
+        for direction in [AgentFilesDirection.toBase, .fromBase] {
+            guard let paths = record.skipped[direction.rawValue], !paths.isEmpty else { continue }
+            let before = record
+            do {
+                let carry = try await carryLocked(
+                    direction,
+                    copy: copy,
+                    base: base,
+                    record: &record,
+                    store: store,
+                    only: paths
+                )
+                if record != before { try Self.writeRecord(record, in: store) }
+                if reported == nil, !carry.carried.isEmpty || record.conflicts != before.conflicts { reported = carry }
+            } catch {
+                Self.log.error("Carrying unread agent files failed: \(String(describing: error), privacy: .private)")
+                record = before
+            }
+        }
+        return reported
+    }
+
+    /// Checks whether a merge either way happened since the last sync and carries the files when one did.
+    private func checkCommits(
+        _ copy: URL,
+        base: AgentFilesBase,
+        mergedTip: String?,
+        store: URL,
+        record: AgentFilesRecord
+    ) async -> AgentFilesCheck {
         let key = Self.realPath(copy)
         // Git's own files first, read without a process: a refresh where nothing moved spawns none.
         let signal = Self.linkedGitdir(of: copy).flatMap { Self.signal(gitdir: $0, baseRef: base.ref) }
@@ -499,18 +579,24 @@ package struct AgentFilesSync: AgentFilesSyncing {
 
     // MARK: - The carry
 
+    /// Carries every agent file the source changed in `direction`, or only `paths` when given.
     private func carryLocked(
         _ direction: AgentFilesDirection,
         copy: URL,
         base: URL,
         record: inout AgentFilesRecord,
-        store: URL
+        store: URL,
+        only paths: [String]? = nil
     ) async throws(AgentFilesError) -> AgentFilesCarry {
         let roots = record.roots
         var current = record
         let carry = try await withLock(of: copy) { () async throws(AgentFilesError) -> AgentFilesCarry in
             var pass = Pass(direction: direction, copy: copy, base: base, store: store, record: current)
-            try await pass.run(roots: roots, git: git)
+            if let paths {
+                try await pass.run(paths: paths, roots: roots, git: git)
+            } else {
+                try await pass.run(roots: roots, git: git)
+            }
             return pass.finish(into: &current)
         }
         record = current
@@ -520,6 +606,9 @@ package struct AgentFilesSync: AgentFilesSyncing {
             Self.log.info(
                 "Carried \(changed) agent files \(direction.rawValue, privacy: .public), \(open) conflicts"
             )
+        }
+        if let aside = record.skipped[direction.rawValue] {
+            Self.log.info("Set aside \(aside.count) unreadable agent files \(direction.rawValue, privacy: .public)")
         }
         return carry
     }
@@ -566,6 +655,24 @@ package struct AgentFilesSync: AgentFilesSyncing {
         let path = String(line.dropFirst("gitdir: ".count))
         let gitdir = path.hasPrefix("/") ? URL(filePath: path, directoryHint: .isDirectory) : copy.appending(path: path)
         return gitdir.standardizedFileURL
+    }
+
+    /// Every path one of `scans` could not read.
+    static func unreadable(of scans: [AgentFileTree.Scan]) -> Set<String> {
+        scans.reduce(into: Set<String>()) { paths, scan in paths.formUnion(scan.unreadable.keys) }
+    }
+
+    private static func describe(_ error: AgentFilesError) -> String {
+        if case .failed(let message) = error { return message }
+        return String(describing: error)
+    }
+
+    private static func describe(_ failure: AgentFileTree.Failure) -> String {
+        switch failure {
+        case .tooManyFiles: "more than \(AgentFileTree.fileLimit) agent files"
+        case .io(let message): message
+        default: String(describing: failure)
+        }
     }
 
     private func gitCall<T>(_ body: () async throws -> T) async throws(AgentFilesError) -> T {
@@ -641,6 +748,9 @@ private struct Pass {
     private(set) var decided: Set<String> = []
     /// Paths that got the base's lines between conflict markers in this pass.
     private(set) var joined: [String] = []
+    /// Paths this pass set aside unread (``AgentFilesRecord/skipped``); `nil` for a pass that only
+    /// settles conflicts, which leaves the record's as they are.
+    private(set) var skipped: [String]?
 
     init(direction: AgentFilesDirection, copy: URL, base: URL, store: URL, record: AgentFilesRecord) {
         self.direction = direction
@@ -652,27 +762,97 @@ private struct Pass {
         marked = Set(record.marked)
     }
 
+    /// The snapshot, the source and the target as one read found them.
+    private struct Sides {
+        let snapshot: AgentFileTree.Scan
+        let source: AgentFileTree.Scan
+        let target: AgentFileTree.Scan
+        /// Every path one of them could not read.
+        let unreadable: Set<String>
+    }
+
     /// Carries every file the source changed since the snapshot.
+    ///
+    /// A path that any of the three sides could not read, itself or a folder above it, is set aside in
+    /// ``skipped``: unreadable never reads as missing or unchanged, so the carry neither writes nor
+    /// deletes it in the target or the snapshot, whatever the other sides hold. The source's and the
+    /// snapshot's unreadable paths are set aside too, as a change may hide in them.
     mutating func run(roots: [String], git: any GitClient) async throws(AgentFilesError) {
         defer { try? FileManager.default.removeItem(at: staging) }
-        let old: [String: AgentFileState]
-        let new: [String: AgentFileState]
-        let there: [String: AgentFileState]
-        do {
-            old = try AgentFileTree.scan(snapshot, roots: roots, set: set)
-            new = try AgentFileTree.scan(source, roots: roots, set: set)
-            there = try AgentFileTree.scan(target, roots: roots, set: set)
+        let sides = try read(roots)
+        let paths = Set(sides.snapshot.found.keys).union(sides.source.found.keys)
+            .union(sides.snapshot.unreadable.keys).union(sides.source.unreadable.keys)
+        await carry(paths.sorted(), of: sides, git: git)
+    }
+
+    /// Carries `paths` alone, those an earlier run set aside, now that the sides may read them.
+    ///
+    /// No other path is looked at, even one the source changed since: it waits for the next merge. Only a
+    /// folder set aside takes the files in it (``within(_:of:)``). A path still unreadable on a side, itself
+    /// or a folder above it, stays set aside.
+    mutating func run(paths: [String], roots: [String], git: any GitClient) async throws(AgentFilesError) {
+        defer { try? FileManager.default.removeItem(at: staging) }
+        let sides = try read(roots)
+        await carry(Self.within(paths, of: sides).sorted(), of: sides, git: git)
+    }
+
+    /// `paths` and, below each one every side reads now, the paths the snapshot or the source holds there,
+    /// read or not.
+    ///
+    /// A folder set aside stands for the files in it, as only files carry. What it held at the merge is
+    /// unknown, so edits made in it since go too. The target's own files there are left out: one that
+    /// neither the snapshot nor the source holds has nothing to carry, and a file the source deleted is
+    /// the snapshot's. A folder still unread stays itself, not its last known files.
+    private static func within(_ paths: [String], of sides: Sides) -> Set<String> {
+        let held = [sides.snapshot, sides.source].flatMap { Array($0.found.keys) + Array($0.unreadable.keys) }
+        var within = Set(paths)
+        for path in paths where !AgentFilePaths.isUnder(path, anyOf: sides.unreadable) {
+            within.formUnion(held.filter { AgentFilePaths.isUnder($0, anyOf: [path]) })
+        }
+        return within
+    }
+
+    private func read(_ roots: [String]) throws(AgentFilesError) -> Sides {
+        do throws(AgentFileTree.Failure) {
+            let old = try AgentFileTree.read(snapshot, roots: roots, set: set)
+            let new = try AgentFileTree.read(source, roots: roots, set: set)
+            let there = try AgentFileTree.read(target, roots: roots, set: set)
+            let unreadable = AgentFilesSync.unreadable(of: [old, new, there])
+            return Sides(snapshot: old, source: new, target: there, unreadable: unreadable)
         } catch {
             throw error == .tooManyFiles ? .tooManyFiles : .failed(String(describing: error))
         }
-        for path in Set(old.keys).union(new.keys).sorted() {
-            await carry(path, snapshot: old[path], source: new[path], target: there[path], git: git)
-        }
     }
 
-    /// Settles the conflict at `path` as the user chose.
+    /// Carries each of `paths` that every side read, and sets the others aside.
+    private mutating func carry(_ paths: [String], of sides: Sides, git: any GitClient) async {
+        var aside: [String] = []
+        for path in paths {
+            guard !AgentFilePaths.isUnder(path, anyOf: sides.unreadable) else {
+                aside.append(path)
+                continue
+            }
+            await carry(
+                path,
+                snapshot: sides.snapshot.found[path],
+                source: sides.source.found[path],
+                target: sides.target.found[path],
+                git: git
+            )
+        }
+        skipped = aside
+    }
+
+    /// Settles the conflict at `path` as the user chose; one a side cannot read, the file or a folder above
+    /// it, stays as it was.
+    ///
+    /// Read one by one, an unreadable file reads as none: the source's would carry as a deletion, the
+    /// target's would be replaced unseen.
     mutating func settle(_ path: String, choice: AgentFileChoice, git: any GitClient) async {
         defer { try? FileManager.default.removeItem(at: staging) }
+        let readable = [snapshot, source, target].allSatisfy { AgentFileTree.isReadable(path, in: $0) }
+        // Join into copy stays a conflict by itself unless it reads the copy's and the base's versions.
+        guard readable || choice == .joinIntoCopy else { return }
         let old = AgentFileTree.state(of: path, in: snapshot)
         let new = AgentFileTree.state(of: path, in: source)
         let there = AgentFileTree.state(of: path, in: target)
@@ -752,6 +932,7 @@ private struct Pass {
         let carriedPaths = direction == .toBase ? Set(carried.map(\.path)) : []
         let stillMarked = record.marked.filter { !carriedPaths.contains($0) && !joined.contains($0) }
         record.marked = stillMarked + joined
+        if let skipped { record.skipped[direction.rawValue] = skipped.isEmpty ? nil : skipped }
         return AgentFilesCarry(direction: direction, carried: carried, merged: merged, conflicts: record.conflicts)
     }
 

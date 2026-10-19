@@ -19,6 +19,17 @@ package protocol ClaudeLocator: Sendable {
 
     /// Drops the cached lookup, after the user installed `claude` or changed their shell setup.
     func forget() async
+
+    /// Asks `claude` for its version, such as `2.1.303`.
+    ///
+    /// - Parameter claude: The executable ``locate(configuredPath:)`` found.
+    /// - Returns: The version, `nil` when `claude` did not tell one.
+    func version(of claude: URL) async -> String?
+}
+
+extension ClaudeLocator {
+    /// A locator that runs no `claude`, such as a fake in a harness, knows no version.
+    package func version(of claude: URL) async -> String? { nil }
 }
 
 /// `ClaudeLocator` that asks the user's login shell, then checks the usual install folders.
@@ -29,6 +40,7 @@ package protocol ClaudeLocator: Sendable {
 package actor LoginShellClaudeLocator: ClaudeLocator {
     private static let log = Logger(subsystem: "dev.drakkar", category: "claude")
     private static let lookupTimeout = Duration.seconds(10)
+    private static let versionTimeout = Duration.seconds(5)
 
     private let runner: any ProcessRunner
     private let shell: String
@@ -81,6 +93,33 @@ package actor LoginShellClaudeLocator: ClaudeLocator {
 
     package func forget() {
         lookup = nil
+    }
+
+    package func version(of claude: URL) async -> String? {
+        let request = ProcessRequest(
+            executable: claude.path(percentEncoded: false),
+            arguments: ["--version"],
+            timeout: Self.versionTimeout
+        )
+        do {
+            let result = try await runner.run(request)
+            guard result.succeeded else { return nil }
+            return Self.version(in: result.stdoutText)
+        } catch {
+            Self.log.error(
+                "claude --version failed: \(ErrorKind.of(error), privacy: .public) \(error, privacy: .private)"
+            )
+            return nil
+        }
+    }
+
+    /// The version `claude --version` printed: its first word, as in `2.1.303 (Claude Code)`; `nil`
+    /// when that word is no version.
+    static func version(in output: String) -> String? {
+        guard let word = output.split(whereSeparator: \.isWhitespace).first,
+            word.wholeMatch(of: /\d+(\.\d+)+/.asciiOnlyDigits()) != nil
+        else { return nil }
+        return String(word)
     }
 
     private func search() async -> URL? {

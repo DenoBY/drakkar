@@ -210,6 +210,18 @@ package struct AgentFilesRecord: Sendable, Hashable, Codable {
     /// Files whose base lines Drakkar wrote into the copy between conflict markers (Update project), until
     /// a carry takes them: only these are checked for markers still in.
     package var marked: [String] = []
+    /// Paths the last carry of each direction set aside because a side could not read them or a folder
+    /// above them, by ``AgentFilesDirection/rawValue``.
+    ///
+    /// The record's tips move past such a carry all the same, so a later move of the commits does not
+    /// carry again what went. A check carries these paths alone once every side reads them, and nothing else:
+    /// edits made after the merge stay for the next one, except inside a folder set aside, whose files at
+    /// the merge are unknown.
+    ///
+    /// An older Drakkar does not know the key and drops it on its next write of the record. Nothing is lost
+    /// then: the snapshot keeps the old version, so the change still shows in Review and goes with the next
+    /// merge.
+    package var skipped: [String: [String]] = [:]
 
     package static let currentVersion = 1
     /// Folder of the record and the snapshot inside the copy's gitdir.
@@ -238,7 +250,7 @@ package struct AgentFilesRecord: Sendable, Hashable, Codable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case version, agent, base, roots, copyTip, baseTip, aheadTip, conflicts, marked
+        case version, agent, base, roots, copyTip, baseTip, aheadTip, conflicts, marked, skipped
     }
 
     // The shell script that makes agent copies writes only some fields.
@@ -253,6 +265,7 @@ package struct AgentFilesRecord: Sendable, Hashable, Codable {
         aheadTip = try container.decodeIfPresent(String.self, forKey: .aheadTip)
         conflicts = try container.decodeIfPresent([AgentFileConflict].self, forKey: .conflicts) ?? []
         marked = try container.decodeIfPresent([String].self, forKey: .marked) ?? []
+        skipped = try container.decodeIfPresent([String: [String]].self, forKey: .skipped) ?? [:]
     }
 
     /// The record in `data`; `nil` when it does not decode or comes from a newer Drakkar.
@@ -297,30 +310,76 @@ package struct AgentFilesCarry: Sendable, Hashable {
     package var isEmpty: Bool { carried.isEmpty && conflicts.isEmpty }
 }
 
+/// An agent file or folder one side could not read; a carry leaves it alone on every side.
+package struct AgentFileUnreadable: Sendable, Hashable {
+    /// Which of the three trees a carry compares.
+    package enum Side: String, Sendable, Hashable {
+        /// The workspace or agent copy.
+        case workspace
+        /// The folder its files go back to.
+        case base
+        /// Drakkar's own copy of what both last agreed on, in the copy's gitdir.
+        case snapshot
+    }
+
+    /// Path relative to the side's folder, such as `.claude/agents/reviewer.md`.
+    package var path: String
+    package var side: Side
+    /// The root of that side: the copy, its base or the snapshot.
+    package var folder: URL
+    /// Why, in the system's words.
+    package var reason: String
+
+    package init(path: String, side: Side, folder: URL, reason: String) {
+        self.path = path
+        self.side = side
+        self.folder = folder
+        self.reason = reason
+    }
+}
+
 /// A copy's agent files against its snapshot, for Review.
 package struct AgentFilesSummary: Sendable, Hashable {
     /// The folder they go back to.
     package var base: URL
     package var roots: [String]
     /// What the copy changed since the snapshot: what its merge would carry into the base.
+    ///
+    /// Nothing under an unreadable path is in it.
     package var copyChanges: [AgentFileChange]
     /// What the base changed since the snapshot: what merging the base into the copy would bring.
+    ///
+    /// Nothing under an unreadable path is in it.
     package var baseChanges: [AgentFileChange]
     package var conflicts: [AgentFileConflict]
+    /// The files and folders a side could not read, one entry per side, sorted by path.
+    package var unreadable: [AgentFileUnreadable]
 
     package init(
         base: URL,
         roots: [String],
         copyChanges: [AgentFileChange],
         baseChanges: [AgentFileChange],
-        conflicts: [AgentFileConflict]
+        conflicts: [AgentFileConflict],
+        unreadable: [AgentFileUnreadable] = []
     ) {
         self.base = base
         self.roots = roots
         self.copyChanges = copyChanges
         self.baseChanges = baseChanges
         self.conflicts = conflicts
+        self.unreadable = unreadable
     }
+}
+
+/// What a read of a copy's agent files against its snapshot found.
+package enum AgentFilesReading: Sendable, Hashable {
+    /// The copy has no record: its agent files are not synced.
+    case notSynced
+    /// The comparison itself broke: its record, git or the number of files; `reason` says which.
+    case failed(reason: String)
+    /// Every side was compared; files a side could not read are in ``AgentFilesSummary/unreadable``.
+    case read(AgentFilesSummary)
 }
 
 /// The three versions of a conflicted agent file; `nil` where that side has none.

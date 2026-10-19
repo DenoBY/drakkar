@@ -72,7 +72,8 @@ package final class AppStore {
     @ObservationIgnored var workspaceSettingsChanges: [AgentWorkspaceSettingsChange] = []
     /// Roots of the projects, normalized, whose "aren't set up" notice was shown since Drakkar started.
     @ObservationIgnored var notSetUpNoticed: Set<String> = []
-    /// The hook server lost its port, or listens again on a new one; one window shows it.
+    /// The hook server lost its port, listens again on a new one, or agents lost Drakkar's tools; one
+    /// window shows it.
     package internal(set) var hookNotice: HookServerNotice?
     /// A click on a sidebar row handed to the project that lists the row, which takes it with
     /// ``takeRowClick(in:)``.
@@ -114,6 +115,8 @@ package final class AppStore {
     @ObservationIgnored var launcher: Task<ClaudeLauncher?, Never>?
     /// True from an outage of the hook server until Restart listening brings it back.
     @ObservationIgnored var isHookServerDown = false
+    /// True once "claude can’t use Drakkar’s tools" was raised in this launch, shown or not.
+    @ObservationIgnored var toolsNoticeShown = false
     @ObservationIgnored var tasks: [Task<Void, Never>] = []
     @ObservationIgnored private var fetchTask: Task<Void, Never>?
     @ObservationIgnored private var saveTask: Task<Void, Never>?
@@ -192,6 +195,7 @@ package final class AppStore {
         }
         listenForHooks()
         listenForHookOutages()
+        listenForUnexpandedHeaders()
         listenForRegistry()
         listenForSettings()
         listenForNotifications()
