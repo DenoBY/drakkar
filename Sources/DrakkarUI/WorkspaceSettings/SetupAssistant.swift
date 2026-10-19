@@ -40,9 +40,19 @@ enum SetupAssistant {
         + "$DRAKKAR_LINKED_<PROJECT> (the path of that repository's copy); teardown runs after the link is gone "
         + "and does not, so it cleans up with this workspace's own variables only. "
         + "Keep every command idempotent (safe to run twice). "
+        + "A server or worker that setup starts must come back after the Mac or Docker restarts "
+        + "(e.g. docker run --restart unless-stopped); otherwise say which command starts it again. "
+        + "Teardown must also work while the shared services are stopped: start them for the cleanup "
+        + "and leave them as they were. "
+        + "Check whether the main checkout's own tests can reach its development database "
+        + "(e.g. phpunit.xml or the test config sets no test database); if they can, say so first in your answer. "
         + "If the project needs code or config changes to isolate workspaces (hardcoded database/connection names, "
         + "test config such as phpunit.xml, Redis flushes or prefixes, fixed ports), list the exact changes and ask "
-        + "before editing application code. Put helper scripts in .drakkar/."
+        + "before editing application code. Put helper scripts in .drakkar/. "
+        + "If .drakkar/ is not in git, add it to .git/info/exclude so it stays out of the changes, and keep it "
+        + "in \"copy\" so new workspaces get it. "
+        + "In your answer put first what the user must do or watch out for (busy ports, stopped services, "
+        + "risks), then how the setup works."
 
     /// `{"copy":[".env*"],"setup":null,"teardown":null}`: the arguments the tool takes, as they are now.
     private static func settingsJSON(_ current: WorkspaceSettingsSnapshot) -> String {
