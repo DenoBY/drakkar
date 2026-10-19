@@ -64,3 +64,17 @@ custom_rules:
     match_kinds: comment
     message: "CMT-2: use // or ///"
     severity: error
+  no_design_refs:
+    regex: "\\.dc\\.html\\b"
+    match_kinds:
+      - comment
+      - doccomment
+    message: "CMT-6: no mockup references in comments; describe the code"
+    severity: error
+  no_task_numbers:
+    regex: "\\b[BD][0-9]{2,3}\\b"
+    match_kinds:
+      - comment
+      - doccomment
+    message: "CMT-6: no task, bug or decision numbers in comments; describe the code"
+    severity: error
