@@ -53,11 +53,7 @@ final class PullRequestDialog {
     }
 
     private func updateButton() {
-        guard let store else { return }
         create.title = form.isDraft ? "Create draft PR" : "Create PR"
-        let pushFirst = facts.isPushed ? "" : "Push \(form.branchName), then "
-        create.toolTip =
-            store.github == .ready ? pushFirst + "gh pr create (⌘↵)" : "Sign in with gh auth login first"
         view.needsLayout = true
     }
 
