@@ -1010,6 +1010,27 @@ struct AgentFilesSyncTests {
         try FileManager.default.removeItem(at: file)
         #expect(await project.check(workspace) == .notSynced)
     }
+
+    @Test("A carry asked for on a copy whose record cannot be read says so, not that the copy has none")
+    func carryWithUnreadRecord() async throws {
+        let project = try await Project()
+        let workspace = try await project.workspace()
+        let (copy, base) = (workspace.path, project.base)
+        let gitdir = try #require(AgentFilesSync.linkedGitdir(of: copy))
+        let file = gitdir.appending(path: "\(AgentFilesRecord.folderName)/\(AgentFilesRecord.fileName)")
+        try Data("not a record".utf8).write(to: file)
+        let unread = AgentFilesError.failed("its agent files record could not be read")
+        let conflict = AgentFileConflict(path: Self.skill, direction: .toBase, reason: .bothChanged)
+        await #expect(throws: unread) { try await project.sync.carry(.toBase, copy: copy, base: base) }
+        await #expect(throws: unread) {
+            try await project.sync.resolve(conflict, choice: .useSource, copy: copy, base: base)
+        }
+        await #expect(throws: unread) { try await project.sync.joinIntoCopy([Self.skill], copy: copy, base: base) }
+        try FileManager.default.removeItem(at: file)
+        await #expect(throws: AgentFilesError.notSynced) {
+            try await project.sync.carry(.toBase, copy: copy, base: base)
+        }
+    }
 }
 
 /// A process runner that counts what it starts.

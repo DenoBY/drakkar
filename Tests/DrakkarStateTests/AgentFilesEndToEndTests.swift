@@ -315,6 +315,26 @@ struct AgentFilesEndToEndTests {
         return try JSONDecoder().decode(LSPAny.self, from: Data(result.text.utf8))
     }
 
+    @Test("A record that cannot be read keeps the base last read of it, and Carry now says it could not be read")
+    func unreadRecordKeepsLastRead() async throws {
+        let fixture = try await fixture()
+        let (project, workspace) = (fixture.project, fixture.workspace)
+        try await moveRecordElsewhere(fixture)
+        await refresh(project)
+        #expect(workspace.agentFilesElsewhere)
+
+        try await spoilRecord(of: workspace, in: fixture)
+        #expect(workspace.agentFilesElsewhere)
+        #expect(await project.carryAgentFiles(of: workspace, .toBase) == nil)
+        #expect(
+            project.notice
+                == .failure(
+                    title: "Agent files of \(workspace.name) not carried",
+                    detail: "its agent files record could not be read"
+                )
+        )
+    }
+
     @Test("workspace_info gives each agent file a side could not read with its side, absolute path and why")
     func workspaceInfoNamesUnreadableFiles() async throws {
         let fixture = try await fixture()

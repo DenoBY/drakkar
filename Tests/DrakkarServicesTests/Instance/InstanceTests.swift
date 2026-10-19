@@ -65,15 +65,23 @@ struct InstanceTests {
                 while !Task.isCancelled { _ = try? await runner.run(ProcessRequest(executable: "/usr/bin/true")) }
             }
         }
-        defer { starting.forEach { $0.cancel() } }
-        for _ in 0..<500 {
-            do {
+        var kept = 0
+        do {
+            for _ in 0..<500 {
                 guard case .owner = try InstanceLock.claim(temp.folder) else {
-                    Issue.record("a released lock kept the folder")
-                    return
+                    kept += 1
+                    continue
                 }
             }
+        } catch {
+            Issue.record(error)
         }
+        // Stopped before the test ends, so no launch of theirs reaches the tests that follow.
+        for task in starting {
+            task.cancel()
+            await task.value
+        }
+        #expect(kept == 0, "a released lock kept the folder")
     }
 
     @Test("The claim creates a missing data folder")
