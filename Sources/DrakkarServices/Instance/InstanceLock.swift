@@ -34,6 +34,9 @@ package final class InstanceLock: Sendable {
     }
 
     deinit {
+        // Unlocked before the close: a process this one is spawning shares the descriptor until its exec
+        // drops it, and a close alone leaves the folder held until then.
+        flock(descriptor, LOCK_UN)
         close(descriptor)
     }
 
