@@ -156,7 +156,7 @@ package struct LocalWorkspaceFileTools: WorkspaceFileTools {
         let result = try await runner.run(
             ProcessRequest(
                 executable: "git",
-                arguments: ["-c", "core.quotepath=off", "ls-files", "-z", "--", ":(literal)\(folder)"],
+                arguments: GitOptions.config + ["ls-files", "-z", "--", ":(literal)\(folder)"],
                 currentDirectory: project,
                 environment: ["GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0"],
                 timeout: .seconds(30)

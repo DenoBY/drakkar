@@ -33,38 +33,121 @@ package struct CLIGitHubClient: GitHubClient {
         }
     }
 
+    /// Opens the pull request with the REST API, its fields as JSON on stdin.
+    ///
+    /// Not `gh pr create`: it takes the title only as an argument, which Foundation passes decomposed
+    /// (`й` as `и` and a combining breve), and gh sends it so. The repository is the one `pr create`
+    /// would pick, from `gh repo view`, with its host.
     package func createPullRequest(_ draft: PullRequestDraft, in repository: URL) async throws -> PullRequest {
-        let created = try await gh(Self.createArguments(draft), in: repository)
-        // `gh pr create` prints the URL of the new pull request as its last line.
-        let url = created.stdoutText.split(whereSeparator: \.isNewline).last.map(String.init) ?? ""
+        let viewed = try await gh(Self.repositoryArguments, in: repository)
+        let target = try Self.decode(TargetRepository.self, from: viewed.stdout, command: "repo view")
+        guard let host = target.url.host(), !target.nameWithOwner.isEmpty else {
+            throw GitHubError.unexpectedOutput(command: "repo view")
+        }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        let fields = try encoder.encode(CreateFields(draft))
         do {
-            let viewed = try await gh(Self.viewArguments(url), in: repository)
-            return try Self.decode(PullRequest.self, from: viewed.stdout, command: "pr view")
-        } catch is CancellationError {
-            throw CancellationError()
-        } catch {
-            // The pull request is made: a failed read of it afterwards must not say it was not.
-            guard let made = Self.created(draft, at: url) else { throw error }
-            Self.log.error("gh pr view after create failed: \(String(describing: error), privacy: .private)")
+            let created = try await gh(
+                Self.createArguments(repository: target.nameWithOwner, host: host),
+                in: repository,
+                input: fields,
+                name: "api pulls"
+            )
+            return try Self.decode(CreatedPullRequest.self, from: created.stdout, command: "api pulls").pullRequest
+        } catch let error as GitHubError where Self.mayHaveCreated(error) {
+            // GitHub may have made it before the answer was lost; a retry would only hear it already exists.
+            guard let made = await openPullRequest(of: draft, in: repository, at: "\(host)/\(target.nameWithOwner)")
+            else { throw error }
+            Self.log.error("A pull request's create gave no answer; it was found by its branch")
             return made
         }
     }
 
-    /// The pull request `gh pr create` reported at `url`, as the draft describes it; `nil` when `url` is not
-    /// one of a pull request (`…/pull/12`).
-    static func created(_ draft: PullRequestDraft, at url: String) -> PullRequest? {
-        guard let link = URL(string: url), link.pathComponents.dropLast().last == "pull",
-            let number = Int(link.lastPathComponent)
+    /// Whether a create that failed so may have opened the pull request all the same.
+    ///
+    /// gh was stopped, or its answer could not be read. A refusal from the API, such as one that already
+    /// exists, opened nothing.
+    private static func mayHaveCreated(_ error: GitHubError) -> Bool {
+        switch error {
+        case .timedOut, .unexpectedOutput: true
+        default: false
+        }
+    }
+
+    /// The open pull request of the draft's head into its base in `target` (`host/owner/name`), `nil` when
+    /// there is none or it cannot be read.
+    private func openPullRequest(of draft: PullRequestDraft, in repository: URL, at target: String) async
+        -> PullRequest?
+    {
+        guard let found = try? await gh(Self.lookupArguments(head: draft.head, repository: target), in: repository),
+            let pullRequest = try? Self.decode(PullRequest.self, from: found.stdout, command: "pr view"),
+            pullRequest.state == .open, pullRequest.base == draft.base
         else { return nil }
-        return PullRequest(
-            number: number,
-            url: link,
-            title: draft.title,
-            state: .open,
-            isDraft: draft.isDraft,
-            base: draft.base,
-            head: draft.head
-        )
+        return pullRequest
+    }
+
+    /// The repository `gh repo view` names.
+    struct TargetRepository: Decodable {
+        /// `owner/name`.
+        var nameWithOwner: String
+        var url: URL
+    }
+
+    /// The request body of `POST /repos/{owner}/{repo}/pulls`.
+    struct CreateFields: Encodable {
+        var title: String
+        var body: String
+        /// The branch, `owner:branch` for a fork's.
+        var head: String
+        var base: String
+        var draft: Bool
+        // `gh pr create` lets maintainers edit a fork's branch unless told otherwise.
+        var maintainerCanModify = true
+
+        init(_ draft: PullRequestDraft) {
+            title = draft.title
+            body = draft.body
+            head = draft.head
+            base = draft.base
+            self.draft = draft.isDraft
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case title, body, head, base, draft
+            case maintainerCanModify = "maintainer_can_modify"
+        }
+    }
+
+    /// The REST API's answer to a created pull request.
+    struct CreatedPullRequest: Decodable {
+        struct Branch: Decodable {
+            var ref: String
+        }
+
+        var number: Int
+        var url: URL
+        var title: String
+        var draft: Bool
+        var base: Branch
+        var head: Branch
+
+        private enum CodingKeys: String, CodingKey {
+            case number, title, draft, base, head
+            case url = "html_url"
+        }
+
+        var pullRequest: PullRequest {
+            PullRequest(
+                number: number,
+                url: url,
+                title: title,
+                state: .open,
+                isDraft: draft,
+                base: base.ref,
+                head: head.ref
+            )
+        }
     }
 
     package func pullRequest(forBranch branch: String, head: String?, in repository: URL) async throws
@@ -117,20 +200,16 @@ package struct CLIGitHubClient: GitHubClient {
 
     static let authStatusArguments = ["auth", "status", "--hostname", "github.com"]
 
-    static func createArguments(_ draft: PullRequestDraft) -> [String] {
-        var arguments = [
-            "pr", "create",
-            "--base", draft.base,
-            "--head", draft.head,
-            "--title", draft.title,
-            "--body", draft.body,
-        ]
-        if draft.isDraft { arguments.append("--draft") }
-        return arguments
+    static let repositoryArguments = ["repo", "view", "--json", "nameWithOwner,url"]
+
+    /// The arguments that read the pull request of `head` in `repository` (`host/owner/name`).
+    static func lookupArguments(head: String, repository: String) -> [String] {
+        ["pr", "view", head, "--repo", repository, "--json", pullRequestFields]
     }
 
-    static func viewArguments(_ pullRequest: String) -> [String] {
-        ["pr", "view", pullRequest, "--json", pullRequestFields]
+    /// The arguments that create a pull request in `repository` (`owner/name`) on `host`, its fields on stdin.
+    static func createArguments(repository: String, host: String) -> [String] {
+        ["api", "repos/\(repository)/pulls", "--hostname", host, "--method", "POST", "--input", "-"]
     }
 
     /// How many pull requests of a branch name are looked through for the branch's own.
@@ -143,7 +222,7 @@ package struct CLIGitHubClient: GitHubClient {
 
     // MARK: - Running gh
 
-    private func request(_ arguments: [String], in repository: URL) -> ProcessRequest {
+    private func request(_ arguments: [String], in repository: URL, input: Data? = nil) -> ProcessRequest {
         ProcessRequest(
             executable: executable,
             arguments: arguments,
@@ -155,15 +234,27 @@ package struct CLIGitHubClient: GitHubClient {
                 "NO_COLOR": "1",
                 "GIT_TERMINAL_PROMPT": "0",
             ],
+            input: input,
             timeout: Self.timeout
         )
     }
 
-    private func gh(_ arguments: [String], in repository: URL) async throws -> ProcessResult {
-        let command = arguments.prefix(2).joined(separator: " ")
+    /// Runs gh and throws on its failure.
+    ///
+    /// - Parameters:
+    ///   - arguments: gh's arguments.
+    ///   - repository: The working copy gh runs in.
+    ///   - input: What gh reads on stdin.
+    ///   - name: How errors and the log name the command, the first two arguments when `nil`.
+    /// - Returns: gh's output.
+    /// - Throws: `GitHubError`.
+    private func gh(_ arguments: [String], in repository: URL, input: Data? = nil, name: String? = nil)
+        async throws -> ProcessResult
+    {
+        let command = name ?? arguments.prefix(2).joined(separator: " ")
         let result: ProcessResult
         do {
-            result = try await runner.run(request(arguments, in: repository))
+            result = try await runner.run(request(arguments, in: repository, input: input))
         } catch ProcessError.executableNotFound {
             throw GitHubError.notInstalled
         } catch ProcessError.timedOut {
@@ -175,13 +266,30 @@ package struct CLIGitHubClient: GitHubClient {
         if result.status == 4 { throw GitHubError.signedOut }
         guard result.succeeded else {
             let message =
-                result.stderrText.split(whereSeparator: \.isNewline)
+                Self.apiMessage(result.stdout)
+                ?? result.stderrText.split(whereSeparator: \.isNewline)
                 .first { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
                 .map(String.init) ?? ""
             Self.log.error("gh \(command, privacy: .public) failed: \(result.stderrText)")
             throw GitHubError.commandFailed(command: command, message: message)
         }
         return result
+    }
+
+    /// The error `gh api` printed as the API's JSON answer: its first detail, such as "A pull request
+    /// already exists for o:fix-login.", else its message; `nil` for anything else.
+    static func apiMessage(_ stdout: Data) -> String? {
+        struct Failure: Decodable {
+            struct Detail: Decodable {
+                var message: String?
+            }
+
+            var message: String?
+            var errors: [Detail]?
+        }
+        guard let failure = try? JSONDecoder().decode(Failure.self, from: stdout) else { return nil }
+        let detail = failure.errors?.lazy.compactMap(\.message).first { !$0.isEmpty }
+        return detail ?? failure.message.flatMap { $0.isEmpty ? nil : $0 }
     }
 
     private static func decode<T: Decodable>(_ type: T.Type, from data: Data, command: String) throws -> T {
