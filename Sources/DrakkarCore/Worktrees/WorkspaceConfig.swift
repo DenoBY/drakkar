@@ -45,6 +45,23 @@ package struct WorkspaceConfig: Sendable, Hashable, Codable {
         try JSONDecoder().decode(WorkspaceConfig.self, from: data)
     }
 
+    /// Returns true for a copy pattern that names the `.drakkar/` folder itself: `.drakkar`, `.drakkar/`,
+    /// `/.drakkar` or `/.drakkar/`.
+    ///
+    /// Drakkar brings `.drakkar/` into workspaces and agent copies itself, so the copy list leaves such a
+    /// pattern out.
+    package static func namesDrakkarFolder(_ pattern: String) -> Bool {
+        var trimmed = Substring(pattern.trimmingCharacters(in: .whitespaces))
+        if trimmed.hasPrefix("/") { trimmed = trimmed.dropFirst() }
+        if trimmed.hasSuffix("/") { trimmed = trimmed.dropLast() }
+        return trimmed == ".drakkar"
+    }
+
+    /// Returns `patterns` without those that name the `.drakkar/` folder (``namesDrakkarFolder(_:)``).
+    package static func withoutDrakkarFolder(_ patterns: [String]) -> [String] {
+        patterns.filter { !namesDrakkarFolder($0) }
+    }
+
     /// Returns the patterns of a `.worktreeinclude` file, in gitignore syntax.
     ///
     /// Blank lines and `#` comments are dropped; patterns, including `!` negations, are kept as written.

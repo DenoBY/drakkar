@@ -157,6 +157,9 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
     /// Covers every copy of the project, its workspaces and agent copies alike. A project saved by
     /// an earlier Drakkar has none and is asked once.
     package var languageServersAllowed: Bool
+    /// The user last chose Kept local for `.drakkar/`: "Move settings to the project?" starts on it, so
+    /// moving back and forth keeps the folder out of git as it was.
+    package var drakkarFolderKeptLocal: Bool
 
     // Fields came without a new version: an older Drakkar that drops them only loses those settings.
     // The hash-only `approvedCommandHashes` and `skippedCommandHashes` of earlier builds are not read:
@@ -165,7 +168,7 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
         case root, setupCommand, teardownCommand, copyPaths, approvedCommands, skippedCommands
         case workspaceNames, favouriteSessions, favouritesOnly, lastBranchType, hideSharedDatabaseWarning, flow
         case languageServersAllowed, favouriteBranches, unstarredBranches
-        case pendingCommands, commandsCheckScripts, workspaceSetupAnswered
+        case pendingCommands, commandsCheckScripts, workspaceSetupAnswered, drakkarFolderKeptLocal
     }
 
     package init(
@@ -186,7 +189,8 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
         flow: String? = nil,
         languageServersAllowed: Bool = false,
         favouriteBranches: [String] = [],
-        unstarredBranches: [String] = []
+        unstarredBranches: [String] = [],
+        drakkarFolderKeptLocal: Bool = false
     ) {
         self.root = root
         self.setupCommand = setupCommand
@@ -206,6 +210,7 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
         self.languageServersAllowed = languageServersAllowed
         self.favouriteBranches = favouriteBranches
         self.unstarredBranches = unstarredBranches
+        self.drakkarFolderKeptLocal = drakkarFolderKeptLocal
     }
 
     package init(from decoder: any Decoder) throws {
@@ -240,6 +245,9 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
             (try? container.decodeIfPresent(Bool.self, forKey: .languageServersAllowed)) ?? false
         favouriteBranches = (try? container.decodeIfPresent([String].self, forKey: .favouriteBranches)) ?? []
         unstarredBranches = (try? container.decodeIfPresent([String].self, forKey: .unstarredBranches)) ?? []
+        // Unreadable, the move dialog starts on Committed, as it does for a project never kept local.
+        drakkarFolderKeptLocal =
+            (try? container.decodeIfPresent(Bool.self, forKey: .drakkarFolderKeptLocal)) ?? false
     }
 
     /// True when there is nothing to keep.
@@ -248,7 +256,7 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
             && !commandsCheckScripts && !workspaceSetupAnswered && approvedCommands.isEmpty
             && skippedCommands.isEmpty && workspaceNames.isEmpty && favouriteSessions.isEmpty && !favouritesOnly
             && lastBranchType == nil && !hideSharedDatabaseWarning && flow == nil && !languageServersAllowed
-            && favouriteBranches.isEmpty && unstarredBranches.isEmpty
+            && favouriteBranches.isEmpty && unstarredBranches.isEmpty && !drakkarFolderKeptLocal
     }
 }
 

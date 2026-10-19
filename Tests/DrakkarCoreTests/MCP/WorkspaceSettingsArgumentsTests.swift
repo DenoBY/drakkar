@@ -85,4 +85,10 @@ struct WorkspaceSettingsArgumentsTests {
                 == .callTool(id: .number(1), name: "save_workspace_settings", arguments: ["copy": []])
         )
     }
+
+    @Test("The copy description says .drakkar/ is left out as the agent roots are")
+    func copyLeavesDrakkarOut() throws {
+        let tool = try #require(WorkspaceSettingsMCPTools.definitions().first)
+        #expect(String(describing: tool.inputSchema).contains("Drakkar brings them itself. So is .drakkar/."))
+    }
 }

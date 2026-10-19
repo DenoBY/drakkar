@@ -18,15 +18,22 @@ extension ProjectStore {
 
     /// Keeps `.drakkar/` out of git, or lets git see it again.
     ///
-    /// - Returns: False, with a notice, when `info/exclude` could not be written.
+    /// A folder git already tracks files in is never kept out: the line would only hide new files there.
+    ///
+    /// - Returns: False, with a notice, when `info/exclude` could not be written or git tracks the folder.
     @discardableResult
     package func setWorkspaceFileSharing(_ sharing: WorkspaceFileSharing) async -> Bool {
         guard let exclude = await excludeFile() else {
             notice = .failure(title: "Not changed", detail: "The git folder of \(project.name) was not found.")
             return false
         }
+        if sharing == .keptLocal, await drakkarFolder().isTracked == true {
+            notice = .failure(title: "Not changed", detail: Self.trackedFolderReason)
+            return false
+        }
         do {
             try await WorkspaceFiles.setExcluded(sharing == .keptLocal, excludeFile: exclude)
+            updatePreferences { $0.drakkarFolderKeptLocal = sharing == .keptLocal }
             return true
         } catch {
             notice = .failure(title: "Not changed", detail: Self.fileMessage(of: error))
@@ -34,8 +41,59 @@ extension ProjectStore {
         }
     }
 
+    /// Why Kept local is not offered for a `.drakkar/` git already tracks files in.
+    package static let trackedFolderReason = "Git already tracks files in .drakkar/, so it can’t be kept local."
+
+    /// What the project's `.drakkar/` holds, and whether git tracks any of it.
+    package func drakkarFolder() async -> DrakkarFolderFiles {
+        await services.workspaceFiles.drakkarFolder(in: project.root)
+    }
+
+    /// Keeps `.drakkar/` out of git while the settings are stored on this Mac.
+    ///
+    /// Adds `/.drakkar/` to `info/exclude` when there is no `.drakkar/workspace.json`, the folder has files
+    /// and git tracks none of them; once git tracks a file there, takes that exact line out again. Runs
+    /// when the project opens and after each save on this Mac. Only that line changes; every other line
+    /// of the file, the user's own `.drakkar` ones too, stays as it is.
+    ///
+    /// - Returns: The folder as it was read.
+    @discardableResult
+    package func keepDrakkarFolderOutOfGit() async -> DrakkarFolderFiles {
+        // The git folder first: the folder is read last, right before the line goes in, so a
+        // `workspace.json` written meanwhile is seen.
+        guard let exclude = await excludeFile() else { return await drakkarFolder() }
+        let folder = await drakkarFolder()
+        guard !folder.hasConfig else { return folder }
+        do {
+            switch folder.isTracked {
+            case false? where folder.hasFiles:
+                try await WorkspaceFiles.setExcluded(true, excludeFile: exclude)
+            case true?:
+                // Git tracks files there now: the line would hide every new script beside them.
+                try await WorkspaceFiles.removeDrakkarLine(excludeFile: exclude)
+            default:
+                break
+            }
+        } catch {
+            // The scripts then show as untracked in Review, which loses nothing.
+            Self.log.error("Keeping .drakkar out of git failed: \(String(describing: error), privacy: .private)")
+        }
+        return folder
+    }
+
+    /// Where "Move settings to the project?" starts: Kept local when the user last chose it, or keeps
+    /// `.drakkar/` out of git with a line of their own; Committed otherwise.
+    package func movingFolderSharing() async -> WorkspaceFileSharing {
+        if app?.preferences(for: project.root).drakkarFolderKeptLocal == true { return .keptLocal }
+        guard let exclude = await excludeFile() else { return .committed }
+        return await WorkspaceFiles.hasOwnDrakkarLine(excludeFile: exclude) ? .keptLocal : .committed
+    }
+
     /// Save as .drakkar/workspace.json…: writes Drakkar's setup, teardown and copy list to the
     /// repository.
+    ///
+    /// With `sharing`, `.drakkar/` is then kept out of git or let into it, as "Move settings to the
+    /// project?" chose; without, `info/exclude` stays as it is.
     ///
     /// A command waiting for Allow goes to the file in place of the user's own and keeps waiting: the
     /// preferences keep it and its author, and the file's pair, the user's other command included,
@@ -45,7 +103,7 @@ extension ProjectStore {
     ///
     /// - Returns: False, with a notice, when the file exists or could not be written.
     @discardableResult
-    package func saveWorkspaceFile() async -> Bool {
+    package func saveWorkspaceFile(sharing: WorkspaceFileSharing? = nil) async -> Bool {
         let settings = workspaceSettings()
         guard settings.source == .drakkar else { return false }
         let config = WorkspaceConfig(setup: settings.setup, teardown: settings.teardown, copy: settings.copy)
@@ -61,6 +119,8 @@ extension ProjectStore {
             notice = .failure(title: "Not saved", detail: Self.fileMessage(of: error))
             return false
         }
+        // The file is written either way; a failure here leaves a notice and the line as it was.
+        if let sharing { await setWorkspaceFileSharing(sharing) }
         guard settings.pending == nil, settings.isApproved else { return true }
         let commands = WorkspaceCommands(
             setup: config.setup,
@@ -81,7 +141,8 @@ extension ProjectStore {
     /// approved them as they are, still checked against `.drakkar/`'s scripts. Otherwise each command
     /// stays the user's only when it is the user's own text kept on this Mac, checked as it was; any
     /// other waits for Allow, never runs as the user's. The file is deleted only while it holds the
-    /// bytes read.
+    /// bytes read. Scripts in `.drakkar/` git does not track are kept out of git again
+    /// (``keepDrakkarFolderOutOfGit()``); tracked ones stay as they are.
     ///
     /// - Returns: False, with a notice and the preferences as they were, when the file could not be
     ///   read or deleted or changed meanwhile.
@@ -97,6 +158,8 @@ extension ProjectStore {
             notice = .failure(title: "Not moved", detail: Self.fileMessage(of: error))
             return false
         }
+        // Kept local is remembered, so moving to the project again starts on it.
+        let wasKeptLocal = await workspaceFileSharing() == .keptLocal
         let before = app?.preferences(for: project.root) ?? ProjectPreferences(root: project.root)
         let files = DrakkarFolder.fingerprints(in: project.root)
         let setup = WorkspaceConfig.normalizedCommand(config.setup)
@@ -153,6 +216,9 @@ extension ProjectStore {
             return false
         }
         setupCommand = app?.preferences(for: project.root).setupCommand
+        if wasKeptLocal { updatePreferences { $0.drakkarFolderKeptLocal = true } }
+        // Scripts git does not track stay on this Mac, out of git again; tracked ones stay in git.
+        await keepDrakkarFolderOutOfGit()
         workspaceConfigRevision += 1
         return true
     }

@@ -26,6 +26,38 @@ struct WorkspaceFilesTests {
         #expect(try String(contentsOf: exclude, encoding: .utf8) == "# mine\n/.worktrees/\n")
     }
 
+    @Test("Only the exact /.drakkar/ line Drakkar writes is removed; the user's own .drakkar lines stay and count")
+    func drakkarLineOnly() async throws {
+        let exclude = try folder().appending(path: "info/exclude")
+        try FileManager.default.createDirectory(
+            at: exclude.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        try Data("# mine\n/.drakkar/\n.drakkar/\n".utf8).write(to: exclude)
+        #expect(await WorkspaceFiles.hasOwnDrakkarLine(excludeFile: exclude))
+        try await WorkspaceFiles.removeDrakkarLine(excludeFile: exclude)
+        #expect(try String(contentsOf: exclude, encoding: .utf8) == "# mine\n.drakkar/\n")
+
+        try Data("/.drakkar/\n".utf8).write(to: exclude)
+        #expect(await !WorkspaceFiles.hasOwnDrakkarLine(excludeFile: exclude))
+    }
+
+    @Test("Edits of info/exclude made at once all land, one after another")
+    func excludeEditsInTurn() async throws {
+        let exclude = try folder().appending(path: "info/exclude")
+        let folders = (1...30).map { "f\($0)" }
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for name in folders {
+                group.addTask { try await WorkspaceFiles.excludeFolder(name, excludeFile: exclude) }
+            }
+            group.addTask { try await WorkspaceFiles.setExcluded(true, excludeFile: exclude) }
+            group.addTask { try await WorkspaceFiles.excludeClaudeWorktrees(excludeFile: exclude) }
+            try await group.waitForAll()
+        }
+        let lines = Set(try String(contentsOf: exclude, encoding: .utf8).split(separator: "\n").map(String.init))
+        #expect(lines == Set(folders.map { "/\($0)/" } + ["/.drakkar/", "/.claude/worktrees/"]))
+    }
+
     @Test("The agents' worktree folder is added once to info/exclude and vanishes from git status")
     func excludeClaudeWorktrees() async throws {
         let repo = try folder()

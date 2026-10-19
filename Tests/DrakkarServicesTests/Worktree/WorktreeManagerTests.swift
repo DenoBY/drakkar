@@ -323,6 +323,21 @@ struct WorktreeManagerTests {
         #expect(!project.repo.exists(".env", in: created.workspace.path))
     }
 
+    @Test("A .drakkar/ pattern in the copy list is left out; the workspace gets .drakkar/ as Drakkar copies it")
+    func drakkarFolderPatternDropped() async throws {
+        var project = try await project()
+        try project.repo.write(".drakkar/serve.sh", "serve\n")
+        try project.repo.write(".env", "SECRET=1\n")
+        project.preferences.copyPaths = [".env", ".drakkar/"]
+        #expect(
+            ProjectWorkspaceSettings.read(project: project.url, preferences: project.preferences).copy == [".env"]
+        )
+
+        let created = try await create(in: project)
+        #expect(project.repo.read(".drakkar/serve.sh", in: created.workspace.path) == "serve\n")
+        #expect(project.repo.exists(".env", in: created.workspace.path))
+    }
+
     // MARK: - Setup
 
     @Test("Setup typed in Drakkar runs with the workspace name and number in its environment")

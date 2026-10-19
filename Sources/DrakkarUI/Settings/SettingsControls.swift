@@ -338,6 +338,8 @@ struct SettingsOption: Identifiable {
     var note: String?
     /// What the choice means, under its label in the list.
     var detail: String?
+    /// False for a choice shown in `text-disabled` that a click does not pick.
+    var isEnabled = true
 }
 
 /// A dropdown field; its list opens under it, like the branch menu.
@@ -399,6 +401,7 @@ struct SettingsSelect: View {
                     ForEach(options) { option in
                         let isOn = option.id == current?.id
                         Button {
+                            guard option.isEnabled else { return }
                             isOpen = false
                             pick(option.id)
                         } label: {
@@ -411,7 +414,10 @@ struct SettingsSelect: View {
                                     )
                                 VStack(alignment: .leading, spacing: SettingsMetrics.menuDetailGap) {
                                     Text(option.label).font(compact ? fonts.field : fonts.body)
-                                        .foregroundStyle(Theme.Color.textPrimary.color)
+                                        .foregroundStyle(
+                                            (option.isEnabled ? Theme.Color.textPrimary : Theme.Color.textDisabled)
+                                                .color
+                                        )
                                         .lineLimit(1)
                                     if let detail = option.detail {
                                         Text(detail)
@@ -440,7 +446,8 @@ struct SettingsSelect: View {
                             )
                             .contentShape(Rectangle())
                         }
-                        .settingsButtonStyle()
+                        .settingsButtonStyle(enabled: option.isEnabled)
+                        .disabled(!option.isEnabled)
                     }
                 }
             }

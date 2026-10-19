@@ -5,7 +5,7 @@ import DrakkarState
 import Foundation
 
 /// A subagent's copy gets the project's copy list from the workspace it is made from, without setup
-/// (`WorkspaceSettings.dc.html`, block 2).
+/// (`WorkspaceSettings.dc.html`, block 2), with the workspace's `.drakkar/` that git does not see.
 ///
 /// The copy is made by the real `worktree-create` hook the app wrote, run as Claude Code runs it for a
 /// subagent with `isolation: worktree`: the input on stdin, the environment of the workspace's claude
@@ -20,7 +20,8 @@ enum AgentCopyFilesScenario {
     static let scenario = Scenario(
         summary:
             "A subagent's copy made by the real worktree-create hook from a workspace's claude gets vendor/ and "
-            + ".claude/settings.local.json of .worktreeinclude from that workspace, without setup"
+            + ".claude/settings.local.json of .worktreeinclude and the .drakkar/ scripts git does not see from that "
+            + "workspace, without setup"
     ) { s in
         let repo = try await s.prepare("Make shop whose .worktreeinclude names the ignored vendor/ and settings") {
             let repo = try await s.disk.makeGitRepository("shop")
@@ -31,6 +32,7 @@ enum AgentCopyFilesScenario {
             )
             try s.disk.write("<?php // lib\n", to: "vendor/lib/a.php", in: repo)
             try s.disk.write(settings, to: ".claude/settings.local.json", in: repo)
+            try s.disk.write("echo main\n", to: ".drakkar/serve.sh", in: repo)
             return repo
         }
         let window = try await s.openProject(repo)
@@ -62,6 +64,7 @@ enum AgentCopyFilesScenario {
 
         try await s.prepare("The workspace's own vendor/ gets a file main does not have") {
             try s.disk.write("only here\n", to: "vendor/workspace-only.txt", in: workspace.path)
+            try s.disk.write("echo workspace\n", to: ".drakkar/serve.sh", in: workspace.path)
         }
 
         var copy: URL?
@@ -84,6 +87,11 @@ enum AgentCopyFilesScenario {
                 try s.disk.read(".claude/settings.local.json", in: copy),
                 settings,
                 "the copy's .claude/settings.local.json"
+            )
+            try ScenarioCheckFailure.requireEqual(
+                try s.disk.read(".drakkar/serve.sh", in: copy),
+                "echo workspace\n",
+                "the copy's .drakkar/serve.sh, from the workspace it was made from"
             )
             let gitDir = try await s.disk.git(["rev-parse", "--path-format=absolute", "--git-dir"], in: copy)
             let marker = WorktreeMarkerStore.read(gitdir: URL(filePath: gitDir, directoryHint: .isDirectory))

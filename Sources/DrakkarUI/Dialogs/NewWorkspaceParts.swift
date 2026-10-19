@@ -60,12 +60,14 @@ final class FormSelect: Surface {
         didSet { background = isOpen ? Theme.Color.surfaceSelected : Theme.Color.surfaceTerminal }
     }
     private let icon: IconView?
-    private let name = TextLabel("", font: Typography.monoRow, color: Theme.Color.textPrimary)
+    private let name: TextLabel
     private let extra = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
     private let chevron = IconView(.chevronDown, size: NewWorkspaceMetrics.selectChevron, color: Theme.Color.textMuted)
 
-    init(icon: Icon? = nil, iconColor: RGBA = Theme.Color.textMuted) {
+    /// Creates a select; `font` is the value's, mono for branches and types.
+    init(icon: Icon? = nil, iconColor: RGBA = Theme.Color.textMuted, font: NSFont = Typography.monoRow) {
         self.icon = icon.map { IconView($0, size: NewWorkspaceMetrics.selectIcon, color: iconColor) }
+        name = TextLabel("", font: font, color: Theme.Color.textPrimary)
         self.iconColor = iconColor
         super.init(
             background: Theme.Color.surfaceTerminal,

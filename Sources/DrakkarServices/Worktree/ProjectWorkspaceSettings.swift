@@ -65,7 +65,8 @@ package struct ProjectWorkspaceSettings: Sendable, Hashable {
     ///
     /// With `.drakkar/workspace.json` present its commands are the project's, even when it leaves one
     /// out; else each command waiting for Allow in place of the user's, else Drakkar's own. The copy list is the file's `copy`,
-    /// else `.worktreeinclude`, else the preferences' list, else `WorkspaceConfig.defaultCopy`.
+    /// else `.worktreeinclude`, else the preferences' list, else `WorkspaceConfig.defaultCopy`, without
+    /// the patterns that name `.drakkar/`, which Drakkar brings itself.
     ///
     /// - Parameters:
     ///   - project: Root of the main checkout.
@@ -77,8 +78,11 @@ package struct ProjectWorkspaceSettings: Sendable, Hashable {
             .contents(atPath: project.appending(path: WorkspaceConfig.worktreeIncludePath).path(percentEncoded: false))
             .map { WorkspaceConfig.worktreeInclude($0.lossyUTF8) }
         let repositoryCopy = config?.copy ?? include
+        // `.drakkar/` comes along by itself: a pattern naming it would copy the folder Drakkar mirrors.
         var settings = ProjectWorkspaceSettings(
-            copy: repositoryCopy ?? preferences.copyPaths ?? WorkspaceConfig.defaultCopy,
+            copy: WorkspaceConfig.withoutDrakkarFolder(
+                repositoryCopy ?? preferences.copyPaths ?? WorkspaceConfig.defaultCopy
+            ),
             copyFromRepository: repositoryCopy != nil
         )
         if let config {

@@ -21,6 +21,9 @@ extension ProjectStore {
             if let exclude = try? await services.git.gitPath("info/exclude", in: root) {
                 try? await WorkspaceFiles.excludeClaudeWorktrees(excludeFile: exclude)
             }
+            // A project whose scripts sat in .drakkar/ before Drakkar kept them out of git, such as one set
+            // up by an earlier version, gets the line now.
+            await keepDrakkarFolderOutOfGit()
         } catch {
             // Not a plain folder: git failed (an unaccepted Xcode license, a timeout). A repository
             // stays one, an unchecked folder offers no git init, and git is asked again.

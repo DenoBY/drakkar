@@ -84,10 +84,16 @@ struct SetupAssistantPromptTests {
         #expect(prompt.contains("teardown runs after the link is gone and does not"))
     }
 
-    @Test("The request asks before editing code and puts helper scripts in .drakkar/")
+    @Test("The request asks before editing code and puts helper scripts in .drakkar/, out of copy, Drakkar's to carry")
     func asksBeforeEditing() {
         #expect(prompt.contains("list the exact changes and ask before editing application code"))
-        #expect(prompt.contains("Put helper scripts in .drakkar/ and leave .git/info/exclude alone"))
+        #expect(
+            prompt.contains(
+                "Put helper scripts in .drakkar/ and leave it out of \"copy\": Drakkar decides whether git sees it "
+                    + "and brings it into every workspace and agent copy. Never edit .git/info/exclude."
+            )
+        )
+        #expect(!prompt.contains("leave .git/info/exclude alone"))
         #expect(prompt.contains("idempotent"))
     }
 
