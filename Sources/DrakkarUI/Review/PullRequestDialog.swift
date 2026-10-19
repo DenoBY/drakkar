@@ -2,7 +2,7 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// Create pull request: pushes the workspace branch, then `gh pr create`.
+/// Create pull request: pushes the workspace branch, then opens the pull request through `gh`.
 ///
 /// A `ws-N` branch gets its one name here and on origin first, `type/slug` of the session title, and
 /// is renamed before the push; a branch with a name is pushed as it is.

@@ -1132,7 +1132,7 @@ extension ReviewStore {
         }
     }
 
-    /// Pushes the branch if needed, then opens the pull request with `gh pr create`.
+    /// Pushes the branch if needed, then opens the pull request through `gh`.
     ///
     /// A branch that is not pushed yet takes `remoteBranch` as its one name: the local branch is renamed
     /// to it first when it differs, after checking it is free here and on origin.

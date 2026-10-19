@@ -12,64 +12,97 @@ struct GitHubClientTests {
          "isDraft":true,"baseRefName":"main","headRefName":"fix-login"}
         """
 
-    @Test("Create arguments carry base, head, title and draft, and read the body from stdin")
-    func createArguments() {
-        let draft = PullRequestDraft(
-            base: "main",
-            head: "fix-login",
-            title: "Fix login",
-            body: "Body\nlines",
-            isDraft: true
-        )
-        #expect(
-            CLIGitHubClient.createArguments(draft) == [
-                "pr", "create", "--base", "main", "--head", "fix-login", "--title", "Fix login",
-                "--body-file", "-", "--draft",
-            ]
-        )
-    }
+    private static let repositoryJSON = #"{"nameWithOwner":"o/r","url":"https://github.example.com/o/r"}"#
 
-    @Test("Create opens the pull request, then reads it back by the printed URL")
+    private static let createdJSON = """
+        {"number":12,"html_url":"https://github.example.com/o/r/pull/12","title":"Вход: й","state":"open",
+         "draft":true,"base":{"ref":"main"},"head":{"ref":"fix-login"}}
+        """
+
+    @Test("Create sends the pull request to the repository and host gh picks, its fields as JSON on stdin")
     func create() async throws {
         let runner = FakeProcessRunner { request in
-            if request.arguments.starts(with: ["pr", "create"]) {
-                return ProcessResult(
-                    status: 0,
-                    stdout: Data("Creating pull request\nhttps://github.com/o/r/pull/12\n".utf8)
-                )
+            if request.arguments.starts(with: ["repo", "view"]) {
+                return ProcessResult(status: 0, stdout: Data(Self.repositoryJSON.utf8))
             }
-            return ProcessResult(status: 0, stdout: Data(Self.pullRequestJSON.utf8))
+            return ProcessResult(status: 0, stdout: Data(Self.createdJSON.utf8))
         }
-        let client = CLIGitHubClient(runner: runner)
-        let draft = PullRequestDraft(base: "main", head: "fix-login", title: "Fix login", body: "Новый вход: й")
-        let pullRequest = try await client.createPullRequest(draft, in: repository)
-        #expect(runner.requests.first?.input == Data("Новый вход: й".utf8))
-        #expect(pullRequest.number == 12)
-        #expect(pullRequest.isDraft)
-        #expect(pullRequest.head == "fix-login")
+        let draft = PullRequestDraft(base: "main", head: "fix-login", title: "Вход: й", body: "Новый ё", isDraft: true)
+        let pullRequest = try await CLIGitHubClient(runner: runner).createPullRequest(draft, in: repository)
         #expect(
-            runner.requests.last?.arguments == [
-                "pr", "view", "https://github.com/o/r/pull/12", "--json", CLIGitHubClient.pullRequestFields,
+            pullRequest
+                == PullRequest(
+                    number: 12,
+                    url: try #require(URL(string: "https://github.example.com/o/r/pull/12")),
+                    title: "Вход: й",
+                    state: .open,
+                    isDraft: true,
+                    base: "main",
+                    head: "fix-login"
+                )
+        )
+        #expect(
+            runner.requests.map(\.arguments) == [
+                CLIGitHubClient.repositoryArguments,
+                ["api", "repos/o/r/pulls", "--hostname", "github.example.com", "--method", "POST", "--input", "-"],
             ]
         )
+        let input = try #require(runner.requests.last?.input)
+        let fields = try #require(try JSONSerialization.jsonObject(with: input) as? [String: Any])
+        // Byte for byte: Swift's == on strings would take a decomposed й for the same letter.
+        #expect(Array((fields["title"] as? String ?? "").utf8) == Array("Вход: й".utf8))
+        #expect(Array((fields["body"] as? String ?? "").utf8) == Array("Новый ё".utf8))
+        #expect(fields["head"] as? String == "fix-login" && fields["base"] as? String == "main")
+        #expect(fields["draft"] as? Bool == true && fields["maintainer_can_modify"] as? Bool == true)
         #expect(runner.requests.allSatisfy { $0.executable == "gh" && $0.currentDirectory == repository })
         #expect(runner.requests.allSatisfy { $0.environment["GH_PROMPT_DISABLED"] == "1" })
     }
 
-    @Test("A pull request read back after create that fails still counts as made, from the printed URL")
-    func createdWithoutView() async throws {
-        let runner = FakeProcessRunner { request in
-            if request.arguments.starts(with: ["pr", "create"]) {
-                return ProcessResult(status: 0, stdout: Data("https://github.com/o/r/pull/12\n".utf8))
+    @Test("A refused create says why in the API's words: an existing pull request, a missing remote")
+    func createRefused() async {
+        let existing = FakeProcessRunner { request in
+            if request.arguments.starts(with: ["repo", "view"]) {
+                return ProcessResult(status: 0, stdout: Data(Self.repositoryJSON.utf8))
             }
-            return ProcessResult(status: 1, stderr: Data("HTTP 502\n".utf8))
+            let answer = """
+                {"message":"Validation Failed","errors":[{"resource":"PullRequest","code":"custom",
+                 "message":"A pull request already exists for o:fix-login."}],"status":"422"}
+                """
+            return ProcessResult(
+                status: 1,
+                stdout: Data(answer.utf8),
+                stderr: Data("gh: Validation Failed (HTTP 422)\n".utf8)
+            )
         }
-        let draft = PullRequestDraft(base: "main", head: "fix-login", title: "Fix login", body: "", isDraft: true)
-        let pullRequest = try await CLIGitHubClient(runner: runner).createPullRequest(draft, in: repository)
-        #expect(pullRequest.number == 12)
-        #expect(pullRequest.url.absoluteString == "https://github.com/o/r/pull/12")
-        #expect(pullRequest.state == .open && pullRequest.isDraft && pullRequest.base == "main")
-        #expect(CLIGitHubClient.created(draft, at: "Creating pull request") == nil)
+        let draft = PullRequestDraft(base: "main", head: "fix-login", title: "T", body: "")
+        await #expect(
+            throws: GitHubError.commandFailed(
+                command: "api pulls",
+                message: "A pull request already exists for o:fix-login."
+            )
+        ) {
+            try await CLIGitHubClient(runner: existing).createPullRequest(draft, in: repository)
+        }
+        let noRemote = FakeProcessRunner { _ in
+            ProcessResult(
+                status: 1,
+                stderr: Data(
+                    "none of the git remotes configured for this repository point to a known GitHub host\n".utf8
+                )
+            )
+        }
+        await #expect(
+            throws: GitHubError.commandFailed(
+                command: "repo view",
+                message: "none of the git remotes configured for this repository point to a known GitHub host"
+            )
+        ) {
+            try await CLIGitHubClient(runner: noRemote).createPullRequest(draft, in: repository)
+        }
+        let signedOut = FakeProcessRunner { _ in ProcessResult(status: 4) }
+        await #expect(throws: GitHubError.signedOut) {
+            try await CLIGitHubClient(runner: signedOut).createPullRequest(draft, in: repository)
+        }
     }
 
     @Test("Pull request for a branch: the branch's own, else the repository's latest, never a fork's by name")
