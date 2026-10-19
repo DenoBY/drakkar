@@ -84,15 +84,16 @@ struct ProcessRunnerTests {
         #expect(try await runner.run(request).status == 0)
     }
 
-    @Test("The script's file is the shell's first argument, private, and gone when the run ends")
+    @Test("The script's file comes after the shell's options, is private, and is gone when the run ends")
     func scriptFile() async throws {
-        var request = ProcessRequest(executable: "/bin/sh", arguments: ["one"])
-        request.script = #"printf '%s\n' "$0" "$1"; stat -f %Lp "$0""#
+        // `-e` reaches the shell as an option: the script stops at `false`.
+        var request = ProcessRequest(executable: "/bin/sh", arguments: ["-e"])
+        request.script = #"printf '%s\n' "$0"; stat -f %Lp "$0"; false; echo after"#
         let result = try await runner.run(request)
         let lines = result.stdoutText.split(separator: "\n").map(String.init)
-        try #require(lines.count == 3)
-        #expect(lines[1] == "one")
-        #expect(lines[2] == "600")
+        #expect(result.status == 1)
+        try #require(lines.count == 2)
+        #expect(lines[1] == "600")
         #expect(!FileManager.default.fileExists(atPath: lines[0]))
     }
 

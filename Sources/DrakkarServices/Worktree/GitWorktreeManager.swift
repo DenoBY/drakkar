@@ -390,12 +390,14 @@ package struct GitWorktreeManager: WorktreeManager {
         if let refusal = scripts.refusal {
             return (refusal, scripts.setAside)
         }
-        let request = ProcessRequest(
+        var request = ProcessRequest(
             executable: shell,
-            arguments: ["-l", "-c", command],
+            arguments: ["-l"],
             currentDirectory: place.workspace,
             environment: environment
         )
+        // A script file, not `-c`: Foundation would hand the shell `й` decomposed.
+        request.script = command
         return (await Self.outcome(of: request, runner: runner), scripts.setAside)
     }
 

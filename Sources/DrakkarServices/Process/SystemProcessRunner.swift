@@ -51,7 +51,7 @@ package struct SystemProcessRunner: ProcessRunner {
             }
             let process = Process()
             process.executableURL = executable
-            process.arguments = (script.map { [$0.path(percentEncoded: false)] } ?? []) + request.arguments
+            process.arguments = request.arguments + (script.map { [$0.path(percentEncoded: false)] } ?? [])
             process.environment = environment
             if let directory = request.currentDirectory {
                 process.currentDirectoryURL = directory
