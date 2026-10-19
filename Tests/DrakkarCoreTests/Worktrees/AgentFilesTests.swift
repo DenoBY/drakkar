@@ -104,6 +104,22 @@ struct AgentFilesTests {
         #expect(AgentFilesRecord.decode(Data(#"{"agent": "claude", "base": "/r", "version": 9}"#.utf8)) == nil)
     }
 
+    @Test("A conflict a newer Drakkar left with a reason this one does not know decodes as unknown")
+    func unknownReasonDecodes() throws {
+        let json = #"""
+            {"agent": "claude", "base": "/r", "version": 1,
+             "conflicts": [{"path": "CLAUDE.md", "direction": "toBase", "reason": "someday"},
+                           {"path": "x.md", "direction": "toBase", "reason": "markers"}]}
+            """#
+        let record = try #require(AgentFilesRecord.decode(Data(json.utf8)))
+        #expect(
+            record.conflicts == [
+                AgentFileConflict(path: "CLAUDE.md", direction: .toBase, reason: .unknown),
+                AgentFileConflict(path: "x.md", direction: .toBase, reason: .markers),
+            ]
+        )
+    }
+
     @Test("Changes list added, modified and deleted files by path")
     func changes() {
         let changes = AgentFileChange.changes(

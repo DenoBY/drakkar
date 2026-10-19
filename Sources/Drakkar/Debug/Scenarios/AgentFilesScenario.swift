@@ -9,7 +9,8 @@ import Foundation
 /// "Agent files updated: 1" (`Git.dc.html`, "Агентские файлы идут с merge").
 ///
 /// A new edit not carried waits for "Delete this work too" in Delete; a Merge with Delete of a workspace
-/// whose agent files cannot be read keeps it, and its notice opens it in Review.
+/// whose agent files cannot be read keeps it, and its notice opens it in Review. A file merged in a
+/// terminal with conflict markers still in stays out of main until they are settled.
 enum AgentFilesScenario {
     static let file = "CLAUDE.md"
     static let original = "# Shop\n\n## Tests\n- Run the tests before you say done.\n"
@@ -20,7 +21,8 @@ enum AgentFilesScenario {
             "⌘N asks Set up workspaces for shop?, Nothing to set up makes it; the workspace edits its own CLAUDE.md: "
             + "Review lists it under AGENT FILES, one closed row beside code until clicked; Carry agent files takes it "
             + "to main; "
-            + "Delete of a new edit needs the tick; Merge with Delete keeps a workspace whose agent files cannot be read"
+            + "Delete of a new edit needs the tick; Merge with Delete keeps a workspace whose agent files cannot be read; "
+            + "conflict markers merged in a terminal stay out of main until settled"
     ) { s in
         let repo = try await s.prepare("Make shop that keeps \(file) out of git, with a \(file)") {
             let repo = try await s.disk.makeGitRepository("shop")
@@ -90,6 +92,7 @@ enum AgentFilesScenario {
 
         try await deleteWithEdits(made, repo: repo, window: window, s: s)
         try await keptAfterMerge(repo: repo, window: window, project: project, s: s)
+        try await markersStayOut(repo: repo, window: window, project: project, s: s)
     }
 
     static let ignore = ".gitignore"
@@ -207,6 +210,78 @@ enum AgentFilesScenario {
             try s.user.press(try s.ui.button("Open in Review", in: window))
         } expect: {
             try ScenarioCheckFailure.requireEqual(project.mode, .review, "the mode")
+        }
+    }
+
+    static let mains = "# Shop\n\n## Tests\n- Run the tests in CI.\n"
+    static let workspaces = "# Shop\n\n## Tests\n- Run the tests on save.\n"
+    static let settled = "# Shop\n\n## Tests\n- Run the tests on save and in CI.\n"
+
+    /// A workspace merged into main with git in a terminal while main's lines still sit between conflict
+    /// markers in its `CLAUDE.md`: main keeps its own, Review says why without Update project, and once
+    /// claude settles the markers Carry agent files takes the file.
+    private static func markersStayOut(repo: URL, window: NSWindow, project: ProjectStore, s: ScenarioContext)
+        async throws
+    {
+        try await s.step("Press ⌘1 (Workspaces)") {
+            try s.user.press("1", .command, in: window)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
+        }
+        let known = Set(project.workspaces.map(\.path))
+        var workspace: WorkspaceModel?
+        try await s.step("Press ⌘N (claude in a new workspace)", within: .seconds(30)) {
+            try s.user.press("n", .command, in: window)
+        } expect: {
+            let fresh = project.workspaces.first { !known.contains($0.path) && s.disk.exists($0.path) }
+            let made = try s.found(fresh, "a new workspace", got: "none")
+            try s.check(made.syncsAgentFiles, "its own agent files, synced", got: "not synced yet")
+            workspace = made
+        }
+        let made = try s.found(workspace, "the new workspace")
+        let main = try await s.disk.currentBranch(of: repo)
+        try await s.prepare("main and claude in \(made.name) change one line of \(file); main merged in a terminal") {
+            try s.disk.write(mains, to: file, in: repo)
+            try s.disk.write(workspaces, to: file, in: made.path)
+            try await s.disk.commit("Add the checkout", writing: ["checkout.txt": "checkout\n"], in: made.path)
+            try await s.disk.commit("Main moves on", writing: ["main.txt": "main\n"], in: repo)
+            _ = try await s.disk.git(["merge", "--quiet", "--no-edit", main], in: made.path)
+            await project.refreshGit()
+        }
+
+        try await s.step("Look at \(file) in \(made.name)", within: .seconds(30)) {
+        } expect: {
+            let joined = try s.disk.read(file, in: made.path)
+            try s.check(ConflictMarkers.wholeConflict(in: joined), "main's lines between markers", got: joined)
+        }
+
+        try await s.prepare("\(made.name) merged into main with git in a terminal, the markers still in") {
+            let branch = try s.found(made.branch, "the workspace's branch")
+            _ = try await s.disk.git(["merge", "--quiet", "--no-edit", branch], in: repo)
+            await project.refreshGit()
+        }
+
+        try await s.step("Press ⌘3 (Review of the workspace)", within: .seconds(30)) {
+            try s.user.press("3", .command, in: window)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(project.mode, .review, "the mode")
+            _ = try s.ui.label("Not carried: \(file) still has conflict markers", in: window)
+            try s.check((try? s.ui.button("Update project", in: window)) == nil, "no Update project", got: "shown")
+            try ScenarioCheckFailure.requireEqual(try s.disk.read(file, in: repo), mains, "main's \(file)")
+        }
+        await s.shot("markers-not-carried", of: window)
+
+        try await s.prepare("claude in \(made.name) settles the markers") {
+            try s.disk.write(settled, to: file, in: made.path)
+        }
+
+        var sawNotice = false
+        try await s.step("Click Carry agent files") {
+            try s.user.press(try s.ui.button("Carry agent files", in: window))
+        } expect: {
+            if !s.ui.labels("Agent files updated: 1", in: window).isEmpty { sawNotice = true }
+            try ScenarioCheckFailure.requireEqual(try s.disk.read(file, in: repo), settled, "main's \(file)")
+            try s.check(sawNotice, "the notice “Agent files updated: 1”", got: "none yet")
         }
     }
 

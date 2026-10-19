@@ -115,11 +115,14 @@ package enum AgentFilesDirection: String, Sendable, Hashable, Codable {
     case fromBase
 }
 
-/// An agent file that could not be carried because both sides changed it.
+/// An agent file that could not be carried: both sides changed it, or it is not fit to go.
 package struct AgentFileConflict: Sendable, Hashable, Codable {
     package enum Reason: String, Sendable, Hashable, Codable {
         /// Both sides changed the same lines.
         case bothChanged
+        /// The copy's file still holds a conflict Drakkar's join wrote there (``AgentFilesRecord/marked``):
+        /// its markers would land in the base.
+        case markers
         /// One side deleted the file, the other changed it.
         case deletedOnOneSide
         /// Both changed a file carried whole: binary, larger than ``AgentFileSet/textLimit`` or a link.
@@ -128,6 +131,14 @@ package struct AgentFileConflict: Sendable, Hashable, Codable {
         case throughLink
         /// It changed on disk while it was being carried.
         case changedMeanwhile
+        /// A reason a newer Drakkar wrote, which this one does not know.
+        case unknown
+
+        // A record a newer Drakkar wrote still decodes: an open conflict is never taken for none.
+        package init(from decoder: any Decoder) throws {
+            let raw = try decoder.singleValueContainer().decode(String.self)
+            self = Self(rawValue: raw) ?? .unknown
+        }
     }
 
     /// Path relative to the checkout, such as `.claude/skills/build/SKILL.md`.

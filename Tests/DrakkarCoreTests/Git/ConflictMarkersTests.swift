@@ -57,4 +57,24 @@ struct ConflictMarkersTests {
         #expect(!ConflictMarkers.wholeConflict(in: ">>>>>>> a\n=======\n<<<<<<< b\n"))
         #expect(!ConflictMarkers.wholeConflict(in: "<<<<<<<x\n=======\n>>>>>>>\n"))
     }
+
+    @Test("A whole conflict with labels needs those labels; a quoted conflict of HEAD and a branch is none")
+    func labeledConflict() {
+        let joined = "a\n<<<<<<< ws-3\nmine\n||||||| agreed\nold\n=======\ntheirs\n>>>>>>> main\n"
+        #expect(ConflictMarkers.wholeConflict(in: joined, ours: "ws-3", theirs: "main"))
+        #expect(!ConflictMarkers.wholeConflict(in: joined, ours: "ws-4", theirs: "main"))
+        #expect(!ConflictMarkers.wholeConflict(in: joined, ours: "ws-3", theirs: "shop"))
+        let quoted = "```\n<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> branch\n```\n"
+        #expect(!ConflictMarkers.wholeConflict(in: quoted, ours: "ws-3", theirs: "main"))
+        #expect(!ConflictMarkers.wholeConflict(in: "<<<<<<< ws-3\nx\n>>>>>>> main\n", ours: "ws-3", theirs: "main"))
+    }
+
+    @Test("A file's bytes hold a labeled conflict whether or not they are UTF-8")
+    func labeledConflictInData() {
+        let joined = Data("<<<<<<< ws-3\nmine\n=======\ntheirs\n>>>>>>> main\n".utf8)
+        #expect(ConflictMarkers.wholeConflict(in: joined, ours: "ws-3", theirs: "main"))
+        let latin = Data([0xE9, 0x0A]) + joined
+        #expect(ConflictMarkers.wholeConflict(in: latin, ours: "ws-3", theirs: "main"))
+        #expect(!ConflictMarkers.wholeConflict(in: latin, ours: "ws-3", theirs: "shop"))
+    }
 }

@@ -162,6 +162,184 @@ struct AgentFilesSyncTests {
         #expect(try await project.sync.carry(.toBase, copy: second.path, base: project.base).isEmpty)
     }
 
+    /// A workspace whose skill and main's changed line four, after main was merged into it and main's
+    /// lines were joined into its skill between conflict markers, as the app does; the skill starts with
+    /// `lead` on both sides, such as a quoted conflict.
+    private static func joinedWorkspace(_ project: Project, lead: String = "") async throws -> Workspace {
+        try project.repo.write(Self.skill, lead + Self.lines)
+        let workspace = try await project.workspace()
+        try project.repo.write(Self.skill, lead + Self.edited("four", to: "main's"))
+        try project.repo.write(Self.skill, lead + Self.edited("four", to: "workspace's"), in: workspace.path)
+        try await project.commitWork(in: workspace)
+        _ = await project.check(workspace)
+        try project.repo.write("main.txt", "main\n")
+        try await project.repo.commitAll("main moves on")
+        try await project.repo.git("merge", "--quiet", "--no-edit", "main", in: workspace.path)
+        let brought = try #require(Self.carry(of: await project.check(workspace)))
+        let open = AgentFileConflict(path: Self.skill, direction: .fromBase, reason: .bothChanged)
+        #expect(brought.conflicts == [open])
+        _ = try await project.sync.resolve(open, choice: .joinIntoCopy, copy: workspace.path, base: project.base)
+        let joined = try #require(project.read(Self.skill, in: workspace.path))
+        let (ours, theirs) = (workspace.path.lastPathComponent, project.repo.url.lastPathComponent)
+        #expect(ConflictMarkers.wholeConflict(in: joined, ours: ours, theirs: theirs))
+        #expect(await project.sync.record(of: workspace.path)?.marked == [Self.skill])
+        return workspace
+    }
+
+    static let quoted = "Git writes:\n```\n<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> topic\n```\n"
+
+    @Test("Markers Drakkar joined in stay out of main even when main's skill quotes a conflict of its own")
+    func joinMarkersBesideQuotedConflict() async throws {
+        let project = try await Project()
+        let workspace = try await Self.joinedWorkspace(project, lead: Self.quoted)
+        try await project.mergeIntoMain(workspace)
+        let carry = try #require(Self.carry(of: await project.check(workspace)))
+        #expect(carry.conflicts == [AgentFileConflict(path: Self.skill, direction: .toBase, reason: .markers)])
+        #expect(project.read(Self.skill) == Self.quoted + Self.edited("four", to: "main's"))
+
+        try project.repo.write(Self.skill, Self.quoted + Self.edited("four", to: "both"), in: workspace.path)
+        let settled = try await project.sync.carry(.toBase, copy: workspace.path, base: project.base)
+        #expect(settled.conflicts.isEmpty)
+        #expect(project.read(Self.skill) == Self.quoted + Self.edited("four", to: "both"))
+    }
+
+    @Test("Main's other lines merged into a skill that keeps the join's markers leave it marked: main stays clean")
+    func baseLinesKeepMarks() async throws {
+        let project = try await Project()
+        let workspace = try await Self.joinedWorkspace(project)
+        let mains = Self.edited("four", to: "main's").replacingOccurrences(of: "one\n", with: "ONE\n")
+        try project.repo.write(Self.skill, mains)
+        try project.repo.write("main.txt", "main again\n")
+        try await project.repo.commitAll("main moves on again")
+        try await project.repo.git("merge", "--quiet", "--no-edit", "main", in: workspace.path)
+        let brought = try #require(Self.carry(of: await project.check(workspace)))
+        #expect(brought.direction == .fromBase)
+        #expect(brought.merged == [Self.skill])
+        let joined = try #require(project.read(Self.skill, in: workspace.path))
+        #expect(joined.hasPrefix("ONE\n") && joined.contains("<<<<<<< "))
+        #expect(await project.sync.record(of: workspace.path)?.marked == [Self.skill])
+
+        try project.repo.write("more.txt", "more\n", in: workspace.path)
+        try await project.repo.commitAll("more work", in: workspace.path)
+        _ = await project.check(workspace)
+        try await project.mergeIntoMain(workspace)
+        let carry = try #require(Self.carry(of: await project.check(workspace)))
+        #expect(carry.conflicts == [AgentFileConflict(path: Self.skill, direction: .toBase, reason: .markers)])
+        #expect(project.read(Self.skill)?.contains("<<<<<<<") == false)
+    }
+
+    @Test("A marked skill grown past the text limit with the join's markers still in stays out of main")
+    func largeMarkedFileStays() async throws {
+        let project = try await Project()
+        let workspace = try await Self.joinedWorkspace(project)
+        let joined = try #require(project.read(Self.skill, in: workspace.path))
+        let padding = String(repeating: "x", count: AgentFileSet.textLimit) + "\n"
+        try project.repo.write(Self.skill, joined + padding, in: workspace.path)
+        let now = try await project.sync.carry(.toBase, copy: workspace.path, base: project.base)
+        #expect(now.conflicts == [AgentFileConflict(path: Self.skill, direction: .toBase, reason: .markers)])
+        #expect(project.read(Self.skill) == Self.edited("four", to: "main's"))
+    }
+
+    @Test("A new skill quoting a conflict in a code block is carried like any other")
+    func newSkillQuotingConflictCarries() async throws {
+        let project = try await Project()
+        let workspace = try await project.workspace()
+        let merges = ".claude/skills/merges/SKILL.md"
+        try project.repo.write(merges, Self.quoted, in: workspace.path)
+        try await project.commitWork(in: workspace)
+        _ = await project.check(workspace)
+        try await project.mergeIntoMain(workspace)
+        let carried = try #require(Self.carry(of: await project.check(workspace)))
+        #expect(carried.conflicts.isEmpty)
+        #expect(carried.carried == [AgentFileChange(path: merges, kind: .added)])
+        #expect(project.read(merges) == Self.quoted)
+    }
+
+    @Test("A record that does not decode, such as one a newer Drakkar wrote, leaves the copy's edits unread")
+    func undecodableRecordIsUnread() async throws {
+        let project = try await Project()
+        let workspace = try await project.workspace()
+        try project.repo.write(Self.skill, Self.edited("five", to: "kept"), in: workspace.path)
+        let gitdir = try #require(AgentFilesSync.linkedGitdir(of: workspace.path))
+        let file = gitdir.appending(path: "\(AgentFilesRecord.folderName)/\(AgentFilesRecord.fileName)")
+        try Data(#"{"agent": "claude", "base": "/r", "version": 9}"#.utf8).write(to: file)
+        await #expect(throws: AgentFilesError.self) { try await project.sync.copyChanges(of: workspace.path) }
+        try FileManager.default.removeItem(at: file)
+        #expect(try await project.sync.copyChanges(of: workspace.path) == nil)
+    }
+
+    @Test("A workspace merged in a terminal with markers left in its skill leaves main's as it is; settled, it goes")
+    func markersStayOutOfBase() async throws {
+        let project = try await Project()
+        let workspace = try await Self.joinedWorkspace(project)
+        let joined = try #require(project.read(Self.skill, in: workspace.path))
+
+        try await project.mergeIntoMain(workspace)
+        let carry = try #require(Self.carry(of: await project.check(workspace)))
+        let conflict = AgentFileConflict(path: Self.skill, direction: .toBase, reason: .markers)
+        #expect(carry.carried.isEmpty)
+        #expect(carry.conflicts == [conflict])
+        #expect(project.read(Self.skill) == Self.edited("four", to: "main's"))
+        let record = try #require(await project.sync.record(of: workspace.path))
+        #expect(record.conflicts == [conflict])
+        #expect(record.marked == [Self.skill])
+        let versions = try #require(await project.sync.versions(of: Self.skill, copy: workspace.path))
+        #expect(versions.snapshot == Data(Self.edited("four", to: "main's").utf8))
+        #expect(versions.copy == Data(joined.utf8))
+
+        // Taking the workspace's or carrying now writes nothing while the markers are in.
+        let base = project.base
+        let taken = try await project.sync.resolve(conflict, choice: .useSource, copy: workspace.path, base: base)
+        #expect(taken.conflicts == [conflict])
+        let now = try await project.sync.carry(.toBase, copy: workspace.path, base: project.base)
+        #expect(now.carried.isEmpty)
+        #expect(now.conflicts == [conflict])
+        #expect(project.read(Self.skill) == Self.edited("four", to: "main's"))
+
+        try project.repo.write(Self.skill, Self.edited("four", to: "both"), in: workspace.path)
+        let settled = try await project.sync.resolve(conflict, choice: .retry, copy: workspace.path, base: base)
+        #expect(settled.conflicts.isEmpty)
+        #expect(settled.carried == [AgentFileChange(path: Self.skill, kind: .modified)])
+        #expect(project.read(Self.skill) == Self.edited("four", to: "both"))
+        #expect(await project.sync.record(of: workspace.path)?.marked == [])
+    }
+
+    @Test("Markers left in a skill are not merged into main's edit of other lines; settled, both edits join")
+    func markersNotMergedIntoBase() async throws {
+        let project = try await Project()
+        let workspace = try await Self.joinedWorkspace(project)
+        let mains = Self.edited("four", to: "main's").replacingOccurrences(of: "one\n", with: "ONE\n")
+        try project.repo.write(Self.skill, mains)
+
+        let now = try await project.sync.carry(.toBase, copy: workspace.path, base: project.base)
+        #expect(now.conflicts == [AgentFileConflict(path: Self.skill, direction: .toBase, reason: .markers)])
+        #expect(project.read(Self.skill) == mains)
+
+        try project.repo.write(Self.skill, Self.edited("four", to: "both"), in: workspace.path)
+        let settled = try await project.sync.carry(.toBase, copy: workspace.path, base: project.base)
+        #expect(settled.conflicts.isEmpty)
+        #expect(settled.merged == [Self.skill])
+        let both = Self.edited("four", to: "both").replacingOccurrences(of: "one\n", with: "ONE\n")
+        #expect(project.read(Self.skill) == both)
+    }
+
+    @Test("A document whose agreed version quotes a whole conflict still carries")
+    func quotedConflictCarries() async throws {
+        let quoted = "# Merges\n<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> branch\nEnd\n"
+        let project = try await Project()
+        try project.repo.write("CLAUDE.md", quoted)
+        let workspace = try await project.workspace()
+        let edited = quoted.replacingOccurrences(of: "End\n", with: "The end\n")
+        try project.repo.write("CLAUDE.md", edited, in: workspace.path)
+        try await project.commitWork(in: workspace)
+        _ = await project.check(workspace)
+        try await project.mergeIntoMain(workspace)
+        let carried = try #require(Self.carry(of: await project.check(workspace)))
+        #expect(carried.conflicts.isEmpty)
+        #expect(carried.carried == [AgentFileChange(path: "CLAUDE.md", kind: .modified)])
+        #expect(project.read("CLAUDE.md") == edited)
+    }
+
     @Test("A fast-forward merge in a terminal that Drakkar never saw coming is still detected")
     func fastForwardFromTerminal() async throws {
         let project = try await Project()

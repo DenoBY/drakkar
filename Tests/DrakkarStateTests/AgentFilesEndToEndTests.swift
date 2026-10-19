@@ -274,6 +274,37 @@ struct AgentFilesEndToEndTests {
         #expect(read(Self.skill, in: repo) == "one\nmain's\nthree\nfour\n")
     }
 
+    @Test("Merged into main in a terminal with main's lines still between markers, the skill stays out of main")
+    func markersStayOutOfMain() async throws {
+        let fixture = try await fixture()
+        let (disk, project, workspace) = (fixture.disk, fixture.project, fixture.workspace)
+        let repo = disk.repo()
+        try disk.write(Self.skill, "one\nmain's\nthree\nfour\n", in: repo)
+        try disk.write(Self.skill, "one\nworkspace's\nthree\nfour\n", in: workspace.path)
+        try disk.write("main.txt", "main\n", in: repo)
+        try await disk.commitAll("main work", in: repo)
+        try await commitWork(fixture)
+        _ = try await disk.git("merge", "--quiet", "--no-edit", project.mainName, in: workspace.path)
+        await refresh(project)
+        #expect(read(Self.skill, in: workspace.path)?.contains("<<<<<<<") == true)
+
+        _ = try await disk.git("merge", "--quiet", "--no-edit", try #require(workspace.branch), in: repo)
+        await refresh(project)
+        let conflict = AgentFileConflict(path: Self.skill, direction: .toBase, reason: .markers)
+        #expect(read(Self.skill, in: repo) == "one\nmain's\nthree\nfour\n")
+        #expect(workspace.agentFileConflicts == [conflict])
+        #expect(project.agentFilesCarry?.carry.conflicts == [conflict])
+        #expect(
+            AgentFileWording.notCarriedLine(conflict, base: project.mainName)
+                == "SKILL.md not carried: it still has conflict markers"
+        )
+
+        try disk.write(Self.skill, "one\nboth\nthree\nfour\n", in: workspace.path)
+        await project.carryAgentFiles(of: workspace, .toBase)
+        #expect(workspace.agentFileConflicts.isEmpty)
+        #expect(read(Self.skill, in: repo) == "one\nboth\nthree\nfour\n")
+    }
+
     @Test("Delete of an unmerged workspace lists its agent-file edits and goes only with the tick, main untouched")
     func deleteUnmergedAsksForAgentFiles() async throws {
         let fixture = try await fixture()
