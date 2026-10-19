@@ -91,6 +91,14 @@ struct SetupAssistantPromptTests {
         #expect(!prompt.contains(".env from its example"))
     }
 
+    @Test("The request keeps background work off, makes the database optional and puts risks first in the answer")
+    func backgroundWorkAndAnswer() {
+        #expect(prompt.contains("Background work stays off in a workspace unless the user asks"))
+        #expect(prompt.contains("If the project uses a database, give each workspace"))
+        #expect(prompt.contains("\nYour answer\n- First what the user must do or watch out for"))
+        #expect(prompt.contains("whether the main checkout's own tests can reach its development database"))
+    }
+
     @Test("The request asks for a setup as simple and fast as the project allows")
     func simpleAndFast() {
         #expect(prompt.contains("Keep it as simple and fast as the project allows"))
