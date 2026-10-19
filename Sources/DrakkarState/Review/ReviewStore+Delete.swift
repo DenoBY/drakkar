@@ -554,14 +554,12 @@ extension ReviewStore {
         }
         let root = project.project.root
         let preferences = project.app?.preferences(for: root) ?? ProjectPreferences(root: root)
-        let result = await project.services.worktrees.remove(
+        let result = await project.removeWorktrees(
             plan: steps,
-            in: root,
             preferences: preferences,
             trash: TrashRequest(root: project.worktreeLayout?.root, batch: batch, mergedInto: mergedInto)
         )
         project.app?.trash.keep(result.trashed, batch: batch, link: link)
-        project.noteWorkspaceRemoved()
         await project.refreshGit()
         let gone = report(
             result,

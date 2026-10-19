@@ -187,7 +187,7 @@ extension ProjectStore {
         creatingWorkspaces.removeAll { $0.id == pending }
         reportProblems(of: created)
         holdTask(of: request, for: model)
-        finishSetup(created.setup, in: created.workspace.path, agent: agent, agentRuns: false)
+        finishSetup(created.setup, run: created.setupRun, in: created.workspace.path, agent: agent, agentRuns: false)
         noteSharedDatabase(in: created.workspace.path, agent: agent)
         scheduleRefresh()
         return model

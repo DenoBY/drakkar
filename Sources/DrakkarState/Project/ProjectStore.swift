@@ -138,6 +138,8 @@ package final class ProjectStore: Identifiable {
     @ObservationIgnored var mergeCheckTask: Task<Void, Never>?
     /// Merged children being removed, by normalized path, so two checks never remove one twice.
     @ObservationIgnored var removingMergedChildren: Set<String> = []
+    /// Workspaces whose removal plan, which runs their teardown, is under way, by normalized path.
+    @ObservationIgnored var runningTeardowns: Set<String> = []
     /// True while Clean up moves clean agents' copies to the trash, so two never run at once.
     @ObservationIgnored var isCleaningCopies = false
     /// Subagents' copies to check for removal, by normalized path; one task checks them in turn.

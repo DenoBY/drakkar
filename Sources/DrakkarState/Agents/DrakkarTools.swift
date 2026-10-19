@@ -3,7 +3,7 @@ import DrakkarServices
 import Foundation
 
 /// All of Drakkar's MCP tools behind one handler: the workspace tools, the flow tools and the
-/// workspace settings tool.
+/// workspace settings tools.
 @MainActor  // Spelled out: a nonisolated Sendable protocol would make the class nonisolated.
 final class DrakkarTools: MCPToolHandler {
     let workspaces: AgentWorkspaceBroker
@@ -13,7 +13,7 @@ final class DrakkarTools: MCPToolHandler {
     init(app: AppStore) {
         workspaces = AgentWorkspaceBroker(app: app)
         flows = FlowToolBroker(app: app)
-        workspaceSettings = WorkspaceSettingsToolBroker(app: app)
+        workspaceSettings = WorkspaceSettingsToolBroker(app: app, workspaces: workspaces)
     }
 
     func tools() async -> [MCPTool] {

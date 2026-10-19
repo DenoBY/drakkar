@@ -717,6 +717,22 @@ struct WorktreeManagerTests {
 
     // MARK: - Remove
 
+    @Test("A new workspace's setup comes with its run: command, start, duration, outcome and output")
+    func setupRun() async throws {
+        var project = try await project()
+        project.preferences.setupCommand = "echo preparing; echo broken >&2; exit 4"
+        let before = Date()
+        let created = try await create(in: project)
+        let run = try #require(created.setupRun)
+        #expect(run.command == "echo preparing; echo broken >&2; exit 4")
+        #expect(run.result == .failed(status: 4))
+        #expect(run.output == "preparing\nbroken")
+        #expect(run.started >= before.addingTimeInterval(-1) && (run.duration ?? -1) >= 0)
+
+        project.preferences.setupCommand = nil
+        #expect(try await create(in: project).setupRun == nil)
+    }
+
     @Test("A failed teardown is reported and the removal goes on; a kept branch is reported")
     func teardownFailureContinues() async throws {
         var project = try await project()
@@ -733,6 +749,9 @@ struct WorktreeManagerTests {
             trash: nil
         )
         #expect(result.steps.map(\.failed) == [true, false, false])
+        #expect(result.steps.first?.run?.result == .failed(status: 3))
+        #expect(result.steps.first?.run?.duration != nil)
+        #expect(result.steps.dropFirst().allSatisfy { $0.run == nil })
         #expect(result.steps.last?.outcome == .keptBranch(uniqueCommits: 2))
         #expect(!result.completed)
         #expect(!result.stopped)

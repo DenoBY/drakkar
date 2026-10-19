@@ -158,16 +158,18 @@ extension ReviewStore {
     ) async -> RemovalResult {
         let root = member.projectRoot
         guard let services = project?.services else { return RemovalResult(skipped: steps) }
-        let result = await services.worktrees.remove(
-            plan: steps,
-            in: root,
-            preferences: app.preferences(for: root),
-            // The workspace root is one setting for every project.
-            trash: TrashRequest(root: project?.worktreeLayout?.root, batch: batch)
-        )
-        let store = app.project(at: root)
-        store?.noteWorkspaceRemoved()
-        await store?.refreshGit()
+        // The workspace root is one setting for every project.
+        let trash = TrashRequest(root: project?.worktreeLayout?.root, batch: batch)
+        guard let store = app.project(at: root) else {
+            return await services.worktrees.remove(
+                plan: steps,
+                in: root,
+                preferences: app.preferences(for: root),
+                trash: trash
+            )
+        }
+        let result = await store.removeWorktrees(plan: steps, preferences: app.preferences(for: root), trash: trash)
+        await store.refreshGit()
         return result
     }
 

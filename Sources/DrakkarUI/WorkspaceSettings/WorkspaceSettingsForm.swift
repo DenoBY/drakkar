@@ -116,7 +116,7 @@ final class WorkspaceSettingsForm {
 
     /// True when `folder` has scripts git does not track and Drakkar keeps it out of git.
     static func carries(_ folder: DrakkarFolderFiles, isFromRepository: Bool, sharing: WorkspaceFileSharing) -> Bool {
-        folder.isUntracked && !folder.scripts.isEmpty && (!isFromRepository || sharing == .keptLocal)
+        folder.isCarried(inProjectFile: isFromRepository, keptLocal: sharing == .keptLocal)
     }
 
     private func finds(_ pattern: String) -> Bool {

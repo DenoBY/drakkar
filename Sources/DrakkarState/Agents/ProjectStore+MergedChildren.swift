@@ -264,14 +264,12 @@ extension ProjectStore {
         var stopped = false
         for (half, steps) in plans {
             let store = half.store
-            let result = await store.services.worktrees.remove(
+            let result = await store.removeWorktrees(
                 plan: steps,
-                in: store.project.root,
                 preferences: app.preferences(for: store.project.root),
                 trash: TrashRequest(root: store.worktreeLayout?.root, batch: batch, mergedInto: half.target.branch)
             )
             app.trash.keep(result.trashed, batch: batch, link: link)
-            store.noteWorkspaceRemoved()
             await store.refreshGit()
             if result.stopped {
                 stopped = true

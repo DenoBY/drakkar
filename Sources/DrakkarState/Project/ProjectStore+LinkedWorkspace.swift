@@ -234,7 +234,13 @@ extension ProjectStore {
                 store.adoptCreated(made.workspace, linkID: link.id, origin: origin, ports: made.ports)
                 store.reportProblems(of: made)
                 // The agent runs here; the other project only answers for its own setup.
-                store.finishSetup(made.setup, in: made.workspace.path, agent: agent, agentRuns: true)
+                store.finishSetup(
+                    made.setup,
+                    run: made.setupRun,
+                    in: made.workspace.path,
+                    agent: agent,
+                    agentRuns: true
+                )
                 store.scheduleRefresh()
             } else if let problem = Self.setupProblem(of: made) {
                 problems.append("\(repository): \(problem)")
@@ -256,7 +262,7 @@ extension ProjectStore {
         }
         reportProblems(of: primary)
         holdTask(of: request, for: model)
-        finishSetup(primary.setup, in: primary.workspace.path, agent: agent, agentRuns: false)
+        finishSetup(primary.setup, run: primary.setupRun, in: primary.workspace.path, agent: agent, agentRuns: false)
         scheduleRefresh()
         return model
     }

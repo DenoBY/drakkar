@@ -19,6 +19,14 @@ struct CommandPlace {
     let use: DrakkarFolderUse
 }
 
+/// A setup or teardown command that was to run: how it ended, the run the log keeps, and where the
+/// workspace's own `.drakkar/` went if it was moved aside first.
+struct RanCommand {
+    let outcome: SetupOutcome
+    let run: WorkspaceCommandRun
+    let setAside: SetAsideScripts?
+}
+
 /// How making a workspace's `.drakkar/` the main checkout's went.
 enum DrakkarFolderCopy: Equatable {
     /// The main checkout's is in place; `setAside` tells where the workspace's own went first, if anywhere.
