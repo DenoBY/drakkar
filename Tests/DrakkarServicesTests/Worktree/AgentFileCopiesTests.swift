@@ -267,7 +267,7 @@ struct AgentFileCopiesTests {
         let sync = AgentFilesSync(git: TempRepository.client)
         let base = AgentFilesBase(folder: repo.url, ref: "main")
         #expect(await sync.check(workspace, base: base, mergedTip: nil) == .notSynced)
-        #expect(await sync.summary(of: workspace) == nil)
+        #expect(await sync.summary(of: workspace) == .notSynced)
         try await TempRepository.client.removeWorktree(at: workspace, force: .dirty, in: repo.url)
         Self.expectMainIntact(repo)
     }

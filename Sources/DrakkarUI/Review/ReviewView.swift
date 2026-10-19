@@ -213,6 +213,8 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         fileList.showAgentFiles(
             agentFiles.files,
             conflicts: Set(agentFiles.conflicts.keys),
+            unreadable: agentFiles.unreadable,
+            failed: agentFiles.failure != nil,
             selected: selection?.file.path,
             notes: counts,
             drafts: draftHints,

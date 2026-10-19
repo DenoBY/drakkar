@@ -10,8 +10,6 @@ import DrakkarState
 /// A click puts the keyboard here: arrows move through the rows. The current row is bright while the tree
 /// has the keyboard and dim otherwise. A right-click on a row opens its menu. Folders start open and the
 /// folds are not kept.
-///
-/// ``isFlat`` lists the files without folder rows, each with its folder after the name: AGENT FILES.
 package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
     /// A file was clicked, or reached by the keyboard when `selectsOnMove` is on.
     var onSelect: ((String) -> Void)?
@@ -41,8 +39,8 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
     var onUnversionedFold: ((Bool) -> Void)?
     /// ↑ on the first row or ↓ on the last: the owner may move the keyboard to the row past that edge.
     var onPastEdge: ((TreeEdge) -> Void)?
-    /// Files without folder rows, in the order given, each with its folder in grey after the name.
-    var isFlat = false
+    /// Whether a folder row shows how many changed files are in it; AGENT FILES does not (`Git.dc.html`).
+    var countsFolderFiles = true
     /// Keys (``ReviewTreeRow/key``) of the closed folders.
     private var collapsed: Set<String> = []
     /// Keys of the UNVERSIONED group's folders already closed on arrival; they fold as the user leaves them.
@@ -67,6 +65,7 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
         var drafts: [String: String]
         var unversionedOpen: Bool
         var conflicts: Set<String>
+        var unreadable: Set<String>
     }
 
     /// Shows `files`, highlighting `selected`; `notes` counts notes per path.
@@ -78,6 +77,8 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
     ///   - drafts: The hint of the pencil of each path with a note draft, such as `Unsaved note on line 19`.
     ///   - unversionedOpen: True when the UNVERSIONED group shows its files.
     ///   - conflicts: Paths whose row says `conflict` in place of `+a −d`: agent files not carried.
+    ///   - unreadable: Paths whose row says `can’t read` in place of `+a −d`, in a grey name: agent files
+    ///     a side could not read.
     ///   - resetFolds: Opens every folder again, as for another commit.
     func show(
         _ files: [ReviewFile],
@@ -86,6 +87,7 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
         drafts: [String: String] = [:],
         unversionedOpen: Bool = false,
         conflicts: Set<String> = [],
+        unreadable: Set<String> = [],
         resetFolds: Bool = false
     ) {
         if resetFolds {
@@ -98,7 +100,8 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
             notes: notes,
             drafts: drafts,
             unversionedOpen: unversionedOpen,
-            conflicts: conflicts
+            conflicts: conflicts,
+            unreadable: unreadable
         )
         if shown == wanted, !resetFolds { return }
         if selected != shown?.selected {
@@ -139,10 +142,7 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
         let width = frame.width
         let current = cursor ?? shown.selected
         let highlight = hasKeyboard ? Theme.Color.surfaceSelected : Theme.Color.surfaceSelectedInactive
-        rows =
-            isFlat
-            ? shown.files.map { .file($0, depth: 0) }
-            : ReviewTree.groupedRows(shown.files, collapsed: collapsed, unversionedOpen: shown.unversionedOpen)
+        rows = ReviewTree.groupedRows(shown.files, collapsed: collapsed, unversionedOpen: shown.unversionedOpen)
         for row in rows {
             let view: NSView
             let key = row.key
@@ -154,7 +154,7 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
                     path: path,
                     name: name,
                     depth: depth,
-                    count: fileCount,
+                    count: countsFolderFiles ? fileCount : nil,
                     notes: inside.reduce(0) { $0 + (shown.notes[$1.path] ?? 0) },
                     open: !collapsed.contains(key),
                     highlight: lit
@@ -173,8 +173,7 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
                     depth: depth,
                     notes: shown.notes[file.path] ?? 0,
                     draft: shown.drafts[file.path],
-                    isConflict: shown.conflicts.contains(file.path),
-                    folder: isFlat ? file.folder : nil,
+                    mark: FileRow.Mark(file.path, conflicts: shown.conflicts, unreadable: shown.unreadable),
                     highlight: lit
                 )
                 fileRow.onSelect = { [weak self] in self?.pick(row, select: true, byClick: true) }
@@ -487,7 +486,8 @@ private class TreeRow: Surface {
     }
 }
 
-/// A folder row: chevron, folder icon, its name, notes and changed files at any depth in it.
+/// A folder row: chevron, folder icon, its name, notes and, unless `count` is `nil`, changed files at any
+/// depth in it.
 private final class FolderRow: TreeRow {
     var onToggle: (() -> Void)?
     var onSelect: (() -> Void)?
@@ -496,9 +496,9 @@ private final class FolderRow: TreeRow {
     private let icon = FileIconView(.folder)
     private let name: TextLabel
     private let notes: TextLabel?
-    private let count: TextLabel
+    private let count: TextLabel?
 
-    init(path: String, name: String, depth: Int, count: Int, notes: Int, open: Bool, highlight: RGBA?) {
+    init(path: String, name: String, depth: Int, count: Int?, notes: Int, open: Bool, highlight: RGBA?) {
         self.depth = depth
         chevron = IconView(
             open ? .chevronDown : .chevronRight,
@@ -508,10 +508,13 @@ private final class FolderRow: TreeRow {
         self.name = TextLabel(name, font: ReviewType.folder, color: Theme.Color.textPrimary)
         self.notes =
             notes > 0 ? TextLabel("● \(notes)", style: DesignTokens.Text.monoSmall, color: Theme.Color.accentText) : nil
-        self.count = TextLabel("\(count)", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+        self.count = count.map {
+            TextLabel("\($0)", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+        }
         super.init(background: highlight, cornerRadius: DesignTokens.Radius.sm)
-        [chevron, icon, self.name, self.count].forEach(addSubview)
+        [chevron, icon, self.name].forEach(addSubview)
         showsPointingHand = true
+        if let count = self.count { addSubview(count) }
         if let notes = self.notes { addSubview(notes) }
         setAccessibilityRole(.button)
         setAccessibilityLabel(path)
@@ -531,10 +534,12 @@ private final class FolderRow: TreeRow {
         place(icon, x: x, height: bounds.height)
         x += FileIcon.slot + gap
         var right = bounds.width - ReviewMetrics.fileRowPadding
-        right -= measured(count).width
-        place(count, x: right)
+        if let count {
+            right -= measured(count).width
+            place(count, x: right)
+        }
         if let notes {
-            right -= gap + measured(notes).width
+            right -= (count == nil ? 0 : gap) + measured(notes).width
             place(notes, x: right)
         }
         place(name, x: x, width: max(0, right - gap - x))
@@ -616,14 +621,30 @@ private final class GroupRow: TreeRow {
     }
 }
 
-/// A file row: file icon, name in the colour of its change, its folder in a flat list, the pencil of a note
-/// draft, notes, `+a −d`.
+/// A file row: file icon, name in the colour of its change, the pencil of a note draft, notes, `+a −d`.
 private final class FileRow: TreeRow {
+    /// What an agent file's row says in place of `+a −d`.
+    enum Mark {
+        case counts
+        /// Not carried: the base changed the same lines.
+        case conflict
+        /// A side could not read it: what changed is unknown, so the name is grey.
+        case unreadable
+
+        init(_ path: String, conflicts: Set<String>, unreadable: Set<String>) {
+            if unreadable.contains(path) {
+                self = .unreadable
+            } else if conflicts.contains(path) {
+                self = .conflict
+            } else {
+                self = .counts
+            }
+        }
+    }
+
     var onSelect: (() -> Void)?
     private let icon: FileIconView
     private let name: TextLabel
-    /// The folder after the name, losing its start first when the row is narrow.
-    private let folder: TextLabel?
     private let draft: DraftMark?
     private let notes: TextLabel?
     private let stat: TextLabel
@@ -634,24 +655,22 @@ private final class FileRow: TreeRow {
         depth: Int,
         notes: Int,
         draft: String?,
-        isConflict: Bool,
-        folder: String?,
+        mark: Mark,
         highlight: RGBA?
     ) {
         self.depth = depth
-        self.folder = folder.flatMap { folder in
-            guard !folder.isEmpty else { return nil }
-            let label = TextLabel(folder, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
-            label.lineBreakMode = .byTruncatingHead
-            return label
-        }
         icon = FileIconView(FileIconContent(fileName: file.name))
         icon.isIgnored = GitColors.dimsIcon(file.kind)
-        name = GitColors.name(file.name, kind: file.kind, font: Typography.row)
+        name =
+            mark == .unreadable
+            ? TextLabel(file.name, font: Typography.row, color: Theme.Color.textMuted)
+            : GitColors.name(file.name, kind: file.kind, font: Typography.row)
         self.notes =
             notes > 0 ? TextLabel("● \(notes)", style: DesignTokens.Text.monoSmall, color: Theme.Color.accentText) : nil
         self.draft = draft.map { DraftMark(hint: $0) }
-        if isConflict {
+        if mark == .unreadable {
+            stat = TextLabel(Self.unreadableWord, style: DesignTokens.Text.monoSmall, color: Theme.Color.statusError)
+        } else if mark == .conflict {
             stat = TextLabel("conflict", style: DesignTokens.Text.monoSmall, color: Theme.Color.statusError)
         } else if let standIn = file.countsStandIn {
             stat = TextLabel(standIn, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
@@ -665,14 +684,16 @@ private final class FileRow: TreeRow {
         super.init(background: highlight, cornerRadius: DesignTokens.Radius.sm)
         showsPointingHand = true
         toolTip = file.deletedHint
-        // In reading order: name, folder, counts.
-        let parts: [NSView?] = [icon, name, self.folder, stat]
-        parts.compactMap(\.self).forEach(addSubview)
+        // In reading order: name, counts.
+        [icon, name, stat].forEach(addSubview)
         if let notes = self.notes { addSubview(notes) }
         if let draft = self.draft { addSubview(draft) }
         setAccessibilityRole(.button)
-        setAccessibilityLabel("\(file.path) · \(Self.word(file))" + (draft.map { " · \($0)" } ?? ""))
+        let word = mark == .unreadable ? Self.unreadableWord : Self.word(file)
+        setAccessibilityLabel("\(file.path) · \(word)" + (draft.map { " · \($0)" } ?? ""))
     }
+
+    private static let unreadableWord = "can’t read"
 
     @available(*, unavailable)
     required init?(coder: NSCoder) {
@@ -709,16 +730,7 @@ private final class FileRow: TreeRow {
             right -= gap + side
             draft.frame = NSRect(x: right, y: (bounds.height - side) / 2, width: side, height: side)
         }
-        let room = max(0, right - gap - x)
-        guard let folder else {
-            place(name, x: x, width: room)
-            return
-        }
-        // The name keeps its whole width; the folder takes what is left.
-        let nameWidth = min(measured(name).width, room)
-        place(name, x: x, width: nameWidth)
-        let folderX = x + nameWidth + gap
-        place(folder, x: folderX, width: max(0, x + room - folderX))
+        place(name, x: x, width: max(0, right - gap - x))
     }
 
     override func mouseDown(with event: NSEvent) {

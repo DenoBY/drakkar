@@ -41,13 +41,23 @@ struct AgentFilesListTests {
         files: [ReviewFile],
         agentFiles: [ReviewFile],
         conflicts: Set<String> = [],
+        unreadable: Set<String> = [],
+        failed: Bool = false,
         isOpen: Bool = false,
         width: CGFloat = 280,
         selected: String? = nil
     ) -> ReviewFileList {
         let list = ReviewFileList()
         list.frame = NSRect(x: 0, y: 0, width: width, height: 600)
-        list.showAgentFiles(agentFiles, conflicts: conflicts, selected: selected, notes: [:], isOpen: isOpen)
+        list.showAgentFiles(
+            agentFiles,
+            conflicts: conflicts,
+            unreadable: unreadable,
+            failed: failed,
+            selected: selected,
+            notes: [:],
+            isOpen: isOpen
+        )
         list.show(files, tracked: files.count, selected: selected, notes: [:], unversionedOpen: false)
         list.layoutSubtreeIfNeeded()
         return list
@@ -102,52 +112,53 @@ struct AgentFilesListTests {
         #expect(row.frame.maxY == list.bounds.height - ReviewMetrics.filesPadding)
     }
 
-    @Test("Open, AGENT FILES shows at most five rows and scrolls the rest; CHANGED FILES keeps what is left")
+    @Test("Open, AGENT FILES grows to half the list and scrolls the rest; CHANGED FILES keeps what is left")
     func openCap() throws {
-        let list = list(files: laravelChanges(), agentFiles: manyAgentFiles(8), isOpen: true)
+        let list = list(files: laravelChanges(), agentFiles: manyAgentFiles(30), isOpen: true)
         let found = try #require(scrolls(of: list))
+        let row = try #require(header(of: list))
         #expect(!found.agent.isHidden)
-        #expect(found.agent.frame.height == CGFloat(ReviewMetrics.agentFilesRows) * step)
+        let section = found.agent.frame.maxY - row.frame.minY + ReviewMetrics.agentFilesGap
+        #expect(section == list.bounds.height / 2)
+        let rows = try #require(found.agent.documentView)
+        #expect(found.agent.frame.height < rows.frame.height)
         #expect(found.agent.frame.maxY == list.bounds.height - ReviewMetrics.filesPadding)
-        let section = ReviewMetrics.agentFilesGap + ReviewMetrics.fileRowHeight + ReviewMetrics.filesHeaderBottom
-        #expect(found.files.frame.maxY + section + found.agent.frame.height == found.agent.frame.maxY)
+        #expect(found.files.frame.maxY + section == found.agent.frame.maxY)
     }
 
-    @Test("Open with fewer files, the section is as tall as its rows")
+    @Test("Open with fewer files, the section is as tall as its rows: a folder row and the files")
     func openShort() throws {
         let list = list(files: laravelChanges(), agentFiles: [claude, skill], isOpen: true)
         let found = try #require(scrolls(of: list))
-        #expect(found.agent.frame.height == 2 * step)
+        #expect(found.agent.frame.height == 3 * step)
     }
 
-    @Test("Open, the files are flat: the name, then its folder in grey, no folder rows")
-    func flatRows() throws {
+    @Test("Alone in the list, open AGENT FILES takes the whole height, not half")
+    func openAlone() throws {
+        let list = list(files: [], agentFiles: manyAgentFiles(30), isOpen: true)
+        let found = try #require(scrolls(of: list))
+        #expect(found.agent.frame.maxY == list.bounds.height - ReviewMetrics.filesPadding)
+        #expect(found.agent.frame.height > list.bounds.height / 2)
+    }
+
+    @Test("Open, the files are a tree as in CHANGED FILES: a folder row, then the name alone")
+    func treeRows() throws {
         let list = list(files: [], agentFiles: [claude, skill], isOpen: true)
         let texts = visibleTexts(in: list)
+        let folder = try #require(texts.firstIndex(of: ".claude/skills/review"))
         let name = try #require(texts.firstIndex(of: "SKILL.md"))
-        #expect(texts[name + 1] == ".claude/skills/review")
-        #expect(!texts.contains(".claude"))
-        #expect(!texts.contains("skills"))
-        let folder = try #require(
-            allViews(in: list).compactMap { $0 as? NSTextField }.first { $0.stringValue == ".claude/skills/review" }
-        )
-        #expect(folder.lineBreakMode == .byTruncatingHead)
+        #expect(folder < name)
+        #expect(texts[name + 1] == "+12")
     }
 
-    @Test("A narrow row keeps the whole name and cuts the folder")
-    func narrowFolder() throws {
-        let long = ReviewFile(
-            path: ".claude/skills/architecture/references/deep/very/long/build-tests.md",
-            kind: .modified,
-            additions: 9,
-            deletions: 0
-        )
-        let list = list(files: [], agentFiles: [long], isOpen: true, width: 220)
-        let labels = allViews(in: list).compactMap { $0 as? NSTextField }
-        let name = try #require(labels.first { $0.stringValue == "build-tests.md" })
-        let folder = try #require(labels.first { $0.stringValue == long.folder })
-        #expect(name.frame.width >= name.fittingSize.width)
-        #expect(folder.frame.width < folder.fittingSize.width)
+    @Test("An AGENT FILES folder row has no file count; a CHANGED FILES folder row keeps its count")
+    func folderCounts() throws {
+        let kernel = ReviewFile(path: "app/Http/Kernel.php", kind: .modified, additions: 1, deletions: 0)
+        let texts = visibleTexts(in: list(files: [kernel], agentFiles: [skill], isOpen: true))
+        let changedFolder = try #require(texts.firstIndex(of: "app/Http"))
+        #expect(texts[changedFolder + 1] == "1")
+        let agentFolder = try #require(texts.firstIndex(of: ".claude/skills/review"))
+        #expect(texts[agentFolder + 1] == "SKILL.md")
     }
 
     @Test("A conflicted agent file says conflict in place of its counts")
@@ -155,6 +166,81 @@ struct AgentFilesListTests {
         let texts = visibleTexts(in: list(files: [], agentFiles: [claude], conflicts: ["CLAUDE.md"], isOpen: true))
         #expect(texts.contains("conflict"))
         #expect(!texts.contains("+3 −1"))
+    }
+
+    @Test("A file a side could not read says can’t read in a grey name, in place of its counts")
+    func unreadableRow() throws {
+        let agent = ReviewFile(path: ".claude/agents/reviewer.md", kind: .modified, additions: 0, deletions: 0)
+        let list = list(files: [], agentFiles: [agent, skill], unreadable: [agent.path], isOpen: true)
+        let texts = visibleTexts(in: list)
+        let name = try #require(texts.firstIndex(of: "reviewer.md"))
+        #expect(texts[name + 1] == "can’t read")
+        let labels = allViews(in: list).compactMap { $0 as? NSTextField }
+        let mark = try #require(labels.first { $0.stringValue == "can’t read" })
+        #expect(mark.textColor == Theme.Color.statusError.nsColor)
+        let nameLabel = try #require(labels.first { $0.stringValue == "reviewer.md" })
+        #expect(nameLabel.textColor == Theme.Color.textMuted.nsColor)
+        let row = try #require(allViews(in: list).first { $0.accessibilityLabel()?.hasPrefix(agent.path) == true })
+        #expect(row.accessibilityLabel() == "\(agent.path) · can’t read")
+    }
+
+    @Test("Closed, files not read join the red count of files not carried")
+    func closedUnreadable() throws {
+        let agent = ReviewFile(path: ".claude/agents/reviewer.md", kind: .modified, additions: 0, deletions: 0)
+        let texts = visibleTexts(
+            in: list(
+                files: laravelChanges(),
+                agentFiles: [agent, claude, skill],
+                conflicts: ["CLAUDE.md"],
+                unreadable: [agent.path]
+            )
+        )
+        let row = try #require(texts.firstIndex(of: "AGENT FILES"))
+        #expect(Array(texts[row...].prefix(4)) == ["AGENT FILES", "3", "2", "Carry agent files"])
+    }
+
+    @Test("When the comparison failed, the row says could not be read: no chevron, count or Carry, no fold")
+    func failedRow() throws {
+        let list = list(files: laravelChanges(), agentFiles: [], failed: true)
+        var folds: [Bool] = []
+        list.onAgentFilesFold = { folds.append($0) }
+        let texts = visibleTexts(in: list)
+        let agent = try #require(texts.firstIndex(of: "AGENT FILES"))
+        #expect(Array(texts[agent...]) == ["AGENT FILES", "could not be read"])
+        let row = try #require(header(of: list))
+        let chevron = try #require(row.subviews.first { $0 is IconView })
+        #expect(chevron.isHidden)
+        #expect(!row.showsPointingHand)
+        #expect(!row.accessibilityPerformPress())
+        #expect(folds.isEmpty)
+        #expect(row.accessibilityLabel() == "Agent files could not be read")
+        let labels = row.subviews.compactMap { $0 as? NSTextField }
+        let label = try #require(labels.first { $0.stringValue == "could not be read" })
+        #expect(label.frame.maxX == row.bounds.width - ReviewMetrics.fileRowPadding)
+        let dot = try #require(row.subviews.first { !$0.isHidden && $0.frame.width == ReviewMetrics.conflictDot })
+        #expect(dot.frame.maxX < label.frame.minX)
+    }
+
+    @Test("A failed section stays closed even when the store opens it for an empty CHANGED FILES")
+    func failedStaysClosed() throws {
+        let list = list(files: [], agentFiles: [], failed: true, isOpen: true)
+        let found = try #require(scrolls(of: list))
+        #expect(found.agent.isHidden)
+        #expect(visibleTexts(in: list).contains("could not be read"))
+    }
+
+    @Test("Read again, a failed row shows its count, chevron and Carry again")
+    func failedThenRead() throws {
+        let list = list(files: laravelChanges(), agentFiles: [], failed: true)
+        list.showAgentFiles([claude, skill], conflicts: [], selected: nil, notes: [:], isOpen: false)
+        list.layoutSubtreeIfNeeded()
+        let texts = visibleTexts(in: list)
+        let agent = try #require(texts.firstIndex(of: "AGENT FILES"))
+        #expect(Array(texts[agent...].prefix(3)) == ["AGENT FILES", "2", "Carry agent files"])
+        let row = try #require(header(of: list))
+        #expect(row.accessibilityLabel() == "Agent files")
+        let chevron = try #require(row.subviews.first { $0 is IconView })
+        #expect(!chevron.isHidden)
     }
 
     @Test("Closed with files not carried, a red count follows the count; open, the rows say it instead")
@@ -293,7 +379,7 @@ struct AgentFilesKeyboardTests {
         return list
     }
 
-    @Test("↓ on the last changed file reaches the AGENT FILES row; → opens it, ↓ selects its first file")
+    @Test("↓ on the last changed file reaches the AGENT FILES row; → opens it, ↓ goes through its folder to a file")
     func downIntoAgentFiles() throws {
         let list = list(selected: "main.swift")
         var picked: [String] = []
@@ -308,9 +394,11 @@ struct AgentFilesKeyboardTests {
         #expect(folds == [true])
         list.layoutSubtreeIfNeeded()
         row.keyDown(with: try down())
-        #expect(picked == [skill.path])
         let agentTree = try #require(window.firstResponder as? ChangedFilesTree)
         #expect(agentTree !== tree)
+        #expect(picked.isEmpty)
+        agentTree.keyDown(with: try down())
+        #expect(picked == [skill.path])
     }
 
     @Test("↑ on the AGENT FILES row goes back to the last changed file")

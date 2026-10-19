@@ -78,6 +78,35 @@ struct AgentFilesSyncTests {
         return nil
     }
 
+    private static func summary(of reading: AgentFilesReading) -> AgentFilesSummary? {
+        if case .read(let summary) = reading { return summary }
+        return nil
+    }
+
+    /// The folder of the agent files `workspace` and its base last agreed on.
+    private static func snapshot(of workspace: Workspace) throws -> URL {
+        let gitdir = try #require(AgentFilesSync.linkedGitdir(of: workspace.path))
+        return gitdir.appending(path: "\(AgentFilesRecord.folderName)/\(AgentFilesRecord.snapshotFolder)")
+    }
+
+    /// A file or folder given other permissions until ``open()``, which gives back the ones it had.
+    final class LockedPath {
+        private let full: String
+        private let original: mode_t
+
+        init(_ path: String, in folder: URL, mode: mode_t) throws {
+            full = folder.appending(path: path).path(percentEncoded: false)
+            var info = stat()
+            try #require(lstat(full, &info) == 0)
+            original = info.st_mode & 0o7777
+            try #require(chmod(full, mode) == 0)
+        }
+
+        func open() {
+            chmod(full, original)
+        }
+    }
+
     // MARK: - Into the base
 
     @Test("Two workspaces that edit different parts of one skill both reach the main checkout once merged")
@@ -125,7 +154,7 @@ struct AgentFilesSyncTests {
         #expect(project.read(Self.skill) == Self.edited("four", to: "first's"))
         let conflict = AgentFileConflict(path: Self.skill, direction: .toBase, reason: .bothChanged)
         #expect(await project.sync.record(of: second.path)?.conflicts == [conflict])
-        #expect(await project.sync.summary(of: second.path)?.conflicts == [conflict])
+        #expect(Self.summary(of: await project.sync.summary(of: second.path))?.conflicts == [conflict])
         let versions = try #require(await project.sync.versions(of: Self.skill, copy: second.path))
         #expect(versions.snapshot == Data(Self.lines.utf8))
         #expect(versions.copy == Data(Self.edited("four", to: "second's").utf8))
@@ -387,17 +416,21 @@ struct AgentFilesSyncTests {
         #expect(project.read(Self.skill) == Self.lines)
     }
 
-    @Test("An agent file the copy cannot read stops the carry instead of deleting the base's")
+    @Test("An agent file the copy cannot read stays in the base and the snapshot; the one beside it goes")
     func unreadableStops() async throws {
         let project = try await Project()
         let workspace = try await project.workspace()
-        let file = workspace.path.appending(path: ".claude/agents/reviewer.md").path(percentEncoded: false)
-        chmod(file, 0)
-        defer { chmod(file, 0o644) }
-        await #expect(throws: AgentFilesError.self) {
-            try await project.sync.carry(.toBase, copy: workspace.path, base: project.base)
-        }
-        #expect(project.read(".claude/agents/reviewer.md") == "reviewer\n")
+        try project.repo.write(Self.skill, Self.edited("two", to: "carried"), in: workspace.path)
+        let locked = try LockedPath(Self.reviewer, in: workspace.path, mode: 0)
+        defer { locked.open() }
+        let carried = try await project.sync.carry(.toBase, copy: workspace.path, base: project.base)
+        #expect(carried.carried == [AgentFileChange(path: Self.skill, kind: .modified)])
+        #expect(carried.conflicts.isEmpty)
+        #expect(await project.sync.record(of: workspace.path)?.skipped == ["toBase": [Self.reviewer]])
+        locked.open()
+        #expect(project.read(Self.reviewer) == "reviewer\n")
+        #expect(project.read(Self.reviewer, in: try Self.snapshot(of: workspace)) == "reviewer\n")
+        #expect(project.read(Self.skill) == Self.edited("two", to: "carried"))
     }
 
     @Test("A merged file keeps the permissions of the file it replaces")
@@ -622,7 +655,7 @@ struct AgentFilesSyncTests {
         let workspace = try await project.workspace()
         try project.repo.write(Self.skill, Self.edited("one", to: "x"), in: workspace.path)
         try project.repo.write(".claude/agents/reviewer.md", "main's\n")
-        let summary = try #require(await project.sync.summary(of: workspace.path))
+        let summary = try #require(Self.summary(of: await project.sync.summary(of: workspace.path)))
         #expect(summary.copyChanges == [AgentFileChange(path: Self.skill, kind: .modified)])
         #expect(summary.baseChanges == [AgentFileChange(path: ".claude/agents/reviewer.md", kind: .modified)])
         #expect(summary.roots == ["CLAUDE.md", ".claude"])
@@ -648,17 +681,22 @@ struct AgentFilesSyncTests {
     func failedCheckIsKept() async throws {
         let project = try await Project()
         let workspace = try await project.workspace()
+        try project.repo.write(Self.skill, Self.edited("three", to: "merged"), in: workspace.path)
         try await project.commitWork(in: workspace)
         _ = await project.check(workspace)
         try await project.mergeIntoMain(workspace)
-        let file = workspace.path.appending(path: ".claude/agents/reviewer.md").path(percentEncoded: false)
-        chmod(file, 0)
-        defer { chmod(file, 0o644) }
+        // A HEAD git cannot read fails every git call in the copy.
+        let head = try #require(AgentFilesSync.linkedGitdir(of: workspace.path)).appending(path: "HEAD")
+        let original = try Data(contentsOf: head)
+        try Data("not a commit\n".utf8).write(to: head)
         #expect(await project.check(workspace) == .failed)
         let before = project.counter.processes
         #expect(await project.check(workspace) == .failed)
         #expect(project.counter.processes == before)
-        #expect(project.read(".claude/agents/reviewer.md") == "reviewer\n")
+        #expect(project.read(Self.skill) == Self.lines)
+        try original.write(to: head)
+        let carried = try #require(Self.carry(of: await project.check(workspace)))
+        #expect(carried.carried == [AgentFileChange(path: Self.skill, kind: .modified)])
     }
 
     @Test("A base without agent files gives the copy nothing: no record, no folder, no process later")
@@ -709,6 +747,256 @@ struct AgentFilesSyncTests {
         let snapshot = gitdir.appending(path: "\(AgentFilesRecord.folderName)/\(AgentFilesRecord.snapshotFolder)")
         #expect(!project.repo.exists(".claude/skills/vendored", in: snapshot))
         #expect(project.read(Self.skill, in: snapshot) == Self.lines)
+    }
+
+    // MARK: - Unreadable agent files
+
+    static let reviewer = ".claude/agents/reviewer.md"
+
+    @Test("A folder the base cannot read keeps its files: the copy's edits of them are not written")
+    func unreadableBaseFolder() async throws {
+        let project = try await Project()
+        let workspace = try await project.workspace()
+        try project.repo.write(Self.reviewer, "workspace's reviewer\n", in: workspace.path)
+        try project.repo.write(Self.skill, Self.edited("two", to: "carried"), in: workspace.path)
+        let locked = try LockedPath(".claude/agents", in: project.repo.url, mode: 0)
+        defer { locked.open() }
+        let carried = try await project.sync.carry(.toBase, copy: workspace.path, base: project.base)
+        #expect(carried.carried == [AgentFileChange(path: Self.skill, kind: .modified)])
+        #expect(await project.sync.record(of: workspace.path)?.skipped == ["toBase": [Self.reviewer]])
+        locked.open()
+        #expect(project.read(Self.reviewer) == "reviewer\n")
+        #expect(project.read(Self.reviewer, in: try Self.snapshot(of: workspace)) == "reviewer\n")
+        #expect(project.read(Self.skill) == Self.edited("two", to: "carried"))
+    }
+
+    @Test("Files in a copy's folder that lists but cannot be entered stay in the base and the snapshot")
+    func unenterableCopyFolder() async throws {
+        let project = try await Project()
+        let workspace = try await project.workspace()
+        let locked = try LockedPath(".claude/agents", in: workspace.path, mode: 0o644)
+        defer { locked.open() }
+        let carried = try await project.sync.carry(.toBase, copy: workspace.path, base: project.base)
+        #expect(carried.isEmpty)
+        let skipped = try #require(await project.sync.record(of: workspace.path)?.skipped["toBase"])
+        #expect(skipped.contains(Self.reviewer))
+        locked.open()
+        #expect(project.read(Self.reviewer) == "reviewer\n")
+        #expect(project.read(Self.reviewer, in: try Self.snapshot(of: workspace)) == "reviewer\n")
+    }
+
+    @Test("A file Drakkar's snapshot cannot read is left alone on every side, either way")
+    func unreadableSnapshot() async throws {
+        let project = try await Project()
+        let workspace = try await project.workspace()
+        try project.repo.write(Self.reviewer, "workspace's reviewer\n", in: workspace.path)
+        try project.repo.write(Self.reviewer, "main's reviewer\n")
+        let snapshot = try Self.snapshot(of: workspace)
+        let locked = try LockedPath(Self.reviewer, in: snapshot, mode: 0)
+        defer { locked.open() }
+        #expect(try await project.sync.carry(.toBase, copy: workspace.path, base: project.base).isEmpty)
+        #expect(try await project.sync.carry(.fromBase, copy: workspace.path, base: project.base).isEmpty)
+        let record = try #require(await project.sync.record(of: workspace.path))
+        #expect(record.skipped == ["toBase": [Self.reviewer], "fromBase": [Self.reviewer]])
+        locked.open()
+        #expect(project.read(Self.reviewer) == "main's reviewer\n")
+        #expect(project.read(Self.reviewer, in: workspace.path) == "workspace's reviewer\n")
+        #expect(project.read(Self.reviewer, in: snapshot) == "reviewer\n")
+    }
+
+    /// A workspace that edited its skill and its reviewer, the reviewer made unreadable, merged into main
+    /// and checked.
+    private struct PartlyCarried {
+        let workspace: Workspace
+        /// What the check after the merge carried.
+        let carry: AgentFilesCarry
+        /// The reviewer's lock.
+        let locked: LockedPath
+    }
+
+    private static func partlyCarried(_ project: Project) async throws -> PartlyCarried {
+        let workspace = try await project.workspace()
+        try project.repo.write(Self.skill, Self.edited("one", to: "merged"), in: workspace.path)
+        try project.repo.write(Self.reviewer, "workspace's reviewer\n", in: workspace.path)
+        let locked = try LockedPath(Self.reviewer, in: workspace.path, mode: 0)
+        do {
+            try await project.commitWork(in: workspace)
+            _ = await project.check(workspace)
+            try await project.mergeIntoMain(workspace)
+            let carried = try #require(Self.carry(of: await project.check(workspace)))
+            return PartlyCarried(workspace: workspace, carry: carried, locked: locked)
+        } catch {
+            locked.open()
+            throw error
+        }
+    }
+
+    @Test("A merged copy carries what it reads, moves its tip and keeps the unreadable file for later")
+    func partialCarryAdvances() async throws {
+        let project = try await Project()
+        let partly = try await Self.partlyCarried(project)
+        let (workspace, carried, locked) = (partly.workspace, partly.carry, partly.locked)
+        defer { locked.open() }
+        #expect(carried.direction == .toBase)
+        #expect(carried.carried == [AgentFileChange(path: Self.skill, kind: .modified)])
+        #expect(project.read(Self.skill) == Self.edited("one", to: "merged"))
+        let head = try await project.repo.git("rev-parse", "HEAD", in: workspace.path)
+        let record = try #require(await project.sync.record(of: workspace.path))
+        #expect(record.copyTip == head)
+        #expect(record.skipped == ["toBase": [Self.reviewer]])
+        locked.open()
+        #expect(project.read(Self.reviewer) == "reviewer\n")
+    }
+
+    @Test("Readable again, a file set aside goes on the next check without any commit moving")
+    func skippedCaughtUp() async throws {
+        let project = try await Project()
+        let partly = try await Self.partlyCarried(project)
+        let (workspace, locked) = (partly.workspace, partly.locked)
+        defer { locked.open() }
+        #expect(await project.check(workspace) == .unchanged([]))
+        locked.open()
+        let carried = try #require(Self.carry(of: await project.check(workspace)))
+        #expect(carried.direction == .toBase)
+        #expect(carried.carried == [AgentFileChange(path: Self.reviewer, kind: .modified)])
+        #expect(project.read(Self.reviewer) == "workspace's reviewer\n")
+        #expect(await project.sync.record(of: workspace.path)?.skipped == [:])
+        #expect(await project.check(workspace) == .unchanged([]))
+    }
+
+    @Test("A copy's folder set aside at the merge takes the files in it once readable, a new one too")
+    func skippedFolderCaughtUp() async throws {
+        let project = try await Project()
+        let workspace = try await project.workspace()
+        let added = ".claude/agents/added.md"
+        try project.repo.write(added, "added\n", in: workspace.path)
+        let locked = try LockedPath(".claude/agents", in: workspace.path, mode: 0)
+        defer { locked.open() }
+        try await project.commitWork(in: workspace)
+        _ = await project.check(workspace)
+        try await project.mergeIntoMain(workspace)
+        _ = await project.check(workspace)
+        let skipped = try #require(await project.sync.record(of: workspace.path)?.skipped["toBase"])
+        #expect(skipped.contains(".claude/agents"))
+        #expect(project.read(added) == nil)
+        locked.open()
+        let carried = try #require(Self.carry(of: await project.check(workspace)))
+        #expect(carried.carried == [AgentFileChange(path: added, kind: .added)])
+        #expect(project.read(added) == "added\n")
+        #expect(project.read(Self.reviewer) == "reviewer\n")
+        #expect(await project.sync.record(of: workspace.path)?.skipped == [:])
+    }
+
+    /// A second workspace whose skill's line four conflicts with the first one's, merged into main first,
+    /// and its open conflict.
+    private static func sameLinesConflict(_ project: Project) async throws -> (Workspace, AgentFileConflict) {
+        let first = try await project.workspace()
+        let second = try await project.workspace()
+        try project.repo.write(Self.skill, Self.edited("four", to: "first's"), in: first.path)
+        try project.repo.write(Self.skill, Self.edited("four", to: "second's"), in: second.path)
+        for workspace in [first, second] {
+            try await project.commitWork(in: workspace)
+            _ = await project.check(workspace)
+            try await project.mergeIntoMain(workspace)
+            _ = await project.check(workspace)
+        }
+        let conflict = AgentFileConflict(path: Self.skill, direction: .toBase, reason: .bothChanged)
+        #expect(await project.sync.record(of: second.path)?.conflicts == [conflict])
+        return (second, conflict)
+    }
+
+    @Test("Settling a conflict whose workspace file cannot be read leaves main's file and the conflict")
+    func settleUnreadableSource() async throws {
+        let project = try await Project()
+        let (workspace, conflict) = try await Self.sameLinesConflict(project)
+        let locked = try LockedPath(Self.skill, in: workspace.path, mode: 0)
+        defer { locked.open() }
+        for choice in [AgentFileChoice.useSource, .retry, .keepTarget] {
+            let settled = try await project.sync.resolve(
+                conflict,
+                choice: choice,
+                copy: workspace.path,
+                base: project.base
+            )
+            #expect(settled.conflicts == [conflict])
+        }
+        #expect(project.read(Self.skill) == Self.edited("four", to: "first's"))
+        locked.open()
+        #expect(project.read(Self.skill, in: try Self.snapshot(of: workspace)) == Self.lines)
+        #expect(project.read(Self.skill, in: workspace.path) == Self.edited("four", to: "second's"))
+    }
+
+    @Test("Taking the workspace's version over a main file that cannot be read leaves it and the conflict")
+    func settleUnreadableTarget() async throws {
+        let project = try await Project()
+        let (workspace, conflict) = try await Self.sameLinesConflict(project)
+        let locked = try LockedPath(Self.skill, in: project.repo.url, mode: 0)
+        defer { locked.open() }
+        for choice in [AgentFileChoice.useSource, .retry] {
+            let settled = try await project.sync.resolve(
+                conflict,
+                choice: choice,
+                copy: workspace.path,
+                base: project.base
+            )
+            #expect(settled.conflicts == [conflict])
+        }
+        locked.open()
+        #expect(project.read(Self.skill) == Self.edited("four", to: "first's"))
+        #expect(project.read(Self.skill, in: try Self.snapshot(of: workspace)) == Self.lines)
+    }
+
+    @Test("After a partial carry an edit made in the copy stays out of main, when main moves and when the rest goes")
+    func laterEditStaysAfterPartialCarry() async throws {
+        let project = try await Project()
+        let partly = try await Self.partlyCarried(project)
+        let (workspace, locked) = (partly.workspace, partly.locked)
+        defer { locked.open() }
+        try project.repo.write(Self.skill, Self.edited("one", to: "after the merge"), in: workspace.path)
+        try project.repo.write("CLAUDE.md", "After the merge\n", in: workspace.path)
+        try project.repo.write("main.txt", "main\n")
+        try await project.repo.commitAll("main moves on")
+        _ = await project.check(workspace)
+        #expect(project.read(Self.skill) == Self.edited("one", to: "merged"))
+        #expect(project.read("CLAUDE.md") == "Project rules\n")
+
+        locked.open()
+        let carried = try #require(Self.carry(of: await project.check(workspace)))
+        #expect(carried.carried == [AgentFileChange(path: Self.reviewer, kind: .modified)])
+        #expect(project.read(Self.reviewer) == "workspace's reviewer\n")
+        #expect(project.read(Self.skill) == Self.edited("one", to: "merged"))
+        #expect(project.read("CLAUDE.md") == "Project rules\n")
+    }
+
+    @Test("Summary leaves out what a side cannot read and names it with its side and folder")
+    func summaryNamesUnreadable() async throws {
+        let project = try await Project()
+        let workspace = try await project.workspace()
+        try project.repo.write(Self.skill, Self.edited("one", to: "x"), in: workspace.path)
+        let locked = try LockedPath(Self.reviewer, in: workspace.path, mode: 0)
+        defer { locked.open() }
+        let summary = try #require(Self.summary(of: await project.sync.summary(of: workspace.path)))
+        #expect(summary.copyChanges == [AgentFileChange(path: Self.skill, kind: .modified)])
+        #expect(summary.baseChanges.isEmpty)
+        let unreadable = try #require(summary.unreadable.first)
+        #expect(summary.unreadable.count == 1)
+        #expect(unreadable.path == Self.reviewer)
+        #expect(unreadable.side == .workspace)
+        #expect(unreadable.folder == workspace.path)
+        #expect(!unreadable.reason.isEmpty)
+    }
+
+    @Test("Summary tells a copy without a record from one whose record cannot be read")
+    func summaryNotSyncedOrFailed() async throws {
+        let project = try await Project()
+        let workspace = try await project.workspace()
+        let gitdir = try #require(AgentFilesSync.linkedGitdir(of: workspace.path))
+        let file = gitdir.appending(path: "\(AgentFilesRecord.folderName)/\(AgentFilesRecord.fileName)")
+        try Data("not a record".utf8).write(to: file)
+        let reading = await project.sync.summary(of: workspace.path)
+        #expect(reading == .failed(reason: "its agent files record could not be read"))
+        try FileManager.default.removeItem(at: file)
+        #expect(await project.sync.summary(of: workspace.path) == .notSynced)
     }
 }
 

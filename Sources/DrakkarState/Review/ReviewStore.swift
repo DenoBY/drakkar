@@ -266,7 +266,7 @@ package final class ReviewStore {
             loadError = nil
             diffs = [:]
             fileLines = [:]
-            if !agentFiles.files.isEmpty { agentFiles = ReviewAgentFiles() }
+            if agentFiles != ReviewAgentFiles() { agentFiles = ReviewAgentFiles() }
             agentDiffs = [:]
             let key = Self.key(workspace)
             foundBase = foundBases[key]
@@ -421,7 +421,7 @@ package final class ReviewStore {
             self.comparison = comparison
             commitsAhead = ahead
             targetMergeRefusal = Self.refusal(into: into, uncommitted: parentUncommitted)
-            if agent != nil || !agentFiles.files.isEmpty { take(agent) }
+            if agent != nil || agentFiles != ReviewAgentFiles() { take(agent) }
             apply(found, lines: lines, facts: facts)
             // On the default branch itself there is no pull request to look for.
             if !workspace.isMain || base?.source != .notPushed { loadPullRequest(of: workspace, facts: facts) }
@@ -542,12 +542,16 @@ package final class ReviewStore {
     }
 
     /// Shows the diff of a changed agent file: its lines were read with the list.
+    ///
+    /// An unreadable one has none, so the diff empties rather than keep the file shown before.
     private func showAgentFile(_ path: String) {
-        guard let file = agentFiles.file(path), let read = agentDiffs[path] else { return }
+        guard let file = agentFiles.file(path) else { return }
+        let read = agentDiffs[path]
+        guard read != nil || agentFiles.unreadable.contains(path) else { return }
         selectTask?.cancel()
         rememberPosition(file: path)
         pickedFile = nil
-        selection = ReviewSelection(file: file, diff: read.diff, newFileLines: read.lines)
+        selection = read.map { ReviewSelection(file: file, diff: $0.diff, newFileLines: $0.lines) }
     }
 
     private func readLines(_ path: String, in folder: URL, isText: Bool) async -> [String]? {

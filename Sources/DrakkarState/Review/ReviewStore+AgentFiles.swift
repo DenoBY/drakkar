@@ -1,18 +1,34 @@
 import DrakkarCore
 import Foundation
 
-/// The AGENT FILES section of a review target: its changed agent files and the conflicts among them.
+/// The AGENT FILES section of a review target: its changed agent files, the conflicts among them and
+/// the files a side could not read.
 package struct ReviewAgentFiles: Sendable, Hashable {
-    /// The changed files in the order the tree lists them; a conflicted one has the kind `.conflicted`.
+    /// The changed files in the order the tree lists them; a conflicted one has the kind `.conflicted`,
+    /// an unreadable one is listed without a diff.
     package var files: [ReviewFile] = []
     /// Files a carry could not write because the base changed them too, by path.
     package var conflicts: [String: AgentFileConflict] = [:]
+    /// Files and folders the workspace, its base or the snapshot could not read, whichever side it was.
+    package var unreadable: Set<String> = []
+    /// Why the comparison itself broke, with no files listed; `nil` when it read.
+    ///
+    /// Not shown: the row only says `could not be read`; agents get the reason from `workspace_info`.
+    package var failure: String?
     /// The name of the checkout they go back to: `main`, a parent workspace's name.
     package var baseName = ""
 
-    package init(files: [ReviewFile] = [], conflicts: [String: AgentFileConflict] = [:], baseName: String = "") {
+    package init(
+        files: [ReviewFile] = [],
+        conflicts: [String: AgentFileConflict] = [:],
+        unreadable: Set<String> = [],
+        failure: String? = nil,
+        baseName: String = ""
+    ) {
         self.files = files
         self.conflicts = conflicts
+        self.unreadable = unreadable
+        self.failure = failure
         self.baseName = baseName
     }
 
@@ -42,11 +58,25 @@ extension ReviewStore {
     }
 
     /// Reads the agent files `workspace` changed since it last agreed with its base, each diffed against
-    /// that agreed version, and the conflicts still open; `nil` when they are not synced.
+    /// that agreed version, the conflicts still open and the files a side could not read; `nil` when they
+    /// are not synced, a section without files when they could not be compared.
     func readAgentFiles(of workspace: WorkspaceModel) async -> AgentFilesRead? {
-        guard let project, let summary = await project.agentFilesSummary(of: workspace) else { return nil }
+        guard let project else { return nil }
+        let summary: AgentFilesSummary
+        switch await project.agentFilesSummary(of: workspace) {
+        case .notSynced:
+            return nil
+        case .failed(let reason):
+            let section = ReviewAgentFiles(failure: reason, baseName: project.agentFilesBaseName(of: workspace) ?? "")
+            return AgentFilesRead(section: section, diffs: [:])
+        case .read(let read):
+            summary = read
+        }
+        let unreadable = AgentFilePaths.outermost(summary.unreadable.map(\.path))
         let conflicts = Dictionary(summary.conflicts.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first })
-        let paths = Set(summary.copyChanges.map(\.path)).union(conflicts.keys).sorted()
+        let paths = Set(summary.copyChanges.map(\.path)).union(conflicts.keys)
+            .filter { !AgentFilePaths.isUnder($0, anyOf: unreadable) }
+            .sorted()
         var files: [ReviewFile] = []
         var diffs: [String: (diff: FileDiff, lines: [String]?)] = [:]
         for path in paths {
@@ -64,9 +94,12 @@ extension ReviewStore {
             files.append(file)
             diffs[path] = made
         }
+        // No diff: what the side holds is unknown, and a folder's files are not even listed.
+        files += unreadable.map { ReviewFile(path: $0, kind: .modified, additions: 0, deletions: 0) }
         let section = ReviewAgentFiles(
             files: ReviewTree.ordered(files),
             conflicts: conflicts,
+            unreadable: unreadable,
             baseName: project.agentFilesBaseName(of: workspace) ?? ""
         )
         return AgentFilesRead(section: section, diffs: diffs)

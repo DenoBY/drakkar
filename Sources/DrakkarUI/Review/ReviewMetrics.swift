@@ -47,8 +47,6 @@ enum ReviewMetrics {
     static let noFilesHeight: CGFloat = 26
     /// AGENT FILES under the changed files: `height: 14px` above its header (`Git.dc.html`, agent files).
     static let agentFilesGap: CGFloat = 14
-    /// Open AGENT FILES shows at most this many rows, then scrolls inside the section.
-    static let agentFilesRows = 5
     /// The red dot of the files not carried in a closed AGENT FILES: `width: 6px`.
     static let conflictDot: CGFloat = 6
     /// The yellow strip over a conflicted agent file's diff: `min-height: 40px; padding: 4px 16px`.

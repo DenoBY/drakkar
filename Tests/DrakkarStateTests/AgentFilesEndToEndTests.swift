@@ -84,7 +84,10 @@ struct AgentFilesEndToEndTests {
         #expect(workspace.agentFileConflicts == [conflict])
         #expect(project.agentFilesCarry?.carry.conflicts == [conflict])
         #expect(read(Self.skill, in: repo) == "one\nmain's\nthree\nfour\n")
-        let summary = try #require(await project.agentFilesSummary(of: workspace))
+        guard case .read(let summary) = await project.agentFilesSummary(of: workspace) else {
+            Issue.record("the agent files were not read")
+            return
+        }
         #expect(summary.conflicts == [conflict])
         let versions = try #require(await project.agentFileVersions(of: Self.skill, in: workspace))
         #expect(versions.base == Data("one\nmain's\nthree\nfour\n".utf8))
@@ -205,6 +208,182 @@ struct AgentFilesEndToEndTests {
         review.pick(workspace)
         _ = await eventuallyOnDisk { review.target === workspace && !review.isLoading }
         #expect(review.isAgentFilesOpen)
+    }
+
+    /// Spoils the agent files record of `workspace`, so its comparison cannot read it.
+    private func spoilRecord(of workspace: WorkspaceModel, in fixture: Fixture) async throws {
+        let gitdir = try await fixture.disk.git("rev-parse", "--absolute-git-dir", in: workspace.path)
+        let file = URL(filePath: gitdir).appending(path: "\(AgentFilesRecord.folderName)/\(AgentFilesRecord.fileName)")
+        try Data("garbage".utf8).write(to: file)
+    }
+
+    private func setPermissions(_ permissions: Int, of path: String, in folder: URL) throws {
+        try FileManager.default.setAttributes(
+            [.posixPermissions: permissions],
+            ofItemAtPath: folder.appending(path: path).path(percentEncoded: false)
+        )
+    }
+
+    @Test("Agent files that could not be compared show a section without files, with why")
+    func reviewShowsFailedComparison() async throws {
+        let fixture = try await fixture()
+        try fixture.disk.write(Self.skill, "one\ntwo\nthree\nfour\nfive\n", in: fixture.workspace.path)
+        try await spoilRecord(of: fixture.workspace, in: fixture)
+        let review = await review(fixture.workspace, in: fixture)
+        #expect(review.agentFiles.files.isEmpty)
+        #expect(review.agentFiles.failure == "its agent files record could not be read")
+        #expect(review.agentFiles != ReviewAgentFiles())
+    }
+
+    @Test("A failed comparison goes with its workspace: main shows no AGENT FILES")
+    func failedComparisonGoesOnMain() async throws {
+        let fixture = try await fixture()
+        try await spoilRecord(of: fixture.workspace, in: fixture)
+        let review = await review(fixture.workspace, in: fixture)
+        #expect(review.agentFiles.failure != nil)
+
+        review.pick(fixture.project.main)
+        _ = await eventuallyOnDisk { review.target === fixture.project.main && !review.isLoading }
+        #expect(review.agentFiles == ReviewAgentFiles())
+    }
+
+    @Test("A workspace without synced agent files shows no AGENT FILES")
+    func notSyncedHasNoSection() async throws {
+        let disk = try await DiskWorkspaces()
+        await disk.app.start(launchDirectory: nil)
+        let project = await disk.open(disk.repo())
+        let workspace = try await disk.newWorkspace(in: project)
+        let review = disk.center.store(for: project)
+        review.pick(workspace)
+        _ = await eventuallyOnDisk { review.target === workspace && !review.isLoading }
+        #expect(review.agentFiles == ReviewAgentFiles())
+        #expect(await review.readAgentFiles(of: workspace) == nil)
+    }
+
+    @Test("An agent file the workspace cannot read is listed once, without a diff, beside the ones it reads")
+    func reviewListsUnreadableFiles() async throws {
+        let fixture = try await fixture()
+        let (disk, workspace) = (fixture.disk, fixture.workspace)
+        let agent = ".claude/agents/reviewer.md"
+        try disk.write(Self.skill, "one\ntwo\nthree\nfour\nfive\n", in: workspace.path)
+        try disk.write(agent, "reviewer\n", in: workspace.path)
+        try setPermissions(0, of: agent, in: workspace.path)
+        defer { try? setPermissions(0o644, of: agent, in: workspace.path) }
+        let review = await review(workspace, in: fixture)
+        #expect(Set(review.agentFiles.files.map(\.path)) == [Self.skill, agent])
+        #expect(review.agentFiles.unreadable == [agent])
+        #expect(review.agentFiles.failure == nil)
+        let row = try #require(review.agentFiles.file(agent))
+        #expect(row.kind == .modified && row.additions == 0 && row.deletions == 0)
+        #expect(review.agentFiles.file(Self.skill)?.additions == 1)
+    }
+
+    @Test("Picking an unreadable agent file empties the diff instead of keeping the file shown before")
+    func unreadableFileEmptiesDiff() async throws {
+        let fixture = try await fixture()
+        let (disk, workspace) = (fixture.disk, fixture.workspace)
+        let agent = ".claude/agents/reviewer.md"
+        try disk.write(Self.skill, "one\ntwo\nthree\nfour\nfive\n", in: workspace.path)
+        try disk.write(agent, "reviewer\n", in: workspace.path)
+        try setPermissions(0, of: agent, in: workspace.path)
+        defer { try? setPermissions(0o644, of: agent, in: workspace.path) }
+        let review = await review(workspace, in: fixture)
+        review.select(Self.skill)
+        #expect(review.selection?.file.path == Self.skill)
+
+        review.select(agent)
+        #expect(review.selection == nil)
+    }
+
+    // MARK: - workspace_info
+
+    /// What `workspace_info` answers the shell pane of `workspace`, or of a new one in main.
+    private func workspaceInfo(of workspace: WorkspaceModel, in disk: DiskWorkspaces, project: ProjectStore)
+        async throws -> LSPAny
+    {
+        let pane =
+            workspace.isMain
+            ? project.addTab(in: workspace.path, kind: .shell, start: nil).orderedPanes.first
+            : project.tabs(for: workspace).flatMap(\.orderedPanes).first
+        let agent = try #require(pane?.agentID)
+        let broker = AgentWorkspaceBroker(app: disk.app)
+        let result = await broker.call(tool: DrakkarMCPTools.workspaceInfo, arguments: [:], agentID: agent)
+        #expect(!result.isError)
+        return try JSONDecoder().decode(LSPAny.self, from: Data(result.text.utf8))
+    }
+
+    @Test("workspace_info gives each agent file a side could not read with its side, absolute path and why")
+    func workspaceInfoNamesUnreadableFiles() async throws {
+        let fixture = try await fixture()
+        let (disk, project, workspace) = (fixture.disk, fixture.project, fixture.workspace)
+        let agent = ".claude/agents/reviewer.md"
+        try disk.write(agent, "reviewer\n", in: workspace.path)
+        try setPermissions(0, of: agent, in: workspace.path)
+        defer { try? setPermissions(0o644, of: agent, in: workspace.path) }
+        try setPermissions(0, of: Self.skill, in: disk.repo())
+        defer { try? setPermissions(0o644, of: Self.skill, in: disk.repo()) }
+        await refresh(project)
+        #expect(workspace.syncsAgentFiles)
+
+        let info = try await workspaceInfo(of: workspace, in: disk, project: project)
+        #expect(
+            info["agent_files_unreadable"] == [
+                [
+                    "side": "workspace",
+                    "path": .string(WorkspaceEnvironment.path(of: workspace.path.appending(path: agent))),
+                    "reason": "Permission denied",
+                ],
+                [
+                    "side": "base",
+                    "path": .string(WorkspaceEnvironment.path(of: disk.repo().appending(path: Self.skill))),
+                    "reason": "Permission denied",
+                ],
+            ]
+        )
+        #expect(info["agent_files"] == nil)
+        let main = try await workspaceInfo(of: project.main, in: disk, project: project)
+        #expect(main["agent_files_unreadable"] == nil && main["agent_files"] == nil)
+    }
+
+    @Test("workspace_info says why agent files that could not be compared were not read")
+    func workspaceInfoTellsFailedComparison() async throws {
+        let fixture = try await fixture()
+        await refresh(fixture.project)
+        #expect(fixture.workspace.syncsAgentFiles)
+        try await spoilRecord(of: fixture.workspace, in: fixture)
+
+        let info = try await workspaceInfo(of: fixture.workspace, in: fixture.disk, project: fixture.project)
+        #expect(info["agent_files"] == "could not be read — its agent files record could not be read")
+        #expect(info["agent_files_unreadable"] == nil)
+    }
+
+    @Test("workspace_info says nothing of agent files that were all read or are gone from sync")
+    func workspaceInfoQuietWhenRead() async throws {
+        let fixture = try await fixture()
+        let (disk, project, workspace) = (fixture.disk, fixture.project, fixture.workspace)
+        try disk.write(Self.skill, "one\ntwo\nthree\nfour\nfive\n", in: workspace.path)
+        await refresh(project)
+        #expect(workspace.syncsAgentFiles)
+        let read = try await workspaceInfo(of: workspace, in: disk, project: project)
+        #expect(read["agent_files_unreadable"] == nil && read["agent_files"] == nil)
+
+        let gitdir = try await disk.git("rev-parse", "--absolute-git-dir", in: workspace.path)
+        try FileManager.default.removeItem(at: URL(filePath: gitdir).appending(path: AgentFilesRecord.folderName))
+        #expect(await project.agentFilesSummary(of: workspace) == .notSynced)
+        let gone = try await workspaceInfo(of: workspace, in: disk, project: project)
+        #expect(gone["agent_files_unreadable"] == nil && gone["agent_files"] == nil)
+    }
+
+    @Test("workspace_info says nothing of agent files in a workspace that does not sync them")
+    func workspaceInfoQuietWithoutSync() async throws {
+        let disk = try await DiskWorkspaces()
+        await disk.app.start(launchDirectory: nil)
+        let project = await disk.open(disk.repo())
+        let workspace = try await disk.newWorkspace(in: project)
+        #expect(!workspace.syncsAgentFiles)
+        let info = try await workspaceInfo(of: workspace, in: disk, project: project)
+        #expect(info["workspace"] != nil)
+        #expect(info["agent_files_unreadable"] == nil && info["agent_files"] == nil)
     }
 
     @Test("Merge counts the agent files it carried in its notice, with no notice of their own")
