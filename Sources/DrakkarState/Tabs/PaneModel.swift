@@ -35,7 +35,7 @@ package struct PaneExit: Sendable, Hashable {
 }
 
 /// An agent pane whose own workspace was merged and deleted at its request: its claude ended, the last
-/// screen stays until the tab is closed (`Errors.dc.html`, "Вкладка после удаления своего воркспейса").
+/// screen stays until the tab is closed.
 package struct PaneRetirement: Sendable, Hashable {
     /// The workspace's name, `ring-buffer`.
     package var workspace: String

@@ -2,7 +2,7 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// Sizes of the project picker, from `ProjectPicker.dc.html` (variant A, approved 2026-10-13).
+/// Sizes of the project picker.
 private enum PickerMetrics {
     static let width: CGFloat = 400
     /// The scrolling list under Open folder…: about nine rows.

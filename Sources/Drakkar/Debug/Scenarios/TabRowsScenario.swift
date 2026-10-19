@@ -11,10 +11,8 @@ import Foundation
 /// Once its subagent moves the copy onto a branch of its own, the row goes by that branch; the rows keep
 /// the sidebar's grid.
 ///
-/// The boards: `SettingsUpdates.dc.html` (the context meter of a sidebar row), `Main.dc.html`
-/// ("Worktrees", copies under their tab), `NoGit.dc.html` ("Сетка сайдбара"). The copies are made as the
-/// `worktree-create` hook makes them, the marker naming the pane (`DRAKKAR_AGENT_ID`) and the session of the
-/// claude that asked.
+/// The copies are made as the `worktree-create` hook makes them, the marker naming the pane
+/// (`DRAKKAR_AGENT_ID`) and the session of the claude that asked.
 enum TabRowsScenario {
     static let owned = "agent-b2c3d4e"
     static let unowned = "agent-c3d4e5f"
@@ -140,13 +138,12 @@ enum TabRowsScenario {
         }
         try await s.step("Look at the sidebar's grid") {
         } expect: {
-            // The copy goes by its branch now (`Main.dc.html`, "Worktrees", picture 1).
+            // The copy goes by its branch now.
             let copy = try s.ui.sidebarButton(ownBranch, in: window)
             let rows = tabRows(in: window, s: s)
             try s.check(rows.count == 2, "two tab rows", got: "\(rows.count)")
             let group = groupRows("1 agent worktree", in: window, s: s)[0]
-            // Under a tab the group is level 2 and its copy level 3: each `⑂` 16 right of the one above
-            // (`NoGit.dc.html`, "Сетка сайдбара").
+            // Under a tab the group is level 2 and its copy level 3: each `⑂` 16 right of the one above.
             let glyph = try s.found(
                 UIProbe.subtree(rows[1]).first { ($0 as? NSTextField)?.stringValue == "✻" },
                 "the second tab's ✻"

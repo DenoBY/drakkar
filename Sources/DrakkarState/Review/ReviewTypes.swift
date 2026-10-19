@@ -549,7 +549,7 @@ package struct DeleteFacts {
     /// The project's teardown command, run in the workspace right before its folder goes; `nil` without one.
     package var teardown: String?
     /// The linked workspace the workspace belongs to, `nil` for an ordinary one: Delete then offers
-    /// Delete both and Unlink (`ReviewRollback.dc.html`, block 5).
+    /// Delete both and Unlink.
     package var link: WorkspaceLink?
     /// The link's members in other projects that git still lists, as Delete both would remove them.
     package var linkedMembers: [LinkedRemoval]
@@ -658,7 +658,7 @@ package struct LinkedRemoval {
     }
 }
 
-/// What Delete does with a linked workspace (`ReviewRollback.dc.html`, block 5).
+/// What Delete does with a linked workspace.
 package enum LinkedDeleteAction: Sendable, Hashable {
     /// Every member goes, each by the rules of its repository, and the link with them.
     case deleteBoth

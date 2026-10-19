@@ -24,7 +24,7 @@ extension AppStore {
     /// Shows `project` in Workspaces and hands its sidebar a click on the row of `workspace`.
     ///
     /// That sidebar clicks the row as the user would, so a row without tabs gets its menu there
-    /// instead of an agent started (`Main.dc.html`, "row menu without tabs").
+    /// instead of an agent started.
     package func handRowClick(_ workspace: WorkspaceModel, to project: ProjectStore) {
         select(project)
         project.show(.workspaces)
@@ -43,8 +43,8 @@ extension AppStore {
     /// The rows under `workspace` in the sidebar of `project`.
     ///
     /// For a workspace that is not linked they are its children. A linked parent shows the children of
-    /// all its halves (`Main.dc.html`, "Агенты создают воркспейсы", block 3): a pair once, as the
-    /// half in this project; a child that exists only in another repository as a row of that project.
+    /// all its halves: a pair once, as the half in this project; a child that exists only in another
+    /// repository as a row of that project.
     /// The order is the primary half's children first, then those only the other halves have.
     ///
     /// - Parameters:

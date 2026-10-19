@@ -5,12 +5,12 @@ import Observation
 import SwiftUI
 import os
 
-/// Sizes of Settings › Flows, from the Flows page of `Settings.dc.html`: a 180-point flow list
+/// Sizes of Settings › Flows: a 180-point flow list
 /// 20 points from the flow, list items `padding: 6px 10px`, New flow 30 tall; 26-point head buttons,
 /// groups 18 apart; lines 34 tall in a `28px 1fr auto` grid (`column-gap: 12px`), nested 50 in; an
 /// open line's fields 50 in (90 nested) with a 96-point label column, selects 220 wide, hints up to 540.
 ///
-/// Sets (the flow sets proposal): rows 36 tall; expanded, their lines 24 in right of a dashed line,
+/// Flow sets: rows 36 tall; expanded, their lines 24 in right of a dashed line,
 /// rows `padding-left: 26px`, group names 10.5 points at `padding: 6px 10px 2px 50px`; the ⋯ 24 × 22,
 /// its menu 280 wide; a plugin's tag `padding: 1px 6px`.
 enum FlowsSettingsMetrics {

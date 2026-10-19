@@ -759,7 +759,7 @@ final class TreeCell: Surface {
             place(label, x: x, height: height, width: available)
             return
         }
-        // The target sits at the row's right end, as the board draws it.
+        // The target sits at the row's right end.
         let targetWidth = min(target.fittingWidth, available / 2)
         place(label, x: x, height: height, width: available - targetWidth - Dims.treeGap)
         place(target, x: x + available - targetWidth, height: height, width: targetWidth)

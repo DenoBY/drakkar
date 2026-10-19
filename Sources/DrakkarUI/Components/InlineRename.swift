@@ -1,8 +1,7 @@
 import AppKit
 import DrakkarCore
 
-/// Sizes of the inline rename field, from the Rename… state of `Main.dc.html` (field 24 tall, hint
-/// row in mono 11, `gap: 4px`), and of the empty state, from "claude not found" in `Errors.dc.html`.
+/// Sizes of the inline rename field: field 24 tall, hint row in mono 11, `gap: 4px`.
 private enum RenameMetrics {
     static let fieldHeight: CGFloat = 24
     static let hintHeight: CGFloat = 16
@@ -124,7 +123,7 @@ extension InlineRenameField: NSTextFieldDelegate {
 
 /// A message in the middle of an empty area: glyph, title with a status dot, text and actions.
 ///
-/// Used for "claude not found" and for areas other tasks have not filled yet.
+/// Used for "claude not found" and for areas with nothing to show yet.
 package final class EmptyStateView: FlippedView {
     private let glyph: TextLabel?
     private let dot: StatusDotView?

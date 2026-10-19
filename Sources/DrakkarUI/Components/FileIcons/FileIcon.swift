@@ -17,7 +17,7 @@ package enum FileIconContent: Equatable {
     }
 }
 
-/// Draws file-type icons (Editor board, section "File icons").
+/// Draws file-type icons.
 ///
 /// A type icon fills the 16-point slot; a line icon keeps its own smaller size, centred in it.
 /// Selection never changes an icon; an ignored file's type icon is drawn at 45 %.

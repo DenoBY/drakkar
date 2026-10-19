@@ -2,7 +2,7 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// Sizes of Checkout tag or revision, from `BranchActions.dc.html`.
+/// Sizes of Checkout tag or revision.
 private enum CheckoutMetrics {
     static let width: CGFloat = 600
     /// The field: `padding: 12px 16px 6px`, 34 tall, search icon 13.

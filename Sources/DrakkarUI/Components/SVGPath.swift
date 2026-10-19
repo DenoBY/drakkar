@@ -1,8 +1,8 @@
 import AppKit
 
-/// Turns SVG path data (`d` attributes from the boards) into a `CGPath`.
+/// Turns SVG path data (`d` attributes) into a `CGPath`.
 ///
-/// Supports the commands the boards' icons use: M L H V C S Q T A Z, absolute and relative.
+/// Supports the commands the app's icons use: M L H V C S Q T A Z, absolute and relative.
 /// Coordinates stay in SVG space (y down); ``IconView`` flips them while drawing.
 package enum SVGPath {
     /// Parses `data`; unknown commands end the path where they start.

@@ -2,9 +2,8 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// Sizes of the worktree rows, from `Main.dc.html`, block
-/// "Worktree: копии агентов, пропавшие папки, External, связанные воркспейсы"; the group's and the copies'
-/// columns follow ``SidebarGridMetrics``.
+/// Sizes of the worktree rows: agent copies, missing folders and EXTERNAL; the group's and the
+/// copies' columns follow ``SidebarGridMetrics``.
 enum WorktreeRowMetrics {
     static let chevronSize: CGFloat = 10
     /// The `⑂` icon: 13 points in the grid's 14-point column.
@@ -246,7 +245,7 @@ final class WorktreeGroupRow: Surface, DepthIndented {
     /// Shows the count of copies with `rollup`, the state a closed row shows, and `clean`, the copies
     /// Clean up would remove.
     ///
-    /// The row shows its copies' most important state (`Main.dc.html`): one that outranks clean and
+    /// The row shows its copies' most important state: one that outranks clean and
     /// merged stays before `28 clean · Clean up`, which stands for those two on its own.
     ///
     /// `unseen`: a closed row's copy holds a finish the user has not seen, which its dot shows in a ring.

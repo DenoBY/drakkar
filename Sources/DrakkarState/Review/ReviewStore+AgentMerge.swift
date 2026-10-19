@@ -301,7 +301,6 @@ extension ReviewStore {
         if !agentFiles.isEmpty, !conflict.files.contains(where: { !$0.isAgentFile }) {
             report.markers = await joinIntoWorkspace(agentFiles, of: conflict.workspace)
         }
-        // As on the board (`AppDialogs.dc.html`, "Агентские файлы в уведомлениях Merge и Delete", picture 3).
         notice = .failure(
             title: "Not merged: \(conflict.workspace.name) can’t merge cleanly into \(conflict.target)",
             detail: "Conflicts: " + conflict.files.map(\.label).joined(separator: ", ") + "."

@@ -2,8 +2,8 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// Sizes of the context meter, from the WORKSPACES row in `SettingsUpdates.dc.html` ("данные строки
-/// в Drakkar": `width: 24px; height: 4px; border-radius: 2px`, `gap: 5px` to the text).
+/// Sizes of the context meter of a sidebar row: `width: 24px; height: 4px; border-radius: 2px`,
+/// `gap: 5px` to the text.
 enum ContextMeterMetrics {
     static let barWidth: CGFloat = 24
     static let barHeight: CGFloat = 4
@@ -16,7 +16,7 @@ enum ContextMeterMetrics {
 }
 
 /// `▬ 81%` on a sidebar row: a short bar and the share, yellow from 50%, coral from 75%; its tooltip
-/// says what it measures (`SettingsUpdates.dc.html`, "Строка воркспейса и строка таба в сайдбаре").
+/// says what it measures.
 final class ContextMeterView: Surface {
     private let track = Surface(background: Theme.Color.surfacePressed, cornerRadius: ContextMeterMetrics.barRadius)
     private let fill = Surface()

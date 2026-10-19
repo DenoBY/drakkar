@@ -11,7 +11,7 @@ package protocol TranscriptViewDelegate: AnyObject {
     func transcriptViewDidUpdateMatches(_ view: TranscriptView)
 }
 
-/// A read-only session transcript drawn as Claude Code prints it, on the Session board.
+/// A read-only session transcript drawn as Claude Code prints it.
 ///
 /// Prompts are cards with `>`; tool calls are `⏺ Tool(arg)` with output under `⎿` folded to
 /// `… +N lines`; edits show their diff; exploration folds into one line; answers are markdown.

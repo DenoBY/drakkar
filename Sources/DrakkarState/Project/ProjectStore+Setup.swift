@@ -2,7 +2,7 @@ import DrakkarCore
 import DrakkarServices
 import Foundation
 
-/// What happened to a workspace's setup, for the strip under its tab (`Errors.dc.html`, block 3).
+/// What happened to a workspace's setup, for the strip under its tab.
 package enum WorkspaceSetupStatus: Sendable, Hashable {
     /// "Run this setup?" was answered with Skip: the agent runs, the commands did not.
     case skipped(SkippedSetup)

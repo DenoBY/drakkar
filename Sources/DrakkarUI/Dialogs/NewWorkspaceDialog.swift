@@ -709,7 +709,7 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
 
     /// Lays out the branch and folder preview line from `top`; returns the bottom of the line.
     ///
-    /// The folder wraps under the branch, as the board's flex row does, when both do not fit.
+    /// The folder wraps under the branch, as in a wrapping flex row, when both do not fit.
     private func layoutPreview(
         _ branch: IconCaption,
         _ folder: IconCaption,

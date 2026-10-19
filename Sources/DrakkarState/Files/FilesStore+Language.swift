@@ -258,7 +258,7 @@ extension FilesStore {
     // MARK: - Permission
 
     /// True while Files asks whether the project's language servers may start: a tab has a server
-    /// waiting for it and the user has not answered (`EditorStates.dc.html`, B166).
+    /// waiting for it and the user has not answered.
     ///
     /// One question for the project: every tab shows the same bar until Start or Not now.
     package var asksToStartServers: Bool {
@@ -501,7 +501,7 @@ extension FilesStore {
     /// Starts a crashed server again after a pause, quietly: its tabs say starting meanwhile.
     ///
     /// The fifth crash within three minutes ends the attempts, and the tabs say so until the user
-    /// starts it (`Editor.dc.html`, "перезапуск после падения").
+    /// starts it.
     private func serverCrashed(_ key: LanguageServerKey, reason: String) {
         let documents = tabs.filter { $0.server?.key == key }
         guard let server = documents.first?.server else { return }
@@ -538,8 +538,7 @@ extension FilesStore {
         return lines.last { !$0.isEmpty } ?? reason
     }
 
-    /// Marks the tabs of a server the pool stopped (`Editor.dc.html`, "Language server остановлен
-    /// ради памяти"); the next request takes a new server.
+    /// Marks the tabs of a server the pool stopped; the next request takes a new server.
     ///
     /// A failure keeps its reason, and a tab already starting a new server keeps saying so.
     private func serverStopped(_ key: LanguageServerKey) {

@@ -9,8 +9,7 @@ extension ProjectStore {
     /// branch, side by side in `<root>/links/<ws-N>/`; all of them or none.
     ///
     /// Works as ``createLinkedWorkspace(_:)`` and shows what went wrong: a branch or name problem as a
-    /// notice, a refused creation as the rolled back card (`Errors.dc.html`) in place of the
-    /// "creating…" row.
+    /// notice, a refused creation as the rolled back card in place of the "creating…" row.
     ///
     /// - Parameter request: The form's fields; `alsoIn` names projects other than this one.
     func newLinkedWorkspace(_ request: NewWorkspaceRequest) async {

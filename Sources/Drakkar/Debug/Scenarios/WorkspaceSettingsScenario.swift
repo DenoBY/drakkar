@@ -5,8 +5,8 @@ import DrakkarState
 import DrakkarUI
 import Foundation
 
-/// Workspace settings from the first New workspace on (`WorkspaceSettings.dc.html`, `NewWorkspace.dc.html`,
-/// `AppDialogs.dc.html`): the question names the ignored `vendor/`, Set up… makes the workspace after
+/// Workspace settings from the first New workspace on: the question names the ignored `vendor/`, Set
+/// up… makes the workspace after
 /// Done with `vendor/` in it, Stored in Project writes `.drakkar/workspace.json` and This Mac moves it
 /// back, a setup claude saves through Drakkar's tool waits for Allow (then claude reads it with
 /// `workspace_settings` and runs it again with `run_workspace_setup`), and a script in `.drakkar/` stays out of

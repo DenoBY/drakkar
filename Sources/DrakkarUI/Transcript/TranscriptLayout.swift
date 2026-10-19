@@ -116,7 +116,7 @@ nonisolated struct TranscriptBlockLayout: Equatable {
     /// Lays out `content` for `geometry`.
     ///
     /// The first block of the transcript gets no gap above it. Below a prompt card the card's bottom
-    /// margin merges with the gap above the block, as CSS margins do on the board.
+    /// margin merges with the gap above the block, as CSS margins collapse.
     static func make(
         _ content: TranscriptBlockContent,
         expanded: Bool,

@@ -360,7 +360,7 @@ final class FlowToolBroker {
         for caller: Caller
     ) {
         guard let app, let flows, let window = app.window(of: caller.project) else { return }
-        // The board names the workspace (its branch's name), not the tab: a tab may be titled
+        // The place names the workspace (its branch's name), not the tab: a tab may be titled
         // "flow: Mine".
         let workspace = caller.project.workspace(of: caller.tab)
         let name = workspace.isMain ? caller.project.mainName : workspace.name

@@ -2,8 +2,8 @@ import DrakkarCore
 import DrakkarServices
 import Foundation
 
-/// HEAD's version of a conflicted file beside the incoming one, read-only (`Commit.dc.html`, block "Compare
-/// HEAD and incoming"): the file is still resolved in the editor.
+/// HEAD's version of a conflicted file beside the incoming one, read-only: the file is still resolved
+/// in the editor.
 package struct ConflictComparison: Sendable, Hashable {
     /// HEAD's version (`mine`) against the incoming one (`theirs`), both grown from the common base.
     package var merge: ThreeWayMerge

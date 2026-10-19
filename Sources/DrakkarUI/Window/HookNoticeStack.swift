@@ -2,9 +2,8 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// The hook server notice of a window (`Errors.dc.html`, "Drakkar потерял связь с claude" and the block
-/// after it): the red "lost touch" one stays until Restart listening or ×, the yellow "Listening again"
-/// and the red "claude can’t use Drakkar’s tools" until ×.
+/// The hook server notice of a window: the red "lost touch" one stays until Restart listening or ×,
+/// the yellow "Listening again" and the red "claude can’t use Drakkar’s tools" until ×.
 @MainActor
 final class HookNoticeStack {
     private weak var window: NSWindow?

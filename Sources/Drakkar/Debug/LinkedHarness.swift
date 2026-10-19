@@ -143,7 +143,7 @@ final class LinkedHarness {
         }
     }
 
-    /// Puts the agent of the linked workspace at work, as the board draws it.
+    /// Puts the agent of the linked workspace at work.
     private func injectStatus(_ project: ProjectStore) {
         for tab in project.tabs {
             guard let pane = tab.agentPane else { continue }

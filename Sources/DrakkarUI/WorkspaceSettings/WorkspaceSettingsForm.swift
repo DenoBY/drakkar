@@ -24,8 +24,7 @@ struct WorkspaceCopyRow: Identifiable, Hashable {
     var id: String { "\(kind.rawValue):\(pattern)" }
 }
 
-/// What the Workspace settings sheet edits: the project's setup, teardown and copy list
-/// (`WorkspaceSettings.dc.html`).
+/// What the Workspace settings sheet edits: the project's setup, teardown and copy list.
 ///
 /// Stored in This Mac: Drakkar's own settings, saved by Done. Stored in Project:
 /// `.drakkar/workspace.json`, shown, not edited; only Committed / Kept local changes there. This Mac →

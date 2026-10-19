@@ -3,8 +3,7 @@ import DrakkarCore
 import DrakkarUI
 import Foundation
 
-/// The Settings window (`Settings.dc.html`): ⌘, opens it, each page in the list shows under its own
-/// title; a switch flipped there is saved to `settings.json` at once and stays after the window closes.
+/// The Settings window: ⌘, opens it, each page in the list shows under its own title; a switch flipped there is saved to `settings.json` at once and stays after the window closes.
 enum SettingsScenario {
     /// The pages walked, as the list names them; Flows has a scenario of its own.
     static let pages = ["General", "Appearance", "Terminal", "Agents", "Workspaces & Git", "Languages", "Keymap"]

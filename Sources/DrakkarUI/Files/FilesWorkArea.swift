@@ -6,8 +6,7 @@ import DrakkarState
 /// banner, the question whether the project's language servers may start, the find bar while
 /// finding, and the editor; or "No file open".
 ///
-/// No bar stands over the code: the path, the changes and the save state live in the status bar
-/// (`Editor.dc.html`, `EditorStates.dc.html`).
+/// No bar stands over the code: the path, the changes and the save state live in the status bar.
 final class FilesWorkArea: FlippedView {
     /// Pause in typing in the file before the open find bar searches it again: each search reads
     /// the whole text.

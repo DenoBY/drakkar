@@ -5,7 +5,7 @@ import Foundation
 ///
 /// A subagent's own events do not change the pane's status, except a question or a permission prompt:
 /// the agent's turn ends with its own `Stop`, and while background subagents still run the pane waits
-/// for them (`waiting · 2 agents`) instead of being done (`Main.dc.html`, "waiting · N agents").
+/// for them (`waiting · 2 agents`) instead of being done.
 ///
 /// The `background_tasks` list of `Stop` and `SubagentStop` is the truth about which run; `SubagentStart`
 /// and `SubagentStop` keep the set where an event has no list, and a lost `SubagentStop` (a subagent

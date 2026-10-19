@@ -53,7 +53,7 @@ nonisolated enum TranscriptFill: Hashable {
     case code
 }
 
-/// Space above a line, as on the Session board.
+/// Space above a line.
 nonisolated enum TranscriptGap: Hashable {
     case none
     /// Between tool calls, answers and paragraphs.

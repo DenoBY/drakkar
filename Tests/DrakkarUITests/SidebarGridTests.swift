@@ -9,7 +9,7 @@ import Testing
 @MainActor
 @Suite("Sidebar grid")
 struct SidebarGridTests {
-    /// The sidebar's default width, as the boards draw it.
+    /// The sidebar's default width.
     private let width: CGFloat = 280
 
     /// Lays `row` out at the sidebar's width.

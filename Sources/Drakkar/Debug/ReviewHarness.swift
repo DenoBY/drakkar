@@ -7,7 +7,7 @@ import DrakkarUI
 import Foundation
 import os
 
-/// The project window on a real throwaway repository shaped like the Git board, in the Review mode.
+/// The project window on a real throwaway repository with workspaces, in the Review mode.
 ///
 /// Run with `DRAKKAR_HARNESS=review`, `DRAKKAR_DEMO_ROOT=<empty folder>` and `DRAKKAR_HARNESS_STATE`:
 /// review, nonotes (fix-reattach without notes), notes, final, main, mainnotes (main with a note and a
@@ -15,17 +15,16 @@ import os
 /// conflict, delete, rollback (Rollback Changes from the daemon folder of main), rollbackmenu (the menu of
 /// daemon/helper.py in CHANGED FILES), pr, prsignedout, prmissing, pushed, prcreated, merged, mergeddeleted, tree (main with changes in nested folders),
 /// treekeys (tree after ↓ ↓ ← ↓ in CHANGED FILES), treefolder (then ↑, onto a folder), statuses (main
-/// with an added, an untracked, a deleted and a renamed file); the UNVERSIONED group of the ReviewRollback board: unversioned
-/// (main with untracked files in folders, the group closed), unversionedmenu (the group's menu open); the
-/// ReviewNavigation board: linetree
-/// (keyboard in CHANGED FILES, a cursor left in the diff), cursor, range (old 46–47 and new 47–49
+/// with an added, an untracked, a deleted and a renamed file); the UNVERSIONED group: unversioned
+/// (main with untracked files in folders, the group closed), unversionedmenu (the group's menu open);
+/// navigation by keyboard: linetree (keyboard in CHANGED FILES, a cursor left in the diff), cursor, range (old 46–47 and new 47–49
 /// picked), linemenu, copied, rangenote (its editor open), rangenoted (saved), drafts (a note draft left in
 /// tests/test_daemon.py), draftback (that file shown again, its editor back with the keyboard); the Review mode itself:
 /// picker (the target list open on fix-reattach), empty (main without changes), gitlog (fix-reattach
-/// with the Git log open); the compare switch of the Git board: compare (main against origin/main, its
-/// commit not pushed), comparemenu (the base list of fix-reattach); the ReviewHunkRollback board: hunkhover (↶ on the attach block of main's
-/// daemon/conn.py), hunkdone (that block rolled back a few seconds after the window opens, the
-/// notice shown); the worktrees blocks of ReviewRollback and Git: deletecopy (Delete fix-reattach with two
+/// with the Git log open); the compare switch: compare (main against origin/main, its commit not
+/// pushed), comparemenu (the base list of fix-reattach); rolling back a hunk: hunkhover (↶ on the
+/// attach block of main's daemon/conn.py), hunkdone (that block rolled back a few seconds after the
+/// window opens, the notice shown); worktrees: deletecopy (Delete fix-reattach with two
 /// agent copies inside, one with work), deletebusy (the copy with work runs a process), deletedkept (ring-buffer
 /// deleted, its unmerged branch kept: the notice), copyreview (the agent copy reviewed against its parent),
 /// wsmenu (the context menu of a workspace without commits),
@@ -158,7 +157,7 @@ final class ReviewHarness {
         if await runChangedFiles(state, store: reviewStore) { return }
         switch state {
         case "notes":
-            // The pencil of the note on line 53, the board's note being edited.
+            // The pencil of the note on line 53: that note being edited.
             if let window = NSApp.windows.first(where: { $0.windowController is ProjectWindowController }) {
                 let pencils = views(of: ChromeButton.self, in: window.contentView).filter { $0.toolTip == "Edit note" }
                 pencils.last?.onPress?()
@@ -342,7 +341,7 @@ final class ReviewHarness {
         hooks.pushWorkspace?(project, unnamed)
     }
 
-    /// Runs the states of the ReviewNavigation board on `daemon/conn.py`; false for any other state.
+    /// Runs the keyboard navigation states on `daemon/conn.py`; false for any other state.
     private func runNavigation(_ state: String, store reviewStore: ReviewStore) -> Bool {
         let states = ["linetree", "cursor", "range", "linemenu", "copied", "rangenote", "rangenoted"]
         guard states.contains(state),
@@ -389,7 +388,7 @@ final class ReviewHarness {
         return true
     }
 
-    /// The board's draft on line 10 of tests/test_daemon.py; `draftback` shows that file again.
+    /// A note draft on line 10 of tests/test_daemon.py; `draftback` shows that file again.
     private func leaveDraft(_ state: String, store reviewStore: ReviewStore) {
         guard state == "drafts" || state == "draftback" else { return }
         let row = "    assert c.attach(\"s\") is c.attach(\"s\")"
@@ -404,7 +403,7 @@ final class ReviewHarness {
         reviewStore.select("tests/test_daemon.py")
     }
 
-    /// The board's notes on fix-reattach.
+    /// Three notes on fix-reattach: two in daemon/conn.py, one in tests/test_daemon.py.
     private func addBoardNotes(_ reviewStore: ReviewStore) {
         reviewStore.addNote(
             path: "daemon/conn.py",
@@ -429,7 +428,7 @@ final class ReviewHarness {
         )
     }
 
-    /// The board's notes on fix-reattach, unless the state has none, and a note on main for its states.
+    /// The notes on fix-reattach, unless the state has none, and a note on main for its states.
     private func addNotes(for state: String, reviewed: String, store reviewStore: ReviewStore) {
         if reviewed == "fix-reattach", state != "nonotes" { addBoardNotes(reviewStore) }
         if ["mainnotes", "mainnoclaude"].contains(state) { addMainNote(reviewStore) }
@@ -446,7 +445,7 @@ final class ReviewHarness {
         )
     }
 
-    /// Sends the hook events that put the agents in the board's statuses and titles.
+    /// Sends the hook events that give the agents their statuses and titles.
     private func injectStatus(_ project: ProjectStore) {
         for tab in project.tabs {
             guard let pane = tab.agentPane else { continue }

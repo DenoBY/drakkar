@@ -168,7 +168,7 @@ private final class PromptRows: NSView {
         return frames[index]
     }
 
-    /// The number column: 16 points as on the board, wider once numbers reach three digits.
+    /// The number column: 16 points, wider once numbers reach three digits.
     private var numberWidth: CGFloat {
         let widest = ("\(outline.count)" as NSString).size(withAttributes: [.font: DesignTokens.Text.monoSmall.nsFont])
         return max(SessionScreenMetrics.promptNumber, ceil(widest.width))

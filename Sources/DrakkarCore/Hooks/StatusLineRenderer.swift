@@ -32,9 +32,8 @@ package struct StatusLinePiece: Sendable, Hashable {
 /// Drakkar's status line under `claude`: `Opus 5.5 (Concise) | high | 65.8K/1M (7%) | 5h 2% → 19:00 |
 /// week 15% → Sat 04:00`, plus `$1.84` when the cost is ticked.
 ///
-/// Order, separators, number formats and colours follow the status line script the user approved
-/// (2026-10-16): plain text, with the context and the limits yellow from 50% and coral from 75%. No
-/// branch: Drakkar shows it in its own window.
+/// Plain text, with the context and the limits yellow from 50% and coral from 75%. No branch: Drakkar
+/// shows it in its own window.
 package enum StatusLineRenderer {
     /// The line for a terminal, with ANSI colours; empty when no part has anything to show.
     ///

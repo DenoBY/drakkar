@@ -1,7 +1,6 @@
 import DrakkarCore
 
-/// What the title bar's branch says about its upstream, as `BranchActions.dc.html` writes it in the
-/// block "↑ and ↓".
+/// What the title bar's branch says about its upstream.
 package enum UpstreamText {
     /// The second line of the branch tooltip: the counts in words, or why there are none.
     ///

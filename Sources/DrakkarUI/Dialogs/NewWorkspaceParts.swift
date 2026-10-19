@@ -1,8 +1,7 @@
 import AppKit
 import DrakkarCore
 
-/// Sizes of the New workspace form, from `NewWorkspace.dc.html`, block
-/// "New workspace: тип и имя ветки, папка вне проекта, Also in".
+/// Sizes of the New workspace form.
 enum NewWorkspaceMetrics {
     static let dialogWidth: CGFloat = 600
     /// Padding of the form inside the dialog.

@@ -229,7 +229,7 @@ private final class PullRequestForm: FlippedView, DialogBody {
         let mono = ReviewType.mono12
         let small = DesignTokens.Text.small.nsFont
         let text = RichText()
-        // Commands to type sit on a chip, as on the board.
+        // Commands to type sit on a chip.
         let code = { (command: String) in
             text.value.append(
                 NSAttributedString(

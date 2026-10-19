@@ -36,11 +36,11 @@ package struct SubmenuPlacement {
     /// Room between the menu's edge and the submenu; negative overlaps them.
     package var gap: CGFloat
 
-    /// On the left, 4 points off: Move to group on `WelcomeMore.dc.html` (`right: calc(100% + 10px)` of a
-    /// row inset 6 in its menu).
+    /// On the left, 4 points off: Move to group on Welcome (`right: calc(100% + 10px)` of a row inset 6
+    /// in its menu).
     package static let left = SubmenuPlacement(side: .left, gap: 4)
     /// On the right, over the menu's edge by 2: a branch's actions in the branch menu
-    /// (`Details.dc.html`: `left: 412px` beside a menu 400 wide at 14).
+    /// (`left: 412px` beside a menu 400 wide at 14).
     package static let overlappingRight = SubmenuPlacement(side: .right, gap: -2)
     /// The submenu's top padding: its first entry is level with the row.
     static let rise: CGFloat = DesignTokens.Space.s6

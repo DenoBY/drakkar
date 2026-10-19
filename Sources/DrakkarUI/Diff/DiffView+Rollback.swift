@@ -96,7 +96,7 @@ extension DiffView {
 }
 
 /// ↶ in the note column of a hovered block of changes: a bare icon, a faint rounded background only
-/// while the mouse is on it, as on `ReviewHunkRollback.dc.html`.
+/// while the mouse is on it.
 final class DiffRollbackButton: NSView {
     var onPress: (() -> Void)?
     private let icon = IconView(.rollback, size: DiffMetrics.rollbackIcon)

@@ -24,7 +24,7 @@ package enum SettingsPage: String, CaseIterable, Sendable, Identifiable {
         }
     }
 
-    /// Icon path of the list item, from `Settings.dc.html`.
+    /// Icon path of the list item.
     var icon: String {
         switch self {
         case .general: "M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"

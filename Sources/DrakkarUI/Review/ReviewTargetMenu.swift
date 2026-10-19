@@ -3,12 +3,10 @@ import DrakkarCore
 import DrakkarState
 
 /// The list of review targets under the target chip: YOUR BRANCH, then WORKSPACES with each child
-/// workspace indented under its parent, each with its agent status and `+N −M`
-/// (`Git.dc.html`, "Агенты создают воркспейсы", block 1), and EXTERNAL last (`Git.dc.html`,
-/// "Review: копии агентов, External и связанные воркспейсы", block 1).
+/// workspace indented under its parent, each with its agent status and `+N −M`, and EXTERNAL last.
 ///
 /// Agents' copies with work sit under their parent as in the sidebar; clean ones are one line, "N clean
-/// copies not listed" (`Git.dc.html`, "Копии агентов в списке целей Review").
+/// copies not listed".
 ///
 /// ↑↓ move, Return or a click picks, Esc or a click outside closes.
 final class ReviewTargetMenu: Surface, OverlayMenu {

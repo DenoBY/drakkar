@@ -4,8 +4,8 @@ import DrakkarServices
 import DrakkarState
 import Foundation
 
-/// A subagent's copy gets the project's copy list from the workspace it is made from, without setup
-/// (`WorkspaceSettings.dc.html`, block 2), with the workspace's `.drakkar/` that git does not see.
+/// A subagent's copy gets the project's copy list from the workspace it is made from, without setup,
+/// with the workspace's `.drakkar/` that git does not see.
 ///
 /// The copy is made by the real `worktree-create` hook the app wrote, run as Claude Code runs it for a
 /// subagent with `isolation: worktree`: the input on stdin, the environment of the workspace's claude

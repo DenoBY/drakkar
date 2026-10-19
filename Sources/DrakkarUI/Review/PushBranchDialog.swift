@@ -4,7 +4,7 @@ import DrakkarState
 
 /// Push branch of a `ws-N` workspace: its branch gets a name here and on origin, then goes there.
 ///
-/// From `Git.dc.html`, worktrees block, part 3. A branch with a name is pushed without asking.
+/// A branch with a name is pushed without asking.
 @MainActor
 final class PushBranchDialog {
     private let dialog: DialogView

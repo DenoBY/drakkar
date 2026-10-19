@@ -1,15 +1,14 @@
 import AppKit
 import DrakkarCore
 
-/// Sizes of the Files mode, taken from the approved boards `.claude/boards/Editor.dc.html`,
-/// `EditorStates.dc.html`, `Quick.dc.html`, `FindInFiles.dc.html` and `EditorDiff.dc.html`.
+/// Sizes of the Files mode: tree, tabs, code, Open file, Find in files and the comparison.
 enum FilesMetrics {
-    // MARK: - Tree (Editor board, sidebar)
+    // MARK: - Tree (sidebar)
 
     /// Copy picker and `All | Changes`: `height: 28px; margin-bottom: 4px`.
     static let treeHeaderHeight: CGFloat = 28
     static let treeHeaderGap: CGFloat = 4
-    /// The copy picker's own row above `All | Changes`, only with workspaces (`Editor.dc.html`):
+    /// The copy picker's own row above `All | Changes`, only with workspaces:
     /// 28 high, `margin-bottom: 2px`.
     static let pickerRowGap: CGFloat = 2
     /// Tree rows: 26 high, 28 apart, `padding-left: 6px` plus 16 per level.
@@ -46,9 +45,9 @@ enum FilesMetrics {
     static let tabIcon: CGFloat = 13
     static let tabClose: CGFloat = 20
     static let tabCloseIcon: CGFloat = 12
-    /// The ▾ after file tabs that scroll: 28×26 (`Details.dc.html`, "Proposal: many tabs scroll").
+    /// The ▾ after file tabs that scroll: 28×26.
     static let overflowButtonHeight: CGFloat = 26
-    /// The find strip's first row: `height: 38px` (`Editor.dc.html`, Find ⌘F).
+    /// The find strip's (Find ⌘F) first row: `height: 38px`.
     static let findRowHeight: CGFloat = 38
     /// Bars under the tabs: `padding: 0 16px; gap: 10px`.
     static let barPadding: CGFloat = 16
@@ -56,7 +55,7 @@ enum FilesMetrics {
     /// Banner while the agent's version waits or a save failed: `min-height: 40px`.
     static let bannerHeight: CGFloat = 40
     static let bannerButtonHeight: CGFloat = 26
-    /// The failed-save banner: a 14-point icon on the error colour at 8 % (`EditorStates.dc.html`).
+    /// The failed-save banner: a 14-point icon on the error colour at 8 %.
     static let bannerIcon: CGFloat = 14
     static let failedBannerOpacity = 0.08
     /// The comparison toolbar's separator: 18 high.
@@ -158,7 +157,7 @@ enum FilesMetrics {
     /// Room the find bar keeps right of the field for its buttons when the window is narrow.
     static let findBarReserve: CGFloat = 300
 
-    // MARK: - Comparison (EditorDiff board)
+    // MARK: - Comparison
 
     static let mergeHeader: CGFloat = 30
     static let mergeStrip: CGFloat = 30
@@ -167,8 +166,8 @@ enum FilesMetrics {
     /// The ✓ in a chosen strip button: 11 points, stroke 2.6 on the 24 grid.
     static let mergeTick: CGFloat = 11
     static let tickStroke: CGFloat = 2.6
-    /// The branch icon of the bars over a conflicted file and its comparison (`Commit.dc.html`, block
-    /// "Compare HEAD and incoming"): 13 points.
+    /// The branch icon of the bars over a conflicted file and its comparison of HEAD and incoming:
+    /// 13 points.
     static let conflictBarIcon: CGFloat = 13
     /// Chevrons are stroked 2.4 on the 24 grid.
     static let chevronStroke: CGFloat = 2.4
@@ -177,7 +176,7 @@ enum FilesMetrics {
     /// Status bar: `gap: 18px`.
     static let statusGap: CGFloat = 18
 
-    // MARK: - Markdown preview (Editor board, PROPOSAL "Markdown preview")
+    // MARK: - Markdown preview
 
     /// Editor | Split | Preview: `top: 8px`, `right: 18px` over the code, 14 over the preview.
     static let markdownSwitchTop: CGFloat = 8

@@ -1,7 +1,6 @@
 import DrakkarCore
 
-/// What the window says about a merge or rebase stopped halfway, as `Commit.dc.html` writes it in its
-/// block "Merge or rebase in progress".
+/// What the window says about a merge or rebase stopped halfway.
 package enum OperationText {
     /// The sentence of the bar in three parts, so the incoming ref can be set in mono.
     package struct Summary: Sendable, Hashable {

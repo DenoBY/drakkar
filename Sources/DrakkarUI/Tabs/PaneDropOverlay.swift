@@ -1,9 +1,8 @@
 import AppKit
 import DrakkarCore
 
-/// What lights over the panes while a pane header is dragged (`PaneToTab.dc.html`, pictures 10–16):
-/// the half the pane would take or the whole pane with "Swap", and a dashed frame on the dragged
-/// pane's own place.
+/// What lights over the panes while a pane header is dragged: the half the pane would take or the
+/// whole pane with "Swap", and a dashed frame on the dragged pane's own place.
 final class PaneDropOverlay: FlippedView {
     private let lit = Surface(
         background: PaneDragMetrics.zoneFill,

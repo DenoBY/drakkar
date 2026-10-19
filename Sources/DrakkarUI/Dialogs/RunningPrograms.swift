@@ -1,8 +1,8 @@
 import DrakkarState
 
-/// How the close questions name the programs that closing stops, from the block "Close the tab?" of
-/// `AppDialogs.dc.html`: `npm run dev`, `npm run dev and vim notes.md`,
-/// `npm run dev, vim notes.md and 1 more`, or `a program` when no command line could be read.
+/// How the close questions name the programs that closing stops: `npm run dev`,
+/// `npm run dev and vim notes.md`, `npm run dev, vim notes.md and 1 more`, or `a program` when no
+/// command line could be read.
 enum RunningPrograms {
     /// A piece of the phrase: a command line, set in mono, or the words around it.
     struct Part: Equatable {

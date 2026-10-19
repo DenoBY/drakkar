@@ -2,8 +2,8 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// Sizes of the project window: the window boards are 1440×900; below 760×420 the sidebar and a
-/// pane no longer fit side by side.
+/// Sizes of the project window: 1440×900 by default; below 760×420 the sidebar and a pane no
+/// longer fit side by side.
 private enum WindowMetrics {
     static let defaultSize = NSSize(width: 1440, height: 900)
     static let minimumSize = NSSize(width: 760, height: 420)
@@ -224,8 +224,8 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         view.show(in: window)
     }
 
-    /// Shows what a carry of a copy's agent files did (`Git.dc.html`, agent files, section 3): `Agent files
-    /// updated: N` with the way and the files; a file not carried makes the dot yellow, a red line names
+    /// Shows what a carry of a copy's agent files did: `Agent files updated: N` with the way and the
+    /// files; a file not carried makes the dot yellow, a red line names
     /// it and Show in Review opens the copy's Review on it.
     private func showAgentFilesCarry(_ project: ProjectStore?) {
         guard let project, let shown = project.agentFilesCarry, let window else { return }

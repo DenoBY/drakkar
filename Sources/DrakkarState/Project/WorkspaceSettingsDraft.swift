@@ -4,8 +4,7 @@ import Foundation
 /// What the Workspace settings card shows and the user typed, kept in step with the settings on disk.
 ///
 /// When `.drakkar/workspace.json` appears or changes while edits wait in the card, they are not
-/// saved: the file sets the fields now. The edits stay in view until Reload shows the file
-/// (`Settings.dc.html`, "Workspace settings: файл изменился, пока правили").
+/// saved: the file sets the fields now. The edits stay in view until Reload shows the file.
 package struct WorkspaceSettingsDraft: Sendable, Hashable {
     /// The settings the card shows, as last read; the edits are compared with them.
     package private(set) var snapshot: WorkspaceSettingsSnapshot

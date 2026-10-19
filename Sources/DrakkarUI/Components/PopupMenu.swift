@@ -1,7 +1,7 @@
 import AppKit
 import DrakkarCore
 
-/// Sizes of menus, from the menus of `Main.dc.html` (row menu, tab menu, "+" menu, branch menu).
+/// Sizes of menus: row menu, tab menu, "+" menu, branch menu.
 private enum MenuMetrics {
     /// The search row of the branch menu: its height, icon and where the field starts.
     static let searchHeight: CGFloat = 32
@@ -26,14 +26,13 @@ private enum MenuMetrics {
     static let groupFont: Double = 13
     /// Icon in a header row.
     static let headerIcon: CGFloat = 12
-    /// The key hint line at the bottom (`PaneToTab.dc.html`, picture 3): 24 tall, 5 below the
-    /// rows, reaching the menu's edges; `padding: 0 14px; gap: 14px`.
+    /// The key hint line at the bottom: 24 tall, 5 below the rows, reaching the menu's edges;
+    /// `padding: 0 14px; gap: 14px`.
     static let hintsHeight: CGFloat = 24
     static let hintsGap: CGFloat = 5
     static let hintsPadding: CGFloat = 14
     static let hintsSpacing: CGFloat = 14
-    /// The footnote of the compare base list (`Git.dc.html`): `margin: 6px 0 2px; padding: 6px 8px 0`
-    /// under a divider.
+    /// The footnote of the compare base list: `margin: 6px 0 2px; padding: 6px 8px 0` under a divider.
     static let footnoteGap: CGFloat = 6
     static let footnoteInset: CGFloat = 8
     static let footnoteBottom: CGFloat = 2
@@ -200,7 +199,7 @@ package struct MenuKeyHints {
     }
 }
 
-/// A menu drawn like the boards: 10-point corners, 28-point rows, icons, shortcuts and notes.
+/// A menu drawn in the Drakkar style: 10-point corners, 28-point rows, icons, shortcuts and notes.
 ///
 /// Shown in the window's ``OverlayHost``; a click outside, Esc or a choice closes it, and so does
 /// a ⌘ or ⌃ shortcut (which then runs) or the window losing key. Arrow keys move the highlight
@@ -1098,7 +1097,7 @@ final class MenuRowView: Surface {
             title.attributedStringValue = text
         }
         titleDot = item.titleDot.map { StatusDotView($0, diameter: Metrics.dotMedium) }
-        // The current row's detail and key are a step brighter, as on the board's active tab.
+        // The current row's detail and key are a step brighter, like an active tab's.
         let quiet = disabled ?? (item.isCurrent ? Theme.Color.textBody : Theme.Color.textMuted)
         detail = item.detail.map {
             TextLabel(

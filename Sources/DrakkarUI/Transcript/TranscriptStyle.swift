@@ -13,9 +13,9 @@ struct TranscriptStyle {
     /// From the top of a row to the baseline of its text.
     let baseline: CGFloat
 
-    /// Width of the gutter column; also the step between text levels. 22 pt on the Session board.
+    /// Width of the gutter column; also the step between text levels. 22 pt.
     static let gutterWidth = Theme.Space.s20 + Theme.Space.s2
-    /// Space above a prompt card. 22 pt on the Session board.
+    /// Space above a prompt card. 22 pt.
     static let promptGap = Theme.Space.s20 + Theme.Space.s2
     /// The accent bar on the left edge of the current prompt card.
     static let currentEdgeWidth = Theme.Space.s2

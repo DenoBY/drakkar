@@ -2,8 +2,7 @@ import CoreGraphics
 
 /// Where on a pane a dragged pane would land: a band along one of its edges, or the middle.
 ///
-/// Geometry from `PaneToTab.dc.html`, picture 18: each edge band is 25 % of the pane's width or
-/// height; in a corner the nearer edge wins. Frames have y growing downward.
+/// Each edge band is 25 % of the pane's width or height; in a corner the nearer edge wins. Frames have y growing downward.
 package enum PaneDropZone: Sendable, Hashable {
     case left, right, top, bottom
     /// The two panes swap places.

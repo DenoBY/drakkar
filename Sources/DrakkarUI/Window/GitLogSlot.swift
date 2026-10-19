@@ -1,10 +1,10 @@
 import AppKit
 import DrakkarCore
 
-/// Sizes of the Git log slot, from the Git panel of `Main.dc.html`.
+/// Sizes of the Git log slot.
 ///
 /// The panel is 340 tall by default; its header is 34 with the "—" button 28×26 at `padding: 0 8px`.
-/// The drag limits are not on the board: set when its top edge became draggable.
+/// Its top edge drags it between the limits below.
 enum GitLogMetrics {
     static let height: CGFloat = 340
     /// Lowest the panel can be dragged to: the header and a few rows of the log.

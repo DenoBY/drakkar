@@ -32,7 +32,7 @@ final class AgentNoticeStack {
     }
 
     private func makeView(_ notice: AgentNotice) -> NoticeView {
-        // "claude created 3 workspaces" shows the parent's tab (`Main.dc.html`, agent workspaces, block 1).
+        // "claude created 3 workspaces" shows the parent's tab.
         let created = notice.kind == .workspacesCreated
         let dot: DotStyle =
             switch notice.kind {

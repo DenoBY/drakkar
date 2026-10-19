@@ -1,18 +1,15 @@
 import AppKit
 import DrakkarCore
 
-/// Sizes and text styles the approved boards use that the design tokens do not name yet.
+/// Sizes and text styles of the interface that the design tokens do not name yet.
 ///
-/// Every value here is read off the boards (`Main.dc.html` and the other window boards). They live
-/// in one place so they can move into `Design/tokens.json` without touching the views.
+/// They live in one place so they can move into `Design/tokens.json` without touching the views.
 package enum Metrics {
     // MARK: - Window
 
     /// Default width of the sidebar, the same in every mode so it does not jump when the mode changes.
     package static let sidebarWidth: CGFloat = 280
     /// Widths the sidebar can be dragged between.
-    ///
-    /// Not on the boards, which draw only the default: set when the edge became draggable.
     package static let sidebarWidthRange: ClosedRange<CGFloat> = 200...480
     /// Width a dragged sidebar always leaves the work area.
     package static let workAreaMinWidth: CGFloat = 400
@@ -55,7 +52,7 @@ package enum Metrics {
     package static let moveMenuWidth: CGFloat = 280
     /// Width of the branch menu in the title bar.
     package static let branchMenuWidth: CGFloat = 400
-    /// Width of the ▾ list of a scrolling strip of window or project tabs (`Details.dc.html`).
+    /// Width of the ▾ list of a scrolling strip of window or project tabs.
     package static let allTabsMenuWidth: CGFloat = 280
     /// Width of the ▾ list of the file tabs in Files.
     package static let allFilesMenuWidth: CGFloat = 320
@@ -101,7 +98,7 @@ package enum Metrics {
     package static let checkboxSize: CGFloat = 14
 }
 
-/// Fonts the boards use between the token sizes, derived from the token styles.
+/// Fonts of the interface between the token sizes, derived from the token styles.
 package enum Typography {
     /// Tab rows, field text and pane text in chrome (12.5 pt).
     package static var row: NSFont { DesignTokens.Text.body.resized(to: 12.5) }
@@ -115,7 +112,7 @@ package enum Typography {
     package static var glyph: NSFont { DesignTokens.Text.body.resized(to: 14) }
     /// The large agent glyph above an empty state.
     package static var bigGlyph: NSFont { DesignTokens.Text.body.resized(to: 26) }
-    /// Mono text of the in-app terminal mockups and code (13 pt).
+    /// Mono text of the in-app terminal and code (13 pt).
     package static var mono: NSFont { DesignTokens.Text.terminal.nsFont }
 }
 

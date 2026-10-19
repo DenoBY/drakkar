@@ -7,7 +7,7 @@ import DrakkarUI
 import Foundation
 import os
 
-/// Welcome, the first run and Settings in the states the boards draw, for comparing screenshots.
+/// Welcome, the first run and Settings in their states, listed below, for comparing screenshots.
 ///
 /// Run with `DRAKKAR_HARNESS=app` and `DRAKKAR_HARNESS_STATE=<state>`: firstrun, firstrun-missing,
 /// welcome, rename, newgroup, renamegroup, search, notices, notices-flows (claude's flow changes),
@@ -115,7 +115,7 @@ final class AppScreensHarness {
                     ? #"{"onStart":"welcome","defaultFlow":"mine"}"# : #"{"onStart":"welcome"}"#).utf8
         )
         if state == "settings-statusline" {
-            // The user's own statusLine, so Mine can be picked as the board draws it.
+            // The user's own statusLine, so Mine can be picked.
             try? manager.createDirectory(at: homes.claude.root, withIntermediateDirectories: true)
             let own = #"{"statusLine":{"type":"command","command":"~/.claude/statusline.sh"}}"#
             manager.createFile(atPath: homes.claude.settingsFile.path(percentEncoded: false), contents: Data(own.utf8))
@@ -282,7 +282,7 @@ final class AppScreensHarness {
         for notice in notices.reversed() { notice.show(in: window, lifetime: .seconds(3600)) }
     }
 
-    /// The flow notices of `Settings.dc.html` (picture 2), as claude's flow tools raise them.
+    /// The flow notices claude's flow tools raise.
     private func showFlowNotices(in window: NSWindow?) {
         guard let window else { return }
         let links = { (allow: Bool) in

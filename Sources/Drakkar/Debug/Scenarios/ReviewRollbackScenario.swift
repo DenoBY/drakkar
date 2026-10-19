@@ -5,7 +5,7 @@ import DrakkarUI
 import Foundation
 
 /// Review of uncommitted changes on main: CHANGED FILES and `+N −M`, then one block of one file rolled
-/// back to HEAD with ⌥⌘Z in the diff, without a question (`ReviewHunkRollback.dc.html`, D41); the
+/// back to HEAD with ⌥⌘Z in the diff, without a question; the
 /// file's other block and the other file stay as they were.
 enum ReviewRollbackScenario {
     static let notes = "notes.txt"

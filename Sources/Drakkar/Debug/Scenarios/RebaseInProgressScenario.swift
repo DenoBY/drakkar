@@ -4,8 +4,7 @@ import DrakkarState
 import DrakkarUI
 import Foundation
 
-/// A rebase of main stopped on a conflict at its second commit of three, as `Commit.dc.html` draws it:
-/// `main · rebasing 2/3` in the title bar, `main` under YOUR BRANCH and in the Commit window though HEAD is
+/// A rebase of main stopped on a conflict at its second commit of three: `main · rebasing 2/3` in the title bar, `main` under YOUR BRANCH and in the Commit window though HEAD is
 /// detached, the yellow bar there with Abort · Skip · Continue, Commit grey; Abort asks and puts main back
 /// on the commit it was on.
 ///
@@ -51,7 +50,7 @@ enum RebaseInProgressScenario {
                 "main · rebasing 2/3",
                 "the title bar"
             )
-            // HEAD is detached, but the branch being rebased is the one the user sees on the board.
+            // HEAD is detached, but the row shows the branch being rebased.
             try ScenarioCheckFailure.requireEqual(try s.ui.mainRowTexts(in: window).first, "main", "YOUR BRANCH")
         }
 

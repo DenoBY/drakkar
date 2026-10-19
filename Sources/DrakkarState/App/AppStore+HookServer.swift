@@ -2,8 +2,7 @@ import DrakkarCore
 import DrakkarServices
 import Foundation
 
-/// A notice about the hook server, in one window (`Errors.dc.html`, "Drakkar потерял связь с claude"
-/// and the block after it).
+/// A notice about the hook server, in one window.
 ///
 /// Every kind stays until it is closed. When Claude Code stops filling in the variables of the headers
 /// Drakkar writes, only its MCP requests say so, as `.toolsUnreachable`; hooks that lost theirs leave

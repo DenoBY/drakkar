@@ -144,7 +144,7 @@ package final class ReviewCoordinator {
             merge.note = block.reason
             merge.hint = block.reason
         } else if let refusal = store.targetMergeRefusal {
-            // `Git.dc.html`, "Агенты создают воркспейсы", block 3: the short reason on the right.
+            // The parent has uncommitted changes: the short reason on the right, the full one in the hint.
             merge.isEnabled = false
             merge.note = "Commit parent first"
             merge.hint = refusal.reason
@@ -345,8 +345,8 @@ private final class Presenter {
             let agentFiles,
             let later
         ):
-            // A workspace the merge deleted comes back with the same Undo as after Delete (`Git.dc.html`,
-            // "Undo после Merge с удалением"); the merge stays.
+            // A workspace the merge deleted comes back with the same Undo as after Delete; the merge
+            // stays.
             let undoLink = undo.map { undo in
                 NoticeLink("Undo") { [weak store] in
                     Task { await store?.undoDelete(undo) }
@@ -360,7 +360,7 @@ private final class Presenter {
                 title: "Merged \(name) into \(target)",
                 detail: Self.mergedDetail(commits: commits, files: files, deleted: deleted, later: later, stash: stash),
                 links: (undoLink.map { [$0] } ?? []) + [gitLog],
-                // The agent files the merge carried (`Git.dc.html`, agent files, section 3); none, no line.
+                // The agent files the merge carried; none, no line.
                 footnote: agentFiles > 0 ? "Agent files updated: \(agentFiles)" : nil
             )
             if undo != nil {
@@ -456,7 +456,7 @@ private final class Presenter {
     /// Show full output on the Deleted notice: the detail keeps the teardown's last line, the rest of
     /// what it printed is a click away.
     ///
-    /// The notice stays under the output with its Undo: the board keeps it until it is closed.
+    /// The notice stays under the output with its Undo until it is closed.
     private static func outputLink(_ output: TeardownOutput, in window: NSWindow) -> NoticeLink {
         NoticeLink("Show full output", closesNotice: false) { [weak window] in
             guard let window else { return }

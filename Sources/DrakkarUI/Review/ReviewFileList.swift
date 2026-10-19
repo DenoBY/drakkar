@@ -4,9 +4,8 @@ import DrakkarState
 
 /// CHANGED FILES in the sidebar of the Review mode: the header and a ``ChangedFilesTree`` of the changed
 /// files with note counts and line counts; under it AGENT FILES, the agent files a workspace changed,
-/// while it has any or could not compare them (`Git.dc.html`, "Агентские файлы идут с merge"): one row,
-/// closed until opened, and open a tree like CHANGED FILES of at most half the height, so CHANGED FILES
-/// keeps the rest.
+/// while it has any or could not compare them: one row, closed until opened, and open a tree like
+/// CHANGED FILES of at most half the height, so CHANGED FILES keeps the rest.
 ///
 /// The arrows go on from the last row of CHANGED FILES to the AGENT FILES row and its files.
 /// A file shows in the diff as the keyboard reaches it; →, Return and Tab on a file hand the keyboard to

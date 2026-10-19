@@ -2,7 +2,7 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// Sizes of the commit diff tab, from `CommitDiff.dc.html`: the commit row at least 44 tall with
+/// Sizes of the commit diff tab: the commit row at least 44 tall with
 /// `padding: 6px 16px`, the file row 38 with `padding: 0 8px 0 16px`, buttons 28.
 private enum CommitDiffMetrics {
     static let commitRow: CGFloat = 44

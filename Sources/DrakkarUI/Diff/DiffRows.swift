@@ -82,7 +82,7 @@ package struct DiffFold: Sendable, Hashable {
         self.canExpand = canExpand
     }
 
-    /// The fold's text, as on the review board.
+    /// The fold's text.
     package var label: String {
         let hidden = hiddenCount == 1 ? "1 line hidden" : "\(hiddenCount) lines hidden"
         guard canExpand else { return hidden }

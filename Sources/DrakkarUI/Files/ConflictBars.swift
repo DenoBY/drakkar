@@ -2,9 +2,8 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// The yellow bar over a file that still holds conflict markers while a merge or rebase is stopped
-/// (`Commit.dc.html`, block "Compare HEAD and incoming", variant B): what stopped, the conflicts left in
-/// this file and one button that opens the comparison.
+/// The yellow bar over a file that still holds conflict markers while a merge or rebase is stopped:
+/// what stopped, the conflicts left in this file and one button that opens the comparison.
 final class ConflictFileBar: Surface {
     var onCompare: (() -> Void)?
     private let icon = IconView(.branch, size: FilesMetrics.conflictBarIcon, color: Theme.Color.statusRemote)

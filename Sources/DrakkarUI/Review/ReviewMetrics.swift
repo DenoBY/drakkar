@@ -1,8 +1,7 @@
 import AppKit
 import DrakkarCore
 
-/// Sizes of the Review mode and its dialogs, read off the approved boards `.claude/boards/Git.dc.html`,
-/// `ReviewNavigation.dc.html` and `ReviewRollback.dc.html`.
+/// Sizes of the Review mode and its dialogs.
 enum ReviewMetrics {
     // MARK: - Header
 
@@ -28,7 +27,7 @@ enum ReviewMetrics {
     // MARK: - Files
 
     /// CHANGED FILES in the sidebar: `margin: 0 -4px; padding: 8px` inside the sidebar's 12 puts the
-    /// rows 4 inside the sidebar's content (`ReviewNavigation.dc.html`).
+    /// rows 4 inside the sidebar's content.
     static let filesPadding: CGFloat = 4
     static let filesTop: CGFloat = 8
     static let fileRowHeight: CGFloat = 26
@@ -41,11 +40,11 @@ enum ReviewMetrics {
     /// A line icon such as the Rollback dialog's file outline; tree rows use the 16-point `FileIcon.slot`.
     static let folderIcon: CGFloat = 14
     static let filesHeaderBottom: CGFloat = 4
-    /// The count right after CHANGED FILES, `margin-left: 8px` (`ReviewRollback.dc.html`).
+    /// The count right after CHANGED FILES, `margin-left: 8px`.
     static let filesCountGap: CGFloat = 8
     /// "No changed files" under the header: `padding: 4px 8px`, 18-point lines.
     static let noFilesHeight: CGFloat = 26
-    /// AGENT FILES under the changed files: `height: 14px` above its header (`Git.dc.html`, agent files).
+    /// AGENT FILES under the changed files: `height: 14px` above its header.
     static let agentFilesGap: CGFloat = 14
     /// The red dot of the files not carried in a closed AGENT FILES: `width: 6px`.
     static let conflictDot: CGFloat = 6
@@ -55,7 +54,7 @@ enum ReviewMetrics {
     static let agentConflictBarGap: CGFloat = 10
     /// `agent file` in "Can't merge cleanly": `height: 18px`.
     static let agentFileTagHeight: CGFloat = 18
-    /// The pencil of a file with a note draft, 11 points (`ReviewNavigation.dc.html`, note drafts).
+    /// The pencil of a file with a note draft, 11 points.
     static let draftIcon: CGFloat = 11
 
     // MARK: - Target
@@ -77,8 +76,7 @@ enum ReviewMetrics {
     static let targetRowRight: CGFloat = 8
     static let targetRowGap: CGFloat = 10
     static let targetNoteLine: CGFloat = 16
-    /// A child workspace sits one step in, `padding-left: 28px` against 8 (`Git.dc.html`, "Агенты создают
-    /// воркспейсы", block 1).
+    /// A child workspace sits one step in, `padding-left: 28px` against 8.
     static let targetChildIndent: CGFloat = 20
     /// An agent's copy: one line, ⑂ 12 then 8 to its name; the clean-copies line under them.
     static let targetCopyHeight: CGFloat = 36
@@ -97,7 +95,7 @@ enum ReviewMetrics {
 
     // MARK: - Diff
 
-    /// Space left of the diff's note column, room for the background of ↶ (ReviewHunkRollback).
+    /// Space left of the diff's note column, room for the background of a hunk's ↶.
     static let diffNoteInset: CGFloat = Theme.Space.s4
 
     // MARK: - Notes
@@ -139,9 +137,9 @@ enum ReviewMetrics {
 
     // MARK: - Notices
 
-    /// "Deleted ws-4 · teardown failed" stays until it is closed (`ReviewRollback.dc.html`); a day stands in for that.
+    /// "Deleted ws-4 · teardown failed" stays until it is closed; a day stands in for that.
     static let teardownNoticeLifetime: Duration = .seconds(24 * 60 * 60)
-    /// "ws-3 deleted · Undo" lasts as long as Undo does (`ReviewRollback.dc.html`, `TrashKeeper.undoWindow`).
+    /// "ws-3 deleted · Undo" lasts as long as Undo does (`TrashKeeper.undoWindow`).
     static let undoNoticeLifetime: Duration = .seconds(120)
 
     // MARK: - Dialogs
@@ -184,7 +182,7 @@ enum ReviewMetrics {
     static let tick: [CGPoint] = [CGPoint(x: 0.25, y: 0.52), CGPoint(x: 0.43, y: 0.70), CGPoint(x: 0.76, y: 0.32)]
     static let dash: [CGPoint] = [CGPoint(x: 0.28, y: 0.5), CGPoint(x: 0.72, y: 0.5)]
 
-    // MARK: - Rollback and Delete (`ReviewRollback.dc.html`)
+    // MARK: - Rollback and Delete
 
     /// The tree of Rollback Changes: `padding: 4px`, rows as in CHANGED FILES; taller trees scroll.
     static let rollbackTreePadding: CGFloat = 4
@@ -198,12 +196,7 @@ enum ReviewMetrics {
     /// The tree menus: `width: 240px`.
     static let treeMenuWidth: CGFloat = 240
 
-    // MARK: - Worktrees
-
-    // Delete from `ReviewHunkRollback.dc.html`, block
-    // "Delete: копии внутри, занятое, работа, которая пропадёт, ветка, teardown, связанные";
-    // Create PR and Push branch from `Git.dc.html`, block 3 of
-    // "Review: копии агентов, External и связанные воркспейсы; одно имя ветки для push и PR".
+    // MARK: - Worktrees: Delete, Create PR and Push branch
 
     /// The busy banner of Delete: `padding: 10px 12px`, `#FFC66D14` fill, `#FFC66D55` border, radius 8.
     static let bannerInsets = NSEdgeInsets(top: 10, left: 12, bottom: 10, right: 12)
@@ -221,7 +214,7 @@ enum ReviewMetrics {
     static let pushDialogWidth: CGFloat = 480
 }
 
-/// Fonts of the Review board between the token sizes.
+/// Fonts of the Review mode between the token sizes.
 enum ReviewType {
     /// 13-point semibold words.
     static var strong: NSFont { DesignTokens.Text.heading.resized(to: 13) }

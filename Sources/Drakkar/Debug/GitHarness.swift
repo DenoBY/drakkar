@@ -6,8 +6,8 @@ import DrakkarTerminal
 import DrakkarUI
 import Foundation
 
-/// The project window on a real demo repository with the Git screens open, for comparing
-/// screenshots with `Commit.dc.html`, `BranchActions.dc.html` and `CommitDiff.dc.html`.
+/// The project window on a real demo repository with the Git screens open (commit, branch
+/// actions, the log and a commit's diff), for comparing screenshots.
 ///
 /// Run with `DRAKKAR_HARNESS=git`, `DRAKKAR_DEMO_ROOT=<folder with the demo repositories>`,
 /// `DRAKKAR_SUPPORT_DIR=<scratch settings folder>` and `DRAKKAR_HARNESS_STATE=<state>`: commit,

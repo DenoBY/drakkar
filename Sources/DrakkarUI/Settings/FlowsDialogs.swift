@@ -2,8 +2,8 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// Sizes of the Flows dialogs, from the Flows dialogs block of `Settings.dc.html`: cards 480 wide,
-/// Allow 560; what a plugin runs in a mono block, `padding: 8px 10px`.
+/// Sizes of the Flows dialogs: cards 480 wide, Allow 560; what a plugin runs in a mono block,
+/// `padding: 8px 10px`.
 private enum FlowsDialogMetrics {
     static let width: CGFloat = 480
     static let allowWidth: CGFloat = 560

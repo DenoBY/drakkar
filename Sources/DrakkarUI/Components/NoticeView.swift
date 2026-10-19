@@ -1,8 +1,7 @@
 import AppKit
 import DrakkarCore
 
-/// Sizes of the notice, from the "Initialized git" notice of `NoGit.dc.html`
-/// (`padding: 10px 8px 10px 14px`, dot 8, × 22) and the wrapping second line of `AppDialogs.dc.html`
+/// Sizes of the notice: `padding: 10px 8px 10px 14px`, dot 8, × 22, and a wrapping second line
 /// (`flex-wrap: wrap; gap: 0 12px`, 18-point lines).
 private enum NoticeMetrics {
     static let oneLineHeight: CGFloat = 42
@@ -89,7 +88,7 @@ package final class NoticeView: Surface {
         self.init(dot: dot, title: title, detail: detail, links: link.map { [$0] } ?? [])
     }
 
-    /// Creates a notice with links after the detail, wrapped as the board's `flex-wrap` row.
+    /// Creates a notice with links after the detail, wrapped as a `flex-wrap` row.
     ///
     /// - Parameters:
     ///   - dot: Colour of the dot before the title.
@@ -105,7 +104,7 @@ package final class NoticeView: Surface {
         /// A status dot.
         case dot(DotStyle)
         /// An agent's mark, such as claude's `✻`, in the accent colour: a change the agent made, as
-        /// the flow notices of `Settings.dc.html` (picture 2) show.
+        /// flow notices show.
         case agent(String)
     }
 
@@ -289,7 +288,7 @@ package final class NoticeView: Surface {
         var height: CGFloat
     }
 
-    /// Lays out the board's `flex-wrap` row under the title.
+    /// Lays out the `flex-wrap` row of detail and links under the title.
     ///
     /// Each link follows on the line while it fits, else starts the next one. A detail longer than
     /// a line wraps across the whole width and the links start under it, inside the card.
@@ -368,7 +367,7 @@ package final class NoticeView: Surface {
         ceil((text as NSString).size(withAttributes: [.font: DesignTokens.Text.small.nsFont]).width)
     }
 
-    /// Muted text, or text in `color`, that wraps with the board's 18-point lines.
+    /// Muted text, or text in `color`, that wraps with 18-point lines.
     private static func detailLabel(_ text: String, color: RGBA = Theme.Color.textMuted) -> TextLabel {
         let style = DesignTokens.Text.small
         let label = TextLabel("", style: style, color: color).wraps(lines: NoticeMetrics.maxDetailLines)

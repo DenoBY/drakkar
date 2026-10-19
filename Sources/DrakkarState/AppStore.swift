@@ -747,8 +747,8 @@ package final class AppStore {
     /// Tells the user that the agent of `parent` created child workspaces, unless they look at its tab.
     ///
     /// A notice in the window while Drakkar is in front, a macOS notification otherwise; Show opens the
-    /// tab of the agent that asked (`Main.dc.html`, "Агенты создают воркспейсы", block 1). The main
-    /// checkout holds several tabs, so another one of its tabs in front does not count as watching.
+    /// tab of the agent that asked. The main checkout holds several tabs, so another one of its tabs
+    /// in front does not count as watching.
     ///
     /// - Parameters:
     ///   - names: The names the children got, in the order asked.

@@ -62,7 +62,7 @@ enum WorkspaceScenario {
             let dialog = try s.ui.requireDialog("New workspace", in: window)
             try s.user.press(try s.ui.button("Create workspace", in: window, inside: dialog))
         } expect: {
-            // shop was never set up: the first New workspace asks first (`NewWorkspace.dc.html`).
+            // shop was never set up: the first New workspace asks first.
             let dialog = try s.ui.requireDialog(question, in: window)
             _ = try s.ui.label("New workspaces get only your branch and agent files.", in: window, inside: dialog)
             _ = try s.ui.button("Nothing to set up", in: window, inside: dialog)
@@ -110,7 +110,7 @@ enum WorkspaceScenario {
             let row = try s.ui.workspaceRow(name, in: window)
             try s.check(row.isAccessibilitySelected(), "the \(name) row lit, its tab in front", got: "not lit")
             try s.check(!(try mainRow(in: window, s: s).isAccessibilitySelected()), "the main row not lit", got: "lit")
-            // No tooltip on a workspace row (`Main.dc.html`, "Агенты создают воркспейсы", section 4).
+            // No tooltip on a workspace row.
             try s.check(row.toolTip == nil, "no tooltip on the row", got: row.toolTip ?? "")
         }
 

@@ -4,7 +4,7 @@ import DrakkarState
 
 /// The row of AGENT FILES in Review's sidebar: chevron, `AGENT FILES 5`, a red dot with the number of files
 /// not carried or not read while the section is closed, and Carry agent files on the right, `Carry` when the
-/// row is narrow (`Git.dc.html`, "Агентские файлы идут с merge").
+/// row is narrow.
 ///
 /// When the agent files could not be compared at all, the row is `AGENT FILES` and a red dot with
 /// `could not be read` where Carry goes: no chevron, no count, nothing to open.

@@ -3,7 +3,7 @@ import DrakkarCore
 import DrakkarState
 import SwiftUI
 
-/// Sizes of the Languages list, from `Settings.dc.html`.
+/// Sizes of the Languages list.
 private enum LanguagesMetrics {
     static let rowHeight: CGFloat = 44
     static let rowPadding: CGFloat = 5

@@ -2,7 +2,7 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// Sizes of Push and Push rejected, from `BranchActions.dc.html`.
+/// Sizes of Push and Push rejected.
 private enum PushMetrics {
     static let width: CGFloat = 760
     static let rejectedWidth: CGFloat = 560
@@ -250,7 +250,7 @@ private final class PushBody: FlippedView, DialogBody {
         let textWidth = bounds.width - padding.width * 2
         let lines = textHeight(width: textWidth)
         let text = redirectText.fittingHeight(width: textWidth)
-        // One line sits in the middle of its 18 points, as the board's line-height does.
+        // One line sits in the middle of its 18 points, as with a CSS line-height.
         redirectText.frame = NSRect(
             x: padding.width,
             y: padding.height + (lines - text) / 2,

@@ -2,7 +2,7 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// Sizes of the filters, from `CommitDiff.dc.html`: chips 26 tall with `padding: 0 8px`, × 20,
+/// Sizes of the filters: chips 26 tall with `padding: 0 8px`, × 20,
 /// popovers 270 wide (Paths 280), at most 262 tall, `padding: 6px`, 30 below the chip.
 private enum FilterMetrics {
     static let chipHeight: CGFloat = 26

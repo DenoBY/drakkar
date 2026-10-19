@@ -2,8 +2,8 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// Sizes of the setup strips of `Errors.dc.html` (block 3): `min-height: 44px`, `padding: 7px 12px 7px
-/// 16px`, `gap: 10px`, a 14-point warning sign or an 8-point dot, buttons 28 tall, × in 22.
+/// Sizes of the setup strips: `min-height: 44px`, `padding: 7px 12px 7px 16px`, `gap: 10px`, a
+/// 14-point warning sign or an 8-point dot, buttons 28 tall, × in 22.
 private enum SetupStripMetrics {
     static let height: CGFloat = 44
     static let leading: CGFloat = 16

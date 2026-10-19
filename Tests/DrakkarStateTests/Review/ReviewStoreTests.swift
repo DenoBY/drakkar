@@ -183,7 +183,7 @@ struct ReviewStoreTests {
         )
     }
 
-    // Regression: Merge took the branch as it was at the click, with commits the dialog never listed (B56).
+    // Regression: Merge took the branch as it was at the click, with commits the dialog never listed.
     @Test("Merge takes the tip the dialog listed; a commit or another main branch since merges nothing")
     func mergeTakesShownTip() async throws {
         var repository = ReviewRepository()
@@ -215,7 +215,7 @@ struct ReviewStoreTests {
         if case .failure(let title, _) = notice { title } else { nil }
     }
 
-    // Regression: Review read a copy again only when its line counts moved, so a new file or a commit went unseen (B59).
+    // Regression: Review read a copy again only when its line counts moved, so a new file or a commit went unseen.
     @Test("Every git read of a copy moves its revision, which Review reads the changes again on")
     func gitRevisionMoves() async throws {
         let setup = try #require(await reviewed())
@@ -245,7 +245,7 @@ struct ReviewStoreTests {
         #expect(await eventually { git.state.withLock { $0.pullRequestLookups } == 2 })
     }
 
-    // Regression: every untracked file was read whole before its size was checked (B60).
+    // Regression: every untracked file was read whole before its size was checked.
     @Test("A large new file is listed without its lines and without being read")
     func largeUntrackedNotRead() async throws {
         var repository = ReviewRepository()
@@ -281,7 +281,7 @@ struct ReviewStoreTests {
         #expect(files["notes.md"]?.additions == 2)
     }
 
-    // Regression: notes and choices kept by path went to the next ws-N made at the same path (B58).
+    // Regression: notes and choices kept by path went to the next ws-N made at the same path.
     @Test("A copy that only left git's list keeps its notes; a workspace made at its path starts without them")
     func goneWorkspaceForgotten() async throws {
         let setup = try #require(await reviewed())

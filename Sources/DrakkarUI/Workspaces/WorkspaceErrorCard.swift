@@ -2,8 +2,7 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// Sizes of the card of a workspace that could not be created, from `Errors.dc.html` (the plain card,
-/// and the linked ones of "Errors: связанный воркспейс откачен или разорван, setup пропущен или не сработал").
+/// Sizes of the card of a workspace that could not be created, plain or linked.
 private enum ErrorCardMetrics {
     /// Left padding and the dot's column, as in a workspace row.
     static let padding: CGFloat = 10
@@ -46,8 +45,7 @@ enum WorkspaceErrorAction {
 ///
 /// A linked workspace that was rolled back names the other project with a `⇄` chip and offers Try
 /// again… and Create in <project> only; one whose rollback left a worktree behind has a red border and
-/// offers Delete it… and Keep it (`Errors.dc.html`, block 1 of
-/// "Errors: связанный воркспейс откачен или разорван, setup пропущен или не сработал").
+/// offers Delete it… and Keep it.
 package final class WorkspaceErrorCard: Surface {
     var onAction: ((WorkspaceErrorAction) -> Void)?
     private let dot = StatusDotView(.error, diameter: Metrics.dotLarge)

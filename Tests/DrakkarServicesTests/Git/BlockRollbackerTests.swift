@@ -58,7 +58,7 @@ struct BlockRollbackerTests {
         #expect(try await repo.git("show", ":a.txt") == "one\ntwo\nthree\nfour\nFIVE\nsix")
     }
 
-    // Regression: a change staged apart from the rest of the file stayed in the index after ↶ (B55).
+    // Regression: a change staged apart from the rest of the file stayed in the index after ↶.
     @Test("A change staged apart from the rest goes back in the index; a change that is not staged leaves it")
     func partlyStaged() async throws {
         let repo = try await changedRepository()
@@ -103,7 +103,7 @@ struct BlockRollbackerTests {
         #expect(try await repo.git("diff", "--cached", "--name-only").isEmpty)
     }
 
-    // Regression: old lines came from the raw blob, so a CRLF file got LF lines and never matched its index (B55).
+    // Regression: old lines came from the raw blob, so a CRLF file got LF lines and never matched its index.
     @Test("A file checked out with CRLF keeps its line endings, and its staged change goes back in the index")
     func crlfFile() async throws {
         let repo = try await TempRepository()
@@ -127,7 +127,7 @@ struct BlockRollbackerTests {
         #expect(repo.read("a.txt") == "one\nTWO\nthree\nfour\nFIVE\nsix\nseven\n")
     }
 
-    // Regression: old lines were read from HEAD as it is now, after the agent committed part of the work (B54).
+    // Regression: old lines were read from HEAD as it is now, after the agent committed part of the work.
     @Test("Blocks go back to the commit the diff was read at; a HEAD with other lines since refuses")
     func commitSinceTheDiff() async throws {
         let repo = try await changedRepository()

@@ -2,13 +2,13 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// The comparison in place of the code (EditorDiff board): your buffer against the version on
-/// disk, rows aligned, each difference under a strip with a button over each side.
+/// The comparison in place of the code: your buffer against the version on disk, rows aligned,
+/// each difference under a strip with a button over each side.
 ///
 /// Colour is the result: yellow still to choose, green goes into the file, red is dropped.
 ///
-/// The same view shows a conflicted file's HEAD and incoming versions read-only (`Commit.dc.html`, block
-/// "Compare HEAD and incoming"): only the conflicts get strips, all yellow, without buttons or the map.
+/// The same view shows a conflicted file's HEAD and incoming versions read-only: only the conflicts
+/// get strips, all yellow, without buttons or the map.
 final class MergeView: FlippedView {
     /// Which comparison of the document the view shows.
     enum Kind {

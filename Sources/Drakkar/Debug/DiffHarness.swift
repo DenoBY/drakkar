@@ -4,9 +4,9 @@ import DrakkarServices
 import DrakkarUI
 import os
 
-/// A window with ``DiffView`` on real `git diff` output, to compare with the Git board by hand.
+/// A window with ``DiffView`` on real `git diff` output, to check by eye.
 ///
-/// Files: a sample shaped like the board's `daemon/conn.py` (diffed by `git diff --no-index`),
+/// Files: a sample `daemon/conn.py` (diffed by `git diff --no-index`),
 /// every file of commit `DRAKKAR_DIFF_REV` (default `161643c`) in `DRAKKAR_DIFF_REPO` (default
 /// this checkout), and a generated 12 000-line file to check scrolling speed. Clicking a line
 /// number toggles a note below the line.
@@ -197,7 +197,7 @@ final class DiffHarness: NSObject, DiffViewDelegate {
         }
     }
 
-    /// Diffs the board-like sample with `git diff --no-index` in a temporary folder.
+    /// Diffs the sample `daemon/conn.py` with `git diff --no-index` in a temporary folder.
     private func sampleDocument() async -> DiffDocument? {
         let folder = FileManager.default.temporaryDirectory.appending(path: "drakkar-diff-harness")
         let old = folder.appending(path: "a/daemon/conn.py")

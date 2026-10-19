@@ -2,8 +2,8 @@ import DrakkarCore
 import Foundation
 
 /// Recent crashes of each language server, for the restart after a crash as vscode-languageclient
-/// does it (`Editor.dc.html`, "перезапуск после падения"): the pause doubles from the first crash,
-/// and the fifth crash within three minutes ends the attempts.
+/// does it: the pause doubles from the first crash, and the fifth crash within three minutes ends the
+/// attempts.
 struct ServerCrashes {
     /// How long a crash counts.
     static let window: Duration = .seconds(180)

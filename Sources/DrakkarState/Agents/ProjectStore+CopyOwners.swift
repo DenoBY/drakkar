@@ -23,8 +23,8 @@ extension ProjectStore {
     /// The agents' copies one `⑂ N agent worktrees` row under `parentPath` lists: with `tab`, those its
     /// `claude` asked for; without, the others.
     ///
-    /// Only a parent listed with a row per tab, several tabs and its folder there, splits its copies
-    /// (`Main.dc.html`, "Worktrees"): under one with a single tab every copy is in its own row.
+    /// Only a parent listed with a row per tab, several tabs and its folder there, splits its copies:
+    /// under one with a single tab every copy is in its own row.
     package func agentWorktrees(under parentPath: URL, tab: UUID?) -> [WorkspaceModel] {
         let copies = agentWorktrees[parentPath] ?? []
         guard listsTabRows(at: parentPath) else { return tab == nil ? copies : [] }

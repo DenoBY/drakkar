@@ -1,7 +1,7 @@
 import DrakkarCore
 import Foundation
 
-/// Turns transcript items into lines, in Claude Code style as drawn on the Session board.
+/// Turns transcript items into lines, in Claude Code style.
 nonisolated struct TranscriptBlockBuilder {
     /// Folded output shows this many rows at the width of the view, then `… +N lines`, as Claude Code does.
     static let outputLines = 3
@@ -51,7 +51,7 @@ nonisolated struct TranscriptBlockBuilder {
     private func notice(_ item: TranscriptItem) -> [TranscriptLine] {
         switch item {
         case .interruption:
-            // Claude Code prints an interruption in red though it is no error; the board does too.
+            // Claude Code prints an interruption in red though it is no error; so does the transcript.
             return [output([run(Self.interruption, .error)], gap: .none)]
         case .notice(let text, let isError):
             // Local command output can run over lines (`/copy`); one run would draw them as one.
@@ -121,7 +121,7 @@ nonisolated struct TranscriptBlockBuilder {
         return lines
     }
 
-    /// `14:02` on a 24-hour clock, as on the board, whatever the locale.
+    /// `14:02` on a 24-hour clock, whatever the locale.
     func time(_ date: Date) -> String {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
@@ -478,7 +478,7 @@ nonisolated enum TranscriptEditLines {
             TranscriptRun(text: padded, ink: .faint),
             TranscriptRun(text: style.sign + " ", ink: style.signInk),
         ]
-        // Plain code, as on the Session board; only changed words are marked.
+        // Plain code without syntax colours; only changed words are marked.
         runs += TranscriptSyntax.runs(line.text, tokens: [], marks: line.changedRanges, mark: style.wordMark)
         return TranscriptLine(runs, level: 2, hanging: width + 3, fill: style.fill)
     }

@@ -128,7 +128,7 @@ struct ReviewFinishTests {
         #expect(output == TeardownOutput(workspace: "fix", text: "No such container"))
     }
 
-    // Regression: the merged notice replaced the Delete one, so a failed teardown went unreported (B57).
+    // Regression: the merged notice replaced the Delete one, so a failed teardown went unreported.
     @Test("Merge with Delete keeps the notice of a failed teardown; a plain one says it merged")
     func mergeKeepsTeardownNotice() async throws {
         let opened = try await open(

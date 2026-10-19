@@ -1,9 +1,9 @@
 import Foundation
 
-/// The preview's CSS, made from the design tokens: the same colours and type as the rest of the
-/// app, in the look of the Editor board's Markdown preview.
+/// The Markdown preview's CSS, made from the design tokens: the same colours and type as the rest of
+/// the app.
 package enum MarkdownStylesheet {
-    /// Sizes of the preview taken from the Editor board (PROPOSAL "Markdown preview").
+    /// Sizes of the preview.
     private enum Metrics {
         static let column = 860
         static let splitPadding = "18px 24px 32px"

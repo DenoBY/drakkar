@@ -2,11 +2,10 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// Sizes of the project dialogs from their boards.
+/// Sizes of the project dialogs.
 ///
-/// The close dialog of `Main.dc.html` is 640 wide, Close the pane and Close the tab of
-/// `AppDialogs.dc.html` 480, the first-commit dialog of `NoGit.dc.html` 520 and "Set up workspaces
-/// for …?" of `NewWorkspace.dc.html` 480 with its lines 6 apart.
+/// The project close dialog is 640 wide, Close the pane and Close the tab 480, the first-commit
+/// dialog 520 and "Set up workspaces for …?" 480 with its lines 6 apart.
 private enum ProjectDialogMetrics {
     static let closeWidth: CGFloat = 640
     static let closePaneWidth: CGFloat = 480

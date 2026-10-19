@@ -11,7 +11,7 @@ struct FilesStatusFitTests {
     private let measure = { (text: String) in CGFloat(text.count) }
     private let path = "app/Domains/Ai/Providers/OpenAiApi.php"
 
-    /// The board's row: `⎇ main`, the path, `+8 −1`, `● Saved`, `Ln 43, Col 31`, `PHP`,
+    /// A typical row: `⎇ main`, the path, `+8 −1`, `● Saved`, `Ln 43, Col 31`, `PHP`,
     /// `UTF-8 · LF · 4 spaces`, `● intelephense`.
     private func widths(available: CGFloat, save: SaveIndicator = .saved) -> StatusBarWidths {
         StatusBarWidths(

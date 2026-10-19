@@ -1,7 +1,7 @@
 import AppKit
 import DrakkarCore
 
-/// Icons of the Files boards that the shared icon set does not have, as SVG paths on 24 points.
+/// Icons of the Files mode that the shared icon set does not have, as SVG paths on 24 points.
 enum FilesIcon {
     static let arrowUp = "M12 19V5M6 11l6-6 6 6"
     static let arrowDown = "M12 5v14M6 13l6 6 6-6"
@@ -9,7 +9,7 @@ enum FilesIcon {
     static let chevronDown = "m6 9 6 6 6-6"
     static let replace = "M4 7h11a4 4 0 0 1 0 8H8M11 12l-3 3 3 3"
     static let tick = "M5 12.5 10 17l9-10"
-    /// The circled `!` of the failed-save banner (`EditorStates.dc.html`).
+    /// The circled `!` of the failed-save banner.
     static let alert = "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM12 7v6M12 16.5v.5"
 }
 

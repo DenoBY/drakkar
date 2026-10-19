@@ -3,8 +3,7 @@ import DrakkarCore
 import DrakkarState
 import SwiftUI
 
-/// The Workspace settings of a project, as a card over its window (`WorkspaceSettings.dc.html`; the
-/// same card drawn static in `Settings.dc.html`, section 2).
+/// The Workspace settings of a project, as a card over its window.
 ///
 /// Drakkar's own settings are saved when the card closes, by Done or Ask claude to set up; Cancel and
 /// Esc discard the edits. Done (Close in Project) also marks the project set up and runs `onDone`, such

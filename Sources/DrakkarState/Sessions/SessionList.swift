@@ -149,7 +149,7 @@ package nonisolated enum SessionDay: Sendable, Hashable, CaseIterable {
     case thisWeek
     case earlier
 
-    /// The heading, in capitals as the board has it.
+    /// The heading, in capitals.
     package var title: String {
         switch self {
         case .today: "TODAY"
@@ -242,7 +242,7 @@ package nonisolated struct SessionListing: Sendable, Hashable {
     }
 }
 
-/// Dates of the Sessions screens, in the board's 24-hour, English style whatever the locale.
+/// Dates of the Sessions screens, in 24-hour, English style whatever the locale.
 package nonisolated enum SessionDates {
     private static let weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
     private static let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]

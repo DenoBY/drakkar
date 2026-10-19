@@ -2,7 +2,7 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// Sizes of the Commit window, from `Commit.dc.html` and its first-commit variant in `NoGit.dc.html`.
+/// Sizes of the Commit window and its first-commit variant.
 private enum CommitMetrics {
     static let width: CGFloat = 920
     static let firstCommitWidth: CGFloat = 820
@@ -20,7 +20,7 @@ private enum CommitMetrics {
     static let firstCommitMessageHeight: CGFloat = 72
     static let messageInset = NSSize(width: 10, height: 8)
     static let messageLineHeight: CGFloat = 20
-    /// Text sits a point higher in its 20-point line than centring puts it, as the board's does.
+    /// Text sits a point higher in its 20-point line than centring puts it.
     static let baselineNudge: CGFloat = 1
     static let gap: CGFloat = 6
     static let amendRow: CGFloat = 26

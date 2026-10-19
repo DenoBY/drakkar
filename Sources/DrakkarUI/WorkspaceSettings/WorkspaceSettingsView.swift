@@ -3,11 +3,9 @@ import DrakkarCore
 import DrakkarState
 import SwiftUI
 
-/// Sizes of Workspace settings, from `Settings.dc.html`, block 2 of
-/// "Workspaces & Git: Location, типы веток; Workspace settings проекта": a
-/// 470-wide card, title row 44 tall, body `padding: 14px 16px 0` with `gap: 14px`, Committed select
-/// 120×26, fields `padding: 7px 10px` with 19-point lines, copy rows 28 tall; the agent file label 18
-/// tall (`WorkspaceSettings.dc.html`).
+/// Sizes of Workspace settings: a 470-wide card, title row 44 tall, body `padding: 14px 16px 0` with
+/// `gap: 14px`, Committed select 120×26, fields `padding: 7px 10px` with 19-point lines, copy rows 28
+/// tall; the agent file label 18 tall.
 enum WorkspaceSettingsMetrics {
     static let width: CGFloat = 470
     static let titleHeight: CGFloat = 44
@@ -28,7 +26,7 @@ enum WorkspaceSettingsMetrics {
     static let copyClose: CGFloat = 11
     static let addIcon: CGFloat = 12
     static let portsIcon: CGFloat = 13
-    /// `Language servers: allowed · Revoke` (`EditorStates.dc.html`, B166): 36 tall over a divider.
+    /// `Language servers: allowed · Revoke`: 36 tall over a divider.
     static let languageServersHeight: CGFloat = 36
     static let buttonHeight: CGFloat = 30
     static let buttonPadding: CGFloat = 14
@@ -115,9 +113,8 @@ struct WorkspaceSettingsView: View {
 
     // MARK: - Source
 
-    /// The yellow line at the top of the card when the repository's file took over from the edits
-    /// (`Settings.dc.html`, "Workspace settings: файл изменился, пока правили"), like the editor's
-    /// conflict bar.
+    /// The yellow line at the top of the card when the repository's file changed while it was being
+    /// edited and took over from the edits, like the editor's conflict bar.
     private var overriddenLine: some View {
         HStack(spacing: DesignTokens.Space.s10) {
             let path = Text(WorkspaceConfig.relativePath).font(fonts.mono)
@@ -452,8 +449,7 @@ struct WorkspaceSettingsView: View {
 
     // MARK: - Language servers
 
-    /// `Language servers: allowed · Revoke` over the footer, only once the user answered Start
-    /// (`EditorStates.dc.html`, B166, picture 3).
+    /// `Language servers: allowed · Revoke` over the footer, only once the user answered Start.
     private var languageServersRow: some View {
         VStack(spacing: 0) {
             Theme.Color.borderDivider.color.frame(height: 1)
