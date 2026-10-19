@@ -227,6 +227,62 @@ struct MergeWorkspaceToolTests {
         #expect(pane.retirement != nil)
     }
 
+    @Test("Deleting its own workspace waits for the agent's background subagents too: their results wake it")
+    func ownDeleteAfterBackgroundAgents() async throws {
+        let fixture = try await fixture()
+        let agent = fixture.ownAgent
+        let app = fixture.disk.app
+        // As Claude Code 2.1.303 sends them: prompts without `source`, stops with `background_tasks`.
+        func post(_ json: String) throws {
+            app.handle(try HookEvent(json: Data(json.utf8), agentID: agent))
+        }
+        let session = #""session_id":"ws","cwd":"/tmp/ws""#
+        let running = #"[{"id":"a1","type":"subagent","status":"running","description":"Docs"}]"#
+        try post(#"{"hook_event_name":"UserPromptSubmit",\#(session),"prompt":"merge it"}"#)
+        let result = await merge(fixture, ["delete": true], by: agent)
+        #expect(result.text.contains("Deleted when this turn ends."), "\(result.text)")
+        try post(#"{"hook_event_name":"SubagentStart",\#(session),"agent_id":"a1","agent_type":"general-purpose"}"#)
+        try post(#"{"hook_event_name":"Stop",\#(session),"stop_hook_active":false,"background_tasks":\#(running)}"#)
+        // Longer than the turn's settle: the deletion would have run by now.
+        try await Task.sleep(for: ReviewStore.turnSettle + .milliseconds(500))
+        #expect(fixture.disk.exists(fixture.workspace.path))
+        #expect(fixture.review.deferredDeletes[agent] != nil)
+
+        // The subagent ends; Claude Code wakes the agent with its result, which keeps the deletion waiting.
+        try post(
+            #"{"hook_event_name":"SubagentStop",\#(session),"agent_id":"a1","stop_hook_active":false,"#
+                + #""background_tasks":\#(running)}"#
+        )
+        let wakeUp = #"<task-notification>\n<task-id>a1</task-id>\n<status>completed</status>\n</task-notification>"#
+        try post(#"{"hook_event_name":"UserPromptSubmit",\#(session),"prompt":"\#(wakeUp)"}"#)
+        #expect(fixture.review.deferredDeletes[agent] != nil)
+        try post(#"{"hook_event_name":"Stop",\#(session),"stop_hook_active":false,"background_tasks":[]}"#)
+        #expect(await eventuallyOnDisk { !fixture.disk.exists(fixture.workspace.path) })
+    }
+
+    @Test("The user's prompt right after a background subagent's end keeps its own workspace: the turn ended otherwise")
+    func ownDeleteDroppedByPromptAfterSubagent() async throws {
+        let fixture = try await fixture()
+        let agent = fixture.ownAgent
+        let app = fixture.disk.app
+        func post(_ json: String) throws {
+            app.handle(try HookEvent(json: Data(json.utf8), agentID: agent))
+        }
+        let session = #""session_id":"ws","cwd":"/tmp/ws""#
+        let running = #"[{"id":"a1","type":"subagent","status":"running","description":"Docs"}]"#
+        try post(#"{"hook_event_name":"UserPromptSubmit",\#(session),"prompt":"merge it"}"#)
+        let result = await merge(fixture, ["delete": true], by: agent)
+        #expect(result.text.contains("Deleted when this turn ends."), "\(result.text)")
+        try post(#"{"hook_event_name":"SubagentStart",\#(session),"agent_id":"a1","agent_type":"general-purpose"}"#)
+        try post(#"{"hook_event_name":"Stop",\#(session),"stop_hook_active":false,"background_tasks":\#(running)}"#)
+        try post(#"{"hook_event_name":"SubagentStop",\#(session),"agent_id":"a1","background_tasks":\#(running)}"#)
+        try post(#"{"hook_event_name":"UserPromptSubmit",\#(session),"prompt":"one more thing"}"#)
+        #expect(fixture.review.deferredDeletes[agent] == nil)
+        try post(#"{"hook_event_name":"Stop",\#(session),"stop_hook_active":false,"background_tasks":[]}"#)
+        _ = await eventuallyOnDisk { !fixture.review.isRunning }
+        #expect(fixture.disk.exists(fixture.workspace.path))
+    }
+
     @Test("Its own workspace deferred to the turn's end stays when work appeared meanwhile, with a notice")
     func ownDeleteAfterTurnKept() async throws {
         let fixture = try await fixture()

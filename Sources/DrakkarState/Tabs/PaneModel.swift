@@ -136,6 +136,8 @@ package final class PaneModel: Identifiable {
     @ObservationIgnored var hookStatusDate: Date?
     /// The pid of the pane's claude, once the registry of Claude Code lists its session.
     @ObservationIgnored var processID: Int32?
+    /// The agent's subagents that run and the one that asks, from their hooks.
+    @ObservationIgnored var subagents = PaneSubagents()
 
     package init(id: UUID = UUID(), kind: AgentKind, directory: URL) {
         self.id = id
@@ -209,6 +211,7 @@ package final class PaneModel: Identifiable {
         isInShell = false
         kind = .shell
         status = .idle
+        subagents = PaneSubagents()
         statusDetail = nil
         sessionID = nil
         sessionTitle = nil
@@ -225,11 +228,15 @@ package final class PaneModel: Identifiable {
     /// Takes the status Claude Code keeps in its registry where the hooks say nothing: Esc sends no
     /// `Stop`, and an answered permission prompt no event until the tool is done.
     ///
-    /// Only a working or waiting agent changes, and only to a status that changed after its last hook.
+    /// Only a working agent or one that asks changes, and only to a status that changed after its last
+    /// hook. The entry tells about the agent's own loop, so not while it waits for its background
+    /// subagents, nor while one of those asks: the loop is idle then. A subagent that asks while the
+    /// loop works is answered (busy) or refused with Esc (idle) as the agent's own question is.
     ///
     /// - Parameter live: The registry entry of the pane's session.
     func adopt(_ live: LiveSession) {
-        guard kind == .claude, exit == nil, !isStarting, status.isBusy, live.sessionID == sessionID,
+        guard kind == .claude, exit == nil, !isStarting, status == .working || status == .needsYou,
+            subagents.asking == nil || subagents.statusUnderAsk == .working, live.sessionID == sessionID,
             let changed = live.statusUpdatedAt, let hook = hookStatusDate, changed > hook
         else { return }
         let reported: AgentStatus? =
@@ -240,6 +247,10 @@ package final class PaneModel: Identifiable {
             case .other: nil
             }
         guard let reported, reported != status else { return }
+        if subagents.asking != nil {
+            // Its question is over: the loop is not waiting for the user any more.
+            _ = subagents.endAsk()
+        }
         status = reported
         // What it worked on or waited for is over.
         if reported == .idle { statusDetail = nil }
@@ -253,6 +264,12 @@ nonisolated extension AgentStatus {
         case .idle: "idle"
         case .working: "working"
         case .needsYou: "needs you"
+        case .waitingForAgents(let count):
+            switch count {
+            case 0: "waiting"
+            case 1: "waiting · 1 agent"
+            default: "waiting · \(count) agents"
+            }
         case .done: "done"
         case .error: "error"
         case .exited: "exited"
@@ -261,9 +278,13 @@ nonisolated extension AgentStatus {
         }
     }
 
-    /// True while the agent works or waits for an answer: closing it would interrupt it.
+    /// True while the agent works, waits for an answer or for its background subagents: closing it
+    /// would interrupt it.
     package var isBusy: Bool {
-        self == .working || self == .needsYou
+        switch self {
+        case .working, .needsYou, .waitingForAgents: true
+        default: false
+        }
     }
 
     /// True for the red states: error, exited, not found.

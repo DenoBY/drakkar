@@ -29,6 +29,7 @@ enum Scenarios {
         ("workspace-settings", WorkspaceSettingsScenario.scenario),
         ("agent-copy-files", AgentCopyFilesScenario.scenario),
         ("merge-tool", MergeToolScenario.scenario),
+        ("waiting-agents", WaitingAgentsScenario.scenario),
     ])
 
     /// The value of `DRAKKAR_SCENARIO` that prints ``listing`` instead of running a scenario.

@@ -131,6 +131,7 @@ extension ProjectStore {
         case .claude:
             pane.isStarting = true
             pane.status = .idle
+            pane.subagents = PaneSubagents()
             if case .resume(let session) = start {
                 pane.hasTranscript = true
                 // Known before the await below, so a second resume of it started meanwhile sees this one.

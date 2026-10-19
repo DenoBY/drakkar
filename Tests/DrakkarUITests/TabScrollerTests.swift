@@ -65,6 +65,10 @@ struct TabScrollerTests {
                 == "All projects: 3 out of sight, 2 needs you"
         )
         #expect(StripScroll.hint(noun: "tabs", hidden: 2, statuses: [.idle, .idle]) == "All tabs: 2 out of sight")
+        #expect(
+            StripScroll.hint(noun: "tabs", hidden: 3, statuses: [.waitingForAgents(2), .done, .waitingForAgents(1)])
+                == "All tabs: 3 out of sight, 2 waiting"
+        )
     }
 
     @Test("Red states share one word: a single one keeps its own, several read as errors")

@@ -67,7 +67,8 @@ package struct HookEvent: Sendable, Hashable {
     package var error: String?
     /// Details of a `StopFailure`, such as `429 Too Many Requests`.
     package var errorDetails: String?
-    /// Why the session started: `startup`, `resume`, `clear`, `compact`, `fork`.
+    /// Why the session started: `startup`, `resume`, `clear`, `compact`, `fork`; on `UserPromptSubmit`,
+    /// who wrote the prompt: `user`, `sdk`, or `system` and others for one Claude Code injected.
     package var source: String?
     /// Why the session ended: `clear`, `logout`, `prompt_input_exit`, `other`.
     package var reason: String?
@@ -87,6 +88,10 @@ package struct HookEvent: Sendable, Hashable {
     /// When the hook server read the request; the order of events against other sources of status
     /// goes by it, not by when the app got to the event.
     package var receivedAt: Date?
+    /// The session's background subagents still in flight, by `agent_id`, from `background_tasks` of
+    /// `Stop` and `SubagentStop`; `nil` when the event has no such list (another event, an older
+    /// Claude Code).
+    package var backgroundAgents: Set<String>?
 
     package init(
         name: Name,
@@ -107,7 +112,8 @@ package struct HookEvent: Sendable, Hashable {
         mcpServerName: String? = nil,
         toolWorktreePath: URL? = nil,
         toolAgentID: String? = nil,
-        toolStatus: String? = nil
+        toolStatus: String? = nil,
+        backgroundAgents: Set<String>? = nil
     ) {
         self.name = name
         self.sessionID = sessionID
@@ -128,6 +134,7 @@ package struct HookEvent: Sendable, Hashable {
         self.toolWorktreePath = toolWorktreePath
         self.toolAgentID = toolAgentID
         self.toolStatus = toolStatus
+        self.backgroundAgents = backgroundAgents
     }
 
     /// Decodes the JSON a hook receives on stdin or as an HTTP body.
@@ -161,7 +168,8 @@ package struct HookEvent: Sendable, Hashable {
             mcpServerName: raw.string("mcp_server_name"),
             toolWorktreePath: raw.response["worktreePath"].flatMap { URL(absolutePath: $0, isDirectory: true) },
             toolAgentID: raw.response["agentId"],
-            toolStatus: raw.response["status"]
+            toolStatus: raw.response["status"],
+            backgroundAgents: raw.backgroundAgents
         )
     }
 
@@ -185,12 +193,30 @@ package struct HookEvent: Sendable, Hashable {
         }
     }
 
-    /// Top-level string fields of the hook input, and those of `tool_response`; other objects such as
-    /// `tool_input` are not needed.
+    /// True for a `UserPromptSubmit` Claude Code made itself to wake the agent: the result of a
+    /// background subagent, shell or monitor, or a stopped task.
+    ///
+    /// Such a prompt is the `<task-notification>` XML Claude Code queues for the agent; a Claude Code
+    /// that sends `source` says `system` (or another machine source) too. Claude Code 2.1.303 sends no
+    /// `source`, so the text tells.
+    package var isInjectedPrompt: Bool {
+        guard name == .userPromptSubmit else { return false }
+        if let source, source != "user", source != "sdk" { return true }
+        let text = prompt?.drop { $0.isWhitespace } ?? ""
+        return text.hasPrefix(Self.taskNotificationTag)
+    }
+
+    /// How Claude Code's prompt of a finished background task starts.
+    private static let taskNotificationTag = "<task-notification>"
+
+    /// Top-level string fields of the hook input, those of `tool_response` and the subagents of
+    /// `background_tasks`; other objects such as `tool_input` are not needed.
     private struct Raw: Decodable {
         var fields: [String: String] = [:]
         /// String fields of `tool_response`; empty when it is absent or not an object.
         var response: [String: String] = [:]
+        /// Ids of the running or pending subagents of `background_tasks`; `nil` when it is absent.
+        var backgroundAgents: Set<String>?
 
         init(from decoder: any Decoder) throws {
             let input = try decoder.container(keyedBy: AnyKey.self)
@@ -207,6 +233,35 @@ package struct HookEvent: Sendable, Hashable {
                     }
                 }
             }
+            if var tasks = try? input.nestedUnkeyedContainer(forKey: AnyKey("background_tasks")) {
+                var agents: Set<String> = []
+                while !tasks.isAtEnd {
+                    guard let task = try? tasks.nestedContainer(keyedBy: AnyKey.self) else {
+                        // Skips an entry of another shape.
+                        _ = try? tasks.decode(Skipped.self)
+                        continue
+                    }
+                    if let id = Self.runningSubagent(task) { agents.insert(id) }
+                }
+                backgroundAgents = agents
+            }
+        }
+
+        /// The id of a task entry that is a subagent still running or about to; shells, monitors,
+        /// workflows and a backgrounded main session are not agents of the pane's agent.
+        private static func runningSubagent(_ task: KeyedDecodingContainer<AnyKey>) -> String? {
+            // `type` is a label (`subagent`), or the raw kind when Claude Code has no label for it.
+            guard let id = task.lenient(String.self, "id"),
+                ["subagent", "local_agent"].contains(task.lenient(String.self, "type")),
+                ["running", "pending"].contains(task.lenient(String.self, "status")),
+                task.lenient(String.self, "agent_type") != "main-session"
+            else { return nil }
+            return id
+        }
+
+        /// Any JSON value, read only to move past it.
+        private struct Skipped: Decodable {
+            init(from decoder: any Decoder) throws {}
         }
 
         func string(_ key: String) -> String? {

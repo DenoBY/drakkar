@@ -515,7 +515,7 @@ struct QuitCopiesTests {
             )
         )
         harness.store.handle(HookEvent(name: .stop, sessionID: "s1", agentID: pane.agentID))
-        #expect(!pane.displayStatus.isBusy)
+        #expect(pane.displayStatus == .waitingForAgents(1))
         #expect(harness.store.workingCopies.map(\.name) == ["agent-a4"])
     }
 
