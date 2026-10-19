@@ -91,6 +91,12 @@ struct SetupAssistantPromptTests {
         #expect(!prompt.contains(".env from its example"))
     }
 
+    @Test("The request asks for a setup as simple and fast as the project allows")
+    func simpleAndFast() {
+        #expect(prompt.contains("Keep it as simple and fast as the project allows"))
+        #expect(prompt.contains("prefer what \"copy\" clones over reinstalling"))
+    }
+
     @Test("The request asks before editing code and puts helper scripts in .drakkar/, out of copy, Drakkar's to carry")
     func asksBeforeEditing() {
         #expect(prompt.contains("list the exact changes and ask before editing application code"))
