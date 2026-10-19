@@ -59,14 +59,26 @@ struct SetupAssistantPromptTests {
         #expect(object["copy"] as? [String] == [".env*", "vendor/"])
     }
 
-    @Test("The request shares the main checkout's services and gives each workspace its own database")
+    @Test("The request shares the main checkout's services and gives each workspace its own data stores")
     func servicesAndDatabase() {
         #expect(prompt.contains("Reuse the services the main checkout already runs"))
         #expect(prompt.contains("do not start a second copy of the stack"))
-        #expect(prompt.contains("its own database and test database on the shared server"))
+        #expect(prompt.contains("For each data store the project uses (an SQL database, ClickHouse, a document store"))
+        #expect(prompt.contains("give each workspace its own one on the shared server"))
+        #expect(prompt.contains("create it in setup with that store's own tools"))
         #expect(prompt.contains("<app>_$\(WorkspaceEnvironment.key)"))
-        #expect(prompt.contains("<app>_test_$\(WorkspaceEnvironment.key)"))
-        #expect(prompt.contains("Teardown drops only databases whose names contain $\(WorkspaceEnvironment.key)"))
+        #expect(prompt.contains("<app>_test_$\(WorkspaceEnvironment.key) for tests"))
+        #expect(prompt.contains("Teardown drops only data stores whose names contain $\(WorkspaceEnvironment.key)"))
+        #expect(!prompt.contains("create and fill them in setup"))
+    }
+
+    @Test("The request keeps setup light: structure and reference data, real data in a separate .drakkar/ script")
+    func lightSetup() {
+        #expect(prompt.contains("Keep setup light: the structure (copied from the main checkout when that is faster"))
+        #expect(prompt.contains("e.g. a schema-only dump) and reference data only"))
+        #expect(prompt.contains("the test store gets the structure only, no data."))
+        #expect(prompt.contains("Put a copy of the main checkout's real data into a separate script in .drakkar/"))
+        #expect(prompt.contains("and say how to run it."))
     }
 
     @Test("The request takes ports from the workspace's block, never from its index")
@@ -91,10 +103,11 @@ struct SetupAssistantPromptTests {
         #expect(!prompt.contains(".env from its example"))
     }
 
-    @Test("The request keeps background work off, makes the database optional and puts risks first in the answer")
+    @Test("The request keeps background work off, asks for stores only the project uses, puts risks first")
     func backgroundWorkAndAnswer() {
         #expect(prompt.contains("Background work stays off in a workspace unless the user asks"))
-        #expect(prompt.contains("If the project uses a database, give each workspace"))
+        #expect(prompt.contains("For each data store the project uses"))
+        #expect(!prompt.contains("If the project uses a database"))
         #expect(prompt.contains("\nYour answer\n- First what the user must do or watch out for"))
         #expect(prompt.contains("whether the main checkout's own tests can reach its development database"))
     }

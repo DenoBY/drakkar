@@ -31,4 +31,15 @@ package struct DrakkarFolderFiles: Sendable, Hashable {
     /// True when the folder has files and git tracks none of them: Drakkar keeps such a folder out of git
     /// (unless the project's file is Committed) and brings it into every workspace and agent copy.
     package var isUntracked: Bool { hasFiles && isTracked == false }
+
+    /// True when the folder has scripts git does not track and Drakkar keeps it out of git and brings it
+    /// into every workspace and agent copy: the settings are on this Mac, or in the project's file Kept local.
+    ///
+    /// - Parameters:
+    ///   - inProjectFile: True when the settings are in `.drakkar/workspace.json`.
+    ///   - keptLocal: True when that file is Kept local.
+    /// - Returns: Whether Drakkar carries the folder.
+    package func isCarried(inProjectFile: Bool, keptLocal: Bool) -> Bool {
+        isUntracked && !scripts.isEmpty && (!inProjectFile || keptLocal)
+    }
 }

@@ -538,6 +538,15 @@ extension ReviewStore {
         await project.syncAgentFiles(of: workspace)
         // Re-check after await: the workspace may have gone meanwhile.
         guard isCurrent(workspace) else { return false }
+        // Nor may a setup have started there (an agent's run_workspace_setup); from here to the removal
+        // nothing awaits, and the removal marks its folders busy before it starts.
+        if snapshot.members.contains(where: { project.runsCommand(at: $0.path) }) {
+            notice = .failure(
+                title: "\(workspace.name) not deleted",
+                detail: "Its setup is running. Try again once it ends."
+            )
+            return false
+        }
         // Read before anything goes: the target is the parent's branch while the parent is listed.
         let mergedInto = snapshot.forcesVerifiedTip(choice) ? mergeTarget(of: workspace).branch : nil
         let keys = Set(snapshot.members.map { PathKey.normalized($0.path) })
@@ -554,14 +563,12 @@ extension ReviewStore {
         }
         let root = project.project.root
         let preferences = project.app?.preferences(for: root) ?? ProjectPreferences(root: root)
-        let result = await project.services.worktrees.remove(
+        let result = await project.removeWorktrees(
             plan: steps,
-            in: root,
             preferences: preferences,
             trash: TrashRequest(root: project.worktreeLayout?.root, batch: batch, mergedInto: mergedInto)
         )
         project.app?.trash.keep(result.trashed, batch: batch, link: link)
-        project.noteWorkspaceRemoved()
         await project.refreshGit()
         let gone = report(
             result,

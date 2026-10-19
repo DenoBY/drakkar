@@ -1,16 +1,20 @@
 import Foundation
 
-/// The workspace settings tool of Drakkar's MCP server: save what a new workspace runs and copies.
+/// The workspace settings tools of Drakkar's MCP server: save what a new workspace runs and copies, read
+/// the settings with each workspace's last runs, and run a workspace's setup again.
 ///
 /// The caller is the agent of a Drakkar pane, whichever agent it is; the settings are those of that
-/// pane's project. The tool saves where the project keeps them now, on this Mac or in
+/// pane's project. `save_workspace_settings` saves where the project keeps them now, on this Mac or in
 /// `.drakkar/workspace.json`. The copy list applies at once; setup and teardown are kept apart from
-/// the user's own commands and do not run until the user allows them in Drakkar.
+/// the user's own commands and do not run until the user allows them in Drakkar. `workspace_settings`
+/// changes nothing; `run_workspace_setup` runs only a setup the user allowed.
 package enum WorkspaceSettingsMCPTools {
     package static let saveWorkspaceSettings = "save_workspace_settings"
+    package static let workspaceSettings = "workspace_settings"
+    package static let runWorkspaceSetup = "run_workspace_setup"
 
     /// Every tool name, for checking a `tools/call` before it reaches the handler.
-    package static let names: Set<String> = [saveWorkspaceSettings]
+    package static let names: Set<String> = [saveWorkspaceSettings, workspaceSettings, runWorkspaceSetup]
 
     /// Returns the tool definitions for `tools/list`.
     package static func definitions() -> [MCPTool] {
@@ -52,7 +56,40 @@ package enum WorkspaceSettingsMCPTools {
                     ],
                     "additionalProperties": false,
                 ]
-            )
+            ),
+            MCPTool(
+                name: workspaceSettings,
+                description: "Read-only: this project's Drakkar workspace settings as Drakkar applies them (where "
+                    + "they are stored, setup, teardown, the copy list, what Drakkar brings into workspaces itself, "
+                    + "commands waiting for the user's Allow), the last setup and teardown run of each workspace "
+                    + "(outcome, duration, the end of the output) and the guide to a good setup. Use when the user "
+                    + "asks you, the agent, to check, review or diagnose the workspace setup. It changes nothing: "
+                    + "tell the user what you would change before you fix it with save_workspace_settings or by "
+                    + "editing the scripts in .drakkar/.",
+                inputSchema: ["type": "object", "properties": [:], "additionalProperties": false]
+            ),
+            MCPTool(
+                name: runWorkspaceSetup,
+                description: "Run this project's setup again in an existing Drakkar workspace, exactly as Drakkar "
+                    + "runs it: the workspace's environment ($DRAKKAR_WORKSPACE_KEY, $PORT, $DRAKKAR_PORT_BASE…), "
+                    + "the main checkout's .drakkar/ scripts, the output kept for workspace_settings. Use when the "
+                    + "user asks you, the agent, to fix or check the workspace setup. It runs only a setup the user "
+                    + "allowed; one waiting for the user's Allow is refused. An agent in a workspace may run its "
+                    + "own workspace's setup; the agent in the main checkout, that of any workspace of the project. "
+                    + "Answers when the setup ends: its outcome, exit status, duration and the end of its output.",
+                inputSchema: [
+                    "type": "object",
+                    "properties": [
+                        "workspace": [
+                            "type": "string",
+                            "description": .string(
+                                "Workspace id as list_workspaces gives it, e.g. ws-4; omit for your own workspace."
+                            ),
+                        ]
+                    ],
+                    "additionalProperties": false,
+                ]
+            ),
         ]
     }
 }

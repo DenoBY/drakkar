@@ -64,7 +64,7 @@ struct WorkspaceSettingsArgumentsTests {
     @Test("The tool is listed with a closed schema and known to the protocol")
     func definition() throws {
         let tools = WorkspaceSettingsMCPTools.definitions()
-        #expect(tools.map(\.name) == ["save_workspace_settings"])
+        #expect(tools.map(\.name) == ["save_workspace_settings", "workspace_settings", "run_workspace_setup"])
         #expect(Set(tools.map(\.name)) == WorkspaceSettingsMCPTools.names)
         let tool = try #require(tools.first)
         #expect(tool.inputSchema["additionalProperties"] == false)
@@ -84,6 +84,27 @@ struct WorkspaceSettingsArgumentsTests {
             MCPProtocol.step(for: body)
                 == .callTool(id: .number(1), name: "save_workspace_settings", arguments: ["copy": []])
         )
+    }
+
+    @Test("workspace_settings is read-only and takes nothing; run_workspace_setup takes one workspace")
+    func readAndRunDefinitions() throws {
+        let tools = Dictionary(uniqueKeysWithValues: WorkspaceSettingsMCPTools.definitions().map { ($0.name, $0) })
+        let read = try #require(tools[WorkspaceSettingsMCPTools.workspaceSettings])
+        #expect(read.description.hasPrefix("Read-only:"))
+        #expect(read.description.contains("check, review or diagnose"))
+        #expect(read.description.contains("tell the user what you would change before you fix it"))
+        #expect(read.inputSchema["additionalProperties"] == false)
+        #expect(read.inputSchema["properties"] == [:])
+        let run = try #require(tools[WorkspaceSettingsMCPTools.runWorkspaceSetup])
+        #expect(run.description.contains("fix or check the workspace setup"))
+        #expect(run.description.contains("only a setup the user allowed"))
+        #expect(run.inputSchema.value(atPath: "properties.workspace.type") == "string")
+        #expect(run.inputSchema["additionalProperties"] == false)
+        let body = Data(
+            #"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"workspace_settings","arguments":{}}}"#
+                .utf8
+        )
+        #expect(MCPProtocol.step(for: body) == .callTool(id: .number(2), name: "workspace_settings", arguments: [:]))
     }
 
     @Test("The copy description says .drakkar/ is left out as the agent roots are")

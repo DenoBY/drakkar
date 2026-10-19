@@ -201,6 +201,8 @@ package struct CreatedWorkspace: Sendable, Hashable {
     package var copied: CopyProgress
     /// How the setup command ended, `nil` when there was none.
     package var setup: SetupOutcome?
+    /// The setup's run as the workspace run log keeps it, `nil` when there was none.
+    package var setupRun: WorkspaceCommandRun?
     /// The workspace's block of ports, as its marker keeps it; `nil` when none was free.
     package var ports: PortBlock?
 
@@ -209,12 +211,14 @@ package struct CreatedWorkspace: Sendable, Hashable {
         failedCopies: [FailedCopy] = [],
         copied: CopyProgress = CopyProgress(),
         setup: SetupOutcome? = nil,
+        setupRun: WorkspaceCommandRun? = nil,
         ports: PortBlock? = nil
     ) {
         self.workspace = workspace
         self.failedCopies = failedCopies
         self.copied = copied
         self.setup = setup
+        self.setupRun = setupRun
         self.ports = ports
     }
 }
@@ -243,11 +247,19 @@ package struct RemovalStepResult: Sendable, Hashable {
     package var outcome: Outcome
     /// For a teardown: the workspace's own `.drakkar/` it moved aside first, `nil` when it moved none.
     package var setAside: SetAsideScripts?
+    /// For a teardown that was to run: its run as the workspace run log keeps it.
+    package var run: WorkspaceCommandRun?
 
-    package init(step: RemovalStep, outcome: Outcome, setAside: SetAsideScripts? = nil) {
+    package init(
+        step: RemovalStep,
+        outcome: Outcome,
+        setAside: SetAsideScripts? = nil,
+        run: WorkspaceCommandRun? = nil
+    ) {
         self.step = step
         self.outcome = outcome
         self.setAside = setAside
+        self.run = run
     }
 
     /// True when the step did not do what it should have.

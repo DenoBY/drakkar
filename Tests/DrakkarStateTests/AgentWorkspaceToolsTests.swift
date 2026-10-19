@@ -384,6 +384,20 @@ struct AgentWorkspaceToolsTests {
         #expect(fixture.project.workspaces.contains { $0 === child })
     }
 
+    @Test("A merged child whose setup runs again stays")
+    func setupRunningStays() async throws {
+        let fixture = try await parentOnDisk()
+        let child = try await child(fixture)
+        try await commitAndMerge(child, into: fixture)
+        // As run_workspace_setup marks it, before the agent stops.
+        fixture.project.runningSetups[PathKey.normalized(child.path)] = "make"
+        try stopAgent(of: child, in: fixture)
+        #expect(await eventuallyOnDisk { child.isMerged })
+        #expect(await eventuallyOnDisk { fixture.project.mergeCheckTask == nil })
+        #expect(fixture.project.workspaces.contains { $0 === child })
+        #expect(fixture.disk.exists(child.path))
+    }
+
     @Test("A merged child whose agent works stays; one that never committed stays too")
     func workingOrFreshStays() async throws {
         let fixture = try await parentOnDisk()

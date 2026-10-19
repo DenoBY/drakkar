@@ -1,0 +1,352 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+import Testing
+
+@testable import DrakkarState
+
+/// `workspace_settings` and `run_workspace_setup` on real repositories: what an agent asked to check the
+/// workspace setup sees, and the setup it may run again.
+@Suite("Workspace settings read and run tools", .serialized, .timeLimit(.minutes(2)))
+@MainActor
+struct WorkspaceSettingsReadToolTests {
+    private struct Fixture {
+        let disk: DiskWorkspaces
+        let project: ProjectStore
+        let tools: DrakkarTools
+        /// The pane of the agent in the main checkout.
+        let mainAgent: String
+
+        var root: URL { project.project.root }
+
+        func call(_ tool: String, _ arguments: [String: LSPAny] = [:], agent: String? = nil) async -> MCPToolResult {
+            await tools.call(tool: tool, arguments: arguments, agentID: agent ?? mainAgent)
+        }
+
+        func read() async throws -> LSPAny {
+            let result = await call(WorkspaceSettingsMCPTools.workspaceSettings)
+            #expect(!result.isError, "\(result.text)")
+            return try JSONDecoder().decode(LSPAny.self, from: Data(result.text.utf8))
+        }
+
+        func run(_ workspace: String? = nil, agent: String? = nil) async -> MCPToolResult {
+            await call(
+                WorkspaceSettingsMCPTools.runWorkspaceSetup,
+                workspace.map { ["workspace": .string($0)] } ?? [:],
+                agent: agent
+            )
+        }
+
+        /// A shell pane in `workspace`, standing for its agent.
+        func agent(in workspace: WorkspaceModel) throws -> String {
+            try #require(project.addTab(in: workspace.path, kind: .shell, start: nil).orderedPanes.first).agentID
+        }
+    }
+
+    private func fixture(prepare: (DiskWorkspaces) async throws -> Void = { _ in }) async throws -> Fixture {
+        let disk = try await DiskWorkspaces()
+        try await prepare(disk)
+        await disk.app.start(launchDirectory: nil)
+        let project = await disk.open(disk.repo())
+        let pane = try #require(project.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first)
+        return Fixture(disk: disk, project: project, tools: DrakkarTools(app: disk.app), mainAgent: pane.agentID)
+    }
+
+    private func setUp(_ fixture: Fixture, setup: String?, teardown: String? = nil, copy: [String]? = nil) {
+        fixture.project.updatePreferences { entry in
+            entry.setupCommand = setup
+            entry.teardownCommand = teardown
+            entry.copyPaths = copy
+            entry.workspaceSetupAnswered = true
+        }
+    }
+
+    // MARK: - workspace_settings
+
+    @Test("On this Mac: the commands, the copy list as applied, what Drakkar brings itself and the guide")
+    func thisMac() async throws {
+        let fixture = try await fixture { disk in
+            try disk.write(".gitignore", "CLAUDE.md\n", in: disk.repo())
+            try await disk.commitAll("ignore", in: disk.repo())
+            try disk.write("CLAUDE.md", "rules\n", in: disk.repo())
+        }
+        setUp(fixture, setup: "echo ok", teardown: "echo bye", copy: [".env", "CLAUDE.md", "vendor/"])
+        let answer = try await fixture.read()
+        let settings = try #require(answer["settings"])
+        #expect(settings["stored_in"]?.stringValue?.hasPrefix("This Mac") == true)
+        #expect(settings["setup"] == "echo ok" && settings["teardown"] == "echo bye")
+        #expect(settings["copy"] == [".env", "vendor/"])
+        #expect(settings["copy_read_from"] == "this Mac")
+        #expect(settings["copy_left_out"]?.stringValue?.hasPrefix("CLAUDE.md: Drakkar brings these itself") == true)
+        let brought = settings["brought_by_drakkar"]?.arrayValue?.compactMap(\.stringValue) ?? []
+        #expect(brought.contains { $0.hasPrefix("CLAUDE.md: an agent file git ignores") }, "\(brought)")
+        #expect(settings["commands"] == "the user's own: they run without asking")
+        #expect(settings["waiting_for_allow"] == nil)
+        #expect(answer["workspaces"] == [])
+        #expect(answer["guide"]?.stringValue == WorkspaceSetupGuide.rules)
+    }
+
+    @Test("A setup the agent saved waits for Allow, and the answer says which command and who saved it")
+    func waitingForAllow() async throws {
+        let fixture = try await fixture()
+        setUp(fixture, setup: "echo mine")
+        let saved = await fixture.call(WorkspaceSettingsMCPTools.saveWorkspaceSettings, ["setup": "npm ci"])
+        #expect(!saved.isError, "\(saved.text)")
+        let settings = try #require(try await fixture.read()["settings"])
+        #expect(settings["setup"] == "npm ci")
+        #expect(settings["waiting_for_allow"]?["commands"] == ["setup"])
+        // The calling pane is a shell here; a claude pane reads "claude, with save_workspace_settings".
+        #expect(settings["waiting_for_allow"]?["by"] == "shell, with save_workspace_settings")
+        #expect(settings["commands"]?.stringValue?.hasPrefix("waiting for the user's Allow") == true)
+    }
+
+    @Test("In the project's file Kept local: stored in Project, the scripts carried by Drakkar, not allowed yet")
+    func projectKeptLocal() async throws {
+        let fixture = try await fixture { disk in
+            try disk.write(WorkspaceConfig.relativePath, #"{"setup": "sh .drakkar/setup.sh"}"#, in: disk.repo())
+            try disk.write(".drakkar/setup.sh", "echo set\n", in: disk.repo())
+        }
+        #expect(await fixture.project.setWorkspaceFileSharing(.keptLocal))
+        let settings = try #require(try await fixture.read()["settings"])
+        #expect(
+            settings["stored_in"] == "Project: .drakkar/workspace.json, Kept local (.drakkar/ is kept out of git)"
+        )
+        #expect(settings["copy_read_from"] == .string(WorkspaceConfig.relativePath))
+        let brought = settings["brought_by_drakkar"]?.arrayValue?.compactMap(\.stringValue) ?? []
+        #expect(brought.contains(".drakkar/ (setup.sh): kept out of git, copied into every workspace and agent copy"))
+        #expect(
+            settings["commands"] == "not allowed yet: Drakkar asks the user (Run this setup?) before they first run"
+        )
+    }
+
+    @Test("In the project's file Committed: stored in Project, Committed")
+    func projectCommitted() async throws {
+        let fixture = try await fixture { disk in
+            try disk.write(WorkspaceConfig.relativePath, #"{"setup": "true"}"#, in: disk.repo())
+            try await disk.commitAll("settings", in: disk.repo())
+        }
+        let settings = try #require(try await fixture.read()["settings"])
+        #expect(settings["stored_in"] == "Project: .drakkar/workspace.json, Committed (goes to git with the code)")
+    }
+
+    @Test("A failed setup shows its command, exit status, start, duration and the end of its output")
+    func failedSetup() async throws {
+        let fixture = try await fixture()
+        let command = "echo step one; echo bad thing >&2; exit 7"
+        setUp(fixture, setup: command)
+        let workspace = try await fixture.disk.newWorkspace(in: fixture.project)
+        let entry = try #require(try await fixture.read()["workspaces"]?.arrayValue?.first)
+        #expect(entry["workspace"] == .string(workspace.folderName))
+        let setup = try #require(entry["setup"])
+        #expect(setup["command"] == .string(command))
+        #expect(setup["result"] == "failed with exit status 7")
+        #expect(setup["exit_status"] == 7)
+        #expect(setup["output"] == "step one\nbad thing")
+        #expect(setup["duration_seconds"]?.doubleValue != nil)
+        #expect(setup["started"]?.stringValue?.isEmpty == false)
+        #expect(setup["output_cut"] == nil)
+        #expect(entry["teardown"] == nil)
+    }
+
+    @Test("Only the end of a long output is kept, and the answer says so")
+    func cappedOutput() async throws {
+        let fixture = try await fixture()
+        setUp(fixture, setup: "seq 1 100")
+        _ = try await fixture.disk.newWorkspace(in: fixture.project)
+        let setup = try #require(try await fixture.read()["workspaces"]?.arrayValue?.first?["setup"])
+        let output = try #require(setup["output"]?.stringValue)
+        #expect(output.split(separator: "\n").count == WorkspaceCommandRun.outputLines)
+        #expect(output.hasPrefix("41\n") && output.hasSuffix("\n100"))
+        #expect(setup["output_cut"]?.stringValue?.hasPrefix("only the last 60 lines") == true)
+        #expect(setup["result"] == "succeeded" && setup["exit_status"] == 0)
+    }
+
+    @Test("A deleted workspace's runs go with it; its teardown stays as the project's last")
+    func goesWithWorkspace() async throws {
+        let fixture = try await fixture()
+        setUp(fixture, setup: "echo up", teardown: "echo down")
+        let workspace = try await fixture.disk.newWorkspace(in: fixture.project)
+        let key = PathKey.normalized(workspace.path)
+        #expect(fixture.project.services.workspaceRuns.lastRuns(in: key)?.setup?.output == "up")
+
+        let review = fixture.disk.center.store(for: fixture.project)
+        await review.beginDelete(workspace)
+        await review.runDelete(choice: try review.deleteDialog().defaultChoice)
+        #expect(await eventuallyOnDisk { fixture.project.workspaces.isEmpty })
+        #expect(fixture.project.services.workspaceRuns.lastRuns(in: key) == nil)
+        let answer = try await fixture.read()
+        #expect(answer["workspaces"] == [])
+        let teardown = try #require(answer["last_teardown_of_a_deleted_workspace"])
+        #expect(teardown["workspace"] == .string(workspace.folderName))
+        #expect(teardown["command"] == "echo down" && teardown["output"] == "down")
+    }
+
+    // MARK: - run_workspace_setup
+
+    @Test("Run again gets the workspace's environment, answers with the run and keeps it for workspace_settings")
+    func runsWithEnvironment() async throws {
+        let fixture = try await fixture()
+        setUp(fixture, setup: #"echo "$DRAKKAR_WORKSPACE_KEY $PORT $DRAKKAR_PORT_BASE""#)
+        let workspace = try await fixture.disk.newWorkspace(in: fixture.project)
+        let ports = try #require(workspace.ports)
+        let first = try #require(
+            fixture.project.services.workspaceRuns.lastRuns(in: PathKey.normalized(workspace.path))
+        )
+
+        let result = await fixture.run(workspace.folderName)
+        #expect(!result.isError, "\(result.text)")
+        let answer = try JSONDecoder().decode(LSPAny.self, from: Data(result.text.utf8))
+        let key = workspace.folderName.replacingOccurrences(of: "-", with: "_")
+        #expect(answer["output"] == .string("\(key) \(ports.base) \(ports.base)"))
+        #expect(answer["result"] == "succeeded" && answer["workspace"] == .string(workspace.folderName))
+        #expect(fixture.project.runningSetups.isEmpty)
+
+        let recorded = try #require(try await fixture.read()["workspaces"]?.arrayValue?.first?["setup"])
+        #expect(recorded["output"] == answer["output"])
+        #expect(recorded["started"] != .string(first.setup?.started.formatted(.iso8601) ?? ""))
+    }
+
+    @Test("A setup waiting for the user's Allow is refused, and nothing asks the user")
+    func refusedWithoutAllow() async throws {
+        let fixture = try await fixture()
+        setUp(fixture, setup: "echo mine")
+        let workspace = try await fixture.disk.newWorkspace(in: fixture.project)
+        _ = await fixture.call(WorkspaceSettingsMCPTools.saveWorkspaceSettings, ["setup": "echo agent"])
+        let result = await fixture.run(workspace.folderName)
+        #expect(result.isError && result.text.contains("waiting for the user's Allow"), "\(result.text)")
+        #expect(fixture.project.setupApprovals.isEmpty)
+        let runs = fixture.project.services.workspaceRuns.lastRuns(in: PathKey.normalized(workspace.path))
+        #expect(runs?.setup?.output == "mine")
+    }
+
+    @Test("A setup the repository's file holds and the user never approved is refused")
+    func refusedNotApproved() async throws {
+        let fixture = try await fixture { disk in
+            try disk.write(WorkspaceConfig.relativePath, #"{"setup": "echo repo"}"#, in: disk.repo())
+            try await disk.commitAll("settings", in: disk.repo())
+        }
+        setUp(fixture, setup: nil)
+        let workspace = try await fixture.disk.newWorkspace(in: fixture.project)
+        #expect(!fixture.project.setupApprovals.isEmpty)
+        fixture.project.skipSetup()
+        let result = await fixture.run(workspace.folderName)
+        #expect(result.isError && result.text.contains("waiting for the user's Allow"), "\(result.text)")
+        #expect(fixture.project.setupApprovals.isEmpty)
+    }
+
+    @Test("A setup already running in the workspace is not started twice")
+    func refusedWhileRunning() async throws {
+        let fixture = try await fixture()
+        setUp(fixture, setup: "echo ok")
+        let workspace = try await fixture.disk.newWorkspace(in: fixture.project)
+        fixture.project.runningSetups[PathKey.normalized(workspace.path)] = "echo ok"
+        let result = await fixture.run(workspace.folderName)
+        #expect(result.isError && result.text.contains("already running"), "\(result.text)")
+    }
+
+    @Test("A workspace still being created or being deleted does not run its setup again")
+    func refusedWhileCreatedOrRemoved() async throws {
+        let fixture = try await fixture()
+        setUp(fixture, setup: "echo ok")
+        let workspace = try await fixture.disk.newWorkspace(in: fixture.project)
+        let key = PathKey.normalized(workspace.path)
+
+        // A refresh lists the worktree before its creation ends.
+        fixture.project.creatingWorkspaces.append(PendingWorkspace(name: workspace.folderName, agent: .claude))
+        let creating = await fixture.run(workspace.folderName)
+        #expect(creating.isError && creating.text.contains("still being created"), "\(creating.text)")
+        fixture.project.creatingWorkspaces.removeAll()
+
+        fixture.project.removingWorktrees.insert(key)
+        let removing = await fixture.run(workspace.folderName)
+        #expect(removing.isError && removing.text.contains("is being deleted"), "\(removing.text)")
+        fixture.project.removingWorktrees.remove(key)
+        #expect(fixture.project.runningSetups.isEmpty)
+    }
+
+    @Test("Delete keeps a workspace whose setup runs, and says so")
+    func deleteWaitsForSetup() async throws {
+        let fixture = try await fixture()
+        setUp(fixture, setup: "echo ok")
+        let workspace = try await fixture.disk.newWorkspace(in: fixture.project)
+        let review = fixture.disk.center.store(for: fixture.project)
+        await review.beginDelete(workspace)
+        let choice = try review.deleteDialog().defaultChoice
+        fixture.project.runningSetups[PathKey.normalized(workspace.path)] = "echo ok"
+        await review.runDelete(choice: choice)
+        #expect(fixture.disk.exists(workspace.path))
+        #expect(fixture.project.workspaces.contains { $0 === workspace })
+        guard case .failure(let title, let detail) = review.notice else {
+            Issue.record("expected a failure notice, got \(String(describing: review.notice))")
+            return
+        }
+        #expect(title == "\(workspace.name) not deleted" && detail.contains("Its setup is running"))
+    }
+
+    @Test("An agent in a folder that is no listed workspace is not taken for main's agent")
+    func unlistedCaller() async throws {
+        let fixture = try await fixture()
+        setUp(fixture, setup: "echo ok")
+        let workspace = try await fixture.disk.newWorkspace(in: fixture.project)
+        let elsewhere = fixture.disk.base.appending(path: "elsewhere", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: elsewhere, withIntermediateDirectories: true)
+        let tab = fixture.project.addTab(in: elsewhere, kind: .shell, start: nil)
+        let agent = try #require(tab.orderedPanes.first).agentID
+        #expect(fixture.project.workspace(of: tab).isMain)
+
+        let result = await fixture.run(workspace.folderName, agent: agent)
+        #expect(result.isError && result.text.contains("is not a workspace of"), "\(result.text)")
+        #expect(fixture.project.runningSetups.isEmpty)
+    }
+
+    @Test("Two calls at once run the setup once: the second is refused while the first runs")
+    func concurrentCalls() async throws {
+        let fixture = try await fixture()
+        setUp(fixture, setup: "echo ok")
+        let workspace = try await fixture.disk.newWorkspace(in: fixture.project)
+        setUp(fixture, setup: "sleep 0.3; echo again")
+        async let first = fixture.run(workspace.folderName)
+        async let second = fixture.run(workspace.folderName)
+        let results = await [first, second]
+        #expect(results.filter(\.isError).count == 1, "\(results.map(\.text))")
+        #expect(results.contains { $0.isError && $0.text.contains("already running") })
+        #expect(results.contains { !$0.isError && $0.text.contains(#""output":"again""#) })
+    }
+
+    @Test("A workspace's agent runs its own setup only; main's agent names any workspace, never main")
+    func permissions() async throws {
+        let fixture = try await fixture()
+        setUp(fixture, setup: "echo ok")
+        let first = try await fixture.disk.newWorkspace(in: fixture.project)
+        let second = try await fixture.disk.newWorkspace(in: fixture.project)
+        let firstAgent = try fixture.agent(in: first)
+
+        let other = await fixture.run(second.folderName, agent: firstAgent)
+        #expect(other.isError && other.text.hasPrefix("Only the agent in the main checkout"), "\(other.text)")
+        let own = await fixture.run(agent: firstAgent)
+        #expect(!own.isError, "\(own.text)")
+
+        let unnamed = await fixture.run()
+        #expect(unnamed.isError && unnamed.text.hasPrefix("`workspace` is required in the main checkout"))
+        let main = await fixture.run("main")
+        #expect(main.isError && main.text.hasPrefix("main is the project's main checkout"))
+        let missing = await fixture.run("ws-99")
+        #expect(missing.isError && missing.text.hasPrefix("No workspace ws-99"))
+        let byMain = await fixture.run(second.folderName)
+        #expect(!byMain.isError, "\(byMain.text)")
+    }
+
+    @Test("A setup longer than the answer may wait goes on; the answer says it still runs")
+    func stillRunning() async throws {
+        let fixture = try await fixture()
+        setUp(fixture, setup: "echo ok")
+        let workspace = try await fixture.disk.newWorkspace(in: fixture.project)
+        setUp(fixture, setup: "sleep 1; echo slow")
+        fixture.tools.workspaceSettings.setupAnswerLimit = .milliseconds(100)
+        let result = await fixture.run(workspace.folderName)
+        #expect(!result.isError && result.text.contains("setup still runs"), "\(result.text)")
+        let key = PathKey.normalized(workspace.path)
+        #expect(await eventuallyOnDisk { fixture.project.runningSetups[key] == nil })
+        #expect(fixture.project.services.workspaceRuns.lastRuns(in: key)?.setup?.output == "slow")
+    }
+}

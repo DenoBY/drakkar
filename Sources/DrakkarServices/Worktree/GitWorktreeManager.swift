@@ -242,13 +242,15 @@ package struct GitWorktreeManager: WorktreeManager {
             created.failedCopies += failures
         }
         if let command = settings.setup {
-            created.setup = await run(
+            let ran = await run(
                 command,
                 settings: settings,
                 preferences: preferences,
                 in: CommandPlace(workspace: workspace.path, project: project, use: .setup),
                 environment: Self.scriptEnvironment(name: workspace.name, linked: linked, ports: ports)
-            ).outcome
+            )
+            created.setup = ran.outcome
+            created.setupRun = ran.run
         }
         return created
     }
@@ -340,8 +342,34 @@ package struct GitWorktreeManager: WorktreeManager {
     /// is exactly what was approved. Uncommitted changes there are never erased for it: setup does not
     /// run then, teardown moves them aside first.
     ///
-    /// - Returns: How the command ended, and where the workspace's own `.drakkar/` went if it was moved aside.
+    /// - Returns: How the command ended, the run as the workspace run log keeps it, and where the
+    ///   workspace's own `.drakkar/` went if it was moved aside.
     private func run(
+        _ command: String,
+        settings: ProjectWorkspaceSettings,
+        preferences: ProjectPreferences,
+        in place: CommandPlace,
+        environment: [String: String]
+    ) async -> RanCommand {
+        let started = Date()
+        let clock = ContinuousClock()
+        let start = clock.now
+        let attempt = await attempt(
+            command,
+            settings: settings,
+            preferences: preferences,
+            in: place,
+            environment: environment
+        )
+        return RanCommand(
+            outcome: attempt.outcome,
+            run: WorkspaceCommandRun(attempt.outcome, command: command, started: started, duration: clock.now - start),
+            setAside: attempt.setAside
+        )
+    }
+
+    /// Runs the command as ``run(_:settings:preferences:in:environment:)`` does, untimed.
+    private func attempt(
         _ command: String,
         settings: ProjectWorkspaceSettings,
         preferences: ProjectPreferences,
@@ -456,6 +484,7 @@ package struct GitWorktreeManager: WorktreeManager {
     ) async -> RemovalStepResult {
         let outcome: RemovalStepResult.Outcome
         var setAside: SetAsideScripts?
+        var ran: WorkspaceCommandRun?
         do {
             switch step {
             case .deleteBranch(let branch, _) where session?.deferredBranches.contains(branch) == true:
@@ -474,6 +503,7 @@ package struct GitWorktreeManager: WorktreeManager {
                     )
                     outcome = .teardown(teardown.outcome)
                     setAside = teardown.setAside
+                    ran = teardown.run
                 } else {
                     outcome = .done
                 }
@@ -499,7 +529,7 @@ package struct GitWorktreeManager: WorktreeManager {
         } catch {
             outcome = .failed(reason: Self.reason(error))
         }
-        return RemovalStepResult(step: step, outcome: outcome, setAside: setAside)
+        return RemovalStepResult(step: step, outcome: outcome, setAside: setAside, run: ran)
     }
 
     /// Moves a worktree into the trash, or removes it with git when it cannot go there.

@@ -8,7 +8,8 @@ import Foundation
 /// Workspace settings from the first New workspace on (`WorkspaceSettings.dc.html`, `NewWorkspace.dc.html`,
 /// `AppDialogs.dc.html`): the question names the ignored `vendor/`, Set up… makes the workspace after
 /// Done with `vendor/` in it, Stored in Project writes `.drakkar/workspace.json` and This Mac moves it
-/// back, a setup claude saves through Drakkar's tool waits for Allow, and a script in `.drakkar/` stays out of
+/// back, a setup claude saves through Drakkar's tool waits for Allow (then claude reads it with
+/// `workspace_settings` and runs it again with `run_workspace_setup`), and a script in `.drakkar/` stays out of
 /// git on this Mac, asks Committed or Kept local on the way to the project and is kept out again on the way back.
 ///
 /// The agent's save goes as claude sends it: `tools/call` of `save_workspace_settings` to the app's MCP
@@ -22,6 +23,7 @@ enum WorkspaceSettingsScenario {
             "⌘N asks Set up workspaces for shop? with Not copied yet: vendor; Set up… and Done make the workspace "
             + "with vendor/; Project writes .drakkar/workspace.json, This Mac › Move deletes it; claude's "
             + "save_workspace_settings shows a notice, Show has Waiting for Allow, Allow makes it the setup; "
+            + "claude reads workspace_settings and reruns it with run_workspace_setup; "
             + ".drakkar/serve.sh is a grey scripts row kept out of git, Project asks Move settings to the project?, "
             + "This Mac keeps it out again"
     ) { s in
@@ -214,6 +216,42 @@ enum WorkspaceSettingsScenario {
             try s.user.press(try s.ui.accessibleButton("Done", in: window))
         } expect: {
             try s.check(!s.ui.showsText("Only you see these settings.", in: window), "the sheet closed", got: "open")
+        }
+        try await checkAndRunSetup(pane: pane, workspace: workspace, window: window, s: s)
+    }
+
+    /// The user asks the workspace's claude to check the setup: it reads `workspace_settings` and runs the
+    /// allowed setup again with `run_workspace_setup`, typed into the stand-in claude as `mcp <tool>`.
+    private static func checkAndRunSetup(
+        pane: PaneModel,
+        workspace: WorkspaceModel,
+        window: NSWindow,
+        s: ScenarioContext
+    ) async throws {
+        let ran = workspace.path.appending(path: ".setup-ran")
+        try await s.step(
+            "The user says “check the workspace setup”: claude calls workspace_settings",
+            within: .seconds(30)
+        ) {
+            s.user.type("mcp \(WorkspaceSettingsMCPTools.workspaceSettings)\n", in: window)
+        } expect: {
+            // The answer is one long JSON line, wrapped by the terminal.
+            let screen = try s.ui.screen(of: pane).replacingOccurrences(of: "\n", with: "")
+            try s.check(
+                screen.contains(#""stored_in":"This Mac"#),
+                "the settings in claude's pane",
+                got: s.tail(screen)
+            )
+            try s.check(screen.contains(#""commands":"allowed by the user"#), "the allowed setup", got: s.tail(screen))
+            try s.check(!s.disk.exists(ran), "the setup not run by reading", got: "\(ran.lastPathComponent) there")
+        }
+        try await s.step("claude runs the allowed setup again with run_workspace_setup", within: .seconds(30)) {
+            s.user.type("mcp \(WorkspaceSettingsMCPTools.runWorkspaceSetup)\n", in: window)
+        } expect: {
+            let screen = try s.ui.screen(of: pane).replacingOccurrences(of: "\n", with: "")
+            try s.check(screen.contains(#""result":"succeeded""#), "the run's outcome in the pane", got: s.tail(screen))
+            try s.check(screen.contains(#""command":"\#(agentSetup)""#), "the command in the pane", got: s.tail(screen))
+            try s.check(s.disk.exists(ran), "the setup ran in the workspace", got: "no \(ran.lastPathComponent)")
         }
     }
 

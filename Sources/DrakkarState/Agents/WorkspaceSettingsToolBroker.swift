@@ -13,16 +13,25 @@ import Foundation
 /// at once, without the agent roots git ignores, which the agent files bring, and without `.drakkar/`,
 /// which Drakkar keeps out of git or not and brings itself; the answer's note says which. Each save is remembered
 /// for Undo and shown as a notice, unless Workspace settings of the project are open and show it.
+///
+/// `workspace_settings` reads the settings, the last runs and the guide and changes nothing;
+/// `run_workspace_setup` runs a setup the user allowed again, as Run again on the Setup failed strip does.
 @MainActor
 final class WorkspaceSettingsToolBroker {
     weak var app: AppStore?
+    /// Names and finds workspaces as the workspace tools do.
+    let workspaces: AgentWorkspaceBroker
+    /// How long `run_workspace_setup` waits for the setup before it answers that it still runs: within
+    /// the MCP request's two minutes.
+    var setupAnswerLimit: Duration = .seconds(100)
 
-    init(app: AppStore) {
+    init(app: AppStore, workspaces: AgentWorkspaceBroker) {
         self.app = app
+        self.workspaces = workspaces
     }
 
     /// Where the calling agent runs, and which agent it is.
-    private struct Caller {
+    struct Caller {
         let project: ProjectStore
         let tab: TabModel
         let agent: AgentKind
@@ -40,16 +49,25 @@ final class WorkspaceSettingsToolBroker {
         guard let app, let place = app.place(ofAgent: agentID), place.tab.retirement == nil else {
             return .error("Drakkar has no pane \(agentID); this agent cannot use Drakkar's tools.")
         }
-        guard tool == WorkspaceSettingsMCPTools.saveWorkspaceSettings else {
+        let caller = Caller(project: place.project, tab: place.tab, agent: place.pane.kind)
+        switch tool {
+        case WorkspaceSettingsMCPTools.saveWorkspaceSettings:
+            let parsed: WorkspaceSettingsArguments
+            switch WorkspaceSettingsArguments.parse(arguments) {
+            case .success(let value): parsed = value
+            case .failure(let error): return .error(error.message)
+            }
+            return await save(parsed, app: app, for: caller)
+        case WorkspaceSettingsMCPTools.workspaceSettings:
+            if let unknown = arguments.keys.sorted().first {
+                return .error("`\(unknown)` is not an argument: \(tool) takes none.")
+            }
+            return await readSettings(app: app, for: caller)
+        case WorkspaceSettingsMCPTools.runWorkspaceSetup:
+            return await runSetup(arguments, for: caller)
+        default:
             return .error("Drakkar has no tool \(tool).")
         }
-        let parsed: WorkspaceSettingsArguments
-        switch WorkspaceSettingsArguments.parse(arguments) {
-        case .success(let value): parsed = value
-        case .failure(let error): return .error(error.message)
-        }
-        let caller = Caller(project: place.project, tab: place.tab, agent: place.pane.kind)
-        return await save(parsed, app: app, for: caller)
     }
 
     private func save(_ arguments: WorkspaceSettingsArguments, app: AppStore, for caller: Caller) async
@@ -208,7 +226,7 @@ final class WorkspaceSettingsToolBroker {
     }
 
     /// True when `pattern` names an agent root git ignores: the agent files bring it into every copy.
-    private static func isAgentFile(_ pattern: String, ignored: Set<String>) -> Bool {
+    static func isAgentFile(_ pattern: String, ignored: Set<String>) -> Bool {
         AgentFileSet.all.contains { files in files.agentRoot(ofPattern: pattern).map(ignored.contains) == true }
     }
 

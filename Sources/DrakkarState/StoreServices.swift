@@ -54,6 +54,8 @@ package struct StoreServices: Sendable {
     /// True when the first New workspace of a project never set up asks "Set up workspaces for …?";
     /// off in tests, so their New workspace makes the workspace at once.
     package var asksFirstWorkspaceSetup: Bool
+    /// The last setup and teardown run of each workspace, for `workspace_settings`.
+    package var workspaceRuns: any WorkspaceRunRecording
 
     package init(
         git: any GitClient,
@@ -82,7 +84,8 @@ package struct StoreServices: Sendable {
         commandLines: any ProcessCommandLines = SystemProcessCommandLines(),
         agentFiles: (any AgentFilesSyncing)? = nil,
         workspaceFiles: (any WorkspaceFileTools)? = nil,
-        asksFirstWorkspaceSetup: Bool = false
+        asksFirstWorkspaceSetup: Bool = false,
+        workspaceRuns: any WorkspaceRunRecording = WorkspaceRunLog(file: nil)
     ) {
         self.git = git
         fetcher = RepositoryFetcher(git: git)
@@ -112,6 +115,7 @@ package struct StoreServices: Sendable {
         self.agentFiles = agentFiles ?? AgentFilesSync(git: git)
         self.workspaceFiles = workspaceFiles ?? LocalWorkspaceFileTools(runner: SystemProcessRunner())
         self.asksFirstWorkspaceSetup = asksFirstWorkspaceSetup
+        self.workspaceRuns = workspaceRuns
     }
 
     /// Drops the entry `<common dir>/worktrees/<id>/` with `WorktreeAdmin`, which first checks that it
