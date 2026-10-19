@@ -2,9 +2,12 @@ import DrakkarCore
 import DrakkarServices
 import Foundation
 
-/// A notice about the hook server, in one window (`Errors.dc.html`, "Drakkar потерял связь с claude").
+/// A notice about the hook server, in one window (`Errors.dc.html`, "Drakkar потерял связь с claude"
+/// and the block after it).
 ///
-/// Both kinds stay until they are closed.
+/// Every kind stays until it is closed. When Claude Code stops filling in the variables of the headers
+/// Drakkar writes, only its MCP requests say so, as `.toolsUnreachable`; hooks that lost theirs leave
+/// a line in the log and no notice.
 package struct HookServerNotice: Identifiable, Sendable, Hashable {
     package enum Kind: Sendable, Hashable {
         /// The server stopped listening and could not get its port back: no statuses, no flow
@@ -14,6 +17,10 @@ package struct HookServerNotice: Identifiable, Sendable, Hashable {
         /// Restart listening went through while agents started before it still run with the old
         /// address.
         case listeningAgain
+        /// An agent's MCP request came with `${DRAKKAR_TOKEN}` unfilled: that Claude Code, `version`
+        /// when known, no longer fills in the headers of `MCPConfig`, and agents cannot use Drakkar's
+        /// tools until Drakkar is updated. Shown once a launch; × hides it until the next one.
+        case toolsUnreachable(version: String?)
     }
 
     package let id = UUID()
@@ -34,6 +41,33 @@ extension AppStore {
                 }
             }
         )
+    }
+
+    /// Follows MCP requests whose headers Claude Code did not fill in, to say in a window, once a
+    /// launch, that agents cannot use Drakkar's tools.
+    func listenForUnexpandedHeaders() {
+        let requests = services.hookServer.unexpandedMCPHeaders
+        tasks.append(
+            Task { [weak self] in
+                for await _ in requests {
+                    await self?.toolsUnreachable()
+                }
+            }
+        )
+    }
+
+    /// Shows that agents cannot use Drakkar's tools, once a launch, with the version of claude when it
+    /// tells one.
+    func toolsUnreachable() async {
+        guard !toolsNoticeShown else { return }
+        toolsNoticeShown = true
+        var version: String?
+        if case .found(let claude) = await services.claudeLocator.locate(configuredPath: settings.claudePath) {
+            version = await services.claudeLocator.version(of: claude)
+        }
+        // Re-check after await: the server may have been lost meanwhile, and that notice stays.
+        guard hookNotice?.kind != .lost else { return }
+        hookNotice = HookServerNotice(kind: .toolsUnreachable(version: version), windowID: hookNoticeWindow())
     }
 
     private func hookServerLost() {

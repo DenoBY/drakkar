@@ -2,8 +2,9 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// The hook server notice of a window (`Errors.dc.html`, "Drakkar потерял связь с claude"): the red
-/// "lost touch" one stays until Restart listening or ×, the yellow "Listening again" until ×.
+/// The hook server notice of a window (`Errors.dc.html`, "Drakkar потерял связь с claude" and the block
+/// after it): the red "lost touch" one stays until Restart listening or ×, the yellow "Listening again"
+/// and the red "claude can’t use Drakkar’s tools" until ×.
 @MainActor
 final class HookNoticeStack {
     private weak var window: NSWindow?
@@ -45,8 +46,22 @@ final class HookNoticeStack {
                 title: "Listening again",
                 detail: "Agents started earlier still use the old address: restart them to see their status."
             )
+        case .toolsUnreachable(let version):
+            // No link: the only way out is a Drakkar update.
+            view = NoticeView(
+                dot: .error,
+                title: "claude can’t use Drakkar’s tools",
+                detail: Self.toolsUnreachableDetail(version: version)
+            )
         }
         view.onClose = { [weak store] in store?.dismissHookNotice(id: notice.id) }
         return view
+    }
+
+    /// The detail of "claude can’t use Drakkar’s tools", with the Claude Code version when known.
+    static func toolsUnreachableDetail(version: String?) -> String {
+        let claude = version.map { "Claude Code \($0)" } ?? "This Claude Code"
+        return "\(claude) stopped filling in Drakkar’s settings for its tools. "
+            + "Agents can’t create or merge workspaces until Drakkar is updated."
     }
 }

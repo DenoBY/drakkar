@@ -85,4 +85,26 @@ struct ClaudeLocatorTests {
         let (locator, _) = locator(executables: [], runner: runner)
         #expect(await locator.locate(configuredPath: nil) == .notFound(configuredPath: nil))
     }
+
+    @Test("The version is the first word of claude --version")
+    func version() async throws {
+        let (locator, runner) = locator(executables: [], shellOutput: "2.1.303 (Claude Code)\n")
+        #expect(await locator.version(of: URL(filePath: "/opt/claude")) == "2.1.303")
+        let request = try #require(runner.requests.first)
+        #expect(request.executable == "/opt/claude")
+        #expect(request.arguments == ["--version"])
+        #expect(request.timeout == .seconds(5))
+    }
+
+    @Test("Output that does not start with a version, a failed run or a timeout give no version")
+    func noVersion() async {
+        for output in ["", "claude: command not found\n", "v2.1.303\n", "2\n", "2.1.x (Claude Code)\n"] {
+            let (locator, _) = locator(executables: [], shellOutput: output)
+            #expect(await locator.version(of: URL(filePath: "/opt/claude")) == nil, "\(output)")
+        }
+        let failed = FakeProcessRunner { _ in ProcessResult(status: 1, stdout: Data("2.1.303\n".utf8)) }
+        #expect(await locator(executables: [], runner: failed).0.version(of: URL(filePath: "/opt/claude")) == nil)
+        let timedOut = FakeProcessRunner { request in throw ProcessError.timedOut(executable: request.executable) }
+        #expect(await locator(executables: [], runner: timedOut).0.version(of: URL(filePath: "/opt/claude")) == nil)
+    }
 }

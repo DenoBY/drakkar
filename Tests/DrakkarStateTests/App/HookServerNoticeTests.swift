@@ -11,6 +11,8 @@ final class LosingHookServer: HookServer, Sendable {
     let events = AsyncStream<HookEvent> { _ in }
     let outages: AsyncStream<Void>
     private let outageSink: AsyncStream<Void>.Continuation
+    let unexpandedMCPHeaders: AsyncStream<Void>
+    private let unexpandedSink: AsyncStream<Void>.Continuation
     /// Endpoints handed out, in order.
     let endpoints = Mutex<[HookEndpoint]>([])
     /// False makes the next starts fail.
@@ -19,6 +21,7 @@ final class LosingHookServer: HookServer, Sendable {
 
     init() {
         (outages, outageSink) = AsyncStream.makeStream(of: Void.self)
+        (unexpandedMCPHeaders, unexpandedSink) = AsyncStream.makeStream(of: Void.self)
     }
 
     func start() async throws(HookServerError) -> HookEndpoint {
@@ -45,6 +48,11 @@ final class LosingHookServer: HookServer, Sendable {
     func losePort() {
         current.withLock { $0 = nil }
         outageSink.yield()
+    }
+
+    /// Takes an MCP request whose token Claude Code did not fill in, as the real server does.
+    func receiveUnexpandedMCPHeaders() {
+        unexpandedSink.yield()
     }
 
     func stop() async {}
@@ -175,6 +183,38 @@ struct HookServerNoticeTests {
         let pane = try #require(project.newTab(.claude).agentPane)
         #expect(await eventually { pane.command != nil })
         #expect(harness.store.hookNotice == nil)
+    }
+
+    @Test("Unexpanded MCP headers show one notice a launch, without a version when claude tells none")
+    func toolsUnreachableOnce() async throws {
+        let harness = harness()
+        let project = await harness.open()
+        server.receiveUnexpandedMCPHeaders()
+        #expect(await eventually { harness.store.hookNotice != nil })
+        let notice = try #require(harness.store.hookNotice)
+        #expect(notice.kind == .toolsUnreachable(version: nil))
+        let window = try #require(harness.store.window(of: project))
+        #expect(harness.store.hookNotice(in: window)?.id == notice.id)
+
+        harness.store.dismissHookNotice(id: notice.id)
+        await harness.store.toolsUnreachable()
+        #expect(harness.store.hookNotice == nil)
+    }
+
+    @Test("Unexpanded MCP headers do not cover the lost notice, and a lost port replaces theirs")
+    func toolsUnreachableAndLost() async throws {
+        let harness = harness()
+        _ = await lost(harness)
+        await harness.store.toolsUnreachable()
+        #expect(harness.store.hookNotice?.kind == .lost)
+
+        let other = LosingHookServer()
+        let second = Harness(hookServer: other)
+        _ = await second.open()
+        other.receiveUnexpandedMCPHeaders()
+        #expect(await eventually { second.store.hookNotice?.kind == .toolsUnreachable(version: nil) })
+        other.losePort()
+        #expect(await eventually { second.store.hookNotice?.kind == .lost })
     }
 
     @Test("A notice raised with no window open goes to the first window")

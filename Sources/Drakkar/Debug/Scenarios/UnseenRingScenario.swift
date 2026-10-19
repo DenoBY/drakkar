@@ -56,7 +56,7 @@ enum UnseenRingScenario {
 
         try await s.step("Click × on the notice") {
             let notice = try s.ui.label("backend · main · tab 1", in: window)
-            try s.user.press(try closeButton(of: notice, in: window, s: s))
+            try s.user.press(try s.noticeCloseButton(of: notice))
         } expect: {
             try s.check(
                 s.ui.labels("backend · main · tab 1", in: window).isEmpty,
@@ -143,20 +143,5 @@ enum UnseenRingScenario {
         let ringed = s.ui.views(in: window).compactMap { $0 as? StatusDotView }
             .filter { $0.showsUnseenRing && !$0.isHiddenOrHasHiddenAncestor }
         try ScenarioCheckFailure.requireEqual(ringed.count, count, "ringed status dots")
-    }
-
-    /// The × of the notice whose title is `title`.
-    @MainActor
-    private static func closeButton(of title: NSTextField, in window: NSWindow, s: ScenarioContext) throws
-        -> ChromeButton
-    {
-        let notice = try s.found(
-            sequence(first: title as NSView, next: \.superview).first { $0 is NoticeView },
-            "the notice of “\(title.stringValue)”"
-        )
-        return try s.found(
-            UIProbe.subtree(notice).compactMap { $0 as? ChromeButton }.first { $0.toolTip == "Dismiss" },
-            "the × of the notice"
-        )
     }
 }

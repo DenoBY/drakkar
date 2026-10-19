@@ -61,6 +61,11 @@ package protocol HookServer: Sendable {
     /// again. One consumer.
     var outages: AsyncStream<Void> { get }
 
+    /// Yields each time an MCP request came with `${DRAKKAR_TOKEN}` itself as its token: the Claude
+    /// Code that sent it no longer fills in the variables of ``MCPConfig``'s headers, so agents cannot
+    /// use Drakkar's tools. The request is still refused. One consumer.
+    var unexpandedMCPHeaders: AsyncStream<Void> { get }
+
     /// Starts listening on a new port with a new token, after an outage (Restart listening).
     ///
     /// The old port may be held by another process by now, and the agents started before keep
@@ -107,6 +112,9 @@ extension HookServer {
     /// A server that never loses its listener, such as a fake in a harness.
     package var outages: AsyncStream<Void> { AsyncStream { _ in } }
 
+    /// A server no agent's MCP client reaches, such as a fake in a harness, never sees unfilled headers.
+    package var unexpandedMCPHeaders: AsyncStream<Void> { AsyncStream { _ in } }
+
     /// A server that never loses its listener listens where it did.
     package func listenAgain() async throws(HookServerError) -> HookEndpoint {
         try await start()
@@ -148,6 +156,8 @@ package actor LocalHookServer: HookServer {
     private let continuation: AsyncStream<HookEvent>.Continuation
     package nonisolated let outages: AsyncStream<Void>
     private let outageSink: AsyncStream<Void>.Continuation
+    package nonisolated let unexpandedMCPHeaders: AsyncStream<Void>
+    private let unexpandedSink: AsyncStream<Void>.Continuation
     /// Replaced by ``listenAgain()``; a listener checks the token it was bound with.
     private var token: String
     private let slots: ConnectionSlots
@@ -187,12 +197,17 @@ package actor LocalHookServer: HookServer {
         longSlots = ConnectionSlots(limit: maxLongRequests)
         (events, continuation) = AsyncStream.makeStream(of: HookEvent.self, bufferingPolicy: .bufferingNewest(1024))
         (outages, outageSink) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
+        (unexpandedMCPHeaders, unexpandedSink) = AsyncStream.makeStream(
+            of: Void.self,
+            bufferingPolicy: .bufferingNewest(1)
+        )
     }
 
     deinit {
         listener?.cancel()
         continuation.finish()
         outageSink.finish()
+        unexpandedSink.finish()
     }
 
     /// Connections being served now.
@@ -258,6 +273,7 @@ package actor LocalHookServer: HookServer {
         let handler = RequestHandler(
             token: token,
             continuation: continuation,
+            unexpandedMCPHeaders: unexpandedSink,
             contexts: contexts,
             statusLines: statusLines,
             flowChecks: flowChecks,
@@ -323,6 +339,7 @@ package actor LocalHookServer: HookServer {
         endpoint = nil
         continuation.finish()
         outageSink.finish()
+        unexpandedSink.finish()
     }
 
     /// Binds the port of a listener that failed after it was ready again, so the agents running with
@@ -427,6 +444,7 @@ struct RequestHandler: Sendable {
 
     let token: String
     let continuation: AsyncStream<HookEvent>.Continuation
+    let unexpandedMCPHeaders: AsyncStream<Void>.Continuation
     let contexts: SessionContextSource
     let statusLines: StatusLineSource
     let flowChecks: FlowCheckSource
@@ -454,13 +472,33 @@ struct RequestHandler: Sendable {
     ///
     /// - Returns: The status to answer with, `nil` when the body may be read.
     func check(_ head: HTTPHead) -> HTTPStatus? {
-        guard Route(target: head.path) != nil else { return .notFound }
-        guard let sent = head.header(HookSettings.tokenHeader), Self.constantTimeEqual(sent, token) else {
-            Self.log.error("Hook request without a valid token refused")
+        guard let route = Route(target: head.path) else { return .notFound }
+        let sent = head.header(HookSettings.tokenHeader)
+        guard let sent, Self.constantTimeEqual(sent, token) else {
+            refused(token: sent, route: route)
             return .unauthorized
         }
         guard head.method == "POST" else { return .methodNotAllowed }
         return nil
+    }
+
+    /// The token header as Drakkar writes it, for Claude Code to fill in from the pane's environment.
+    static let unexpandedToken = "${\(ClaudeEnvironment.token)}"
+
+    /// Logs a request refused for its token; one that carries ``unexpandedToken`` on `/mcp` is also
+    /// said through `unexpandedMCPHeaders`, as agents have lost Drakkar's tools.
+    private func refused(token sent: String?, route: Route) {
+        guard sent == Self.unexpandedToken else {
+            Self.log.error("Hook request without a valid token refused")
+            return
+        }
+        guard route == .mcp else {
+            // The hooks lost their headers too; that costs statuses, not tools, and has no notice.
+            Self.log.error("Hook request with an unexpanded token: Claude Code did not fill in the headers")
+            return
+        }
+        Self.log.error("MCP request with an unexpanded token: Claude Code did not fill in the headers")
+        unexpandedMCPHeaders.yield()
     }
 
     /// Publishes the event in a request that passed `check(_:)` and returns what to answer with.

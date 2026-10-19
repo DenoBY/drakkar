@@ -89,6 +89,32 @@ struct HookServerTests {
         #expect(await events.next() == nil)
     }
 
+    @Test("An MCP request with ${DRAKKAR_TOKEN} itself is refused and said once through unexpandedMCPHeaders")
+    func unexpandedMCPToken() async throws {
+        let server = LocalHookServer(token: "t0k")
+        let endpoint = try await server.start()
+        let ping = Data(#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#.utf8)
+        #expect(try await post(ping, to: endpoint, token: "${DRAKKAR_TOKEN}", route: .mcp).0 == 401)
+        var signals = server.unexpandedMCPHeaders.makeAsyncIterator()
+        #expect(await signals.next() != nil)
+        await server.stop()
+        #expect(await signals.next() == nil)
+    }
+
+    @Test("A wrong MCP token and ${DRAKKAR_TOKEN} on a hook route are refused without a signal")
+    func unexpandedTokenElsewhere() async throws {
+        let server = LocalHookServer(token: "t0k")
+        let endpoint = try await server.start()
+        let ping = Data(#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#.utf8)
+        #expect(try await post(ping, to: endpoint, token: "wrong", route: .mcp).0 == 401)
+        #expect(try await post(ping, to: endpoint, token: nil, route: .mcp).0 == 401)
+        #expect(try await post(body, to: endpoint, token: "${DRAKKAR_TOKEN}").0 == 401)
+        #expect(try await post(body, to: endpoint, token: "${DRAKKAR_TOKEN}", route: .statusLine).0 == 401)
+        await server.stop()
+        var signals = server.unexpandedMCPHeaders.makeAsyncIterator()
+        #expect(await signals.next() == nil)
+    }
+
     @Test("A wrong token is refused right after the headers, without waiting for the body")
     func refusedBeforeBody() async throws {
         let server = LocalHookServer(token: "t0k")
