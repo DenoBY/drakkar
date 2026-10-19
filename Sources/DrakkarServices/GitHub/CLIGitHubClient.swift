@@ -34,7 +34,7 @@ package struct CLIGitHubClient: GitHubClient {
     }
 
     package func createPullRequest(_ draft: PullRequestDraft, in repository: URL) async throws -> PullRequest {
-        let created = try await gh(Self.createArguments(draft), in: repository)
+        let created = try await gh(Self.createArguments(draft), in: repository, input: Data(draft.body.utf8))
         // `gh pr create` prints the URL of the new pull request as its last line.
         let url = created.stdoutText.split(whereSeparator: \.isNewline).last.map(String.init) ?? ""
         do {
@@ -117,13 +117,17 @@ package struct CLIGitHubClient: GitHubClient {
 
     static let authStatusArguments = ["auth", "status", "--hostname", "github.com"]
 
+    /// The arguments of `gh pr create`; the body goes on stdin.
+    ///
+    /// Foundation passes arguments decomposed (`й` as `и` and a combining breve), and gh keeps them so;
+    /// stdin keeps the body's bytes. The title has no such way in `pr create`.
     static func createArguments(_ draft: PullRequestDraft) -> [String] {
         var arguments = [
             "pr", "create",
             "--base", draft.base,
             "--head", draft.head,
             "--title", draft.title,
-            "--body", draft.body,
+            "--body-file", "-",
         ]
         if draft.isDraft { arguments.append("--draft") }
         return arguments
@@ -143,7 +147,7 @@ package struct CLIGitHubClient: GitHubClient {
 
     // MARK: - Running gh
 
-    private func request(_ arguments: [String], in repository: URL) -> ProcessRequest {
+    private func request(_ arguments: [String], in repository: URL, input: Data? = nil) -> ProcessRequest {
         ProcessRequest(
             executable: executable,
             arguments: arguments,
@@ -155,15 +159,16 @@ package struct CLIGitHubClient: GitHubClient {
                 "NO_COLOR": "1",
                 "GIT_TERMINAL_PROMPT": "0",
             ],
+            input: input,
             timeout: Self.timeout
         )
     }
 
-    private func gh(_ arguments: [String], in repository: URL) async throws -> ProcessResult {
+    private func gh(_ arguments: [String], in repository: URL, input: Data? = nil) async throws -> ProcessResult {
         let command = arguments.prefix(2).joined(separator: " ")
         let result: ProcessResult
         do {
-            result = try await runner.run(request(arguments, in: repository))
+            result = try await runner.run(request(arguments, in: repository, input: input))
         } catch ProcessError.executableNotFound {
             throw GitHubError.notInstalled
         } catch ProcessError.timedOut {

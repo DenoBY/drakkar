@@ -12,7 +12,7 @@ struct GitHubClientTests {
          "isDraft":true,"baseRefName":"main","headRefName":"fix-login"}
         """
 
-    @Test("Create arguments carry base, head, title, body and draft")
+    @Test("Create arguments carry base, head, title and draft, and read the body from stdin")
     func createArguments() {
         let draft = PullRequestDraft(
             base: "main",
@@ -24,7 +24,7 @@ struct GitHubClientTests {
         #expect(
             CLIGitHubClient.createArguments(draft) == [
                 "pr", "create", "--base", "main", "--head", "fix-login", "--title", "Fix login",
-                "--body", "Body\nlines", "--draft",
+                "--body-file", "-", "--draft",
             ]
         )
     }
@@ -41,8 +41,9 @@ struct GitHubClientTests {
             return ProcessResult(status: 0, stdout: Data(Self.pullRequestJSON.utf8))
         }
         let client = CLIGitHubClient(runner: runner)
-        let draft = PullRequestDraft(base: "main", head: "fix-login", title: "Fix login", body: "")
+        let draft = PullRequestDraft(base: "main", head: "fix-login", title: "Fix login", body: "Новый вход: й")
         let pullRequest = try await client.createPullRequest(draft, in: repository)
+        #expect(runner.requests.first?.input == Data("Новый вход: й".utf8))
         #expect(pullRequest.number == 12)
         #expect(pullRequest.isDraft)
         #expect(pullRequest.head == "fix-login")
