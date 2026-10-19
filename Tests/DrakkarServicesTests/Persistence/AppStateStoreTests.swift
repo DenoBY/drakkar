@@ -166,6 +166,31 @@ struct AppStateStoreTests {
         #expect(migrated.setupCommand == "uv sync")
     }
 
+    @Test("Each command waiting for Allow keeps its author through a save and load; old entries give each the pair's")
+    func pendingCommandAuthors() throws {
+        let pending = try #require(
+            PendingWorkspaceCommands(
+                authors: [.setup: .projectFile, .teardown: .agent(.claude)],
+                setup: "make up",
+                teardown: "make down"
+            )
+        )
+        let decoded = try JSONDecoder().decode(PendingWorkspaceCommands.self, from: try JSONEncoder().encode(pending))
+        #expect(decoded == pending && decoded.by == .agent(.claude))
+
+        let old = #"""
+            {"root": "file:///Users/dev/Projects/sundial/", "teardownCommand": "make mine",
+             "pendingCommands": {"by": {"projectFile": {}}, "waiting": ["setup"], "setup": "make up"}}
+            """#
+        let entry = try JSONDecoder().decode(ProjectPreferences.self, from: Data(old.utf8))
+        let read = try #require(entry.pendingCommands)
+        #expect(read.authors == [.setup: .projectFile] && read.setup == "make up" && read.teardown == nil)
+        #expect(read == PendingWorkspaceCommands(by: .projectFile, setup: "make up", teardown: nil, waiting: [.setup]))
+        let pair = #"{"by": {"agent": {"_0": "claude"}}, "waiting": ["setup", "teardown"], "teardown": "make down"}"#
+        let both = try JSONDecoder().decode(PendingWorkspaceCommands.self, from: Data(pair.utf8))
+        #expect(both.authors == [.setup: .agent(.claude), .teardown: .agent(.claude)] && both.setup == nil)
+    }
+
     @Test("Unreadable commands waiting for Allow are dropped and the user's own run; an unreadable check stays on")
     func unreadablePendingCommands() throws {
         let folder = try TempFolder()
@@ -184,12 +209,18 @@ struct AppStateStoreTests {
         var object = try #require(
             try JSONSerialization.jsonObject(with: JSONEncoder().encode(pending)) as? [String: Any]
         )
-        object.removeValue(forKey: "waiting")
+        object.removeValue(forKey: "authors")
         let pair = try JSONSerialization.data(withJSONObject: object)
         #expect((try? JSONDecoder().decode(PendingWorkspaceCommands.self, from: pair)) == nil)
-        object["waiting"] = [String]()
+        object["authors"] = [String: Any]()
         let none = try JSONSerialization.data(withJSONObject: object)
         #expect((try? JSONDecoder().decode(PendingWorkspaceCommands.self, from: none)) == nil)
+        for authors in [#"{"setup": "someone"}"#, #"{"build": {"projectFile": {}}}"#, #"["setup"]"#] {
+            let text = #"{"authors": \#(authors), "setup": "npm ci"}"#
+            #expect((try? JSONDecoder().decode(PendingWorkspaceCommands.self, from: Data(text.utf8))) == nil)
+        }
+        let old = #"{"by": {"projectFile": {}}, "waiting": [], "setup": "npm ci"}"#
+        #expect((try? JSONDecoder().decode(PendingWorkspaceCommands.self, from: Data(old.utf8))) == nil)
 
         let root = folder.url.absoluteString
         let checked = #"{"root": "\#(root)", "setupCommand": "uv sync", "commandsCheckScripts": "yes"}"#

@@ -40,6 +40,8 @@ package struct WorkspaceSettingsSnapshot: Sendable, Hashable {
 
 /// A setup or teardown saved by someone other than the user, or both, waiting for the user's Allow.
 package struct WorkspaceCommandsAwaitingAllow: Sendable, Hashable {
+    /// The author of the pair as one (``PendingWorkspaceCommands/by``): the project file only when
+    /// every command that waits moved from it.
     package var by: PendingWorkspaceCommands.Author
     /// The pair with the fingerprints of `.drakkar/`, the user's own command beside one that waits:
     /// Allow approves them only while they are still exactly these.

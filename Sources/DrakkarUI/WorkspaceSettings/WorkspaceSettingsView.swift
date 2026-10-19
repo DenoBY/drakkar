@@ -218,19 +218,21 @@ struct WorkspaceSettingsView: View {
             : "In \(WorkspaceConfig.relativePath) — commit it to share."
     }
 
-    /// `Waiting for Allow` over Setup, `Moved from .drakkar/workspace.json · waiting for Allow` for
-    /// commands moved from the file, while either command waits: one Allow for the pair, as "Run this
-    /// setup?" asks about both.
+    /// `Waiting for Allow` over Setup, `Moved from .drakkar/workspace.json · waiting for Allow` when
+    /// every command that waits moved from the file, while either command waits: one Allow for the
+    /// pair, as "Run this setup?" asks about both.
+    static func pendingText(_ pending: WorkspaceCommandsAwaitingAllow) -> String {
+        switch pending.by {
+        case .agent: "Waiting for Allow"
+        case .projectFile: "Moved from \(WorkspaceConfig.relativePath) · waiting for Allow"
+        }
+    }
+
     private func pendingLine(_ pending: WorkspaceCommandsAwaitingAllow) -> some View {
-        let text =
-            switch pending.by {
-            case .agent: "Waiting for Allow"
-            case .projectFile: "Moved from \(WorkspaceConfig.relativePath) · waiting for Allow"
-            }
         // Edited commands become the user's own on Done; Allow would approve what is no longer shown.
         let canAllow = !form.areCommandsEdited
         return HStack(alignment: .firstTextBaseline, spacing: DesignTokens.Space.s10) {
-            Text(text)
+            Text(Self.pendingText(pending))
                 .foregroundStyle(Theme.Color.statusWaiting.color)
                 .fixedSize(horizontal: false, vertical: true)
             Button(action: form.allowCommands) {

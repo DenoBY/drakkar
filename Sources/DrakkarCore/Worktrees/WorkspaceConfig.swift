@@ -141,19 +141,19 @@ package struct WorkspaceCommands: Sendable, Hashable, Codable {
 ///
 /// Kept apart from the user's own commands, never in their place with a mark of the author: an entry
 /// that fails to read is then simply gone, and the user's commands run as before, while a lost mark
-/// would make the other author's commands run as the user's. Each command waits on its own: the one
-/// that does not wait is the user's, as typed or allowed before.
+/// would make the other author's commands run as the user's. Each command waits on its own, with its
+/// own author: the one that does not wait is the user's, as typed or allowed before.
 package struct PendingWorkspaceCommands: Sendable, Hashable, Codable {
-    /// Who wrote the commands.
+    /// Who wrote a command.
     package enum Author: Sendable, Hashable, Codable {
-        /// An agent saved them with Drakkar's tool.
+        /// An agent saved it with Drakkar's tool.
         case agent(AgentKind)
-        /// They came from `.drakkar/workspace.json` when the settings moved to this Mac, not approved.
+        /// It came from `.drakkar/workspace.json` when the settings moved to this Mac, not approved.
         case projectFile
     }
 
     /// One of the two commands of workspace settings.
-    package enum Command: String, Sendable, Hashable, Codable, CaseIterable {
+    package enum Command: String, Sendable, Hashable, Codable, CaseIterable, CodingKeyRepresentable {
         case setup, teardown
 
         /// The value of `setup` or of `teardown`, whichever this command is.
@@ -165,52 +165,82 @@ package struct PendingWorkspaceCommands: Sendable, Hashable, Codable {
         }
     }
 
-    package var by: Author
-    /// The commands that wait, never none.
-    package private(set) var waiting: Set<Command>
+    /// The author of each command that waits, never none.
+    package private(set) var authors: [Command: Author]
     /// The setup while it waits; `nil` both when it does not and when it clears the user's.
     package private(set) var setup: String?
     /// The teardown while it waits; `nil` both when it does not and when it clears the user's.
     package private(set) var teardown: String?
 
-    /// Makes the commands that wait, both unless `waiting` says otherwise.
+    /// The commands that wait, never none.
+    package var waiting: Set<Command> { Set(authors.keys) }
+
+    /// The author of the waiting pair as one, for questions about both: an agent when one wrote either
+    /// command, the project file only when every command that waits moved from it.
+    package var by: Author {
+        Command.allCases.compactMap { authors[$0] }.first { $0 != .projectFile } ?? .projectFile
+    }
+
+    /// Makes the commands that wait, both unless `waiting` says otherwise, all by one author.
     ///
     /// - Returns: `nil` when `waiting` is empty: nothing waits.
     package init?(by: Author, setup: String?, teardown: String?, waiting: Set<Command> = [.setup, .teardown]) {
-        guard !waiting.isEmpty else { return nil }
-        self.init(by: by, waiting: waiting, setup: setup, teardown: teardown)
+        let authors = Dictionary(uniqueKeysWithValues: waiting.map { ($0, by) })
+        self.init(authors: authors, setup: setup, teardown: teardown)
     }
 
-    private init(by: Author, waiting: Set<Command>, setup: String?, teardown: String?) {
-        self.by = by
-        self.waiting = waiting
-        self.setup = waiting.contains(.setup) ? setup : nil
-        self.teardown = waiting.contains(.teardown) ? teardown : nil
+    /// Makes the commands that wait, each by its author in `authors`.
+    ///
+    /// - Returns: `nil` when `authors` is empty: nothing waits.
+    package init?(authors: [Command: Author], setup: String?, teardown: String?) {
+        guard !authors.isEmpty else { return nil }
+        self.init(nonEmpty: authors, setup: setup, teardown: teardown)
+    }
+
+    private init(nonEmpty authors: [Command: Author], setup: String?, teardown: String?) {
+        self.authors = authors
+        self.setup = authors[.setup] == nil ? nil : setup
+        self.teardown = authors[.teardown] == nil ? nil : teardown
     }
 
     private enum CodingKeys: String, CodingKey {
-        case by, waiting, setup, teardown
+        case authors, setup, teardown
+        // Written before each command had its own author: one author of all the commands that wait.
+        case by, waiting
     }
 
     package init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
-        let waiting = try values.decode(Set<Command>.self, forKey: .waiting)
+        let authors: [Command: Author]
+        if values.contains(.authors) {
+            authors = try values.decode([Command: Author].self, forKey: .authors)
+        } else {
+            let author = try values.decode(Author.self, forKey: .by)
+            let waiting = try values.decode(Set<Command>.self, forKey: .waiting)
+            authors = Dictionary(uniqueKeysWithValues: waiting.map { ($0, author) })
+        }
         guard
             let pending = PendingWorkspaceCommands(
-                by: try values.decode(Author.self, forKey: .by),
+                authors: authors,
                 setup: try values.decodeIfPresent(String.self, forKey: .setup),
-                teardown: try values.decodeIfPresent(String.self, forKey: .teardown),
-                waiting: waiting
+                teardown: try values.decodeIfPresent(String.self, forKey: .teardown)
             )
         else {
-            throw DecodingError.dataCorruptedError(forKey: .waiting, in: values, debugDescription: "Nothing waits.")
+            throw DecodingError.dataCorruptedError(forKey: .authors, in: values, debugDescription: "Nothing waits.")
         }
         self = pending
     }
 
+    package func encode(to encoder: any Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(authors, forKey: .authors)
+        try values.encodeIfPresent(setup, forKey: .setup)
+        try values.encodeIfPresent(teardown, forKey: .teardown)
+    }
+
     /// True when `command` waits for Allow.
     package func waits(_ command: Command) -> Bool {
-        waiting.contains(command)
+        authors[command] != nil
     }
 
     /// What stands for `command` now: its text while it waits, else `own`, the user's.
@@ -218,16 +248,18 @@ package struct PendingWorkspaceCommands: Sendable, Hashable, Codable {
         waits(command) ? command.pick(setup: setup, teardown: teardown) : own
     }
 
-    /// `pending` with `command` waiting as `text`, now by `author`; the other command waits as it did.
+    /// `pending` with `command` waiting as `text`, now by `author`; the other command waits as it did,
+    /// by the author it had.
     package static func waiting(
         _ command: Command,
         as text: String?,
         by author: Author,
         besides pending: PendingWorkspaceCommands?
     ) -> PendingWorkspaceCommands {
-        PendingWorkspaceCommands(
-            by: author,
-            waiting: (pending?.waiting ?? []).union([command]),
+        var authors = pending?.authors ?? [:]
+        authors[command] = author
+        return PendingWorkspaceCommands(
+            nonEmpty: authors,
             setup: command == .setup ? text : pending?.setup,
             teardown: command == .teardown ? text : pending?.teardown
         )
@@ -237,6 +269,10 @@ package struct PendingWorkspaceCommands: Sendable, Hashable, Codable {
     ///
     /// - Returns: `nil` when nothing is left waiting.
     package func without(_ commands: Set<Command>) -> PendingWorkspaceCommands? {
-        PendingWorkspaceCommands(by: by, setup: setup, teardown: teardown, waiting: waiting.subtracting(commands))
+        PendingWorkspaceCommands(
+            authors: authors.filter { !commands.contains($0.key) },
+            setup: setup,
+            teardown: teardown
+        )
     }
 }

@@ -246,6 +246,40 @@ struct WorkspaceSettingsToolTests {
         #expect(fixture.app.workspaceNotices.count == 1)
     }
 
+    @Test("A command moved from the file keeps its author while the agent changes the other; Done on that leaves it")
+    func movedKeepsAuthor() async throws {
+        let config = #"{"setup": "make up\n", "teardown": "make down"}"#
+        let fixture = try await fixture(root: try projectFolder(config: config))
+        fixture.project.updatePreferences { $0.teardownCommand = "make down" }
+        #expect(await fixture.project.moveWorkspaceSettingsToThisMac())
+        #expect(fixture.project.workspaceSettings().pending?.by == .projectFile)
+
+        let result = await fixture.save(["teardown": "make stop"])
+        #expect(!result.isError, "\(result.text)")
+        let both = try #require(fixture.preferences.pendingCommands)
+        #expect(both.authors == [.setup: .projectFile, .teardown: .agent(.claude)])
+        #expect(both.setup == "make up" && both.teardown == "make stop")
+        let shown = fixture.project.workspaceSettings()
+        #expect(shown.pending?.by == .agent(.claude) && shown.origin == .agent(.claude) && !shown.isApproved)
+
+        #expect(
+            fixture.project.saveWorkspaceSettings(
+                setup: shown.setup,
+                teardown: "make halt",
+                copy: WorkspaceConfig.defaultCopy,
+                shown: shown
+            )
+        )
+        let saved = fixture.preferences
+        #expect(
+            saved.pendingCommands
+                == PendingWorkspaceCommands(by: .projectFile, setup: "make up", teardown: nil, waiting: [.setup])
+        )
+        #expect(saved.teardownCommand == "make halt")
+        let settings = fixture.project.workspaceSettings()
+        #expect(settings.pending?.by == .projectFile && settings.origin == .projectFile && !settings.isApproved)
+    }
+
     @Test("With Workspace settings open there is no notice; the sheet reads the agent's commands waiting for Allow")
     func sheetOpen() async throws {
         let fixture = try await fixture(root: try projectFolder())
