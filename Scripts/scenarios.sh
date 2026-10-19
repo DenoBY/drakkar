@@ -18,6 +18,9 @@ set -u
 # directory: every git of the app and the probes would use it, and the scenario's `git init` and
 # first commit would land in this repository instead of the scratch one.
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
+# Run from a Drakkar tab, the scenario's app would inherit its hook address and token and reach
+# the running app.
+for name in $(env | sed -n 's/^\(DRAKKAR_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$name"; done
 cd "$(dirname "$0")/.." || exit 2
 here=$(pwd)
 
