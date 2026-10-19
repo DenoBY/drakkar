@@ -84,7 +84,7 @@ package protocol AgentFilesSyncing: Sendable {
 
     /// The copy's changes since the snapshot, read without its base; `nil` when the copy is not synced.
     ///
-    /// - Throws: `AgentFilesError` when its files or the snapshot could not be read.
+    /// - Throws: `AgentFilesError` when its files, the snapshot or its record could not be read.
     func copyChanges(of copy: URL) async throws(AgentFilesError) -> [AgentFileChange]?
 
     /// The snapshot's, the copy's and the base's version of one agent file of `copy`.
@@ -171,7 +171,11 @@ package struct AgentFilesSync: AgentFilesSyncing {
     package func copyChanges(of copy: URL) async throws(AgentFilesError) -> [AgentFileChange]? {
         try await gate.run { () async throws(AgentFilesError) -> [AgentFileChange]? in
             let store = try await storeFolder(of: copy)
-            guard let record = Self.readRecord(in: store) else { return nil }
+            guard let record = Self.readRecord(in: store) else {
+                // One a newer Drakkar wrote, or a broken one, may stand for edits: unread, not none.
+                guard !Self.hasRecordFile(in: store) else { throw .failed("its agent files record could not be read") }
+                return nil
+            }
             let set = Self.fileSet(of: record)
             do throws(AgentFileTree.Failure) {
                 let snapshot = try AgentFileTree.scan(Self.snapshot(in: store), roots: record.roots, set: set)
@@ -451,7 +455,7 @@ package struct AgentFilesSync: AgentFilesSyncing {
                 copy: copy,
                 base: base.folder,
                 store: store,
-                set: Self.fileSet(of: record)
+                record: record
             )
             let carry = try await settle([conflict.path], choice: choice, in: pass, record: &record)
             try Self.writeRecord(record, in: store)
@@ -471,7 +475,7 @@ package struct AgentFilesSync: AgentFilesSyncing {
                 copy: copy,
                 base: base.folder,
                 store: store,
-                set: Self.fileSet(of: record)
+                record: record
             )
             let carry = try await settle(paths, choice: .joinIntoCopy, in: pass, record: &record)
             try Self.writeRecord(record, in: store)
@@ -502,11 +506,10 @@ package struct AgentFilesSync: AgentFilesSyncing {
         record: inout AgentFilesRecord,
         store: URL
     ) async throws(AgentFilesError) -> AgentFilesCarry {
-        let set = Self.fileSet(of: record)
         let roots = record.roots
         var current = record
         let carry = try await withLock(of: copy) { () async throws(AgentFilesError) -> AgentFilesCarry in
-            var pass = Pass(direction: direction, copy: copy, base: base, store: store, set: set)
+            var pass = Pass(direction: direction, copy: copy, base: base, store: store, record: current)
             try await pass.run(roots: roots, git: git)
             return pass.finish(into: &current)
         }
@@ -583,6 +586,13 @@ package struct AgentFilesSync: AgentFilesSyncing {
         return AgentFilesRecord.decode(data)
     }
 
+    /// True when the record's file is there, whether it decodes or not.
+    static func hasRecordFile(in store: URL) -> Bool {
+        let file = store.appending(path: AgentFilesRecord.fileName, directoryHint: .notDirectory)
+        var info = stat()
+        return lstat(file.path(percentEncoded: false), &info) == 0
+    }
+
     static func writeRecord(_ record: AgentFilesRecord, in store: URL) throws(AgentFilesError) {
         let file = store.appending(path: AgentFilesRecord.fileName, directoryHint: .notDirectory)
         do {
@@ -622,6 +632,8 @@ private struct Pass {
     let snapshot: URL
     let staging: URL
     let set: AgentFileSet
+    /// Files the base's lines were joined into between conflict markers (``AgentFilesRecord/marked``).
+    let marked: Set<String>
     private(set) var carried: [AgentFileChange] = []
     private(set) var merged: [String] = []
     private(set) var conflicts: [AgentFileConflict] = []
@@ -630,13 +642,14 @@ private struct Pass {
     /// Paths that got the base's lines between conflict markers in this pass.
     private(set) var joined: [String] = []
 
-    init(direction: AgentFilesDirection, copy: URL, base: URL, store: URL, set: AgentFileSet) {
+    init(direction: AgentFilesDirection, copy: URL, base: URL, store: URL, record: AgentFilesRecord) {
         self.direction = direction
         self.copy = copy
         (source, target) = direction == .toBase ? (copy, base) : (base, copy)
         snapshot = AgentFilesSync.snapshot(in: store)
         staging = store.appending(path: "staging", directoryHint: .isDirectory)
-        self.set = set
+        set = AgentFilesSync.fileSet(of: record)
+        marked = Set(record.marked)
     }
 
     /// Carries every file the source changed since the snapshot.
@@ -674,7 +687,7 @@ private struct Pass {
             }
             note(path, failure)
         case .useSource:
-            guard !bringsMarkers(path, source: new, target: there) else {
+            guard !bringsMarkers(path, source: new) else {
                 conflicts.append(AgentFileConflict(path: path, direction: direction, reason: .markers))
                 return
             }
@@ -751,7 +764,7 @@ private struct Pass {
         let step = AgentFileStep.plan(snapshot: old, source: new, target: there)
         guard step != .skip else { return }
         decided.insert(path)
-        if step == .apply || step == .merge, bringsMarkers(path, source: new, target: there) {
+        if step == .apply || step == .merge, bringsMarkers(path, source: new) {
             conflicts.append(AgentFileConflict(path: path, direction: direction, reason: .markers))
             return
         }
@@ -788,22 +801,21 @@ private struct Pass {
         }
     }
 
-    /// True when writing the source's `path` into the base would bring it conflict markers: the copy's text
-    /// holds a whole conflict, such as one a join left unsettled, and the base's file holds none.
+    /// True when writing the source's `path` into the base would bring it the markers of a conflict
+    /// Drakkar's join wrote into the copy (``joinIntoCopy(_:git:)``) and nobody settled yet.
     ///
-    /// A document whose base version already quotes a whole conflict still goes.
-    private func bringsMarkers(_ path: String, source new: AgentFileState?, target there: AgentFileState?) -> Bool {
-        guard direction == .toBase, let new, case .file = new.kind, new.isText,
-            Self.holdsWholeConflict(path, in: source)
+    /// Only a file the record marks counts, and only a conflict with the join's labels, so a document
+    /// quoting a conflict of its own goes. The copy staged here is checked: it is the version `new`, the
+    /// one the write takes.
+    private func bringsMarkers(_ path: String, source new: AgentFileState?) -> Bool {
+        guard direction == .toBase, marked.contains(path), let new, case .file = new.kind, new.isText,
+            case .file(let staged, _)? = try? AgentFileTree.stage(path, from: source, expecting: new, into: staging)
         else { return false }
-        guard let there, case .file = there.kind, there.isText else { return true }
-        return !Self.holdsWholeConflict(path, in: target)
-    }
-
-    private static func holdsWholeConflict(_ path: String, in folder: URL) -> Bool {
-        guard let data = AgentFileTree.contents(of: path, in: folder), let text = String(bytes: data, encoding: .utf8)
+        let file = staged.path(percentEncoded: false)
+        defer { unlink(file) }
+        guard let data = FileManager.default.contents(atPath: file), let text = String(bytes: data, encoding: .utf8)
         else { return false }
-        return ConflictMarkers.wholeConflict(in: text)
+        return ConflictMarkers.wholeConflict(in: text, ours: copy.lastPathComponent, theirs: target.lastPathComponent)
     }
 
     /// Puts the source's version of `path` in the snapshot and, unless `target` is `nil`, in the target

@@ -17,15 +17,43 @@ package enum ConflictMarkers {
     ///
     /// Stricter than ``present(in:)``: an agent file quoting `<<<<<<< HEAD`, or both ends, is no conflict.
     package static func wholeConflict(in text: String) -> Bool {
+        // `=======` stands alone; the other two may carry a label after a space.
+        wholeConflict(in: text) { line in
+            line == "<<<<<<<" || line.hasPrefix("<<<<<<< ")
+        } closing: { line in
+            line == ">>>>>>>" || line.hasPrefix(">>>>>>> ")
+        }
+    }
+
+    /// Returns true when `text` holds a whole conflict `git merge-file -L ours -L … -L theirs` wrote: a
+    /// `<<<<<<< ours` line, a `=======` line after it and a `>>>>>>> theirs` line after that.
+    ///
+    /// A document quoting a conflict between other names, such as `HEAD` and a branch, is no match.
+    package static func wholeConflict(in text: String, ours: String, theirs: String) -> Bool {
+        wholeConflict(in: text) {
+            $0 == "<<<<<<< " + ours
+        } closing: {
+            $0 == ">>>>>>> " + theirs
+        }
+    }
+
+    private static func wholeConflict(
+        in text: String,
+        opening: (Substring) -> Bool,
+        closing: (Substring) -> Bool
+    ) -> Bool {
         var seen = 0
-        let markers = ["<<<<<<<", "=======", ">>>>>>>"]
         // `\r\n` is one Character in Swift: split on any newline, not on `\n`.
         for line in text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) {
-            let marker = markers[seen]
-            // `=======` stands alone; the other two may carry a label after a space.
-            guard seen == 1 ? line == marker : line == marker || line.hasPrefix(marker + " ") else { continue }
+            let found =
+                switch seen {
+                case 0: opening(line)
+                case 1: line == "======="
+                default: closing(line)
+                }
+            guard found else { continue }
             seen += 1
-            if seen == markers.count { return true }
+            if seen == 3 { return true }
         }
         return false
     }

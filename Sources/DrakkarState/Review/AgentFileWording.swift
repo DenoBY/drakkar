@@ -27,6 +27,8 @@ package enum AgentFileWording {
             return Sentence(lead: "Not carried: a folder on the way to ", path: path, tail: " is a link")
         case .changedMeanwhile:
             return Sentence(lead: "Not carried: ", path: path, tail: " changed while it was carried")
+        case .unknown:
+            return Sentence(lead: "Not carried: ", path: path, tail: " was left open by a newer Drakkar")
         }
     }
 
@@ -39,6 +41,7 @@ package enum AgentFileWording {
         case .deletedOnOneSide, .wholeFile: return "\(name) not carried: \(base) changed it too"
         case .throughLink: return "\(name) not carried: a folder on the way to it is a link"
         case .changedMeanwhile: return "\(name) not carried: it changed while it was carried"
+        case .unknown: return "\(name) not carried: a newer Drakkar left it open"
         }
     }
 
