@@ -21,17 +21,18 @@ enum MoveToProjectMetrics {
 /// The body of "Move settings to the project?": the scripts beside `.drakkar/workspace.json`, and
 /// Committed / Kept local with what the choice means.
 package final class MoveToProjectBody: FlippedView, DialogBody {
-    /// The choice; Committed until the user picks another.
-    package private(set) var sharing: WorkspaceFileSharing = .committed
+    /// The choice; it starts where the project stands (``ProjectStore/movingFolderSharing()``).
+    package private(set) var sharing: WorkspaceFileSharing
     private let intro = TextLabel().wraps()
     private let list: ScriptList
     private let select = FormSelect(font: Typography.row)
     private let note = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted).wraps()
     private let scripts: Int
 
-    /// Creates the body for the scripts, by path inside `.drakkar/`.
-    package init(scripts: [String]) {
+    /// Creates the body for the scripts, by path inside `.drakkar/`, starting on `sharing`.
+    package init(scripts: [String], sharing: WorkspaceFileSharing = .committed) {
         self.scripts = scripts.count
+        self.sharing = sharing
         list = ScriptList(paths: scripts.map { ".drakkar/\($0)" })
         super.init(frame: .zero)
         intro.attributedStringValue = Self.introText

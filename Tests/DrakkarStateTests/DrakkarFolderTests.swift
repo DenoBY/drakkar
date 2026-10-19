@@ -90,7 +90,40 @@ struct DrakkarFolderTests {
         #expect(inProject.exclude == Self.opened)
     }
 
+    @Test("Once git tracks a file in .drakkar/, the exact line Drakkar wrote goes; the user's own .drakkar line stays")
+    func trackedDropsDrakkarLine() async throws {
+        let fixture = await open(
+            try await repository([".drakkar/new.sh": "new\n"], committed: [".drakkar/old.sh": "old\n"])
+        )
+        try write(".git/info/exclude", Self.opened + "/.drakkar/\n.drakkar\n", in: fixture.root)
+        await fixture.project.keepDrakkarFolderOutOfGit()
+        #expect(fixture.exclude == Self.opened + ".drakkar\n")
+    }
+
     // MARK: - This Mac → Project → This Mac
+
+    @Test("Move settings to the project? starts on Committed, or on Kept local after a Kept local round trip")
+    func movingStartsWhereItWas() async throws {
+        let fixture = await open(try await repository(Self.scripts)) { $0.setupCommand = ".drakkar/setup.sh" }
+        #expect(await eventually { fixture.exclude.contains("/.drakkar/") })
+        #expect(await fixture.project.movingFolderSharing() == .committed)
+
+        #expect(await fixture.project.saveWorkspaceFile(sharing: .keptLocal))
+        #expect(await fixture.project.moveWorkspaceSettingsToThisMac())
+        #expect(await fixture.project.movingFolderSharing() == .keptLocal)
+        #expect(await fixture.project.saveWorkspaceFile(sharing: await fixture.project.movingFolderSharing()))
+        #expect(fixture.exclude == Self.opened + "/.drakkar/\n")
+
+        #expect(await fixture.project.setWorkspaceFileSharing(.committed))
+        #expect(await fixture.project.movingFolderSharing() == .committed)
+    }
+
+    @Test("A .drakkar line of the user's own makes the move start on Kept local")
+    func ownLineStartsKeptLocal() async throws {
+        let fixture = await open(try await repository(Self.scripts))
+        try write(".git/info/exclude", Self.opened + ".drakkar/\n", in: fixture.root)
+        #expect(await fixture.project.movingFolderSharing() == .keptLocal)
+    }
 
     @Test("Move to the project, Committed: the line Drakkar added goes, so workspace.json and the scripts show")
     func moveCommitted() async throws {

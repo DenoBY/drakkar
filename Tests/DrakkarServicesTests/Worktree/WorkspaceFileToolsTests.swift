@@ -209,6 +209,10 @@ struct WorkspaceFileToolsTests {
         try await repo.git("add", ".drakkar/workspace.json")
         #expect(await tools.drakkarFolder(in: repo.url).isConfigTracked)
 
+        let finder = try await TempRepository()
+        try finder.write(".drakkar/.DS_Store", "finder\n")
+        #expect(await tools.drakkarFolder(in: finder.url) == DrakkarFolderFiles())
+
         let plain = try await TempRepository(initialise: false)
         try plain.write(".drakkar/a.sh", "a\n")
         #expect(await tools.drakkarFolder(in: plain.url).isTracked == nil)

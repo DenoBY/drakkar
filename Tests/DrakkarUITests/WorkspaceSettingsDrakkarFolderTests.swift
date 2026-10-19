@@ -78,6 +78,7 @@ struct WorkspaceSettingsDrakkarFolderTests {
         )
         let body = MoveToProjectBody(scripts: Self.scripts)
         #expect(body.sharing == .committed)
+        #expect(MoveToProjectBody(scripts: Self.scripts, sharing: .keptLocal).sharing == .keptLocal)
         #expect(body.height(forWidth: WorkspaceSettingsMetrics.moveWidth) > 4 * MoveToProjectMetrics.rowHeight)
     }
 

@@ -139,13 +139,13 @@ final class WorkspaceSettingsSheet {
                 form.saveToRepository()
                 return
             }
-            confirmMoveToProject(scripts: folder.scripts)
+            confirmMoveToProject(scripts: folder.scripts, sharing: await project.movingFolderSharing())
         }
     }
 
-    private func confirmMoveToProject(scripts: [String]) {
+    private func confirmMoveToProject(scripts: [String], sharing: WorkspaceFileSharing) {
         guard let window = card.window else { return }
-        let body = MoveToProjectBody(scripts: scripts)
+        let body = MoveToProjectBody(scripts: scripts, sharing: sharing)
         let cancel = ChromeButton("Cancel", style: .plain)
         let move = ChromeButton("Move", style: .primary)
         move.toolTip = "Writes the file; the settings become the project’s"

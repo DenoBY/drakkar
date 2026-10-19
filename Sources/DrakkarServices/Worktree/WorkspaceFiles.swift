@@ -37,7 +37,27 @@ package enum WorkspaceFiles {
     ///   `writeFailed` when it cannot be written or changed meanwhile.
     @concurrent
     package static func setExcluded(_ excluded: Bool, excludeFile: URL) async throws {
-        try edit(excludeFile, line: excludeLine, present: excluded, isLine: isDrakkarLine)
+        try await edit(excludeFile, line: excludeLine, present: excluded, isLine: isDrakkarLine)
+    }
+
+    /// Reads whether `info/exclude` keeps `.drakkar/` out of git with a line of the user's own: any
+    /// `.drakkar` line but the exact one Drakkar writes.
+    ///
+    /// - Parameter excludeFile: The repository's `info/exclude`, which may not exist.
+    /// - Returns: True when such a line is there.
+    @concurrent
+    package static func hasOwnDrakkarLine(excludeFile: URL) async -> Bool {
+        ((try? read(excludeFile)) ?? nil).map(lines(of:))?.contains { isDrakkarLine($0) && $0 != excludeLine } ?? false
+    }
+
+    /// Removes the exact `/.drakkar/` line Drakkar writes; the user's own `.drakkar` lines stay.
+    ///
+    /// Same safety as ``setExcluded(_:excludeFile:)``.
+    ///
+    /// - Throws: `WorkspaceFilesError.readFailed` or `writeFailed`.
+    @concurrent
+    package static func removeDrakkarLine(excludeFile: URL) async throws {
+        try await edit(excludeFile, line: excludeLine, present: false) { $0 == excludeLine }
     }
 
     /// The folder that holds the agents' in-repository worktrees.
@@ -67,7 +87,7 @@ package enum WorkspaceFiles {
     package static func excludeFolder(_ folder: String, excludeFile: URL) async throws {
         let bare = folder.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         let equivalents: Set = [bare, "/" + bare, bare + "/", "/" + bare + "/"]
-        try edit(excludeFile, line: "/" + bare + "/", present: true) { line in
+        try await edit(excludeFile, line: "/" + bare + "/", present: true) { line in
             // A pattern's trailing spaces don't count for git; leading ones and tabs do.
             var pattern = Substring(line)
             while pattern.last == " " { pattern.removeLast() }
@@ -85,14 +105,32 @@ package enum WorkspaceFiles {
     /// - Throws: `WorkspaceFilesError.readFailed` or `writeFailed`.
     @concurrent
     static func excludeSetAsideScripts(excludeFile: URL) async throws {
-        try edit(excludeFile, line: setAsideExcludeLine, present: true) { line in
+        try await edit(excludeFile, line: setAsideExcludeLine, present: true) { line in
             var pattern = Substring(line)
             while pattern.last == " " { pattern.removeLast() }
             return pattern == setAsideExcludeLine
         }
     }
 
+    /// Lets one change of `info/exclude` read, compare and write at a time, in the order they asked.
+    ///
+    /// `info/exclude` is shared by every worktree of a repository, and Drakkar edits it from several
+    /// places (the `.drakkar/` line, the agents' worktrees, set-aside scripts): two edits that read the
+    /// same text would otherwise both pass the compare, and the later write would drop the earlier line.
+    private static let excludeGate = WorktreeAddGate()
+
     private static func edit(
+        _ excludeFile: URL,
+        line: String,
+        present excluded: Bool,
+        isLine: @escaping @Sendable (String) -> Bool
+    ) async throws {
+        try await excludeGate.run {
+            try editNow(excludeFile, line: line, present: excluded, isLine: isLine)
+        }
+    }
+
+    private static func editNow(
         _ excludeFile: URL,
         line: String,
         present excluded: Bool,

@@ -25,8 +25,9 @@ package enum DrakkarFolder {
     /// The files under `.drakkar/`, by path from the root (`.drakkar/lib.sh`), `workspace.json` too, sorted.
     ///
     /// Links are followed as ``fingerprints(in:)`` follows them; the list stops at ``fileLimit`` files.
+    /// Finder's `.DS_Store` is no file of the folder's: it alone neither makes scripts nor hides the folder.
     static func files(in project: URL) -> [String] {
-        walk(project).files.keys.sorted()
+        walk(project).files.keys.filter { !$0.hasSuffix("/.DS_Store") }.sorted()
     }
 
     /// Where a teardown moves a workspace's own `.drakkar/` before the approved copy takes its place;
