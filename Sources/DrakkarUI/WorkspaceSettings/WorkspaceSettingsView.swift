@@ -34,7 +34,7 @@ enum WorkspaceSettingsMetrics {
     static let buttonPadding: CGFloat = 14
     /// The card keeps this much of the window free around it.
     static let windowMargin: CGFloat = 64
-    /// "Move settings back to this Mac?" over the card.
+    /// "Move settings to the project?" and "Move settings back to this Mac?" over the card.
     static let moveWidth: CGFloat = 420
 }
 
@@ -47,6 +47,8 @@ struct WorkspaceSettingsView: View {
     var cancel: () -> Void
     var askClaude: () -> Void
     var addFiles: () -> Void
+    /// This Mac → Project: asks first when `.drakkar/` has scripts git does not track.
+    var moveToProject: () -> Void
     /// Project → This Mac: asks before the file is deleted.
     var moveToThisMac: () -> Void
     /// Reload: drops the edits the repository's file took over from and shows the file.
@@ -175,10 +177,14 @@ struct WorkspaceSettingsView: View {
                     SettingsSelect(
                         options: [
                             SettingsOption(id: WorkspaceFileSharing.committed.rawValue, label: "Committed"),
-                            SettingsOption(id: WorkspaceFileSharing.keptLocal.rawValue, label: "Kept local"),
+                            SettingsOption(
+                                id: WorkspaceFileSharing.keptLocal.rawValue,
+                                label: "Kept local",
+                                isEnabled: form.drakkarFolder.isTracked != true
+                            ),
                         ],
                         selected: form.sharing.rawValue,
-                        footnote: "Kept local adds .drakkar/ to .git/info/exclude.",
+                        footnote: WorkspaceSettingsForm.sharingFootnote(form.drakkarFolder),
                         width: WorkspaceSettingsMetrics.sharingWidth,
                         height: WorkspaceSettingsMetrics.sharingHeight,
                         isOpen: $form.isSharingMenuOpen
@@ -205,17 +211,18 @@ struct WorkspaceSettingsView: View {
     private func store(in place: StoredIn) {
         guard !form.isOverridden else { return }
         switch (place, form.isFromRepository) {
-        case (.project, false): form.saveToRepository()
+        case (.project, false): moveToProject()
         case (.thisMac, true): moveToThisMac()
         default: break
         }
     }
 
     private var storedInLine: String {
-        guard form.isFromRepository else { return "Only you see these settings." }
-        return form.sharing == .keptLocal
-            ? "In \(WorkspaceConfig.relativePath), kept out of git."
-            : "In \(WorkspaceConfig.relativePath) — commit it to share."
+        WorkspaceSettingsForm.storedInLine(
+            isFromRepository: form.isFromRepository,
+            sharing: form.sharing,
+            folder: form.drakkarFolder
+        )
     }
 
     /// `Waiting for Allow` over Setup, `Moved from .drakkar/workspace.json · waiting for Allow` when
@@ -354,15 +361,24 @@ struct WorkspaceSettingsView: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            if row.isAgentFile {
-                agentFileLabel
-            } else {
+            switch row.kind {
+            case .agentFile:
+                rowLabel(
+                    "agent file",
+                    help: "Drakkar gives every workspace and agent copy its own copy and brings edits back on merge"
+                )
+            case .scripts:
+                rowLabel(
+                    "scripts",
+                    help: "Drakkar keeps .drakkar/ out of git and gives every workspace and agent copy its scripts"
+                )
+            case .copy:
                 Text(form.matchText(row.pattern))
                     .font(fonts.font(DesignTokens.Text.caption))
                     .foregroundStyle(Theme.Color.textMuted.color)
             }
             Group {
-                if form.canEditCopy, !row.isAgentFile {
+                if form.canEditCopy, row.kind == .copy {
                     Button {
                         form.removeCopy(row.pattern)
                     } label: {
@@ -387,8 +403,9 @@ struct WorkspaceSettingsView: View {
         .frame(height: WorkspaceSettingsMetrics.copyRowHeight)
     }
 
-    private var agentFileLabel: some View {
-        Text("agent file")
+    /// The grey label of a line Drakkar brings itself, which has no ×.
+    private func rowLabel(_ text: String, help: String) -> some View {
+        Text(text)
             .font(fonts.font(DesignTokens.Text.caption))
             .foregroundStyle(Theme.Color.textMuted.color)
             .lineLimit(1)
@@ -399,7 +416,7 @@ struct WorkspaceSettingsView: View {
                 RoundedRectangle(cornerRadius: WorkspaceSettingsMetrics.agentLabelRadius)
                     .fill(Theme.Color.borderDivider.color)
             )
-            .help("Drakkar gives every workspace and agent copy its own copy and brings edits back on merge")
+            .help(help)
     }
 
     /// The block of ports each workspace gets, read-only under Setup.

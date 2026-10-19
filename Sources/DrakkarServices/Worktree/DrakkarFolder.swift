@@ -22,6 +22,13 @@ package enum DrakkarFolder {
         return result
     }
 
+    /// The files under `.drakkar/`, by path from the root (`.drakkar/lib.sh`), `workspace.json` too, sorted.
+    ///
+    /// Links are followed as ``fingerprints(in:)`` follows them; the list stops at ``fileLimit`` files.
+    static func files(in project: URL) -> [String] {
+        walk(project).files.keys.sorted()
+    }
+
     /// Where a teardown moves a workspace's own `.drakkar/` before the approved copy takes its place;
     /// `-2`, `-3`… follow when it is taken.
     static let keptName = ".drakkar.kept"

@@ -143,6 +143,77 @@ struct WorkspaceFileToolsTests {
         #expect(!repo.exists("node_modules", in: copy))
     }
 
+    @Test("An agent's copy gets its workspace's .drakkar/ that git does not track, even with an empty list")
+    func drakkarFolderIntoAgentCopy() async throws {
+        let repo = try await project()
+        let workspace = try await worktree("ws-1", of: repo)
+        try repo.write(".drakkar/serve.sh", "serve ws\n", in: workspace)
+        try repo.write(".drakkar/lib/x.sh", "lib\n", in: workspace)
+        try repo.write(".drakkar/serve.sh", "serve main\n")
+        let copy = try await worktree("agent-1", of: repo, from: workspace)
+        try await markCopy(copy, parent: workspace, of: repo)
+
+        // A `.drakkar/` pattern in the list changes nothing: the folder comes once, from the workspace.
+        let result = try await tools.copyIntoAgentCopy(
+            AgentCopyFiles(copy: copy, project: repo.url, patterns: [".drakkar/"])
+        )
+        #expect(result.failures.isEmpty)
+        #expect(repo.read(".drakkar/serve.sh", in: copy) == "serve ws\n")
+        #expect(repo.read(".drakkar/lib/x.sh", in: copy) == "lib\n")
+
+        let second = try await worktree("agent-2", of: repo, from: workspace)
+        try await markCopy(second, parent: workspace, of: repo)
+        _ = try await tools.copyIntoAgentCopy(AgentCopyFiles(copy: second, project: repo.url, patterns: []))
+        #expect(repo.read(".drakkar/serve.sh", in: second) == "serve ws\n")
+    }
+
+    @Test("A .drakkar/ the branch tracks stays the branch's in an agent's copy")
+    func trackedDrakkarFolderStays() async throws {
+        let repo = try await project()
+        try repo.write(".drakkar/setup.sh", "committed\n")
+        try await repo.commitAll("scripts")
+        let workspace = try await worktree("ws-1", of: repo)
+        try repo.write(".drakkar/setup.sh", "edited in ws\n", in: workspace)
+        try repo.write(".drakkar/new.sh", "new\n", in: workspace)
+        let copy = try await worktree("agent-1", of: repo, from: workspace)
+        try await markCopy(copy, parent: workspace, of: repo)
+
+        _ = try await tools.copyIntoAgentCopy(AgentCopyFiles(copy: copy, project: repo.url, patterns: []))
+        #expect(repo.read(".drakkar/setup.sh", in: copy) == "committed\n")
+        #expect(!repo.exists(".drakkar/new.sh", in: copy))
+    }
+
+    @Test(".drakkar/ facts: its scripts, and whether git tracks any file or workspace.json")
+    func drakkarFolderFacts() async throws {
+        let repo = try await TempRepository()
+        try repo.write("README.md", "readme\n")
+        try await repo.commitAll("init")
+        #expect(await tools.drakkarFolder(in: repo.url) == DrakkarFolderFiles())
+
+        try repo.write(".drakkar/teardown.sh", "down\n")
+        try repo.write(".drakkar/lib.sh", "lib\n")
+        try repo.write(".drakkar/workspace.json", "{}\n")
+        #expect(
+            await tools.drakkarFolder(in: repo.url)
+                == DrakkarFolderFiles(
+                    scripts: ["lib.sh", "teardown.sh"],
+                    hasFiles: true,
+                    isTracked: false,
+                    hasConfig: true
+                )
+        )
+
+        try await repo.git("add", ".drakkar/lib.sh")
+        let staged = await tools.drakkarFolder(in: repo.url)
+        #expect(staged.isTracked == true && !staged.isConfigTracked && !staged.isUntracked)
+        try await repo.git("add", ".drakkar/workspace.json")
+        #expect(await tools.drakkarFolder(in: repo.url).isConfigTracked)
+
+        let plain = try await TempRepository(initialise: false)
+        try plain.write(".drakkar/a.sh", "a\n")
+        #expect(await tools.drakkarFolder(in: plain.url).isTracked == nil)
+    }
+
     @Test("A folder that is not the hook's copy in this project gets nothing")
     func refusesOtherFolders() async throws {
         let repo = try await project()

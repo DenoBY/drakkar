@@ -63,7 +63,11 @@ package protocol WorkspaceFileTools: Sendable {
     /// - Returns: The entries in that order; none when git cannot tell.
     func notCopied(in project: URL, copy: [String]) async -> [NotCopiedEntry]
 
-    /// Copies the files `request.patterns` names from the workspace an agent's copy was made from into it.
+    /// Returns what the project's `.drakkar/` holds and whether git tracks any of it.
+    func drakkarFolder(in project: URL) async -> DrakkarFolderFiles
+
+    /// Copies the files `request.patterns` names from the workspace an agent's copy was made from into it,
+    /// and that workspace's `.drakkar/` when the copy has none.
     ///
     /// - Returns: What was copied and what failed.
     /// - Throws: `WorktreeError.notAWorkspace` when the folder is not a copy Drakkar's hook made in this
@@ -80,12 +84,14 @@ package struct LocalWorkspaceFileTools: WorkspaceFileTools {
     private static let log = Logger(subsystem: "dev.drakkar", category: "worktree")
 
     private let copier: WorkspaceCopier
+    private let runner: any ProcessRunner
     private let git: CLIGitClient
     /// How long counting the sizes of ``notCopied(in:copy:)`` may take in all.
     private let sizeBudget: Duration
 
     package init(runner: any ProcessRunner, sizeBudget: Duration = .seconds(2)) {
         copier = WorkspaceCopier(runner: runner)
+        self.runner = runner
         git = CLIGitClient(runner: runner)
         self.sizeBudget = sizeBudget
     }
@@ -122,9 +128,57 @@ package struct LocalWorkspaceFileTools: WorkspaceFileTools {
         return await Self.measure(missing, in: project, budget: sizeBudget)
     }
 
+    @concurrent
+    package func drakkarFolder(in project: URL) async -> DrakkarFolderFiles {
+        let files = DrakkarFolder.files(in: project)
+        let prefix = DrakkarFolder.name + "/"
+        let scripts = files.filter { $0 != WorkspaceConfig.relativePath }.map { String($0.dropFirst(prefix.count)) }
+        var result = DrakkarFolderFiles(
+            scripts: scripts,
+            hasFiles: !files.isEmpty,
+            hasConfig: files.contains(WorkspaceConfig.relativePath)
+        )
+        // An empty folder hides nothing from git, whatever its index says.
+        guard result.hasFiles else { return result }
+        do {
+            let tracked = try await trackedFiles(in: DrakkarFolder.name, of: project)
+            result.isTracked = !tracked.isEmpty
+            result.isConfigTracked = tracked.contains(WorkspaceConfig.relativePath)
+        } catch {
+            Self.log.error("Cannot tell whether git tracks .drakkar: \(String(describing: error), privacy: .private)")
+            result.isTracked = nil
+        }
+        return result
+    }
+
+    /// The files under `folder` git tracks (in the index), by path from the root.
+    private func trackedFiles(in folder: String, of project: URL) async throws -> [String] {
+        let result = try await runner.run(
+            ProcessRequest(
+                executable: "git",
+                arguments: ["-c", "core.quotepath=off", "ls-files", "-z", "--", ":(literal)\(folder)"],
+                currentDirectory: project,
+                environment: ["GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0"],
+                timeout: .seconds(30)
+            )
+        )
+        guard result.succeeded else {
+            throw WorktreeError.git(
+                .commandFailed(command: "ls-files", status: result.status, message: result.stderrText)
+            )
+        }
+        return GitParser.paths(result.stdoutText)
+    }
+
     package func copyIntoAgentCopy(_ request: AgentCopyFiles) async throws -> CopiedFiles {
         let parent = try await parent(of: request.copy, in: request.project)
-        let result = await copier.copy(request.patterns, from: parent, to: request.copy, progress: nil)
+        var patterns = WorkspaceConfig.withoutDrakkarFolder(request.patterns)
+        // As a workspace gets the main checkout's: a `.drakkar/` the branch brings, tracked files and
+        // all, stays the branch's.
+        if !Self.exists(DrakkarFolder.name, in: request.copy), Self.exists(DrakkarFolder.name, in: parent) {
+            patterns.append("/\(DrakkarFolder.name)/")
+        }
+        let result = await copier.copy(patterns, from: parent, to: request.copy, progress: nil)
         return CopiedFiles(copied: result.copied, failures: result.failures)
     }
 

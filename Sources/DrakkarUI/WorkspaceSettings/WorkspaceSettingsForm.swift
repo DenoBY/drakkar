@@ -5,14 +5,23 @@ import Observation
 
 /// A line of the copy list in Workspace settings.
 struct WorkspaceCopyRow: Identifiable, Hashable {
+    /// What brings the line's files into a new folder.
+    enum Kind: String, Hashable {
+        /// The copy list: the line has ×.
+        case copy
+        /// An agent root git ignores: the agent files bring it, the line has no ×.
+        case agentFile
+        /// `.drakkar/`, which git does not see: Drakkar brings it, the line has no ×.
+        case scripts
+    }
+
     /// The pattern as the list keeps it; for an agent file, its root.
     var pattern: String
     /// What the line shows: a folder root ends with `/`.
     var title: String
-    /// An agent root git ignores: the agent files bring it, the line has no ×.
-    var isAgentFile: Bool
+    var kind: Kind
 
-    var id: String { (isAgentFile ? "agent:" : "copy:") + pattern }
+    var id: String { "\(kind.rawValue):\(pattern)" }
 }
 
 /// What the Workspace settings sheet edits: the project's setup, teardown and copy list
@@ -23,8 +32,8 @@ struct WorkspaceCopyRow: Identifiable, Hashable {
 /// Project writes the file (``saveToRepository()``), Project → This Mac moves it back and deletes it
 /// (``moveToThisMac()``). Commands an agent saved, or moved from a file nobody approved, wait for Allow
 /// (``allowCommands()``) apart from the user's own; editing one makes it the user's. The copy list
-/// shows what a new folder gets: the agent roots git ignores first, then the default rules that find
-/// something, then the rest.
+/// shows what a new folder gets: the agent roots git ignores first, then `.drakkar/` while Drakkar keeps
+/// it out of git and brings it itself, then the default rules that find something, then the rest.
 @Observable
 final class WorkspaceSettingsForm {
     @ObservationIgnored weak var project: ProjectStore?
@@ -32,6 +41,8 @@ final class WorkspaceSettingsForm {
     private(set) var matches: [String: CopyMatch] = [:]
     /// The agent roots of the project git ignores, in the agents' order.
     private(set) var agentRoots: [String] = []
+    /// What `.drakkar/` holds and whether git tracks it, as last read.
+    private(set) var drakkarFolder = DrakkarFolderFiles()
     private(set) var sharing: WorkspaceFileSharing = .committed
     /// The open dropdown, as `SettingsSelect` wants it.
     var isSharingMenuOpen = false
@@ -75,20 +86,37 @@ final class WorkspaceSettingsForm {
     /// True while setup or teardown is edited: Done makes the edited one the user's own, and Allow waits.
     var areCommandsEdited: Bool { draft.areCommandsEdited }
 
-    /// The lines of the copy list: agent files first, then the default rules that find something,
-    /// then the rest in the list's order.
+    /// The lines of the copy list: agent files first, then `.drakkar/` while Drakkar carries it, then the
+    /// default rules that find something, then the rest in the list's order.
     ///
     /// A pattern that names an ignored agent root is not copied (the agent files bring it), so only
-    /// the agent file's line shows it.
+    /// the agent file's line shows it; one that names `.drakkar/` is never in the list.
     var copyRows: [WorkspaceCopyRow] {
         let ignored = Set(agentRoots)
         let agentFiles = agentRoots.map { root in
-            WorkspaceCopyRow(pattern: root, title: matches[root] == .folder ? root + "/" : root, isAgentFile: true)
+            WorkspaceCopyRow(pattern: root, title: matches[root] == .folder ? root + "/" : root, kind: .agentFile)
         }
-        let copied = copy.filter { !Self.namesAgentFile($0, ignored: ignored) }
+        let scripts =
+            carriesDrakkarFolder
+            ? [WorkspaceCopyRow(pattern: Self.drakkarFolderTitle, title: Self.drakkarFolderTitle, kind: .scripts)]
+            : []
+        let copied = copy.filter {
+            !Self.namesAgentFile($0, ignored: ignored) && !WorkspaceConfig.namesDrakkarFolder($0)
+        }
         let defaults = copied.filter { WorkspaceConfig.defaultCopy.contains($0) && finds($0) }
         let added = copied.filter { !WorkspaceConfig.defaultCopy.contains($0) }
-        return agentFiles + (defaults + added).map { WorkspaceCopyRow(pattern: $0, title: $0, isAgentFile: false) }
+        return agentFiles + scripts + (defaults + added).map { WorkspaceCopyRow(pattern: $0, title: $0, kind: .copy) }
+    }
+
+    /// True while Drakkar keeps `.drakkar/` out of git and brings it into every copy: its files are
+    /// untracked and the settings are on this Mac, or in the project's file Kept local.
+    var carriesDrakkarFolder: Bool {
+        Self.carries(drakkarFolder, isFromRepository: isFromRepository, sharing: sharing)
+    }
+
+    /// True when `folder` has scripts git does not track and Drakkar keeps it out of git.
+    static func carries(_ folder: DrakkarFolderFiles, isFromRepository: Bool, sharing: WorkspaceFileSharing) -> Bool {
+        folder.isUntracked && !folder.scripts.isEmpty && (!isFromRepository || sharing == .keptLocal)
     }
 
     private func finds(_ pattern: String) -> Bool {
@@ -111,9 +139,14 @@ final class WorkspaceSettingsForm {
         Task { await project.revokeLanguageServers() }
     }
 
+    /// The line of the copy list for `.drakkar/`.
+    static let drakkarFolderTitle = ".drakkar/"
+
     private func load() async {
         guard let project else { return }
         if isFromRepository { sharing = await project.workspaceFileSharing() }
+        // On this Mac the folder is kept out of git before the card says so.
+        drakkarFolder = await project.keepDrakkarFolderOutOfGit()
         agentRoots = await project.ignoredAgentRoots()
         await refreshMatches()
     }
@@ -128,8 +161,10 @@ final class WorkspaceSettingsForm {
         matches = found
     }
 
-    /// Committed or Kept local, for `.drakkar/workspace.json`.
+    /// Committed or Kept local, for `.drakkar/workspace.json`; Kept local is not offered while git
+    /// tracks files in `.drakkar/`.
     func setSharing(_ sharing: WorkspaceFileSharing) {
+        guard sharing != .keptLocal || drakkarFolder.isTracked != true else { return }
         let previous = self.sharing
         self.sharing = sharing
         Task {
@@ -146,7 +181,8 @@ final class WorkspaceSettingsForm {
 
     /// Adds files or folders the user picked in the project; a folder is written `name/`.
     ///
-    /// An agent file git ignores is left out: the agent files already bring it into every copy.
+    /// An agent file git ignores is left out: the agent files already bring it into every copy. So is
+    /// `.drakkar/`, which Drakkar brings itself.
     func addCopy(_ urls: [URL]) {
         guard let root = project?.project.root else { return }
         let base = root.standardizedFileURL.path(percentEncoded: false)
@@ -157,7 +193,8 @@ final class WorkspaceSettingsForm {
             var relative = String(path.dropFirst(base.count)).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
             guard !relative.isEmpty else { continue }
             if url.hasDirectoryPath { relative += "/" }
-            guard !Self.namesAgentFile(relative, ignored: ignored) else { continue }
+            guard !Self.namesAgentFile(relative, ignored: ignored), !WorkspaceConfig.namesDrakkarFolder(relative)
+            else { continue }
             if !copy.contains(relative) { draft.copy.append(relative) }
         }
         Task { await refreshMatches() }
@@ -178,10 +215,12 @@ final class WorkspaceSettingsForm {
 
     /// Keeps Drakkar's own settings; the repository's file is never written here.
     ///
+    /// - Parameter staysOnThisMac: False when the settings move to the project right after, which decides
+    ///   about `.drakkar/` itself; true keeps the folder out of git as settings on this Mac do.
     /// - Returns: False when the edits could not be kept: the repository's file took over, and the
     ///   card now says so.
     @discardableResult
-    func save() -> Bool {
+    func save(staysOnThisMac: Bool = true) -> Bool {
         guard !isOverridden else { return false }
         guard !isFromRepository, let project else { return true }
         guard draft.isEdited else { return true }
@@ -191,16 +230,21 @@ final class WorkspaceSettingsForm {
             return false
         }
         draft = WorkspaceSettingsDraft(project.workspaceSettings())
+        if staysOnThisMac { Task { await project.keepDrakkarFolderOutOfGit() } }
         return true
     }
 
     /// Stored in This Mac → Project: saves the fields, then moves them to `.drakkar/workspace.json`.
-    func saveToRepository() {
-        guard save() else { return }
+    ///
+    /// - Parameter sharing: What "Move settings to the project?" chose for `.drakkar/`; `nil` when it
+    ///   did not ask, and `info/exclude` stays as it is.
+    func saveToRepository(sharing: WorkspaceFileSharing? = nil) {
+        guard save(staysOnThisMac: false) else { return }
         Task {
-            guard let project, await project.saveWorkspaceFile() else { return }
+            guard let project, await project.saveWorkspaceFile(sharing: sharing) else { return }
             draft = WorkspaceSettingsDraft(project.workspaceSettings())
-            sharing = await project.workspaceFileSharing()
+            self.sharing = await project.workspaceFileSharing()
+            drakkarFolder = await project.drakkarFolder()
         }
     }
 
@@ -210,7 +254,72 @@ final class WorkspaceSettingsForm {
         Task {
             guard let project, await project.moveWorkspaceSettingsToThisMac() else { return }
             draft = WorkspaceSettingsDraft(project.workspaceSettings())
+            drakkarFolder = await project.drakkarFolder()
         }
+    }
+
+    // MARK: - Texts
+
+    /// The line under Stored in.
+    static func storedInLine(isFromRepository: Bool, sharing: WorkspaceFileSharing, folder: DrakkarFolderFiles)
+        -> String
+    {
+        let file = WorkspaceConfig.relativePath
+        guard isFromRepository else {
+            return folder.isTracked == true
+                ? "Only you see these settings; the scripts in .drakkar/ are in git."
+                : "Only you see these settings."
+        }
+        switch (folder.isTracked, sharing) {
+        case (true?, _): return "In \(file) — commit it to share."
+        case (_, .keptLocal): return "In \(file); all of .drakkar/ is kept out of git."
+        case (false?, .committed) where !folder.scripts.isEmpty:
+            return "In \(file) — commit it and the scripts in .drakkar/ to share."
+        default: return "In \(file) — commit it to share."
+        }
+    }
+
+    /// The note under Committed / Kept local in the open list.
+    static func sharingFootnote(_ folder: DrakkarFolderFiles) -> String {
+        folder.isTracked == true
+            ? ProjectStore.trackedFolderReason : "Kept local keeps all of .drakkar/ out of git (.git/info/exclude)."
+    }
+
+    /// What "Move settings to the project?" says under its list for each choice.
+    static func moveToProjectNote(_ sharing: WorkspaceFileSharing, scripts: Int) -> String {
+        switch sharing {
+        case .committed:
+            scripts == 1
+                ? "Git sees all of .drakkar/: commit workspace.json and the script to share them."
+                : "Git sees all of .drakkar/: commit workspace.json and the \(scripts) scripts to share them."
+        case .keptLocal:
+            "All of .drakkar/ stays out of git, on this Mac only."
+        }
+    }
+
+    /// The lines "Move settings back to this Mac?" adds about `.drakkar/` under "Setup, teardown and the
+    /// copy list stay as they are.".
+    static func moveBackLines(_ folder: DrakkarFolderFiles) -> [String] {
+        var lines: [String] = []
+        let count = folder.scripts.count
+        switch folder.isTracked {
+        case false? where count > 0:
+            lines.append(
+                count == 1
+                    ? "The script in .drakkar/ stays on this Mac; Drakkar keeps it out of git again."
+                    : "The \(count) scripts in .drakkar/ stay on this Mac; Drakkar keeps them out of git again."
+            )
+        case true? where count > 0:
+            lines.append(
+                count == 1
+                    ? "The script in .drakkar/ is in git and stays there: Drakkar doesn’t delete it."
+                    : "The \(count) scripts in .drakkar/ are in git and stay there: Drakkar doesn’t delete them."
+            )
+        default:
+            break
+        }
+        if folder.isConfigTracked { lines.append("The deleted file shows in Review as a change to commit.") }
+        return lines
     }
 
     /// Allow: approves the setup and teardown waiting for it, exactly as the card shows them.

@@ -48,8 +48,9 @@ enum SetupAssistant {
         + "(e.g. phpunit.xml or the test config sets no test database); if they can, say so first in your answer. "
         + "If the project needs code or config changes to isolate workspaces (hardcoded database/connection names, "
         + "test config such as phpunit.xml, Redis flushes or prefixes, fixed ports), list the exact changes and ask "
-        + "before editing application code. Put helper scripts in .drakkar/ and leave .git/info/exclude alone: "
-        + "whether .drakkar/ goes to git is the user's choice in Drakkar. "
+        + "before editing application code. Put helper scripts in .drakkar/ and leave it out of \"copy\": "
+        + "Drakkar decides whether git sees it and brings it into every workspace and agent copy. "
+        + "Never edit .git/info/exclude. "
         + "In your answer put first what the user must do or watch out for (busy ports, stopped services, "
         + "risks), then how the setup works."
 

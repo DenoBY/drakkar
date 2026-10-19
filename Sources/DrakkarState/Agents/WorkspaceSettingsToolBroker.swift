@@ -10,7 +10,8 @@ import Foundation
 /// to ``ProjectPreferences/pendingCommands``, each on its own, while one the agent left out or sent as
 /// the user's text stays the user's; in `.drakkar/workspace.json` they run only once approved,
 /// as the file's always do; either way they wait for Allow in Workspace settings. The copy list applies
-/// at once, without the agent roots git ignores, which the agent files bring. Each save is remembered
+/// at once, without the agent roots git ignores, which the agent files bring, and without `.drakkar/`,
+/// which Drakkar keeps out of git or not and brings itself; the answer's note says which. Each save is remembered
 /// for Undo and shown as a notice, unless Workspace settings of the project are open and show it.
 @MainActor
 final class WorkspaceSettingsToolBroker {
@@ -58,22 +59,30 @@ final class WorkspaceSettingsToolBroker {
         var dropped: [String] = []
         if case .set(let patterns) = arguments.copy {
             let ignored = await app.services.workspaceFiles.ignoredAgentRoots(in: caller.root)
-            dropped = patterns.filter { Self.isAgentFile($0, ignored: ignored) }
+            dropped = patterns.filter {
+                Self.isAgentFile($0, ignored: ignored) || WorkspaceConfig.namesDrakkarFolder($0)
+            }
             arguments.copy = .set(patterns.filter { !dropped.contains($0) })
         }
         let saved: Saved
+        let folderNote: String?
         do {
             // As `ProjectWorkspaceSettings.read`: a file that is a JSON object holds the settings.
             let bytes = try await WorkspaceFiles.readConfig(in: caller.root)
             if let bytes, let config = try? WorkspaceConfig.decode(bytes) {
                 saved = try await saveToFile(arguments, config: config, bytes: bytes, app: app, for: caller)
+                let sharing = await caller.project.workspaceFileSharing()
+                folderNote = Self.fileFolderNote(await caller.project.drakkarFolder(), sharing: sharing)
             } else {
                 saved = saveOnThisMac(arguments, app: app, for: caller)
+                let folder = await caller.project.keepDrakkarFolderOutOfGit()
+                folderNote = folder.isUntracked ? Self.carriedOnThisMac : nil
             }
         } catch {
             return .error(Self.text(of: error))
         }
-        var json: [String: LSPAny] = ["note": .string(saved.note)]
+        let note = [saved.note, folderNote].compactMap(\.self).joined(separator: " ")
+        var json: [String: LSPAny] = ["note": .string(note)]
         if !dropped.isEmpty { json["dropped"] = .array(dropped.map(LSPAny.string)) }
         if let undo = saved.undo {
             caller.project.workspaceConfigRevision += 1
@@ -229,6 +238,24 @@ final class WorkspaceSettingsToolBroker {
         "Saved to \(WorkspaceConfig.relativePath). The copy list applies now; setup and teardown wait for the "
         + "user's Allow."
     private static let unchanged = "Nothing changed."
+    private static let carriedOnThisMac =
+        ".drakkar/ is kept out of git and copied into workspaces and agent copies by Drakkar."
+
+    /// What Drakkar does with `.drakkar/` beside the project's file, for the agent; `nil` when there is
+    /// nothing to say: no scripts going to git with the file, or git could not tell.
+    private static func fileFolderNote(_ folder: DrakkarFolderFiles, sharing: WorkspaceFileSharing) -> String? {
+        switch (folder.isTracked, sharing) {
+        case (true, _):
+            return ".drakkar/ is in git: new or changed scripts there are changes to commit with the code."
+        case (false, .keptLocal):
+            return ".drakkar/ is kept out of git (Kept local); Drakkar copies it into workspaces and agent copies."
+        case (false, .committed) where !folder.scripts.isEmpty:
+            return "The commands use the scripts in .drakkar/ (\(folder.scripts.joined(separator: ", "))); they go "
+                + "to git with workspace.json (Committed). Do not commit them unless the user asks."
+        default:
+            return nil
+        }
+    }
 
     private static func text(of error: any Error) -> String {
         let file = WorkspaceConfig.relativePath

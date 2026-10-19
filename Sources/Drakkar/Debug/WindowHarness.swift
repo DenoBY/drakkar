@@ -1254,6 +1254,8 @@ private struct DemoWorkspaceFiles: WorkspaceFileTools {
         return [NotCopiedEntry(name: "vendor", isFolder: true, bytes: 133_000_000)]
     }
 
+    func drakkarFolder(in project: URL) async -> DrakkarFolderFiles { DrakkarFolderFiles() }
+
     func copyIntoAgentCopy(_ request: AgentCopyFiles) async throws -> CopiedFiles { CopiedFiles() }
 
     private static func exists(_ name: String, in project: URL) -> Bool {

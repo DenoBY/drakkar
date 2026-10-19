@@ -8,7 +8,8 @@ import SwiftUI
 ///
 /// Drakkar's own settings are saved when the card closes, by Done or Ask claude to set up; Cancel and
 /// Esc discard the edits. Done (Close in Project) also marks the project set up and runs `onDone`, such
-/// as the New workspace that "Set up workspaces for …?" held back. Project → This Mac asks "Move
+/// as the New workspace that "Set up workspaces for …?" held back. This Mac → Project asks "Move settings
+/// to the project?" first when `.drakkar/` has scripts git does not track. Project → This Mac asks "Move
 /// settings back to this Mac?" over the card first. Edits `.drakkar/workspace.json` took over from keep
 /// the card open with Reload. While the card is open, ``ProjectStore/workspaceSettingsOpenCount`` counts
 /// it: an agent's save shows no notice then, and the card reads it again, with Waiting for Allow.
@@ -68,7 +69,7 @@ final class WorkspaceSettingsSheet {
         // makes the loop run again when a line or a pattern is added.
         _ = (
             form.setup, form.teardown, form.copy, form.snapshot, form.matches, form.agentRoots,
-            form.languageServersAllowed
+            form.languageServersAllowed, form.drakkarFolder, form.sharing
         )
         let ideal = NSHostingView(rootView: view(scrolls: false)).fittingSize.height.rounded(.up)
         let height = min(ideal, host.bounds.height - WorkspaceSettingsMetrics.windowMargin)
@@ -97,6 +98,7 @@ final class WorkspaceSettingsSheet {
                 cancel: { [weak self] in self?.close(saving: false) },
                 askClaude: { [weak self] in self?.ask() },
                 addFiles: { [weak self] in self?.addFiles() },
+                moveToProject: { [weak self] in self?.moveToProject() },
                 moveToThisMac: { [weak self] in self?.confirmMove() },
                 reload: { [weak self] in self?.form.reloadFromFile() }
             )
@@ -127,24 +129,71 @@ final class WorkspaceSettingsSheet {
         return true
     }
 
-    /// Project → This Mac: "Move settings back to this Mac?" over the card; Move deletes the file.
+    /// This Mac → Project: with scripts in `.drakkar/` git does not track, "Move settings to the project?"
+    /// over the card names them and asks Committed or Kept local; otherwise the file is written at once.
+    private func moveToProject() {
+        Task {
+            guard let project = form.project else { return }
+            let folder = await project.drakkarFolder()
+            guard folder.isUntracked, !folder.scripts.isEmpty else {
+                form.saveToRepository()
+                return
+            }
+            confirmMoveToProject(scripts: folder.scripts)
+        }
+    }
+
+    private func confirmMoveToProject(scripts: [String]) {
+        guard let window = card.window else { return }
+        let body = MoveToProjectBody(scripts: scripts)
+        let cancel = ChromeButton("Cancel", style: .plain)
+        let move = ChromeButton("Move", style: .primary)
+        move.toolTip = "Writes the file; the settings become the project’s"
+        let dialog = DialogView(
+            title: "Move settings to the project?",
+            width: WorkspaceSettingsMetrics.moveWidth,
+            body: body,
+            hint: "↵ move · Esc cancel",
+            buttons: [cancel, move]
+        )
+        let close: () -> Void = { [weak dialog] in dialog?.close() }
+        let confirm: () -> Void = { [weak self, weak dialog, weak body] in
+            guard let body else { return }
+            dialog?.close()
+            self?.form.saveToRepository(sharing: body.sharing)
+        }
+        cancel.onPress = close
+        dialog.onCancel = close
+        move.onPress = confirm
+        dialog.onDefault = confirm
+        dialog.show(in: window)
+    }
+
+    /// Project → This Mac: "Move settings back to this Mac?" over the card, with what becomes of the
+    /// scripts in `.drakkar/`; Move deletes the file.
     private func confirmMove() {
+        Task {
+            guard let project = form.project else { return }
+            confirmMove(folder: await project.drakkarFolder())
+        }
+    }
+
+    private func confirmMove(folder: DrakkarFolderFiles) {
         guard let window = card.window else { return }
         let deleted = TextLabel().wraps()
         deleted.attributedStringValue = Self.deletedText
-        let kept = TextLabel(
-            "Setup, teardown and the copy list stay as they are.",
-            style: DesignTokens.Text.small,
-            color: Theme.Color.textMuted
-        )
-        .wraps()
+        let notes =
+            ["Setup, teardown and the copy list stay as they are."] + WorkspaceSettingsForm.moveBackLines(folder)
+        let lines = notes.map { text in
+            TextLabel(text, style: DesignTokens.Text.small, color: Theme.Color.textMuted).wraps()
+        }
         let cancel = ChromeButton("Cancel", style: .plain)
         let move = ChromeButton("Move", style: .primary)
         move.toolTip = "Keeps the settings in Drakkar and deletes the file"
         let dialog = DialogView(
             title: "Move settings back to this Mac?",
             width: WorkspaceSettingsMetrics.moveWidth,
-            body: TextDialogBody([deleted, kept], spacing: DesignTokens.Space.s6),
+            body: TextDialogBody([deleted] + lines, spacing: DesignTokens.Space.s6),
             hint: "↵ move · Esc cancel",
             buttons: [cancel, move]
         )

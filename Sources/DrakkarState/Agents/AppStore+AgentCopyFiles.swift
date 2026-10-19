@@ -6,7 +6,7 @@ extension AppStore {
     private static let agentCopyLog = Logger(subsystem: "dev.drakkar", category: "worktree")
 
     /// Copies the copy list of the calling agent's project into the copy Drakkar's `worktree-create` hook
-    /// just made for it, from the workspace the copy was made from.
+    /// just made for it, from the workspace the copy was made from, with that workspace's `.drakkar/`.
     ///
     /// The list is the one new workspaces of the project get, `.worktreeinclude` included; setup,
     /// teardown and ports stay with workspaces. A request from a pane Drakkar does not know, or for a
@@ -19,8 +19,8 @@ extension AppStore {
             return
         }
         let root = place.project.project.root
+        // An empty list still copies the workspace's `.drakkar/`.
         let patterns = ProjectWorkspaceSettings.read(project: root, preferences: preferences(for: root)).copy
-        guard !patterns.isEmpty else { return }
         do {
             let result = try await services.workspaceFiles.copyIntoAgentCopy(
                 AgentCopyFiles(copy: request.copy, project: root, patterns: patterns)

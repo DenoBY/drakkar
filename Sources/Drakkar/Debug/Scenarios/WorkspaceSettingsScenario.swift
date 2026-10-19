@@ -8,7 +8,8 @@ import Foundation
 /// Workspace settings from the first New workspace on (`WorkspaceSettings.dc.html`, `NewWorkspace.dc.html`,
 /// `AppDialogs.dc.html`): the question names the ignored `vendor/`, Set up… makes the workspace after
 /// Done with `vendor/` in it, Stored in Project writes `.drakkar/workspace.json` and This Mac moves it
-/// back, and a setup claude saves through Drakkar's tool waits for Allow.
+/// back, a setup claude saves through Drakkar's tool waits for Allow, and a script in `.drakkar/` stays out of
+/// git on this Mac, asks Committed or Kept local on the way to the project and is kept out again on the way back.
 ///
 /// The agent's save goes as claude sends it: `tools/call` of `save_workspace_settings` to the app's MCP
 /// server, with the token and pane id of the workspace's claude pane.
@@ -20,7 +21,9 @@ enum WorkspaceSettingsScenario {
         summary:
             "⌘N asks Set up workspaces for shop? with Not copied yet: vendor; Set up… and Done make the workspace "
             + "with vendor/; Project writes .drakkar/workspace.json, This Mac › Move deletes it; claude's "
-            + "save_workspace_settings shows a notice, Show has Waiting for Allow, Allow makes it the setup"
+            + "save_workspace_settings shows a notice, Show has Waiting for Allow, Allow makes it the setup; "
+            + ".drakkar/serve.sh is a grey scripts row kept out of git, Project asks Move settings to the project?, "
+            + "This Mac keeps it out again"
     ) { s in
         let repo = try await s.prepare("Make shop that ignores vendor/, with a vendor/ of its own") {
             let repo = try await s.disk.makeGitRepository("shop")
@@ -91,6 +94,7 @@ enum WorkspaceSettingsScenario {
         let workspace = try s.found(made, "the new workspace")
         try await moveToProjectAndBack(project: project, repo: repo, window: window, s: s)
         try await allowAgentSetup(project: project, workspace: workspace, window: window, s: s)
+        try await drakkarFolderScripts(project: project, repo: repo, window: window, s: s)
     }
 
     /// Stored in Project writes `.drakkar/workspace.json`; This Mac asks "Move settings back to this Mac?",
@@ -204,6 +208,125 @@ enum WorkspaceSettingsScenario {
             let settings = project.workspaceSettings()
             try s.check(settings.pending == nil, "nothing waiting", got: "still waiting")
             try ScenarioCheckFailure.requireEqual(settings.setup, agentSetup, "the setup")
+        }
+
+        try await s.step("Click Done") {
+            try s.user.press(try s.ui.accessibleButton("Done", in: window))
+        } expect: {
+            try s.check(!s.ui.showsText("Only you see these settings.", in: window), "the sheet closed", got: "open")
+        }
+    }
+
+    /// A helper script in `.drakkar/` that git does not track, and a `.drakkar/` row someone added to Copy
+    /// by hand (as primrose had): the sheet shows one grey `.drakkar/ · scripts` row and Drakkar keeps the
+    /// folder out of git; Project asks "Move settings to the project?" with the script, and Move
+    /// (Committed) lets git see it; This Mac says the script stays on this Mac and keeps it out again.
+    private static func drakkarFolderScripts(
+        project: ProjectStore,
+        repo: URL,
+        window: NSWindow,
+        s: ScenarioContext
+    ) async throws {
+        let excludePath = ".git/info/exclude"
+        let excluded = { (try? s.disk.read(excludePath, in: repo))?.contains("/.drakkar/\n") == true }
+        try await s.prepare("Put serve.sh in .drakkar/ and .drakkar/ in the copy list, as an agent did") {
+            try s.disk.write("#!/bin/sh\necho serve\n", to: ".drakkar/serve.sh", in: repo)
+            let shown = project.workspaceSettings()
+            let saved = project.saveWorkspaceSettings(
+                setup: shown.setup,
+                teardown: shown.teardown,
+                copy: shown.copy + [".drakkar/"],
+                shown: shown
+            )
+            try s.check(saved, "the copy list saved", got: "refused")
+        }
+        try await s.step("Click ▾ next to New workspace") {
+            let more = s.ui.views(in: window).compactMap { $0 as? ChromeButton }.first {
+                $0.toolTip == "Shell or options"
+            }
+            try s.user.press(try s.found(more, "the ▾ of New workspace"))
+        } expect: {
+            _ = try s.ui.menuItem("Workspace settings…", in: window)
+        }
+        try await s.step("Click Workspace settings…") {
+            try s.user.press(try s.ui.menuItem("Workspace settings…", in: window))
+        } expect: {
+            try requireSheet("Only you see these settings.", in: window, s: s)
+            try requireSheet("scripts", in: window, s: s)
+            try s.check(
+                excluded(),
+                "/.drakkar/ in \(excludePath)",
+                got: (try? s.disk.read(excludePath, in: repo)) ?? ""
+            )
+            let status = try await s.disk.porcelainStatus(of: repo)
+            try s.check(!status.contains(".drakkar"), ".drakkar/ out of git status", got: status)
+        }
+        await s.shot("scripts", of: window)
+
+        let question = "Move settings to the project?"
+        try await s.step("Click Project (Stored in)") {
+            try s.user.press(try s.ui.accessibleButton("Project", in: window))
+        } expect: {
+            let dialog = try s.ui.requireDialog(question, in: window)
+            _ = try s.ui.label(".drakkar/serve.sh", in: window, inside: dialog)
+            _ = try s.ui.label(
+                "Git sees all of .drakkar/: commit workspace.json and the script to share them.",
+                in: window,
+                inside: dialog
+            )
+            try s.check(
+                !s.disk.exists(repo.appending(path: WorkspaceConfig.relativePath)),
+                "no file before Move",
+                got: "written"
+            )
+        }
+        await s.shot("move-to-project", of: window)
+
+        try await s.step("Click Move") {
+            let dialog = try s.ui.requireDialog(question, in: window)
+            try s.user.press(try s.ui.button("Move", in: window, inside: dialog))
+        } expect: {
+            try s.check(s.ui.dialog(question, in: window) == nil, "the question closed", got: "still open")
+            try s.check(
+                s.disk.exists(repo.appending(path: WorkspaceConfig.relativePath)),
+                "the file written",
+                got: "none"
+            )
+            try s.check(!excluded(), "/.drakkar/ gone from \(excludePath)", got: "still there")
+            let status = try await s.disk.porcelainStatus(of: repo)
+            try s.check(status.contains(".drakkar/"), ".drakkar/ to commit in git status", got: status)
+            try requireSheet(
+                "In .drakkar/workspace.json — commit it and the scripts in .drakkar/ to share.",
+                in: window,
+                s: s
+            )
+        }
+
+        let back = "Move settings back to this Mac?"
+        try await s.step("Click This Mac") {
+            try s.user.press(try s.ui.accessibleButton("This Mac", in: window))
+        } expect: {
+            let dialog = try s.ui.requireDialog(back, in: window)
+            _ = try s.ui.label(
+                "The script in .drakkar/ stays on this Mac; Drakkar keeps it out of git again.",
+                in: window,
+                inside: dialog
+            )
+        }
+        await s.shot("move-back-scripts", of: window)
+
+        try await s.step("Click Move") {
+            let dialog = try s.ui.requireDialog(back, in: window)
+            try s.user.press(try s.ui.button("Move", in: window, inside: dialog))
+        } expect: {
+            try s.check(s.ui.dialog(back, in: window) == nil, "the question closed", got: "still open")
+            try s.check(
+                !s.disk.exists(repo.appending(path: WorkspaceConfig.relativePath)),
+                "the file deleted",
+                got: "there"
+            )
+            try s.check(excluded(), "/.drakkar/ back in \(excludePath)", got: "missing")
+            try requireSheet("Only you see these settings.", in: window, s: s)
         }
 
         try await s.step("Click Done") {

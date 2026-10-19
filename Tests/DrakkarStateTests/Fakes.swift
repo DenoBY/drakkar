@@ -614,6 +614,8 @@ struct FakeWorkspaceFiles: WorkspaceFileTools {
 
     func notCopied(in project: URL, copy: [String]) async -> [NotCopiedEntry] { entries }
 
+    func drakkarFolder(in project: URL) async -> DrakkarFolderFiles { DrakkarFolderFiles() }
+
     func copyIntoAgentCopy(_ request: AgentCopyFiles) async throws -> CopiedFiles { CopiedFiles() }
 }
 

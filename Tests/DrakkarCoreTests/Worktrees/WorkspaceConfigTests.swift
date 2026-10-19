@@ -35,6 +35,17 @@ struct WorkspaceConfigTests {
         #expect(WorkspaceConfig.worktreeInclude("").isEmpty)
     }
 
+    @Test("A copy pattern naming .drakkar/ itself is recognised and left out; one inside it is not")
+    func drakkarFolderPattern() {
+        for pattern in [".drakkar", ".drakkar/", "/.drakkar", "/.drakkar/", " .drakkar/ "] {
+            #expect(WorkspaceConfig.namesDrakkarFolder(pattern), "\(pattern)")
+        }
+        for pattern in [".drakkar/lib.sh", ".drakkar*", "x/.drakkar/", ".drakkar.kept/", "drakkar/"] {
+            #expect(!WorkspaceConfig.namesDrakkarFolder(pattern), "\(pattern)")
+        }
+        #expect(WorkspaceConfig.withoutDrakkarFolder([".env*", ".drakkar/", "vendor/"]) == [".env*", "vendor/"])
+    }
+
     @Test("Command hash is stable and changes with either command")
     func commandHash() {
         let hash = WorkspaceConfig.commandHash(setup: "make setup", teardown: "make down")

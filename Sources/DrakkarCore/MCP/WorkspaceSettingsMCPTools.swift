@@ -45,7 +45,7 @@ package enum WorkspaceSettingsMCPTools {
                                 "The whole copy list, replacing the current one: gitignore patterns relative to "
                                     + "the project root, such as `.env*` or `vendor/`. CLAUDE.md, .claude/ and "
                                     + "CLAUDE.local.md that git ignores are left out: Drakkar brings them itself. "
-                                    + ".claude/settings.local.json is not among them: only the copy list brings it, "
+                                    + "So is .drakkar/. .claude/settings.local.json is not among them: only the copy list brings it, "
                                     + "so keep it in the list."
                             ),
                         ],
