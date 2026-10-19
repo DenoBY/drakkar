@@ -72,6 +72,9 @@ struct WorkspaceSettingsArgumentsTests {
         #expect(tool.inputSchema.value(atPath: "properties.teardown.type") == "string")
         #expect(tool.inputSchema.value(atPath: "properties.copy.items.type") == "string")
         #expect(tool.description.contains("you, the agent"))
+        let copyDescription = try #require(tool.inputSchema.value(atPath: "properties.copy.description")?.stringValue)
+        #expect(copyDescription.contains(".claude/settings.local.json is not among them"))
+        #expect(copyDescription.contains("keep it in the list"))
 
         let body = Data(
             #"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"save_workspace_settings","arguments":{"copy":[]}}}"#
