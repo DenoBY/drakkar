@@ -55,14 +55,17 @@ final class NewWorkspaceDialog {
         dialog.onDefault = { [weak self] in self?.submit() }
         body.onResize = { [weak self] in self?.dialog.bodyDidResize() }
         body.onValidity = { [weak self] canCreate in self?.create.isEnabled = canCreate }
+        // The callback is read before close(): closing lets the dialog go, and `self` with it.
         body.onOpenWorkspaceSettings = { [weak self] in
+            let open = self?.onOpenWorkspaceSettings
             self?.close()
-            self?.onOpenWorkspaceSettings?()
+            open?()
         }
         body.onAskClaude = { [weak self] in self?.onAskClaude?() }
         body.onEditBranchTypes = { [weak self] in
+            let open = self?.onEditBranchTypes
             self?.close()
-            self?.onEditBranchTypes?()
+            open?()
         }
     }
 
