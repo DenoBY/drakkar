@@ -87,7 +87,7 @@ struct SetupAssistantPromptTests {
     @Test("The request asks before editing code and puts helper scripts in .drakkar/")
     func asksBeforeEditing() {
         #expect(prompt.contains("list the exact changes and ask before editing application code"))
-        #expect(prompt.contains("Put helper scripts in .drakkar/."))
+        #expect(prompt.contains("Put helper scripts in .drakkar/ and leave .git/info/exclude alone"))
         #expect(prompt.contains("idempotent"))
     }
 
