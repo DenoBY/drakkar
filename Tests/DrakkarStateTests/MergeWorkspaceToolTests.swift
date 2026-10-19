@@ -232,21 +232,30 @@ struct MergeWorkspaceToolTests {
         let fixture = try await fixture()
         let agent = fixture.ownAgent
         let app = fixture.disk.app
-        app.handle(HookEvent(name: .userPromptSubmit, sessionID: "ws", agentID: agent, source: "user"))
+        // As Claude Code 2.1.303 sends them: prompts without `source`, stops with `background_tasks`.
+        func post(_ json: String) throws {
+            app.handle(try HookEvent(json: Data(json.utf8), agentID: agent))
+        }
+        let session = #""session_id":"ws","cwd":"/tmp/ws""#
+        let running = #"[{"id":"a1","type":"subagent","status":"running","description":"Docs"}]"#
+        try post(#"{"hook_event_name":"UserPromptSubmit",\#(session),"prompt":"merge it"}"#)
         let result = await merge(fixture, ["delete": true], by: agent)
         #expect(result.text.contains("Deleted when this turn ends."), "\(result.text)")
-        app.handle(HookEvent(name: .subagentStart, sessionID: "ws", agentID: agent, subagentID: "a1"))
-        app.handle(HookEvent(name: .stop, sessionID: "ws", agentID: agent))
+        try post(#"{"hook_event_name":"SubagentStart",\#(session),"agent_id":"a1","agent_type":"general-purpose"}"#)
+        try post(#"{"hook_event_name":"Stop",\#(session),"stop_hook_active":false,"background_tasks":\#(running)}"#)
         // Longer than the turn's settle: the deletion would have run by now.
         try await Task.sleep(for: ReviewStore.turnSettle + .milliseconds(500))
         #expect(fixture.disk.exists(fixture.workspace.path))
         #expect(fixture.review.deferredDeletes[agent] != nil)
 
         // The subagent ends; Claude Code wakes the agent with its result, which keeps the deletion waiting.
-        app.handle(HookEvent(name: .subagentStop, sessionID: "ws", agentID: agent, subagentID: "a1"))
-        app.handle(HookEvent(name: .userPromptSubmit, sessionID: "ws", agentID: agent, source: "system"))
+        try post(
+            #"{"hook_event_name":"SubagentStop",\#(session),"agent_id":"a1","stop_hook_active":false,"#
+                + #""background_tasks":\#(running)}"#
+        )
+        try post(#"{"hook_event_name":"UserPromptSubmit",\#(session),"prompt":"<task-notification>"}"#)
         #expect(fixture.review.deferredDeletes[agent] != nil)
-        app.handle(HookEvent(name: .stop, sessionID: "ws", agentID: agent))
+        try post(#"{"hook_event_name":"Stop",\#(session),"stop_hook_active":false,"background_tasks":[]}"#)
         #expect(await eventuallyOnDisk { !fixture.disk.exists(fixture.workspace.path) })
     }
 

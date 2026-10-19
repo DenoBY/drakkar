@@ -42,10 +42,10 @@ enum WaitingAgentsScenario {
             send(.sessionStart, from: claudes[1], s: s)
         }
         try await s.prepare("The claude of tab 1 starts two background agents and stops (SubagentStart ×2, Stop)") {
-            send(.userPromptSubmit, source: "user", from: agent, s: s)
+            send(.userPromptSubmit, from: agent, s: s)
             send(.subagentStart, subagent: "a1", from: agent, s: s)
             send(.subagentStart, subagent: "a2", from: agent, s: s)
-            send(.stop, from: agent, s: s)
+            send(.stop, running: ["a1", "a2"], from: agent, s: s)
         }
         try await s.step("Look at the tab row, the status bar and the dots") {
         } expect: {
@@ -72,7 +72,7 @@ enum WaitingAgentsScenario {
 
         try await s.prepare("The user allows it; a2 runs Bash, a1 finishes (PostToolUse, SubagentStop)") {
             send(.postToolUse, subagent: "a2", tool: "Bash", from: agent, s: s)
-            send(.subagentStop, subagent: "a1", from: agent, s: s)
+            send(.subagentStop, subagent: "a1", running: ["a1", "a2"], from: agent, s: s)
         }
         try await s.step("Look at the tab row") {
         } expect: {
@@ -83,9 +83,9 @@ enum WaitingAgentsScenario {
         try await s.prepare(
             "a2 finishes; claude takes up the results and stops (SubagentStop, UserPromptSubmit, Stop)"
         ) {
-            send(.subagentStop, subagent: "a2", from: agent, s: s)
-            send(.userPromptSubmit, source: "system", from: agent, s: s)
-            send(.stop, from: agent, s: s)
+            send(.subagentStop, subagent: "a2", running: ["a2"], from: agent, s: s)
+            send(.userPromptSubmit, from: agent, s: s)
+            send(.stop, running: [], from: agent, s: s)
         }
         try await s.step("Look at the notice, the tab row and the project tab") {
         } expect: {
@@ -104,13 +104,14 @@ enum WaitingAgentsScenario {
     }
 
     /// Sends the hook event `name` from the claude of `pane`, or from its subagent `subagent`, as the hook
-    /// server hands it over.
+    /// server hands it over: as Claude Code 2.1.303 sends it, a prompt has no `source`, and `Stop` and
+    /// `SubagentStop` list the background subagents in flight (`running`).
     @MainActor
     private static func send(
         _ name: HookEvent.Name,
         subagent: String? = nil,
         tool: String? = nil,
-        source: String? = nil,
+        running: Set<String>? = nil,
         from pane: PaneModel,
         s: ScenarioContext
     ) {
@@ -121,7 +122,7 @@ enum WaitingAgentsScenario {
                 agentID: pane.agentID,
                 subagentID: subagent,
                 toolName: tool,
-                source: source
+                backgroundAgents: running
             )
         )
     }

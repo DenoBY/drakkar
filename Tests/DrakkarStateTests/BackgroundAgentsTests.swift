@@ -29,6 +29,11 @@ struct BackgroundAgentsTests {
             )
         }
 
+        /// Sends a hook input as Claude Code writes it.
+        func post(_ json: String) throws {
+            harness.store.handle(try HookEvent(json: Data(json.utf8), agentID: pane.agentID))
+        }
+
         /// The bodies of the notifications posted so far.
         var posted: [String] { harness.notifier.posted.withLock { $0.map(\.body) } }
     }
@@ -200,5 +205,197 @@ struct BackgroundAgentsTests {
         #expect(try !prompt("user").isInjectedPrompt)
         #expect(try !prompt("sdk").isInjectedPrompt)
         #expect(try !prompt(nil).isInjectedPrompt)
+    }
+
+    // MARK: - Hook inputs as Claude Code 2.1.303 sends them
+
+    @Test("background_tasks keeps the running and pending subagents; shells, ended tasks and a main session are not")
+    func backgroundTasksDecoded() throws {
+        let tasks = """
+            [{"id":"a1","type":"subagent","status":"running","description":"Write tests","agent_type":"general-purpose"},
+            {"id":"a2","type":"local_agent","status":"pending","description":"Docs"},
+            {"id":"a3","type":"subagent","status":"completed","description":"Done","agent_type":"Explore"},
+            {"id":"b1","type":"shell","status":"running","description":"dev server","command":"npm run dev"},
+            {"id":"s9","type":"subagent","status":"running","description":"main","agent_type":"main-session"},
+            "odd"]
+            """
+        let stop = try HookEvent(json: Data(Real.stop(tasks: tasks).utf8))
+        #expect(stop.backgroundAgents == ["a1", "a2"])
+        let none = try HookEvent(json: Data(Real.stop(tasks: "[]").utf8))
+        #expect(none.backgroundAgents == [])
+        let older = try HookEvent(json: Data(Real.stop(tasks: nil).utf8))
+        #expect(older.backgroundAgents == nil)
+    }
+
+    @Test("Real payloads: no source on prompts, background_tasks on stops; one Finished, the wake-ups keep the count")
+    func realPayloads() async throws {
+        let agent = try await agent()
+        try agent.post(Real.prompt())
+        try agent.post(Real.subagentStart("a1"))
+        try agent.post(Real.subagentStart("a2"))
+        try agent.post(Real.stop(running: ["a1", "a2"]))
+        #expect(agent.pane.status == .waitingForAgents(2))
+
+        // At its SubagentStop the stopping agent is still in the list.
+        try agent.post(Real.subagentStop("a1", running: ["a1", "a2"]))
+        #expect(agent.pane.status == .waitingForAgents(1))
+        // Claude Code wakes the agent with a1's result: a prompt without source.
+        try agent.post(Real.prompt("<task-notification>a1 completed</task-notification>"))
+        #expect(agent.pane.status == .working)
+        try agent.post(Real.stop(running: ["a2"]))
+        #expect(agent.pane.status == .waitingForAgents(1))
+
+        try agent.post(Real.subagentStop("a2", running: ["a2"]))
+        try agent.post(Real.prompt("<task-notification>a2 completed</task-notification>"))
+        try agent.post(Real.stop(running: []))
+        #expect(agent.pane.status == .done)
+        #expect(await eventually { agent.posted == ["Finished"] })
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(agent.posted == ["Finished"])
+    }
+
+    @Test("The user's prompt while the agent waits and nothing ended forgets the count; the next Stop's list tells")
+    func userPromptWhileWaiting() async throws {
+        let agent = try await agent()
+        try agent.post(Real.prompt())
+        try agent.post(Real.subagentStart("a1"))
+        try agent.post(Real.stop(running: ["a1"]))
+        #expect(agent.pane.subagents.isWakeUp(try HookEvent(json: Data(Real.prompt().utf8))) == false)
+        try agent.post(Real.prompt("and also this"))
+        #expect(agent.pane.subagents.running.isEmpty)
+        // a1 still runs: the list of the next Stop brings it back.
+        try agent.post(Real.stop(running: ["a1"]))
+        #expect(agent.pane.status == .waitingForAgents(1))
+        #expect(agent.posted.isEmpty)
+    }
+
+    @Test("A background agent stopped from /tasks sends no SubagentStop: the next list drops it")
+    func killedAgent() async throws {
+        let agent = try await agent()
+        try agent.post(Real.prompt())
+        try agent.post(Real.subagentStart("a1"))
+        try agent.post(Real.subagentStart("a2"))
+        try agent.post(Real.stop(running: ["a1", "a2"]))
+        // a2 is stopped from /tasks; a1 ends and its list no longer has a2.
+        try agent.post(Real.subagentStop("a1", running: ["a1"]))
+        #expect(agent.pane.status == .waitingForAgents(0))
+        #expect(await eventually { agent.pane.status == .done })
+        #expect(await eventually { agent.posted == ["Finished"] })
+    }
+
+    @Test("A foreground subagent's API error is its stop; a failed Agent call leaves nothing to wait for")
+    func failedSubagent() async throws {
+        let agent = try await agent()
+        try agent.post(Real.prompt())
+        try agent.post(Real.subagentStart("f1"))
+        try agent.post(Real.subagentFailure("f1"))
+        #expect(agent.pane.status == .working)
+        #expect(agent.pane.subagents.running.isEmpty)
+        try agent.post(Real.agentCallFailed())
+        // An older Claude Code without the list: the set alone decides.
+        try agent.post(Real.stop(tasks: nil))
+        #expect(agent.pane.status == .done)
+        #expect(await eventually { agent.posted == ["Finished"] })
+    }
+
+    @Test("A foreground subagent's permission prompt answered or refused with Esc is over by the registry")
+    func foregroundQuestionByRegistry() async throws {
+        let agent = try await agent()
+        let pane = agent.pane
+        try agent.post(Real.prompt())
+        try agent.post(Real.subagentStart("f1"))
+        try agent.post(Real.permission(by: "f1"))
+        #expect(pane.status == .needsYou)
+        // Allowed: the registry says busy before any hook of the subagent.
+        agent.harness.store.adoptRegistry([
+            LiveSession(pid: 7, sessionID: "s1", status: .busy, statusUpdatedAt: Date().addingTimeInterval(1))
+        ])
+        #expect(pane.status == .working)
+        #expect(pane.subagents.asking == nil)
+        try agent.post(Real.stop(running: []))
+        #expect(pane.status == .done)
+
+        // Asked again and refused with Esc: the turn ends without a hook, the registry says idle.
+        try agent.post(Real.prompt())
+        try agent.post(Real.subagentStart("f2"))
+        try agent.post(Real.permission(by: "f2"))
+        agent.harness.store.adoptRegistry([
+            LiveSession(pid: 7, sessionID: "s1", status: .idle, statusUpdatedAt: Date().addingTimeInterval(2))
+        ])
+        #expect(pane.status == .idle)
+        #expect(pane.subagents.asking == nil)
+    }
+
+    @Test("A background subagent's question while the agent waits stays up over the registry's idle")
+    func backgroundQuestionKeepsRegistryOff() async throws {
+        let agent = try await agent()
+        try agent.post(Real.prompt())
+        try agent.post(Real.subagentStart("a1"))
+        try agent.post(Real.stop(running: ["a1"]))
+        try agent.post(Real.permission(by: "a1"))
+        agent.harness.store.adoptRegistry([
+            LiveSession(pid: 7, sessionID: "s1", status: .idle, statusUpdatedAt: Date().addingTimeInterval(1))
+        ])
+        #expect(agent.pane.status == .needsYou)
+        try agent.post(Real.toolDone(by: "a1"))
+        #expect(agent.pane.status == .waitingForAgents(1))
+    }
+}
+
+/// Hook inputs as Claude Code 2.1.303 writes them: `UserPromptSubmit` without `source`, `Stop` and
+/// `SubagentStop` with `background_tasks`.
+private enum Real {
+    private static let common =
+        #""session_id":"s1","transcript_path":"/tmp/s1.jsonl","cwd":"/tmp/repo","permission_mode":"default""#
+
+    static func prompt(_ text: String = "Write the ring buffer") -> String {
+        #"{"hook_event_name":"UserPromptSubmit",\#(common),"prompt":"\#(text)"}"#
+    }
+
+    static func subagentStart(_ id: String) -> String {
+        #"{"hook_event_name":"SubagentStart",\#(common),"agent_id":"\#(id)","agent_type":"general-purpose"}"#
+    }
+
+    /// The `background_tasks` entries of the subagents `ids`, all running.
+    private static func tasks(_ ids: [String]) -> String {
+        let entries = ids.map {
+            #"{"id":"\#($0)","type":"subagent","status":"running","description":"Task \#($0)","agent_type":"general-purpose"}"#
+        }
+        return "[" + entries.joined(separator: ",") + "]"
+    }
+
+    static func stop(running: [String]) -> String {
+        stop(tasks: tasks(running))
+    }
+
+    /// A `Stop` whose `background_tasks` is `tasks`, or has none.
+    static func stop(tasks: String?) -> String {
+        let list = tasks.map { #","background_tasks":\#($0),"session_crons":[]"# } ?? ""
+        return #"{"hook_event_name":"Stop",\#(common),"stop_hook_active":false,"#
+            + #""last_assistant_message":"Done."\#(list)}"#
+    }
+
+    static func subagentStop(_ id: String, running: [String]) -> String {
+        #"{"hook_event_name":"SubagentStop",\#(common),"agent_id":"\#(id)","agent_type":"general-purpose","#
+            + #""stop_hook_active":false,"agent_transcript_path":"/tmp/a.jsonl","background_tasks":\#(tasks(running)),"#
+            + #""session_crons":[]}"#
+    }
+
+    static func subagentFailure(_ id: String) -> String {
+        #"{"hook_event_name":"StopFailure",\#(common),"agent_id":"\#(id)","agent_type":"general-purpose","error":"server_error"}"#
+    }
+
+    static func agentCallFailed() -> String {
+        #"{"hook_event_name":"PostToolUseFailure",\#(common),"tool_name":"Agent","tool_use_id":"t1","error":"API Error: 500"}"#
+    }
+
+    static func permission(by id: String) -> String {
+        #"{"hook_event_name":"PermissionRequest",\#(common),"agent_id":"\#(id)","agent_type":"general-purpose","#
+            + #""tool_name":"Bash","tool_input":{"command":"swift test"}}"#
+    }
+
+    static func toolDone(by id: String) -> String {
+        #"{"hook_event_name":"PostToolUse",\#(common),"agent_id":"\#(id)","agent_type":"general-purpose","#
+            + #""tool_name":"Bash","tool_input":{"command":"swift test"},"tool_response":{"stdout":"ok"}}"#
     }
 }

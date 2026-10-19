@@ -622,6 +622,8 @@ package final class AppStore {
         let pane = place.pane
         let before = pane.displayStatus
         let wasInShell = pane.isInShell
+        // Told before the event changes what the pane knows of its subagents.
+        let wakeUp = pane.subagents.isWakeUp(event)
         // A hook that comes after the process ended, such as a permission request it never waited
         // for, must not cover "exited".
         if pane.exit == nil, pane.admit(event) { pane.apply(event) }
@@ -630,17 +632,24 @@ package final class AppStore {
         }
         // An agent's child that stopped working may be merged into its parent already.
         if event.name == .stop { project.scheduleMergeChecks(after: [project.workspace(of: tab)]) }
-        followDeferredDelete(event, of: pane, in: project)
+        followDeferredDelete(event, wakeUp: wakeUp, of: pane, in: project)
         followSubagentCopies(event)
         if wasInShell != pane.isInShell { scheduleSave() }
         statusChanged(of: pane, in: tab, of: project, from: before)
         if pane.status == .waitingForAgents(0), before != pane.status { awaitWake(of: pane) }
     }
 
-    /// Deletes a workspace its own agent merged with `delete` once that agent's turn is over (Stop,
-    /// StopFailure) and no background subagent of it runs; the user's new prompt or the end of the
-    /// session first means the turn ended otherwise.
-    private func followDeferredDelete(_ event: HookEvent, of pane: PaneModel, in project: ProjectStore) {
+    /// Deletes a workspace its own agent merged with `delete` once that agent's turn is over.
+    ///
+    /// The turn is over at Stop or StopFailure with no background subagent of it running; the user's
+    /// new prompt or the end of the session first means the turn ended otherwise. Claude Code's prompt
+    /// that wakes the agent with a background subagent's result (`wakeUp`) continues the turn.
+    private func followDeferredDelete(
+        _ event: HookEvent,
+        wakeUp: Bool,
+        of pane: PaneModel,
+        in project: ProjectStore
+    ) {
         let agentID = pane.agentID
         guard event.subagentID == nil, let review = project.review, review.deferredDeletes[agentID] != nil
         else { return }
@@ -651,7 +660,7 @@ package final class AppStore {
             break
         case .stop, .stopFailure:
             Task { await review.runDeferredDelete(afterTurnOf: agentID) }
-        case .userPromptSubmit where !event.isInjectedPrompt, .sessionEnd:
+        case .userPromptSubmit where !wakeUp, .sessionEnd:
             review.dropDeferredDelete(of: agentID)
         default:
             break

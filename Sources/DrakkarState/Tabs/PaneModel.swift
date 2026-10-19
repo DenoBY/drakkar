@@ -229,13 +229,14 @@ package final class PaneModel: Identifiable {
     /// `Stop`, and an answered permission prompt no event until the tool is done.
     ///
     /// Only a working agent or one that asks changes, and only to a status that changed after its last
-    /// hook. The entry tells about the agent's own loop, so not while a subagent asks or the agent
-    /// waits for its background subagents: the loop is idle then.
+    /// hook. The entry tells about the agent's own loop, so not while it waits for its background
+    /// subagents, nor while one of those asks: the loop is idle then. A subagent that asks while the
+    /// loop works is answered (busy) or refused with Esc (idle) as the agent's own question is.
     ///
     /// - Parameter live: The registry entry of the pane's session.
     func adopt(_ live: LiveSession) {
         guard kind == .claude, exit == nil, !isStarting, status == .working || status == .needsYou,
-            subagents.asking == nil, live.sessionID == sessionID,
+            subagents.asking == nil || subagents.statusUnderAsk == .working, live.sessionID == sessionID,
             let changed = live.statusUpdatedAt, let hook = hookStatusDate, changed > hook
         else { return }
         let reported: AgentStatus? =
@@ -246,6 +247,10 @@ package final class PaneModel: Identifiable {
             case .other: nil
             }
         guard let reported, reported != status else { return }
+        if subagents.asking != nil {
+            // Its question is over: the loop is not waiting for the user any more.
+            _ = subagents.endAsk()
+        }
         status = reported
         // What it worked on or waited for is over.
         if reported == .idle { statusDetail = nil }
