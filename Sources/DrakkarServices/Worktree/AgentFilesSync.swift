@@ -20,6 +20,9 @@ package struct AgentFilesBase: Sendable, Hashable {
 package enum AgentFilesCheck: Sendable, Hashable {
     /// The copy has no record: it was made with links, from a workspace without one, or by hand.
     case notSynced
+    /// The copy has a record that does not decode, one a newer Drakkar wrote or a broken one: its files
+    /// are synced but unread, so nothing goes by itself.
+    case unreadRecord
     /// The copy's base is not the one it was made from (its parent went away): nothing goes by itself.
     /// The conflicts still open are given.
     case elsewhere([AgentFileConflict])
@@ -240,8 +243,15 @@ package struct AgentFilesSync: AgentFilesSyncing {
     }
 
     private func checkInGate(_ copy: URL, base: AgentFilesBase, mergedTip: String?) async -> AgentFilesCheck {
-        guard let store = try? await storeFolder(of: copy), var record = Self.readRecord(in: store) else {
-            return .notSynced
+        let store: URL
+        do throws(AgentFilesError) {
+            store = try await storeFolder(of: copy)
+        } catch {
+            return .failed
+        }
+        guard var record = Self.readRecord(in: store) else {
+            // One a newer Drakkar wrote, or a broken one, may stand for edits: unread, not none.
+            return Self.hasRecordFile(in: store) ? .unreadRecord : .notSynced
         }
         guard Self.samePlace(record.base, base.folder) else { return .elsewhere(record.conflicts) }
         // Before the memory of checks: a path comes back readable without any commit moving.

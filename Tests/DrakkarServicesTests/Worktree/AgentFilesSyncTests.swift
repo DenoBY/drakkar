@@ -998,6 +998,18 @@ struct AgentFilesSyncTests {
         try FileManager.default.removeItem(at: file)
         #expect(await project.sync.summary(of: workspace.path) == .notSynced)
     }
+
+    @Test("A check tells a copy without a record from one whose record cannot be read")
+    func checkNotSyncedOrUnread() async throws {
+        let project = try await Project()
+        let workspace = try await project.workspace()
+        let gitdir = try #require(AgentFilesSync.linkedGitdir(of: workspace.path))
+        let file = gitdir.appending(path: "\(AgentFilesRecord.folderName)/\(AgentFilesRecord.fileName)")
+        try Data("not a record".utf8).write(to: file)
+        #expect(await project.check(workspace) == .unreadRecord)
+        try FileManager.default.removeItem(at: file)
+        #expect(await project.check(workspace) == .notSynced)
+    }
 }
 
 /// A process runner that counts what it starts.

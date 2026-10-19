@@ -210,11 +210,14 @@ struct AgentFilesEndToEndTests {
         #expect(review.isAgentFilesOpen)
     }
 
-    /// Spoils the agent files record of `workspace`, so its comparison cannot read it.
+    /// Spoils the agent files record of `workspace`, so its comparison cannot read it, and lets the app
+    /// check it: a record it cannot read keeps the workspace synced.
     private func spoilRecord(of workspace: WorkspaceModel, in fixture: Fixture) async throws {
         let gitdir = try await fixture.disk.git("rev-parse", "--absolute-git-dir", in: workspace.path)
         let file = URL(filePath: gitdir).appending(path: "\(AgentFilesRecord.folderName)/\(AgentFilesRecord.fileName)")
         try Data("garbage".utf8).write(to: file)
+        await refresh(fixture.project)
+        #expect(workspace.syncsAgentFiles)
     }
 
     private func setPermissions(_ permissions: Int, of path: String, in folder: URL) throws {
