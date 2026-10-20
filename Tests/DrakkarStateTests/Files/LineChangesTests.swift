@@ -53,6 +53,9 @@ struct LineChangesTests {
         let harness = Harness()
         let files = FakeProjectFiles()
         harness.git.repository.withLock { $0.blobs = ["a.py": "one\ntwo\nthree\n"] }
+        // Autosave would write the buffer once its delay passes, which a loaded machine reaches before the
+        // checks: the bars must come from the buffer, not from a save.
+        harness.settings.current.withLock { $0.autosave = false }
         let project = await harness.open()
         let store = FilesStore(
             project: project,
