@@ -41,8 +41,7 @@ struct InstanceTests {
     func staleLock() throws {
         let temp = try ShortFolder()
         try Data("99999\n".utf8).write(to: temp.folder.file(InstanceLock.fileName))
-        // The scope ends the first claim: the end of a statement does not, so under load the
-        // second claim could still meet the first one's open descriptor.
+        // The scope releases the first claim before the second.
         do {
             let first = try InstanceLock.claim(temp.folder)
             guard case .owner = first else {
@@ -54,6 +53,35 @@ struct InstanceTests {
             Issue.record("a released lock kept the folder")
             return
         }
+    }
+
+    @Test("A released lock frees the folder at once while this process starts others")
+    func releasedWhileStarting() async throws {
+        let temp = try ShortFolder()
+        let runner = SystemProcessRunner()
+        // A process being started shares this process's descriptors until its exec drops them.
+        let starting = (0..<4).map { _ in
+            Task {
+                while !Task.isCancelled { _ = try? await runner.run(ProcessRequest(executable: "/usr/bin/true")) }
+            }
+        }
+        var kept = 0
+        do {
+            for _ in 0..<500 {
+                guard case .owner = try InstanceLock.claim(temp.folder) else {
+                    kept += 1
+                    continue
+                }
+            }
+        } catch {
+            Issue.record(error)
+        }
+        // Stopped before the test ends, so no launch of theirs reaches the tests that follow.
+        for task in starting {
+            task.cancel()
+            await task.value
+        }
+        #expect(kept == 0, "a released lock kept the folder")
     }
 
     @Test("The claim creates a missing data folder")

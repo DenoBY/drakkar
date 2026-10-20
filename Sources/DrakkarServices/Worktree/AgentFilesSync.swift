@@ -20,6 +20,9 @@ package struct AgentFilesBase: Sendable, Hashable {
 package enum AgentFilesCheck: Sendable, Hashable {
     /// The copy has no record: it was made with links, from a workspace without one, or by hand.
     case notSynced
+    /// The copy has a record that does not decode, one a newer Drakkar wrote or a broken one: its files
+    /// are synced but unread, so nothing goes by itself.
+    case unreadRecord
     /// The copy's base is not the one it was made from (its parent went away): nothing goes by itself.
     /// The conflicts still open are given.
     case elsewhere([AgentFileConflict])
@@ -240,8 +243,15 @@ package struct AgentFilesSync: AgentFilesSyncing {
     }
 
     private func checkInGate(_ copy: URL, base: AgentFilesBase, mergedTip: String?) async -> AgentFilesCheck {
-        guard let store = try? await storeFolder(of: copy), var record = Self.readRecord(in: store) else {
-            return .notSynced
+        let store: URL
+        do throws(AgentFilesError) {
+            store = try await storeFolder(of: copy)
+        } catch {
+            return .failed
+        }
+        guard var record = Self.readRecord(in: store) else {
+            // One a newer Drakkar wrote, or a broken one, may stand for edits: unread, not none.
+            return Self.hasRecordFile(in: store) ? .unreadRecord : .notSynced
         }
         guard Self.samePlace(record.base, base.folder) else { return .elsewhere(record.conflicts) }
         // Before the memory of checks: a path comes back readable without any commit moving.
@@ -514,7 +524,7 @@ package struct AgentFilesSync: AgentFilesSyncing {
     {
         try await gate.run { () async throws(AgentFilesError) -> AgentFilesCarry in
             let store = try await storeFolder(of: copy)
-            guard var record = Self.readRecord(in: store) else { throw .notSynced }
+            var record = try Self.recordToCarry(in: store)
             guard Self.samePlace(record.base, base.folder) else { throw .elsewhere(base: record.base) }
             let carry = try await carryLocked(direction, copy: copy, base: base.folder, record: &record, store: store)
             try Self.writeRecord(record, in: store)
@@ -527,7 +537,7 @@ package struct AgentFilesSync: AgentFilesSyncing {
     {
         try await gate.run { () async throws(AgentFilesError) -> AgentFilesCarry in
             let store = try await storeFolder(of: copy)
-            guard var record = Self.readRecord(in: store) else { throw .notSynced }
+            var record = try Self.recordToCarry(in: store)
             guard Self.samePlace(record.base, base.folder) else { throw .elsewhere(base: record.base) }
             guard record.conflicts.contains(conflict) else { throw .noConflict }
             let pass = Pass(
@@ -548,7 +558,7 @@ package struct AgentFilesSync: AgentFilesSyncing {
     {
         try await gate.run { () async throws(AgentFilesError) -> AgentFilesCarry in
             let store = try await storeFolder(of: copy)
-            guard var record = Self.readRecord(in: store) else { throw .notSynced }
+            var record = try Self.recordToCarry(in: store)
             guard Self.samePlace(record.base, base.folder) else { throw .elsewhere(base: record.base) }
             let pass = Pass(
                 direction: .toBase,
@@ -691,6 +701,16 @@ package struct AgentFilesSync: AgentFilesSyncing {
         let file = store.appending(path: AgentFilesRecord.fileName, directoryHint: .notDirectory)
         guard let data = FileManager.default.contents(atPath: file.path(percentEncoded: false)) else { return nil }
         return AgentFilesRecord.decode(data)
+    }
+
+    /// The record in `store` for a carry or a settle the user asked for.
+    ///
+    /// - Throws: `AgentFilesError.notSynced` without a record, `.failed` for one that does not decode.
+    static func recordToCarry(in store: URL) throws(AgentFilesError) -> AgentFilesRecord {
+        if let record = readRecord(in: store) { return record }
+        // One a newer Drakkar wrote, or a broken one, may stand for edits: unread, not none.
+        guard !hasRecordFile(in: store) else { throw .failed("its agent files record could not be read") }
+        throw .notSynced
     }
 
     /// True when the record's file is there, whether it decodes or not.

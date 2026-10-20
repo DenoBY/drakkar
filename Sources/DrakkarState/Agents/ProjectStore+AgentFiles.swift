@@ -90,6 +90,9 @@ extension ProjectStore {
             copy.syncsAgentFiles = false
             copy.agentFilesElsewhere = false
             copy.agentFileConflicts = []
+        case .unreadRecord:
+            // Its base and conflicts are unknown: the ones last read stay.
+            copy.syncsAgentFiles = true
         case .elsewhere(let conflicts):
             copy.syncsAgentFiles = true
             copy.agentFilesElsewhere = true
