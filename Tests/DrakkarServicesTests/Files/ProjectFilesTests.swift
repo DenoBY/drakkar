@@ -77,6 +77,26 @@ struct ProjectFilesTests {
         #expect(none.isEmpty)
     }
 
+    @Test("A search for й finds it in a repository that does not compose git's arguments and outside git")
+    func searchComposedLetters() async throws {
+        let repository = try await TempRepository()
+        try await repository.git("config", "core.precomposeunicode", "false")
+        try repository.write("notes.md", "Это действие\n")
+        let folder = try await TempRepository(initialise: false)
+        try folder.write("notes.md", "Это действие\n")
+        for (root, isRepository) in [(repository.url, true), (folder.url, false)] {
+            for regex in [false, true] {
+                let found = try await files.search(
+                    TextSearchRequest(pattern: "действие", isRegex: regex),
+                    in: root,
+                    isRepository: isRepository,
+                    limit: 10
+                )
+                #expect(found.map(\.path) == ["notes.md"], "repository: \(isRepository), regex: \(regex)")
+            }
+        }
+    }
+
     @Test("Writing keeps the file's permissions; create refuses an existing file; trash removes it")
     func writing() async throws {
         let folder = try await TempRepository(initialise: false)

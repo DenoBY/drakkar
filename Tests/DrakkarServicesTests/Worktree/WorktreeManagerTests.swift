@@ -350,6 +350,16 @@ struct WorktreeManagerTests {
         #expect(project.repo.read("setup.txt", in: created.workspace.path) == "ws-1 1 \(home)\n")
     }
 
+    @Test("Setup gets its command byte for byte: й in it stays one composed letter")
+    func setupKeepsComposedLetters() async throws {
+        var project = try await project()
+        project.preferences.setupCommand = "printf '%s' 'й' > setup.txt"
+        let created = try await create(in: project)
+        #expect(created.setup?.succeeded == true)
+        let written = try Data(contentsOf: created.workspace.path.appending(path: "setup.txt"))
+        #expect(written == Data("й".utf8))
+    }
+
     @Test("Setup from .drakkar/workspace.json runs only once its exact text is approved")
     func repositorySetupNeedsApproval() async throws {
         var project = try await project()

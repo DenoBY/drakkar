@@ -149,7 +149,7 @@ struct FlowCheckRunnerTests {
             ?? (output?["hookSpecificOutput"] as? [String: Any])?["permissionDecisionReason"] as? String
     }
 
-    @Test("A failing before-tool check denies the call; the command runs as sh -c with the hook on stdin")
+    @Test("A failing before-tool check denies the call; the command runs as an sh script with the hook on stdin")
     func beforeTool() async throws {
         let setup = try await setup()
         setup.runner.script(.exit(1, "2 tests failed"))
@@ -164,7 +164,8 @@ struct FlowCheckRunnerTests {
 
         let request = try #require(setup.runner.requests.withLock { $0.first })
         #expect(request.executable == "/bin/sh")
-        #expect(request.arguments == ["-c", "swift test"])
+        #expect(request.arguments.isEmpty)
+        #expect(request.script == "swift test")
         #expect(request.currentDirectory == setup.project.main.path)
         #expect(request.removedEnvironment == [ClaudeEnvironment.token])
         #expect(request.environment["FILE"] == nil)
@@ -181,7 +182,7 @@ struct FlowCheckRunnerTests {
         ]
         #expect(try await setup.reply("lint", input) == nil)
         #expect(setup.runner.requests.withLock { $0.first?.environment["FILE"] } == "/p/a b.swift")
-        #expect(setup.runner.requests.withLock { $0.first?.arguments } == ["-c", "lint \"$FILE\""])
+        #expect(setup.runner.requests.withLock { $0.first?.script } == "lint \"$FILE\"")
         // The wrong event for the line runs nothing.
         #expect(try await setup.reply("lint", ["hook_event_name": "PreToolUse"]) == nil)
         #expect(setup.runner.requests.withLock { $0.count } == 1)
@@ -302,7 +303,7 @@ struct FlowCheckRunnerTests {
             ["hook_event_name": "SubagentStop", "agent_type": "drakkar:reviewer", "agent_id": "a1"]
         )
         #expect(output?["decision"] as? String == "block")
-        #expect(Self.reason(output)?.contains("exited with status 2") == true)
+        #expect(Self.reason(output) == "Drakkar check \u{201C}Builds\u{201D} failed (exit status 2).\n\nerror: x")
         #expect(setup.runner.requests.withLock { $0.count } == 1)
     }
 
@@ -410,5 +411,35 @@ struct FlowCheckRunnerTests {
         let specific = output?["hookSpecificOutput"] as? [String: Any]
         #expect(specific?["hookEventName"] as? String == "UserPromptSubmit")
         #expect((specific?["additionalContext"] as? String)?.hasSuffix("\nfeature/login") == true)
+    }
+
+    @Test("A command with composed letters matches the same letters in the hook's input")
+    func composedLetters() async throws {
+        let plan = FlowLine(
+            id: "plan",
+            title: "Plan",
+            kind: .toolCheck(
+                FlowToolCheck(timing: .before, tools: "ExitPlanMode", action: .command("grep -q 'Опасные действия:'"))
+            )
+        )
+        // A real folder: the command runs there.
+        let harness = Harness(
+            root: FileManager.default.temporaryDirectory,
+            flowStore: FakeFlowStore([Flow(slug: "default", name: "Default", lines: [plan])]),
+            flowCommands: SystemProcessRunner(environment: TestEnvironment.inherited)
+        )
+        let project = await harness.open()
+        let pane = try #require(project.addTab(in: project.main.path, kind: .claude, start: nil).orderedPanes.first)
+        func reply(_ planText: String) async throws -> Data? {
+            let input: [String: Any] = [
+                "hook_event_name": "PreToolUse", "tool_name": "ExitPlanMode", "tool_input": ["plan": planText],
+            ]
+            let body = try JSONSerialization.data(withJSONObject: input)
+            return await harness.store.flowChecks.reply(
+                to: FlowCheckRequest(agentID: pane.agentID, flow: "default", line: "plan", body: body)
+            )
+        }
+        #expect(try await reply("## Опасные действия:\nнет") == nil)
+        #expect(try await reply("## Risks\nnone") != nil)
     }
 }

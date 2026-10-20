@@ -513,7 +513,7 @@ package struct SystemProjectFiles: ProjectFiles {
     private func runGrep(_ arguments: [String], in root: URL, limit: Int) async throws -> ProcessResult {
         let request = ProcessRequest(
             executable: "git",
-            arguments: ["-c", "core.quotepath=off"] + arguments,
+            arguments: GitOptions.config + arguments,
             currentDirectory: root,
             environment: ["GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0"],
             timeout: .seconds(20)
@@ -547,7 +547,7 @@ package struct SystemProjectFiles: ProjectFiles {
         let result = try await runner.run(
             ProcessRequest(
                 executable: "git",
-                arguments: ["-c", "core.quotepath=off"] + arguments,
+                arguments: GitOptions.config + arguments,
                 currentDirectory: root,
                 environment: ["GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0"],
                 timeout: .seconds(20)

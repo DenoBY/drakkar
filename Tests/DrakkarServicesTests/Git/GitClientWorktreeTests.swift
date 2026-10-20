@@ -75,6 +75,17 @@ struct GitClientWorktreeTests {
         #expect(try await git.uniqueCommits(branch: "topic", in: repo.url) == 0)
     }
 
+    @Test("A branch named with й keeps it composed in a repository that does not compose git's arguments")
+    func branchComposedLetters() async throws {
+        let repo = try await TempRepository()
+        try await repo.git("config", "core.precomposeunicode", "false")
+        try repo.write("a.txt", "a")
+        try await repo.commitAll("init")
+        try await git.createBranch("фича-й", at: nil, checkout: false, in: repo.url)
+        let names = try await repo.git("for-each-ref", "--format=%(refname:short)", "refs/heads/")
+        #expect(Array(names.utf8) == Array("main\nфича-й".utf8))
+    }
+
     @Test("Commits that were pushed to a remote are not unique")
     func uniqueCommitsPushed() async throws {
         let remote = try await TempRepository(bare: true)

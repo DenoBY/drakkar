@@ -107,45 +107,44 @@ package enum FlowCommandResult: Sendable, Hashable {
 extension FlowDecision {
     /// The decision of a check command: passes on status 0, blocks with what went wrong otherwise.
     ///
+    /// The reason names the line by its title and leaves the command out: a script of many lines
+    /// would bury the output that tells what to fix.
+    ///
     /// - Parameters:
     ///   - title: The line's title, so claude can tell checks apart.
-    ///   - command: The command as the user wrote it.
-    ///   - result: How it ended.
+    ///   - result: How the command ended.
     /// - Returns: `.proceed` or `.block`.
-    package static func check(title: String, command: String, result: FlowCommandResult) -> FlowDecision {
+    package static func check(title: String, result: FlowCommandResult) -> FlowDecision {
+        let name = "Drakkar check \u{201C}\(title)\u{201D}"
         switch result {
         case .finished(0, _):
             return .proceed
         case .finished(let status, let output):
-            let head = "Drakkar check \u{201C}\(title)\u{201D} failed: `\(command)` exited with status \(status)."
+            let head = "\(name) failed (exit status \(status))."
             return .block(reason: output.isEmpty ? head : "\(head)\n\n\(output)")
         case .timedOut(let limit):
-            return .block(
-                reason: "Drakkar check \u{201C}\(title)\u{201D}: `\(command)` timed out after \(seconds(limit)) s."
-            )
+            return .block(reason: "\(name) timed out after \(seconds(limit)) s.")
         case .notStarted(let reason):
-            return .block(reason: "Drakkar check \u{201C}\(title)\u{201D} could not run `\(command)`: \(reason)")
+            return .block(reason: "\(name) could not run: \(reason)")
         }
     }
 
     /// The context a command run on each message adds: its output, and how it ended when that was
-    /// not a clean exit.
+    /// not a clean exit; like a check, it names the line by its title and leaves the command out.
     ///
     /// - Returns: `.context`, or `.proceed` when a clean run printed nothing.
-    package static func messageOutput(title: String, command: String, result: FlowCommandResult) -> FlowDecision {
-        let head = "Output of `\(command)` (Drakkar flow line \u{201C}\(title)\u{201D})"
+    package static func messageOutput(title: String, result: FlowCommandResult) -> FlowDecision {
+        let name = "Drakkar flow line \u{201C}\(title)\u{201D}"
         switch result {
         case .finished(0, let output):
-            return output.isEmpty ? .proceed : .context("\(head):\n\(output)")
+            return output.isEmpty ? .proceed : .context("Output of \(name):\n\(output)")
         case .finished(let status, let output):
-            let note = "\(head), exited with status \(status)"
+            let note = "Output of \(name) (exit status \(status))"
             return .context(output.isEmpty ? "\(note)." : "\(note):\n\(output)")
         case .timedOut(let limit):
-            return .context(
-                "`\(command)` (Drakkar flow line \u{201C}\(title)\u{201D}) timed out after \(seconds(limit)) s."
-            )
+            return .context("\(name) timed out after \(seconds(limit)) s.")
         case .notStarted(let reason):
-            return .context("`\(command)` (Drakkar flow line \u{201C}\(title)\u{201D}) could not run: \(reason)")
+            return .context("\(name) could not run: \(reason)")
         }
     }
 

@@ -210,15 +210,14 @@ struct AgentFilesEndToEndTests {
         #expect(review.isAgentFilesOpen)
     }
 
-    /// Spoils the agent files record of `workspace`, so its comparison cannot read it.
-    ///
-    /// The app's check finds the record first: Review reads agent files only of a copy known to sync them.
+    /// Spoils the agent files record of `workspace`, so its comparison cannot read it, and lets the app
+    /// check it: a record it cannot read keeps the workspace synced.
     private func spoilRecord(of workspace: WorkspaceModel, in fixture: Fixture) async throws {
-        await refresh(fixture.project)
-        try #require(workspace.syncsAgentFiles)
         let gitdir = try await fixture.disk.git("rev-parse", "--absolute-git-dir", in: workspace.path)
         let file = URL(filePath: gitdir).appending(path: "\(AgentFilesRecord.folderName)/\(AgentFilesRecord.fileName)")
         try Data("garbage".utf8).write(to: file)
+        await refresh(fixture.project)
+        #expect(workspace.syncsAgentFiles)
     }
 
     private func setPermissions(_ permissions: Int, of path: String, in folder: URL) throws {
@@ -314,6 +313,26 @@ struct AgentFilesEndToEndTests {
         let result = await broker.call(tool: DrakkarMCPTools.workspaceInfo, arguments: [:], agentID: agent)
         #expect(!result.isError)
         return try JSONDecoder().decode(LSPAny.self, from: Data(result.text.utf8))
+    }
+
+    @Test("A record that cannot be read keeps the base last read of it, and Carry now says it could not be read")
+    func unreadRecordKeepsLastRead() async throws {
+        let fixture = try await fixture()
+        let (project, workspace) = (fixture.project, fixture.workspace)
+        try await moveRecordElsewhere(fixture)
+        await refresh(project)
+        #expect(workspace.agentFilesElsewhere)
+
+        try await spoilRecord(of: workspace, in: fixture)
+        #expect(workspace.agentFilesElsewhere)
+        #expect(await project.carryAgentFiles(of: workspace, .toBase) == nil)
+        #expect(
+            project.notice
+                == .failure(
+                    title: "Agent files of \(workspace.name) not carried",
+                    detail: "its agent files record could not be read"
+                )
+        )
     }
 
     @Test("workspace_info gives each agent file a side could not read with its side, absolute path and why")
