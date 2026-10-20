@@ -211,7 +211,11 @@ struct AgentFilesEndToEndTests {
     }
 
     /// Spoils the agent files record of `workspace`, so its comparison cannot read it.
+    ///
+    /// The app's check finds the record first: Review reads agent files only of a copy known to sync them.
     private func spoilRecord(of workspace: WorkspaceModel, in fixture: Fixture) async throws {
+        await refresh(fixture.project)
+        try #require(workspace.syncsAgentFiles)
         let gitdir = try await fixture.disk.git("rev-parse", "--absolute-git-dir", in: workspace.path)
         let file = URL(filePath: gitdir).appending(path: "\(AgentFilesRecord.folderName)/\(AgentFilesRecord.fileName)")
         try Data("garbage".utf8).write(to: file)
