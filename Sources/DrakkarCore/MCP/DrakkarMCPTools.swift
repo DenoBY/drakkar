@@ -99,9 +99,9 @@ package enum DrakkarMCPTools {
                 "delete": [
                     "type": "boolean",
                     "description": .string(
-                        "Delete the workspace, its branch and its tab after the merge, only if the user asked "
-                            + "for that; your own workspace goes when you finish your turn. It stays when anything "
-                            + "would be lost, and the answer says why."
+                        "Delete the workspace and its branch after the merge, only if the user asked for that; "
+                            + "your own workspace goes when you finish your turn. It stays when anything would be "
+                            + "lost, and the answer says why."
                     ),
                 ],
             ],

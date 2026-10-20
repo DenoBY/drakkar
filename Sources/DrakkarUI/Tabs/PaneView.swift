@@ -111,6 +111,11 @@ package final class PaneView: Surface {
             guard let self, let tab = self.tab else { return }
             self.project?.requestClose(tab, foregrounds: self.pool.foregrounds(in: [tab]))
         }
+        retiredStrip.onResume = { [weak self] in
+            guard let self, let project = self.project else { return }
+            let pane = self.pane
+            Task { await project.resumeRetired(pane) }
+        }
         startStrip.onRetry = { [weak self] in self?.terminal?.retryStart() }
         loop = ObservationLoop { [weak self] in self?.render() }
     }
@@ -175,7 +180,7 @@ package final class PaneView: Surface {
         }
         // The frame marks the focused split; a lone pane needs none (the 1pt inset stays, so nothing shifts).
         updateFrameMark()
-        // A retired agent's strip stands in for the exit strip: there is nothing to restart.
+        // A retired agent's strip stands in for the exit strip: its folder is gone, so it resumes elsewhere.
         exitStrip.isHidden = pane.exit == nil || pane.retirement != nil
         if let exit = pane.exit { exitStrip.show(exit) }
         retiredStrip.isHidden = pane.retirement == nil
@@ -459,10 +464,11 @@ private final class ExitStrip: Surface {
     }
 }
 
-/// The strip under the last answer of an agent whose own workspace was merged and deleted: Close tab
-/// only, since its folder is gone.
+/// The strip under the last answer of an agent whose workspace was deleted, merged first or not: Resume
+/// carries the conversation on in another folder, Close tab closes the tab.
 private final class RetiredStrip: Surface {
     var onClose: (() -> Void)?
+    var onResume: (() -> Void)?
     private let dot = StatusDotView(.done, diameter: Metrics.dotLarge)
     private let title = TextLabel("", style: DesignTokens.Text.bodyStrong, color: Theme.Color.textPrimary)
     private let time = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
@@ -471,14 +477,18 @@ private final class RetiredStrip: Surface {
         style: DesignTokens.Text.small,
         color: Theme.Color.textMuted
     )
-    private let close = ChromeButton("Close tab", style: .primary)
+    private let key = TextLabel("↵ resume", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+    private let close = ChromeButton("Close tab", style: .secondary)
+    private let resume = ChromeButton("Resume", style: .primary)
 
     init() {
         super.init(background: Theme.Color.surfaceChrome)
         dividers = [.top]
         close.toolTip = "Closes this tab; the session stays in Sessions"
+        resume.toolTip = "Resumes this conversation in this tab"
         close.onPress = { [weak self] in self?.onClose?() }
-        [dot, title, time, note, close].forEach(addSubview)
+        resume.onPress = { [weak self] in self?.onResume?() }
+        [dot, title, time, note, key, close, resume].forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -487,6 +497,8 @@ private final class RetiredStrip: Surface {
     }
 
     func show(_ retirement: PaneRetirement) {
+        // Green after a merge, the idle ring after a Delete without one.
+        dot.style = retirement.mergedInto == nil ? .idle : .done
         title.stringValue = retirement.title
         time.stringValue = retirement.date.formatted(date: .omitted, time: .shortened)
         needsLayout = true
@@ -499,16 +511,21 @@ private final class RetiredStrip: Surface {
         let side = Metrics.dotLarge
         dot.frame = NSRect(x: x, y: (height - side) / 2, width: side, height: side)
         x += side + DesignTokens.Space.s10
-        let width = close.intrinsicContentSize.width
-        let buttonHeight = PaneMetrics.buttonHeight
-        let right = bounds.width - DesignTokens.Space.s12 - width
-        close.frame = NSRect(x: right, y: (height - buttonHeight) / 2, width: width, height: buttonHeight)
+        var right = bounds.width - DesignTokens.Space.s12
+        for button in [resume, close] {
+            let width = button.intrinsicContentSize.width
+            let buttonHeight = PaneMetrics.buttonHeight
+            button.frame = NSRect(x: right - width, y: (height - buttonHeight) / 2, width: width, height: buttonHeight)
+            right -= width + DesignTokens.Space.s10
+        }
+        let keyWidth = key.fittingWidth
+        place(key, x: right - keyWidth, height: height, width: keyWidth)
         for label in [title, time, note] {
             let labelWidth = label.fittingWidth
             place(label, x: x, height: height, width: labelWidth)
             x += labelWidth + DesignTokens.Space.s10 - PaneMetrics.stripSlack
         }
-        note.isHidden = x > right
+        note.isHidden = x > right - keyWidth
     }
 }
 

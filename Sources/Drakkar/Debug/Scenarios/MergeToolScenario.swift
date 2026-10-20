@@ -24,29 +24,7 @@ enum MergeToolScenario {
         let window = try await s.openProject(repo)
         let project = try s.ui.project(at: repo)
 
-        try await s.step("Press ⌘N (claude in a new workspace)") {
-            try s.user.press("n", .command, in: window)
-        } expect: {
-            // shop was never set up: the first New workspace asks first.
-            _ = try s.ui.requireDialog(WorkspaceSettingsScenario.question, in: window)
-        }
-
-        var made: (workspace: WorkspaceModel, pane: PaneModel)?
-        try await s.step("Click Nothing to set up", within: .seconds(30)) {
-            let dialog = try s.ui.requireDialog(WorkspaceSettingsScenario.question, in: window)
-            try s.user.press(try s.ui.button("Nothing to set up", in: window, inside: dialog))
-        } expect: {
-            let workspace = try s.found(project.workspaces.first, "a workspace", got: "none")
-            let pane = try s.runningClaude(in: project)
-            try s.check(
-                project.workspace(of: try s.found(project.activeTab, "an active tab")) === workspace,
-                "the workspace's tab in front",
-                got: "another tab"
-            )
-            try s.requireTyping(into: pane, in: window)
-            made = (workspace, pane)
-        }
-        let (workspace, pane) = try s.found(made, "the new workspace and its claude")
+        let (workspace, pane) = try await claudeInNewWorkspace(window: window, project: project, s: s)
 
         try await s.prepare("claude in the workspace commits \(file)") {
             try await s.disk.commit("Add checkout", writing: [file: "checkout\n"], in: workspace.path)
@@ -109,5 +87,37 @@ enum MergeToolScenario {
         } expect: {
             try s.check(!project.tabs.contains { $0 === kept }, "the tab closed", got: "still open")
         }
+    }
+
+    /// ⌘N in a project never set up, then Nothing to set up: a new workspace whose tab runs the stand-in
+    /// claude, in front and typing.
+    static func claudeInNewWorkspace(
+        window: NSWindow,
+        project: ProjectStore,
+        s: ScenarioContext
+    ) async throws -> (workspace: WorkspaceModel, pane: PaneModel) {
+        try await s.step("Press ⌘N (claude in a new workspace)") {
+            try s.user.press("n", .command, in: window)
+        } expect: {
+            // The project was never set up: the first New workspace asks first.
+            _ = try s.ui.requireDialog(WorkspaceSettingsScenario.question, in: window)
+        }
+
+        var made: (workspace: WorkspaceModel, pane: PaneModel)?
+        try await s.step("Click Nothing to set up", within: .seconds(30)) {
+            let dialog = try s.ui.requireDialog(WorkspaceSettingsScenario.question, in: window)
+            try s.user.press(try s.ui.button("Nothing to set up", in: window, inside: dialog))
+        } expect: {
+            let workspace = try s.found(project.workspaces.first, "a workspace", got: "none")
+            let pane = try s.runningClaude(in: project)
+            try s.check(
+                project.workspace(of: try s.found(project.activeTab, "an active tab")) === workspace,
+                "the workspace's tab in front",
+                got: "another tab"
+            )
+            try s.requireTyping(into: pane, in: window)
+            made = (workspace, pane)
+        }
+        return try s.found(made, "the new workspace and its claude")
     }
 }

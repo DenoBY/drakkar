@@ -95,7 +95,7 @@ extension AgentWorkspaceBroker {
         }
         lines += notCarriedAdvice(merge)
         if merge.deleted {
-            lines.append("Deleted \(name) with its branch and tab.")
+            lines.append("Deleted \(name) with its branch.")
         } else if let kept = merge.kept, !merge.deletesAfterTurn {
             lines.append("\(name) was kept, not deleted: \(kept)")
         }

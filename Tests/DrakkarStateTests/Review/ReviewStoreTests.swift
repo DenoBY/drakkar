@@ -341,7 +341,7 @@ struct ReviewStoreTests {
         #expect(!workspace.isMerged)
     }
 
-    @Test("Delete closes the workspace's tabs, removes it with its branch and reviews main")
+    @Test("Delete keeps the workspace's claude with its last screen, removes it with its branch and reviews main")
     func delete() async throws {
         let setup = try #require(await reviewed())
         let harness = setup.harness
@@ -363,7 +363,10 @@ struct ReviewStoreTests {
         let removed = harness.git.state.withLock { $0.removed }
         #expect(removed.map(\.branch) == [.ifMerged])
         #expect(project.workspaces.isEmpty)
-        #expect(!project.tabs.contains { $0.workspacePath == workspace.path })
+        #expect(project.tabs(for: workspace).isEmpty)
+        let tab = try #require(project.tabs.first { $0.workspacePath == workspace.path })
+        #expect(tab.retirement?.title == "\(workspace.name) deleted")
+        #expect(tab.agentPane?.statusWord == "deleted")
         #expect(review.target === project.main)
     }
 

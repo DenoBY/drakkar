@@ -127,7 +127,7 @@ extension ReviewStore {
     ///
     /// - Parameters:
     ///   - workspace: The workspace to merge.
-    ///   - deleteAfter: Deletes it, its branch and its tab afterwards when nothing would be lost.
+    ///   - deleteAfter: Deletes it and its branch afterwards when nothing would be lost.
     ///   - caller: The id of the calling agent's pane.
     /// - Returns: What happened, for the agent's answer.
     func mergeForAgent(_ workspace: WorkspaceModel, deleteAfter: Bool, caller: String) async -> AgentMerge {

@@ -193,7 +193,7 @@ extension ProjectStore {
         return tips.contains { !targetTips.contains($0) }
     }
 
-    /// Removes a merged child as Delete does: teardown, its tabs, its folders to the trash, its branch
+    /// Removes a merged child as Delete does: teardown, its tabs retired, its folders to the trash, its branch
     /// at the purge while it still points at the merged tip and the parent's branch still holds it; a
     /// notice offers Undo.
     ///
@@ -253,11 +253,9 @@ extension ProjectStore {
                 return
             }
         }
-        // No await from the check to the first removal: tabs close only once the removal starts.
+        // No await from the check to the first removal: tabs retire only once the removal starts.
         for half in halves {
-            for tab in half.store.tabs(for: half.workspace) {
-                half.store.removeTab(tab)
-            }
+            half.store.retireTabs(at: [PathKey.normalized(half.workspace.path)], mergedInto: half.target)
         }
         // One batch for every half: one Undo brings the whole child back.
         let batch = UUID()
@@ -282,6 +280,8 @@ extension ProjectStore {
             return
         }
         await restoreAfterStop(undo, link: link, app: app, notRemoved: notRemoved)
+        // The halves are back, or never went: their agents stay, stopped.
+        app.restoreRetiredTabs(in: halves.map(\.workspace.path))
     }
 
     /// Brings back the halves of a merged child that went before another stopped, and links it again.

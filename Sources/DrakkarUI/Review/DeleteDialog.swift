@@ -214,7 +214,7 @@ final class DeleteDialog {
         let text = RichText()
         if busy.count > 1 {
             text.add(
-                "\(busy.count) worktrees are in use — Delete anyway? Their tabs close and locks are cleared first.",
+                "\(busy.count) worktrees are in use — Delete anyway? Their programs stop and locks are cleared first.",
                 font,
                 Theme.Color.textBody
             )
@@ -232,7 +232,7 @@ final class DeleteDialog {
                     .add(" is locked (\(why)) — Delete anyway? The lock is cleared first.", font, Theme.Color.textBody)
             case .drakkarTab:
                 text.add(name, mono, Theme.Color.textPrimary)
-                    .add(" is open in a tab — Delete anyway? The tab closes first.", font, Theme.Color.textBody)
+                    .add(" is open in a tab — Delete anyway? Its programs stop first.", font, Theme.Color.textBody)
             default:
                 text.add("An agent is working in ", font, Theme.Color.textBody)
                     .add(name, mono, Theme.Color.textPrimary)
@@ -402,12 +402,22 @@ final class DeleteDialog {
                         color: claude ? Theme.Color.accent : Theme.Color.textMuted
                     ),
                     facts.workspace.name,
-                    facts.agentBusy ? "tab closes, \(claude ? "claude" : "shell") stops" : "tab closes",
+                    Self.note(claude: claude, busy: facts.agentBusy),
                     color: facts.agentBusy ? Theme.Color.statusWaiting : Theme.Color.textMuted
                 )
             )
         }
         return rows
+    }
+
+    /// What happens to the agent's tab: claude keeps its last screen, a shell's tab closes.
+    private static func note(claude: Bool, busy: Bool) -> String {
+        switch (claude, busy) {
+        case (true, true): "claude stops · last screen stays"
+        case (true, false): "last screen stays"
+        case (false, true): "tab closes, shell stops"
+        case (false, false): "tab closes"
+        }
     }
 
     /// What happens to the branch with the current ticks.
@@ -475,7 +485,7 @@ final class DeleteDialog {
                         color: claude ? Theme.Color.accent : Theme.Color.textMuted
                     ),
                     member.removed.name,
-                    member.agentBusy ? "tab closes, \(claude ? "claude" : "shell") stops" : "tab closes",
+                    Self.note(claude: claude, busy: member.agentBusy),
                     color: member.agentBusy ? Theme.Color.statusWaiting : Theme.Color.textMuted
                 )
             )

@@ -347,6 +347,28 @@ struct LinkedWorkspaceCreationTests {
         #expect(frontend.workspaces.isEmpty)
     }
 
+    @Test("Delete both keeps the claude of every member, in its own project and under its own name")
+    func deleteBothRetiresAgents() async throws {
+        let repos = try await TwoRepositories()
+        let (backend, frontend) = await repos.open()
+        await backend.newWorkspace(repos.request())
+        await backend.refreshGit()
+        await frontend.refreshGit()
+        let primary = try #require(linkedModel(in: backend))
+        let member = try #require(linkedModel(in: frontend))
+        let backendTab = backend.addTab(in: primary.path, kind: .claude, start: nil)
+        let frontendTab = frontend.addTab(in: member.path, kind: .claude, start: nil)
+        let review = repos.center.store(for: backend)
+        await review.beginDelete(primary)
+        await review.runLinkedDelete(.deleteBoth, choice: try deleteFacts(review).defaultChoice)
+        #expect(!repos.exists(repos.linkFolder("ws-1", "frontend")))
+        #expect(!repos.exists(repos.linkFolder("ws-1", "backend")))
+        #expect(backend.tabs.contains { $0 === backendTab })
+        #expect(frontend.tabs.contains { $0 === frontendTab })
+        #expect(backendTab.retirement?.title == "\(primary.name) deleted")
+        #expect(frontendTab.retirement?.title == "\(member.name) deleted")
+    }
+
     @Test("Delete both closes the tabs of every member before the first one is removed")
     func deleteBothClosesTabsFirst() async throws {
         let repos = try await TwoRepositories()

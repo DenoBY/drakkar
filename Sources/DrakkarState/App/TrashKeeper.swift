@@ -122,7 +122,8 @@ final class TrashKeeper {
 extension AppStore {
     /// Brings back everything one Delete put in the trash and links a linked workspace's members again.
     ///
-    /// No tabs open: the user picks up the workspace from the sidebar.
+    /// Closed tabs do not open again: the user picks up the workspace from the sidebar. Agents kept with
+    /// their last screens belong to it again, stopped.
     ///
     /// - Returns: The worktrees that stayed in the trash, with why; `nil` when the batch is purged or
     ///   being restored already.
@@ -133,6 +134,7 @@ extension AppStore {
         for root in Set(kept.records.map(\.projectRoot)) {
             await project(at: URL(filePath: root, directoryHint: .isDirectory))?.refreshGit()
         }
+        restoreRetiredTabs(in: kept.records.map { URL(filePath: $0.originalPath, directoryHint: .isDirectory) })
         return failures
     }
 }

@@ -310,12 +310,13 @@ struct AgentWorkspaceToolsTests {
 
     // MARK: - Merged children
 
-    @Test("A merged, clean child whose agent stopped is removed with Undo; Undo brings it back")
+    @Test("A merged, clean child whose agent stopped is removed with Undo, its agent kept; Undo brings it back")
     func removesMergedChild() async throws {
         let fixture = try await parentOnDisk()
         let project = fixture.project
         let child = try await child(fixture)
         let path = child.path
+        let tab = try #require(project.tabs(for: child).first)
         try await commitAndMerge(child, into: fixture)
         try stopAgent(of: child, in: fixture)
         #expect(await eventuallyOnDisk { project.notice != nil })
@@ -327,12 +328,17 @@ struct AgentWorkspaceToolsTests {
             return
         }
         #expect(title == "form merged into login-redirect · removed")
+        #expect(tab.retirement?.title == "form merged into login-redirect and deleted")
         // The branch goes only at the purge.
         #expect(try await fixture.disk.git("branch", "--list", "feature/form", in: fixture.disk.repo()) != "")
 
         await project.undoMergedRemoval(undo)
         #expect(fixture.disk.exists(path))
-        #expect(project.workspaces.contains { PathKey.normalized($0.path) == PathKey.normalized(path) })
+        let restored = try #require(
+            project.workspaces.first { PathKey.normalized($0.path) == PathKey.normalized(path) }
+        )
+        #expect(project.tabs(for: restored).contains { $0 === tab })
+        #expect(tab.agentPane?.status == .stopped)
     }
 
     @Test("A renamed child's marker takes the new branch, and the child is still removed once merged")

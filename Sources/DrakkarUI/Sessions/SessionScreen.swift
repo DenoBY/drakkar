@@ -155,7 +155,7 @@ final class SessionScreen: Panel, TranscriptViewDelegate, NSTextFieldDelegate {
             continueButton.isEnabled = true
         } else {
             continueButton.title = "Continue"
-            continueButton.toolTip = row.continueProblem ?? "Continue this conversation in a new tab (claude --resume)"
+            continueButton.toolTip = row.continueProblem ?? continueHint(row)
             continueButton.isEnabled = row.continueProblem == nil
         }
         if case .removedWorkspace(let name) = row.place {
@@ -267,6 +267,14 @@ final class SessionScreen: Panel, TranscriptViewDelegate, NSTextFieldDelegate {
 
     private func fork() {
         store.fork(store.row(of: viewer.summary))
+    }
+
+    /// Where Continue resumes: a new tab, in the main checkout for a removed workspace.
+    private func continueHint(_ row: SessionRow) -> String {
+        guard case .removedWorkspace(let name) = row.place else {
+            return "Continue this conversation in a new tab (claude --resume)"
+        }
+        return "claude --resume in a new tab, in \(store.project.mainName): workspace \(name) was removed"
     }
 
     private func continueOrGo() {

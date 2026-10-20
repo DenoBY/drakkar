@@ -109,7 +109,8 @@ extension ReviewStore {
             return
         }
         closeDialog()
-        closeTabs(in: fresh.linkedMembers.flatMap(\.snapshot.members) + fresh.snapshot.members, app: app)
+        let members = fresh.linkedMembers.flatMap(\.snapshot.members) + fresh.snapshot.members
+        retireTabs(in: members, app: app)
         // The link goes first: a member that a failed step keeps is an ordinary workspace from then on.
         await app.unlink(link.id)
         var memberNotice: ReviewNotice?
@@ -138,18 +139,19 @@ extension ReviewStore {
             )
         }
         if notice == nil { notice = memberNotice }
+        // A member that stayed keeps its agents, stopped.
+        app.restoreRetiredTabs(in: members.map(\.path))
     }
 
-    /// Closes every tab in `worktrees`, in whichever open project holds it.
+    /// Retires every tab in `worktrees`, in whichever open project holds it: agents keep their last
+    /// screens, each strip naming its own copy.
     ///
     /// Done for all members before the first step: the primary's claude writes into the other
     /// members through `--add-dir`, so it must not run while any of them is torn down.
-    private func closeTabs(in worktrees: [RemovedWorktree], app: AppStore) {
+    private func retireTabs(in worktrees: [RemovedWorktree], app: AppStore) {
         let keys = Set(worktrees.map { PathKey.normalized($0.path) })
         for store in app.projects {
-            for tab in store.tabs where keys.contains(PathKey.normalized(tab.workspacePath)) {
-                store.removeTab(tab)
-            }
+            store.retireTabs(at: keys, mergedInto: nil)
         }
     }
 

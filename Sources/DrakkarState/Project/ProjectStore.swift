@@ -251,7 +251,7 @@ package final class ProjectStore: Identifiable {
 
     /// The terminal tabs of a copy in strip order, open or in the background.
     ///
-    /// A tab kept after its workspace was merged and deleted belongs to no copy any more: it holds no row.
+    /// A tab kept after its workspace was deleted belongs to no copy any more: it holds no row.
     package func tabs(for workspace: WorkspaceModel) -> [TabModel] {
         tabs.filter { $0.workspacePath == workspace.path && $0.content == .panes && $0.retirement == nil }
     }

@@ -57,6 +57,13 @@ final class ListedSessions: SessionStore, Sendable {
         if let hook { await hook() }
         renames.withLock { $0.append("\(session.id)=\(title)") }
     }
+
+    /// The sessions whose transcripts moved, with the folder each moved to.
+    let moves = Mutex<[String]>([])
+
+    func moveTranscript(of sessionID: String, from source: URL, to destination: URL) async throws(SessionStoreError) {
+        moves.withLock { $0.append("\(sessionID)=\(destination.path(percentEncoded: false))") }
+    }
 }
 
 /// An app store on fakes whose sessions come from ``ListedSessions``.
@@ -310,11 +317,9 @@ struct SessionListingTests {
         }
     }
 
-    @Test("A removed workspace cannot be continued; a live session continues in its own tab")
+    @Test("A removed workspace's session can be continued; a live session continues in its own tab")
     func continueProblems() {
-        #expect(
-            row(summary("a"), place: .removedWorkspace(name: "ws-3")).continueProblem == "Workspace ws-3 was removed"
-        )
+        #expect(row(summary("a"), place: .removedWorkspace(name: "ws-3")).continueProblem == nil)
         #expect(row(summary("a"), live: true).continueProblem != nil)
         #expect(row(summary("a")).continueProblem == nil)
         #expect(row(summary("a", branch: nil), place: .removedWorkspace(name: "ws-3")).branch == "ws-3")
@@ -609,5 +614,24 @@ struct SessionsStoreTests {
         // A folder that is gone falls back to the workspace itself.
         project.reopen(summary("c", in: harness.folder(".worktrees/ws-1/gone")), as: .continuing)
         #expect(workspaceTab.orderedPanes.last?.directory == workspace.path)
+    }
+
+    @Test("Continue of a removed workspace's session moves its transcript and resumes it in main; Fork does nothing")
+    func continueRemoved() async throws {
+        let harness = SessionsHarness()
+        let project = await harness.open()
+        let removed = summary("d", in: harness.folder(".worktrees/ws-9"))
+        let before = project.tabs.count
+        project.reopen(removed, as: .fork)
+        #expect(project.tabs.count == before)
+
+        project.reopen(removed, as: .continuing)
+        #expect(await eventually { project.tabs.count == before + 1 })
+        #expect(harness.sessions.moves.withLock { $0 } == ["d=\(project.main.path.path(percentEncoded: false))"])
+        let tab = try #require(project.activeTab)
+        #expect(tab.workspacePath == project.main.path)
+        let pane = try #require(tab.agentPane)
+        #expect(pane.directory == project.main.path)
+        #expect(await eventually { pane.command?.command?.contains("--resume d") == true })
     }
 }

@@ -39,6 +39,9 @@ private final class GatedSessions: SessionStore, Sendable {
     func rename(_ session: SessionSummary, to title: String) async throws(SessionStoreError) {
         try await inner.rename(session, to: title)
     }
+    func moveTranscript(of sessionID: String, from source: URL, to destination: URL) async throws(SessionStoreError) {
+        try await inner.moveTranscript(of: sessionID, from: source, to: destination)
+    }
 }
 
 extension DiskWorkspaces {
