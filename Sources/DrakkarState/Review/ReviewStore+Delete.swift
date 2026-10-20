@@ -513,15 +513,26 @@ extension ReviewStore {
         try await context.snapshot(of: path, mergedTip: mergedTip)
     }
 
-    /// Closes the tabs of every worktree of the removal, runs the steps and tells what happened; true when
-    /// the target is gone.
+    /// Takes the tabs of every worktree of the removal, runs the steps and tells what happened.
     ///
     /// The folders go to the trash under `batch`, where Undo finds them until the purge; Undo links
     /// the members of `link` again. A branch `choice` deletes with `-D` only because its tip was
     /// verified merged goes at the purge only while its merge target still holds it.
     ///
-    /// The tab of the pane `retiring` names, an agent that merged its own workspace with delete, stays
-    /// with that agent's last screen (``ProjectStore/retire(_:in:as:)``); its claude ends.
+    /// Every agent of those tabs stays with its last screen, its claude ended
+    /// (``ProjectStore/retireTabs(at:mergedInto:batch:)``); the strip names `mergedInto` after a merge. When a folder
+    /// stays, its agents are stopped claudes there again.
+    ///
+    /// - Parameters:
+    ///   - steps: The removal plan.
+    ///   - workspace: The worktree removed.
+    ///   - snapshot: What the removal read.
+    ///   - choice: What the user confirmed and what happens to the branch.
+    ///   - batch: The trash batch Undo brings back.
+    ///   - link: The linked workspace whose members Undo links again.
+    ///   - mergedInto: Where the branch was merged before; `nil` for a Delete without a merge.
+    ///   - caller: The agent that asked for the removal; the removal then stops when an agent there works.
+    /// - Returns: True when the target is gone.
     @discardableResult
     func executeRemoval(
         _ steps: [RemovalStep],
@@ -530,7 +541,8 @@ extension ReviewStore {
         choice: RemovalChoice,
         batch: UUID = UUID(),
         link: WorkspaceLink? = nil,
-        retiring caller: String? = nil
+        mergedInto: MergeTarget? = nil,
+        askedBy caller: String? = nil
     ) async -> Bool {
         guard let project, isCurrent(workspace) else { return false }
         // A merged workspace's agent files go to its base before the folder does; an unmerged one's go with
@@ -548,15 +560,16 @@ extension ReviewStore {
             return false
         }
         // Read before anything goes: the target is the parent's branch while the parent is listed.
-        let mergedInto = snapshot.forcesVerifiedTip(choice) ? mergeTarget(of: workspace).branch : nil
+        let verifiedIn = snapshot.forcesVerifiedTip(choice) ? mergeTarget(of: workspace).branch : nil
         let keys = Set(snapshot.members.map { PathKey.normalized($0.path) })
-        // An agent's Delete has no dialog that agreed to stop one: read right before the tabs close, as
-        // a prompt typed since the checks would start a turn there.
+        // An agent's Delete has no dialog that agreed to stop one: read right before the tabs retire and
+        // their agents end, as a prompt typed since the checks would start a turn there.
         if caller != nil, Self.hasWorkingAgent(in: project.tabs, at: keys) {
             notice = .failure(title: "Merged; \(workspace.name) kept", detail: "An agent in it is working.")
             return false
         }
-        let retired = closeTabs(in: keys, of: workspace, retiring: caller)
+        // Agents must not keep running in folders that are about to disappear; their last screens stay.
+        project.retireTabs(at: keys, mergedInto: mergedInto, batch: batch)
         for copy in project.copies where keys.contains(PathKey.normalized(copy.path)) {
             if target === copy { pick(project.main) }
             forget(copyAt: copy.path)
@@ -566,7 +579,7 @@ extension ReviewStore {
         let result = await project.removeWorktrees(
             plan: steps,
             preferences: preferences,
-            trash: TrashRequest(root: project.worktreeLayout?.root, batch: batch, mergedInto: mergedInto)
+            trash: TrashRequest(root: project.worktreeLayout?.root, batch: batch, mergedInto: verifiedIn)
         )
         project.app?.trash.keep(result.trashed, batch: batch, link: link)
         await project.refreshGit()
@@ -575,8 +588,8 @@ extension ReviewStore {
             name: workspace.name,
             undo: result.trashed.isEmpty ? nil : DeleteUndo(batch: batch, name: workspace.name)
         )
-        // The folder stayed: the agent's pane is an exited claude there, which Restart brings back.
-        if !gone { retired?.retirement = nil }
+        // A folder that stayed keeps its agents, stopped.
+        project.app?.restoreRetiredTabs(batch: batch, in: snapshot.members.map(\.path))
         return gone
     }
 
@@ -587,34 +600,9 @@ extension ReviewStore {
         }
     }
 
-    /// Closes the tabs in the folders a removal takes: agents must not keep running in folders that are
-    /// about to disappear. The tab of `caller`'s pane stays with its last screen, its claude ended.
-    ///
-    /// - Returns: The pane kept so; `nil` when none was.
-    private func closeTabs(in keys: Set<String>, of workspace: WorkspaceModel, retiring caller: String?) -> PaneModel? {
-        guard let project else { return nil }
-        let retirement = PaneRetirement(
-            workspace: workspace.name,
-            target: mergeTarget(of: workspace).name,
-            date: Date()
-        )
-        var retired: PaneModel?
-        for tab in project.tabs where keys.contains(PathKey.normalized(tab.workspacePath)) {
-            guard let caller, let pane = tab.orderedPanes.first(where: { $0.agentID == caller })
-            else {
-                project.removeTab(tab)
-                continue
-            }
-            project.retire(pane, in: tab, as: retirement)
-            center?.endAgent?(project, pane)
-            retired = pane
-        }
-        return retired
-    }
-
     /// Undo on a Delete notice: moves the folders back from the trash and refreshes the projects.
     ///
-    /// Teardown already ran and is not undone; tabs do not reopen.
+    /// Teardown already ran and is not undone; closed tabs do not reopen, retired agents come back stopped.
     package func undoDelete(_ undo: DeleteUndo) async {
         guard let app = project?.app else { return }
         guard let failures = await app.undoDelete(undo.batch) else {
@@ -695,7 +683,7 @@ extension ReviewStore {
     }
 
     static func teardownMessage(_ outcome: SetupOutcome) -> String {
-        let anyway = "the folder, the branch and the tab were removed anyway."
+        let anyway = "the folder and the branch were removed anyway."
         switch outcome {
         case .finished(let result):
             let output = (result.stderrText + "\n" + result.stdoutText)

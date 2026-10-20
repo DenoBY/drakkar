@@ -102,7 +102,9 @@ extension ProjectStore {
         case .main, .elsewhere:
             openClaudeTab(in: main.path, directory: folder(or: main.path), start: start)
         case .removedWorkspace:
-            return
+            // Its folder is gone: the main checkout takes the conversation on, `--resume` finds it from there.
+            guard reopen == .continuing else { return }
+            openClaudeTab(in: main.path, directory: main.path, start: start)
         }
     }
 

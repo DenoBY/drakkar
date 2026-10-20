@@ -218,7 +218,8 @@ extension ProjectStore {
     /// - Parameter foreground: What runs in the focused pane's terminal.
     package func requestCloseFocusedPane(_ foreground: PaneForeground) {
         guard dialog == nil, let tab = activeTab else { return }
-        guard let pane = tab.focusedPane else {
+        // A retired tab goes whole, as its strip's Close tab does: nothing in it runs.
+        guard let pane = tab.focusedPane, tab.retirement == nil else {
             requestClose(tab)
             return
         }
@@ -483,23 +484,6 @@ extension ProjectStore {
         app?.scheduleSave()
     }
 
-    /// Keeps `tab` after its own workspace was merged and deleted at its agent's request: the agent's
-    /// pane stays with its last screen under `retirement`, the tab's other panes close with the folder.
-    ///
-    /// Nothing runs there again: no Restart, no shell, and the tab is not saved for the next launch.
-    func retire(_ pane: PaneModel, in tab: TabModel, as retirement: PaneRetirement) {
-        for other in tab.orderedPanes where other !== pane {
-            dropQuestions(aboutPane: other.id)
-            app?.agentsStopped([other])
-            _ = tab.remove(other.id)
-        }
-        app?.agentsStopped([pane])
-        pane.retirement = retirement
-        pane.claudeStatus = nil
-        tab.focusedPaneID = pane.id
-        app?.scheduleSave()
-    }
-
     private func activateNeighbor(of tab: TabModel) {
         let open = openTabs
         guard let index = open.firstIndex(where: { $0 === tab }) else {
@@ -628,12 +612,16 @@ extension ProjectStore {
 
     /// The terminal asks to close the pane: a shell exited, or a key was pressed after claude exited.
     package func paneRequestedClose(_ pane: PaneModel) {
-        // The shell a retired claude was typed in exits too: the strip stays until Close tab.
-        guard pane.retirement == nil, let tab = tabs.first(where: { $0.panes[pane.id] === pane }) else { return }
+        guard let tab = tabs.first(where: { $0.panes[pane.id] === pane }) else { return }
+        if pane.retirement != nil {
+            // ↵ under a retired agent's strip means Resume, as the strip says. The shell a retired claude
+            // was typed in exits too: its strip stays until Resume or Close tab.
+            if pane.kind == .claude, !pane.isInShell, pane.exit != nil { Task { await resumeRetired(pane) } }
+            return
+        }
         if pane.kind == .claude, !pane.isInShell {
-            // ↵ under the exit strip means Restart, as the strip says; under a retired agent's strip it
-            // does nothing, so a stray Return keeps the last answer.
-            if pane.exit != nil, pane.retirement == nil { restart(pane) }
+            // ↵ under the exit strip means Restart, as the strip says.
+            if pane.exit != nil { restart(pane) }
             return
         }
         removePane(pane, from: tab)

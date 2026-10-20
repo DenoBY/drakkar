@@ -9,9 +9,9 @@ import Foundation
 /// The first New workspace of the project asks "Set up workspaces for shop?"; Nothing to set up makes
 /// the workspace and marks the project, so the last ⌘N makes one without asking.
 ///
-/// Delete moves the worktree folder to the trash: git keeps the entry, marked `drakkar-trashed` and
-/// prunable, and the branch until the trash is purged (Undo lasts two minutes), so the scenario checks
-/// the trash rather than waiting for the purge.
+/// Delete keeps the claude's tab with its last screen and moves the worktree folder to the trash: git
+/// keeps the entry, marked `drakkar-trashed` and prunable, and the branch until the trash is purged (Undo
+/// lasts two minutes), so the scenario checks the trash rather than waiting for the purge.
 enum WorkspaceScenario {
     static let name = "fix-login"
 
@@ -198,10 +198,11 @@ enum WorkspaceScenario {
                 "no \(name) row in the sidebar",
                 got: "the row"
             )
+            let left = project.tabs.filter { same($0.workspacePath, made.path) }
             try s.check(
-                !project.tabs.contains { same($0.workspacePath, made.path) },
-                "the workspace's tab closed",
-                got: "still open"
+                !left.isEmpty && left.allSatisfy { $0.retirement != nil && $0.agentPane != nil },
+                "the workspace's claude kept with its last screen",
+                got: left.isEmpty ? "the tab closed" : "a live tab"
             )
             try await requireTrashed(made.path, branch: branch, repo: repo, commonDir: commonDir, s: s)
         }

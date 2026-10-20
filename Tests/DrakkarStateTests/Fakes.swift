@@ -559,6 +559,13 @@ final class FakeSessions: SessionStore, Sendable {
     func liveSessions() async -> [LiveSession] { live.withLock { $0 } }
     func liveSessionUpdates() -> AsyncStream<[LiveSession]> { AsyncStream { _ in } }
     func rename(_ session: SessionSummary, to title: String) async throws(SessionStoreError) {}
+
+    /// Sessions whose transcript is nowhere; every other one has one.
+    let lostTranscripts = Mutex<Set<String>>([])
+
+    func hasTranscript(ofSession sessionID: String) async -> Bool {
+        !lostTranscripts.withLock { $0.contains(sessionID) }
+    }
 }
 
 final class FakeSettings: SettingsStore, Sendable {

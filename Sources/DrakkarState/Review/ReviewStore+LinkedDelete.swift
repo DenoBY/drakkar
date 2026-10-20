@@ -109,12 +109,13 @@ extension ReviewStore {
             return
         }
         closeDialog()
-        closeTabs(in: fresh.linkedMembers.flatMap(\.snapshot.members) + fresh.snapshot.members, app: app)
+        // One batch for every member: one Undo brings the whole linked workspace back.
+        let batch = UUID()
+        let members = fresh.linkedMembers.flatMap(\.snapshot.members) + fresh.snapshot.members
+        retireTabs(in: members, batch: batch, app: app)
         // The link goes first: a member that a failed step keeps is an ordinary workspace from then on.
         await app.unlink(link.id)
         var memberNotice: ReviewNotice?
-        // One batch for every member: one Undo brings the whole linked workspace back.
-        let batch = UUID()
         for (member, steps) in zip(fresh.linkedMembers, plans.dropLast()) {
             let result = await removeMember(member, steps: steps, app: app, batch: batch)
             app.trash.keep(result.trashed, batch: batch, link: link)
@@ -138,18 +139,19 @@ extension ReviewStore {
             )
         }
         if notice == nil { notice = memberNotice }
+        // A member that stayed keeps its agents, stopped.
+        app.restoreRetiredTabs(batch: batch, in: members.map(\.path))
     }
 
-    /// Closes every tab in `worktrees`, in whichever open project holds it.
+    /// Retires every tab in `worktrees`, in whichever open project holds it: agents keep their last
+    /// screens, each strip naming its own copy.
     ///
     /// Done for all members before the first step: the primary's claude writes into the other
     /// members through `--add-dir`, so it must not run while any of them is torn down.
-    private func closeTabs(in worktrees: [RemovedWorktree], app: AppStore) {
+    private func retireTabs(in worktrees: [RemovedWorktree], batch: UUID, app: AppStore) {
         let keys = Set(worktrees.map { PathKey.normalized($0.path) })
         for store in app.projects {
-            for tab in store.tabs where keys.contains(PathKey.normalized(tab.workspacePath)) {
-                store.removeTab(tab)
-            }
+            store.retireTabs(at: keys, mergedInto: nil, batch: batch)
         }
     }
 

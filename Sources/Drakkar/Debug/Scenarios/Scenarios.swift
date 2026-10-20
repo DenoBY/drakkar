@@ -30,6 +30,7 @@ enum Scenarios {
         ("workspace-settings", WorkspaceSettingsScenario.scenario),
         ("agent-copy-files", AgentCopyFilesScenario.scenario),
         ("merge-tool", MergeToolScenario.scenario),
+        ("retired-tab", RetiredTabScenario.scenario),
         ("waiting-agents", WaitingAgentsScenario.scenario),
         ("tools-notice", ToolsNoticeScenario.scenario),
     ])

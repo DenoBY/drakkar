@@ -34,23 +34,36 @@ package struct PaneExit: Sendable, Hashable {
     package var date: Date
 }
 
-/// An agent pane whose own workspace was merged and deleted at its request: its claude ended, the last
-/// screen stays until the tab is closed.
+/// An agent pane whose workspace was deleted, merged first or not: its claude ended, the last screen
+/// stays until the tab is closed or the conversation resumes in another folder.
 package struct PaneRetirement: Sendable, Hashable {
-    /// The workspace's name, `ring-buffer`.
+    /// The name of the deleted copy, `ring-buffer`.
     package var workspace: String
-    /// The branch it went into, `main`.
-    package var target: String
+    /// Where its branch went before it was deleted; `nil` for a Delete without a merge.
+    package var mergedInto: MergeTarget?
     package var date: Date
+    /// The trash batch of the removal: its Undo, or its stop, gives back only the agents it retired.
+    package var batch: UUID
 
-    package init(workspace: String, target: String, date: Date) {
+    package init(workspace: String, mergedInto: MergeTarget?, date: Date, batch: UUID) {
         self.workspace = workspace
-        self.target = target
+        self.mergedInto = mergedInto
         self.date = date
+        self.batch = batch
     }
 
-    /// `ring-buffer merged into main and deleted`, the strip's title.
-    package var title: String { "\(workspace) merged into \(target) and deleted" }
+    /// `ring-buffer merged into main and deleted` or `docs-update deleted`, the strip's title.
+    package var title: String { "\(workspace) \(note)" }
+
+    /// `merged into main and deleted` or `deleted`, the tab's dot says it.
+    package var note: String {
+        mergedInto.map { "merged into \($0.name) and deleted" } ?? "deleted"
+    }
+
+    /// The word next to the dot: `merged` or `deleted`.
+    package var word: String {
+        mergedInto == nil ? "deleted" : "merged"
+    }
 }
 
 /// Why `claude` could not start in a pane.
@@ -64,7 +77,8 @@ package struct ClaudeMissing: Sendable, Hashable {
 package final class PaneModel: Identifiable {
     package let id: UUID
     package internal(set) var kind: AgentKind
-    package let directory: URL
+    /// The folder the pane's program starts in; a retired agent's Resume moves it.
+    package internal(set) var directory: URL
     /// Status from the agent's hooks; shells stay idle.
     package internal(set) var status: AgentStatus = .idle
     /// From launch until the agent's first hook event: the row says "starting".
@@ -115,7 +129,8 @@ package final class PaneModel: Identifiable {
     package internal(set) var exit: PaneExit?
     /// When the terminal last refused to start in the pane; `nil` while it runs or has not tried yet.
     package internal(set) var startFailure: Date?
-    /// Set once the pane's own workspace was merged and deleted: nothing runs or starts here again.
+    /// Set once the pane's workspace was deleted: nothing runs or starts in its folder again, only Resume
+    /// in another one.
     package internal(set) var retirement: PaneRetirement?
     /// True while a `claude` the user typed in the pane's shell reports through the hooks: the pane
     /// shows an agent, but its process is still the shell.
@@ -166,7 +181,7 @@ package final class PaneModel: Identifiable {
 
     /// The word next to the dot.
     package var statusWord: String {
-        if retirement != nil { return "merged" }
+        if let retirement { return retirement.word }
         if claudeMissing != nil { return displayStatus.word }
         if isRefusedAgent { return "not started" }
         return isStarting ? "starting" : displayStatus.word

@@ -310,7 +310,7 @@ private final class MergeDialog {
         let name = facts.workspace.name
         if deleteAfter {
             return losses.isEmpty
-                ? ("Removes the folder, the branch and the ✻ \(name) tab.", Theme.Color.textMuted)
+                ? ("Removes the folder and the branch; ✻ \(name) keeps its last screen.", Theme.Color.textMuted)
                 : ("Lost after the merge: " + losses.joined(separator: " and ") + ".", Theme.Color.statusWaiting)
         }
         // Drakkar removes an agent's workspace whose branch is wholly merged once nothing there can be

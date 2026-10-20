@@ -101,14 +101,21 @@ struct MergeWorkspaceToolTests {
         #expect(target == "main")
     }
 
-    @Test("delete: true deletes the merged workspace, its branch and its tab")
+    @Test("delete: true deletes the merged workspace and its branch; its agent keeps its last screen")
     func mergedAndDeleted() async throws {
         let fixture = try await fixture()
+        // A claude typed in the workspace's shell: its first event makes the pane an agent's.
+        fixture.disk.app.handle(HookEvent(name: .sessionStart, sessionID: "ws", agentID: fixture.ownAgent))
+        let shell = fixture.project.addTab(in: fixture.workspace.path, kind: .shell, start: nil)
         let result = await merge(fixture, ["workspace": .string(fixture.name), "delete": true])
         #expect(!result.isError, "\(result.text)")
-        #expect(result.text.contains("Deleted \(fixture.workspace.name) with its branch and tab."))
+        #expect(result.text.contains("Deleted \(fixture.workspace.name) with its branch."))
         #expect(!fixture.disk.exists(fixture.workspace.path))
         #expect(fixture.project.tabs(for: fixture.workspace).isEmpty)
+        let tab = try #require(fixture.project.tabs.first { $0.workspacePath == fixture.workspace.path })
+        #expect(tab.retirement?.title == "\(fixture.workspace.name) merged into main and deleted")
+        #expect(tab.agentPane?.agentID == fixture.ownAgent)
+        #expect(!fixture.project.tabs.contains { $0 === shell })
         #expect(read("work.txt", in: fixture.repo) == "work\n")
         guard case .merged(_, _, _, _, true, _, _, _, _)? = fixture.review.notice else {
             Issue.record(
@@ -534,7 +541,7 @@ struct MergeWorkspaceToolTests {
         let second = await merge(fixture, ["workspace": .string(fixture.name), "delete": true])
         #expect(!second.isError, "\(second.text)")
         #expect(second.text.contains("Carried 1 agent file into main."))
-        #expect(second.text.contains("Deleted \(fixture.workspace.name) with its branch and tab."))
+        #expect(second.text.contains("Deleted \(fixture.workspace.name) with its branch."))
         #expect(read(Self.skill, in: fixture.repo) == "one\nboth\nthree\nfour\n")
         #expect(try await head(fixture.repo, disk) == mainHead)
         #expect(!disk.exists(path))
@@ -621,7 +628,9 @@ struct MergeWorkspaceToolTests {
         #expect(read("work.txt", in: fixture.repo) == "work\n")
     }
 
-    @Test("A workspace's agent merges and deletes its child workspace at once, into its own branch")
+    @Test(
+        "A workspace's agent merges and deletes its child workspace at once, into its own branch; the child's agent resumes there"
+    )
     func childWorkspace() async throws {
         let fixture = try await fixture()
         let task: LSPAny = ["task": "Do the form", "name": "form", "type": "feature"]
@@ -636,17 +645,26 @@ struct MergeWorkspaceToolTests {
         try fixture.disk.write("form.txt", "form\n", in: child.path)
         try await fixture.disk.commitAll("form", in: child.path)
         await refresh(fixture.project)
-        if let pane = fixture.project.tabs(for: child).first?.agentPane {
-            fixture.disk.app.handle(HookEvent(name: .stop, sessionID: "child", agentID: pane.agentID))
-        }
+        let childTab = try #require(fixture.project.tabs(for: child).first)
+        let childAgent = try #require(childTab.agentPane)
+        fixture.disk.app.handle(HookEvent(name: .stop, sessionID: "child", agentID: childAgent.agentID))
         let childName = fixture.broker.id(of: child, in: fixture.project)
 
         let result = await merge(fixture, ["workspace": .string(childName), "delete": true], by: fixture.ownAgent)
         #expect(!result.isError, "\(result.text)")
         #expect(result.text.hasPrefix("Merged \(child.name) into \(try #require(fixture.workspace.branch))"))
-        #expect(result.text.contains("Deleted \(child.name) with its branch and tab."))
+        #expect(result.text.contains("Deleted \(child.name) with its branch."))
         #expect(read("form.txt", in: fixture.workspace.path) == "form\n")
         #expect(read("form.txt", in: fixture.repo) == nil)
         #expect(!fixture.disk.exists(child.path))
+        let parent = BranchName.withoutType(try #require(fixture.workspace.branch))
+        #expect(childAgent.retirement?.title == "\(child.name) merged into \(parent) and deleted")
+
+        // Resume goes on in the folder the child merged into, and the tab is the parent's now.
+        fixture.project.paneExited(childAgent, code: 129)
+        await fixture.project.resumeRetired(childAgent)
+        #expect(childAgent.retirement == nil)
+        #expect(childAgent.directory == fixture.workspace.path)
+        #expect(fixture.project.tabs(for: fixture.workspace).contains { $0 === childTab })
     }
 }

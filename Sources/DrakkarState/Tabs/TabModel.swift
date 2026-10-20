@@ -35,8 +35,9 @@ package struct CustomTabContent: Sendable, Hashable {
 @Observable
 package final class TabModel: Identifiable {
     package let id: UUID
-    /// The working copy the tab's panes run in: the project root or a worktree.
-    package let workspacePath: URL
+    /// The working copy the tab's panes run in: the project root or a worktree; a retired agent's Resume
+    /// moves the tab to the folder it resumes in.
+    package internal(set) var workspacePath: URL
     package let content: TabContent
     /// Title the user gave the tab with Rename.
     package internal(set) var customTitle: String?
@@ -91,9 +92,12 @@ package final class TabModel: Identifiable {
         orderedPanes.first { $0.kind == .claude }
     }
 
-    /// Set when the tab's own workspace was merged and deleted: it keeps only its agent's last screen.
+    /// Set when the tab's workspace was deleted and none of its agents resumed since: it keeps only
+    /// their last screens and belongs to no copy.
     package var retirement: PaneRetirement? {
-        orderedPanes.lazy.compactMap(\.retirement).first
+        let panes = orderedPanes
+        guard panes.allSatisfy({ $0.retirement != nil }) else { return nil }
+        return panes.first?.retirement
     }
 
     func add(_ pane: PaneModel, beside target: UUID?, axis: SplitAxis) {
@@ -161,8 +165,10 @@ package final class TabModel: Identifiable {
 
     /// The tab as the next launch or ⇧⌘T opens it again; `nil` when none of its panes can be saved.
     var savedLayout: TabLayout? {
-        // Its process and folder are gone: the session is in Sessions, the tab does not come back.
-        guard retirement == nil, let content = tree?.layout({ panes[$0]?.persistedState }) else { return nil }
+        // Its processes and folder are gone: the sessions are in Sessions, the tab does not come back.
+        // An agent that did not resume with the others stays behind.
+        let saved = { (id: UUID) in self.panes[id].flatMap { $0.retirement == nil ? $0.persistedState : nil } }
+        guard retirement == nil, let content = tree?.layout(saved) else { return nil }
         return TabLayout(title: customTitle, content: content, inBackground: isOpen ? nil : true)
     }
 }

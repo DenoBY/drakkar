@@ -16,6 +16,8 @@ struct SessionRowActions {
     var open: (SessionRow) -> Void
     /// ★ / ☆, the row menu's Add to / Remove from favourites.
     var toggleFavourite: (SessionRow) -> Void
+    /// The name of the main checkout, where a session of a removed workspace continues.
+    var mainName: () -> String
 }
 
 /// The scrolling list of sessions by day: headings and rows drawn, buttons only on the selected row.
@@ -236,7 +238,8 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate {
             let place =
                 switch row.place {
                 case .workspace(let name, _): "workspace \(name)"
-                default: "your tab's folder"
+                case .removedWorkspace(let name): "\(actions.mainName()): workspace \(name) was removed"
+                case .main, .elsewhere: "your tab's folder"
                 }
             return [
                 ButtonSpec(title: "View", hint: "Read the conversation (↵)", key: "↵") { actions.view(row) },

@@ -68,7 +68,7 @@ package nonisolated enum SessionPlace: Sendable, Hashable {
     case main
     /// An agent workspace that still exists.
     case workspace(name: String, path: URL)
-    /// A workspace folder that is gone; the session can be read but not continued there.
+    /// A workspace folder that is gone; the session continues in the main checkout and cannot be forked.
     case removedWorkspace(name: String)
     /// Outside the project.
     case elsewhere
@@ -127,9 +127,7 @@ package nonisolated struct SessionRow: Sendable, Hashable, Identifiable {
 
     /// Why Continue cannot run, `nil` when it can.
     package var continueProblem: String? {
-        if case .removedWorkspace(let name) = place { return "Workspace \(name) was removed" }
-        if liveness.isLive { return "Running now; Fork starts a new conversation from it" }
-        return nil
+        liveness.isLive ? "Running now; Fork starts a new conversation from it" : nil
     }
 }
 

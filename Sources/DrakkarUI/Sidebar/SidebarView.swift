@@ -254,7 +254,7 @@ package final class StatusBarView: Surface {
         let reviewed =
             project.mode == .review ? project.reviewPosition.flatMap { project.workspace(at: $0.target) } : nil
         let workspace = reviewed ?? tab.map(project.workspace(of:)) ?? project.main
-        // A tab whose workspace was merged and deleted keeps its path; its branch is gone.
+        // A tab whose workspace was deleted keeps its path; its branch is gone.
         let retired = reviewed == nil ? tab.flatMap { $0.retirement == nil ? nil : $0 } : nil
         locationPath = Self.locationPath(
             of: retired?.workspacePath ?? workspace.path,

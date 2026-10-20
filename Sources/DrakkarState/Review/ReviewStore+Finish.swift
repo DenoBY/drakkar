@@ -226,7 +226,8 @@ extension ReviewStore {
     ///
     /// - Parameters:
     ///   - way: Merge commit, squash or rebase.
-    ///   - deleteAfter: Deletes the workspace, its branch and its tab after a clean merge.
+    ///   - deleteAfter: Deletes the workspace and its branch after a clean merge; its agents keep their last
+    ///     screens.
     package func runMerge(_ way: MergeWay, deleteAfter: Bool) async {
         guard case .merge(let facts) = dialog, let project, !isRunning, canMerge(facts.workspace) else { return }
         let generation = dialogGeneration
@@ -622,7 +623,8 @@ extension ReviewStore {
             of: workspace,
             snapshot: removal.snapshot,
             choice: choice,
-            retiring: asker.caller
+            mergedInto: facts.into,
+            askedBy: asker.caller
         ) {
             return .deleted
         }

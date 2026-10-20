@@ -310,6 +310,21 @@ struct SessionStoreTests {
         )
     }
 
+    @Test("A transcript is found in any folder of sessions, its own folder gone; an id that is not a UUID never is")
+    func hasTranscript() async throws {
+        let fixture = try Fixture()
+        let id = "6f1c7a3e-2b4d-4e8f-9a01-3c5d7e9f1a2b"
+        let line = Lines.user("u1", "Task", cwd: fixture.worktreePath, at: "2026-10-01T10:00:00.000Z")
+        try fixture.transcript(id, in: fixture.worktreePath, lines: [line])
+        try fixture.transcript("../escape", in: fixture.worktreePath, lines: ["{}"])
+        // The working directory is gone, as a deleted workspace's is.
+        try FileManager.default.removeItem(at: fixture.worktree)
+        let store = fixture.store()
+        #expect(await store.hasTranscript(ofSession: id))
+        #expect(!(await store.hasTranscript(ofSession: "0b1c7a3e-2b4d-4e8f-9a01-3c5d7e9f1a2b")))
+        #expect(!(await store.hasTranscript(ofSession: "../escape")))
+    }
+
     @Test("The liveness check sees this process and not a free pid")
     func processAlive() {
         #expect(ClaudeSessionStore.isProcessAlive(getpid()))

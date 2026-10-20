@@ -310,12 +310,13 @@ struct AgentWorkspaceToolsTests {
 
     // MARK: - Merged children
 
-    @Test("A merged, clean child whose agent stopped is removed with Undo; Undo brings it back")
+    @Test("A merged, clean child whose agent stopped is removed with Undo, its agent kept; Undo brings it back")
     func removesMergedChild() async throws {
         let fixture = try await parentOnDisk()
         let project = fixture.project
         let child = try await child(fixture)
         let path = child.path
+        let tab = try #require(project.tabs(for: child).first)
         try await commitAndMerge(child, into: fixture)
         try stopAgent(of: child, in: fixture)
         #expect(await eventuallyOnDisk { project.notice != nil })
@@ -327,12 +328,67 @@ struct AgentWorkspaceToolsTests {
             return
         }
         #expect(title == "form merged into login-redirect · removed")
+        #expect(tab.retirement?.title == "form merged into login-redirect and deleted")
         // The branch goes only at the purge.
         #expect(try await fixture.disk.git("branch", "--list", "feature/form", in: fixture.disk.repo()) != "")
 
         await project.undoMergedRemoval(undo)
         #expect(fixture.disk.exists(path))
-        #expect(project.workspaces.contains { PathKey.normalized($0.path) == PathKey.normalized(path) })
+        let restored = try #require(
+            project.workspaces.first { PathKey.normalized($0.path) == PathKey.normalized(path) }
+        )
+        #expect(project.tabs(for: restored).contains { $0 === tab })
+        #expect(tab.agentPane?.status == .stopped)
+    }
+
+    @Test("Of a child's two retired agents one resumes in the parent; its Delete and Undo touch only that one")
+    func mixedTabUndo() async throws {
+        let fixture = try await parentOnDisk()
+        let project = fixture.project
+        let parent = fixture.parent
+        let child = try await child(fixture)
+        let tab = try #require(project.tabs(for: child).first)
+        let first = try #require(tab.agentPane)
+        let second = try #require(project.split(.sideBySide, kind: .claude, in: tab))
+        fixture.disk.app.handle(HookEvent(name: .stop, sessionID: "second", agentID: second.agentID))
+        try await commitAndMerge(child, into: fixture)
+        try stopAgent(of: child, in: fixture)
+        #expect(await eventuallyOnDisk { first.retirement != nil && second.retirement != nil })
+        #expect(first.retirement?.title == "form merged into login-redirect and deleted")
+
+        project.paneExited(first, code: 129)
+        await project.resumeRetired(first)
+        #expect(first.retirement == nil)
+        #expect(first.directory == parent.path)
+        #expect(project.tabs(for: parent).contains { $0 === tab })
+        #expect(second.retirement != nil)
+        let list = { (agent: PaneModel) in
+            await fixture.broker.call(tool: DrakkarMCPTools.listWorkspaces, arguments: [:], agentID: agent.agentID)
+        }
+        #expect(!(await list(first).isError))
+        #expect(await list(second).isError)
+
+        let review = fixture.disk.center.store(for: project)
+        await review.beginDelete(parent)
+        var choice = try review.deleteDialog().defaultChoice
+        choice.confirmedLosingWork = true
+        await review.runDelete(choice: choice)
+        #expect(!fixture.disk.exists(parent.path))
+        #expect(first.retirement?.title == "login-redirect deleted")
+        guard case .deleted(_, _, _, _, let undo?) = review.notice else {
+            Issue.record("expected a deleted notice with Undo, got \(String(describing: review.notice))")
+            return
+        }
+
+        await review.undoDelete(undo)
+        #expect(fixture.disk.exists(parent.path))
+        #expect(first.retirement == nil)
+        #expect(first.status == .stopped)
+        #expect(second.retirement?.title == "form merged into login-redirect and deleted")
+        let restored = try #require(
+            project.workspaces.first { PathKey.normalized($0.path) == PathKey.normalized(parent.path) }
+        )
+        #expect(project.tabs(for: restored).contains { $0 === tab })
     }
 
     @Test("A renamed child's marker takes the new branch, and the child is still removed once merged")

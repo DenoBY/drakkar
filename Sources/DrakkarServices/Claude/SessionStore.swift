@@ -54,6 +54,10 @@ package protocol SessionStore: Sendable {
     ///
     /// - Throws: `SessionStoreError.emptyTitle`, or `.writeFailed`.
     func rename(_ session: SessionSummary, to title: String) async throws(SessionStoreError)
+
+    /// Tells whether the transcript of a session is anywhere among the agent's sessions, whatever folder
+    /// it ran in: `--resume` finds it in any of them. Reads only.
+    func hasTranscript(ofSession sessionID: String) async -> Bool
 }
 
 extension SessionStore {
@@ -529,6 +533,24 @@ package actor ClaudeSessionStore: SessionStore {
         let written = data.withUnsafeBytes { write(descriptor, $0.baseAddress, $0.count) }
         guard written == data.count else {
             throw .writeFailed(path: path, reason: written < 0 ? String(cString: strerror(errno)) : "short write")
+        }
+    }
+
+    // MARK: - Lookup
+
+    package nonisolated func hasTranscript(ofSession sessionID: String) async -> Bool {
+        await Self.hasTranscript(sessionID, in: home.projects)
+    }
+
+    /// True when a folder of `projects` holds `<id>.jsonl`.
+    @concurrent
+    private nonisolated static func hasTranscript(_ sessionID: String, in projects: URL) async -> Bool {
+        // The id names a file: anything but a UUID could reach outside the transcript folders.
+        guard UUID(uuidString: sessionID) != nil else { return false }
+        let manager = FileManager.default
+        let folders = (try? manager.contentsOfDirectory(at: projects, includingPropertiesForKeys: nil)) ?? []
+        return folders.contains { folder in
+            manager.fileExists(atPath: folder.appending(path: "\(sessionID).jsonl").path(percentEncoded: false))
         }
     }
 
