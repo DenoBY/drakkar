@@ -310,43 +310,19 @@ struct SessionStoreTests {
         )
     }
 
-    @Test("A transcript moves, with the folder beside it, to where sessions of the new working directory are")
-    func moveTranscript() async throws {
+    @Test("A transcript is found in any folder of sessions, its own folder gone; an id that is not a UUID never is")
+    func hasTranscript() async throws {
         let fixture = try Fixture()
         let id = "6f1c7a3e-2b4d-4e8f-9a01-3c5d7e9f1a2b"
         let line = Lines.user("u1", "Task", cwd: fixture.worktreePath, at: "2026-10-01T10:00:00.000Z")
-        let file = try fixture.transcript(id, in: fixture.worktreePath, lines: [line])
-        let source = file.deletingLastPathComponent()
-        try fixture.temp.write("{}\n", to: "claude/projects/\(fixture.folderName(fixture.worktreePath))/\(id)/a.jsonl")
+        try fixture.transcript(id, in: fixture.worktreePath, lines: [line])
+        try fixture.transcript("../escape", in: fixture.worktreePath, lines: ["{}"])
         // The working directory is gone, as a deleted workspace's is.
         try FileManager.default.removeItem(at: fixture.worktree)
         let store = fixture.store()
-
-        try await store.moveTranscript(of: id, from: fixture.worktree, to: fixture.root)
-        let target = try #require(fixture.home.projectFolders(for: fixture.root).first)
-        func exists(_ url: URL) -> Bool { FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) }
-        #expect(exists(target.appending(path: "\(id).jsonl")))
-        #expect(exists(target.appending(path: "\(id)/a.jsonl")))
-        #expect(!exists(file))
-        #expect(!exists(source.appending(path: id)))
-        #expect(await store.sessions(in: [fixture.root]).map(\.id) == [id])
-        // Already there: nothing to move, nothing to report.
-        try await store.moveTranscript(of: id, from: fixture.worktree, to: fixture.root)
-        #expect(exists(target.appending(path: "\(id).jsonl")))
-    }
-
-    @Test("A transcript that is nowhere, or an id that is not a UUID, is not found")
-    func moveMissingTranscript() async throws {
-        let fixture = try Fixture()
-        let store = fixture.store()
-        let id = "6f1c7a3e-2b4d-4e8f-9a01-3c5d7e9f1a2b"
-        await #expect(throws: SessionStoreError.transcriptNotFound) {
-            try await store.moveTranscript(of: id, from: fixture.worktree, to: fixture.root)
-        }
-        try fixture.transcript("../escape", in: fixture.worktreePath, lines: ["{}"])
-        await #expect(throws: SessionStoreError.transcriptNotFound) {
-            try await store.moveTranscript(of: "../escape", from: fixture.worktree, to: fixture.root)
-        }
+        #expect(await store.hasTranscript(ofSession: id))
+        #expect(!(await store.hasTranscript(ofSession: "0b1c7a3e-2b4d-4e8f-9a01-3c5d7e9f1a2b")))
+        #expect(!(await store.hasTranscript(ofSession: "../escape")))
     }
 
     @Test("The liveness check sees this process and not a free pid")

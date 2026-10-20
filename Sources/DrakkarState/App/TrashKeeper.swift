@@ -134,7 +134,10 @@ extension AppStore {
         for root in Set(kept.records.map(\.projectRoot)) {
             await project(at: URL(filePath: root, directoryHint: .isDirectory))?.refreshGit()
         }
-        restoreRetiredTabs(in: kept.records.map { URL(filePath: $0.originalPath, directoryHint: .isDirectory) })
+        restoreRetiredTabs(
+            batch: batch,
+            in: kept.records.map { URL(filePath: $0.originalPath, directoryHint: .isDirectory) }
+        )
         return failures
     }
 }

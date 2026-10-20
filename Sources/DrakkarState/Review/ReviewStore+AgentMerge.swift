@@ -344,7 +344,7 @@ extension ReviewStore {
     ///
     /// - Parameters:
     ///   - facts: The merge's facts.
-    ///   - caller: The calling agent's pane; when it runs in the workspace its tab stays with the strip.
+    ///   - caller: The calling agent's pane; the deletion stops when another agent there works.
     ///   - afterTurn: The deletion its own agent asked for, at the end of its turn: the strip under the
     ///     agent's last answer says it, so a plain success has no notice and none offers Undo.
     /// - Returns: Whether the workspace went.

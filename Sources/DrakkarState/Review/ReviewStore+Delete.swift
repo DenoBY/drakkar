@@ -520,7 +520,7 @@ extension ReviewStore {
     /// verified merged goes at the purge only while its merge target still holds it.
     ///
     /// Every agent of those tabs stays with its last screen, its claude ended
-    /// (``ProjectStore/retireTabs(at:mergedInto:)``); the strip names `mergedInto` after a merge. When a folder
+    /// (``ProjectStore/retireTabs(at:mergedInto:batch:)``); the strip names `mergedInto` after a merge. When a folder
     /// stays, its agents are stopped claudes there again.
     ///
     /// - Parameters:
@@ -562,14 +562,14 @@ extension ReviewStore {
         // Read before anything goes: the target is the parent's branch while the parent is listed.
         let verifiedIn = snapshot.forcesVerifiedTip(choice) ? mergeTarget(of: workspace).branch : nil
         let keys = Set(snapshot.members.map { PathKey.normalized($0.path) })
-        // An agent's Delete has no dialog that agreed to stop one: read right before the tabs close, as
-        // a prompt typed since the checks would start a turn there.
+        // An agent's Delete has no dialog that agreed to stop one: read right before the tabs retire and
+        // their agents end, as a prompt typed since the checks would start a turn there.
         if caller != nil, Self.hasWorkingAgent(in: project.tabs, at: keys) {
             notice = .failure(title: "Merged; \(workspace.name) kept", detail: "An agent in it is working.")
             return false
         }
         // Agents must not keep running in folders that are about to disappear; their last screens stay.
-        project.retireTabs(at: keys, mergedInto: mergedInto)
+        project.retireTabs(at: keys, mergedInto: mergedInto, batch: batch)
         for copy in project.copies where keys.contains(PathKey.normalized(copy.path)) {
             if target === copy { pick(project.main) }
             forget(copyAt: copy.path)
@@ -589,7 +589,7 @@ extension ReviewStore {
             undo: result.trashed.isEmpty ? nil : DeleteUndo(batch: batch, name: workspace.name)
         )
         // A folder that stayed keeps its agents, stopped.
-        project.app?.restoreRetiredTabs(in: snapshot.members.map(\.path))
+        project.app?.restoreRetiredTabs(batch: batch, in: snapshot.members.map(\.path))
         return gone
     }
 

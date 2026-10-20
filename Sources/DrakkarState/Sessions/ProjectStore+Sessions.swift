@@ -102,23 +102,10 @@ extension ProjectStore {
         case .main, .elsewhere:
             openClaudeTab(in: main.path, directory: folder(or: main.path), start: start)
         case .removedWorkspace:
+            // Its folder is gone: the main checkout takes the conversation on, `--resume` finds it from there.
             guard reopen == .continuing else { return }
-            Task { await continueInMain(session, start: start) }
+            openClaudeTab(in: main.path, directory: main.path, start: start)
         }
-    }
-
-    /// Continues a session of a removed workspace in a new tab of the main checkout.
-    ///
-    /// Its transcript moves to the agent's place for the main checkout first; when it cannot, a notice
-    /// says why.
-    private func continueInMain(_ session: SessionSummary, start: ClaudeStart) async {
-        do {
-            try await services.sessions.moveTranscript(of: session.id, from: session.cwd, to: main.path)
-        } catch {
-            notice = .failure(title: "Not resumed", detail: error.message)
-            return
-        }
-        openClaudeTab(in: main.path, directory: main.path, start: start)
     }
 
     /// A new tab of the copy at `copy` with one claude pane started in `directory`.

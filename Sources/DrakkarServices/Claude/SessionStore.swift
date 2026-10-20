@@ -55,15 +55,9 @@ package protocol SessionStore: Sendable {
     /// - Throws: `SessionStoreError.emptyTitle`, or `.writeFailed`.
     func rename(_ session: SessionSummary, to title: String) async throws(SessionStoreError)
 
-    /// Moves the transcript of a session that ran in `source` to where the agent keeps those of
-    /// `destination`, so that the session resumes and lists there; one already there stays.
-    ///
-    /// - Parameters:
-    ///   - sessionID: The session whose transcript moves.
-    ///   - source: The working directory the session ran in, which may be gone.
-    ///   - destination: The working directory it resumes in.
-    /// - Throws: `SessionStoreError.transcriptNotFound` when neither folder has it, or `.writeFailed`.
-    func moveTranscript(of sessionID: String, from source: URL, to destination: URL) async throws(SessionStoreError)
+    /// Tells whether the transcript of a session is anywhere among the agent's sessions, whatever folder
+    /// it ran in: `--resume` finds it in any of them. Reads only.
+    func hasTranscript(ofSession sessionID: String) async -> Bool
 }
 
 extension SessionStore {
@@ -79,8 +73,6 @@ package enum SessionStoreError: Error, Sendable, Hashable {
     case emptyTitle
     case readFailed(path: String, reason: String)
     case writeFailed(path: String, reason: String)
-    /// No transcript of the session is where it ran, nor where it was to move.
-    case transcriptNotFound
 }
 
 /// `SessionStore` on the files of Claude Code in `ClaudeHome`.
@@ -544,49 +536,21 @@ package actor ClaudeSessionStore: SessionStore {
         }
     }
 
-    // MARK: - Move
+    // MARK: - Lookup
 
-    package nonisolated func moveTranscript(
-        of sessionID: String,
-        from source: URL,
-        to destination: URL
-    ) async throws(SessionStoreError) {
-        try await Self.move(
-            sessionID,
-            from: home.projectFolders(for: source),
-            to: home.projectFolders(for: destination)
-        )
+    package nonisolated func hasTranscript(ofSession sessionID: String) async -> Bool {
+        await Self.hasTranscript(sessionID, in: home.projects)
     }
 
-    /// Moves `<id>.jsonl`, and the folder of the same name that Claude Code keeps beside some, from the
-    /// first of `sources` that has it to the first of `destinations`.
+    /// True when a folder of `projects` holds `<id>.jsonl`.
     @concurrent
-    private nonisolated static func move(
-        _ sessionID: String,
-        from sources: [URL],
-        to destinations: [URL]
-    ) async throws(SessionStoreError) {
-        // The id names files: anything but a UUID could reach outside the transcript folders.
-        guard UUID(uuidString: sessionID) != nil, let target = destinations.first else { throw .transcriptNotFound }
+    private nonisolated static func hasTranscript(_ sessionID: String, in projects: URL) async -> Bool {
+        // The id names a file: anything but a UUID could reach outside the transcript folders.
+        guard UUID(uuidString: sessionID) != nil else { return false }
         let manager = FileManager.default
-        let file = "\(sessionID).jsonl"
-        func exists(_ url: URL) -> Bool { manager.fileExists(atPath: url.path(percentEncoded: false)) }
-        if destinations.contains(where: { exists($0.appending(path: file)) }) { return }
-        guard let folder = sources.first(where: { exists($0.appending(path: file)) }) else {
-            throw .transcriptNotFound
-        }
-        do {
-            try manager.createDirectory(
-                at: target,
-                withIntermediateDirectories: true,
-                attributes: [.posixPermissions: 0o700]
-            )
-            try manager.moveItem(at: folder.appending(path: file), to: target.appending(path: file))
-            let sidecar = folder.appending(path: sessionID, directoryHint: .isDirectory)
-            let moved = target.appending(path: sessionID, directoryHint: .isDirectory)
-            if exists(sidecar), !exists(moved) { try manager.moveItem(at: sidecar, to: moved) }
-        } catch {
-            throw .writeFailed(path: target.path(percentEncoded: false), reason: error.localizedDescription)
+        let folders = (try? manager.contentsOfDirectory(at: projects, includingPropertiesForKeys: nil)) ?? []
+        return folders.contains { folder in
+            manager.fileExists(atPath: folder.appending(path: "\(sessionID).jsonl").path(percentEncoded: false))
         }
     }
 

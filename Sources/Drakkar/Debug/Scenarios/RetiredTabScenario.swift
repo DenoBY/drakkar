@@ -7,7 +7,7 @@ import Foundation
 
 /// The user deletes a workspace whose claude has answered: the row and the folder go, the claude's tab
 /// stays with its last screen and a "deleted" strip; Resume carries the conversation on in main, in the
-/// same tab and pane, with its transcript moved to main's sessions.
+/// same tab and pane, its transcript left where it was.
 enum RetiredTabScenario {
     static let scenario = Scenario(
         summary:
@@ -87,9 +87,11 @@ enum RetiredTabScenario {
             )
             try s.check(pane.command?.command?.contains("--resume \(session)") == true, "claude --resume", got: "")
             try s.check(
-                claude.projectFolders(for: repo).contains { s.disk.exists($0.appending(path: "\(session).jsonl")) },
-                "the transcript among main's sessions",
-                got: "not there"
+                claude.projectFolders(for: workspace.path).contains {
+                    s.disk.exists($0.appending(path: "\(session).jsonl"))
+                },
+                "the transcript where it was: --resume finds it from any folder",
+                got: "moved"
             )
             // The Delete notice keeps its own "\(name) deleted"; the strip's words go.
             try s.check(s.ui.labels("Its last answer is above.", in: window).isEmpty, "the strip gone", got: "shown")

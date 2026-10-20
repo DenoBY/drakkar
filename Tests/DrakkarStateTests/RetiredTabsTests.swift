@@ -157,7 +157,7 @@ struct RetiredTabsTests {
 
     // MARK: - Resume
 
-    @Test("Resume after a Delete carries the transcript to main and resumes the session in the same pane and tab")
+    @Test("Resume after a Delete resumes the session in main, in the same pane and tab, once the old claude ended")
     func resumeInMain() async throws {
         let fixture = try await fixture()
         let project = fixture.project
@@ -166,16 +166,17 @@ struct RetiredTabsTests {
         _ = try await delete(fixture)
         let generation = agent.generation
 
-        await project.resumeRetired(agent)
-        let moves = fixture.sessions.moves.withLock { $0 }
-        #expect(moves.count == 1)
-        #expect(moves.first?.sessionID == Self.session)
-        #expect(moves.first.map { same($0.source, fixture.workspace.path) } == true)
-        #expect(moves.first.map { same($0.destination, project.main.path) } == true)
+        // Two processes must not write one transcript: Resume waits for the hung-up claude to end.
+        let resuming = Task { await project.resumeRetired(agent) }
+        for _ in 0..<20 { await Task.yield() }
+        #expect(agent.retirement != nil)
+        #expect(agent.generation == generation)
+        project.paneExited(agent, code: 129)
+        await resuming.value
+
         #expect(agent.retirement == nil)
         #expect(same(agent.directory, project.main.path))
         #expect(same(tab.workspacePath, project.main.path))
-        #expect(project.tabs.contains { $0 === tab })
         #expect(project.mainTabs.contains { $0 === tab })
         #expect(tab.orderedPanes.map(\.id) == [agent.id])
         #expect(project.title(of: tab) == "docs")
@@ -183,7 +184,7 @@ struct RetiredTabsTests {
         #expect(agent.sessionID == Self.session)
         let command = try #require(agent.command)
         #expect(same(command.directory, project.main.path))
-        #expect(command.command?.contains("--resume") == true)
+        #expect(command.command?.contains("--resume \(Self.session)") == true)
         #expect(command.command?.contains("--fork-session") == false)
     }
 
@@ -196,7 +197,6 @@ struct RetiredTabsTests {
         fixture.project.paneRequestedClose(agent)
         #expect(await eventually { agent.retirement == nil })
         #expect(fixture.project.tabs.contains { $0 === fixture.tab })
-        #expect(fixture.sessions.moves.withLock { $0.count } == 1)
     }
 
     @Test("A transcript that is not found keeps the tab retired, with the Not resumed notice")
@@ -205,7 +205,8 @@ struct RetiredTabsTests {
         let project = fixture.project
         let agent = fixture.agent
         _ = try await delete(fixture)
-        fixture.sessions.moveError.withLock { $0 = .transcriptNotFound }
+        project.paneExited(agent, code: 129)
+        fixture.sessions.lostTranscripts.withLock { _ = $0.insert(Self.session) }
         let generation = agent.generation
 
         await project.resumeRetired(agent)
@@ -218,17 +219,17 @@ struct RetiredTabsTests {
         #expect(agent.generation == generation)
     }
 
-    @Test("Without claude nothing moves and the tab stays retired, with the reason")
+    @Test("Without claude the tab stays retired, with the reason")
     func resumeWithoutClaude() async throws {
         let fixture = try await fixture()
         let project = fixture.project
         _ = try await delete(fixture)
+        project.paneExited(fixture.agent, code: 129)
         fixture.disk.locator.missing.withLock { $0 = true }
 
         await project.resumeRetired(fixture.agent)
         #expect(project.notice == .failure(title: "Not resumed", detail: "claude was not found."))
         #expect(fixture.agent.retirement != nil)
-        #expect(fixture.sessions.moves.withLock { $0.isEmpty })
     }
 
     @Test("Close tab closes the retired tab whole, without a question")

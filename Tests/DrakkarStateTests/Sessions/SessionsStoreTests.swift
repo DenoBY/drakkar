@@ -58,11 +58,8 @@ final class ListedSessions: SessionStore, Sendable {
         renames.withLock { $0.append("\(session.id)=\(title)") }
     }
 
-    /// The sessions whose transcripts moved, with the folder each moved to.
-    let moves = Mutex<[String]>([])
-
-    func moveTranscript(of sessionID: String, from source: URL, to destination: URL) async throws(SessionStoreError) {
-        moves.withLock { $0.append("\(sessionID)=\(destination.path(percentEncoded: false))") }
+    func hasTranscript(ofSession sessionID: String) async -> Bool {
+        summaries.withLock { $0.contains { $0.id == sessionID } }
     }
 }
 
@@ -616,7 +613,7 @@ struct SessionsStoreTests {
         #expect(workspaceTab.orderedPanes.last?.directory == workspace.path)
     }
 
-    @Test("Continue of a removed workspace's session moves its transcript and resumes it in main; Fork does nothing")
+    @Test("Continue of a removed workspace's session resumes it in main, the transcript where it is; Fork does nothing")
     func continueRemoved() async throws {
         let harness = SessionsHarness()
         let project = await harness.open()
@@ -626,8 +623,7 @@ struct SessionsStoreTests {
         #expect(project.tabs.count == before)
 
         project.reopen(removed, as: .continuing)
-        #expect(await eventually { project.tabs.count == before + 1 })
-        #expect(harness.sessions.moves.withLock { $0 } == ["d=\(project.main.path.path(percentEncoded: false))"])
+        #expect(project.tabs.count == before + 1)
         let tab = try #require(project.activeTab)
         #expect(tab.workspacePath == project.main.path)
         let pane = try #require(tab.agentPane)

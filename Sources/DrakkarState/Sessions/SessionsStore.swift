@@ -432,7 +432,6 @@ extension SessionStoreError {
         switch self {
         case .emptyTitle: "The name is empty."
         case .readFailed(_, let reason), .writeFailed(_, let reason): reason
-        case .transcriptNotFound: "The transcript of this conversation was not found."
         }
     }
 }

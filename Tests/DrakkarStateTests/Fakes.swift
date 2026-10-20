@@ -560,22 +560,12 @@ final class FakeSessions: SessionStore, Sendable {
     func liveSessionUpdates() -> AsyncStream<[LiveSession]> { AsyncStream { _ in } }
     func rename(_ session: SessionSummary, to title: String) async throws(SessionStoreError) {}
 
-    /// The transcripts moved: the session, the folder it ran in and the one it moved to.
-    let moves = Mutex<[TranscriptMove]>([])
-    /// What a move throws; `nil` moves it.
-    let moveError = Mutex<SessionStoreError?>(nil)
+    /// Sessions whose transcript is nowhere; every other one has one.
+    let lostTranscripts = Mutex<Set<String>>([])
 
-    func moveTranscript(of sessionID: String, from source: URL, to destination: URL) async throws(SessionStoreError) {
-        if let error = moveError.withLock({ $0 }) { throw error }
-        moves.withLock { $0.append(TranscriptMove(sessionID: sessionID, source: source, destination: destination)) }
+    func hasTranscript(ofSession sessionID: String) async -> Bool {
+        !lostTranscripts.withLock { $0.contains(sessionID) }
     }
-}
-
-/// One transcript ``FakeSessions`` moved.
-struct TranscriptMove: Equatable {
-    var sessionID: String
-    var source: URL
-    var destination: URL
 }
 
 final class FakeSettings: SettingsStore, Sendable {

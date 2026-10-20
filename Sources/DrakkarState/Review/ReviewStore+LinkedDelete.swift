@@ -109,13 +109,13 @@ extension ReviewStore {
             return
         }
         closeDialog()
+        // One batch for every member: one Undo brings the whole linked workspace back.
+        let batch = UUID()
         let members = fresh.linkedMembers.flatMap(\.snapshot.members) + fresh.snapshot.members
-        retireTabs(in: members, app: app)
+        retireTabs(in: members, batch: batch, app: app)
         // The link goes first: a member that a failed step keeps is an ordinary workspace from then on.
         await app.unlink(link.id)
         var memberNotice: ReviewNotice?
-        // One batch for every member: one Undo brings the whole linked workspace back.
-        let batch = UUID()
         for (member, steps) in zip(fresh.linkedMembers, plans.dropLast()) {
             let result = await removeMember(member, steps: steps, app: app, batch: batch)
             app.trash.keep(result.trashed, batch: batch, link: link)
@@ -140,7 +140,7 @@ extension ReviewStore {
         }
         if notice == nil { notice = memberNotice }
         // A member that stayed keeps its agents, stopped.
-        app.restoreRetiredTabs(in: members.map(\.path))
+        app.restoreRetiredTabs(batch: batch, in: members.map(\.path))
     }
 
     /// Retires every tab in `worktrees`, in whichever open project holds it: agents keep their last
@@ -148,10 +148,10 @@ extension ReviewStore {
     ///
     /// Done for all members before the first step: the primary's claude writes into the other
     /// members through `--add-dir`, so it must not run while any of them is torn down.
-    private func retireTabs(in worktrees: [RemovedWorktree], app: AppStore) {
+    private func retireTabs(in worktrees: [RemovedWorktree], batch: UUID, app: AppStore) {
         let keys = Set(worktrees.map { PathKey.normalized($0.path) })
         for store in app.projects {
-            store.retireTabs(at: keys, mergedInto: nil)
+            store.retireTabs(at: keys, mergedInto: nil, batch: batch)
         }
     }
 

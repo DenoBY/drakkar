@@ -42,11 +42,14 @@ package struct PaneRetirement: Sendable, Hashable {
     /// Where its branch went before it was deleted; `nil` for a Delete without a merge.
     package var mergedInto: MergeTarget?
     package var date: Date
+    /// The trash batch of the removal: its Undo, or its stop, gives back only the agents it retired.
+    package var batch: UUID
 
-    package init(workspace: String, mergedInto: MergeTarget?, date: Date) {
+    package init(workspace: String, mergedInto: MergeTarget?, date: Date, batch: UUID) {
         self.workspace = workspace
         self.mergedInto = mergedInto
         self.date = date
+        self.batch = batch
     }
 
     /// `ring-buffer merged into main and deleted` or `docs-update deleted`, the strip's title.

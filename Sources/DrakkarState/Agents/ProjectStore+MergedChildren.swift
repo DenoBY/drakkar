@@ -217,8 +217,8 @@ extension ProjectStore {
         await trash(child, plans: plans, link: link, app: app)
     }
 
-    /// Claims the halves of a merged child that passed every check, closes their tabs and moves them
-    /// to the trash under one batch.
+    /// Claims the halves of a merged child that passed every check, retires their tabs (their agents keep
+    /// their last screens) and moves them to the trash under one batch.
     ///
     /// A linked child is unlinked first, as Delete both does. When a half stops, the halves that went
     /// come back and the child stays linked: it reads "not removed", as when nothing went.
@@ -253,12 +253,12 @@ extension ProjectStore {
                 return
             }
         }
-        // No await from the check to the first removal: tabs retire only once the removal starts.
-        for half in halves {
-            half.store.retireTabs(at: [PathKey.normalized(half.workspace.path)], mergedInto: half.target)
-        }
         // One batch for every half: one Undo brings the whole child back.
         let batch = UUID()
+        // No await from the check to the first removal: tabs retire only once the removal starts.
+        for half in halves {
+            half.store.retireTabs(at: [PathKey.normalized(half.workspace.path)], mergedInto: half.target, batch: batch)
+        }
         var stopped = false
         for (half, steps) in plans {
             let store = half.store
@@ -281,7 +281,7 @@ extension ProjectStore {
         }
         await restoreAfterStop(undo, link: link, app: app, notRemoved: notRemoved)
         // The halves are back, or never went: their agents stay, stopped.
-        app.restoreRetiredTabs(in: halves.map(\.workspace.path))
+        app.restoreRetiredTabs(batch: batch, in: halves.map(\.workspace.path))
     }
 
     /// Brings back the halves of a merged child that went before another stopped, and links it again.

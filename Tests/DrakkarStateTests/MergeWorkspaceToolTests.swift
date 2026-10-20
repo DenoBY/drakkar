@@ -661,6 +661,7 @@ struct MergeWorkspaceToolTests {
         #expect(childAgent.retirement?.title == "\(child.name) merged into \(parent) and deleted")
 
         // Resume goes on in the folder the child merged into, and the tab is the parent's now.
+        fixture.project.paneExited(childAgent, code: 129)
         await fixture.project.resumeRetired(childAgent)
         #expect(childAgent.retirement == nil)
         #expect(childAgent.directory == fixture.workspace.path)
