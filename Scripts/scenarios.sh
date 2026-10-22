@@ -146,6 +146,9 @@ if [ "$("$windows_tool")" = 0 ]; then
     echo "Run Scripts/scenarios.sh outside the sandbox." >&2
     exit 2
 fi
+# No display sleep or idle lock while the scenarios run: they and their pictures need the window
+# on screen. -w ends caffeinate with this script, however it exits; a lock by hand still locks.
+caffeinate -d -w $$ &
 
 printf 'Building %s… ' "$app"
 if APP_PATH=$app APP_NAME="Drakkar Scenarios" BUNDLE_ID=dev.drakkar.scenarios \
