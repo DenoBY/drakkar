@@ -105,8 +105,15 @@ changed)
     plan_binary=$(built_binary) || exit 2
     files=$(changed_files) || exit 2
     plan=$(printf '%s\n' "$files" | DRAKKAR_HARNESS=scenario DRAKKAR_SCENARIO=--changed "$plan_binary") || exit 2
-    echo "Changed since $base: $(printf '%s' "$files" | grep -c .) files"
+    echo "Files changed since $base: $(printf '%s' "$files" | grep -c .)"
+    # A shared change gives every scenario the same reason: it is printed once.
     printf '%s\n' "$plan" | awk -F '\t' '
+        $1 == "run" && $3 ~ /^shared / {
+            if (!told) print "every scenario <- " $3
+            told = 1
+            printf "run   %s\n", $2
+            next
+        }
         $1 == "run" { printf "run   %s  <- %s\n", $2, $3; next }
         $1 == "none" { printf "nothing to run: %s\n", $2; next }
         { print }'

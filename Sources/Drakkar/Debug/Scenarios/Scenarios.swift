@@ -166,7 +166,9 @@ enum Scenarios {
     /// between the paths.
     static var listing: String {
         catalog.names.compactMap { name in
-            catalog[name].map { "\(name)\t\($0.block.rawValue)\t\($0.summary)\t\($0.covers.entries.joined(separator: " "))" }
+            catalog[name].map {
+                "\(name)\t\($0.block.rawValue)\t\($0.summary)\t\($0.covers.entries.joined(separator: " "))"
+            }
         }
         .joined(separator: "\n")
     }
@@ -191,7 +193,7 @@ enum Scenarios {
             ScenarioOutput.line(listing)
             return 0
         }
-        let input = String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self)
+        let input = String(bytes: FileHandle.standardInput.readDataToEndOfFile(), encoding: .utf8) ?? ""
         let scenarios = catalog.names.compactMap { name in catalog[name].map { (name: name, paths: $0.covers) } }
         let plan = ScenarioPlan(changed: input.components(separatedBy: "\n"), scenarios: scenarios, shared: shared)
         ScenarioOutput.line(plan.lines.joined(separator: "\n"))
