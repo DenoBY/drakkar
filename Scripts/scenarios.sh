@@ -5,7 +5,14 @@
 # report.json, the logs and the pictures in build/scenarios/<name>/.
 #
 # Usage: Scripts/scenarios.sh [--shots] [name...]   all scenarios when no name is given
-#        Scripts/scenarios.sh --list      the scenarios and what each checks
+#        Scripts/scenarios.sh [--shots] [--dry-run] --changed [base]
+#            the scenarios that cover the files changed since base (main by default), committed or
+#            not; a change to shared code runs them all, one outside the app code runs none
+#        Scripts/scenarios.sh [--shots] [--dry-run] --block <block>   the scenarios of one block
+#        Scripts/scenarios.sh --list      name, block, summary and covered paths of each scenario
+#
+# --dry-run prints what would run and why, and runs nothing. Each scenario declares its block and
+# the paths it covers in its Scenario; the shared paths are Scenarios.shared.
 #
 # Pictures only with --shots: screencapture needs Screen Recording for the app the script
 # runs in, and macOS asks for it again after each rebuild of an ad-hoc signed Drakkar; its
@@ -38,9 +45,95 @@ listing() {
     DRAKKAR_HARNESS=scenario DRAKKAR_SCENARIO=--list "$1"
 }
 
-if [ "${1:-}" = "--list" ]; then
+# The binary of `swift build`: enough to list the scenarios and plan a run, without the app bundle.
+built_binary() {
     swift build --product Drakkar >/dev/null || exit 2
-    listing "$(swift build --show-bin-path)/Drakkar"
+    echo "$(swift build --show-bin-path)/Drakkar"
+}
+
+if [ "${1:-}" = "--list" ]; then
+    listing "$(built_binary)" || exit 2
+    exit 0
+fi
+
+shots=0
+dry_run=0
+mode=names
+base=main
+block=""
+names=""
+while [ $# -gt 0 ]; do
+    case $1 in
+    --shots) shots=1 ;;
+    --dry-run) dry_run=1 ;;
+    --changed)
+        mode=changed
+        case ${2:-} in '' | -*) ;; *) base=$2 && shift ;; esac
+        ;;
+    --block)
+        mode=block
+        block=${2:-}
+        [ -n "$block" ] || { echo "--block needs a block name" >&2 && exit 2; }
+        shift
+        ;;
+    -*) echo "Unknown option $1" >&2 && exit 2 ;;
+    *) names="$names $1" ;;
+    esac
+    shift
+done
+if [ "$mode" != names ] && [ -n "$names" ]; then
+    echo "Scenario names go without --changed and --block:$names" >&2
+    exit 2
+fi
+
+# Files changed since base: committed on this branch, staged, unstaged and new. Both sides of a
+# rename: a scenario may cover either.
+changed_files() {
+    if ! git rev-parse --verify --quiet "$base^{commit}" >/dev/null; then
+        echo "No commit $base to compare with" >&2
+        exit 2
+    fi
+    {
+        git diff --name-only --no-renames "$base...HEAD" || exit 2
+        git diff --name-only --no-renames HEAD || exit 2
+        git ls-files --others --exclude-standard
+    } | sort -u
+}
+
+case $mode in
+changed)
+    plan_binary=$(built_binary) || exit 2
+    files=$(changed_files) || exit 2
+    plan=$(printf '%s\n' "$files" | DRAKKAR_HARNESS=scenario DRAKKAR_SCENARIO=--changed "$plan_binary") || exit 2
+    echo "Files changed since $base: $(printf '%s' "$files" | grep -c .)"
+    # A shared change gives every scenario the same reason: it is printed once.
+    printf '%s\n' "$plan" | awk -F '\t' '
+        $1 == "run" && $3 ~ /^shared / {
+            if (!told) print "every scenario <- " $3
+            told = 1
+            printf "run   %s\n", $2
+            next
+        }
+        $1 == "run" { printf "run   %s  <- %s\n", $2, $3; next }
+        $1 == "none" { printf "nothing to run: %s\n", $2; next }
+        { print }'
+    names=$(printf '%s\n' "$plan" | awk -F '\t' '$1 == "run" { print $2 }')
+    [ -n "$names" ] || exit 0
+    ;;
+block)
+    rows=$(listing "$(built_binary)") || exit 2
+    names=$(printf '%s\n' "$rows" | awk -F '\t' -v block="$block" '$2 == block { print $1 }')
+    if [ -z "$names" ]; then
+        echo "No scenario in block $block; blocks: $(printf '%s\n' "$rows" | cut -f2 | sort -u | tr '\n' ' ')" >&2
+        exit 2
+    fi
+    for name in $names; do echo "run   $name  <- block $block"; done
+    ;;
+esac
+if [ "$dry_run" = 1 ]; then
+    if [ "$mode" = names ]; then
+        for name in ${names:-$(listing "$(built_binary)" | cut -f1)}; do echo "run   $name"; done
+    fi
     exit 0
 fi
 
@@ -64,15 +157,11 @@ else
     exit 2
 fi
 
-shots=0
-names=""
-for arg in "$@"; do
-    if [ "$arg" = "--shots" ]; then shots=1; else names="$names $arg"; fi
-done
 # shellcheck disable=SC2086 # one name per word, none with spaces
 set -- $names
 
-known=$(listing "$binary" | cut -f1)
+rows=$(listing "$binary")
+known=$(printf '%s\n' "$rows" | cut -f1)
 if [ $# -eq 0 ]; then
     # shellcheck disable=SC2086 # one name per line, none with spaces
     set -- $known
@@ -168,6 +257,9 @@ take_shots() {
 
 failed=0
 summary=""
+# One "name<TAB>ok|fail<TAB>reason" a scenario, for the summary by block.
+outcomes=""
+tab=$(printf '\t')
 for name in "$@"; do
     out=$results/$name
     rm -rf "$out"
@@ -210,9 +302,14 @@ for name in "$@"; do
     outcome=$(grep '^SCENARIO ' "$out/stdout.log" | tail -1)
     if [ "$status" -eq 0 ] && [ "$outcome" = "SCENARIO $name PASS" ]; then
         line="PASS  $name (${seconds} s)"
+        outcomes="$outcomes$name${tab}ok$tab
+"
     else
         failed=$((failed + 1))
         line="FAIL  $name (${seconds} s, exit $status): ${outcome:-no outcome line, see $out/stderr.log}"
+        reason=${outcome#"SCENARIO $name FAIL "}
+        outcomes="$outcomes$name${tab}fail$tab${reason:-exit $status, see $out/stderr.log}
+"
     fi
     echo "$line"
     summary="$summary$line
@@ -223,4 +320,26 @@ total=$#
 echo
 printf '%s' "$summary"
 echo "$((total - failed)) of $total passed; reports and screenshots in $results/"
+echo
+# By block, in the order the blocks first ran: "review ✓ 3/3", "git ✗ 1/2 merge-tool: <reason>".
+# The listing goes through the environment: awk -v takes no newlines.
+printf '%s' "$outcomes" | ROWS=$rows awk -F '\t' '
+    BEGIN {
+        n = split(ENVIRON["ROWS"], lines, "\n")
+        for (i = 1; i <= n; i++) { split(lines[i], cell, "\t"); block[cell[1]] = cell[2] }
+    }
+    {
+        b = block[$1]
+        if (!(b in total)) order[++blocks] = b
+        total[b]++
+        if ($2 == "ok") passed[b]++
+        else failures[b] = failures[b] (failures[b] == "" ? " " : "; ") $1 ": " $3
+    }
+    END {
+        for (i = 1; i <= blocks; i++) {
+            b = order[i]
+            mark = (passed[b] == total[b]) ? "✓" : "✗"
+            printf "%s %s %d/%d%s\n", b, mark, passed[b], total[b], failures[b]
+        }
+    }'
 if [ "$failed" -eq 0 ]; then exit 0; else exit 1; fi

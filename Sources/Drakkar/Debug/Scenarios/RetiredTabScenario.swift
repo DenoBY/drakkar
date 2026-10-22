@@ -10,6 +10,12 @@ import Foundation
 /// same tab and pane, its transcript left where it was.
 enum RetiredTabScenario {
     static let scenario = Scenario(
+        block: .workspaces,
+        covers: ScenarioPaths(
+            "Sources/DrakkarState/Project/ProjectStore+RetiredTabs.swift",
+            "Sources/Drakkar/Debug/Scenarios/MergeToolScenario.swift",
+            "Sources/Drakkar/Debug/Scenarios/AgentCopiesScenario.swift",
+        ).adding(Scenarios.tabs, Scenarios.newWorkspace, Scenarios.deleteWorkspace),
         summary:
             "Delete a workspace from its row: claude's tab stays with its last screen and the deleted strip; "
             + "Resume goes on with the same session in main, in the same tab"

@@ -20,6 +20,18 @@ enum TabRowsScenario {
     static let meterHint = "Context 53% full"
 
     static let scenario = Scenario(
+        block: .workspaces,
+        covers: ScenarioPaths(
+            "Sources/DrakkarUI/Workspaces/ContextMeterView.swift",
+            "Sources/DrakkarUI/Workspaces/AgentWorktreeRows.swift",
+            "Sources/DrakkarUI/Workspaces/WorkspacesSidebar+Worktrees.swift",
+            "Sources/DrakkarState/App/AppStore+StatusLine.swift",
+            "Sources/DrakkarState/Agents/ProjectStore+CopyOwners.swift",
+            "Sources/DrakkarState/Agents/ProjectStore+SubagentCopies.swift",
+            "Sources/DrakkarState/Agents/ProjectStore+CleanCopies.swift",
+            "Sources/DrakkarState/Project/AgentCopyState.swift",
+            "Sources/Drakkar/Debug/Scenarios/AgentCopiesScenario.swift",
+        ).adding(Scenarios.tabs),
         summary:
             "The context meter and an agent's copies stand under the tab they belong to once there are two tabs; "
             + "with one tab, under YOUR BRANCH"

@@ -15,6 +15,14 @@ enum TabsScenario {
     static let tabLimit = 40
 
     static let scenario = Scenario(
+        block: .workspaces,
+        covers: ScenarioPaths(
+            "Sources/DrakkarTerminal/",
+            "Sources/DrakkarUI/Components/PopupMenu.swift",
+            "Sources/DrakkarUI/Components/Dialog.swift",
+            "Sources/DrakkarUI/Dialogs/ProjectDialogs.swift",
+            "Sources/DrakkarUI/Dialogs/RunningPrograms.swift",
+        ).adding(Scenarios.tabs),
         summary:
             "Three shell tabs: the middle one closed comes back to its place with ⇧⌘T; "
             + "Close other tabs asks about sleep 300; a full strip scrolls and ▾ lists every tab"

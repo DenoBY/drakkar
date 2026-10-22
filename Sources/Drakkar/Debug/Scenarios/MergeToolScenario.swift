@@ -14,6 +14,22 @@ enum MergeToolScenario {
     static let file = "checkout.txt"
 
     static let scenario = Scenario(
+        block: .mcp,
+        covers: ScenarioPaths(
+            "Sources/DrakkarState/Agents/AgentWorkspaceBroker.swift",
+            "Sources/DrakkarState/Agents/AgentWorkspaceBroker+Merge.swift",
+            "Sources/DrakkarState/Review/ReviewStore+AgentMerge.swift",
+            "Sources/DrakkarState/Review/ReviewStore+Finish.swift",
+            "Sources/DrakkarState/Review/MergeTarget.swift",
+            "Sources/DrakkarState/Review/ProjectStore+Merged.swift",
+            "Sources/DrakkarState/Agents/ProjectStore+MergedChildren.swift",
+            "Sources/DrakkarState/Agents/ProjectStore+ParentHold.swift",
+            "Sources/DrakkarUI/Review/ReviewCoordinator.swift",
+            "Sources/DrakkarState/Project/ProjectStore+RetiredTabs.swift",
+            "Sources/DrakkarUI/Components/NoticeView.swift",
+            "Sources/DrakkarState/Agents/DrakkarTools.swift",
+            "Sources/Drakkar/Debug/Scenarios/WorkspaceSettingsScenario.swift",
+        ).adding(Scenarios.tabs, Scenarios.newWorkspace),
         summary:
             "claude in a workspace calls merge_workspace with delete: a merge commit on main, the merged notice "
             + "says when it goes; at the turn's end the row goes, the tab stays with its last answer, Close tab"

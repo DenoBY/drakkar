@@ -16,6 +16,19 @@ enum WorkspaceScenario {
     static let name = "fix-login"
 
     static let scenario = Scenario(
+        block: .workspaces,
+        covers: ScenarioPaths(
+            "Sources/DrakkarUI/Dialogs/NewWorkspaceDialog.swift",
+            "Sources/DrakkarUI/Dialogs/NewWorkspaceParts.swift",
+            "Sources/DrakkarUI/Dialogs/NewWorkspaceAlsoIn.swift",
+            "Sources/DrakkarState/Project/ProjectStore+NewWorkspaceForm.swift",
+            "Sources/DrakkarState/Project/ProjectStore+ChildWorkspaces.swift",
+            "Sources/DrakkarState/AppStore+ChildRows.swift",
+            "Sources/DrakkarState/Agents/ProjectStore+MergedChildren.swift",
+            "Sources/DrakkarUI/Workspaces/WorkspacesSidebar+Worktrees.swift",
+            "Sources/DrakkarUI/Workspaces/WorkspacesSidebar+RowMenu.swift",
+            "Sources/DrakkarState/Project/ProjectStore+RowMenu.swift",
+        ).adding(Scenarios.tabs, Scenarios.newWorkspace, Scenarios.deleteWorkspace),
         summary:
             "New workspace fix-login from the form: Set up workspaces for shop? answered Nothing to set up; worktree, "
             + "branch, row, tab; the lit row, no tooltip; an agent's workspace listed in WORKSPACES; Delete moves "

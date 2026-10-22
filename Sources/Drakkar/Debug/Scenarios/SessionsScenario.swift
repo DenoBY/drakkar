@@ -31,6 +31,12 @@ enum SessionsScenario {
     static let replyWords = "running total"
 
     static let scenario = Scenario(
+        block: .sessions,
+        covers: ScenarioPaths(
+            "Sources/DrakkarUI/Sessions/",
+            "Sources/DrakkarUI/Transcript/",
+            "Sources/DrakkarState/Sessions/",
+        ),
         summary:
             "Sessions: two Claude Code sessions listed under ⌘2, the filter narrows them, Return opens the transcript"
     ) { s in

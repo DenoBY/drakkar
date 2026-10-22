@@ -19,6 +19,18 @@ enum ReviewRollbackScenario {
     static let todoEdited = "buy milk\nwrite the scenario\n"
 
     static let scenario = Scenario(
+        block: .review,
+        covers: ScenarioPaths(
+            "Sources/DrakkarUI/Review/",
+            "Sources/DrakkarUI/Diff/",
+            "Sources/DrakkarState/Review/",
+            "Sources/DrakkarUI/Components/ChangeMapScale.swift",
+            "Sources/DrakkarUI/Components/TreeControls.swift",
+            "Sources/DrakkarUI/Components/TreeActions.swift",
+            "Sources/DrakkarUI/Components/FileIcons/",
+            "Sources/DrakkarUI/Components/NoticeView.swift",
+            "Sources/DrakkarState/TreeNavigation.swift",
+        ),
         summary: "Review two uncommitted files: CHANGED FILES, +3 −2; ⌥⌘Z rolls back one block, the rest stays"
     ) { s in
         let repo = try await s.prepare("Make shop with \(notes) and \(todo), then change both without committing") {

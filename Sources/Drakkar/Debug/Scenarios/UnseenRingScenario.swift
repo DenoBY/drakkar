@@ -10,6 +10,10 @@ import Foundation
 /// The stand-in claude sends no hooks: its agents' events are sent as the hook server hands them over.
 enum UnseenRingScenario {
     static let scenario = Scenario(
+        block: .workspaces,
+        covers: ScenarioPaths(
+            "Sources/DrakkarUI/Window/AgentNoticeStack.swift",
+        ).adding(Scenarios.tabs, Scenarios.agentNotices),
         summary:
             "Two claude tabs in main: one finishing out of sight rings its row and the project tab, × keeps the ring, "
             + "opening the tab takes it off; a failure gives Failed · rate limit, Go to tab takes its ring off"

@@ -18,6 +18,10 @@ enum AgentCopyFilesScenario {
     static let settings = "{\"permissions\": {\"allow\": [\"Bash(swift build)\"]}}\n"
 
     static let scenario = Scenario(
+        block: .workspaces,
+        covers: ScenarioPaths(
+            "Sources/DrakkarState/Agents/AppStore+AgentCopyFiles.swift",
+        ).adding(Scenarios.tabs, Scenarios.newWorkspace),
         summary:
             "A subagent's copy made by the real worktree-create hook from a workspace's claude gets vendor/ and "
             + ".claude/settings.local.json of .worktreeinclude and the .drakkar/ scripts git does not see from that "

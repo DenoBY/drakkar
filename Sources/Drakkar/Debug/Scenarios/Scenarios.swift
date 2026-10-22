@@ -35,8 +35,123 @@ enum Scenarios {
         ("tools-notice", ToolsNoticeScenario.scenario),
     ])
 
+    /// Code every scenario goes through: a change here runs them all on `--changed`.
+    static let shared = ScenarioPaths(
+        "Package.swift",
+        "Scripts/scenarios.sh",
+        "Scripts/package_app.sh",
+        "Scripts/scenario_windows.swift",
+        "Scripts/fake-claude.sh",
+        "Sources/DrakkarCore/Scenarios/",
+        "Sources/Drakkar/main.swift",
+        "Sources/Drakkar/AppDelegate.swift",
+        "Sources/Drakkar/LaunchEnvironment.swift",
+        "Sources/Drakkar/MainMenu.swift",
+        "Sources/Drakkar/Debug/Scenarios/AccessibilityProbes.swift",
+        "Sources/Drakkar/Debug/Scenarios/FilesProbes.swift",
+        "Sources/Drakkar/Debug/Scenarios/GitProbes.swift",
+        "Sources/Drakkar/Debug/Scenarios/Probes.swift",
+        "Sources/Drakkar/Debug/Scenarios/ScenarioChildren.swift",
+        "Sources/Drakkar/Debug/Scenarios/ScenarioContext.swift",
+        "Sources/Drakkar/Debug/Scenarios/ScenarioInstance.swift",
+        "Sources/Drakkar/Debug/Scenarios/ScenarioRecorder.swift",
+        "Sources/Drakkar/Debug/Scenarios/ScenarioRun.swift",
+        "Sources/Drakkar/Debug/Scenarios/Scenarios.swift",
+        "Sources/Drakkar/Debug/Scenarios/TabProbes.swift",
+        "Sources/Drakkar/Debug/Scenarios/UserInput.swift",
+        "Sources/DrakkarUI/Theme/",
+        "Sources/DrakkarUI/App/AppScreens.swift",
+        "Sources/DrakkarUI/App/AppChrome.swift",
+        "Sources/DrakkarUI/App/BundledFonts.swift",
+        "Sources/DrakkarUI/App/Keymap.swift",
+        "Sources/DrakkarUI/Components/Observe.swift",
+        "Sources/DrakkarUI/Components/Surface.swift",
+        "Sources/DrakkarUI/Components/Metrics.swift",
+        "Sources/DrakkarUI/Components/Icon.swift",
+        "Sources/DrakkarUI/Components/SVGPath.swift",
+        "Sources/DrakkarUI/Components/TitleBarDoubleClick.swift",
+        "Sources/DrakkarUI/Components/ShortcutKey.swift",
+        "Sources/DrakkarUI/Components/OverlayHost.swift",
+        "Sources/DrakkarUI/Components/OverlayKeyRoute.swift",
+        "Sources/DrakkarUI/Components/ChromeButton.swift",
+        "Sources/DrakkarUI/Components/ChromeScrollView.swift",
+        "Sources/DrakkarUI/Components/StatusDot.swift",
+        "Sources/DrakkarUI/Components/TabScroller.swift",
+        "Sources/DrakkarUI/Components/DividerHandle.swift",
+        "Sources/DrakkarUI/Components/Controls.swift",
+        "Sources/DrakkarUI/Window/WindowCoordinator.swift",
+        "Sources/DrakkarUI/Window/WindowHooks.swift",
+        "Sources/DrakkarUI/Window/ProjectWindowController.swift",
+        "Sources/DrakkarUI/Window/ProjectView.swift",
+        "Sources/DrakkarUI/Window/TitleBarView.swift",
+        "Sources/DrakkarUI/Window/PanelLimits.swift",
+        "Sources/DrakkarUI/Sidebar/SidebarView.swift",
+        "Sources/DrakkarUI/Workspaces/WorkspacesSidebar.swift",
+        "Sources/DrakkarUI/Workspaces/WorkspaceRows.swift",
+        "Sources/DrakkarUI/Tabs/WorkspacesArea.swift",
+        "Sources/DrakkarUI/Tabs/TabStripView.swift",
+        "Sources/DrakkarUI/Tabs/TerminalPool.swift",
+        "Sources/DrakkarState/AppStore.swift",
+        "Sources/DrakkarState/StoreServices.swift",
+        "Sources/DrakkarState/SandboxHomes.swift",
+        "Sources/DrakkarState/App/AppStore+HookServer.swift",
+        "Sources/DrakkarState/App/SleepKeeper.swift",
+        "Sources/DrakkarState/App/SettingsEchoes.swift",
+        "Sources/DrakkarState/Project/ProjectStore.swift",
+        "Sources/DrakkarState/Project/ProjectStore+Git.swift",
+        "Sources/DrakkarState/Project/ProjectStore+Worktrees.swift",
+        "Sources/DrakkarState/Project/GitRefreshScope.swift",
+        "Sources/DrakkarState/Project/WorktreeEventFilter.swift",
+    )
+
+    /// The panes and splits of a tab.
+    static let tabs = [
+        "Sources/DrakkarState/Tabs/",
+        "Sources/DrakkarState/Project/ProjectStore+Tabs.swift",
+        "Sources/DrakkarUI/Tabs/PaneView.swift",
+        "Sources/DrakkarUI/Tabs/TabContentView.swift",
+        "Sources/DrakkarUI/Panes/SplitView.swift",
+        "Sources/DrakkarUI/Panes/PaneNavigation.swift",
+    ]
+
+    /// ⌘N and the question that sets workspaces up.
+    static let newWorkspace = [
+        "Sources/DrakkarState/Project/ProjectStore+Workspaces.swift",
+        "Sources/DrakkarState/Project/ProjectStore+WorkspaceSetupQuestion.swift",
+        "Sources/DrakkarState/Project/ProjectStore+Setup.swift",
+        "Sources/DrakkarState/Project/WorkspaceName.swift",
+        "Sources/DrakkarUI/Dialogs/ProjectDialogs.swift",
+        "Sources/DrakkarUI/Components/Dialog.swift",
+    ]
+
+    /// Delete… in the row menu, through Review, to the trash.
+    static let deleteWorkspace = [
+        "Sources/DrakkarUI/Review/ReviewCoordinator.swift",
+        "Sources/DrakkarUI/Review/DeleteDialog.swift",
+        "Sources/DrakkarUI/Review/ReviewDialogParts.swift",
+        "Sources/DrakkarState/Review/ReviewCenter.swift",
+        "Sources/DrakkarState/Review/ReviewStore.swift",
+        "Sources/DrakkarState/Review/ReviewStore+Delete.swift",
+        "Sources/DrakkarState/Review/ReviewTypes.swift",
+        "Sources/DrakkarState/Project/ProjectStore+RetiredTabs.swift",
+        "Sources/DrakkarState/App/TrashKeeper.swift",
+        "Sources/DrakkarUI/Components/PopupMenu.swift",
+        "Sources/DrakkarUI/Components/Dialog.swift",
+    ]
+
+    /// The notices and rings of agents that finished or wait.
+    static let agentNotices = [
+        "Sources/DrakkarUI/Components/NoticeView.swift",
+        "Sources/DrakkarState/App/AgentNotice.swift",
+        "Sources/DrakkarState/App/AppStore+Unseen.swift",
+        "Sources/DrakkarState/Project/ProjectStore+Unseen.swift",
+    ]
+
     /// The value of `DRAKKAR_SCENARIO` that prints ``listing`` instead of running a scenario.
     static let listRequest = "--list"
+    /// The value of `DRAKKAR_SCENARIO` that reads changed files from stdin, one a line, and prints their
+    /// ``ScenarioPlan`` instead of running a scenario.
+    static let changedRequest = "--changed"
 
     /// The scenario named `name`.
     ///
@@ -47,17 +162,56 @@ enum Scenarios {
         return scenario
     }
 
-    /// One line per scenario: its name, a tab, its summary.
+    /// One line per scenario: its name, block, summary and covered paths, a tab between them and a space
+    /// between the paths.
     static var listing: String {
-        catalog.names.map { "\($0)\t\(catalog[$0]?.summary ?? "")" }.joined(separator: "\n")
+        catalog.names.compactMap { name in
+            catalog[name].map {
+                "\(name)\t\($0.block.rawValue)\t\($0.summary)\t\($0.covers.entries.joined(separator: " "))"
+            }
+        }
+        .joined(separator: "\n")
     }
 
-    /// ``listing`` when the environment asks for it (`DRAKKAR_SCENARIO=--list`) rather than for a run.
-    static func requestedListing(environment: [String: String] = ProcessInfo.processInfo.environment) -> String? {
-        guard environment["DRAKKAR_HARNESS"] == ScenarioRun.harness,
-            environment["DRAKKAR_SCENARIO"] == listRequest
-        else { return nil }
-        return listing
+    /// Prints ``listing`` or the plan for the changed files on stdin when the environment asks for one
+    /// (`DRAKKAR_SCENARIO=--list` or `--changed`) rather than for a run.
+    ///
+    /// The plan needs the repository root as the current folder: a covered path that is not there fails
+    /// it, since a renamed file would silently stop running its scenarios.
+    ///
+    /// - Returns: The exit status, or nil when the environment asks for a run.
+    static func answerRequest(environment: [String: String] = ProcessInfo.processInfo.environment) -> Int32? {
+        guard environment["DRAKKAR_HARNESS"] == ScenarioRun.harness else { return nil }
+        let request = environment["DRAKKAR_SCENARIO"]
+        guard request == listRequest || request == changedRequest else { return nil }
+        let problems = catalog.problems + (request == changedRequest ? missingPaths : [])
+        guard problems.isEmpty else {
+            FileHandle.standardError.write(Data((problems.joined(separator: "\n") + "\n").utf8))
+            return 1
+        }
+        if request == listRequest {
+            ScenarioOutput.line(listing)
+            return 0
+        }
+        let input = String(bytes: FileHandle.standardInput.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        let scenarios = catalog.names.compactMap { name in catalog[name].map { (name: name, paths: $0.covers) } }
+        let plan = ScenarioPlan(changed: input.components(separatedBy: "\n"), scenarios: scenarios, shared: shared)
+        ScenarioOutput.line(plan.lines.joined(separator: "\n"))
+        return 0
+    }
+
+    /// Covered paths missing from the current folder: a folder entry must be a folder, a file entry a file.
+    private static var missingPaths: [String] {
+        let owners = [("shared", shared)] + catalog.names.compactMap { name in catalog[name].map { (name, $0.covers) } }
+        return owners.flatMap { owner, paths in
+            paths.entries.compactMap { entry in
+                var isFolder: ObjCBool = false
+                let exists = FileManager.default.fileExists(atPath: entry, isDirectory: &isFolder)
+                guard !exists || isFolder.boolValue != entry.hasSuffix("/") else { return nil }
+                return "\(owner) covers \(entry), which is not in the repository"
+                    + (exists ? (entry.hasSuffix("/") ? " as a folder" : " as a file") : "")
+            }
+        }
     }
 }
 

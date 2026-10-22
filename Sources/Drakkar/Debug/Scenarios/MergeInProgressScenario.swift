@@ -15,6 +15,20 @@ enum MergeInProgressScenario {
     static let staged = "Merge of topic in progress"
 
     static let scenario = Scenario(
+        block: .git,
+        covers: ScenarioPaths(
+            "Sources/DrakkarUI/Git/OperationBar.swift",
+            "Sources/DrakkarUI/Git/GitLogPanel.swift",
+            "Sources/DrakkarUI/Git/GitLogTable.swift",
+            "Sources/DrakkarUI/Git/GitLogFilters.swift",
+            "Sources/DrakkarUI/Git/SearchBox.swift",
+            "Sources/DrakkarUI/Window/GitLogSlot.swift",
+            "Sources/DrakkarUI/Components/Dialog.swift",
+            "Sources/DrakkarState/Git/OperationText.swift",
+            "Sources/DrakkarState/Git/GitLogStore.swift",
+            "Sources/DrakkarState/Git/GitScreenServices.swift",
+            "Sources/DrakkarState/Project/ProjectStore+GitOperation.swift",
+        ),
         summary: "A merge stopped on a conflict: main · merging, the bar, Abort merge; then resolved and Continue"
     ) { s in
         let repo = try await s.prepare("Make shop with branches main and topic that change one line apart") {

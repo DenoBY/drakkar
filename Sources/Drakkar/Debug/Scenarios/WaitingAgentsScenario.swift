@@ -11,6 +11,10 @@ import Foundation
 /// The stand-in claude sends no hooks: its agents' events are sent as the hook server hands them over.
 enum WaitingAgentsScenario {
     static let scenario = Scenario(
+        block: .workspaces,
+        covers: ScenarioPaths(
+            "Sources/DrakkarUI/Window/AgentNoticeStack.swift",
+        ).adding(Scenarios.tabs, Scenarios.agentNotices),
         summary:
             "A claude tab out of sight stops with two background agents: waiting · 2 agents, a blue ring, ○ 1 waiting, "
             + "no notice; one agent asks — needs you at once; the last one done — one Finished"

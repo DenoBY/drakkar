@@ -19,6 +19,22 @@ enum WorkspaceSettingsScenario {
     static let agentSetup = "touch .setup-ran"
 
     static let scenario = Scenario(
+        block: .mcp,
+        covers: ScenarioPaths(
+            "Sources/DrakkarUI/WorkspaceSettings/",
+            "Sources/DrakkarUI/Window/WorkspaceSetupNoticeStack.swift",
+            "Sources/DrakkarUI/Components/PopupMenu.swift",
+            "Sources/DrakkarUI/Components/NoticeView.swift",
+            "Sources/DrakkarState/Project/ProjectStore+WorkspaceSettings.swift",
+            "Sources/DrakkarState/Project/ProjectStore+WorkspaceFile.swift",
+            "Sources/DrakkarState/Project/WorkspaceSettingsDraft.swift",
+            "Sources/DrakkarState/Project/ProjectStore+SharedDatabase.swift",
+            "Sources/DrakkarState/Agents/WorkspaceSettingsToolBroker.swift",
+            "Sources/DrakkarState/Agents/WorkspaceSettingsToolBroker+Read.swift",
+            "Sources/DrakkarState/Agents/WorkspaceSettingsToolBroker+Run.swift",
+            "Sources/DrakkarState/Agents/AppStore+WorkspaceNotices.swift",
+            "Sources/DrakkarState/Agents/DrakkarTools.swift",
+        ).adding(Scenarios.tabs, Scenarios.newWorkspace),
         summary:
             "⌘N asks Set up workspaces for shop? with Not copied yet: vendor; Set up… and Done make the workspace "
             + "with vendor/; Project writes .drakkar/workspace.json, This Mac › Move deletes it; claude's "

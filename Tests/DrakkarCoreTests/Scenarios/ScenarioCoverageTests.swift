@@ -1,0 +1,86 @@
+import DrakkarCore
+import Testing
+
+private let scenarios: [(name: String, paths: ScenarioPaths)] = [
+    ("branch-switch", ScenarioPaths("Sources/DrakkarUI/Git/", "Sources/DrakkarState/Git/CheckoutStore.swift")),
+    ("review-rollback", ScenarioPaths("Sources/DrakkarUI/Review/", "Sources/DrakkarUI/Diff/")),
+    ("merge-tool", ScenarioPaths("Sources/DrakkarUI/Diff/", "Sources/DrakkarUI/Files/MergeView.swift")),
+]
+private let shared = ScenarioPaths("Sources/DrakkarUI/Components/PopupMenu.swift", "Sources/Drakkar/Debug/Scenarios/")
+
+private func plan(_ changed: String...) -> ScenarioPlan {
+    ScenarioPlan(changed: changed, scenarios: scenarios, shared: shared)
+}
+
+@Test("A folder covers the files under it, a file only itself")
+func coveragePrefixes() {
+    let paths = ScenarioPaths("Sources/DrakkarUI/Git/", "Sources/DrakkarUI/Window/TitleBarView.swift")
+    #expect(paths.entry(covering: "Sources/DrakkarUI/Git/CommitDialog.swift") == "Sources/DrakkarUI/Git/")
+    #expect(paths.entry(covering: "Sources/DrakkarUI/Window/TitleBarView.swift") != nil)
+    #expect(paths.entry(covering: "Sources/DrakkarUI/GitLog.swift") == nil)
+    #expect(paths.entry(covering: "Sources/DrakkarUI/Window/TitleBarView.swift.orig") == nil)
+}
+
+@Test("Groups add their entries once, after the scenario's own")
+func coverageGroups() {
+    let paths = ScenarioPaths("a/", "b.swift").adding(["b.swift", "c/"], ["c/", "d.swift"])
+    #expect(paths.entries == ["a/", "b.swift", "c/", "d.swift"])
+}
+
+@Test("A changed file runs the scenarios that cover it, in catalog order, with the files as the reason")
+func coverageMatches() {
+    let result = plan("Sources/DrakkarUI/Diff/DiffView.swift", "Sources/DrakkarUI/Review/ReviewView.swift")
+    #expect(result.picks.map(\.name) == ["review-rollback", "merge-tool"])
+    #expect(
+        result.lines == [
+            "run\treview-rollback\tSources/DrakkarUI/Diff/DiffView.swift and 1 more",
+            "run\tmerge-tool\tSources/DrakkarUI/Diff/DiffView.swift",
+        ]
+    )
+}
+
+@Test("A changed shared file runs every scenario")
+func coverageShared() {
+    let result = plan("Sources/DrakkarUI/Components/PopupMenu.swift", "Sources/DrakkarUI/Git/GitViews.swift")
+    #expect(result.picks.map(\.name) == ["branch-switch", "review-rollback", "merge-tool"])
+    #expect(result.shared == ["Sources/DrakkarUI/Components/PopupMenu.swift"])
+    #expect(result.lines.first == "run\tbranch-switch\tshared Sources/DrakkarUI/Components/PopupMenu.swift")
+}
+
+@Test("Changes outside the app code run nothing and say which areas changed")
+func coverageCoreOnly() {
+    let result = plan(
+        "Sources/DrakkarCore/Git/Porcelain.swift",
+        "Sources/DrakkarServices/Git/Git.swift",
+        "Tests/DrakkarCoreTests/Git/PorcelainTests.swift",
+        "docs/notes.md",
+        "Sources/DrakkarCore/Review/Hunk.swift"
+    )
+    #expect(result.picks.isEmpty)
+    #expect(result.notCovered.isEmpty)
+    #expect(result.lines == ["none\tonly DrakkarCore, DrakkarServices, Tests, docs changed, which no scenario checks"])
+    #expect(plan().lines == ["none\tnothing changed"])
+}
+
+@Test("App code no scenario covers is reported, and does not stop the others")
+func coverageNotCovered() {
+    let alone = plan("Sources/DrakkarState/Sessions/SessionList.swift")
+    #expect(alone.notCovered == ["Sources/DrakkarState/Sessions/SessionList.swift"])
+    #expect(
+        alone.lines == [
+            "not covered: Sources/DrakkarState/Sessions/SessionList.swift",
+            "none\tno scenario covers the changed app code",
+        ]
+    )
+    let mixed = plan("Sources/DrakkarState/Sessions/SessionList.swift", "Sources/DrakkarUI/Git/GitViews.swift")
+    #expect(mixed.picks.map(\.name) == ["branch-switch"])
+    #expect(mixed.picks.first?.files == ["Sources/DrakkarUI/Git/GitViews.swift"])
+    #expect(mixed.lines.last == "not covered: Sources/DrakkarState/Sessions/SessionList.swift")
+}
+
+@Test("A file listed twice or an empty line counts once")
+func coverageDuplicates() {
+    let result = plan("Sources/DrakkarUI/Git/GitViews.swift", "", "Sources/DrakkarUI/Git/GitViews.swift")
+    #expect(result.picks.map(\.name) == ["branch-switch"])
+    #expect(result.picks.first?.files == ["Sources/DrakkarUI/Git/GitViews.swift"])
+}

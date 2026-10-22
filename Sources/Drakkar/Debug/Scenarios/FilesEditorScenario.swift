@@ -25,6 +25,16 @@ enum FilesEditorScenario {
     static let hitName = "\(checkout):3 · SHIPPING_FEE = 5"
 
     static let scenario = Scenario(
+        block: .files,
+        covers: ScenarioPaths(
+            "Sources/DrakkarUI/Files/",
+            "Sources/DrakkarState/Files/",
+            "Sources/DrakkarUI/Components/FileIcons/",
+            "Sources/DrakkarUI/Components/TreeControls.swift",
+            "Sources/DrakkarUI/Components/TreeActions.swift",
+            "Sources/DrakkarUI/Components/ChangeMapScale.swift",
+            "Sources/DrakkarState/TreeNavigation.swift",
+        ),
         summary: "Files: the tree is the disk, the eye shows ignored; edit and ⌘S; ⌘P opens by name; ⇧⌘F opens a match"
     ) { s in
         let repo = try await s.prepare("Make shop with src/, notes.txt and ignored .env and build/") {

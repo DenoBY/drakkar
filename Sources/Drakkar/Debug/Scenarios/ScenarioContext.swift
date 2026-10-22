@@ -4,9 +4,28 @@ import Foundation
 
 /// An end-to-end scenario: steps a user takes in the real app, each checked before the next.
 struct Scenario {
+    /// Where `--block` and the run's summary put it.
+    let block: ScenarioBlock
+    /// The code it checks, its own file included: a change there runs it on `Scripts/scenarios.sh --changed`.
+    let covers: ScenarioPaths
     /// One sentence for `--list`.
     let summary: String
     let body: @MainActor (ScenarioContext) async throws -> Void
+
+    /// A scenario of `block` that checks `covers` and the file that declares it.
+    init(
+        block: ScenarioBlock,
+        covers: ScenarioPaths,
+        summary: String,
+        file: String = #filePath,
+        body: @escaping @MainActor (ScenarioContext) async throws -> Void
+    ) {
+        self.block = block
+        let own = file.range(of: "/Sources/", options: .backwards).map { String(file[$0.lowerBound...].dropFirst()) }
+        self.covers = covers.adding(own.map { [$0] } ?? [])
+        self.summary = summary
+        self.body = body
+    }
 }
 
 /// The step that failed; the report already holds its message.

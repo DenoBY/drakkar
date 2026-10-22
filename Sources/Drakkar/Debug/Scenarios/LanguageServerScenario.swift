@@ -17,6 +17,23 @@ enum LanguageServerScenario {
     static let question = "Start them for this project?"
 
     static let scenario = Scenario(
+        block: .files,
+        covers: ScenarioPaths(
+            "Sources/DrakkarUI/Files/EditorLanguageController.swift",
+            "Sources/DrakkarUI/Files/DefinitionLinkController.swift",
+            "Sources/DrakkarUI/Files/FilesBars.swift",
+            "Sources/DrakkarUI/Files/FilesStatusBar.swift",
+            "Sources/DrakkarUI/Files/CodeTextView.swift",
+            "Sources/DrakkarUI/Files/FilesWorkArea.swift",
+            "Sources/DrakkarUI/Components/PopupMenu.swift",
+            "Sources/DrakkarState/Files/FilesStore.swift",
+            "Sources/DrakkarState/Files/FilesStore+Language.swift",
+            "Sources/DrakkarState/Files/FilesStore+Navigation.swift",
+            "Sources/DrakkarState/Files/DefinitionLink.swift",
+            "Sources/DrakkarState/Files/ServerCrashes.swift",
+            "Sources/DrakkarState/Files/FilesServices.swift",
+            "Sources/DrakkarState/Project/ProjectStore+LanguageServers.swift",
+        ),
         summary:
             "Language server: a .py file asks “Start them for this project?”; Start runs it, Go to definition moves"
     ) { s in

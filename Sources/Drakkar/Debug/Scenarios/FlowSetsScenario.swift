@@ -20,6 +20,21 @@ enum FlowSetsScenario {
     static let rule = "keep-tidy"
 
     static let scenario = Scenario(
+        block: .settings,
+        covers: ScenarioPaths(
+            "Sources/DrakkarUI/Settings/SettingsWindowController.swift",
+            "Sources/DrakkarUI/Settings/SettingsModel.swift",
+            "Sources/DrakkarUI/Settings/SettingsModel+FlowDialogs.swift",
+            "Sources/DrakkarUI/Settings/SettingsFlowsPage.swift",
+            "Sources/DrakkarUI/Settings/SettingsFlowSets.swift",
+            "Sources/DrakkarUI/Settings/SettingsFlowLine.swift",
+            "Sources/DrakkarUI/Settings/FlowsDialogs.swift",
+            "Sources/DrakkarUI/Settings/SettingsPages.swift",
+            "Sources/DrakkarUI/Settings/SettingsControls.swift",
+            "Sources/DrakkarUI/Settings/SettingsMenu.swift",
+            "Sources/DrakkarState/Flows/",
+            "Sources/DrakkarUI/Welcome/",
+        ),
         summary: "Settings › Flows: Allow a check, move it into the set Review, Ungroup; files move, the Allow stays"
     ) { s in
         let support = s.root.url.appending(path: "support", directoryHint: .isDirectory)

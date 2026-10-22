@@ -11,6 +11,21 @@ enum SettingsScenario {
     static let closePane = "Ask before closing a pane or tab with a running program"
 
     static let scenario = Scenario(
+        block: .settings,
+        covers: ScenarioPaths(
+            "Sources/DrakkarUI/Settings/SettingsWindowController.swift",
+            "Sources/DrakkarUI/Settings/SettingsModel.swift",
+            "Sources/DrakkarUI/Settings/SettingsPages.swift",
+            "Sources/DrakkarUI/Settings/SettingsCatalog.swift",
+            "Sources/DrakkarUI/Settings/SettingsControls.swift",
+            "Sources/DrakkarUI/Settings/SettingsMenu.swift",
+            "Sources/DrakkarUI/Settings/SettingsKeymapPage.swift",
+            "Sources/DrakkarUI/Settings/SettingsLanguagesPage.swift",
+            "Sources/DrakkarUI/Settings/SettingsStatusLine.swift",
+            "Sources/DrakkarUI/Settings/SettingsWorkspaces.swift",
+            "Sources/DrakkarState/App/LanguageServersStore.swift",
+            "Sources/DrakkarState/App/UpdateChecker.swift",
+        ),
         summary: "Settings: ⌘, walks seven pages by their titles; a switch flipped is saved and outlives the window"
     ) { s in
         let repo = try await s.prepare("Make the repository shop") { try await s.disk.makeRepository("shop") }

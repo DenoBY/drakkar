@@ -9,6 +9,14 @@ import Foundation
 /// Close removes the pane and ends the program.
 enum SplitCloseScenario {
     static let scenario = Scenario(
+        block: .workspaces,
+        covers: ScenarioPaths(
+            "Sources/DrakkarTerminal/",
+            "Sources/DrakkarUI/Dialogs/ProjectDialogs.swift",
+            "Sources/DrakkarUI/Dialogs/RunningPrograms.swift",
+            "Sources/DrakkarUI/Components/Dialog.swift",
+            "Sources/DrakkarUI/Components/PopupMenu.swift",
+        ).adding(Scenarios.tabs),
         summary:
             "Split a claude tab with a shell running sleep 300; ⌘W asks Close the pane?, Cancel keeps it, Close ends it"
     ) { s in
