@@ -1,0 +1,181 @@
+import AppKit
+import DrakkarCore
+import DrakkarState
+import DrakkarUI
+import Foundation
+
+/// Push of 60 commits on a long branch name from the smallest window, then Push rejected.
+///
+/// The dialog fits with Push whole, the last commit is reached by scrolling, ↓ moves the selection and keeps
+/// it in sight, and Push sends them to the remote. Then a teammate pushes 30 commits first: Push rejected
+/// fits and offers its actions.
+enum PushManyScenario {
+    static let outgoing = 60
+    static let theirs = 30
+
+    static let scenario = Scenario(
+        block: .git,
+        covers: ScenarioPaths(
+            "Sources/DrakkarUI/Git/PushDialogs.swift",
+            "Sources/DrakkarUI/Git/GitFeature.swift",
+            "Sources/DrakkarUI/Git/GitViews.swift",
+            "Sources/DrakkarState/Git/PushStore.swift",
+            "Sources/DrakkarUI/Components/Dialog.swift",
+        ),
+        summary:
+            "⇧⌘K with \(outgoing) commits on a long branch in a 760×420 window: the dialog fits, Push is whole, "
+            + "the last commit is reached by scrolling, ↓ moves the selection into sight, Push sends them; "
+            + "after a teammate's \(theirs) commits Push rejected fits with its actions"
+    ) { s in
+        let branch = DiskProbe.longBranchName("push")
+        let (repo, remote) = try await s.prepare(
+            "Make shop on \(branch) with origin, then \(outgoing) commits not pushed"
+        ) {
+            let repo = try await s.disk.makeGitRepository("shop")
+            try await s.disk.git(["checkout", "-q", "-b", branch], in: repo)
+            let remote = try await s.disk.addOrigin("origin.git", to: repo)
+            try await s.disk.commitMany(outgoing, in: repo) { index in
+                (subject(index), ["steps/step-\(index).txt": "step \(index)\n"])
+            }
+            return (repo, remote)
+        }
+        let window = try await s.openProject(repo)
+        try await s.useSmallestWindow(window)
+        // Newest first, as the list shows them.
+        let hashes = try await s.disk.git(["rev-list", "-n", "\(outgoing)", "HEAD"], in: repo)
+            .split(separator: "\n").map(String.init)
+
+        try await s.step("Press ⇧⌘K (Push…)") {
+            try s.user.press("K", .command, in: window)
+        } expect: {
+            let dialog = try s.ui.requireDialog("Push", in: window)
+            let push = try s.ui.button("Push \(outgoing) commits", in: window, inside: dialog)
+            try s.check(push.isEnabled, "Push enabled", got: "disabled")
+            try s.check(
+                s.ui.focus(in: window) == "CommitList",
+                "the commits take the keyboard",
+                got: s.ui.focus(in: window)
+            )
+            try requireSelected(hashes[0], in: dialog, s: s)
+        }
+        await s.shot("push-open", of: window)
+
+        try await s.step("Scroll down the commits to the first one, “\(subject(1))”") {
+            let dialog = try s.ui.requireDialog("Push", in: window)
+            UIProbe.scrollIntoSight(try commitSubject(1, in: dialog, s: s))
+        } expect: {
+            let dialog = try s.ui.requireDialog("Push", in: window)
+            try requireInSight(try commitSubject(1, in: dialog, s: s), s: s)
+        }
+
+        try await s.step("Press ↓") {
+            s.user.pressInFocus(String(Arrow.down), [], in: window)
+        } expect: {
+            let dialog = try s.ui.requireDialog("Push", in: window)
+            try requireSelected(hashes[1], in: dialog, s: s)
+            // The list was scrolled to its end: the selection brings its row back into sight.
+            try requireInSight(try commitSubject(outgoing - 1, in: dialog, s: s), s: s)
+        }
+
+        try await s.step("Press ↓ to the last commit") {
+            for _ in 2..<outgoing { s.user.pressInFocus(String(Arrow.down), [], in: window) }
+        } expect: {
+            let dialog = try s.ui.requireDialog("Push", in: window)
+            try requireSelected(hashes[outgoing - 1], in: dialog, s: s)
+            try requireInSight(try commitSubject(1, in: dialog, s: s), s: s)
+        }
+        await s.shot("push-last-selected", of: window)
+
+        var pushed = false
+        try await s.step("Click Push \(outgoing) commits", within: .seconds(30)) {
+            let dialog = try s.ui.requireDialog("Push", in: window)
+            try s.user.press(try s.ui.button("Push \(outgoing) commits", in: window, inside: dialog))
+        } expect: {
+            if !s.ui.labels("Pushed \(branch) to origin/\(branch)", in: window).isEmpty { pushed = true }
+            try s.check(s.ui.dialog("Push", in: window) == nil, "Push closed", got: "still open")
+            let tip = try await s.disk.git(["rev-parse", branch], in: remote)
+            try ScenarioCheckFailure.requireEqual(tip, hashes[0], "the remote's \(branch)")
+            try s.check(pushed, "the notice “Pushed \(branch) to origin/\(branch)”", got: "none")
+        }
+
+        let teammate = try await s.prepare("A teammate pushes \(theirs) commits to \(branch); shop commits 3 more") {
+            let copy = try await s.disk.clone(remote, as: "teammate")
+            try await s.disk.git(["checkout", "-q", branch], in: copy)
+            try await s.disk.commitMany(theirs, in: copy) { index in
+                ("Teammate's change \(index)", ["theirs/change-\(index).txt": "change \(index)\n"])
+            }
+            try await s.disk.git(["push", "-q", "origin", "HEAD"], in: copy)
+            try await s.disk.commitMany(3, in: repo) { index in
+                ("Receipt step \(index)", ["receipt/step-\(index).txt": "receipt \(index)\n"])
+            }
+            return try await s.disk.hash(in: copy)
+        }
+
+        try await s.step("Press ⇧⌘K (Push…)") {
+            try s.user.press("K", .command, in: window)
+        } expect: {
+            let dialog = try s.ui.requireDialog("Push", in: window)
+            let push = try s.ui.button("Push 3 commits", in: window, inside: dialog)
+            try s.check(push.isEnabled, "Push enabled", got: "disabled")
+        }
+
+        try await s.step("Click Push 3 commits: the remote has the teammate's", within: .seconds(30)) {
+            let dialog = try s.ui.requireDialog("Push", in: window)
+            try s.user.press(try s.ui.button("Push 3 commits", in: window, inside: dialog))
+        } expect: {
+            let dialog = try s.ui.requireDialog("Push rejected", in: window)
+            let intro =
+                "origin/\(branch) has \(theirs) new commits that \(branch) doesn’t have. Nothing was pushed."
+            _ = try s.ui.label(intro, in: window, inside: dialog)
+            for title in ["Update and push", "Update only", "Cancel"] {
+                let button = try s.ui.button(title, in: window, inside: dialog)
+                try s.check(button.isEnabled, "\(title) enabled", got: "disabled")
+            }
+        }
+        await s.shot("push-rejected", of: window)
+
+        try await s.step("Click Cancel") {
+            let dialog = try s.ui.requireDialog("Push rejected", in: window)
+            try s.user.press(try s.ui.button("Cancel", in: window, inside: dialog))
+        } expect: {
+            try s.check(s.ui.dialog("Push rejected", in: window) == nil, "Push rejected closed", got: "still open")
+            let tip = try await s.disk.git(["rev-parse", branch], in: remote)
+            try ScenarioCheckFailure.requireEqual(tip, teammate, "the remote's \(branch), the teammate's")
+        }
+    }
+
+    /// The subject of commit `index`, from 1, the oldest.
+    static func subject(_ index: Int) -> String {
+        "Checkout step \(index)"
+    }
+
+    /// The subject line of the row of commit `index`, whether scrolled into sight or not.
+    private static func commitSubject(_ index: Int, in dialog: DialogView, s: ScenarioContext) throws -> NSTextField {
+        try s.found(
+            UIProbe.subtree(dialog).compactMap { $0 as? NSTextField }.first { $0.stringValue == subject(index) },
+            "the row “\(subject(index))”"
+        )
+    }
+
+    /// Fails unless the list shows the line `label` of the selected commit from top to bottom.
+    ///
+    /// Up and down only: with a scroller that takes room (a mouse attached) the rows go under it on the right.
+    private static func requireInSight(_ label: NSTextField, s: ScenarioContext) throws {
+        let visible = label.visibleRect
+        let whole = visible.minY <= label.bounds.minY + 0.5 && visible.maxY >= label.bounds.maxY - 0.5
+        try s.check(
+            UIProbe.isOnScreen(label) && whole,
+            "“\(label.stringValue)” in sight",
+            got: "\(NSStringFromRect(visible)) of its \(NSStringFromRect(label.bounds)) shown"
+        )
+    }
+
+    /// Fails unless the files side shows the commit `hash`: its short hash heads them.
+    private static func requireSelected(_ hash: String, in dialog: DialogView, s: ScenarioContext) throws {
+        let short = GitText.short(hash)
+        let shown = UIProbe.subtree(dialog).compactMap { $0 as? NSTextField }.contains { label in
+            label.stringValue == short && UIProbe.isOnScreen(label)
+        }
+        try s.check(shown, "\(short) selected, over its files", got: "another commit")
+    }
+}

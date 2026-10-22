@@ -29,6 +29,11 @@ enum Scenarios {
         ("merge-tool", MergeToolScenario.scenario),
         ("agent-status", AgentStatusScenario.scenario),
         ("tools-notice", ToolsNoticeScenario.scenario),
+        ("push-many", PushManyScenario.scenario),
+        ("commit", CommitScenario.scenario),
+        ("merge-many", MergeManyScenario.scenario),
+        ("merge-tool-conflict", MergeToolConflictScenario.scenario),
+        ("quit-busy", QuitBusyScenario.scenario),
     ])
 
     /// Code every scenario goes through: a change here runs them all on `--changed`.
@@ -233,6 +238,21 @@ extension ScenarioContext {
             window = try ui.projectWindow(of: repo)
         }
         return try found(window, "the project window")
+    }
+
+    /// Makes `window` as small as the user can drag it, its `minSize`: what fits there fits everywhere.
+    func useSmallestWindow(_ window: NSWindow) async throws {
+        try await prepare(
+            "The user makes the window its smallest, \(Int(window.minSize.width))×\(Int(window.minSize.height))"
+        ) {
+            window.setFrame(NSRect(origin: window.frame.origin, size: window.minSize), display: true)
+            window.contentView?.layoutSubtreeIfNeeded()
+            try check(
+                window.frame.size == window.minSize,
+                "the window at \(window.minSize)",
+                got: "\(window.frame.size)"
+            )
+        }
     }
 
     /// Fails unless `url`, symlinks resolved, lies inside the scenario's root: what the run writes must

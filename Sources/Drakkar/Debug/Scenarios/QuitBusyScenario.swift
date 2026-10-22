@@ -1,0 +1,96 @@
+import AppKit
+import DrakkarCore
+import DrakkarState
+import DrakkarUI
+import Foundation
+
+/// ⌘Q while two claude tabs work: Drakkar asks first, naming them, and Cancel keeps the app and both agents.
+///
+/// Quit itself is not run: the scenario runs inside the app's own process, which the quit ends before the
+/// report is written, and a second launch (`second-launch`) is a process the scenario cannot drive.
+enum QuitBusyScenario {
+    static let question = "Quit Drakkar?"
+
+    static let scenario = Scenario(
+        block: .workspaces,
+        covers: ScenarioPaths(
+            "Sources/DrakkarUI/Dialogs/BusyAgentsDialog.swift",
+            "Sources/DrakkarState/App/AppStore+Welcome.swift",
+            "Sources/DrakkarUI/Components/Dialog.swift",
+        ).adding(Scenarios.tabs),
+        summary:
+            "⌘Q with two claude tabs working: “Quit Drakkar?” lists both and fits; Cancel keeps the app and "
+            + "both agents running"
+    ) { s in
+        let repo = try await s.prepare("Make the repository shop on main") {
+            try await s.disk.makeGitRepository("shop")
+        }
+        let window = try await s.openProject(repo)
+        let project = try s.ui.project(at: repo)
+
+        var claudes: [PaneModel] = []
+        for count in 1...2 {
+            try await s.step("Choose File › New Claude Tab (tab \(count))", within: .seconds(30)) {
+                try s.user.choose("File", "New Claude Tab", in: window)
+            } expect: {
+                let pane = try s.runningClaude(in: project)
+                try s.check(!claudes.contains { $0 === pane }, "a new claude pane", got: "the one before")
+                if claudes.count < count { claudes.append(pane) }
+            }
+        }
+        try await s.prepare("The user gives both claudes a task (UserPromptSubmit)") {
+            for pane in claudes {
+                s.app.store.handle(
+                    HookEvent(name: .userPromptSubmit, sessionID: pane.sessionID ?? "session", agentID: pane.agentID)
+                )
+            }
+        }
+        let tabs = try claudes.map { pane in try s.found(project.tab(of: pane), "the tab of a claude") }
+
+        // The quit waits in AppKit's terminate, in a run loop of its own, until the question is answered. The
+        // press goes from the run loop, not the main queue: a main queue block waiting there would hold back
+        // the rest of the scenario, which answers it.
+        var pressed: (any Error)?
+        try await s.step("Press ⌘Q") {
+            RunLoop.main.perform(inModes: [.default]) {
+                MainActor.assumeIsolated {
+                    do { try s.user.press("q", .command, in: window) } catch { pressed = error }
+                }
+            }
+        } expect: {
+            if let pressed { throw pressed }
+            let dialog = try s.ui.requireDialog(question, in: window)
+            _ = try s.ui.label(
+                "2 agents are still working or waiting for you. Quitting stops them; their sessions can be resumed "
+                    + "later.",
+                in: window,
+                inside: dialog
+            )
+            for tab in tabs {
+                _ = try s.ui.label("\(repo.lastPathComponent) · \(project.title(of: tab))", in: window, inside: dialog)
+            }
+            _ = try s.ui.button("Quit", in: window, inside: dialog)
+        }
+        await s.shot("quit-question", of: window)
+
+        try await s.step("Click Cancel") {
+            let dialog = try s.ui.requireDialog(question, in: window)
+            try s.user.press(try s.ui.button("Cancel", in: window, inside: dialog))
+        } expect: {
+            try s.check(s.ui.dialog(question, in: window) == nil, "the question closed", got: "still open")
+            try s.check(window.isVisible, "the window still open", got: "closed")
+            for pane in claudes {
+                try s.check(pane.exit == nil, "both claudes running", got: "one ended")
+                try s.check(pane.displayStatus.isBusy, "both still working", got: "\(pane.displayStatus)")
+            }
+            try ScenarioCheckFailure.requireEqual(s.app.store.busyAgents.count, 2, "busy agents")
+        }
+
+        try await s.step("Type to the claude of the second tab: it answers") {
+            s.user.type("still there?\n", in: window)
+        } expect: {
+            let screen = try s.ui.screen(of: claudes[1])
+            try s.check(screen.contains(FakeClaude.reply), "“\(FakeClaude.reply)” in its pane", got: s.tail(screen))
+        }
+    }
+}

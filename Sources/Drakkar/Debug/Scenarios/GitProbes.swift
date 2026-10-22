@@ -83,6 +83,73 @@ extension DiskProbe {
     func porcelainStatus(of repo: URL) async throws -> String {
         try await git(["status", "--porcelain"], in: repo)
     }
+
+    /// Adds `count` commits on top of the branch checked out in `repo` in one `git fast-import`, hundreds
+    /// a second, and checks them out; `commit` gives the subject and the files of commit 1, 2, … `count`.
+    ///
+    /// The commits are a minute apart and end an hour ago, by the scenario's name and email.
+    func commitMany(
+        _ count: Int,
+        in repo: URL,
+        _ commit: (Int) -> (subject: String, files: [String: String])
+    ) async throws {
+        let branch = try await currentBranch(of: repo)
+        let parent = try await hash(in: repo)
+        let start = Int(Date().timeIntervalSince1970) - 3600 - count * 60
+        var stream = ""
+        func data(_ text: String) { stream += "data \(text.utf8.count)\n\(text)\n" }
+        for index in 1...count {
+            let (subject, files) = commit(index)
+            stream += "commit refs/heads/\(branch)\n"
+            stream += "committer Drakkar Scenario <scenario@drakkar.dev> \(start + index * 60) +0000\n"
+            data(subject + "\n")
+            if index == 1 { stream += "from \(parent)\n" }
+            for path in files.keys.sorted() {
+                stream += "M 100644 inline \(path)\n"
+                data(files[path] ?? "")
+            }
+        }
+        try await git(["fast-import", "--quiet"], in: repo, input: Data(stream.utf8))
+        // fast-import moves the branch only: the checkout follows it.
+        try await git(["reset", "-q", "--hard"], in: repo)
+    }
+
+    /// Makes the bare repository `repos/<name>` the `origin` of `repo` and pushes the branch checked out
+    /// there to it as its upstream, as a clone of a server would have it; returns the bare repository.
+    func addOrigin(_ name: String, to repo: URL) async throws -> URL {
+        try await git(["init", "-q", "--bare", "-b", "main", name], in: repos)
+        let remote = repos.appending(path: name, directoryHint: .isDirectory)
+        try await git(["remote", "add", "origin", remote.path(percentEncoded: false)], in: repo)
+        try await git(["push", "-q", "-u", "origin", "HEAD"], in: repo)
+        return remote
+    }
+
+    /// Clones `remote` to `repos/<name>`, as a teammate's copy, with the scenario's name and email.
+    func clone(_ remote: URL, as name: String) async throws -> URL {
+        try await git(["clone", "-q", remote.path(percentEncoded: false), name], in: repos)
+        let copy = repos.appending(path: name, directoryHint: .isDirectory)
+        try await git(["config", "user.name", "Teammate"], in: copy)
+        try await git(["config", "user.email", "teammate@drakkar.dev"], in: copy)
+        return copy
+    }
+
+    /// `count` files in `folder`, `file-01.txt` on, each a line naming it and `version`: what
+    /// ``commit(_:writing:in:)`` and ``commitMany(_:in:_:)`` take.
+    static func numberedFiles(_ count: Int, in folder: String, version: String) -> [String: String] {
+        let digits = String(count).count
+        return Dictionary(
+            uniqueKeysWithValues: (1...count).map { index in
+                let number = String(repeating: "0", count: max(0, digits - String(index).count)) + String(index)
+                let path = "\(folder)/file-\(number).txt"
+                return (path, "\(path) \(version)\n")
+            }
+        )
+    }
+
+    /// A branch name as long as people make them, about 90 characters, ending in `tail`.
+    static func longBranchName(_ tail: String) -> String {
+        "feature/checkout-rework-of-the-payment-step-with-saved-cards-and-the-new-receipt-\(tail)"
+    }
 }
 
 // MARK: - What the windows show

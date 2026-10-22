@@ -138,18 +138,13 @@ struct UserInput {
     ///
     /// A right click reaches a window of an app that is not active; for a left click see ``press(_:)``.
     ///
-    /// - Throws: ``ScenarioCheckFailure`` when the view is in no window or not laid out on screen yet: the
-    ///   click would land on the view drawn there instead.
+    /// - Throws: ``ScenarioCheckFailure`` when the view is in no window or not shown whole, after scrolling
+    ///   to it (``UIProbe/revealWhole(_:_:)``): a user cannot click what they do not see.
     func rightClick(_ view: NSView) throws(ScenarioCheckFailure) {
         guard let window = view.window else {
             throw ScenarioCheckFailure(expected: "the view in a window", actual: "a view without one")
         }
-        guard UIProbe.isOnScreen(view) else {
-            throw ScenarioCheckFailure(
-                expected: "\(Swift.type(of: view)) laid out on screen",
-                actual: "nothing of it shown, frame \(NSStringFromRect(view.frame))"
-            )
-        }
+        try UIProbe.revealWhole(view, UIProbe.name(of: view))
         let location = view.convert(NSPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil)
         for type in [NSEvent.EventType.rightMouseDown, .rightMouseUp] {
             guard
@@ -169,13 +164,56 @@ struct UserInput {
         }
     }
 
+    /// Clicks `view` with the left button at `point`, in its own coordinates, its middle by default: the
+    /// window's hit testing picks the view under it, which gets the press and the release, as when the app
+    /// is active.
+    ///
+    /// For a view with no way to press it but the mouse, such as a box of the Commit window's file tree; a
+    /// view that answers `accessibilityPerformPress` is pressed with ``press(_:)``. The events go to that
+    /// view itself: through the window, AppKit spends the click on bringing the inactive app forward.
+    ///
+    /// - Throws: ``ScenarioCheckFailure`` when the view is not shown whole, after scrolling to it
+    ///   (``UIProbe/revealWhole(_:_:)``), or another view is over the point.
+    func click(_ view: NSView, at point: NSPoint? = nil) throws(ScenarioCheckFailure) {
+        try UIProbe.revealWhole(view, UIProbe.name(of: view))
+        guard let window = view.window, let content = window.contentView else {
+            throw ScenarioCheckFailure(expected: "the view in a window", actual: "a view without one")
+        }
+        let location = view.convert(point ?? NSPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil)
+        let hit = content.hitTest(content.superview?.convert(location, from: nil) ?? location)
+        guard let hit, hit === view || hit.isDescendant(of: view) else {
+            throw ScenarioCheckFailure(
+                expected: "\(UIProbe.name(of: view)) under the pointer",
+                actual: hit.map { "\(UIProbe.name(of: $0)) over it" } ?? "nothing there"
+            )
+        }
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            guard
+                let event = NSEvent.mouseEvent(
+                    with: type,
+                    location: location,
+                    modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber,
+                    context: nil,
+                    eventNumber: 0,
+                    clickCount: 1,
+                    pressure: 1
+                )
+            else { continue }
+            if type == .leftMouseDown { hit.mouseDown(with: event) } else { hit.mouseUp(with: event) }
+        }
+    }
+
     /// Presses a button or a menu item as VoiceOver does.
     ///
     /// A left click through the window would do the same while the app is active; while it is not, AppKit
     /// spends the first click on bringing the window forward, and the press never reaches the view.
     ///
-    /// - Throws: ``ScenarioCheckFailure`` when the view is disabled or cannot be pressed.
+    /// - Throws: ``ScenarioCheckFailure`` when the view is not shown whole, after scrolling to it
+    ///   (``UIProbe/revealWhole(_:_:)``), or is disabled or cannot be pressed.
     func press(_ view: NSView) throws(ScenarioCheckFailure) {
+        try UIProbe.revealWhole(view, UIProbe.name(of: view))
         guard view.accessibilityPerformPress() else {
             let name = view.accessibilityLabel() ?? String(describing: Swift.type(of: view))
             throw ScenarioCheckFailure(expected: "“\(name)” pressed", actual: "disabled or not pressable")
@@ -208,6 +246,14 @@ struct KeyShortcut: Equatable, CustomStringConvertible {
     }
 }
 
+/// The characters AppKit gives the arrow keys, for ``UserInput/pressInFocus(_:_:in:)``.
+enum Arrow {
+    static let up = Character(UnicodeScalar(NSUpArrowFunctionKey) ?? " ")
+    static let down = Character(UnicodeScalar(NSDownArrowFunctionKey) ?? " ")
+    static let left = Character(UnicodeScalar(NSLeftArrowFunctionKey) ?? " ")
+    static let right = Character(UnicodeScalar(NSRightArrowFunctionKey) ?? " ")
+}
+
 /// Virtual key codes of the US layout: libghostty encodes a key by its code as well as its text.
 private enum KeyCodes {
     private static let codes: [Character: UInt16] = [
@@ -216,6 +262,7 @@ private enum KeyCodes {
         "=": 24, "9": 25, "7": 26, "-": 27, "8": 28, "0": 29, "]": 30, "o": 31, "u": 32, "[": 33, "i": 34,
         "p": 35, "\r": 36, "l": 37, "j": 38, "'": 39, "k": 40, ";": 41, "\\": 42, ",": 43, "/": 44, "n": 45,
         "m": 46, ".": 47, "\t": 48, " ": 49, "`": 50, "\u{1b}": 53,
+        Arrow.left: 123, Arrow.right: 124, Arrow.down: 125, Arrow.up: 126,
     ]
 
     /// Characters typed with ⇧, by the character of the same key without it.
