@@ -91,10 +91,9 @@ struct AgentWorkspaceToolsTests {
 
     // MARK: - create_workspaces
 
-    @Test("create_workspaces makes the children and answers per task, a taken name with -2")
+    @Test("create_workspaces makes the children and answers per task by the name asked for, never a ws-N")
     func create() async throws {
         let fixture = try await parentOnDisk()
-        try await fixture.disk.git("branch", "fix/token-refresh", in: fixture.disk.repo())
         let result = await call(
             fixture,
             DrakkarMCPTools.createWorkspaces,
@@ -103,15 +102,80 @@ struct AgentWorkspaceToolsTests {
         #expect(!result.isError)
         #expect(!result.text.contains("uncommitted"))
         let entries = try #require(try json(result).arrayValue)
-        #expect(entries.map { $0["branch"] } == ["feature/login-form", "fix/token-refresh-2"])
-        #expect(entries.map { $0["name"] } == ["login-form", "token-refresh-2"])
+        #expect(entries.map { $0["branch"] } == ["feature/login-form", "fix/token-refresh"])
+        #expect(entries.map { $0["workspace"] } == ["login-form", "token-refresh"])
+        #expect(entries.allSatisfy { $0["name"] == nil })
         // The answer comes once the worktrees are added; copying may still go on.
         #expect(entries.allSatisfy { ["created", "setting_up"].contains($0["status"]) })
-        #expect(entries.allSatisfy { $0["workspace"]?.stringValue?.hasPrefix("ws-") == true })
         await created(fixture)
-        #expect(fixture.project.children(of: fixture.parent).count == 2)
-        let ids = entries.compactMap { $0["workspace"]?.stringValue }
-        #expect(Set(fixture.project.children(of: fixture.parent).map(\.folderName)) == Set(ids))
+        let children = fixture.project.children(of: fixture.parent)
+        #expect(Set(children.map(\.name)) == ["login-form", "token-refresh"])
+        #expect(children.allSatisfy { $0.folderName.hasPrefix("ws-") })
+        #expect(!fixture.project.withoutFolders(result.text).contains("ws-"), "\(result.text)")
+    }
+
+    @Test("create_workspaces refuses a taken name with why and makes nothing for it; the call's other tasks are made")
+    func takenNames() async throws {
+        let fixture = try await parentOnDisk()
+        let (disk, project) = (fixture.disk, fixture.project)
+        try await disk.git("branch", "fix/token-refresh", in: disk.repo())
+        let renamed = try await disk.newWorkspace(in: project)
+        project.rename(renamed, to: "Billing")
+        let branchesBefore = try await disk.git("branch", "--list", in: disk.repo())
+        let result = await call(
+            fixture,
+            DrakkarMCPTools.createWorkspaces,
+            [
+                "tasks": [
+                    Self.task("login-redirect", type: "fix"), Self.task("billing"), Self.task("main"),
+                    Self.task("ws-7"), Self.task("token-refresh", type: "fix"), Self.task("form"),
+                    Self.task("form", type: "fix"), Self.task("sidebar"),
+                ]
+            ]
+        )
+        #expect(!result.isError, "\(result.text)")
+        let entries = try #require(try json(result).arrayValue)
+        let made: Set<LSPAny> = ["created", "setting_up"]
+        #expect(
+            entries.map { $0["status"].map(made.contains) } == [false, false, false, false, false, true, false, true]
+        )
+        #expect(
+            entries.map { $0["error"]?.stringValue } == [
+                "A workspace named login-redirect already exists in repo, and Drakkar's tools tell workspaces apart "
+                    + "by name. Pick another name.",
+                "A workspace named billing already exists in repo, and Drakkar's tools tell workspaces apart by "
+                    + "name. Pick another name.",
+                "main is the main checkout's name in Drakkar's tools. Pick another name.",
+                "ws-7 is the kind of name Drakkar gives a workspace made without one. Pick a name that says what the "
+                    + "task is.",
+                "Branch fix/token-refresh already exists in repo. Pick another name.",
+                nil,
+                "form is asked for twice in this call; each workspace needs its own name.",
+                nil,
+            ]
+        )
+        #expect(entries.filter { $0["status"] == "failed" }.allSatisfy { $0["workspace"] == nil })
+        await created(fixture)
+        #expect(Set(project.children(of: fixture.parent).map(\.name)) == ["form", "sidebar"])
+        let branches = try await disk.git("branch", "--list", in: disk.repo())
+        #expect(branches.split(separator: "\n").count == branchesBefore.split(separator: "\n").count + 2)
+        #expect(!branches.contains("fix/login-redirect") && !branches.contains("feature/main"))
+        #expect(!branches.contains("ws-7") && !branches.contains("fix/form"))
+        #expect(project.workspaces.count == 4)
+    }
+
+    @Test("A create_workspaces whose every name is taken is an error result and makes nothing")
+    func allNamesTaken() async throws {
+        let fixture = try await parentOnDisk()
+        let result = await call(
+            fixture,
+            DrakkarMCPTools.createWorkspaces,
+            ["tasks": [Self.task("login-redirect", type: "fix"), Self.task("main")]]
+        )
+        #expect(result.isError)
+        #expect(try json(result).arrayValue?.allSatisfy { $0["status"] == "failed" } == true)
+        await created(fixture)
+        #expect(fixture.project.workspaces.count == 1)
     }
 
     @Test("The same create_workspaces again, as after a dropped connection, gets the same children")
@@ -127,13 +191,15 @@ struct AgentWorkspaceToolsTests {
         #expect(try ids(third) == ids(first))
         #expect(try json(third).arrayValue?.allSatisfy { $0["status"] == "created" } == true)
         #expect(fixture.project.children(of: fixture.parent).count == 2)
-        // Another agent asking the same makes its own.
+        // Another agent asking the same is no retry: its names are taken.
         let other = try #require(
             fixture.project.addTab(in: fixture.parent.path, kind: .shell, start: nil).orderedPanes.first
         )
-        _ = await call(fixture, DrakkarMCPTools.createWorkspaces, tasks, agent: other.agentID)
+        let refused = await call(fixture, DrakkarMCPTools.createWorkspaces, tasks, agent: other.agentID)
+        #expect(refused.isError)
+        #expect(try json(refused).arrayValue?.allSatisfy { $0["status"] == "failed" } == true)
         await created(fixture)
-        #expect(fixture.project.children(of: fixture.parent).count == 4)
+        #expect(fixture.project.children(of: fixture.parent).count == 2)
     }
 
     @Test("create_workspaces in a project never set up makes the children, says what they miss, and notices once")
@@ -149,13 +215,14 @@ struct AgentWorkspaceToolsTests {
         let notSetUp =
             "Workspaces of repo aren't set up: they get only the branch and agent files; not copied: vendor ("
         #expect(note.hasPrefix(notSetUp))
-        let id = try #require(try json(first).arrayValue?.first?["workspace"]?.stringValue)
+        let name = try #require(try json(first).arrayValue?.first?["workspace"]?.stringValue)
         await created(fixture)
         #expect(fixture.project.children(of: fixture.parent).count == 1)
         let notice = try #require(app.workspaceNotices.first)
         #expect(app.workspaceNotices.count == 1)
         #expect(notice.title == "Workspaces of repo aren’t set up")
-        #expect(notice.detail == "\(id) was made without setup.")
+        #expect(name == "login-form")
+        #expect(notice.detail == "\(name) was made without setup.")
         guard case .notSetUp(let notCopied) = notice.kind else {
             Issue.record("expected the not set up notice")
             return
@@ -237,10 +304,9 @@ struct AgentWorkspaceToolsTests {
         // The line explaining `setting_up` comes in between while the copy goes on.
         #expect(lines.count == (result.text.contains("\"setting_up\"") ? 3 : 2))
         await created(fixture)
-        let folder = fixture.parent.folderName
         #expect(
             lines.last
-                == "\(folder) had uncommitted changes in 2 files (redirect.txt, a.txt); new workspaces start from commit \(head) and don't include them."
+                == "login-redirect had uncommitted changes in 2 files (redirect.txt, a.txt); new workspaces start from commit \(head) and don't include them."
         )
     }
 
@@ -273,9 +339,12 @@ struct AgentWorkspaceToolsTests {
         try fixture.disk.write("wip.txt", "wip\n", in: child.path)
         await fixture.project.refreshGit()
 
-        let list = try #require(try json(await call(fixture, DrakkarMCPTools.listWorkspaces)).arrayValue)
+        let listed = await call(fixture, DrakkarMCPTools.listWorkspaces)
+        let list = try #require(try json(listed).arrayValue)
         #expect(list.map { $0["relation"] } == ["self", "parent", "child"])
-        #expect(list[1]["workspace"] == "main")
+        #expect(list.map { $0["workspace"] } == ["login-redirect", "main", "form"])
+        #expect(list.allSatisfy { $0["name"] == nil })
+        #expect(!fixture.project.withoutFolders(listed.text).contains("ws-"), "\(listed.text)")
         let entry = list[2]
         #expect(entry["branch"] == "feature/form")
         #expect(entry["task"] == "Do form")
@@ -286,26 +355,94 @@ struct AgentWorkspaceToolsTests {
         #expect(entry["setup"] == "ok")
         #expect(entry["merged"] == false)
 
-        let id = try #require(entry["workspace"]?.stringValue)
-        let status = try json(await call(fixture, DrakkarMCPTools.workspaceStatus, ["workspace": .string(id)]))
+        let statusResult = await call(fixture, DrakkarMCPTools.workspaceStatus, ["workspace": "form"])
+        let status = try json(statusResult)
+        #expect(status["workspace"] == "form")
         #expect(status["diff"] == "1 file, +1 -0")
         #expect(status["agent_status"] == "starting")
-        #expect(status["parent"] == .string(fixture.parent.folderName))
-        let byName = await call(fixture, DrakkarMCPTools.workspaceStatus, ["workspace": "form"])
-        #expect(try json(byName)["workspace"] == .string(id))
+        #expect(status["parent"] == "login-redirect")
+        #expect(!fixture.project.withoutFolders(statusResult.text).contains("ws-"), "\(statusResult.text)")
         #expect(await call(fixture, DrakkarMCPTools.workspaceStatus, ["workspace": "nope"]).isError)
 
         let instructions = try #require(await fixture.broker.instructions(forAgent: fixture.agent))
-        #expect(
-            instructions.contains("in \(fixture.parent.folderName) of project repo on branch feature/login-redirect")
-        )
-        #expect(instructions.contains("Its parent is main on branch main"))
+        #expect(instructions.contains("in workspace login-redirect of project repo on branch feature/login-redirect"))
+        #expect(instructions.contains("Its parent is the main checkout (main) on branch main; merges go there."))
+        #expect(!fixture.project.withoutFolders(instructions).contains("ws-"), "\(instructions)")
         #expect(
             instructions.contains(
                 "Drakkar's tools create workspaces, each with its own agent, when the user asks to split work or "
                     + "hand a task off, and show how each one gets on."
             )
         )
+    }
+
+    @Test("A child's instructions and workspace_info name it and its parent by name, never by a ws-N")
+    func childKnowsNames() async throws {
+        let fixture = try await parentOnDisk()
+        let child = try await child(fixture)
+        let agent = try #require(fixture.project.tabs(for: child).first?.agentPane?.agentID)
+
+        let instructions = try #require(await fixture.broker.instructions(forAgent: agent))
+        #expect(instructions.contains("in workspace form of project repo on branch feature/form"))
+        #expect(
+            instructions.contains(
+                "Its parent is workspace login-redirect on branch feature/login-redirect; merges go there."
+            )
+        )
+        #expect(!fixture.project.withoutFolders(instructions).contains("ws-"), "\(instructions)")
+
+        let result = await call(fixture, DrakkarMCPTools.workspaceInfo, agent: agent)
+        let info = try json(result)
+        #expect(info["workspace"] == "form")
+        #expect(info["parent"] == "login-redirect")
+        #expect(info["workspace_key"]?.stringValue?.hasPrefix("ws_") == true)
+        #expect(!fixture.project.withoutFolders(result.text).contains("ws-"), "\(result.text)")
+    }
+
+    @Test("workspace_status takes a workspace by its name in any case, not by its ws-N folder or its full branch")
+    func statusByNameOnly() async throws {
+        let fixture = try await parentOnDisk()
+        let child = try await child(fixture)
+        let status = { (name: String) in
+            await self.call(fixture, DrakkarMCPTools.workspaceStatus, ["workspace": .string(name)])
+        }
+        #expect(try json(await status("FORM"))["workspace"] == "form")
+        #expect(try json(await status("main"))["workspace"] == "main")
+
+        let byFolder = await status(child.folderName)
+        #expect(byFolder.isError)
+        #expect(
+            byFolder.text == "No workspace \(child.folderName) in repo; list_workspaces shows the workspaces by name."
+        )
+        let byBranch = await status("feature/form")
+        #expect(byBranch.isError)
+        #expect(byBranch.text.hasPrefix("No workspace feature/form in repo"))
+    }
+
+    @Test("Two workspaces of one name, renamed or on two branch types: workspace_status refuses, naming each")
+    func statusOfAmbiguousName() async throws {
+        let fixture = try await parentOnDisk()
+        let (disk, project) = (fixture.disk, fixture.project)
+        let feature = try await disk.newWorkspace(in: project, type: "feature", name: "login")
+        let fix = try await disk.newWorkspace(in: project, type: "fix", name: "login")
+        let renamed = try await disk.newWorkspace(in: project)
+        project.rename(renamed, to: "Login-Redirect")
+
+        let result = await call(fixture, DrakkarMCPTools.workspaceStatus, ["workspace": "login"])
+        #expect(result.isError)
+        let listed = [feature, fix].map {
+            "login on branch \($0.branch ?? "") in \(WorkspaceEnvironment.path(of: $0.path))"
+        }
+        #expect(
+            result.text
+                == "login names 2 workspaces of repo: \(listed.joined(separator: "; ")). Drakkar's tools take a "
+                + "workspace only by its name: ask the user to rename all but one in Drakkar's sidebar, then call again."
+        )
+
+        let renamedToo = await call(fixture, DrakkarMCPTools.workspaceStatus, ["workspace": "login-redirect"])
+        #expect(renamedToo.isError)
+        #expect(renamedToo.text.hasPrefix("login-redirect names 2 workspaces of repo: login-redirect on branch "))
+        #expect(renamedToo.text.contains("Login-Redirect on branch \(renamed.branch ?? "")"))
     }
 
     // MARK: - Merged children

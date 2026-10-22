@@ -9,6 +9,7 @@ struct ChildWorkspaceNamingTests {
         #expect(ChildWorkspaceNaming.isNumbered("WS-12"))
         #expect(!ChildWorkspaceNaming.isNumbered("ws-"))
         #expect(!ChildWorkspaceNaming.isNumbered("ws-4-fix"))
+        #expect(!ChildWorkspaceNaming.isNumbered("ws-\u{0663}"))
         #expect(!ChildWorkspaceNaming.isNumbered("login-form"))
     }
 

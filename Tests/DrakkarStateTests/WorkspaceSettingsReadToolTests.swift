@@ -136,7 +136,7 @@ struct WorkspaceSettingsReadToolTests {
         setUp(fixture, setup: command)
         let workspace = try await fixture.disk.newWorkspace(in: fixture.project)
         let entry = try #require(try await fixture.read()["workspaces"]?.arrayValue?.first)
-        #expect(entry["workspace"] == .string(workspace.folderName))
+        #expect(entry["workspace"] == .string(workspace.name))
         let setup = try #require(entry["setup"])
         #expect(setup["command"] == .string(command))
         #expect(setup["result"] == "failed with exit status 7")
@@ -177,11 +177,80 @@ struct WorkspaceSettingsReadToolTests {
         let answer = try await fixture.read()
         #expect(answer["workspaces"] == [])
         let teardown = try #require(answer["last_teardown_of_a_deleted_workspace"])
-        #expect(teardown["workspace"] == .string(workspace.folderName))
+        #expect(teardown["workspace"] == .string(workspace.name))
         #expect(teardown["command"] == "echo down" && teardown["output"] == "down")
     }
 
+    @Test("Each workspace and a deleted one's teardown go by name, never by their ws-N")
+    func namesNoFolders() async throws {
+        let fixture = try await fixture()
+        setUp(fixture, setup: "echo up", teardown: "echo down")
+        _ = try await fixture.disk.newWorkspace(in: fixture.project, type: "feature", name: "search")
+        let deleted = try await fixture.disk.newWorkspace(in: fixture.project, type: "fix", name: "billing")
+        let review = fixture.disk.center.store(for: fixture.project)
+        await review.beginDelete(deleted)
+        await review.runDelete(choice: try review.deleteDialog().defaultChoice)
+        #expect(await eventuallyOnDisk { fixture.project.workspaces.count == 1 })
+
+        let result = await fixture.call(WorkspaceSettingsMCPTools.workspaceSettings)
+        let answer = try JSONDecoder().decode(LSPAny.self, from: Data(result.text.utf8))
+        #expect(answer["workspaces"]?.arrayValue?.map { $0["workspace"] } == ["search"])
+        #expect(answer["last_teardown_of_a_deleted_workspace"]?["workspace"] == "billing")
+        let text = fixture.project.withoutFolders(result.text)
+            .replacingOccurrences(of: WorkspaceEnvironment.path(of: deleted.path), with: "")
+        #expect(!text.contains("ws-"), "\(result.text)")
+    }
+
     // MARK: - run_workspace_setup
+
+    @Test(
+        "run_workspace_setup takes a workspace by its name, not its ws-N folder or full branch; the answer names no ws-N"
+    )
+    func runByNameOnly() async throws {
+        let fixture = try await fixture()
+        setUp(fixture, setup: "echo ok")
+        let workspace = try await fixture.disk.newWorkspace(in: fixture.project, type: "feature", name: "search")
+        let key = PathKey.normalized(workspace.path)
+        let first = fixture.project.services.workspaceRuns.lastRuns(in: key)?.setup?.started
+
+        for wrong in [workspace.folderName, "feature/search"] {
+            let refused = await fixture.run(wrong)
+            #expect(refused.isError)
+            #expect(refused.text == "No workspace \(wrong) in repo; list_workspaces shows the workspaces by name.")
+        }
+        #expect(fixture.project.services.workspaceRuns.lastRuns(in: key)?.setup?.started == first)
+
+        let result = await fixture.run("Search")
+        #expect(!result.isError, "\(result.text)")
+        let answer = try JSONDecoder().decode(LSPAny.self, from: Data(result.text.utf8))
+        #expect(answer["workspace"] == "search" && answer["result"] == "succeeded")
+        #expect(!fixture.project.withoutFolders(result.text).contains("ws-"), "\(result.text)")
+    }
+
+    @Test("A name two workspaces share is refused with both, and neither runs its setup")
+    func runAmbiguousName() async throws {
+        let fixture = try await fixture()
+        setUp(fixture, setup: "echo ok")
+        let feature = try await fixture.disk.newWorkspace(in: fixture.project, type: "feature", name: "search")
+        let fix = try await fixture.disk.newWorkspace(in: fixture.project, type: "fix", name: "search")
+        setUp(fixture, setup: "echo again")
+
+        let result = await fixture.run("search")
+        #expect(result.isError)
+        let listed = [feature, fix].map {
+            "search on branch \($0.branch ?? "") in \(WorkspaceEnvironment.path(of: $0.path))"
+        }
+        #expect(
+            result.text
+                == "search names 2 workspaces of repo: \(listed.joined(separator: "; ")). Drakkar's tools take a "
+                + "workspace only by its name: ask the user to rename all but one in Drakkar's sidebar, then call again."
+        )
+        #expect(fixture.project.runningSetups.isEmpty)
+        for workspace in [feature, fix] {
+            let runs = fixture.project.services.workspaceRuns.lastRuns(in: PathKey.normalized(workspace.path))
+            #expect(runs?.setup?.output == "ok")
+        }
+    }
 
     @Test("Run again gets the workspace's environment, answers with the run and keeps it for workspace_settings")
     func runsWithEnvironment() async throws {
@@ -193,12 +262,12 @@ struct WorkspaceSettingsReadToolTests {
             fixture.project.services.workspaceRuns.lastRuns(in: PathKey.normalized(workspace.path))
         )
 
-        let result = await fixture.run(workspace.folderName)
+        let result = await fixture.run(workspace.name)
         #expect(!result.isError, "\(result.text)")
         let answer = try JSONDecoder().decode(LSPAny.self, from: Data(result.text.utf8))
         let key = workspace.folderName.replacingOccurrences(of: "-", with: "_")
         #expect(answer["output"] == .string("\(key) \(ports.base) \(ports.base)"))
-        #expect(answer["result"] == "succeeded" && answer["workspace"] == .string(workspace.folderName))
+        #expect(answer["result"] == "succeeded" && answer["workspace"] == .string(workspace.name))
         #expect(fixture.project.runningSetups.isEmpty)
 
         let recorded = try #require(try await fixture.read()["workspaces"]?.arrayValue?.first?["setup"])
@@ -212,7 +281,7 @@ struct WorkspaceSettingsReadToolTests {
         setUp(fixture, setup: "echo mine")
         let workspace = try await fixture.disk.newWorkspace(in: fixture.project)
         _ = await fixture.call(WorkspaceSettingsMCPTools.saveWorkspaceSettings, ["setup": "echo agent"])
-        let result = await fixture.run(workspace.folderName)
+        let result = await fixture.run(workspace.name)
         #expect(result.isError && result.text.contains("waiting for the user's Allow"), "\(result.text)")
         #expect(fixture.project.setupApprovals.isEmpty)
         let runs = fixture.project.services.workspaceRuns.lastRuns(in: PathKey.normalized(workspace.path))
@@ -229,7 +298,7 @@ struct WorkspaceSettingsReadToolTests {
         let workspace = try await fixture.disk.newWorkspace(in: fixture.project)
         #expect(!fixture.project.setupApprovals.isEmpty)
         fixture.project.skipSetup()
-        let result = await fixture.run(workspace.folderName)
+        let result = await fixture.run(workspace.name)
         #expect(result.isError && result.text.contains("waiting for the user's Allow"), "\(result.text)")
         #expect(fixture.project.setupApprovals.isEmpty)
     }
@@ -240,7 +309,7 @@ struct WorkspaceSettingsReadToolTests {
         setUp(fixture, setup: "echo ok")
         let workspace = try await fixture.disk.newWorkspace(in: fixture.project)
         fixture.project.runningSetups[PathKey.normalized(workspace.path)] = "echo ok"
-        let result = await fixture.run(workspace.folderName)
+        let result = await fixture.run(workspace.name)
         #expect(result.isError && result.text.contains("already running"), "\(result.text)")
     }
 
@@ -253,12 +322,12 @@ struct WorkspaceSettingsReadToolTests {
 
         // A refresh lists the worktree before its creation ends.
         fixture.project.creatingWorkspaces.append(PendingWorkspace(name: workspace.folderName, agent: .claude))
-        let creating = await fixture.run(workspace.folderName)
+        let creating = await fixture.run(workspace.name)
         #expect(creating.isError && creating.text.contains("still being created"), "\(creating.text)")
         fixture.project.creatingWorkspaces.removeAll()
 
         fixture.project.removingWorktrees.insert(key)
-        let removing = await fixture.run(workspace.folderName)
+        let removing = await fixture.run(workspace.name)
         #expect(removing.isError && removing.text.contains("is being deleted"), "\(removing.text)")
         fixture.project.removingWorktrees.remove(key)
         #expect(fixture.project.runningSetups.isEmpty)
@@ -294,7 +363,7 @@ struct WorkspaceSettingsReadToolTests {
         let agent = try #require(tab.orderedPanes.first).agentID
         #expect(fixture.project.workspace(of: tab).isMain)
 
-        let result = await fixture.run(workspace.folderName, agent: agent)
+        let result = await fixture.run(workspace.name, agent: agent)
         #expect(result.isError && result.text.contains("is not a workspace of"), "\(result.text)")
         #expect(fixture.project.runningSetups.isEmpty)
     }
@@ -305,8 +374,8 @@ struct WorkspaceSettingsReadToolTests {
         setUp(fixture, setup: "echo ok")
         let workspace = try await fixture.disk.newWorkspace(in: fixture.project)
         setUp(fixture, setup: "sleep 0.3; echo again")
-        async let first = fixture.run(workspace.folderName)
-        async let second = fixture.run(workspace.folderName)
+        async let first = fixture.run(workspace.name)
+        async let second = fixture.run(workspace.name)
         let results = await [first, second]
         #expect(results.filter(\.isError).count == 1, "\(results.map(\.text))")
         #expect(results.contains { $0.isError && $0.text.contains("already running") })
@@ -321,7 +390,7 @@ struct WorkspaceSettingsReadToolTests {
         let second = try await fixture.disk.newWorkspace(in: fixture.project)
         let firstAgent = try fixture.agent(in: first)
 
-        let other = await fixture.run(second.folderName, agent: firstAgent)
+        let other = await fixture.run(second.name, agent: firstAgent)
         #expect(other.isError && other.text.hasPrefix("Only the agent in the main checkout"), "\(other.text)")
         let own = await fixture.run(agent: firstAgent)
         #expect(!own.isError, "\(own.text)")
@@ -332,7 +401,7 @@ struct WorkspaceSettingsReadToolTests {
         #expect(main.isError && main.text.hasPrefix("main is the project's main checkout"))
         let missing = await fixture.run("ws-99")
         #expect(missing.isError && missing.text.hasPrefix("No workspace ws-99"))
-        let byMain = await fixture.run(second.folderName)
+        let byMain = await fixture.run(second.name)
         #expect(!byMain.isError, "\(byMain.text)")
     }
 
@@ -343,7 +412,7 @@ struct WorkspaceSettingsReadToolTests {
         let workspace = try await fixture.disk.newWorkspace(in: fixture.project)
         setUp(fixture, setup: "sleep 1; echo slow")
         fixture.tools.workspaceSettings.setupAnswerLimit = .milliseconds(100)
-        let result = await fixture.run(workspace.folderName)
+        let result = await fixture.run(workspace.name)
         #expect(!result.isError && result.text.contains("setup still runs"), "\(result.text)")
         let key = PathKey.normalized(workspace.path)
         #expect(await eventuallyOnDisk { fixture.project.runningSetups[key] == nil })

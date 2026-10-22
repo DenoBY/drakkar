@@ -47,7 +47,7 @@ struct MCPProtocolTests {
             id: .number(1),
             protocolVersion: "2025-11-25",
             serverVersion: "1.0",
-            instructions: "You are in ws-3."
+            instructions: "You are in workspace login-form."
         )
         #expect(
             try json(data) == [
@@ -56,7 +56,7 @@ struct MCPProtocolTests {
                     "protocolVersion": "2025-11-25",
                     "capabilities": ["tools": [:]],
                     "serverInfo": ["name": "drakkar", "version": "1.0"],
-                    "instructions": "You are in ws-3.",
+                    "instructions": "You are in workspace login-form.",
                 ],
             ]
         )
@@ -128,9 +128,9 @@ struct MCPProtocolTests {
     @Test("tools/call of a known tool hands over its arguments; missing arguments are an empty object")
     func toolCall() {
         let call = step(
-            #"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"workspace_status","arguments":{"workspace":"ws-4"}}}"#
+            #"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"workspace_status","arguments":{"workspace":"login-form"}}}"#
         )
-        #expect(call == .callTool(id: .number(4), name: "workspace_status", arguments: ["workspace": "ws-4"]))
+        #expect(call == .callTool(id: .number(4), name: "workspace_status", arguments: ["workspace": "login-form"]))
         let bare = step(#"{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"workspace_info"}}"#)
         #expect(bare == .callTool(id: .number(5), name: "workspace_info", arguments: [:]))
     }

@@ -91,7 +91,7 @@ struct ChildWorkspaceTests {
         )
     }
 
-    @Test("A name taken by a branch or by another task of the batch gets -2, then -3")
+    @Test("A name taken by a branch, a workspace, the batch, main or a ws-N fails that request; the others are made")
     func nameCollisions() async throws {
         let fixture = try await parentOnDisk()
         let (disk, project, parent) = (fixture.disk, fixture.project, fixture.parent)
@@ -103,13 +103,25 @@ struct ChildWorkspaceTests {
                 ChildWorkspaceRequest(task: "Two", name: "search", type: "fix"),
                 ChildWorkspaceRequest(task: "Three", name: "search", type: "fix"),
                 ChildWorkspaceRequest(task: "Four", name: "login-redirect", type: "fix"),
+                ChildWorkspaceRequest(task: "Five", name: "Main", type: "fix"),
+                ChildWorkspaceRequest(task: "Six", name: "ws-12", type: "fix"),
             ]
         )
-        let children = try created(results)
-        #expect(children.map(\.name) == ["search-2", "search", "search-3", "login-redirect-2"])
+        let conflicts: [ChildNameConflict?] = results.map { result in
+            if case .failure(.nameTaken(_, let conflict)) = result { conflict } else { nil }
+        }
         #expect(
-            children.map(\.branch) == ["feature/search-2", "fix/search", "fix/search-3", "fix/login-redirect-2"]
+            conflicts == [
+                .branch("feature/search", project: "repo"), nil, .sameCall, .workspace(project: "repo"),
+                .mainCheckout, .numbered,
+            ]
         )
+        guard case .success(let child) = results[1] else {
+            Issue.record("expected the second request made, got \(results[1])")
+            return
+        }
+        #expect(child.name == "search" && child.branch == "fix/search")
+        #expect(project.workspaces.count == 2)
     }
 
     @Test("Base main starts from the main branch; the child stays under its parent")

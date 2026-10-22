@@ -267,6 +267,11 @@ enum WorkspaceSettingsScenario {
             let screen = try s.ui.screen(of: pane).replacingOccurrences(of: "\n", with: "")
             try s.check(screen.contains(#""result":"succeeded""#), "the run's outcome in the pane", got: s.tail(screen))
             try s.check(screen.contains(#""command":"\#(agentSetup)""#), "the command in the pane", got: s.tail(screen))
+            try s.check(
+                screen.contains(#""workspace":"\#(workspace.name)""#),
+                "the workspace by its name in the pane",
+                got: s.tail(screen)
+            )
             try s.check(s.disk.exists(ran), "the setup ran in the workspace", got: "no \(ran.lastPathComponent)")
         }
     }
