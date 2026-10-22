@@ -334,7 +334,7 @@ extension ProjectStore {
         return trimmed.isEmpty ? nil : trimmed
     }
 
-    /// The creation request for one task, its name not yet made free.
+    /// The creation request for one task, its name not yet checked against the taken ones.
     private func childRequest(
         _ request: ChildWorkspaceRequest,
         parent: WorkspaceModel
