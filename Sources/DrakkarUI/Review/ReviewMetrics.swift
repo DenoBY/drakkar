@@ -129,6 +129,8 @@ enum ReviewMetrics {
     static let splitChevronWidth: CGFloat = 28
     static let splitChevronIcon: CGFloat = 10
     static let endMenuWidth: CGFloat = 320
+    /// The ⋯ menu of the notes in a narrow footer.
+    static let noteMenuWidth: CGFloat = 220
     /// Space between the split button and the menu that opens above it.
     static let endMenuGap: CGFloat = 6
     /// The menu's padding and its divider (`margin: 5px 4px`).

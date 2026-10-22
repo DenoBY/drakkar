@@ -224,12 +224,22 @@ final class LockKeeper {
         guard let descriptor = Self.descriptor(of: lock) else {
             throw ScenarioCheckFailure(expected: "the lock file open in this process", actual: "not open")
         }
+        // A copy above 3: with the lock at 3 itself, dup2 onto the same number keeps its close-on-exec flag and
+        // the keeper would start without it.
+        let copy = fcntl(descriptor, F_DUPFD_CLOEXEC, 4)
+        guard copy >= 0 else {
+            throw ScenarioCheckFailure(
+                expected: "a copy of the lock's descriptor",
+                actual: String(cString: strerror(errno))
+            )
+        }
+        defer { close(copy) }
         pid = try ScenarioChildren.shared.start([Self.program, Self.lifetime], root: root) { actions in
             // Only the lock goes along, as descriptor 3; nothing else this process has open.
             for target in Int32(0)...2 {
                 posix_spawn_file_actions_addopen(&actions, target, "/dev/null", target == 0 ? O_RDONLY : O_WRONLY, 0)
             }
-            posix_spawn_file_actions_adddup2(&actions, descriptor, 3)
+            posix_spawn_file_actions_adddup2(&actions, copy, 3)
         }
     }
 

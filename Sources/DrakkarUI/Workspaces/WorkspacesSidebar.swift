@@ -110,6 +110,12 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
 
     // MARK: - Render
 
+    /// Renders now after a change the loop does not observe, such as a group opened by a click: a plain
+    /// ``render()`` would leave the rows it shows unobserved, and they would not follow their copies.
+    func renderObserved() {
+        loop?.renderNow()
+    }
+
     func render() {
         guard let project else { return }
         let isGit = project.repository.isGit

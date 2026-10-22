@@ -206,11 +206,32 @@ struct WelcomeStoreTests {
         #expect(await eventually { tab.agentPane?.command != nil })
         let pane = try #require(tab.agentPane)
         harness.store.handle(HookEvent(name: .userPromptSubmit, sessionID: "s", agentID: pane.agentID))
-        let agents = harness.store.busyAgents(in: project)
-        #expect(agents == [BusyAgent(project: project.project.name, tab: project.title(of: tab), status: .working)])
-        #expect(harness.store.busyAgents(in: other).isEmpty)
+        let places = harness.store.busyPlaces(in: project)
+        let place = BusyPlace(
+            project: project.project.name,
+            name: project.mainName,
+            kind: .yourFolder,
+            agents: 1,
+            status: .working
+        )
+        #expect(places == [place])
+        #expect(harness.store.busyPlaces(in: other).isEmpty)
         harness.store.handle(HookEvent(name: .stop, sessionID: "s", agentID: pane.agentID))
-        #expect(harness.store.busyAgents(in: project).isEmpty)
+        #expect(harness.store.busyPlaces(in: project).isEmpty)
+    }
+
+    @Test("Busy agents in two tabs of one place are one place, counted, with the most important status")
+    func busyAgentsOfOnePlace() async throws {
+        let harness = Harness(repository: FakeRepository(isGit: false))
+        let project = await harness.open()
+        let tabs = [project.newTab(.claude), project.newTab(.claude)]
+        #expect(await eventually { tabs.allSatisfy { $0.agentPane?.command != nil } })
+        let panes = try tabs.map { try #require($0.agentPane) }
+        harness.store.handle(HookEvent(name: .userPromptSubmit, sessionID: "a", agentID: panes[0].agentID))
+        harness.store.handle(HookEvent(name: .permissionRequest, sessionID: "b", agentID: panes[1].agentID))
+        let places = harness.store.busyPlaces(in: project)
+        #expect(places.map(\.agents) == [2])
+        #expect(places.map(\.status) == [.needsYou])
     }
 
     @Test("Closing the last project tab of a window closes the window; its tabs come back on open")
@@ -283,7 +304,7 @@ struct WelcomeStoreTests {
         project.newTab(.claude)
         let pane = try #require(project.tabs.last?.agentPane)
         harness.store.handle(HookEvent(name: .userPromptSubmit, sessionID: "s", agentID: pane.agentID))
-        #expect(harness.store.busyAgents.map(\.status) == [.working])
+        #expect(harness.store.busyPlaces.map(\.status) == [.working])
         #expect(harness.store.shouldConfirmQuit)
         await harness.store.stopAskingBeforeQuit()
         #expect(!harness.store.shouldConfirmQuit)

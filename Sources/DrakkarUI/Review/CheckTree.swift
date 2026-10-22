@@ -30,6 +30,10 @@ final class CheckTree: FlippedView {
     /// Runs with a file shown as conflicted (``show(_:checked:selected:conflicted:)``) when its Resolve… is
     /// clicked.
     var onResolve: ((String) -> Void)?
+    /// Runs on Tab and ⇧Tab, which then leave the tree; `nil` leaves them to the window.
+    var onTab: (() -> Void)?
+    /// Dims the current row while the keyboard is elsewhere, as Review's CHANGED FILES does.
+    var showsFocus = false
     /// Space around the rows.
     var inset: CGFloat = 0
     private var sections: [Section] = []
@@ -226,6 +230,7 @@ final class CheckTree: FlippedView {
                 view.showConflict(hint: hint) { [weak self] in self?.onResolve?(file.path) }
             }
         }
+        view.currentColor = currentColor(hasKeyboard: window?.firstResponder === self)
         view.isCurrent = row.key == cursor
         view.onToggle = { [weak self] in self?.toggle(row) }
         if row.isFolder { view.onFold = { [weak self] in self?.fold(row) } }
@@ -277,9 +282,7 @@ final class CheckTree: FlippedView {
             selected = file.path
             onSelect(file.path)
         }
-        for (index, view) in subviews.enumerated() {
-            (view as? CheckTreeRow)?.isCurrent = rows.indices.contains(index) && rows[index].key == cursor
-        }
+        showCurrent()
         if let index = rows.firstIndex(where: { $0.key == cursor }) {
             scrollToVisible(
                 NSRect(x: 0, y: inset + CGFloat(index) * step, width: 1, height: ReviewMetrics.fileRowHeight)
@@ -287,11 +290,45 @@ final class CheckTree: FlippedView {
         }
     }
 
+    /// The current row's highlight: dimmed while the keyboard is elsewhere when the tree shows focus.
+    private func currentColor(hasKeyboard: Bool) -> RGBA {
+        showsFocus && !hasKeyboard ? Theme.Color.surfaceSelectedInactive : Theme.Color.surfaceSelected
+    }
+
+    /// Marks the current row, in the highlight of where the keyboard is.
+    private func showCurrent(hasKeyboard: Bool? = nil) {
+        let color = currentColor(hasKeyboard: hasKeyboard ?? (window?.firstResponder === self))
+        for (index, view) in subviews.enumerated() {
+            guard let row = view as? CheckTreeRow else { continue }
+            row.currentColor = color
+            row.isCurrent = rows.indices.contains(index) && rows[index].key == cursor
+        }
+    }
+
     // MARK: - Keyboard
 
     override var acceptsFirstResponder: Bool { true }
 
+    override func becomeFirstResponder() -> Bool {
+        let accepted = super.becomeFirstResponder()
+        if accepted { showCurrent(hasKeyboard: true) }
+        return accepted
+    }
+
+    override func resignFirstResponder() -> Bool {
+        let accepted = super.resignFirstResponder()
+        if accepted { showCurrent(hasKeyboard: false) }
+        return accepted
+    }
+
     override func keyDown(with event: NSEvent) {
+        // Tab and ⇧Tab only: ⌃Tab and ⌥Tab stay the window's.
+        if event.keyCode == TreeKeys.tab, event.modifierFlags.isDisjoint(with: [.control, .option, .command]),
+            let onTab
+        {
+            onTab()
+            return
+        }
         var index = rows.firstIndex { $0.key == cursor }
         if index == nil, onSelect == nil, event.treeKey != nil || event.charactersIgnoringModifiers == " " {
             // Before the first key the cursor waits on the first checked file: what the dialog opened for.
@@ -335,8 +372,10 @@ private final class CheckTreeRow: Surface {
     /// Runs on a click beside the box; `nil` makes such a click check the row.
     var onPick: (() -> Void)?
     var isCurrent = false {
-        didSet { background = isCurrent ? Theme.Color.surfaceSelected : nil }
+        didSet { background = isCurrent ? currentColor : nil }
     }
+    /// The highlight of the current row.
+    var currentColor = Theme.Color.surfaceSelected
     /// Dims the type icon, as for a deleted file.
     var dimsIcon: Bool {
         get { icon?.isIgnored ?? false }
@@ -449,6 +488,12 @@ private final class CheckTreeRow: Surface {
         place(note, x: noteX, height: height, width: min(noteWidth, max(0, end - noteX)))
     }
 
+    // VoiceOver's press ticks or clears the box, as a click on it does.
+    override func accessibilityPerformPress() -> Bool {
+        onToggle?()
+        return onToggle != nil
+    }
+
     override func hitTest(_ point: NSPoint) -> NSView? {
         frame.contains(point) ? self : nil
     }
@@ -467,4 +512,9 @@ private final class CheckTreeRow: Surface {
             onToggle?()
         }
     }
+}
+
+/// Key codes the tree reads besides its arrows.
+private enum TreeKeys {
+    static let tab: UInt16 = 48
 }

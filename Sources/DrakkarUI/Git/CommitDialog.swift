@@ -56,7 +56,8 @@ enum CommitDialog {
         push.toolTip = "Commit, then push \(store.branch)"
         let commit = ChromeButton("Commit", style: .primary)
         let canPush = store.canPush && !store.isFirstCommit
-        let hint = canPush ? "⌘↵ commit · ⌥⌘↵ commit and push · Esc close" : "⌘↵ commit · Esc close"
+        let hint =
+            canPush ? "⌘↵ commit · ⌥⌘↵ commit and push · Tab files · Esc close" : "⌘↵ commit · Tab files · Esc close"
         let dialog = DialogView(
             title: "Commit to",
             accessory: title,
@@ -210,6 +211,7 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
     private let note = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted).wraps()
     private let error = GitErrorView()
     private var loop: ObservationLoop?
+    private var focusObservation: NSKeyValueObservation?
     private var shownAmendNote = false
     private var shownError = false
     private var shownErrorOutput = 0
@@ -221,6 +223,7 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
         list.onToggle = { [weak store] paths in store?.toggle(paths) }
         list.onSelect = { [weak store] path in store?.select(path) }
         list.onFoldSection = { [weak store] _, isOpen in store?.setUnversionedOpen(isOpen) }
+        list.showsFocus = true
         if let last = store.lastCommit {
             amend = Checkbox(
                 "Amend last commit",
@@ -234,6 +237,10 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
         super.init(frame: .zero)
         list.onResize = { [weak self] in self?.needsLayout = true }
         list.onResolve = { [weak self] path in self?.onResolve?(path) }
+        list.onTab = { [weak self] in
+            guard let self else { return }
+            window?.makeFirstResponder(messageView)
+        }
         split.dividers = [.bottom]
         listScroll.drawsBackground = true
         listScroll.backgroundColor = Theme.Color.surfaceSidebar.nsColor
@@ -426,6 +433,28 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
 
     func textDidChange(_ notification: Notification) {
         store.message = messageView.string
+    }
+
+    // Tab and ⇧Tab go to the file tree: a commit message has no use for a tab character.
+    func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        guard selector == #selector(NSResponder.insertTab(_:)) || selector == #selector(NSResponder.insertBacktab(_:))
+        else { return false }
+        window?.makeFirstResponder(list)
+        return true
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        // The window reports a new first responder on the main thread, as it changes it there.
+        focusObservation = window?.observe(\.firstResponder) { [weak self] _, _ in
+            MainActor.assumeIsolated { self?.showFocus() }
+        }
+        showFocus()
+    }
+
+    /// The message's box has the accent border while it has the keyboard.
+    private func showFocus() {
+        messageBox.border = window?.firstResponder === messageView ? Theme.Color.accent : Theme.Color.borderControl
     }
 
     // MARK: - Layout

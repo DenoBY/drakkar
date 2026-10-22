@@ -87,12 +87,34 @@ struct UIProbe {
         }
     }
 
-    /// The dialog titled `title`, or a failure naming the dialogs there are.
+    /// The dialog titled `title`, or a failure naming the dialogs there are; it must fit the window
+    /// (``requireDialogFits(_:in:)``).
     func requireDialog(_ title: String, in window: NSWindow) throws(ScenarioCheckFailure) -> DialogView {
         guard let dialog = dialog(title, in: window) else {
             throw ScenarioCheckFailure(expected: "the dialog “\(title)”", actual: dialogSummary(in: window))
         }
+        try requireDialogFits(dialog, in: window)
         return dialog
+    }
+
+    /// Fails unless the card of `dialog` is shown whole in `window` and so is each button of its footer,
+    /// none over another: a dialog taller or wider than the window would cut them off.
+    func requireDialogFits(_ dialog: DialogView, in window: NSWindow) throws(ScenarioCheckFailure) {
+        try ScenarioCheckFailure.require(dialog.window === window, "the dialog in the window", got: "in another")
+        try Self.requireWhole(dialog, "the dialog's card")
+        // The footer's buttons are the card's own; the body's sit inside its scroll view.
+        let buttons = dialog.subviews.compactMap { $0 as? ChromeButton }.filter { !$0.isHidden }
+        for button in buttons {
+            try Self.requireWhole(button, "“\(button.title)” of the dialog's footer")
+        }
+        for (index, button) in buttons.enumerated() {
+            for other in buttons[(index + 1)...] where button.frame.intersects(other.frame) {
+                throw ScenarioCheckFailure(
+                    expected: "“\(button.title)” and “\(other.title)” side by side",
+                    actual: "one over the other: \(NSStringFromRect(button.frame)), \(NSStringFromRect(other.frame))"
+                )
+            }
+        }
     }
 
     /// The sidebar row of the workspace whose name reads `name`.
@@ -172,6 +194,80 @@ struct UIProbe {
     static func isOnScreen(_ view: NSView) -> Bool {
         !view.isHiddenOrHasHiddenAncestor && view.window != nil && !view.bounds.isEmpty && !view.visibleRect.isEmpty
     }
+
+    /// Scrolls `view` into sight in each scroll view around it, the innermost first, as a user scrolls to
+    /// what they are after, then fails unless all of it is shown (``requireWhole(_:_:)``).
+    static func revealWhole(_ view: NSView, _ what: String) throws(ScenarioCheckFailure) {
+        scrollIntoSight(view)
+        try requireWhole(view, what)
+    }
+
+    /// Scrolls `view` into sight in each scroll view around it, the innermost first, moving each the least.
+    ///
+    /// A scroll view moves only along an axis it has a scroller for: a user does not scroll a list sideways.
+    private static func scrollIntoSight(_ view: NSView) {
+        var level: NSView = view
+        while let scroll = level.enclosingScrollView {
+            let clip = scroll.contentView
+            let rect = clip.convert(view.bounds, from: view)
+            var origin = clip.bounds.origin
+            if scroll.hasVerticalScroller {
+                origin.y = shift(origin.y, length: clip.bounds.height, toShow: rect.minY, rect.maxY)
+            }
+            if scroll.hasHorizontalScroller {
+                origin.x = shift(origin.x, length: clip.bounds.width, toShow: rect.minX, rect.maxX)
+            }
+            let target = clip.constrainBoundsRect(NSRect(origin: origin, size: clip.bounds.size)).origin
+            if target != clip.bounds.origin {
+                clip.scroll(to: target)
+                scroll.reflectScrolledClipView(clip)
+            }
+            level = scroll
+        }
+    }
+
+    /// Where a visible span of `length` starting at `start` goes to show `low`…`high`, moving the least:
+    /// its start when it is longer than the span.
+    private static func shift(_ start: CGFloat, length: CGFloat, toShow low: CGFloat, _ high: CGFloat) -> CGFloat {
+        if high - low > length || low < start { return low }
+        if high > start + length { return high - length }
+        return start
+    }
+
+    /// Fails unless all of `view` is shown: nothing of it cut off by a view around it, and inside the
+    /// window's content, under the title bar unless it is part of the title bar.
+    static func requireWhole(_ view: NSView, _ what: String) throws(ScenarioCheckFailure) {
+        guard let window = view.window, isOnScreen(view) else {
+            throw ScenarioCheckFailure(
+                expected: "\(what) laid out on screen",
+                actual: "nothing of it shown, frame \(NSStringFromRect(view.frame))"
+            )
+        }
+        // Half a point of slack: frames at fractional widths round differently.
+        let slack: CGFloat = 0.5
+        guard view.visibleRect.insetBy(dx: -slack, dy: -slack).contains(view.bounds) else {
+            throw ScenarioCheckFailure(
+                expected: "\(what) shown whole",
+                actual: "\(NSStringFromRect(view.visibleRect)) of its \(NSStringFromRect(view.bounds)) shown"
+            )
+        }
+        let inTitleBar = sequence(first: view, next: \.superview).contains { $0 is TitleBarView }
+        let area = inTitleBar ? (window.contentView?.frame ?? .zero) : window.contentLayoutRect
+        let rect = view.convert(view.bounds, to: nil)
+        guard area.insetBy(dx: -slack, dy: -slack).contains(rect) else {
+            throw ScenarioCheckFailure(
+                expected: "\(what) inside the window's content \(NSStringFromRect(area))",
+                actual: "at \(NSStringFromRect(rect))"
+            )
+        }
+    }
+
+    /// What a failure calls `view`: its accessibility label, else its title, else its type.
+    static func name(of view: NSView) -> String {
+        if let label = view.accessibilityLabel(), !label.isEmpty { return "“\(label)”" }
+        if let button = view as? ChromeButton, !button.title.isEmpty { return "“\(button.title)”" }
+        return String(describing: type(of: view))
+    }
 }
 
 /// What is on disk: the scenario's repositories and the processes the panes run.
@@ -195,17 +291,19 @@ struct DiskProbe {
         return try await URL(filePath: git(["rev-parse", "--show-toplevel"], in: folder), directoryHint: .isDirectory)
     }
 
-    /// Runs git in `folder` and returns its output without the last newline.
+    /// Runs git in `folder`, with `input` on its stdin when given, and returns its output without the
+    /// last newline.
     ///
     /// - Throws: ``ScenarioCheckFailure`` with git's message when it fails.
     @discardableResult
-    func git(_ arguments: [String], in folder: URL) async throws -> String {
+    func git(_ arguments: [String], in folder: URL, input: Data? = nil) async throws -> String {
         let result = try await runner.run(
             ProcessRequest(
                 executable: "/usr/bin/git",
                 arguments: arguments,
                 currentDirectory: folder,
                 environment: Self.isolation,
+                input: input,
                 timeout: .seconds(20)
             )
         )
