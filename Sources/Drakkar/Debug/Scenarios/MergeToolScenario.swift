@@ -18,6 +18,9 @@ enum MergeToolScenario {
         covers: ScenarioPaths(
             "Sources/DrakkarState/Agents/AgentWorkspaceBroker.swift",
             "Sources/DrakkarState/Agents/AgentWorkspaceBroker+Merge.swift",
+            "Sources/DrakkarState/Agents/AgentWorkspaceBroker+List.swift",
+            "Sources/DrakkarState/Agents/AgentWorkspaceBroker+Create.swift",
+            "Sources/DrakkarState/Agents/ProjectStore+ToolNames.swift",
             "Sources/DrakkarState/Review/ReviewStore+AgentMerge.swift",
             "Sources/DrakkarState/Review/ReviewStore+Finish.swift",
             "Sources/DrakkarState/Review/MergeTarget.swift",
@@ -31,7 +34,8 @@ enum MergeToolScenario {
             "Sources/Drakkar/Debug/Scenarios/WorkspaceSettingsScenario.swift",
         ).adding(Scenarios.tabs, Scenarios.newWorkspace),
         summary:
-            "claude in a workspace calls merge_workspace with delete: a merge commit on main, the merged notice "
+            "claude in a workspace asks workspace_status by name, is refused a taken name by create_workspaces, "
+            + "calls merge_workspace with delete: a merge commit on main, the merged notice "
             + "says when it goes; at the turn's end the row goes, the tab stays with its last answer, Close tab"
     ) { s in
         let repo = try await s.prepare("Make the repository shop on main") {
@@ -47,6 +51,26 @@ enum MergeToolScenario {
         }
 
         let name = workspace.name
+        try await s.step("claude asks workspace_status for \(name) by its name", within: .seconds(30)) {
+            s.user.type("mcp \(DrakkarMCPTools.workspaceStatus) {\"workspace\":\"\(name)\"}\n", in: window)
+        } expect: {
+            // The answer is one long JSON line, wrapped by the terminal.
+            let screen = try s.ui.screen(of: pane).replacingOccurrences(of: "\n", with: "")
+            try s.check(screen.contains(#""workspace":"\#(name)""#), "the status named \(name)", got: s.tail(screen))
+            let branch = workspace.branch ?? name
+            try s.check(screen.contains(#""branch":"\#(branch)""#), "its branch in the status", got: s.tail(screen))
+        }
+        try await s.step(
+            "claude asks create_workspaces for a workspace named \(name): refused, the name is taken",
+            within: .seconds(30)
+        ) {
+            let task = #"{"tasks":[{"task":"Add a cart","name":"\#(name)","type":"feature"}]}"#
+            s.user.type("mcp \(DrakkarMCPTools.createWorkspaces) \(task)\n", in: window)
+        } expect: {
+            let screen = try s.ui.screen(of: pane).replacingOccurrences(of: "\n", with: "")
+            try s.check(screen.contains(#""status":"failed""#), "the task refused", got: s.tail(screen))
+            try s.check(project.workspaces.count == 1, "no workspace made", got: "\(project.workspaces.count)")
+        }
         try await s.step(
             "The user says “merge it and delete the workspace”: claude calls merge_workspace",
             within: .seconds(30)

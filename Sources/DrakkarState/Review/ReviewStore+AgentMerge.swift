@@ -92,7 +92,7 @@ struct AgentMerge {
     }
 
     var outcome: Outcome
-    /// The workspace's name, `ws-3`.
+    /// The workspace's name in Drakkar's tools, such as `login-form`.
     var workspace: String
     /// The branch it merges into.
     var target: String
@@ -134,7 +134,7 @@ extension ReviewStore {
         let into = mergeTarget(of: workspace)
         var report = AgentMerge(
             outcome: .refused(""),
-            workspace: workspace.name,
+            workspace: project?.toolName(of: workspace) ?? workspace.name,
             target: into.branch,
             folder: workspace.path
         )

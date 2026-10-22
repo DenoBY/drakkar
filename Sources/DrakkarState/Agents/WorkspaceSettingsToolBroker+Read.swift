@@ -35,7 +35,7 @@ extension WorkspaceSettingsToolBroker {
     private func lastRuns(of workspace: WorkspaceModel, in project: ProjectStore) -> [String: LSPAny] {
         let runs = project.services.workspaceRuns.lastRuns(in: PathKey.normalized(workspace.path))
         var object: [String: LSPAny] = [
-            "workspace": .string(workspaces.id(of: workspace, in: project)),
+            "workspace": .string(project.toolName(of: workspace)),
             "setup": runs?.setup.map { .object(Self.facts(of: $0)) } ?? "no run recorded",
         ]
         if let teardown = runs?.teardown { object["teardown"] = .object(Self.facts(of: teardown)) }

@@ -472,3 +472,13 @@ extension ReviewStore {
         return facts
     }
 }
+
+extension ProjectStore {
+    /// `text` without the folders of the project's checkouts: they keep their `ws-N` names, which are no
+    /// names the tools give.
+    func withoutFolders(_ text: String) -> String {
+        ([main] + workspaces).reduce(text) { text, workspace in
+            text.replacingOccurrences(of: WorkspaceEnvironment.path(of: workspace.path), with: "")
+        }
+    }
+}

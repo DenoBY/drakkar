@@ -30,7 +30,7 @@ package enum DrakkarMCPTools {
             MCPTool(
                 name: createWorkspaces,
                 description: "Create Drakkar workspaces to work on tasks in parallel. Each workspace is a new git "
-                    + "worktree on its own branch `type/name` with its own Claude agent that starts working on the "
+                    + "worktree on its own branch `type/name` with its own agent that starts working on the "
                     + "task immediately. Use when the user asks to split work into tasks, do things in parallel, or "
                     + "hand a task off to a separate workspace. Pass ALL tasks in a single call.",
                 inputSchema: [
@@ -60,14 +60,17 @@ package enum DrakkarMCPTools {
                 inputSchema: [
                     "type": "object",
                     "properties": [
-                        "workspace": ["type": "string", "description": "Workspace id, e.g. ws-4."]
+                        "workspace": [
+                            "type": "string",
+                            "description": "Workspace name as list_workspaces gives it, e.g. login-form.",
+                        ]
                     ],
                     "required": ["workspace"],
                 ]
             ),
             MCPTool(
                 name: workspaceInfo,
-                description: "Information about the current workspace: id, branch, base branch, linked "
+                description: "Information about the current workspace: name, branch, base branch, linked "
                     + "repositories and agent files Drakkar could not read, with why; side \"snapshot\" is "
                     + "Drakkar's own copy, not for the agent to fix.",
                 inputSchema: emptySchema
@@ -93,7 +96,7 @@ package enum DrakkarMCPTools {
                 "workspace": [
                     "type": "string",
                     "description": .string(
-                        "Workspace id as list_workspaces gives it, e.g. ws-4; omit for your own workspace."
+                        "Workspace name as list_workspaces gives it, e.g. login-form; omit for your own workspace."
                     ),
                 ],
                 "delete": [
@@ -133,8 +136,9 @@ package enum DrakkarMCPTools {
                     "type": "string",
                     "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
                     "description": .string(
-                        "Short kebab-case name, 2-4 words, English; becomes the branch name after "
-                            + "the type, e.g. login-form."
+                        "Short kebab-case name, 2-4 words, English, not taken by another workspace of the "
+                            + "project; becomes the branch name after the type, e.g. login-form, and the name "
+                            + "Drakkar's tools know the workspace by."
                     ),
                 ],
                 "type": .object(type),

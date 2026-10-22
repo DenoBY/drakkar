@@ -68,7 +68,7 @@ struct AgentWorkspaceBrokerTests {
         let setup = await open()
         let (broker, agent) = (setup.broker, setup.agent)
         defer { withExtendedLifetime(setup.harness) {} }
-        #expect(await broker.instructions(forAgent: agent)?.contains("in ws-3 of project") == true)
+        #expect(await broker.instructions(forAgent: agent)?.contains("in workspace ws-3 of project") == true)
         #expect(await broker.instructions(forAgent: "stranger") == nil)
         #expect(await broker.call(tool: DrakkarMCPTools.workspaceInfo, arguments: [:], agentID: "stranger").isError)
     }

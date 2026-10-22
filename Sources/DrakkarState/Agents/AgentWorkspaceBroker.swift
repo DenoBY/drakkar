@@ -29,13 +29,14 @@ final class AgentWorkspaceBroker: MCPToolHandler {
         let project = info.project
         let workspace = info.workspace
         var lines: [String] = []
-        var place = "You are running inside Drakkar, in \(info.workspaceName) of project \(project.project.name)"
+        var place =
+            "You are running inside Drakkar, in \(describe(workspace, in: project)) of project \(project.project.name)"
         if let branch = workspace.branch { place += " on branch \(branch)" }
         lines.append(place + " (folder \(WorkspaceEnvironment.path(of: workspace.path))).")
         if !workspace.isMain {
             let parent = project.parentWorkspace(of: workspace) ?? project.main
             let parentBranch = parent.branch.map { " on branch \($0)" } ?? ""
-            lines.append("Its parent is \(id(of: parent, in: project))\(parentBranch); merges go there.")
+            lines.append("Its parent is \(describe(parent, in: project))\(parentBranch); merges go there.")
         }
         for member in info.linked {
             lines.append(
@@ -86,7 +87,7 @@ final class AgentWorkspaceBroker: MCPToolHandler {
         let tab: TabModel
         /// The caller's agent.
         let agent: AgentKind
-        /// `ws-3`, or `main` for the project's own checkout.
+        /// The name the tools give the caller's workspace, such as `login-form`; `main` for the main checkout.
         let workspaceName: String
         let environment: [String: String]
         let linked: [WorkspaceLink.Member]
@@ -97,7 +98,7 @@ final class AgentWorkspaceBroker: MCPToolHandler {
         guard let app, let place = app.place(ofAgent: agentID), place.pane.retirement == nil else { return nil }
         let workspace = place.project.workspace(of: place.tab)
         let environment = place.project.workspaceEnvironment(of: place.tab)
-        let name = workspace.isMain ? "main" : environment[WorkspaceEnvironment.workspace] ?? workspace.folderName
+        let name = place.project.toolName(of: workspace)
         let linked = app.link(of: workspace)?.others(than: workspace.path) ?? []
         return AgentInfo(
             project: place.project,
@@ -110,11 +111,44 @@ final class AgentWorkspaceBroker: MCPToolHandler {
         )
     }
 
-    /// The id the tools give a workspace: `main` for the main checkout, its link's `ws-N` for a linked
-    /// one (whose folder is named after the repository), else its folder's `ws-N`.
-    func id(of workspace: WorkspaceModel, in project: ProjectStore) -> String {
-        if workspace.isMain { return "main" }
-        return app?.link(of: workspace)?.name ?? workspace.folderName
+    /// `workspace login-form`, or `the main checkout (main)`: how the instructions name a workspace.
+    private func describe(_ workspace: WorkspaceModel, in project: ProjectStore) -> String {
+        let name = project.toolName(of: workspace)
+        return workspace.isMain ? "the main checkout (\(name))" : "workspace \(name)"
+    }
+
+    /// The workspace of `project` that `name` names in the tools, or why none does.
+    enum Lookup {
+        case found(WorkspaceModel)
+        case missing
+        /// The user gave several the same name.
+        case ambiguous([WorkspaceModel])
+    }
+
+    /// Finds the workspace of `project`, the main checkout included, that goes by `name` in the tools.
+    func lookUp(_ name: String, in project: ProjectStore) -> Lookup {
+        let named = project.workspaces(toolNamed: name)
+        switch named.count {
+        case 0: return .missing
+        case 1: return .found(named[0])
+        default: return .ambiguous(named)
+        }
+    }
+
+    /// The refusal of a name that several workspaces of `project` share, with each one's branch and folder.
+    static func ambiguity(of name: String, among workspaces: [WorkspaceModel], in project: ProjectStore) -> String {
+        let listed = workspaces.map { workspace in
+            "\(project.toolName(of: workspace)) on branch \(workspace.branch ?? "none") in "
+                + WorkspaceEnvironment.path(of: workspace.path)
+        }
+        return "\(name) names \(workspaces.count) workspaces of \(project.project.name): "
+            + listed.joined(separator: "; ") + ". Drakkar's tools take a workspace only by its name: ask the user "
+            + "to rename all but one in Drakkar's sidebar, then call again."
+    }
+
+    /// The refusal of a name no workspace of `project` goes by.
+    static func notFound(_ name: String, in project: ProjectStore) -> String {
+        "No workspace \(name) in \(project.project.name); list_workspaces shows the workspaces by name."
     }
 
     /// The names of the open projects other than `project`, which `also_in` accepts.
@@ -150,7 +184,7 @@ final class AgentWorkspaceBroker: MCPToolHandler {
         }
         if !info.workspace.isMain {
             let parent = info.project.parentWorkspace(of: info.workspace) ?? info.project.main
-            object["parent"] = .string(id(of: parent, in: info.project))
+            object["parent"] = .string(info.project.toolName(of: parent))
             if let branch = parent.branch { object["parent_branch"] = .string(branch) }
         }
         object.merge(await agentFilesFacts(of: info), uniquingKeysWith: { _, read in read })

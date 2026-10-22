@@ -3,12 +3,14 @@ import Foundation
 import Testing
 
 struct ChildWorkspaceNamingTests {
-    @Test("A free name stays; a taken one gets -2, then -3")
-    func freeName() {
-        #expect(ChildWorkspaceNaming.freeName("login-form") { _ in false } == "login-form")
-        #expect(ChildWorkspaceNaming.freeName("login-form") { $0 == "login-form" } == "login-form-2")
-        let taken: Set = ["login-form", "login-form-2"]
-        #expect(ChildWorkspaceNaming.freeName("login-form", taken: taken.contains) == "login-form-3")
+    @Test("ws-N is the numbered name of a workspace made without one; other names are not")
+    func numbered() {
+        #expect(ChildWorkspaceNaming.isNumbered("ws-4"))
+        #expect(ChildWorkspaceNaming.isNumbered("WS-12"))
+        #expect(!ChildWorkspaceNaming.isNumbered("ws-"))
+        #expect(!ChildWorkspaceNaming.isNumbered("ws-4-fix"))
+        #expect(!ChildWorkspaceNaming.isNumbered("ws-\u{0663}"))
+        #expect(!ChildWorkspaceNaming.isNumbered("login-form"))
     }
 
     @Test("An offered type is kept in its Settings spelling; an unknown one becomes the first offered")

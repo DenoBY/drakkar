@@ -15,7 +15,7 @@ extension WorkspaceSettingsToolBroker {
             return .error("`\(unknown)` is not an argument: pass workspace, or nothing for your own workspace.")
         }
         if let value = arguments["workspace"], !value.isNull, value.stringValue == nil {
-            return .error("`workspace` must be a string: an id such as ws-4, as list_workspaces gives it.")
+            return .error("`workspace` must be a string: a workspace's name as list_workspaces gives it.")
         }
         let project = caller.project
         let target: WorkspaceModel
@@ -23,7 +23,7 @@ extension WorkspaceSettingsToolBroker {
         case .success(let found): target = found
         case .failure(let refusal): return .error(refusal.message)
         }
-        let id = workspaces.id(of: target, in: project)
+        let id = project.toolName(of: target)
         if let refusal = Self.refusal(toRun: target, named: id, in: project) {
             return .error(refusal)
         }
@@ -74,16 +74,19 @@ extension WorkspaceSettingsToolBroker {
             guard !own.isMain else {
                 return .failure(
                     Refusal(
-                        message: "`workspace` is required in the main checkout: an id such as ws-4, as "
+                        message: "`workspace` is required in the main checkout: a workspace's name as "
                             + "list_workspaces gives it."
                     )
                 )
             }
             target = own
-        } else if let found = workspaces.find(name, in: project) {
-            target = found
         } else {
-            return .failure(Refusal(message: Self.notFound(name, in: project)))
+            switch workspaces.lookUp(name, in: project) {
+            case .found(let found): target = found
+            case .ambiguous(let named):
+                return .failure(Refusal(message: AgentWorkspaceBroker.ambiguity(of: name, among: named, in: project)))
+            case .missing: return .failure(Refusal(message: Self.notFound(name, in: project)))
+            }
         }
         guard !target.isMain else {
             return .failure(
@@ -96,7 +99,7 @@ extension WorkspaceSettingsToolBroker {
             return .failure(Refusal(message: Self.notFound(name, in: project)))
         }
         guard own.isMain || target === own else {
-            let ownID = workspaces.id(of: own, in: project)
+            let ownID = project.toolName(of: own)
             return .failure(
                 Refusal(
                     message: "Only the agent in the main checkout runs the setup of other workspaces; from \(ownID) "
@@ -112,10 +115,12 @@ extension WorkspaceSettingsToolBroker {
         if copies.contains(where: { $0.folderName.caseInsensitiveCompare(name) == .orderedSame }) {
             return "\(name) is an agent's copy: agent copies get the copy list but never run setup."
         }
-        if project.creatingWorkspaces.contains(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) {
+        if project.creatingWorkspaces.contains(where: {
+            ProjectStore.toolName(of: $0).caseInsensitiveCompare(name) == .orderedSame
+        }) {
             return "\(name) is still being created; its setup runs as part of that."
         }
-        return "No workspace \(name) in \(project.project.name); list_workspaces shows the workspaces."
+        return AgentWorkspaceBroker.notFound(name, in: project)
     }
 
     /// Why the setup must not run in `workspace` now, `nil` when it may.

@@ -38,15 +38,19 @@ extension AgentWorkspaceBroker {
     /// its setup's error and its agent's last status.
     func workspaceStatus(_ arguments: [String: LSPAny], for info: AgentInfo) -> MCPToolResult {
         guard let name = arguments["workspace"]?.stringValue?.trimmingCharacters(in: .whitespaces), !name.isEmpty
-        else { return .error("`workspace` is required: an id such as ws-4, as list_workspaces gives it.") }
+        else { return .error("`workspace` is required: a workspace's name as list_workspaces gives it.") }
         let project = info.project
-        guard let workspace = find(name, in: project) else {
+        let workspace: WorkspaceModel
+        switch lookUp(name, in: project) {
+        case .found(let found): workspace = found
+        case .ambiguous(let named): return .error(Self.ambiguity(of: name, among: named, in: project))
+        case .missing:
             if let creating = project.creatingWorkspaces.first(where: { pending in
-                [pending.name, pending.title].contains { $0?.caseInsensitiveCompare(name) == .orderedSame }
+                ProjectStore.toolName(of: pending).caseInsensitiveCompare(name) == .orderedSame
             }) {
                 return MCPToolResult(text: Self.text(of: Self.facts(ofCreating: creating)))
             }
-            return .error("No workspace \(name) in \(project.project.name); list_workspaces shows the workspaces.")
+            return .error(Self.notFound(name, in: project))
         }
         var object = facts(of: workspace, in: project)
         let files = workspace.changedFiles == 1 ? "1 file" : "\(workspace.changedFiles) files"
@@ -59,7 +63,7 @@ extension AgentWorkspaceBroker {
         if let detail, !detail.isEmpty { object["agent_detail"] = .string(detail) }
         if !workspace.isMain {
             let parent = project.parentWorkspace(of: workspace) ?? project.main
-            object["parent"] = .string(id(of: parent, in: project))
+            object["parent"] = .string(project.toolName(of: parent))
         }
         return MCPToolResult(text: Self.text(of: .object(object)))
     }
@@ -68,8 +72,7 @@ extension AgentWorkspaceBroker {
     /// setup runs, and its agent has not started.
     private static func facts(ofCreating pending: PendingWorkspace) -> LSPAny {
         var object: [String: LSPAny] = [
-            "workspace": .string(pending.name),
-            "name": .string(pending.title ?? pending.name),
+            "workspace": .string(ProjectStore.toolName(of: pending)),
             "status": "setting_up",
             "created_by": .string(pending.createdBy.rawValue),
             "agent": "not running",
@@ -80,24 +83,11 @@ extension AgentWorkspaceBroker {
         return .object(object)
     }
 
-    /// The workspace of `project` that `name` names: its id, folder, name or branch.
-    func find(_ name: String, in project: ProjectStore) -> WorkspaceModel? {
-        let all = [project.main] + project.workspaces
-        let keys: [(WorkspaceModel) -> String?] = [
-            { self.id(of: $0, in: project) }, \.folderName, \.name, \.branch,
-        ]
-        for key in keys {
-            if let found = all.first(where: { key($0)?.caseInsensitiveCompare(name) == .orderedSame }) { return found }
-        }
-        return nil
-    }
-
     /// What the models know of a workspace: branch, task, who made it, its agent, commits, changes,
     /// setup and whether it is merged.
     private func facts(of workspace: WorkspaceModel, in project: ProjectStore) -> [String: LSPAny] {
         var object: [String: LSPAny] = [
-            "workspace": .string(id(of: workspace, in: project)),
-            "name": .string(workspace.isMain ? project.mainName : workspace.name),
+            "workspace": .string(project.toolName(of: workspace)),
             "path": .string(WorkspaceEnvironment.path(of: workspace.path)),
             "created_by": .string(workspace.createdBy.rawValue),
             "agent": .string(Self.agentState(of: workspace, in: project)),

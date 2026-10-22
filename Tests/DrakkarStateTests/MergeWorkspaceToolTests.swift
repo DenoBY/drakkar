@@ -22,7 +22,7 @@ struct MergeWorkspaceToolTests {
         let ownAgent: String
 
         var repo: URL { disk.repo() }
-        var name: String { broker.id(of: workspace, in: project) }
+        var name: String { project.toolName(of: workspace) }
         var review: ReviewStore { disk.center.store(for: project) }
     }
 
@@ -609,11 +609,68 @@ struct MergeWorkspaceToolTests {
         #expect(read("work.txt", in: fixture.repo) == nil)
     }
 
+    @Test("A workspace goes by its name, not its ws-N folder or its full branch; the answer names no ws-N")
+    func byNameOnly() async throws {
+        let fixture = try await fixture(commit: false)
+        let disk = fixture.disk
+        let named = try await disk.newWorkspace(in: fixture.project, type: "feature", name: "checkout")
+        try disk.write("checkout.txt", "checkout\n", in: named.path)
+        try await disk.commitAll("checkout", in: named.path)
+        await refresh(fixture.project)
+
+        for wrong in [named.folderName, "feature/checkout"] {
+            let refused = await merge(fixture, ["workspace": .string(wrong)])
+            #expect(refused.isError)
+            #expect(refused.text == "No workspace \(wrong) in repo; list_workspaces shows the workspaces by name.")
+        }
+        #expect(read("checkout.txt", in: fixture.repo) == nil)
+
+        let result = await merge(fixture, ["workspace": "Checkout"])
+        #expect(!result.isError, "\(result.text)")
+        #expect(result.text.hasPrefix("Merged checkout into main: 1 commit, 1 file."))
+        #expect(!fixture.project.withoutFolders(result.text).contains("ws-"), "\(result.text)")
+        #expect(read("checkout.txt", in: fixture.repo) == "checkout\n")
+    }
+
+    @Test("A name two workspaces share, renamed or on two branch types, is refused with both; nothing is merged")
+    func ambiguousName() async throws {
+        let fixture = try await fixture()
+        let (disk, project) = (fixture.disk, fixture.project)
+        let feature = try await disk.newWorkspace(in: project, type: "feature", name: "login")
+        let fix = try await disk.newWorkspace(in: project, type: "fix", name: "login")
+        for workspace in [feature, fix] {
+            try disk.write(
+                (workspace.branch ?? "").replacingOccurrences(of: "/", with: "-") + ".txt",
+                "x\n",
+                in: workspace.path
+            )
+            try await disk.commitAll("work", in: workspace.path)
+        }
+        project.rename(fixture.workspace, to: "login")
+        await refresh(project)
+        let mainHead = try await head(fixture.repo, disk)
+
+        let result = await merge(fixture, ["workspace": "login", "delete": true])
+        #expect(result.isError)
+        #expect(result.text.hasPrefix("login names 3 workspaces of repo: "), "\(result.text)")
+        for workspace in [fixture.workspace, feature, fix] {
+            #expect(
+                result.text.contains(
+                    "on branch \(workspace.branch ?? "") in \(WorkspaceEnvironment.path(of: workspace.path))"
+                )
+            )
+            #expect(disk.exists(workspace.path))
+        }
+        #expect(result.text.hasSuffix("ask the user to rename all but one in Drakkar's sidebar, then call again."))
+        #expect(try await head(fixture.repo, disk) == mainHead)
+        #expect(fixture.review.notice == nil)
+    }
+
     @Test("A workspace's agent merges its own workspace, named or not, but no other")
     func permission() async throws {
         let fixture = try await fixture()
         let other = try await fixture.disk.newWorkspace(in: fixture.project)
-        let otherName = fixture.broker.id(of: other, in: fixture.project)
+        let otherName = fixture.project.toolName(of: other)
         let refused = await merge(fixture, ["workspace": .string(otherName)], by: fixture.ownAgent)
         #expect(refused.isError)
         #expect(refused.text.hasPrefix("Only the agent in the main checkout merges other workspaces"))
@@ -648,7 +705,7 @@ struct MergeWorkspaceToolTests {
         let childTab = try #require(fixture.project.tabs(for: child).first)
         let childAgent = try #require(childTab.agentPane)
         fixture.disk.app.handle(HookEvent(name: .stop, sessionID: "child", agentID: childAgent.agentID))
-        let childName = fixture.broker.id(of: child, in: fixture.project)
+        let childName = fixture.project.toolName(of: child)
 
         let result = await merge(fixture, ["workspace": .string(childName), "delete": true], by: fixture.ownAgent)
         #expect(!result.isError, "\(result.text)")
