@@ -205,7 +205,7 @@ struct UIProbe {
     /// Scrolls `view` into sight in each scroll view around it, the innermost first, moving each the least.
     ///
     /// A scroll view moves only along an axis it has a scroller for: a user does not scroll a list sideways.
-    static func scrollIntoSight(_ view: NSView) {
+    private static func scrollIntoSight(_ view: NSView) {
         var level: NSView = view
         while let scroll = level.enclosingScrollView {
             let clip = scroll.contentView

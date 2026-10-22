@@ -309,22 +309,25 @@ private final class PushBody: FlippedView, DialogBody {
             width: inner
         )
         commitScroll.frame = NSRect(x: 0, y: listTop, width: PushMetrics.listWidth - 1, height: height - listTop)
+        // A scroller that takes room (a mouse attached) narrows the rows instead of covering them.
+        let clipWidth = commitScroll.contentSize.width
+        let rowWidth = clipWidth - padding * 2
         var y = PushMetrics.rowGap
         for row in commitRows {
-            row.frame = NSRect(x: padding, y: y, width: inner, height: PushMetrics.commitRow)
+            row.frame = NSRect(x: padding, y: y, width: rowWidth, height: PushMetrics.commitRow)
             y += PushMetrics.commitRow + PushMetrics.rowGap
         }
-        let messageHeight = message.fittingHeight(width: inner - DesignTokens.Space.s8 * 2)
+        let messageHeight = message.fittingHeight(width: rowWidth - DesignTokens.Space.s8 * 2)
         message.frame = NSRect(
             x: padding + DesignTokens.Space.s8,
             y: y,
-            width: inner - DesignTokens.Space.s8 * 2,
+            width: rowWidth - DesignTokens.Space.s8 * 2,
             height: messageHeight
         )
         commitList.frame = NSRect(
             x: 0,
             y: 0,
-            width: PushMetrics.listWidth - 1,
+            width: clipWidth,
             height: max(commitScroll.contentSize.height, y + messageHeight + padding)
         )
         revealSelection()

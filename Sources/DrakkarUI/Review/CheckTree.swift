@@ -449,6 +449,12 @@ private final class CheckTreeRow: Surface {
         place(note, x: noteX, height: height, width: min(noteWidth, max(0, end - noteX)))
     }
 
+    // VoiceOver's press ticks or clears the box, as a click on it does.
+    override func accessibilityPerformPress() -> Bool {
+        onToggle?()
+        return onToggle != nil
+    }
+
     override func hitTest(_ point: NSPoint) -> NSView? {
         frame.contains(point) ? self : nil
     }

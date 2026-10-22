@@ -62,10 +62,10 @@ enum PushManyScenario {
 
         try await s.step("Scroll down the commits to the first one, “\(subject(1))”") {
             let dialog = try s.ui.requireDialog("Push", in: window)
-            UIProbe.scrollIntoSight(try commitSubject(1, in: dialog, s: s))
+            try UIProbe.revealWhole(try commitSubject(1, in: dialog, s: s), "“\(subject(1))”")
         } expect: {
             let dialog = try s.ui.requireDialog("Push", in: window)
-            try requireInSight(try commitSubject(1, in: dialog, s: s), s: s)
+            try UIProbe.requireWhole(try commitSubject(1, in: dialog, s: s), "“\(subject(1))”")
         }
 
         try await s.step("Press ↓") {
@@ -74,7 +74,10 @@ enum PushManyScenario {
             let dialog = try s.ui.requireDialog("Push", in: window)
             try requireSelected(hashes[1], in: dialog, s: s)
             // The list was scrolled to its end: the selection brings its row back into sight.
-            try requireInSight(try commitSubject(outgoing - 1, in: dialog, s: s), s: s)
+            try UIProbe.requireWhole(
+                try commitSubject(outgoing - 1, in: dialog, s: s),
+                "“\(subject(outgoing - 1))”"
+            )
         }
 
         try await s.step("Press ↓ to the last commit") {
@@ -82,7 +85,7 @@ enum PushManyScenario {
         } expect: {
             let dialog = try s.ui.requireDialog("Push", in: window)
             try requireSelected(hashes[outgoing - 1], in: dialog, s: s)
-            try requireInSight(try commitSubject(1, in: dialog, s: s), s: s)
+            try UIProbe.requireWhole(try commitSubject(1, in: dialog, s: s), "“\(subject(1))”")
         }
         await s.shot("push-last-selected", of: window)
 
@@ -154,19 +157,6 @@ enum PushManyScenario {
         try s.found(
             UIProbe.subtree(dialog).compactMap { $0 as? NSTextField }.first { $0.stringValue == subject(index) },
             "the row “\(subject(index))”"
-        )
-    }
-
-    /// Fails unless the list shows the line `label` of the selected commit from top to bottom.
-    ///
-    /// Up and down only: with a scroller that takes room (a mouse attached) the rows go under it on the right.
-    private static func requireInSight(_ label: NSTextField, s: ScenarioContext) throws {
-        let visible = label.visibleRect
-        let whole = visible.minY <= label.bounds.minY + 0.5 && visible.maxY >= label.bounds.maxY - 0.5
-        try s.check(
-            UIProbe.isOnScreen(label) && whole,
-            "“\(label.stringValue)” in sight",
-            got: "\(NSStringFromRect(visible)) of its \(NSStringFromRect(label.bounds)) shown"
         )
     }
 

@@ -60,12 +60,7 @@ enum CommitScenario {
 
         try await s.step("Click the box of notes.txt") {
             let dialog = try s.ui.requireDialog("Commit to", in: window)
-            let row = try fileRow("notes.txt", in: dialog, s: s)
-            let box = try s.found(
-                row.subviews.first { String(describing: type(of: $0)) == "TickBox" },
-                "the box of notes.txt"
-            )
-            try s.user.click(row, at: NSPoint(x: box.frame.midX, y: box.frame.midY))
+            try s.user.press(try fileRow("notes.txt", in: dialog, s: s))
         } expect: {
             let dialog = try s.ui.requireDialog("Commit to", in: window)
             try ScenarioCheckFailure.requireEqual(

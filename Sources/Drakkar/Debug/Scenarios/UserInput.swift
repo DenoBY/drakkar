@@ -164,47 +164,6 @@ struct UserInput {
         }
     }
 
-    /// Clicks `view` with the left button at `point`, in its own coordinates, its middle by default: the
-    /// window's hit testing picks the view under it, which gets the press and the release, as when the app
-    /// is active.
-    ///
-    /// For a view with no way to press it but the mouse, such as a box of the Commit window's file tree; a
-    /// view that answers `accessibilityPerformPress` is pressed with ``press(_:)``. The events go to that
-    /// view itself: through the window, AppKit spends the click on bringing the inactive app forward.
-    ///
-    /// - Throws: ``ScenarioCheckFailure`` when the view is not shown whole, after scrolling to it
-    ///   (``UIProbe/revealWhole(_:_:)``), or another view is over the point.
-    func click(_ view: NSView, at point: NSPoint? = nil) throws(ScenarioCheckFailure) {
-        try UIProbe.revealWhole(view, UIProbe.name(of: view))
-        guard let window = view.window, let content = window.contentView else {
-            throw ScenarioCheckFailure(expected: "the view in a window", actual: "a view without one")
-        }
-        let location = view.convert(point ?? NSPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil)
-        let hit = content.hitTest(content.superview?.convert(location, from: nil) ?? location)
-        guard let hit, hit === view || hit.isDescendant(of: view) else {
-            throw ScenarioCheckFailure(
-                expected: "\(UIProbe.name(of: view)) under the pointer",
-                actual: hit.map { "\(UIProbe.name(of: $0)) over it" } ?? "nothing there"
-            )
-        }
-        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-            guard
-                let event = NSEvent.mouseEvent(
-                    with: type,
-                    location: location,
-                    modifierFlags: [],
-                    timestamp: ProcessInfo.processInfo.systemUptime,
-                    windowNumber: window.windowNumber,
-                    context: nil,
-                    eventNumber: 0,
-                    clickCount: 1,
-                    pressure: 1
-                )
-            else { continue }
-            if type == .leftMouseDown { hit.mouseDown(with: event) } else { hit.mouseUp(with: event) }
-        }
-    }
-
     /// Presses a button or a menu item as VoiceOver does.
     ///
     /// A left click through the window would do the same while the app is active; while it is not, AppKit
