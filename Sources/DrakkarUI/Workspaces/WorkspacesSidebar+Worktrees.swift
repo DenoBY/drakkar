@@ -194,7 +194,7 @@ extension WorkspacesSidebar {
     /// done on every refresh.
     private func toggleGroup(_ key: CopyGroupKey) {
         if openGroups.toggle(key) { refreshBusy() }
-        render()
+        renderObserved()
     }
 
     /// Opens every `⑂ agent worktrees` row and EXTERNAL.
@@ -209,13 +209,13 @@ extension WorkspacesSidebar {
         )
         isExternalOpen = true
         refreshBusy()
-        render()
+        renderObserved()
     }
 
     func toggleExternal() {
         isExternalOpen.toggle()
         if isExternalOpen { refreshBusy() }
-        render()
+        renderObserved()
     }
 
     private func refreshBusy() {

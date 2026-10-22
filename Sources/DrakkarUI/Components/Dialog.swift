@@ -174,7 +174,12 @@ package final class DialogView: Surface {
     /// and a text view with its box.
     private func revealFocus() {
         guard var view = window?.firstResponder as? NSView, view.isDescendant(of: bodyDocument) else { return }
-        if let field = (view as? NSText)?.delegate as? NSView, field.isDescendant(of: bodyDocument) { view = field }
+        // Only a field editor stands in for its field; a text view's delegate may be the whole body.
+        if let editor = view as? NSText, editor.isFieldEditor, let field = editor.delegate as? NSView,
+            field.isDescendant(of: bodyDocument)
+        {
+            view = field
+        }
         if let box = view.enclosingScrollView, box !== bodyScroll, box.isDescendant(of: bodyDocument) { view = box }
         reveal(view)
     }

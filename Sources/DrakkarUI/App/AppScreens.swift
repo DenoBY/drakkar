@@ -146,16 +146,16 @@ package final class AppScreens {
 
     private func ask(_ answer: @escaping (Bool) -> Void) -> QuitDecision {
         guard store.shouldConfirmQuit else { return .quit }
-        let agents = store.busyAgents
+        let places = store.busyPlaces
         let note = store.workingCopiesNote
         guard let window = Self.frontWindow else {
-            return Self.askWithAlert(agents, note: note) ? .quit : .stay
+            return Self.askWithAlert(places, note: note) ? .quit : .stay
         }
         let dontAsk = Checkbox("Don't ask again", isOn: false)
         let confirmation = BusyAgentsDialog(
             title: "Quit Drakkar?",
             consequence: Self.consequence,
-            agents: agents,
+            places: places,
             action: "Quit",
             note: note,
             extra: [dontAsk]
@@ -187,10 +187,10 @@ package final class AppScreens {
 
     private static let consequence = "Quitting stops them; their sessions can be resumed later."
 
-    private static func askWithAlert(_ agents: [BusyAgent], note: String?) -> Bool {
+    private static func askWithAlert(_ places: [BusyPlace], note: String?) -> Bool {
         let alert = NSAlert()
         alert.messageText = "Quit Drakkar?"
-        alert.informativeText = BusyAgentsDialog.summary(agents, consequence: consequence, note: note)
+        alert.informativeText = BusyAgentsDialog.summary(places, consequence: consequence, note: note)
         alert.addButton(withTitle: "Quit")
         alert.addButton(withTitle: "Cancel")
         return alert.runModal() == .alertFirstButtonReturn

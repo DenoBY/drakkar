@@ -2,12 +2,27 @@ import DrakkarCore
 import DrakkarServices
 import Foundation
 
-/// An agent that would be interrupted by quitting: it works or waits for an answer.
-package struct BusyAgent: Sendable, Hashable {
+/// A place of a project, your branch or a workspace, where agents would be interrupted by quitting:
+/// they work or wait for an answer.
+package struct BusyPlace: Sendable, Hashable {
+    /// What a place is, as the sidebar sorts it.
+    package enum Kind: Sendable, Hashable {
+        case yourBranch
+        /// The main checkout of a folder without git.
+        case yourFolder
+        case workspace
+        case agentWorktree
+        case external
+    }
+
     /// Project name as the project tab shows it.
     package var project: String
-    /// Tab title, such as the workspace or session name.
-    package var tab: String
+    /// The branch or workspace name, as its sidebar row reads.
+    package var name: String
+    package var kind: Kind
+    /// Busy agents there, in any of its tabs and splits.
+    package var agents: Int
+    /// The most important status among them.
     package var status: AgentStatus
 }
 
@@ -190,18 +205,46 @@ extension AppStore {
 // MARK: - Quit
 
 extension AppStore {
-    /// Agents that work or wait for an answer, project by project, for the quit confirmation.
-    package var busyAgents: [BusyAgent] {
-        projects.flatMap(busyAgents(in:))
+    /// Places with agents that work or wait for an answer, project by project, for the quit confirmation.
+    package var busyPlaces: [BusyPlace] {
+        projects.flatMap(busyPlaces(in:))
     }
 
-    /// Agents of one project that work or wait for an answer: closing its tab asks first when
-    /// there are any, since it stops them.
-    package func busyAgents(in project: ProjectStore) -> [BusyAgent] {
-        project.tabs.flatMap { tab in
-            tab.orderedPanes.filter { $0.kind == .claude && $0.displayStatus.isBusy }.map { pane in
-                BusyAgent(project: project.project.name, tab: project.title(of: tab), status: pane.displayStatus)
+    /// Places of one project with agents that work or wait for an answer, in the order of their first tab:
+    /// closing its tab asks first when there are any, since it stops them.
+    package func busyPlaces(in project: ProjectStore) -> [BusyPlace] {
+        var places: [BusyPlace] = []
+        var indexes: [URL: Int] = [:]
+        for tab in project.tabs {
+            let busy = tab.orderedPanes.filter { $0.kind == .claude && $0.displayStatus.isBusy }
+            guard !busy.isEmpty else { continue }
+            let workspace = project.workspace(of: tab)
+            let status = AgentStatus.rollup(busy.map(\.displayStatus))
+            if let index = indexes[workspace.path] {
+                places[index].agents += busy.count
+                places[index].status = AgentStatus.rollup([places[index].status, status])
+                continue
             }
+            indexes[workspace.path] = places.count
+            places.append(
+                BusyPlace(
+                    project: project.project.name,
+                    name: workspace.isMain ? project.mainName : workspace.name,
+                    kind: Self.placeKind(of: workspace, in: project),
+                    agents: busy.count,
+                    status: status
+                )
+            )
+        }
+        return places
+    }
+
+    private static func placeKind(of workspace: WorkspaceModel, in project: ProjectStore) -> BusyPlace.Kind {
+        switch workspace.kind {
+        case .main: project.repository.isGit ? .yourBranch : .yourFolder
+        case .workspace, .legacyWorkspace: .workspace
+        case .agent: .agentWorktree
+        case .external: .external
         }
     }
 
@@ -210,7 +253,7 @@ extension AppStore {
     ///
     /// By the last check, ``refreshWorkingCopies(timeout:)``. Someone else's `claude` or process in a
     /// copy is not here: it goes on after Drakkar quits. Nor are copies with a Drakkar tab: their agents
-    /// are in ``busyAgents``.
+    /// are in ``busyPlaces``.
     package var workingCopies: [WorkingCopy] {
         projects.flatMap { project in
             project.agentWorktrees.values.flatMap(\.self).filter(project.isStoppedByQuit).map {
@@ -228,7 +271,7 @@ extension AppStore {
 
     /// True when quitting should ask first: the setting is on and an agent is busy, in a tab or in a copy.
     package var shouldConfirmQuit: Bool {
-        settings.askBeforeQuitWhileWorking && (!busyAgents.isEmpty || !workingCopies.isEmpty)
+        settings.askBeforeQuitWhileWorking && (!busyPlaces.isEmpty || !workingCopies.isEmpty)
     }
 
     /// True when an open project lists agents' copies, so a quit request has something to check.

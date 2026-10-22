@@ -70,6 +70,56 @@ enum MergeManyScenario {
         }
         await s.shot("review", of: window)
 
+        try await s.step("Look at the footer: the notes label gives way to the actions on the right") {
+        } expect: {
+            let label = try notesLabel(in: window, s: s)
+            try s.check(
+                label.toolTip == label.stringValue,
+                "the whole text in the tooltip",
+                got: "\(label.toolTip ?? "none")"
+            )
+            try requireFooterFits(in: window, s: s)
+        }
+
+        let file = "src/file-01.txt"
+        try await s.step("Click \(file) in CHANGED FILES, press Return twice: a note on the first line") {
+            try s.user.press(try s.ui.changedFileRow(file, in: window))
+            s.user.type("\n", in: window)
+        } expect: {
+            let diff = try s.ui.diffView(in: window)
+            try s.check(diff.hasKeyboard, "the diff has the keyboard", got: "\(s.ui.focus(in: window)) has it")
+        }
+        try await s.step("Press Return: the note editor opens") {
+            s.user.type("\n", in: window)
+        } expect: {
+            _ = try s.ui.button("Save", in: window)
+        }
+        try await s.step("Type “Check the totals” and click Save") {
+            s.user.type("Check the totals", in: window)
+            try s.user.press(try s.ui.button("Save", in: window))
+        } expect: {
+            let label = try notesLabel(in: window, s: s)
+            try s.check(!label.stringValue.contains("No notes yet"), "a note", got: label.stringValue)
+            // With a note, Send and Copy and Clear want room too: Copy and Clear fold into ⋯.
+            _ = try more(in: window, s: s)
+            try requireFooterFits(in: window, s: s)
+        }
+        await s.shot("footer-with-a-note", of: window)
+
+        try await s.step("Click ⋯ and Clear notes in its menu") {
+            try s.user.press(try more(in: window, s: s))
+        } expect: {
+            _ = try s.ui.menuItem("Copy as markdown", in: window)
+            _ = try s.ui.menuItem("Clear notes", in: window)
+        }
+        try await s.step("Click Clear notes") {
+            try s.user.press(try s.ui.menuItem("Clear notes", in: window))
+        } expect: {
+            let label = try notesLabel(in: window, s: s)
+            try s.check(label.stringValue.contains("No notes yet"), "no notes", got: label.stringValue)
+            try requireFooterFits(in: window, s: s)
+        }
+
         try await s.step("Click Merge into main…") {
             try s.user.press(try s.ui.button("Merge into main…", in: window))
         } expect: {
@@ -151,5 +201,39 @@ enum MergeManyScenario {
             try ScenarioCheckFailure.requireEqual(try await s.disk.porcelainStatus(of: repo), "", "main's status")
         }
         await s.shot("asked-claude", of: window)
+    }
+
+    /// The notes label of Review's footer: `● No notes yet · …` or `● 1 note in 1 file`.
+    private static func notesLabel(in window: NSWindow, s: ScenarioContext) throws -> NSTextField {
+        try s.found(
+            s.ui.views(in: window).compactMap { $0 as? NSTextField }.first { $0.stringValue.hasPrefix("● ") },
+            "the notes label of the footer",
+            got: s.ui.summary(of: window)
+        )
+    }
+
+    /// The ⋯ of the footer that holds Copy and Clear when they do not fit.
+    private static func more(in window: NSWindow, s: ScenarioContext) throws -> NSView {
+        try s.found(
+            s.ui.views(in: window).first { $0.accessibilityLabel() == "More note actions" },
+            "the ⋯ of the notes",
+            got: s.ui.buttonSummary(in: window)
+        )
+    }
+
+    /// Fails unless everything on the left of Review's footer ends before Delete workspace…, whole.
+    private static func requireFooterFits(in window: NSWindow, s: ScenarioContext) throws {
+        let delete = try s.ui.button("Delete workspace…", in: window)
+        try UIProbe.requireWhole(delete, "Delete workspace…")
+        let footer = try s.found(delete.superview, "the footer")
+        let edge = delete.frame.minX
+        for view in footer.subviews where !view.isHidden && view.frame.maxX <= delete.frame.maxX {
+            guard view !== delete, view.frame.minX < edge else { continue }
+            try s.check(
+                view.frame.maxX <= edge,
+                "\(UIProbe.name(of: view)) before Delete workspace…",
+                got: "its right edge at \(view.frame.maxX), Delete at \(edge)"
+            )
+        }
     }
 }

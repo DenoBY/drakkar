@@ -725,6 +725,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
             self.project?.openShell(in: target)
         }
         footer.deleteMerged.onPress = { [weak self] in self?.beginDelete() }
+        footer.more.onPress = { [weak self] in self?.showNoteMenu() }
         footer.split.main.onPress = { [weak store] in
             guard let store, let target = store.target else { return }
             Task { await store.beginMerge(target) }
@@ -769,6 +770,22 @@ final class ReviewView: FlippedView, DiffViewDelegate {
             footnote: "A picked base stays for this branch until the project is closed."
         )
         menu.show(in: window, anchor: anchor.convert(anchor.bounds, to: nil), placement: .belowLeading)
+    }
+
+    /// Copy and Clear of the notes, above the ⋯ that stands in for them in a narrow footer.
+    private func showNoteMenu() {
+        guard let window else { return }
+        let anchor = footer.more
+        let entries: [MenuEntry] = [
+            .item(MenuItem(footer.noteCopy.title, icon: .copy) { [weak self] in self?.copyNotes(from: nil) }),
+            .item(MenuItem(footer.clear.title, icon: .close) { [weak store] in store?.clearNotes() }),
+        ]
+        let menu = PopupMenu(entries, width: ReviewMetrics.noteMenuWidth)
+        let rect = anchor.convert(anchor.bounds, to: nil)
+        let height = ReviewMetrics.menuPadding * 2 + Metrics.menuRowHeight * 2
+        let top = NSPoint(x: rect.minX, y: rect.maxY + ReviewMetrics.endMenuGap + height)
+        anchor.isOn = true
+        menu.show(in: window, anchor: nil, placement: .at(top)) { [weak anchor] in anchor?.isOn = false }
     }
 
     private func beginDelete() {
@@ -1063,11 +1080,22 @@ private final class ReviewFooter: Surface {
     let split = FooterSplitButton("Merge into main…", onMain: {}, onMore: { _ in })
     let copyMain = ChromeButton("Copy notes as markdown", style: .secondary)
     let deleteMerged = ChromeButton("Delete workspace…", style: .secondary)
+    /// Copy and Clear when the footer is too narrow for them.
+    let more = ChromeButton(icon: .more, style: .secondary)
     private let notesLabel = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textBody)
     private let mergedDot = StatusDotView(.done, diameter: Metrics.dotMedium)
     private let mergedLabel = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textBody)
     private enum Kind { case workspace, merged, main, copy }
     private var kind = Kind.workspace
+    /// Send's whole title; a narrow footer shows `Send` with it in the tooltip.
+    private var sendTitle = ""
+    private static let shortSend = "Send"
+    private static let sendHint = "Paste all notes as one markdown message into the agent prompt and switch to its tab"
+    /// Measures Send's titles without touching the shown button.
+    private let sendMeasure = ChromeButton("", style: .primary)
+    /// What `show` asks for; `layout` hides what does not fit.
+    private var showsNotesLabel = false
+    private var hasNotes = false
     /// How long a copy button says Copied.
     private static let copiedFor: Duration = .milliseconds(1500)
     /// The title a button returns to, its width held while it says Copied, and the timer.
@@ -1083,14 +1111,16 @@ private final class ReviewFooter: Surface {
         dividers = [.top]
         clear.textColor = Theme.Color.textMuted
         delete.textColor = Theme.Color.textMuted
-        for button in [copy, copyMain, deleteMerged, openTerminal] {
+        for button in [copy, copyMain, deleteMerged, openTerminal, more] {
             button.textColor = Theme.Color.textPrimary
         }
-        send.toolTip = "Paste all notes as one markdown message into the agent prompt and switch to its tab"
+        send.toolTip = Self.sendHint
+        more.setAccessibilityLabel("More note actions")
         deleteMerged.toolTip = "Remove the worktree, its branch and the agent tab"
         split.more.toolTip = "Merge, push or create a PR"
         [
-            notesLabel, send, copy, clear, delete, openTerminal, split, copyMain, mergedDot, mergedLabel, deleteMerged,
+            notesLabel, send, copy, clear, delete, openTerminal, split, copyMain, more, mergedDot, mergedLabel,
+            deleteMerged,
         ]
         .forEach(addSubview)
     }
@@ -1120,11 +1150,8 @@ private final class ReviewFooter: Surface {
         }
         // Note actions show only with notes; Send only when a running claude can take them.
         // Your branch has a footer only with notes, so its label never says "No notes yet".
-        let hasNotes = !notes.isEmpty
-        notesLabel.isHidden = kind == .merged || (kind == .main && !hasNotes)
-        copy.isHidden = (kind != .workspace && kind != .copy) || !hasNotes
-        clear.isHidden = kind == .merged || !hasNotes
-        copyMain.isHidden = kind != .main || !hasNotes
+        hasNotes = !notes.isEmpty
+        showsNotesLabel = kind != .merged && (kind != .main || hasNotes)
         send.isHidden = kind == .merged || !hasNotes || store.targetAgent == nil
         let files = Set(notes.map(\.note.path)).count
         let font = DesignTokens.Text.small.nsFont
@@ -1140,7 +1167,8 @@ private final class ReviewFooter: Surface {
             Theme.Color.textBody
         )
         notesLabel.attributedStringValue = label.value
-        send.title = "Send to ✻ claude in \(store.name(of: target))"
+        sendTitle = "Send to ✻ claude in \(store.name(of: target))"
+        more.toolTip = "\(noteCopy.title), \(clear.title)"
         send.isEnabled = !store.isRunning
         let into = store.mergeTarget(of: target).name
         split.main.title = "Merge into \(into)…"
@@ -1153,6 +1181,9 @@ private final class ReviewFooter: Surface {
         mergedLabel.stringValue = "merged into \(into) · nothing left to merge"
         needsLayout = true
     }
+
+    /// The copy button of the notes: Copy as markdown, or Copy notes as markdown on your branch.
+    var noteCopy: ChromeButton { kind == .main ? copyMain : copy }
 
     private static func kind(of target: WorkspaceModel, store: ReviewStore) -> Kind {
         if target.isMain { return .main }
@@ -1183,25 +1214,52 @@ private final class ReviewFooter: Surface {
             view.frame = NSRect(x: right, y: top, width: width, height: height)
             right -= gap
         }
+        // The notes and their actions take what the right side leaves, giving up room step by step.
+        func layoutNotes() {
+            let budget = right - x
+            sendMeasure.title = sendTitle
+            let full = sendMeasure.intrinsicContentSize.width
+            sendMeasure.title = Self.shortSend
+            let widths = ReviewFooterFit.Widths(
+                label: showsNotesLabel ? notesLabel.fittingWidth : 0,
+                send: send.isHidden ? nil : full,
+                shortSend: sendMeasure.intrinsicContentSize.width,
+                copy: width(of: noteCopy),
+                clear: width(of: clear),
+                more: ReviewMetrics.footerButtonHeight
+            )
+            let fit = ReviewFooterFit.plan(budget: budget, widths: widths, hasNotes: hasNotes, gap: gap)
+            notesLabel.isHidden = !showsNotesLabel || fit.label == nil
+            notesLabel.toolTip = (fit.label ?? 0) < widths.label ? notesLabel.stringValue : nil
+            left(notesLabel, width: fit.label ?? 0)
+            let title = fit.shortSend ? Self.shortSend : sendTitle
+            if send.title != title { send.title = title }
+            send.toolTip = fit.shortSend ? sendTitle : Self.sendHint
+            left(send, width: fit.shortSend ? widths.shortSend : full)
+            let other = noteCopy === copy ? copyMain : copy
+            other.isHidden = true
+            noteCopy.isHidden = !hasNotes || fit.folds
+            clear.isHidden = !hasNotes || fit.folds
+            more.isHidden = !hasNotes || !fit.folds
+            left(noteCopy)
+            left(clear)
+            left(more, width: ReviewMetrics.footerButtonHeight)
+        }
+        more.isHidden = true
         switch kind {
         case .workspace, .copy:
-            left(notesLabel)
-            left(send)
-            left(copy)
-            left(clear)
             if kind == .workspace { trailing(split) }
             trailing(delete)
             if kind == .copy { trailing(openTerminal) }
+            layoutNotes()
         case .main:
-            left(notesLabel)
-            left(send)
-            left(copyMain)
-            left(clear)
+            layoutNotes()
         case .merged:
+            [notesLabel, send, copy, copyMain, clear].forEach { $0.isHidden = true }
             left(mergedDot, width: Metrics.dotMedium)
             x -= gap - DesignTokens.Space.s6
-            left(mergedLabel)
             trailing(deleteMerged)
+            left(mergedLabel, width: max(0, min(width(of: mergedLabel), right - x)))
         }
     }
 

@@ -168,6 +168,56 @@ func tallDialogScrollsBody() throws {
     #expect(shown.minY > 0)
 }
 
+/// A tall body whose text view, at the bottom in a box of its own, has the body as its delegate, as the
+/// Commit window's message does.
+@MainActor
+private final class MessageBody: NSView, DialogBody, NSTextViewDelegate {
+    let box = NSScrollView()
+    let text = NSTextView()
+
+    init() {
+        super.init(frame: .zero)
+        box.documentView = text
+        text.delegate = self
+        addSubview(box)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    override var isFlipped: Bool { true }
+
+    func height(forWidth width: CGFloat) -> CGFloat { 900 }
+
+    override func layout() {
+        super.layout()
+        box.frame = NSRect(x: 0, y: 800, width: bounds.width, height: 100)
+        text.frame = box.contentView.bounds
+    }
+}
+
+@MainActor
+@Test("A dialog's body scrolls to a focused text view whose delegate is the body, not to the body's top")
+func dialogScrollsToTextViewDelegatingToBody() throws {
+    let window = NSWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 760, height: 420),
+        styleMask: [.titled, .resizable],
+        backing: .buffered,
+        defer: true
+    )
+    window.isReleasedWhenClosed = false
+    let body = MessageBody()
+    let dialog = DialogView(title: "Commit to", width: 460, body: body, hint: "", buttons: [])
+    dialog.show(in: window)
+    dialog.layoutSubtreeIfNeeded()
+    window.makeFirstResponder(body.text)
+    let scroll = try #require(dialog.subviews.compactMap { $0 as? NSScrollView }.first)
+    let shown = scroll.contentView.bounds
+    #expect(shown.contains(scroll.documentView?.convert(body.box.bounds, from: body.box) ?? .zero))
+}
+
 @MainActor
 @Test("A menu search shows the matching rows in their groups and reuses the rows made for an earlier key")
 func menuSearchReusesRows() throws {

@@ -420,15 +420,15 @@ package final class TitleBarView: Surface {
     /// Closes one project of the window: busy agents and editor tabs not yet saved are asked about
     /// first, then its terminals stop.
     private func close(_ project: ProjectStore) {
-        let agents = store.busyAgents(in: project)
-        guard !agents.isEmpty, let window else {
+        let places = store.busyPlaces(in: project)
+        guard !places.isEmpty, let window else {
             closeAfterEditors(project)
             return
         }
         let confirmation = BusyAgentsDialog(
             title: "Close \(project.project.name)?",
             consequence: "Closing stops them; their sessions can be resumed later.",
-            agents: agents,
+            places: places,
             action: "Close"
         )
         let dialog = confirmation.dialog

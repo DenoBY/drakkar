@@ -4,7 +4,8 @@ import DrakkarState
 import DrakkarUI
 import Foundation
 
-/// ⌘Q while two claude tabs work: Drakkar asks first, naming them, and Cancel keeps the app and both agents.
+/// ⌘Q while two claude tabs work on your branch: Drakkar asks first, listing the place, and Cancel keeps the app
+/// and both agents.
 ///
 /// Quit itself is not run: the scenario runs inside the app's own process, which the quit ends before the
 /// report is written, and a second launch (`second-launch`) is a process the scenario cannot drive.
@@ -19,8 +20,8 @@ enum QuitBusyScenario {
             "Sources/DrakkarUI/Components/Dialog.swift",
         ).adding(Scenarios.tabs),
         summary:
-            "⌘Q with two claude tabs working: “Quit Drakkar?” lists both and fits; Cancel keeps the app and "
-            + "both agents running"
+            "⌘Q with two claude tabs busy on your branch: “Quit Drakkar?” fits and lists the place once, "
+            + "2 agents, needs you; Cancel keeps the app and both agents running"
     ) { s in
         let repo = try await s.prepare("Make the repository shop on main") {
             try await s.disk.makeGitRepository("shop")
@@ -38,14 +39,21 @@ enum QuitBusyScenario {
                 if claudes.count < count { claudes.append(pane) }
             }
         }
-        try await s.prepare("The user gives both claudes a task (UserPromptSubmit)") {
+        try await s.prepare("The user gives both claudes a task; the second asks to run Bash") {
             for pane in claudes {
                 s.app.store.handle(
                     HookEvent(name: .userPromptSubmit, sessionID: pane.sessionID ?? "session", agentID: pane.agentID)
                 )
             }
+            s.app.store.handle(
+                HookEvent(
+                    name: .permissionRequest,
+                    sessionID: claudes[1].sessionID ?? "session",
+                    agentID: claudes[1].agentID,
+                    toolName: "Bash"
+                )
+            )
         }
-        let tabs = try claudes.map { pane in try s.found(project.tab(of: pane), "the tab of a claude") }
 
         // The quit waits in AppKit's terminate, in a run loop of its own, until the question is answered. The
         // press goes from the run loop, not the main queue: a main queue block waiting there would hold back
@@ -66,9 +74,16 @@ enum QuitBusyScenario {
                 in: window,
                 inside: dialog
             )
-            for tab in tabs {
-                _ = try s.ui.label("\(repo.lastPathComponent) · \(project.title(of: tab))", in: window, inside: dialog)
-            }
+            // Both tabs run on your branch: one row for the place, its most important status.
+            _ = try s.ui.label(project.mainName, in: window, inside: dialog)
+            _ = try s.ui.label("your branch", in: window, inside: dialog)
+            _ = try s.ui.label("2 agents", in: window, inside: dialog)
+            _ = try s.ui.label("needs you", in: window, inside: dialog)
+            try s.check(
+                s.ui.labels(repo.lastPathComponent.uppercased(), in: window).isEmpty,
+                "no project header with one project",
+                got: "a header"
+            )
             _ = try s.ui.button("Quit", in: window, inside: dialog)
         }
         await s.shot("quit-question", of: window)
@@ -81,9 +96,9 @@ enum QuitBusyScenario {
             try s.check(window.isVisible, "the window still open", got: "closed")
             for pane in claudes {
                 try s.check(pane.exit == nil, "both claudes running", got: "one ended")
-                try s.check(pane.displayStatus.isBusy, "both still working", got: "\(pane.displayStatus)")
+                try s.check(pane.displayStatus.isBusy, "both still busy", got: "\(pane.displayStatus)")
             }
-            try ScenarioCheckFailure.requireEqual(s.app.store.busyAgents.count, 2, "busy agents")
+            try ScenarioCheckFailure.requireEqual(s.app.store.busyPlaces.map(\.agents), [2], "busy agents by place")
         }
 
         try await s.step("Type to the claude of the second tab: it answers") {

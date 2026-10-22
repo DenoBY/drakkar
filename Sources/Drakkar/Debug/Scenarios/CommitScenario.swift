@@ -6,8 +6,8 @@ import Foundation
 
 /// Commit from the smallest window, then a pre-commit hook with a long failure.
 ///
-/// ⌘K lists the changed files ticked, the user clears one, writes the message and commits; git has the
-/// commit with that message and those files. Then a pre-commit hook prints 200 lines and fails: the error
+/// ⌘K lists the changed files ticked, the user clears one, ticks with Tab and Space, writes the message and
+/// commits; git has the commit with that message and those files. Then a pre-commit hook prints 200 lines and fails: the error
 /// and its first lines show, Show all opens them, the dialog still fits and nothing is committed.
 enum CommitScenario {
     static let files = ["cart.txt", "receipt.txt", "notes.txt"]
@@ -28,7 +28,8 @@ enum CommitScenario {
             "Sources/DrakkarUI/Components/Dialog.swift",
         ),
         summary:
-            "⌘K in a 760×420 window: three changed files ticked, one cleared, a message, Commit: git has the "
+            "⌘K in a 760×420 window: three changed files ticked, one cleared, Tab and Space in the files, a message, "
+            + "Commit: git has the "
             + "commit with that message and two files; a pre-commit hook that prints \(hookLines) lines and "
             + "fails shows the error folded, Show all opens it, the dialog fits, nothing committed"
     ) { s in
@@ -55,6 +56,8 @@ enum CommitScenario {
                 try ScenarioCheckFailure.requireEqual(try tick(of: file, in: dialog, s: s), 1, "the box of \(file)")
             }
             _ = try s.ui.button("Commit 3 files", in: window, inside: dialog)
+            // The message has the keyboard: the dialog's body scrolls to it.
+            try requireMessageInSight(in: window, s: s)
         }
         await s.shot("commit-open", of: window)
 
@@ -69,6 +72,34 @@ enum CommitScenario {
                 "the box of notes.txt"
             )
             _ = try s.ui.button("Commit 2 files", in: window, inside: dialog)
+        }
+
+        try await s.step("Press Tab: the keyboard goes to the files") {
+            s.user.pressInFocus("\t", [], in: window)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(s.ui.focus(in: window), "CheckTree", "what has the keyboard")
+        }
+        await s.shot("commit-files-focused", of: window)
+
+        try await s.step("Press Space: the current file is cleared") {
+            s.user.pressInFocus(" ", [], in: window)
+        } expect: {
+            let dialog = try s.ui.requireDialog("Commit to", in: window)
+            _ = try s.ui.button("Commit 1 file", in: window, inside: dialog)
+        }
+
+        try await s.step("Press Space again: it is ticked again") {
+            s.user.pressInFocus(" ", [], in: window)
+        } expect: {
+            let dialog = try s.ui.requireDialog("Commit to", in: window)
+            _ = try s.ui.button("Commit 2 files", in: window, inside: dialog)
+        }
+
+        try await s.step("Press ⇧Tab: the keyboard goes back to the message") {
+            s.user.pressInFocus("\t", .shift, in: window)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(s.ui.focus(in: window), "NSTextView", "what has the keyboard")
+            try requireMessageInSight(in: window, s: s)
         }
 
         try await s.step("Type the message “\(message)”") {
@@ -147,6 +178,17 @@ enum CommitScenario {
             try s.check(s.ui.dialog("Commit to", in: window) == nil, "Commit closed", got: "still open")
             try ScenarioCheckFailure.requireEqual(try await s.disk.hash(in: repo), head, "HEAD")
         }
+    }
+
+    /// Fails unless the message's box, which has the keyboard, is in sight whole.
+    private static func requireMessageInSight(in window: NSWindow, s: ScenarioContext) throws {
+        let message = try s.found(
+            window.firstResponder as? NSTextView,
+            "the message focused",
+            got: s.ui.focus(in: window)
+        )
+        let box = try s.found(message.enclosingScrollView, "the message's box")
+        try UIProbe.requireWhole(box, "the message's box")
     }
 
     /// The row of `file` in the file tree of the Commit window, scrolled into sight or not.
