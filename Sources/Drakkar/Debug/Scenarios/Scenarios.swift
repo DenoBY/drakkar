@@ -9,7 +9,6 @@ import Foundation
 /// A new scenario is a file in this folder with a ``Scenario`` and one line here.
 enum Scenarios {
     static let catalog = ScenarioCatalog<Scenario>([
-        ("open-project", OpenProjectScenario.scenario),
         ("workspace", WorkspaceScenario.scenario),
         ("split-close", SplitCloseScenario.scenario),
         ("branch-switch", BranchSwitchScenario.scenario),
@@ -26,12 +25,9 @@ enum Scenarios {
         ("agent-copies", AgentCopiesScenario.scenario),
         ("tab-rows", TabRowsScenario.scenario),
         ("language-server", LanguageServerScenario.scenario),
-        ("unseen-ring", UnseenRingScenario.scenario),
         ("workspace-settings", WorkspaceSettingsScenario.scenario),
-        ("agent-copy-files", AgentCopyFilesScenario.scenario),
         ("merge-tool", MergeToolScenario.scenario),
-        ("retired-tab", RetiredTabScenario.scenario),
-        ("waiting-agents", WaitingAgentsScenario.scenario),
+        ("agent-status", AgentStatusScenario.scenario),
         ("tools-notice", ToolsNoticeScenario.scenario),
     ])
 

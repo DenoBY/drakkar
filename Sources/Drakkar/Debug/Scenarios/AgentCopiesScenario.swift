@@ -11,6 +11,11 @@ import Foundation
 /// A copy kept by agent-file edits alone reads `2 agent files`, and its Delete asks for "Delete this
 /// work too".
 ///
+/// A copy made from a workspace gets the project's copy list from that workspace, without setup, with
+/// the workspace's `.drakkar/` that git does not see: the real `worktree-create` hook runs as Claude Code
+/// runs it for a subagent with `isolation: worktree`, the input on stdin and the environment of the
+/// workspace's claude pane, and asks the app's hook server at `/copy`.
+///
 /// The copy is made as Drakkar's `worktree-create` hook makes it (`worktrees.md`): `git worktree add
 /// -b drakkar/<name> <main>/.claude/worktrees/<name>` with a subagent marker in its gitdir.
 ///
@@ -37,14 +42,21 @@ enum AgentCopiesScenario {
             "Sources/DrakkarState/App/AppStore+Unseen.swift",
             "Sources/DrakkarState/Review/ProjectStore+ReviewTargets.swift",
             "Sources/DrakkarUI/Review/ReviewView.swift",
-        ).adding(Scenarios.tabs, Scenarios.deleteWorkspace),
+            "Sources/DrakkarState/Agents/AppStore+AgentCopyFiles.swift",
+        ).adding(Scenarios.tabs, Scenarios.newWorkspace, Scenarios.deleteWorkspace),
         summary:
             "A subagent's copy shows as ⑂ 1 agent worktree under YOUR BRANCH, working while its subagent runs; "
             + "its finish is ringed until Review shows the copy; Delete… asks and moves it to the trash; "
-            + "a copy kept by agent files reads 2 agent files and its Delete needs the tick"
+            + "a copy kept by agent files reads 2 agent files and its Delete needs the tick; a copy made by the real "
+            + "worktree-create hook from a workspace's claude gets vendor/ and .claude/settings.local.json of "
+            + ".worktreeinclude and the .drakkar/ scripts git does not see from that workspace, without setup"
     ) { s in
-        let (repo, copy) = try await s.prepare("Make shop and a subagent's copy with a commit of its own") {
+        let (repo, copy) = try await s.prepare(
+            "Make shop with a .drakkar/ script and a subagent's copy with a commit of its own"
+        ) {
             let repo = try await s.disk.makeGitRepository("shop")
+            // Before the project opens: opening it keeps `.drakkar/` out of git.
+            try s.disk.write("echo main\n", to: ".drakkar/serve.sh", in: repo)
             let copy = try await makeSubagentCopy(of: repo, s: s)
             return (repo, copy)
         }
@@ -101,7 +113,7 @@ enum AgentCopiesScenario {
             try s.check(label.hasSuffix("unmerged"), "“… unmerged” on the row", got: label)
             try s.check(s.disk.exists(copy), "the copy kept", got: "removed")
             // Not seen yet: the closed group's dot and the project tab's are ringed.
-            try UnseenRingScenario.requireRings(2, in: window, s: s)
+            try AgentStatusScenario.requireRings(2, in: window, s: s)
         }
 
         try await s.step("Click ⑂ 1 agent worktree") {
@@ -109,7 +121,7 @@ enum AgentCopiesScenario {
         } expect: {
             _ = try s.ui.sidebarButton(name, in: window)
             // The ring moves to the copy's own row.
-            try UnseenRingScenario.requireRings(2, in: window, s: s)
+            try AgentStatusScenario.requireRings(2, in: window, s: s)
         }
         await s.shot("copies", of: window)
 
@@ -118,7 +130,7 @@ enum AgentCopiesScenario {
         } expect: {
             try ScenarioCheckFailure.requireEqual(project.mode, .review, "the mode")
             try s.check(project.unseenEvent == nil, "the copy seen in Review", got: "still unseen")
-            try UnseenRingScenario.requireRings(0, in: window, s: s)
+            try AgentStatusScenario.requireRings(0, in: window, s: s)
         }
 
         try await s.step("Press ⌘1 (Workspaces)") {
@@ -126,7 +138,7 @@ enum AgentCopiesScenario {
         } expect: {
             try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
             _ = try s.ui.sidebarButton(name, in: window)
-            try UnseenRingScenario.requireRings(0, in: window, s: s)
+            try AgentStatusScenario.requireRings(0, in: window, s: s)
         }
 
         try await s.step("Right-click \(name)") {
@@ -171,6 +183,7 @@ enum AgentCopiesScenario {
         await s.shot("deleted", of: window)
 
         try await keptByAgentFiles(repo: repo, window: window, project: project, pane: pane, s: s)
+        try await filesFromWorkspace(repo: repo, window: window, project: project, s: s)
     }
 
     // MARK: - Kept by agent files
@@ -264,6 +277,134 @@ enum AgentCopiesScenario {
                 "main's CLAUDE.md"
             )
         }
+    }
+
+    // MARK: - Files from the workspace
+
+    static let workspaceCopyName = "agent-c0ffee12"
+    /// Names the files new workspaces and agent copies get; git ignores them.
+    static let include = "vendor/\n.claude/settings.local.json\n"
+    static let settings = "{\"permissions\": {\"allow\": [\"Bash(swift build)\"]}}\n"
+
+    /// A copy made from a workspace's claude gets the copy list and `.drakkar/` of that workspace.
+    private static func filesFromWorkspace(
+        repo: URL,
+        window: NSWindow,
+        project: ProjectStore,
+        s: ScenarioContext
+    ) async throws {
+        try await s.prepare("shop's .worktreeinclude names the ignored vendor/ and settings") {
+            try await s.disk.commit(
+                "Copy dependencies into workspaces",
+                // Agent files stay ignored: a workspace gets them, and git must not see them in the copy.
+                writing: [
+                    ".gitignore": "CLAUDE.md\n.claude/\n" + include, WorkspaceConfig.worktreeIncludePath: include,
+                ],
+                in: repo
+            )
+            try s.disk.write("<?php // lib\n", to: "vendor/lib/a.php", in: repo)
+            try s.disk.write(settings, to: ".claude/settings.local.json", in: repo)
+        }
+
+        var made: WorkspaceModel?
+        var claude: PaneModel?
+        try await s.step("Press ⌘N (claude in a new workspace)", within: .seconds(30)) {
+            try s.user.press("n", .command, in: window)
+        } expect: {
+            // .worktreeinclude counts as set up: no question.
+            try s.check(
+                s.ui.dialog("Set up workspaces for shop?", in: window) == nil,
+                "no question: .worktreeinclude sets the project up",
+                got: "the question"
+            )
+            let workspace = try s.found(project.workspaces.first, "a workspace", got: "none")
+            try s.check(!project.isPreparing(workspace), "the workspace set up", got: "still preparing")
+            try ScenarioCheckFailure.requireEqual(
+                try s.disk.read("vendor/lib/a.php", in: workspace.path),
+                "<?php // lib\n",
+                "its vendor/lib/a.php"
+            )
+            claude = try s.runningClaude(in: project)
+            made = workspace
+        }
+        let workspace = try s.found(made, "the new workspace")
+        let pane = try s.found(claude, "the workspace's claude pane")
+
+        try await s.prepare("The workspace's own vendor/ gets a file main does not have") {
+            try s.disk.write("only here\n", to: "vendor/workspace-only.txt", in: workspace.path)
+            try s.disk.write("echo workspace\n", to: ".drakkar/serve.sh", in: workspace.path)
+        }
+
+        var copy: URL?
+        try await s.step("That claude starts a subagent with isolation: worktree: Claude Code runs worktree-create") {
+            copy = try await runCreateHook(for: pane, in: workspace.path, s: s)
+        } expect: {
+            let copy = try s.found(copy, "the copy's path")
+            try s.requireInsideRoot(copy, "the copy")
+            try ScenarioCheckFailure.requireEqual(
+                try s.disk.read("vendor/lib/a.php", in: copy),
+                "<?php // lib\n",
+                "the copy's vendor/lib/a.php"
+            )
+            try ScenarioCheckFailure.requireEqual(
+                try s.disk.read("vendor/workspace-only.txt", in: copy),
+                "only here\n",
+                "the copy's vendor/workspace-only.txt, from the workspace it was made from"
+            )
+            try ScenarioCheckFailure.requireEqual(
+                try s.disk.read(".claude/settings.local.json", in: copy),
+                settings,
+                "the copy's .claude/settings.local.json"
+            )
+            try ScenarioCheckFailure.requireEqual(
+                try s.disk.read(".drakkar/serve.sh", in: copy),
+                "echo workspace\n",
+                "the copy's .drakkar/serve.sh, from the workspace it was made from"
+            )
+            let gitDir = try await s.disk.git(["rev-parse", "--path-format=absolute", "--git-dir"], in: copy)
+            let marker = WorktreeMarkerStore.read(gitdir: URL(filePath: gitDir, directoryHint: .isDirectory))
+            try s.check(marker?.createdBy == .subagent, "a subagent's marker", got: "\(String(describing: marker))")
+            try s.check(marker?.ports == nil, "no ports of its own", got: "\(String(describing: marker?.ports))")
+            let status = try await s.disk.git(["status", "--porcelain"], in: copy)
+            try s.check(status.isEmpty, "nothing untracked in git's eyes", got: status)
+        }
+    }
+
+    /// Runs the app's `worktree-create` with the environment of `pane` and the input Claude Code gives it.
+    ///
+    /// - Returns: The path the hook printed.
+    private static func runCreateHook(for pane: PaneModel, in folder: URL, s: ScenarioContext) async throws -> URL {
+        let support = AppSupportFolder(url: s.root.url.appending(path: "support", directoryHint: .isDirectory))
+        let script = WorktreeHooks.paths(in: support).create
+        let environment = try s.found(pane.command?.environment, "the claude pane's environment")
+        let input = try JSONSerialization.data(withJSONObject: [
+            "session_id": pane.sessionID ?? UUID().uuidString.lowercased(),
+            "cwd": folder.path(percentEncoded: false),
+            "hook_event_name": "WorktreeCreate",
+            "name": workspaceCopyName,
+        ])
+        var request = ProcessRequest(
+            executable: script.path(percentEncoded: false),
+            currentDirectory: folder,
+            environment: environment,
+            input: input,
+            timeout: .seconds(120)
+        )
+        // Only the pane's own: a Drakkar the scenarios run from may have put its variables in the app's.
+        request.removedEnvironment = Set(
+            ProcessInfo.processInfo.environment.keys.filter {
+                ($0.hasPrefix("DRAKKAR_") || $0 == "PORT") && environment[$0] == nil
+            }
+        )
+        let result = try await SystemProcessRunner().run(request)
+        let output = String(bytes: result.stdout, encoding: .utf8) ?? ""
+        try s.check(
+            result.status == 0,
+            "worktree-create to succeed",
+            got: "status \(result.status): \(String(bytes: result.stderr, encoding: .utf8) ?? "")"
+        )
+        let path = output.trimmingCharacters(in: .whitespacesAndNewlines)
+        return URL(filePath: path, directoryHint: .isDirectory)
     }
 
     /// Makes the copy with Drakkar's `worktree-create` hook, as Claude Code runs it for the subagent of
