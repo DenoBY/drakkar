@@ -31,8 +31,7 @@ struct ObservationLoopTests {
         log.opened = true
         loop.renderNow()
         shelf.title = "b"
-        await settle()
-        #expect(log.seen == ["a", "b"])
+        #expect(await eventually { log.seen == ["a", "b"] })
         #expect(log.renders == 3)
     }
 
@@ -45,15 +44,20 @@ struct ObservationLoopTests {
         }
         loop.renderNow()
         shelf.title = "b"
-        await settle()
+        #expect(await eventually { log.renders == 3 })
         shelf.title = "c"
-        await settle()
-        // 1 at start, 1 now, then one per change.
+        #expect(await eventually { log.renders == 4 })
+        // 1 at start, 1 now, then one per change: the replaced pass rendered nothing more.
+        try? await Task.sleep(for: .milliseconds(100))
         #expect(log.renders == 4)
     }
 
-    /// Lets the loop's next pass, started on a later turn, run.
-    private func settle() async {
-        for _ in 0..<5 { await Task.yield() }
+    /// Waits until `condition` holds: the loop's next pass starts on a later turn.
+    private func eventually(_ condition: () -> Bool) async -> Bool {
+        for _ in 0..<500 {
+            if condition() { return true }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        return condition()
     }
 }

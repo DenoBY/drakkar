@@ -322,7 +322,10 @@ final class CheckTree: FlippedView {
     }
 
     override func keyDown(with event: NSEvent) {
-        if event.keyCode == TreeKeys.tab, let onTab {
+        // Tab and ⇧Tab only: ⌃Tab and ⌥Tab stay the window's.
+        if event.keyCode == TreeKeys.tab, event.modifierFlags.isDisjoint(with: [.control, .option, .command]),
+            let onTab
+        {
             onTab()
             return
         }
