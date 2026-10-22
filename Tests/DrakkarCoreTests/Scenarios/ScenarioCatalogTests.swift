@@ -3,8 +3,8 @@ import Testing
 
 @Test("The catalog finds scenarios by name and lists them in order")
 func catalogLookup() {
-    let catalog = ScenarioCatalog([("open-project", 1), ("workspace", 2), ("split-close", 3)])
-    #expect(catalog.names == ["open-project", "workspace", "split-close"])
+    let catalog = ScenarioCatalog([("agent-status", 1), ("workspace", 2), ("split-close", 3)])
+    #expect(catalog.names == ["agent-status", "workspace", "split-close"])
     #expect(catalog["workspace"] == 2)
     #expect(catalog["unknown"] == nil)
     #expect(catalog.problems.isEmpty)
@@ -20,7 +20,7 @@ func catalogDuplicates() {
 
 @Test("Names are lowercase letters, digits and inner hyphens")
 func catalogNames() {
-    for good in ["open-project", "a", "split2"] { #expect(ScenarioCatalog<Int>.isUsable(good)) }
+    for good in ["agent-status", "a", "split2"] { #expect(ScenarioCatalog<Int>.isUsable(good)) }
     for bad in ["", "--list", "Open", "split close", "end-", "über"] { #expect(!ScenarioCatalog<Int>.isUsable(bad)) }
     let catalog = ScenarioCatalog([("--list", 1)])
     #expect(catalog.names.isEmpty)

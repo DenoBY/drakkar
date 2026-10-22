@@ -1,23 +1,32 @@
 import AppKit
 import DrakkarCore
+import DrakkarServices
 import DrakkarState
 import DrakkarUI
 import Foundation
 
-/// A workspace from the New workspace form, then deleted from its row's menu.
+/// A repository opened with a claude tab, a workspace from the New workspace form, then deleted from
+/// its row's menu.
 ///
 /// The first New workspace of the project asks "Set up workspaces for shop?"; Nothing to set up makes
 /// the workspace and marks the project, so the last ⌘N makes one without asking.
 ///
-/// Delete keeps the claude's tab with its last screen and moves the worktree folder to the trash: git
-/// keeps the entry, marked `drakkar-trashed` and prunable, and the branch until the trash is purged (Undo
-/// lasts two minutes), so the scenario checks the trash rather than waiting for the purge.
+/// Delete keeps the claude's tab with its last screen and a "deleted" strip and moves the worktree folder
+/// to the trash: git keeps the entry, marked `drakkar-trashed` and prunable, and the branch until the
+/// trash is purged (Undo lasts two minutes), so the scenario checks the trash rather than waiting for the
+/// purge. Resume carries the conversation on in main, in the same tab and pane, its transcript left where
+/// it was.
 enum WorkspaceScenario {
     static let name = "fix-login"
 
     static let scenario = Scenario(
         block: .workspaces,
         covers: ScenarioPaths(
+            "Sources/DrakkarTerminal/",
+            "Sources/DrakkarUI/Welcome/",
+            "Sources/DrakkarState/App/WelcomeStore.swift",
+            "Sources/DrakkarState/App/AppStore+Welcome.swift",
+            "Sources/DrakkarState/App/FoundProject.swift",
             "Sources/DrakkarUI/Dialogs/NewWorkspaceDialog.swift",
             "Sources/DrakkarUI/Dialogs/NewWorkspaceParts.swift",
             "Sources/DrakkarUI/Dialogs/NewWorkspaceAlsoIn.swift",
@@ -30,9 +39,11 @@ enum WorkspaceScenario {
             "Sources/DrakkarState/Project/ProjectStore+RowMenu.swift",
         ).adding(Scenarios.tabs, Scenarios.newWorkspace, Scenarios.deleteWorkspace),
         summary:
-            "New workspace fix-login from the form: Set up workspaces for shop? answered Nothing to set up; worktree, "
-            + "branch, row, tab; the lit row, no tooltip; an agent's workspace listed in WORKSPACES; Delete moves "
-            + "fix-login to the trash; the next ⌘N does not ask"
+            "Open a repository: New claude tab runs the stand-in claude, branch main; New workspace fix-login from the "
+            + "form: Set up workspaces for shop? answered Nothing to set up; worktree, branch, row, tab; the lit row, "
+            + "no tooltip; an agent's workspace listed in WORKSPACES; Delete moves fix-login to the trash and keeps "
+            + "claude's tab with its last screen and the deleted strip; Resume goes on with the same session in main; "
+            + "the next ⌘N does not ask"
     ) { s in
         let repo = try await s.prepare("Make the repository shop on main") {
             try await s.disk.makeRepository("shop")
@@ -40,14 +51,36 @@ enum WorkspaceScenario {
         let window = try await s.openProject(repo)
         let project = try s.ui.project(at: repo)
 
-        try await s.step("Choose File › New Claude Tab") {
-            try s.user.choose("File", "New Claude Tab", in: window)
+        await s.shot("opened", of: window)
+
+        var claude: PaneModel?
+        try await s.step("Click New claude tab") {
+            try s.user.press(try s.ui.button("New claude tab", in: window))
         } expect: {
-            _ = try s.runningClaude(in: project)
+            let pane = try s.runningClaude(in: project)
+            try s.requireTyping(into: pane, in: window)
             try ScenarioCheckFailure.requireEqual(project.mainTabs.count, 1, "the tabs of your branch")
             // Its only tab is in front: the YOUR BRANCH row is lit as a workspace row is.
             try s.check(try mainRow(in: window, s: s).isAccessibilitySelected(), "the main row lit", got: "not lit")
+            claude = pane
         }
+
+        try await s.step("Type a prompt to claude") {
+            s.user.type("hello\n", in: window)
+        } expect: {
+            let screen = try s.ui.screen(of: try s.found(claude, "the claude pane"))
+            try s.check(screen.contains("hello"), "the prompt on screen", got: s.tail(screen))
+            try s.check(screen.contains(FakeClaude.reply), "claude's answer on screen", got: s.tail(screen))
+        }
+
+        try await s.step("Look at the branch in the sidebar") {
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(project.main.branch, "main", "the branch of the main checkout")
+            _ = try s.ui.label("main", in: window)
+            let current = try await s.disk.git(["branch", "--show-current"], in: repo)
+            try ScenarioCheckFailure.requireEqual(current, "main", "git's current branch")
+        }
+        await s.shot("claude-tab", of: window)
 
         try await s.step("Press ⇧⌘N (New Workspace with Options…)") {
             try s.user.press("N", .command, in: window)
@@ -85,6 +118,7 @@ enum WorkspaceScenario {
         await s.shot("setup-question", of: window)
 
         var workspace: WorkspaceModel?
+        var workspaceClaude: PaneModel?
         try await s.step("Click Nothing to set up", within: .seconds(30)) {
             let dialog = try s.ui.requireDialog(question, in: window)
             try s.user.press(try s.ui.button("Nothing to set up", in: window, inside: dialog))
@@ -113,10 +147,12 @@ enum WorkspaceScenario {
             try s.check(project.activeTabID == tab.id, "its tab in front", got: "another tab")
             try s.requireInsideRoot(made.path, "the workspace folder")
             workspace = made
+            workspaceClaude = try s.found(tab.agentPane, "the claude pane of the workspace")
         }
         await s.shot("created", of: window)
         let made = try s.found(workspace, "the new workspace")
         let branch = try s.found(made.branch, "the workspace's branch")
+        let pane = try s.found(workspaceClaude, "the claude pane of the workspace")
 
         try await s.step("Look at the \(name) row") {
         } expect: {
@@ -180,6 +216,25 @@ enum WorkspaceScenario {
         await s.shot("agent-workspace", of: window)
         try await forgetMissing(agentMade, project: project, window: window, s: s)
 
+        let claudeHome = ClaudeHome(root: s.root.home.appending(path: "claude", directoryHint: .isDirectory))
+        let session = try s.found(pane.sessionID, "the session of the workspace's claude")
+        try await s.prepare("The claude of \(name) answered: its turn is over and its transcript is on disk") {
+            s.app.store.handle(HookEvent(name: .sessionStart, sessionID: session, agentID: pane.agentID))
+            try writeTranscript(session, cwd: made.path, in: claudeHome)
+        }
+
+        try await s.step("Click the \(name) row") {
+            try s.user.press(try s.ui.workspaceRow(name, in: window))
+        } expect: {
+            let tab = try s.found(project.activeTab, "an active tab")
+            try s.check(tab.agentPane === pane, "the tab of \(name) in front", got: "another")
+            try s.check(
+                try s.ui.workspaceRow(name, in: window).isAccessibilitySelected(),
+                "\(name) lit",
+                got: "not lit"
+            )
+        }
+
         try await s.step("Right-click the \(name) row") {
             try s.user.rightClick(try s.ui.workspaceRow(name, in: window))
         } expect: {
@@ -190,11 +245,13 @@ enum WorkspaceScenario {
             try s.user.press(try s.ui.menuItem("Delete workspace…", in: window))
         } expect: {
             let dialog = try s.ui.requireDialog("Delete workspace", in: window)
+            _ = try s.ui.label("last screen stays", in: window, inside: dialog)
             _ = try confirmButton(in: dialog, window: window, ui: s.ui)
         }
         await s.shot("delete", of: window)
 
         let commonDir = try await s.disk.commonDir(of: repo)
+        var kept: TabModel?
         try await s.step("Confirm the deletion", within: .seconds(30)) {
             let dialog = try s.ui.requireDialog("Delete workspace", in: window)
             try s.user.press(try confirmButton(in: dialog, window: window, ui: s.ui))
@@ -217,9 +274,46 @@ enum WorkspaceScenario {
                 "the workspace's claude kept with its last screen",
                 got: left.isEmpty ? "the tab closed" : "a live tab"
             )
+            let tab = try s.found(project.tabs.first { $0.agentPane === pane }, "claude's tab kept")
+            try s.check(pane.exit != nil, "its claude ended", got: "still running")
+            _ = try s.ui.label("\(made.name) deleted", in: window)
+            _ = try s.ui.label("Its last answer is above.", in: window)
+            _ = try s.ui.label("↵ resume", in: window)
+            _ = try s.ui.button("Close tab", in: window)
+            _ = try s.ui.button("Resume", in: window)
+            try ScenarioCheckFailure.requireEqual(pane.statusWord, "deleted", "the word in the pane's header")
             try await requireTrashed(made.path, branch: branch, repo: repo, commonDir: commonDir, s: s)
+            kept = tab
         }
         await s.shot("deleted", of: window)
+        let retired = try s.found(kept, "the retired tab")
+        let generation = pane.generation
+
+        try await s.step("Click Resume", within: .seconds(30)) {
+            try s.user.press(try s.ui.button("Resume", in: window))
+        } expect: {
+            try s.check(pane.retirement == nil, "the pane resumed", got: "still retired")
+            try s.check(project.tabs.contains { $0 === retired }, "the same tab", got: "closed")
+            try s.check(retired.agentPane === pane, "the same pane", got: "another one")
+            try s.check(project.mainTabs.contains { $0 === retired }, "the tab in main", got: "elsewhere")
+            try s.check(pane.generation > generation, "claude started again", got: "not started")
+            try s.check(
+                pane.command.map { same($0.directory, repo) } == true,
+                "claude started in main",
+                got: pane.command?.directory.path(percentEncoded: false) ?? "nothing"
+            )
+            try s.check(pane.command?.command?.contains("--resume \(session)") == true, "claude --resume", got: "")
+            try s.check(
+                claudeHome.projectFolders(for: made.path).contains {
+                    s.disk.exists($0.appending(path: "\(session).jsonl"))
+                },
+                "the transcript where it was: --resume finds it from any folder",
+                got: "moved"
+            )
+            // The Delete notice keeps its own "fix-login deleted"; the strip's words go.
+            try s.check(s.ui.labels("Its last answer is above.", in: window).isEmpty, "the strip gone", got: "shown")
+        }
+        await s.shot("resumed", of: window)
 
         try await s.step("Press ⌘N: the answered project does not ask again", within: .seconds(30)) {
             try s.user.press("n", .command, in: window)
@@ -332,6 +426,36 @@ enum WorkspaceScenario {
     private static func confirmButton(in dialog: DialogView, window: NSWindow, ui: UIProbe) throws -> ChromeButton {
         if let plain = try? ui.button("Delete workspace", in: window, inside: dialog) { return plain }
         return try ui.button("Delete anyway", in: window, inside: dialog)
+    }
+
+    /// Writes the transcript of `session` as Claude Code does, a prompt and its answer, where sessions
+    /// that ran in `cwd` go.
+    private static func writeTranscript(_ session: String, cwd: URL, in claude: ClaudeHome) throws {
+        var path = cwd.path(percentEncoded: false)
+        if path.count > 1, path.hasSuffix("/") { path.removeLast() }
+        let folder = claude.projects.appending(path: ProjectFolderName.encode(path), directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let started = Date.now.addingTimeInterval(-120)
+        let user: [String: Any] = [
+            "type": "user", "uuid": "u-1", "parentUuid": NSNull(), "sessionId": session,
+            "timestamp": stamp(started), "cwd": path, "entrypoint": "cli",
+            "message": ["role": "user", "content": "update the README"],
+        ]
+        let assistant: [String: Any] = [
+            "type": "assistant", "uuid": "a-1", "parentUuid": "u-1", "sessionId": session,
+            "timestamp": stamp(started.addingTimeInterval(60)), "cwd": path,
+            "message": ["role": "assistant", "type": "message", "content": [["type": "text", "text": "Done."]]],
+        ]
+        var file = Data()
+        for record in [user, assistant] {
+            file.append(try JSONSerialization.data(withJSONObject: record, options: [.sortedKeys]))
+            file.append(Data("\n".utf8))
+        }
+        try file.write(to: folder.appending(path: "\(session).jsonl"))
+    }
+
+    private static func stamp(_ date: Date) -> String {
+        date.formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true))
     }
 
     /// Checks that the worktree went to the trash as Delete does it: git's entry marked trashed and prunable,

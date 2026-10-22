@@ -6,14 +6,14 @@ private let start = Date(timeIntervalSince1970: 1_800_000_000)
 
 @Test("A run whose steps all pass ends PASS with each step's time")
 func passingRun() {
-    var report = ScenarioReport(scenario: "open-project", startedAt: start)
+    var report = ScenarioReport(scenario: "workspace", startedAt: start)
     let prepare = report.begin("Make the repository", kind: .prepare, at: start)
     report.pass(prepare, at: start + 0.25)
     let shot = report.begin("Screenshot 01-opened", kind: .shot, at: start + 0.25)
     report.pass(shot, file: "01-opened.png", at: start + 1)
     report.finish(at: start + 2)
     #expect(report.status == .pass)
-    #expect(report.outcomeLine == "SCENARIO open-project PASS")
+    #expect(report.outcomeLine == "SCENARIO workspace PASS")
     #expect(report.steps.map(\.status) == [.pass, .pass])
     #expect(report.steps[0].seconds == 0.25)
     #expect(report.steps[1].file == "01-opened.png")
@@ -60,9 +60,9 @@ func timeout() {
 
 @Test("A report that never finished reads as a failure of its running step")
 func unfinished() {
-    var report = ScenarioReport(scenario: "open-project", startedAt: start)
+    var report = ScenarioReport(scenario: "workspace", startedAt: start)
     _ = report.begin("Open shop", kind: .step, at: start)
-    #expect(report.outcomeLine == "SCENARIO open-project FAIL step=Open shop: the run did not finish")
+    #expect(report.outcomeLine == "SCENARIO workspace FAIL step=Open shop: the run did not finish")
 }
 
 @Test("report.json reads back as it was written")
