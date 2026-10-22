@@ -16,15 +16,16 @@ extension AgentWorkspaceBroker {
         if name.isEmpty {
             guard !info.workspace.isMain else {
                 return .error(
-                    "`workspace` is required in the main checkout: an id such as ws-4, as list_workspaces gives it."
+                    "`workspace` is required in the main checkout: a workspace's name as list_workspaces gives it."
                 )
             }
             workspace = info.workspace
         } else {
-            guard let found = find(name, in: project) else {
-                return .error("No workspace \(name) in \(project.project.name); list_workspaces shows the workspaces.")
+            switch lookUp(name, in: project) {
+            case .found(let found): workspace = found
+            case .ambiguous(let named): return .error(Self.ambiguity(of: name, among: named, in: project))
+            case .missing: return .error(Self.notFound(name, in: project))
             }
-            workspace = found
         }
         guard !workspace.isMain else {
             return .error("main is the project's main checkout: it has nothing to merge into. Name a workspace.")

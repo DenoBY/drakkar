@@ -1,13 +1,11 @@
 import Foundation
 
-/// Names of the workspaces an agent asks for: the branch type, the name and a free variant of it.
+/// Names of the workspaces an agent asks for: the branch type and the name.
 package enum ChildWorkspaceNaming {
-    /// The longest name an agent's workspace gets before a `-2` suffix.
+    /// The longest name an agent's workspace gets.
     package static let maxNameLength = 40
     /// The name used when neither the requested name nor the task has letters or digits.
     package static let fallbackName = "task"
-    /// How many numbered names ``freeName(_:taken:)`` tries before it gives up.
-    private static let freeNameAttempts = 1000
 
     /// Returns the branch type to use: the requested one when it is offered, else the first offered.
     ///
@@ -32,19 +30,12 @@ package enum ChildWorkspaceNaming {
         return fallbackName
     }
 
-    /// Returns `name` when it is free, else the first of `name-2`, `name-3`… that is.
-    ///
-    /// - Parameters:
-    ///   - name: The wanted name.
-    ///   - taken: True for a name that is in use.
-    /// - Returns: A free name; after a thousand taken ones, the last one tried.
-    package static func freeName(_ name: String, taken: (String) -> Bool) -> String {
-        guard taken(name) else { return name }
-        var candidate = name
-        for number in 2..<(freeNameAttempts + 2) {
-            candidate = "\(name)-\(number)"
-            if !taken(candidate) { return candidate }
-        }
-        return candidate
+    /// True for `ws-4` and the like: the names Drakkar gives workspaces made without one, which a later
+    /// one may take, so an agent's workspace never goes by one.
+    package static func isNumbered(_ name: String) -> Bool {
+        let lowered = name.lowercased()
+        guard lowered.hasPrefix("ws-") else { return false }
+        let number = lowered.dropFirst(3)
+        return !number.isEmpty && number.allSatisfy(\.isASCII) && number.allSatisfy(\.isNumber)
     }
 }

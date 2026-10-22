@@ -134,7 +134,8 @@ extension AgentWorkspaceBroker {
         return resolved
     }
 
-    /// One task's object: `{workspace, name, branch, path, status, project?, linked?}`, or
+    /// One task's object: `{workspace, branch, path, status, project?, linked?}`, `workspace` being its
+    /// name in the tools, or
     /// `{status: failed, error}`.
     private func entry(of state: CreationCall.State, caller: ProjectStore) -> LSPAny {
         switch state {
@@ -146,8 +147,7 @@ extension AgentWorkspaceBroker {
                 made.map { Self.status(of: $0, stage: added.project.agentStage(of: $0), in: added.project) }
                 ?? (added.waitsForApproval ? "waiting_for_setup_approval" : "setting_up")
             var object: [String: LSPAny] = [
-                "workspace": .string(added.id),
-                "name": .string(added.name),
+                "workspace": .string(added.name),
                 "branch": .string(added.branch),
                 "path": .string(WorkspaceEnvironment.path(of: added.path)),
                 "status": .string(status),
@@ -167,8 +167,7 @@ extension AgentWorkspaceBroker {
             }.first
             let store = listed?.store
             var object: [String: LSPAny] = [
-                "workspace": .string(listed.map { id(of: $0.workspace, in: $0.store) } ?? child.workspace.folderName),
-                "name": .string(child.name),
+                "workspace": .string(listed.map { $0.store.toolName(of: $0.workspace) } ?? child.name),
                 "branch": .string(child.branch),
                 "path": .string(WorkspaceEnvironment.path(of: child.workspace.path)),
                 // A repeated call may come after the user deleted it, or Drakkar removed it as merged.
@@ -217,7 +216,7 @@ extension AgentWorkspaceBroker {
         let paths = status.changes.map(\.path)
         let shown = paths.prefix(Self.listedFiles).joined(separator: ", ") + (paths.count > Self.listedFiles ? "…" : "")
         let files = paths.count == 1 ? "1 file" : "\(paths.count) files"
-        return "\(id(of: parent, in: project)) had uncommitted changes in \(files) (\(shown)); new workspaces start "
+        return "\(project.toolName(of: parent)) had uncommitted changes in \(files) (\(shown)); new workspaces start "
             + "from commit \(head.prefix(7)) and don't include them."
     }
 

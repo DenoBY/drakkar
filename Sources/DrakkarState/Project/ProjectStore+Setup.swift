@@ -320,7 +320,7 @@ extension ProjectStore {
             let key = PathKey.normalized(worktree)
             // A workspace's runs go with it; the teardown of one deleted stays with the project.
             if removed.contains(key) {
-                let name = workspace(at: worktree).map { app?.link(of: $0)?.name ?? $0.folderName }
+                let name = workspace(at: worktree).map(toolName(of:))
                 services.workspaceRuns.recordRemoved(
                     RemovedWorkspaceRun(workspace: name ?? worktree.lastPathComponent, run: run),
                     in: PathKey.normalized(project.root)

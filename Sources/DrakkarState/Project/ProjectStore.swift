@@ -165,7 +165,7 @@ package final class ProjectStore: Identifiable {
     @ObservationIgnored var ownReleasedNames = 0
     /// Branches promised to workspaces being created, before git has made them.
     @ObservationIgnored var reservedBranches: Set<String> = []
-    /// Names chosen for agents' child workspaces whose creation has not reserved its branch yet.
+    /// Names chosen for agents' child workspaces whose creation has not reserved its branch yet, lowercased.
     @ObservationIgnored var reservedChildNames: Set<String> = []
     /// Workspaces asked for a block of ports this run, by normalized path.
     @ObservationIgnored var portsAsked: Set<String> = []

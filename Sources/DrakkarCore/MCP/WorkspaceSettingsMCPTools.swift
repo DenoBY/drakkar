@@ -83,7 +83,7 @@ package enum WorkspaceSettingsMCPTools {
                         "workspace": [
                             "type": "string",
                             "description": .string(
-                                "Workspace id as list_workspaces gives it, e.g. ws-4; omit for your own workspace."
+                                "Workspace name as list_workspaces gives it, e.g. login-form; omit for your own workspace."
                             ),
                         ]
                     ],

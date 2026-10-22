@@ -30,7 +30,7 @@ package struct WorkspaceNotice: Identifiable, Sendable, Hashable {
     package let agent: AgentKind?
     package let kind: Kind
     package let title: String
-    /// `backend · main`; `look at it again` on a follow-up; `ws-4 and ws-5 were made without setup.`
+    /// `backend · main`; `look at it again` on a follow-up; `login-form and checkout were made without setup.`
     /// on ``Kind/notSetUp(notCopied:)``, shown in place of the "Not copied" line when it lists nothing.
     package let detail: String
 
@@ -168,7 +168,7 @@ extension AppStore {
     /// - Parameters:
     ///   - project: The project the workspaces were made in.
     ///   - agent: The agent that made them.
-    ///   - made: The ids of the new workspaces, such as `ws-4`.
+    ///   - made: The names of the new workspaces, such as `login-form`.
     ///   - notCopied: What they did not get.
     func showNotSetUp(_ project: ProjectStore, agent: AgentKind, made: [String], notCopied: [NotCopiedEntry]) {
         guard let window = window(of: project),
@@ -186,7 +186,7 @@ extension AppStore {
         )
     }
 
-    /// `ws-4`, `ws-4 and ws-5`, `ws-4, ws-5 and ws-6`.
+    /// `login-form`, `login-form and checkout`, `login-form, checkout and search`.
     private static func listed(_ names: [String]) -> String {
         guard let last = names.last, names.count > 1 else { return names.first ?? "" }
         return names.dropLast().joined(separator: ", ") + " and " + last

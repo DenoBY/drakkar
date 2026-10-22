@@ -58,6 +58,8 @@ package enum ChildWorkspaceFailure: Error {
     case repositoryNotOpen(String)
     /// The workspace that asked is no longer listed.
     case parentGone
+    /// The name asked for is taken, as the conflict says.
+    case nameTaken(String, ChildNameConflict)
     /// The creation itself failed.
     case creation(WorkspaceCreationFailure)
 
@@ -70,7 +72,37 @@ package enum ChildWorkspaceFailure: Error {
             "\(name) is not a repository of this linked workspace; use \(valid.joined(separator: ", "))."
         case .repositoryNotOpen(let name): "Project \(name) is not open in Drakkar."
         case .parentGone: "The workspace this request came from is gone."
+        case .nameTaken(let name, let conflict): conflict.message(for: name)
         case .creation(let failure): failure.message
+        }
+    }
+}
+
+/// Why a new child workspace cannot have the name its request asks for.
+package enum ChildNameConflict: Sendable, Equatable {
+    /// A workspace of that project goes by it, or one being created.
+    case workspace(project: String)
+    /// Another request of the same batch asks for it.
+    case sameCall
+    /// It is the main checkout's name in Drakkar's tools.
+    case mainCheckout
+    /// It is a `ws-N`, the kind of name Drakkar gives a workspace made without one.
+    case numbered
+    /// The branch it makes exists already in that project.
+    case branch(String, project: String)
+
+    /// One sentence for the agent that asked.
+    func message(for name: String) -> String {
+        switch self {
+        case .workspace(let project):
+            "A workspace named \(name) already exists in \(project), and Drakkar's tools tell workspaces apart by "
+                + "name. Pick another name."
+        case .sameCall: "\(name) is asked for twice in this call; each workspace needs its own name."
+        case .mainCheckout: "\(name) is the main checkout's name in Drakkar's tools. Pick another name."
+        case .numbered:
+            "\(name) is the kind of name Drakkar gives a workspace made without one. Pick a name that says what "
+                + "the task is."
+        case .branch(let branch, let project): "Branch \(branch) already exists in \(project). Pick another name."
         }
     }
 }
@@ -88,7 +120,7 @@ package enum ChildWorkspaceStage: Sendable, Hashable {
 /// A child workspace that was made.
 package struct ChildWorkspace {
     package let workspace: WorkspaceModel
-    /// The name it got, `-2`… added when the asked one was taken.
+    /// The name it was asked for, its name in the tools.
     package let name: String
     package let branch: String
     /// The worktrees of the other projects when it is a linked pair.
@@ -105,9 +137,7 @@ package typealias ChildWorkspaceResult = Result<ChildWorkspace, ChildWorkspaceFa
 package struct AddedChildWorkspace {
     /// The project that makes it.
     package let project: ProjectStore
-    /// Its `ws-N`, the id the tools give it.
-    package let id: String
-    /// The name it got, `-2`… added when the asked one was taken.
+    /// The name it was asked for, its name in the tools.
     package let name: String
     package let branch: String
     package let path: URL
@@ -156,8 +186,8 @@ extension ProjectStore {
     /// Creates a child workspace of `parent` for each request, all at once, each with a claude that
     /// starts on its task in a background tab.
     ///
-    /// Each branch is `type/name`; a name whose branch or workspace name is taken, here or by another
-    /// request of the batch, gets `-2`, `-3`…, and the result says which. The markers keep the parent,
+    /// Each branch is `type/name`; a request whose name is taken, as a workspace's name or a branch here or
+    /// by another request of the batch, fails without a workspace. The markers keep the parent,
     /// its branch, the task and that an agent asked. Setups follow the usual approval: one "Run this
     /// setup?" for the whole batch, the agents starting after the answer. A linked parent's children
     /// are pairs, each half from its parent half; `alsoIn` makes a pair with another open project.
@@ -353,35 +383,65 @@ extension ProjectStore {
         )
     }
 
-    /// Gives each planned request a name free in every project it goes to and among the batch.
+    /// Checks the name each planned request asks for, free in every project it goes to and among the batch;
+    /// a request whose name is taken fails.
     ///
-    /// - Returns: The names chosen.
+    /// Drakkar's tools take a workspace only by its name, so a taken one is refused rather than changed:
+    /// the agent goes on calling its workspace by the name it asked for.
+    ///
+    /// - Returns: The names of the requests that go on, lowercased.
     private func nameChildren(
         _ planned: inout [Result<NewWorkspaceRequest, ChildWorkspaceFailure>],
         takenBranches: [URL: Set<String>]
     ) -> Set<String> {
-        var names = reservedChildNames
         var chosen: Set<String> = []
         for index in planned.indices {
-            guard case .success(var request) = planned[index], let wanted = request.branchName else { continue }
+            guard case .success(let request) = planned[index], let name = request.branchName else { continue }
             let roots = [project.root] + request.alsoIn.map(\.projectRoot)
-            var branches = reservedBranches
-            for root in roots {
-                branches.formUnion(takenBranches[root] ?? [])
-                for workspace in projectStore(at: root)?.workspaces ?? [] {
-                    names.formUnion([workspace.name, workspace.folderName])
-                }
+            let branch = BranchName.compose(type: request.branchType, name: name)
+            if let conflict = nameConflict(
+                name,
+                branch: branch,
+                in: roots,
+                chosen: chosen,
+                takenBranches: takenBranches
+            ) {
+                planned[index] = .failure(.nameTaken(name, conflict))
+            } else {
+                chosen.insert(name.lowercased())
             }
-            let type = request.branchType
-            let name = ChildWorkspaceNaming.freeName(wanted) { candidate in
-                names.contains(candidate) || branches.contains(BranchName.compose(type: type, name: candidate))
-            }
-            request.branchName = name
-            names.insert(name)
-            chosen.insert(name)
-            planned[index] = .success(request)
         }
         return chosen
+    }
+
+    /// Why `name`, with its branch `branch`, cannot be a new child's in the projects at `roots`; `nil` when
+    /// it is free.
+    private func nameConflict(
+        _ name: String,
+        branch: String,
+        in roots: [URL],
+        chosen: Set<String>,
+        takenBranches: [URL: Set<String>]
+    ) -> ChildNameConflict? {
+        let key = name.lowercased()
+        if key == Self.mainToolName { return .mainCheckout }
+        if ChildWorkspaceNaming.isNumbered(name) { return .numbered }
+        if chosen.contains(key) { return .sameCall }
+        for root in roots {
+            let store = projectStore(at: root)
+            let projectName = store?.project.name ?? root.lastPathComponent
+            if let store {
+                let names =
+                    store.workspaces.map { store.toolName(of: $0) } + store.creatingWorkspaces.map(Self.toolName(of:))
+                if store.reservedChildNames.contains(key) || names.contains(where: { $0.lowercased() == key }) {
+                    return .workspace(project: projectName)
+                }
+            }
+            if reservedBranches.contains(branch) || takenBranches[root]?.contains(branch) == true {
+                return .branch(branch, project: projectName)
+            }
+        }
+        return nil
     }
 
     /// Creates the planned workspaces side by side and tells `observer` of each as it ends.
@@ -431,11 +491,9 @@ extension ProjectStore {
     /// What the caller learns of a child whose worktrees, this project's first, were just added.
     private func addedChild(_ members: [Workspace], name: String?) -> AddedChildWorkspace {
         let primary = members.first
-        let id = primary?.name ?? ""
         return AddedChildWorkspace(
             project: self,
-            id: id,
-            name: name ?? id,
+            name: name ?? primary?.name ?? "",
             branch: primary?.branch ?? "",
             path: primary?.path ?? project.root,
             linkedPaths: members.dropFirst().map(\.path),

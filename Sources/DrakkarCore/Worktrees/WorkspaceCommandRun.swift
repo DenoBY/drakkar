@@ -84,7 +84,7 @@ package struct WorkspaceCommandRun: Sendable, Hashable, Codable {
 
 /// The teardown of a workspace that was then deleted: its runs went with it, this one stays with its project.
 package struct RemovedWorkspaceRun: Sendable, Hashable, Codable {
-    /// The workspace's id, such as `ws-3`.
+    /// The workspace's name in Drakkar's tools, such as `login-form`.
     package var workspace: String
     package var run: WorkspaceCommandRun
 
