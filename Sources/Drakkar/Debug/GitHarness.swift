@@ -12,11 +12,12 @@ import Foundation
 /// Run with `DRAKKAR_HARNESS=git`, `DRAKKAR_DEMO_ROOT=<folder with the demo repositories>`,
 /// `DRAKKAR_SUPPORT_DIR=<scratch settings folder>` and `DRAKKAR_HARNESS_STATE=<state>`: commit,
 /// commit-workspace (in the first workspace), commit-tree (one file in and one out), amend,
-/// firstcommit, firstcommit-run, push, push-run, push-update, update, update-run, branch, branch-named,
+/// firstcommit, firstcommit-run, push, push-keys (↓ pressed 7 times in its commits), push-run, push-update, update, update-run, branch, branch-named,
 /// checkout, checkout-query, log, log-filtered, log-none, log-branches, log-dates, log-paths (each filter's
 /// popover open), log-resized, log-toggled, log-scrolled, log-diff, log-filemenu;
 /// commit-abort and log-abort press Abort in the bar of a stopped merge or rebase, for a demo repository with one;
-/// commit-skip and log-skip press Skip there.
+/// commit-skip and log-skip press Skip there; commit-fail presses Commit and branch-fail Create for fix-hooks, for a
+/// demo repository whose pre-commit and post-checkout hooks print a long output and fail.
 @MainActor
 final class GitHarness {
     private let store: AppStore
@@ -88,6 +89,7 @@ final class GitHarness {
     private static let presses: [String: [String]] = [
         "push-run": ["Push "], "push-update": ["Push ", "Update and push"], "update-run": ["Update"],
         "commit-abort": ["Abort"], "log-abort": ["Abort"], "commit-skip": ["Skip"], "log-skip": ["Skip"],
+        "commit-fail": ["Commit "], "branch-fail": ["Create"],
     ]
 
     private func apply(_ state: String, to project: ProjectStore) async {
@@ -109,11 +111,12 @@ final class GitHarness {
             }
         case "push":
             await feature.showPush(project)
+            if state == "push-keys" { await pressDown(times: 7) }
         case "update":
             await feature.showUpdate(project)
         case "branch":
             let branch = await feature.showNewBranch(project)
-            branch?.name = state == "branch-named" ? "worktree-ssh-keys" : ""
+            branch?.name = ["branch-named": "worktree-ssh-keys", "branch-fail": "fix-hooks"][state] ?? ""
         case "checkout":
             let checkout = await feature.showCheckout(project)
             await settle()
@@ -223,6 +226,28 @@ final class GitHarness {
     private func views<T: NSView>(of type: T.Type, in root: NSView?) -> [T] {
         guard let root else { return [] }
         return ((root as? T).map { [$0] } ?? []) + root.subviews.flatMap { views(of: type, in: $0) }
+    }
+
+    /// Sends ↓ to whatever has the keyboard, `times` times, once the screen settled.
+    private func pressDown(times: Int) async {
+        await settle()
+        guard let window = NSApp.windows.first(where: \.isVisible) else { return }
+        for _ in 0..<times {
+            let event = NSEvent.keyEvent(
+                with: .keyDown,
+                location: .zero,
+                modifierFlags: [],
+                timestamp: 0,
+                windowNumber: window.windowNumber,
+                context: nil,
+                characters: "",
+                charactersIgnoringModifiers: "",
+                isARepeat: false,
+                keyCode: 125
+            )
+            if let event { window.firstResponder?.keyDown(with: event) }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
     }
 
     /// Presses the first enabled button of the window whose title starts with `prefix`.

@@ -34,7 +34,12 @@ struct FetchSchedulerTests {
         #expect(reports[0].error == nil)
         #expect(
             reports[1].error
-                == .commandFailed(command: "fetch", status: 128, message: "fatal: unable to access remote")
+                == .commandFailed(
+                    command: "fetch",
+                    status: 128,
+                    message: "fatal: unable to access remote",
+                    output: "fatal: unable to access remote\n"
+                )
         )
         #expect(runner.requests.allSatisfy { $0.arguments.contains("fetch") && $0.timeout != nil })
     }

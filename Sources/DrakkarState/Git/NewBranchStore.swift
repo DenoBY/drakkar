@@ -86,6 +86,8 @@ package final class NewBranchStore {
     package private(set) var isCreating = false
     /// Why git refused, shown under the form.
     package private(set) var error: String?
+    /// What git printed when it refused, when it printed more than one line.
+    package private(set) var errorOutput: [String] = []
 
     @ObservationIgnored private var existing: Set<String> = []
 
@@ -143,6 +145,7 @@ package final class NewBranchStore {
         guard canCreate else { return nil }
         isCreating = true
         error = nil
+        errorOutput = []
         let start = base.flatMap { $0.kind == .current ? nil : $0.name }
         do {
             try await project.services.git.createBranch(
@@ -152,7 +155,7 @@ package final class NewBranchStore {
                 in: project.project.root
             )
         } catch {
-            self.error = ProjectStore.message(of: error)
+            await showFailure(error)
             isCreating = false
             return nil
         }
@@ -162,5 +165,24 @@ package final class NewBranchStore {
             title: "Created branch \(name)",
             detail: (checkout ? "Checked out · from " : "From ") + (base?.name ?? "HEAD")
         )
+    }
+
+    /// Says what failed: git's own line, or for a long output the command, and whether the branch came to be.
+    private func showFailure(_ failure: any Error) async {
+        guard let long = ProjectStore.longFailure(of: failure) else {
+            error = ProjectStore.message(of: failure)
+            return
+        }
+        let name = name
+        let command = checkout ? "git switch -c \(name)" : "git branch \(name)"
+        var summary = "\(command) exited with \(long.status)."
+        // `git switch -c` makes no branch when the switch itself fails: one left behind means its hook failed.
+        let root = project.project.root
+        if checkout, (try? await project.services.git.branchExists(name, in: root)) == true {
+            summary += " The branch is created; the checkout hook failed."
+            await project.refreshGit()
+        }
+        error = summary
+        errorOutput = long.lines
     }
 }

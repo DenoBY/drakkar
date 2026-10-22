@@ -170,7 +170,7 @@ package struct BlockRollbacker: Sendable {
     }
 
     private static func reason(_ error: any Error) -> String {
-        if case GitError.commandFailed(_, _, let message) = error { return message }
+        if case GitError.commandFailed(_, _, let message, _) = error { return message }
         return String(describing: error)
     }
 

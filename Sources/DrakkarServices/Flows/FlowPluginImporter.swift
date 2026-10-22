@@ -863,7 +863,7 @@ package actor FlowPluginImporter: FlowPluginImports {
 
     private static func reason(_ error: any Error) -> String {
         switch error {
-        case GitError.commandFailed(_, _, let message) where !message.isEmpty: message
+        case GitError.commandFailed(_, _, let message, _) where !message.isEmpty: message
         case GitError.timedOut: "it took too long"
         case GitError.gitNotFound: "git is not installed"
         case PersistenceError.writeFailed(_, let reason), PersistenceError.readFailed(_, let reason): reason

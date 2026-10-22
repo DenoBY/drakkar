@@ -175,51 +175,20 @@ private final class MergeDialog {
     private var shownMessageWay: MergeWay?
     private let checkbox = Checkbox("Delete workspace after merge", isOn: false)
     private let run = ChromeButton("Merge", style: .primary)
+    private let summary = DialogBox(
+        padding: NSEdgeInsets(
+            top: ReviewMetrics.boxPaddingTop,
+            left: ReviewMetrics.boxPadding,
+            bottom: ReviewMetrics.boxPaddingTop,
+            right: ReviewMetrics.boxPadding
+        )
+    )
+    /// Every commit is listed; folded, the first few and `N more commits · Show all`.
+    private var showsAllCommits = false
 
     init(_ facts: MergeFacts, store: ReviewStore) {
         self.facts = facts
         self.store = store
-        let summary = DialogBox(
-            padding: NSEdgeInsets(
-                top: ReviewMetrics.boxPaddingTop,
-                left: ReviewMetrics.boxPadding,
-                bottom: ReviewMetrics.boxPaddingTop,
-                right: ReviewMetrics.boxPadding
-            )
-        )
-        let mono = ReviewType.mono12
-        let small = DesignTokens.Text.monoSmall.nsFont
-        let line = RichText()
-            .add("\(facts.branch) ", mono, Theme.Color.textPrimary)
-            .add("→ ", mono, Theme.Color.textMuted)
-            .add("\(facts.target)  ", mono, Theme.Color.textPrimary)
-            .add(
-                ReviewNaming.plural(facts.commits.count, "commit", "commits") + " · "
-                    + ReviewNaming.plural(facts.fileCount, "file", "files") + " · ",
-                small,
-                Theme.Color.textMuted
-            )
-        let counts = RichText.counts(facts.additions, facts.deletions, font: small)
-        line.value.append(counts.value)
-        var rows: [(NSView, CGFloat)] = [(line.label(), ReviewMetrics.summaryRow)]
-        for commit in facts.commits {
-            let row = BoxRow([
-                .init(
-                    view: TextLabel(
-                        String(commit.hash.prefix(7)),
-                        style: DesignTokens.Text.monoSmall,
-                        color: Theme.Color.textMuted
-                    )
-                ),
-                .init(
-                    view: TextLabel(commit.subject, font: Typography.row, color: Theme.Color.textBody),
-                    stretches: true,
-                    gapBefore: DesignTokens.Space.s10
-                ),
-            ])
-            rows.append((row, ReviewMetrics.commitRow))
-        }
-        summary.set(rows)
         let wayRow = FlippedView()
         let titles: [(MergeWay, String)] = [(.mergeCommit, "Merge commit"), (.squash, "Squash"), (.rebase, "Rebase")]
         let body = StackBody([
@@ -239,6 +208,7 @@ private final class MergeDialog {
             hint: "⌘↵ merge · Esc cancel",
             buttons: [DialogParts.cancel { store.closeDialog() }, run]
         )
+        showCommits()
         for (choice, title) in titles {
             let button = ChromeButton(title, style: .plain) { [weak self] in self?.pick(choice) }
             ways.append(button)
@@ -258,6 +228,66 @@ private final class MergeDialog {
         view.requiresCommandForDefault = true
         WayLayout.attach(ways, to: wayRow)
         update()
+    }
+
+    /// Fills the summary box: the branches and counts, then the commits, folded when there are many.
+    private func showCommits() {
+        let mono = ReviewType.mono12
+        let small = DesignTokens.Text.monoSmall.nsFont
+        let line = RichText()
+            .add("\(facts.branch) ", mono, Theme.Color.textPrimary)
+            .add("→ ", mono, Theme.Color.textMuted)
+            .add("\(facts.target)  ", mono, Theme.Color.textPrimary)
+            .add(
+                ReviewNaming.plural(facts.commits.count, "commit", "commits") + " · "
+                    + ReviewNaming.plural(facts.fileCount, "file", "files") + " · ",
+                small,
+                Theme.Color.textMuted
+            )
+        let counts = RichText.counts(facts.additions, facts.deletions, font: small)
+        line.value.append(counts.value)
+        var rows: [(NSView, CGFloat)] = [(line.label(), ReviewMetrics.summaryRow)]
+        let folds = facts.commits.count > ReviewMetrics.foldedCommits
+        let shown = folds && !showsAllCommits ? Array(facts.commits.prefix(ReviewMetrics.foldedCommits)) : facts.commits
+        for commit in shown {
+            let row = BoxRow([
+                .init(
+                    view: TextLabel(
+                        String(commit.hash.prefix(7)),
+                        style: DesignTokens.Text.monoSmall,
+                        color: Theme.Color.textMuted
+                    )
+                ),
+                .init(
+                    view: TextLabel(commit.subject, font: Typography.row, color: Theme.Color.textBody),
+                    stretches: true,
+                    gapBefore: DesignTokens.Space.s10
+                ),
+            ])
+            rows.append((row, ReviewMetrics.commitRow))
+        }
+        if folds { rows.append((foldRow(), ReviewMetrics.commitRow)) }
+        summary.set(rows)
+    }
+
+    /// `35 more commits  Show all`, or `40 commits  Show fewer` once open.
+    private func foldRow() -> NSView {
+        let count = facts.commits.count
+        let text =
+            showsAllCommits
+            ? ReviewNaming.plural(count, "commit", "commits")
+            : ReviewNaming.plural(count - ReviewMetrics.foldedCommits, "more commit", "more commits")
+        let toggle = ChromeButton(showsAllCommits ? "Show fewer" : "Show all", style: .link) { [weak self] in
+            guard let self else { return }
+            showsAllCommits.toggle()
+            showCommits()
+            view.bodyDidResize()
+        }
+        toggle.textFont = DesignTokens.Text.small.nsFont
+        return BoxRow([
+            .init(view: TextLabel(text, style: DesignTokens.Text.small, color: Theme.Color.textMuted)),
+            .init(view: toggle, gapBefore: DesignTokens.Space.s10),
+        ])
     }
 
     /// The parent's folder, `ws-3`, where a merge into it runs.
