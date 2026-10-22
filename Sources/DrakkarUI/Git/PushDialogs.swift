@@ -6,7 +6,7 @@ import DrakkarState
 private enum PushMetrics {
     static let width: CGFloat = 760
     static let rejectedWidth: CGFloat = 560
-    /// Commits and files side by side; 1 more for the divider under them.
+    /// Commits and files side by side, at least this tall; 1 more for the divider under them.
     static let splitHeight: CGFloat = 180
     static let listWidth: CGFloat = 340
     static let listPadding: CGFloat = 6
@@ -31,7 +31,13 @@ private enum PushMetrics {
 @MainActor
 enum PushDialogs {
     /// The outgoing commits and the files of the selected one.
-    static func push(store: PushStore, onPush: @escaping () -> Void, onCancel: @escaping () -> Void) -> DialogView {
+    ///
+    /// - Returns: The window and the list of commits, which takes focus so that ↑ and ↓ pick a commit.
+    static func push(
+        store: PushStore,
+        onPush: @escaping () -> Void,
+        onCancel: @escaping () -> Void
+    ) -> (dialog: DialogView, focus: NSView) {
         let body = PushBody(store: store)
         let title = BranchTitle()
         let cancel = ChromeButton("Cancel", style: .plain, onPress: onCancel)
@@ -42,7 +48,7 @@ enum PushDialogs {
             accessory: title,
             width: PushMetrics.width,
             body: body,
-            hint: "⌘↵ push · Esc close",
+            hint: "⌘↵ push · ↑↓ commit · Esc close",
             buttons: [cancel, run]
         )
         dialog.requiresCommandForDefault = true
@@ -76,10 +82,10 @@ enum PushDialogs {
                 store.phase == .pushing ? "Pushing…" : (store.force ? "Force push \(count)" : "Push \(count)")
             run.toolTip = "git push \(store.force ? "--force-with-lease " : "")\(store.target ?? "")"
             run.isEnabled = store.canPush
-            // The note of a push that skips the upstream appears once loaded and makes the body taller.
+            // The note of a push that skips the upstream and the commits appear once loaded: the body grows.
             dialog?.bodyDidResize()
         }
-        return dialog
+        return (dialog, body.commitList)
     }
 
     /// The remote's new commits, the update mode, Update and push / Update only.
@@ -130,7 +136,11 @@ private final class PushBody: FlippedView, DialogBody {
     private let split = Surface()
     private let commits = Surface(background: Theme.Color.surfaceSidebar)
     private let commitsHeader = TextLabel("", style: DesignTokens.Text.labelCaps, color: Theme.Color.textMuted)
+    private let commitScroll = ChromeScrollView()
+    /// The commit rows under the fixed COMMITS header; it takes the keyboard for ↑ and ↓.
+    let commitList = CommitList()
     private var commitRows: [OutgoingCommitRow] = []
+    private var shownSelection: String?
     private let files = Surface(background: Theme.Color.surfaceTerminal)
     private let filesHeader = Surface()
     private let filesHash = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.statusWaiting)
@@ -152,7 +162,12 @@ private final class PushBody: FlippedView, DialogBody {
         split.dividers = [.bottom]
         commits.dividers = [.right]
         commits.addSubview(commitsHeader)
-        commits.addSubview(message)
+        commitScroll.drawsBackground = false
+        commitScroll.hasVerticalScroller = true
+        commitScroll.documentView = commitList
+        commitList.addSubview(message)
+        commitList.onStep = { [weak self] step in self?.step(step) }
+        commits.addSubview(commitScroll)
         filesHeader.dividers = [.bottom]
         [filesHash, filesCount, filesTotals].forEach(filesHeader.addSubview)
         fileScroll.drawsBackground = false
@@ -184,7 +199,7 @@ private final class PushBody: FlippedView, DialogBody {
         commitRows = store.outgoing.map { commit in
             let row = OutgoingCommitRow(commit: commit, isSelected: commit.hash == store.selectedHash)
             row.onClick = { [weak store] in store?.select(commit.hash) }
-            commits.addSubview(row)
+            commitList.addSubview(row)
             return row
         }
         message.stringValue = store.phase == .loading ? "Reading commits…" : (store.error ?? "")
@@ -238,8 +253,26 @@ private final class PushBody: FlippedView, DialogBody {
         max(PushMetrics.redirectLine, redirectText.fittingHeight(width: width))
     }
 
+    /// Moves the selection `step` commits down the list, or up when negative.
+    private func step(_ step: Int) {
+        guard let index = store.outgoing.firstIndex(where: { $0.hash == store.selectedHash }) else { return }
+        let next = min(max(index + step, 0), store.outgoing.count - 1)
+        guard next != index else { return }
+        store.select(store.outgoing[next].hash)
+    }
+
+    var fitsShorterHeight: Bool { true }
+
+    /// The rows under the header: the list grows with the commits, the split never below its old height.
+    private var listContentHeight: CGFloat {
+        let rows = CGFloat(commitRows.count)
+        return PushMetrics.rowGap + rows * (PushMetrics.commitRow + PushMetrics.rowGap) + PushMetrics.listPadding
+    }
+
+    private var listTop: CGFloat { PushMetrics.listPadding + PushMetrics.listHeader }
+
     func height(forWidth width: CGFloat) -> CGFloat {
-        redirectHeight(width: width) + PushMetrics.splitHeight + 1
+        redirectHeight(width: width) + max(PushMetrics.splitHeight, listTop + listContentHeight) + 1
     }
 
     /// Places the note at the top; returns where the commits start.
@@ -263,7 +296,7 @@ private final class PushBody: FlippedView, DialogBody {
     override func layout() {
         super.layout()
         let top = layoutRedirect()
-        let height = PushMetrics.splitHeight
+        let height = max(0, bounds.height - top - 1)
         split.frame = NSRect(x: 0, y: top, width: bounds.width, height: height + 1)
         commits.frame = NSRect(x: 0, y: 0, width: PushMetrics.listWidth, height: height)
         let padding = PushMetrics.listPadding
@@ -275,17 +308,26 @@ private final class PushBody: FlippedView, DialogBody {
             height: PushMetrics.listHeader,
             width: inner
         )
-        var y = padding + PushMetrics.listHeader + PushMetrics.rowGap
+        commitScroll.frame = NSRect(x: 0, y: listTop, width: PushMetrics.listWidth - 1, height: height - listTop)
+        var y = PushMetrics.rowGap
         for row in commitRows {
             row.frame = NSRect(x: padding, y: y, width: inner, height: PushMetrics.commitRow)
             y += PushMetrics.commitRow + PushMetrics.rowGap
         }
+        let messageHeight = message.fittingHeight(width: inner - DesignTokens.Space.s8 * 2)
         message.frame = NSRect(
             x: padding + DesignTokens.Space.s8,
             y: y,
             width: inner - DesignTokens.Space.s8 * 2,
-            height: message.fittingHeight(width: inner - DesignTokens.Space.s8 * 2)
+            height: messageHeight
         )
+        commitList.frame = NSRect(
+            x: 0,
+            y: 0,
+            width: PushMetrics.listWidth - 1,
+            height: max(commitScroll.contentSize.height, y + messageHeight + padding)
+        )
+        revealSelection()
         let filesWidth = bounds.width - PushMetrics.listWidth
         files.frame = NSRect(x: PushMetrics.listWidth, y: 0, width: filesWidth, height: height)
         let headerHeight = PushMetrics.filesHeader
@@ -313,6 +355,44 @@ private final class PushBody: FlippedView, DialogBody {
             rowY += GitMetrics.fileRow
         }
         fileList.frame = NSRect(x: 0, y: 0, width: filesWidth, height: rowY + rowsPadding.height)
+    }
+
+    /// Scrolls just enough to show the newly selected commit whole.
+    private func revealSelection() {
+        guard store.selectedHash != shownSelection else { return }
+        shownSelection = store.selectedHash
+        guard let index = store.outgoing.firstIndex(where: { $0.hash == store.selectedHash }),
+            index < commitRows.count
+        else { return }
+        let row = commitRows[index].frame.insetBy(dx: 0, dy: -PushMetrics.rowGap)
+        let clip = commitScroll.contentView
+        var top = clip.bounds.minY
+        if row.maxY > clip.bounds.maxY { top = row.maxY - clip.bounds.height }
+        top = max(0, min(top, row.minY))
+        guard top != clip.bounds.minY else { return }
+        clip.scroll(to: NSPoint(x: 0, y: top))
+        commitScroll.reflectScrolledClipView(clip)
+    }
+}
+
+/// The rows of the Push list; ↑ and ↓ move the selection while it has the keyboard.
+private final class CommitList: FlippedView {
+    /// Runs with -1 for ↑ and 1 for ↓.
+    var onStep: ((Int) -> Void)?
+
+    private enum Key {
+        static let down: UInt16 = 125
+        static let up: UInt16 = 126
+    }
+
+    override var acceptsFirstResponder: Bool { true }
+
+    override func keyDown(with event: NSEvent) {
+        switch event.keyCode {
+        case Key.down: onStep?(1)
+        case Key.up: onStep?(-1)
+        default: super.keyDown(with: event)
+        }
     }
 }
 

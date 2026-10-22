@@ -51,6 +51,8 @@ package final class CommitStore {
     package private(set) var pendingWorkspace: String?
     /// Why the last commit failed, shown under the message.
     package private(set) var error: String?
+    /// What git printed when the commit failed, when it printed more than one line.
+    package private(set) var errorOutput: [String] = []
     /// The merge or rebase stopped halfway in the copy: the bar above the files finishes it, and the
     /// window's own Commit waits.
     package private(set) var operation: GitOperation?
@@ -196,6 +198,7 @@ package final class CommitStore {
         lastCommitMessage = read.lastCommitMessage
         canPush = read.canPush
         error = read.error
+        errorOutput = []
         operation = read.operation
         pendingWorkspace = pending
         selectedPath = nil
@@ -422,6 +425,7 @@ package final class CommitStore {
         guard canCommit else { return false }
         phase = .committing
         error = nil
+        errorOutput = []
         let paths = included.flatMap { [$0.path] + ($0.oldPath.map { [$0] } ?? []) }
         do {
             _ = try await project.services.git.commit(
@@ -431,7 +435,12 @@ package final class CommitStore {
                 in: copy.path
             )
         } catch {
-            self.error = ProjectStore.message(of: error)
+            if let failure = ProjectStore.longFailure(of: error) {
+                self.error = "git commit exited with \(failure.status). Nothing was committed."
+                errorOutput = failure.lines
+            } else {
+                self.error = ProjectStore.message(of: error)
+            }
             phase = .ready
             return false
         }

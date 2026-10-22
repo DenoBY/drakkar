@@ -5,8 +5,10 @@ import DrakkarCore
 enum DialogMetrics {
     static let footerPadding: CGFloat = 14
     static let bodyInsets = NSEdgeInsets(top: 14, left: 16, bottom: 0, right: 16)
-    /// The card keeps this much window around it on each side.
+    /// The card keeps half of this to the window on each side, across and up and down.
     static let windowMargin: CGFloat = 64
+    /// Under a body that scrolls, so its last row does not touch the line over the footer.
+    static let scrollingBodyBottom: CGFloat = 14
     /// The card's border.
     static let border: CGFloat = 1
     /// A footer with buttons on the left puts its key hint on a row of its own under them
@@ -27,9 +29,20 @@ private enum DialogKey {
 package protocol DialogBody: NSView {
     /// Height the body needs at `width`.
     func height(forWidth width: CGFloat) -> CGFloat
+    /// True when the body takes a shorter height than it asks for and scrolls a part of its own; the
+    /// dialog then gives it the height left and draws no line over the footer.
+    var fitsShorterHeight: Bool { get }
+}
+
+extension DialogBody {
+    package var fitsShorterHeight: Bool { false }
 }
 
 /// A dialog centred over the window on a scrim: title row, body, footer with a key hint and buttons.
+///
+/// The card is never taller than the window less the margins: the title row and the footer stay put
+/// and the body scrolls, with a line over the footer while it does. A focused field of the body, and
+/// a view passed to ``reveal(_:)``, are scrolled into sight.
 ///
 /// Esc cancels; Return (or ⌘Return when ``requiresCommandForDefault``) runs the default action.
 package final class DialogView: Surface {
@@ -44,6 +57,10 @@ package final class DialogView: Surface {
     private let titleLabel: TextLabel
     private let titleAccessory: NSView?
     private let body: any DialogBody
+    private let bodyScroll = ChromeScrollView()
+    private let bodyDocument = FlippedView()
+    private let footerLine = Surface()
+    private var focusObservation: NSKeyValueObservation?
     private let hint: TextLabel
     private let buttons: [ChromeButton]
     private let leadingButtons: [ChromeButton]
@@ -86,7 +103,19 @@ package final class DialogView: Surface {
         titleRow.addSubview(titleLabel)
         if let accessory { titleRow.addSubview(accessory) }
         addSubview(titleRow)
-        addSubview(body)
+        if body.fitsShorterHeight {
+            addSubview(body)
+        } else {
+            bodyScroll.drawsBackground = false
+            bodyScroll.hasVerticalScroller = true
+            bodyScroll.hasHorizontalScroller = false
+            bodyScroll.documentView = bodyDocument
+            bodyDocument.addSubview(body)
+            addSubview(bodyScroll)
+        }
+        footerLine.dividers = [.top]
+        footerLine.isHidden = true
+        addSubview(footerLine)
         addSubview(self.hint)
         (leadingButtons + buttons).forEach(addSubview)
     }
@@ -103,13 +132,51 @@ package final class DialogView: Surface {
         frame = frameIn(host)
         // Without a mask AppKit does not tell the card about resizes; it places itself in `resize`.
         autoresizingMask = [.minXMargin, .maxXMargin, .minYMargin, .maxYMargin]
+        // The window reports a new first responder on the main thread, as it changes it there.
+        focusObservation = window.observe(\.firstResponder) { [weak self] _, _ in
+            MainActor.assumeIsolated { self?.revealFocus() }
+        }
         host.present(self, scrim: true, dismissOnOutsideClick: nil, focus: focus ?? self)
+        // On screen whole at once: until the next layout pass its rows and buttons would have no frames.
+        layoutSubtreeIfNeeded()
     }
 
     /// Removes the dialog without running any action.
     package func close() {
+        focusObservation = nil
         host?.dismiss(self)
         host = nil
+    }
+
+    override package func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        if newWindow == nil { focusObservation = nil }
+    }
+
+    /// Scrolls the body so that `view`, a view inside it, is in sight: its top first when it is taller.
+    package func reveal(_ view: NSView) {
+        guard !body.fitsShorterHeight, view.isDescendant(of: bodyDocument) else { return }
+        layoutSubtreeIfNeeded()
+        let clip = bodyScroll.contentView
+        let rect = bodyDocument.convert(view.bounds, from: view)
+        let visible = clip.bounds
+        var top = visible.minY
+        if rect.maxY > visible.maxY {
+            top = min(rect.maxY + DialogMetrics.scrollingBodyBottom, bodyDocument.frame.height) - visible.height
+        }
+        top = max(0, min(top, rect.minY))
+        guard top != visible.minY else { return }
+        clip.scroll(to: NSPoint(x: 0, y: top))
+        bodyScroll.reflectScrolledClipView(clip)
+    }
+
+    /// Scrolls to the field of the body that took the keyboard: a text field, not its field editor,
+    /// and a text view with its box.
+    private func revealFocus() {
+        guard var view = window?.firstResponder as? NSView, view.isDescendant(of: bodyDocument) else { return }
+        if let field = (view as? NSText)?.delegate as? NSView, field.isDescendant(of: bodyDocument) { view = field }
+        if let box = view.enclosingScrollView, box !== bodyScroll, box.isDescendant(of: bodyDocument) { view = box }
+        reveal(view)
     }
 
     /// Re-measures after the body changed its height.
@@ -134,7 +201,11 @@ package final class DialogView: Surface {
 
     private func frameIn(_ host: OverlayHost) -> NSRect {
         let width = min(dialogWidth, host.bounds.width - DialogMetrics.windowMargin)
-        let height = Metrics.dialogTitleHeight + body.height(forWidth: width - DialogMetrics.border * 2) + footerHeight
+        let full = Metrics.dialogTitleHeight + body.height(forWidth: width - DialogMetrics.border * 2) + footerHeight
+        let height = max(
+            Metrics.dialogTitleHeight + footerHeight,
+            min(full, host.bounds.height - DialogMetrics.windowMargin)
+        )
         return NSRect(
             x: ((host.bounds.width - width) / 2).rounded(),
             y: ((host.bounds.height - height) / 2).rounded(),
@@ -158,14 +229,7 @@ package final class DialogView: Surface {
                 height: size.height
             )
         }
-        let bodyHeight = bounds.height - Metrics.dialogTitleHeight - footerHeight
-        let border = DialogMetrics.border
-        body.frame = NSRect(
-            x: border,
-            y: Metrics.dialogTitleHeight,
-            width: bounds.width - border * 2,
-            height: bodyHeight
-        )
+        layoutBody()
 
         let footerTop = bounds.height - footerHeight
         let buttonTop = footerTop + DialogMetrics.footerPadding
@@ -187,6 +251,50 @@ package final class DialogView: Surface {
         }
         let hintTop = buttonTop + Metrics.dialogButtonHeight + DialogMetrics.hintRowGap
         place(hint, x: inset, top: hintTop, height: DialogMetrics.hintRowHeight, width: bounds.width - inset * 2)
+    }
+
+    /// Fits the body between the title row and the footer: whole when it fits, else scrolling.
+    private func layoutBody() {
+        let border = DialogMetrics.border
+        let frame = NSRect(
+            x: border,
+            y: Metrics.dialogTitleHeight,
+            width: bounds.width - border * 2,
+            height: max(0, bounds.height - Metrics.dialogTitleHeight - footerHeight)
+        )
+        footerLine.frame = NSRect(x: 0, y: frame.maxY, width: bounds.width, height: 1)
+        guard !body.fitsShorterHeight else {
+            body.frame = frame
+            return
+        }
+        bodyScroll.frame = frame
+        // Half a point of slack: heights measured at fractional widths round differently.
+        let scrolls = body.height(forWidth: frame.width) > frame.height + 0.5
+        // A legacy scroller takes its strip off the width once the body scrolls.
+        let width = NSScrollView.contentSize(
+            forFrameSize: frame.size,
+            horizontalScrollerClass: nil,
+            verticalScrollerClass: scrolls ? ChromeScroller.self : nil,
+            borderType: .noBorder,
+            controlSize: .regular,
+            scrollerStyle: bodyScroll.scrollerStyle
+        ).width
+        let needed = body.height(forWidth: width)
+        footerLine.isHidden = !scrolls
+        bodyScroll.verticalScrollElasticity = scrolls ? .allowed : .none
+        bodyDocument.frame = NSRect(
+            x: 0,
+            y: 0,
+            width: width,
+            height: scrolls ? needed + DialogMetrics.scrollingBodyBottom : frame.height
+        )
+        body.frame = NSRect(x: 0, y: 0, width: width, height: scrolls ? needed : frame.height)
+        let clip = bodyScroll.contentView
+        let origin = clip.constrainBoundsRect(clip.bounds).origin
+        if origin != clip.bounds.origin {
+            clip.scroll(to: origin)
+            bodyScroll.reflectScrolledClipView(clip)
+        }
     }
 
     // MARK: - Keyboard
@@ -214,6 +322,18 @@ package final class DialogView: Surface {
         else { return super.performKeyEquivalent(with: event) }
         onDefault?()
         return true
+    }
+}
+
+extension NSView {
+    /// The dialog this view is in, `nil` outside one.
+    package var enclosingDialog: DialogView? {
+        var view = superview
+        while let current = view {
+            if let dialog = current as? DialogView { return dialog }
+            view = current.superview
+        }
+        return nil
     }
 }
 

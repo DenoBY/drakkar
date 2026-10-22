@@ -266,4 +266,38 @@ struct CommitCopyTests {
         #expect(store.selectedPath == "shared.txt")
         #expect(!store.isUnversionedOpen)
     }
+
+    @Test("A hook that fails with a long output: the window names the command, the output comes whole")
+    func longHookFailure() async throws {
+        let repo = try await DiskRepository()
+        let (project, workspace) = try await repo.open()
+        let hooks = try await repo.git("rev-parse", "--git-path", "hooks")
+        let hook = repo.root.appending(path: hooks).appending(path: "pre-commit")
+        try FileManager.default.createDirectory(
+            at: hook.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        try "#!/bin/sh\nfor i in $(seq 1 20); do echo \"check $i....Failed\"; done\nexit 1\n"
+            .write(to: hook, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o755],
+            ofItemAtPath: hook.path(percentEncoded: false)
+        )
+        try repo.write("a.txt", "a\n", in: workspace.path)
+
+        let store = CommitStore(
+            project: project,
+            copy: workspace,
+            services: repo.services,
+            allFiles: true,
+            message: nil
+        )
+        await store.load()
+        store.message = "blocked"
+        #expect(await store.commit() == false)
+
+        #expect(store.error == "git commit exited with 1. Nothing was committed.")
+        #expect(store.errorOutput.count == 20)
+        #expect(store.errorOutput.first == "check 1....Failed")
+    }
 }

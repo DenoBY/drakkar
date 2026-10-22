@@ -23,8 +23,8 @@ package enum GitError: Error, Sendable, Hashable {
     case unresolvedConflicts(paths: [String])
     /// The stopped merge (or rebase) is no longer the one the user looked at.
     case operationChanged(isMerge: Bool)
-    /// Git exited with an error; `message` is its first line of stderr.
-    case commandFailed(command: String, status: Int32, message: String)
+    /// Git exited with an error; `message` is its first line of stderr, `output` all of stderr.
+    case commandFailed(command: String, status: Int32, message: String, output: String = "")
 }
 
 /// What a diff compares.

@@ -137,6 +137,38 @@ func dialogFollowsResize() throws {
 }
 
 @MainActor
+@Test("A dialog taller than the window stays inside it; its body scrolls to a focused field")
+func tallDialogScrollsBody() throws {
+    let window = NSWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 760, height: 420),
+        styleMask: [.titled, .resizable],
+        backing: .buffered,
+        defer: true
+    )
+    window.isReleasedWhenClosed = false
+    let host = try #require(OverlayHost.of(window))
+    let lines = (1...40).map { TextLabel("line \($0)", style: DesignTokens.Text.body, color: Theme.Color.textBody) }
+    let field = NSTextField(string: "last")
+    let dialog = DialogView(
+        title: "Save changes?",
+        width: 460,
+        body: TextDialogBody(lines + [field], spacing: 0),
+        hint: "",
+        buttons: [ChromeButton("Save", style: .primary)]
+    )
+    dialog.show(in: window)
+    dialog.layoutSubtreeIfNeeded()
+    #expect(dialog.frame.height == host.bounds.height - 64)
+    #expect(abs(dialog.frame.midY - host.bounds.midY) <= 1)
+    let scroll = try #require(dialog.subviews.compactMap { $0 as? NSScrollView }.first)
+    #expect(scroll.contentView.bounds.minY == 0)
+    window.makeFirstResponder(field)
+    let shown = scroll.contentView.bounds
+    #expect(shown.contains(scroll.documentView?.convert(field.bounds, from: field) ?? .zero))
+    #expect(shown.minY > 0)
+}
+
+@MainActor
 @Test("A menu search shows the matching rows in their groups and reuses the rows made for an earlier key")
 func menuSearchReusesRows() throws {
     var group = MenuItem("Local")

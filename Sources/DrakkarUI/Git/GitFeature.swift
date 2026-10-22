@@ -262,7 +262,7 @@ package final class GitFeature {
             shown?.close()
             if let project { self?.dismissed(project) }
         }
-        let dialog = PushDialogs.push(
+        let (dialog, focus) = PushDialogs.push(
             store: store,
             onPush: { [weak self, weak project] in
                 Task {
@@ -281,7 +281,7 @@ package final class GitFeature {
             onCancel: close
         )
         shown = dialog
-        guard present(dialog, for: project) else { return nil }
+        guard present(dialog, for: project, focus: focus) else { return nil }
         Task { await store.load() }
         return store
     }

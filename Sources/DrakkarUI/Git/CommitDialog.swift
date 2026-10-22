@@ -208,10 +208,11 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
     private let amend: Checkbox?
     private let noteDot = StatusDotView(.done, diameter: CommitMetrics.noteDot)
     private let note = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted).wraps()
-    private let error = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.statusError).wraps()
+    private let error = GitErrorView()
     private var loop: ObservationLoop?
     private var shownAmendNote = false
     private var shownError = false
+    private var shownErrorOutput = 0
     private var shownBar: CGFloat = 0
 
     init(store: CommitStore) {
@@ -404,18 +405,23 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
         }
         note.isHidden = !showsAmendNote
         noteDot.isHidden = !showsAmendNote
-        error.stringValue = store.error ?? ""
+        error.show(store.error ?? "", output: store.errorOutput)
         error.isHidden = store.error == nil
         onRender?()
         // The bar's text wraps at the window's width: a longer sentence can make it taller.
         let bar = barHeight(forWidth: bounds.width > 0 ? bounds.width : CommitMetrics.width)
-        if shownAmendNote != showsAmendNote || shownError != (store.error != nil) || shownBar != bar {
+        let errorAppeared = !shownError && store.error != nil
+        if shownAmendNote != showsAmendNote || shownError != (store.error != nil) || shownBar != bar
+            || shownErrorOutput != store.errorOutput.count
+        {
             shownAmendNote = showsAmendNote
             shownError = store.error != nil
+            shownErrorOutput = store.errorOutput.count
             shownBar = bar
             onResize?()
         }
         needsLayout = true
+        if errorAppeared { enclosingDialog?.reveal(error) }
     }
 
     func textDidChange(_ notification: Notification) {
@@ -434,7 +440,7 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
             height +=
                 CommitMetrics.gap - CommitMetrics.noteLift + note.fittingHeight(width: inner - CommitMetrics.noteIndent)
         }
-        if store.error != nil { height += CommitMetrics.errorTop + error.fittingHeight(width: inner) }
+        if store.error != nil { height += CommitMetrics.errorTop + error.height(forWidth: inner) }
         return height
     }
 
@@ -508,7 +514,7 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
         }
         if store.error != nil {
             y += CommitMetrics.errorTop
-            error.frame = NSRect(x: x, y: y, width: innerWidth, height: error.fittingHeight(width: innerWidth))
+            error.frame = NSRect(x: x, y: y, width: innerWidth, height: error.height(forWidth: innerWidth))
         }
     }
 }

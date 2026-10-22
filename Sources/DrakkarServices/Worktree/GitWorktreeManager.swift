@@ -647,7 +647,7 @@ package struct GitWorktreeManager: WorktreeManager {
     /// Returns the text a removal notice shows for a failed step.
     static func reason(_ error: any Error) -> String {
         switch error {
-        case GitError.commandFailed(_, _, let message):
+        case GitError.commandFailed(_, _, let message, _):
             message
         case GitError.gitNotFound:
             "git is not installed"

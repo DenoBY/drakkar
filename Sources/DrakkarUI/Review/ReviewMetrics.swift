@@ -152,6 +152,8 @@ enum ReviewMetrics {
     static let boxPaddingTop: CGFloat = 8
     static let boxRow: CGFloat = 28
     static let commitRow: CGFloat = 24
+    /// Merge lists this many commits until Show all.
+    static let foldedCommits = 5
     static let summaryRow: CGFloat = 24
     static let conflictRow: CGFloat = 32
     static let lostRow: CGFloat = 26

@@ -50,7 +50,7 @@ package final class MoveToProjectBody: FlippedView, DialogBody {
         select.show(name: sharing == .keptLocal ? "Kept local" : "Committed")
         note.stringValue = WorkspaceSettingsForm.moveToProjectNote(sharing, scripts: scripts)
         needsLayout = true
-        (superview as? DialogView)?.bodyDidResize()
+        enclosingDialog?.bodyDidResize()
     }
 
     private func showMenu() {

@@ -323,9 +323,27 @@ extension ProjectStore {
         }
     }
 
+    /// The exit status of a failed git command and the lines it printed on stderr, without blank lines
+    /// at the ends; `nil` for another error and for a command that printed one line or none.
+    static func longFailure(of error: any Error) -> (status: Int32, lines: [String])? {
+        let gitError: GitError
+        switch error {
+        case let error as GitError: gitError = error
+        case WorktreeError.git(let error): gitError = error
+        default: return nil
+        }
+        guard case .commandFailed(_, let status, _, let output) = gitError else { return nil }
+        var lines = output.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map { line in
+            String(line.reversed().drop(while: \.isWhitespace).reversed())
+        }
+        while lines.first?.isEmpty == true { lines.removeFirst() }
+        while lines.last?.isEmpty == true { lines.removeLast() }
+        return lines.count > 1 ? (status, lines) : nil
+    }
+
     private static func message(of error: GitError) -> String {
         switch error {
-        case .commandFailed(let command, let status, let message):
+        case .commandFailed(let command, let status, let message, _):
             message.isEmpty ? "git \(command) failed with exit status \(status)." : message
         case .timedOut(let command): "git \(command) took too long and was stopped."
         case .detachedHead: "HEAD is detached: check out a branch first."

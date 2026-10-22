@@ -47,7 +47,8 @@ package struct CLIGitClient: GitClient {
             let error = GitError.commandFailed(
                 command: command,
                 status: result.status,
-                message: stderr.isEmpty ? stdout : stderr
+                message: stderr.isEmpty ? stdout : stderr,
+                output: result.stderrText
             )
             Self.log.error("git \(Self.commandName(arguments), privacy: .public) failed: \(result.stderrText)")
             throw error
@@ -203,7 +204,7 @@ package struct CLIGitClient: GitClient {
         let arguments = try await diffArguments(target, format: format, in: repository)
         do {
             return try await git(arguments + Self.pathspec(paths), in: repository).stdoutText
-        } catch GitError.commandFailed(let command, let status, let message)
+        } catch GitError.commandFailed(let command, let status, let message, let output)
             where message.contains("multiple merge bases")
         {
             let base: String
@@ -211,10 +212,10 @@ package struct CLIGitClient: GitClient {
             switch target {
             case .sinceMergeBase(let named): (base, tip) = (named, [])
             case .committedSinceMergeBase(let named): (base, tip) = (named, ["HEAD"])
-            default: throw GitError.commandFailed(command: command, status: status, message: message)
+            default: throw GitError.commandFailed(command: command, status: status, message: message, output: output)
             }
             guard let fork = try await mergeBase(base, "HEAD", in: repository) else {
-                throw GitError.commandFailed(command: command, status: status, message: message)
+                throw GitError.commandFailed(command: command, status: status, message: message, output: output)
             }
             return try await git(["diff"] + format + [fork] + tip + Self.pathspec(paths), in: repository).stdoutText
         }
@@ -599,7 +600,7 @@ package struct CLIGitClient: GitClient {
             )
         } catch {
             // Exit status 1 is a merge or rebase that stopped on conflicts; any other failure changed nothing.
-            if case GitError.commandFailed(_, 1, _) = error { try await undoStoppedUpdate(mode, in: repository) }
+            if case GitError.commandFailed(_, 1, _, _) = error { try await undoStoppedUpdate(mode, in: repository) }
             throw error
         }
         // git exits 0 when the update went through but putting the changes back clashed: the stash

@@ -72,7 +72,8 @@ private final class NewBranchBody: FlippedView, DialogBody, NSTextFieldDelegate 
     private let listContent = FlippedView()
     private var listRows: [BaseRow] = []
     private let checkout = Checkbox("Checkout branch", isOn: true, font: DesignTokens.Text.small.nsFont)
-    private let error = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.statusError).wraps()
+    private let error = GitErrorView()
+    private var shownError: String?
     private var isListOpen = false {
         didSet {
             render()
@@ -129,8 +130,13 @@ private final class NewBranchBody: FlippedView, DialogBody, NSTextFieldDelegate 
             listContent.addSubview(row)
             return row
         }
-        error.stringValue = store.error ?? ""
+        error.show(store.error ?? "", output: store.errorOutput)
+        error.isHidden = store.error == nil
         onRender?()
+        if store.error != shownError {
+            shownError = store.error
+            if store.error != nil { enclosingDialog?.reveal(error) }
+        }
         needsLayout = true
     }
 
@@ -168,7 +174,7 @@ private final class NewBranchBody: FlippedView, DialogBody, NSTextFieldDelegate 
         height += message.fittingHeight(width: inner) + NewBranchMetrics.rowGap + DesignTokens.Size.field
         if isListOpen { height += NewBranchMetrics.listGap + listHeight }
         height += NewBranchMetrics.rowGap + NewBranchMetrics.checkoutRow
-        if store.error != nil { height += NewBranchMetrics.rowGap + error.fittingHeight(width: inner) }
+        if store.error != nil { height += NewBranchMetrics.rowGap + error.height(forWidth: inner) }
         return height + NewBranchMetrics.bottom
     }
 
@@ -219,7 +225,7 @@ private final class NewBranchBody: FlippedView, DialogBody, NSTextFieldDelegate 
         y += NewBranchMetrics.checkoutRow
         if store.error != nil {
             y += NewBranchMetrics.rowGap
-            error.frame = NSRect(x: x, y: y, width: width, height: error.fittingHeight(width: width))
+            error.frame = NSRect(x: x, y: y, width: width, height: error.height(forWidth: width))
         }
     }
 }

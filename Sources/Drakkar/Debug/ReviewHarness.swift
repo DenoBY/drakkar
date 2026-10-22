@@ -11,7 +11,8 @@ import os
 ///
 /// Run with `DRAKKAR_HARNESS=review`, `DRAKKAR_DEMO_ROOT=<empty folder>` and `DRAKKAR_HARNESS_STATE`:
 /// review, nonotes (fix-reattach without notes), notes, final, main, mainnotes (main with a note and a
-/// claude tab), mainnoclaude (main with a note, no claude in its tabs), ring, endmenu, merge, squash,
+/// claude tab), mainnoclaude (main with a note, no claude in its tabs), ring, endmenu, merge, mergemany (40 commits,
+/// folded), mergemanyall (the same after Show all), squash,
 /// conflict, delete, rollback (Rollback Changes from the daemon folder of main), rollbackmenu (the menu of
 /// daemon/helper.py in CHANGED FILES), pr, prsignedout, prmissing, pushed, prcreated, merged, mergeddeleted, tree (main with changes in nested folders),
 /// treekeys (tree after ↓ ↓ ← ↓ in CHANGED FILES), treefolder (then ↑, onto a folder), statuses (main
@@ -266,8 +267,12 @@ final class ReviewHarness {
                 base: "main",
                 isDraft: false
             )
-        case "merge":
+        case "merge", "mergemany":
             await reviewStore.beginMerge(fix)
+        case "mergemanyall":
+            await reviewStore.beginMerge(fix)
+            await settle(0.4)
+            press { $0.title == "Show all" }
         case "squash":
             await reviewStore.beginMerge(fix)
             await settle(0.4)
@@ -668,6 +673,9 @@ final class ReviewHarness {
         printf '\n\ndef test_reattach_returns_same_session():\n    c = Connection("h")\n    assert c.attach("s") is c.attach("s")\n' >> tests/test_daemon.py
         printf 'from daemon.conn import Connection\n' > daemon/session.py
         git add -A; git commit -qm 'test(daemon): reattach returns the same session'
+        if [ "$STATE" = mergemany ] || [ "$STATE" = mergemanyall ]; then
+          for i in {1..38}; do git commit -q --allow-empty -m "Reattach step $i: keep the session after a drop"; done
+        fi
         echo 'print("scratch")' > scratch.py
         cd ../ring-buffer
         { for i in {1..62}; do echo "# ring buffer line $i"; done } > daemon/ring_buffer.py
