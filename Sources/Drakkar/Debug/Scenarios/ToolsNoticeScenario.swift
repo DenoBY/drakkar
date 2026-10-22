@@ -16,6 +16,12 @@ enum ToolsNoticeScenario {
         + "Agents can’t create or merge workspaces until Drakkar is updated."
 
     static let scenario = Scenario(
+        block: .mcp,
+        covers: ScenarioPaths(
+            "Sources/DrakkarUI/Window/HookNoticeStack.swift",
+            "Sources/DrakkarUI/Components/NoticeView.swift",
+            "Sources/DrakkarState/Agents/DrakkarTools.swift",
+        ).adding(Scenarios.tabs),
         summary:
             "An MCP request with the header ${DRAKKAR_TOKEN} unfilled shows claude can’t use Drakkar’s tools, "
             + "This Claude Code…; × closes it, and a second such request shows nothing that launch"

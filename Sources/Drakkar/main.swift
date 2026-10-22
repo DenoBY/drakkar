@@ -1,10 +1,9 @@
 import AppKit
 import DrakkarTerminal
 
-// `Scripts/scenarios.sh --list` asks the binary for its scenarios; no app starts for that.
-if let listing = Scenarios.requestedListing() {
-    ScenarioOutput.line(listing)
-    exit(0)
+// `Scripts/scenarios.sh --list` and `--changed` ask the binary about its scenarios; no app starts for that.
+if let status = Scenarios.answerRequest() {
+    exit(status)
 }
 
 let app = NSApplication.shared

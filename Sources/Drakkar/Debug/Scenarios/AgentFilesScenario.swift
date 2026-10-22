@@ -17,6 +17,15 @@ enum AgentFilesScenario {
     static let edited = "# Shop\n\n## Tests\n- Run the tests while you work.\n"
 
     static let scenario = Scenario(
+        block: .review,
+        covers: ScenarioPaths(
+            "Sources/DrakkarUI/Review/",
+            "Sources/DrakkarUI/Diff/",
+            "Sources/DrakkarState/Review/",
+            "Sources/DrakkarState/Agents/ProjectStore+AgentFiles.swift",
+            "Sources/DrakkarState/Agents/ProjectStore+ParentHold.swift",
+            "Sources/DrakkarUI/Components/NoticeView.swift",
+        ).adding(Scenarios.tabs, Scenarios.newWorkspace, Scenarios.deleteWorkspace),
         summary:
             "⌘N asks Set up workspaces for shop?, Nothing to set up makes it; the workspace edits its own CLAUDE.md: "
             + "Review lists it under AGENT FILES, one closed row beside code until clicked; Carry agent files takes it "

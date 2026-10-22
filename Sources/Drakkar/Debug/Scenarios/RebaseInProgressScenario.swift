@@ -14,6 +14,20 @@ enum RebaseInProgressScenario {
     static let stopped = "Rebase onto release stopped at commit 2 of 3 · 1 file with conflicts"
 
     static let scenario = Scenario(
+        block: .git,
+        covers: ScenarioPaths(
+            "Sources/DrakkarUI/Git/CommitDialog.swift",
+            "Sources/DrakkarUI/Git/OperationBar.swift",
+            "Sources/DrakkarUI/Git/GitViews.swift",
+            "Sources/DrakkarUI/Review/CheckTree.swift",
+            "Sources/DrakkarUI/Components/Dialog.swift",
+            "Sources/DrakkarUI/Components/FileIcons/",
+            "Sources/DrakkarState/Git/CommitStore.swift",
+            "Sources/DrakkarState/Git/OperationText.swift",
+            "Sources/DrakkarState/Review/FileChecks.swift",
+            "Sources/DrakkarState/Project/ProjectStore+GitOperation.swift",
+            "Sources/DrakkarState/TreeNavigation.swift",
+        ),
         summary: "A rebase stopped at commit 2 of 3: main · rebasing 2/3, the bar in Commit, Abort puts main back"
     ) { s in
         let repo = try await s.prepare("Make shop: release changes the title, main has three commits, the 2nd too") {

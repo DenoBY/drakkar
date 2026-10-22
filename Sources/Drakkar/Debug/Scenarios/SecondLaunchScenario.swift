@@ -20,6 +20,11 @@ enum SecondLaunchScenario {
     static let launchLimit = Duration.seconds(30)
 
     static let scenario = Scenario(
+        block: .workspaces,
+        covers: ScenarioPaths(
+            "Sources/Drakkar/AppDelegate.swift",
+            "Sources/Drakkar/LaunchEnvironment.swift",
+        ),
         summary:
             "A second launch with the repository as its argument hands it over to the running Drakkar and quits with 0"
     ) { s in

@@ -6,6 +6,14 @@ import DrakkarState
 /// sidebar.
 enum OpenProjectScenario {
     static let scenario = Scenario(
+        block: .workspaces,
+        covers: ScenarioPaths(
+            "Sources/DrakkarTerminal/",
+            "Sources/DrakkarUI/Welcome/",
+            "Sources/DrakkarState/App/WelcomeStore.swift",
+            "Sources/DrakkarState/App/AppStore+Welcome.swift",
+            "Sources/DrakkarState/App/FoundProject.swift",
+        ).adding(Scenarios.tabs),
         summary: "Open a repository: project window, a claude tab with the stand-in claude, branch main"
     ) { s in
         let repo = try await s.prepare("Make the repository shop on main") {

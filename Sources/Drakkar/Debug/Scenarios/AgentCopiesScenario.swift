@@ -24,6 +24,20 @@ enum AgentCopiesScenario {
     static let session = "5d0c2f7e-3b1a-4c9e-8f6d-2a7b9e1c4d30"
 
     static let scenario = Scenario(
+        block: .workspaces,
+        covers: ScenarioPaths(
+            "Sources/DrakkarUI/Workspaces/AgentWorktreeRows.swift",
+            "Sources/DrakkarUI/Workspaces/WorkspacesSidebar+Worktrees.swift",
+            "Sources/DrakkarState/Agents/ProjectStore+SubagentCopies.swift",
+            "Sources/DrakkarState/Agents/ProjectStore+CopyOwners.swift",
+            "Sources/DrakkarState/Agents/ProjectStore+CleanCopies.swift",
+            "Sources/DrakkarState/Agents/ProjectStore+AgentFiles.swift",
+            "Sources/DrakkarState/Project/AgentCopyState.swift",
+            "Sources/DrakkarState/Project/ProjectStore+Unseen.swift",
+            "Sources/DrakkarState/App/AppStore+Unseen.swift",
+            "Sources/DrakkarState/Review/ProjectStore+ReviewTargets.swift",
+            "Sources/DrakkarUI/Review/ReviewView.swift",
+        ).adding(Scenarios.tabs, Scenarios.deleteWorkspace),
         summary:
             "A subagent's copy shows as ⑂ 1 agent worktree under YOUR BRANCH, working while its subagent runs; "
             + "its finish is ringed until Review shows the copy; Delete… asks and moves it to the trash; "
