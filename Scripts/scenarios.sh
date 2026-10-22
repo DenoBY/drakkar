@@ -322,9 +322,10 @@ printf '%s' "$summary"
 echo "$((total - failed)) of $total passed; reports and screenshots in $results/"
 echo
 # By block, in the order the blocks first ran: "review ✓ 3/3", "git ✗ 1/2 merge-tool: <reason>".
-printf '%s' "$outcomes" | awk -F '\t' -v rows="$rows" '
+# The listing goes through the environment: awk -v takes no newlines.
+printf '%s' "$outcomes" | ROWS=$rows awk -F '\t' '
     BEGIN {
-        n = split(rows, lines, "\n")
+        n = split(ENVIRON["ROWS"], lines, "\n")
         for (i = 1; i <= n; i++) { split(lines[i], cell, "\t"); block[cell[1]] = cell[2] }
     }
     {
