@@ -25,7 +25,8 @@ enum EditScopeScenario {
         ).adding(Scenarios.tabs, Scenarios.newWorkspace),
         summary:
             "The main checkout's claude may write \(file) in the main checkout; the claude of a new workspace is "
-            + "refused that write with “outside workspace … read-only from here” and may write \(file) in its own folder"
+            + "refused that write with “outside workspace … read-only from here”, and one outside any temporary folder, "
+            + "and may write \(file) in its own folder"
     ) { s in
         let repo = try await s.prepare("Make the repository shop on main") {
             try await s.disk.makeGitRepository("shop")
@@ -64,6 +65,18 @@ enum EditScopeScenario {
             try s.check(screen.contains(FakeClaude.editRefused), "the write refused", got: s.tail(screen))
             try s.check(screen.contains("outside workspace \(name)"), "the reason names \(name)", got: s.tail(screen))
             try s.check(screen.contains("read-only from here"), "the reason says read-only", got: s.tail(screen))
+        }
+        // Only the hook is sent: nothing is written there.
+        let elsewhere = "/Users/Shared/drakkar-edit-scope/\(file)"
+        try await s.step("The workspace's claude writes \(file) outside any temporary folder", within: .seconds(30)) {
+            s.user.type("edit Write \(elsewhere)\n", in: window)
+        } expect: {
+            let screen = try s.ui.screen(of: pane).replacingOccurrences(of: "\n", with: "")
+            try s.check(
+                screen.contains("\(elsewhere) is outside workspace \(name)"),
+                "the write refused",
+                got: s.tail(screen)
+            )
         }
         let inWorkspace = workspace.path.appending(path: file).path(percentEncoded: false)
         try await s.step("The workspace's claude writes \(file) in its own folder", within: .seconds(30)) {

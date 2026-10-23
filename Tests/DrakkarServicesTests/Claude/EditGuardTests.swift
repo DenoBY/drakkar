@@ -128,6 +128,26 @@ struct EditGuardTests {
         #expect(EditGuard.output(for: Data("{".utf8), scope: layout.scope, writable: []) == nil)
     }
 
+    @Test("Claude Code's plans, memory and todos stay writable; its settings and CLAUDE.md do not")
+    func claudeHome() throws {
+        let layout = try Layout()
+        let home = ClaudeHome(root: URL(filePath: "/drakkar-edit-guard-home/.claude", directoryHint: .isDirectory))
+        let writable = EditGuard.writable(in: home)
+        func reply(_ file: String) -> Data? {
+            let path = home.root.appending(path: file).path(percentEncoded: false)
+            let body = Data(
+                #"{"hook_event_name":"PreToolUse","tool_name":"Write","tool_input":{"file_path":"\#(path)"}}"#.utf8
+            )
+            return EditGuard.output(for: body, scope: layout.scope, writable: writable)
+        }
+        #expect(reply("plans/quiet-river.md") == nil)
+        #expect(reply("projects/-repo/memory/MEMORY.md") == nil)
+        #expect(reply("todos/s-1.json") == nil)
+        #expect(reply("settings.json") != nil)
+        #expect(reply("CLAUDE.md") != nil)
+        #expect(reply("plans/../settings.json") != nil)
+    }
+
     @Test("Lexical normalization drops `.`, `..` and empty components")
     func lexical() {
         #expect(EditGuard.lexical("/a/./b//c/../d") == "/a/b/d")

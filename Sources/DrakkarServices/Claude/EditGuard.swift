@@ -11,8 +11,12 @@ package typealias EditScopeProvider = @Sendable (_ agentID: String) async -> Age
 ///
 /// Only the tools that name the file they write are checked: `Edit`, `Write`, `MultiEdit`
 /// (`tool_input.file_path`) and `NotebookEdit` (`tool_input.notebook_path`); Bash is not parsed.
-/// Claude Code's own folder (plans, memory) and the temporary folders stay writable: they hold none of
-/// the project's files.
+/// The folders Claude Code writes in its normal work (plans, memory, todos) and the temporary folders
+/// stay writable: they hold none of the project's files. The rest of Claude Code's folder does not:
+/// its settings and `CLAUDE.md` steer every agent, the main checkout's included.
+///
+/// The guard fails open on purpose: an edit Drakkar does not answer within the hook's timeout, or one
+/// made through Bash, goes unchecked; it stops an agent's accidental edits, not a hostile agent.
 ///
 /// The output shape, checked against https://code.claude.com/docs/en/hooks (Claude Code 2.1.301):
 /// `hookSpecificOutput.permissionDecision: "deny"` with `permissionDecisionReason`, which claude reads.
@@ -25,12 +29,18 @@ enum EditGuard {
         "NotebookEdit": "notebook_path",
     ]
 
-    /// Claude Code's folder and the temporary folders, writable from any workspace.
-    static let alwaysWritable: [URL] = [
-        ClaudeHome().root,
-        FileManager.default.temporaryDirectory,
-        URL(filePath: "/tmp", directoryHint: .isDirectory),
-    ]
+    /// Claude Code's work folders and the temporary folders, writable from any workspace.
+    static let alwaysWritable = writable(in: ClaudeHome())
+
+    /// Returns the folders of `home` Claude Code writes in its normal work, and the temporary folders.
+    ///
+    /// `plans` holds the plan of plan mode, `projects` the memory of each project, `todos` the todo lists.
+    static func writable(in home: ClaudeHome) -> [URL] {
+        ["plans", "projects", "todos"].map { home.root.appending(path: $0, directoryHint: .isDirectory) } + [
+            FileManager.default.temporaryDirectory,
+            URL(filePath: "/tmp", directoryHint: .isDirectory),
+        ]
+    }
 
     /// True for a `PreToolUse` of a tool the guard checks.
     static func checks(_ event: HookEvent) -> Bool {
