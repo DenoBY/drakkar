@@ -19,6 +19,9 @@ package enum WorkspaceEnvironment {
     package static let portBase = "DRAKKAR_PORT_BASE"
     /// How many ports the block holds.
     package static let portCount = "DRAKKAR_PORT_COUNT"
+    /// The variables of a block of ports; Drakkar's own environment never holds them, so a workspace
+    /// without a block gets none.
+    package static let portNames: Set<String> = [port, portBase, portCount]
     /// Prefix of the names Drakkar gives workspaces.
     package static let namePrefix = "ws-"
     /// The folder the `worktree-create` hook puts subagents' copies in, `WorktreeLocation.agentsPath`;
