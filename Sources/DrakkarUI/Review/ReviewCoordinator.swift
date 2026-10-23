@@ -206,12 +206,6 @@ package final class ReviewCoordinator {
     }
 }
 
-/// The Review mode of a project window: the target chip and CHANGED FILES in the sidebar, the diff
-/// in the work area.
-///
-/// The window asks for the two halves one after the other when the mode first shows; the first
-/// makes CHANGED FILES and parks it, the second takes it, so both halves share one tree.
-@MainActor
 extension ReviewCoordinator {
     /// The tooltip of Undo after Delete while the project's teardown waits for the purge.
     static func undoHint(_ undo: DeleteUndo) -> String? {
@@ -219,6 +213,12 @@ extension ReviewCoordinator {
     }
 }
 
+/// The Review mode of a project window: the target chip and CHANGED FILES in the sidebar, the diff
+/// in the work area.
+///
+/// The window asks for the two halves one after the other when the mode first shows; the first
+/// makes CHANGED FILES and parks it, the second takes it, so both halves share one tree.
+@MainActor
 private final class ReviewModeProvider: WorkAreaProvider {
     private weak var coordinator: ReviewCoordinator?
     private var parked: [ObjectIdentifier: (project: WeakProject, list: ReviewFileList)] = [:]

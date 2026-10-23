@@ -152,9 +152,18 @@ final class WorkspaceSettingsForm {
         return app.failedTeardowns(of: project.project.root)
     }
 
-    /// True while Run teardown again runs the teardown of `entry`.
+    /// True while Run teardown again or Erase anyway works on `entry`.
     func isRunningTeardown(_ entry: TrashedWorktree) -> Bool {
         project?.app?.isRunningTeardown(entry) ?? false
+    }
+
+    /// `running` while the teardown of `entry` runs again, `erasing` while Erase anyway erases it.
+    func workWord(_ entry: TrashedWorktree) -> String? {
+        switch project?.app?.trashEntryWork[entry.recordFile] {
+        case .teardown: "running"
+        case .erase: "erasing"
+        case nil: nil
+        }
     }
 
     func runTeardownAgain(_ entry: TrashedWorktree) {

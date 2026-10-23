@@ -7,13 +7,15 @@ import Foundation
 ///
 /// `ws-3 · teardown failed` stays until it is closed: the folder waits in the trash. Run teardown again
 /// turns it into `ws-3 · running teardown`, then `ws-3 erased` or the failure again; Erase anyway into
-/// `ws-3 erased`.
+/// `ws-3 · erasing`, then `ws-3 erased`.
 package struct TeardownNotice: Identifiable, Sendable, Hashable {
     package enum Kind: Sendable, Hashable {
         /// The teardown failed (``TrashedWorktree/failedTeardown``): the entry stays in the trash.
         case failed
         /// Run teardown again runs it now.
         case running
+        /// Erase anyway erases the folder now.
+        case erasing
         /// The entry is erased: after its teardown passed, or without it (Erase anyway).
         case erased(tornDown: Bool)
         /// The purge left something of the entry, with why, such as a branch that got new commits.
@@ -44,6 +46,7 @@ package struct TeardownNotice: Identifiable, Sendable, Hashable {
         switch kind {
         case .failed: "\(name) · teardown failed"
         case .running: "\(name) · running teardown"
+        case .erasing: "\(name) · erasing"
         case .erased: "\(name) erased"
         case .leftover: "\(name) · not fully erased"
         }
@@ -55,6 +58,7 @@ package struct TeardownNotice: Identifiable, Sendable, Hashable {
         switch kind {
         case .failed: entry.failedTeardown.map(Self.failure) ?? "The folder stays in the trash until teardown succeeds."
         case .running: entry.teardown?.command ?? ""
+        case .erasing: "Without teardown; what it cleans up stays."
         case .erased(let tornDown):
             tornDown ? "Teardown finished." : "Teardown did not finish; what it cleans up is still there."
         case .leftover(let reason): reason.prefix(1).uppercased() + reason.dropFirst() + "."
@@ -74,6 +78,14 @@ package struct TeardownNotice: Identifiable, Sendable, Hashable {
         let last = run.output.split(separator: "\n").last { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
         return how + stays + (last.map { " \($0)" } ?? "")
     }
+}
+
+/// What runs on a trash entry whose teardown failed.
+package enum TrashEntryWork: Sendable, Hashable {
+    /// Run teardown again.
+    case teardown
+    /// Erase anyway.
+    case erase
 }
 
 extension TrashedWorktree {
@@ -103,19 +115,24 @@ extension AppStore {
         }
     }
 
-    /// True while Run teardown again runs the teardown of `entry`.
+    /// True while Run teardown again or Erase anyway works on `entry`: its actions wait.
     package func isRunningTeardown(_ entry: TrashedWorktree) -> Bool {
-        runningTeardowns.contains(entry.recordFile)
+        trashEntryWork[entry.recordFile] != nil
     }
 
     /// Reads the trashed worktrees whose teardown failed at the purge, newest first: they stay in the trash
     /// until ``runTeardownAgain(_:)`` passes or ``eraseWithoutTeardown(_:)`` erases them.
     ///
-    /// - Returns: The entries, which ``failedTeardownEntries`` keeps too.
+    /// A read that a purge's failure, Run teardown again or Erase anyway overtook leaves
+    /// ``failedTeardownEntries`` as they made it.
+    ///
+    /// - Returns: The entries as read.
     @discardableResult
     package func failedTeardowns() async -> [TrashedWorktree] {
-        let entries = await trash.failedTeardowns(settings: settings, projects: projects.map(\.project.root))
-        failedTeardownEntries = entries
+        let changes = failedTeardownChanges
+        let entries = await readFailedTeardowns()
+        // Re-check after await: a change made meanwhile is newer than this read.
+        if changes == failedTeardownChanges { failedTeardownEntries = entries }
         return entries
     }
 
@@ -127,29 +144,17 @@ extension AppStore {
     /// - Returns: What the purge did; `nil` when the entry is being purged or restored already.
     @discardableResult
     package func runTeardownAgain(_ entry: TrashedWorktree) async -> PurgeResult? {
-        guard runningTeardowns.insert(entry.recordFile).inserted else { return nil }
-        let before = teardownNotices.first { $0.entry.recordFile == entry.recordFile }
-        showTeardownNotice(TeardownNotice(entry: entry, kind: .running))
-        let result = await trash.retry(entry, teardown: .run)
-        runningTeardowns.remove(entry.recordFile)
-        guard let result else {
-            if let before { showTeardownNotice(before) } else { dropTeardownNotice(of: entry) }
-            return nil
-        }
-        await show(result, of: entry, tornDown: true)
-        return result
+        await work(.teardown, on: entry)
     }
 
     /// Erases a trashed worktree whose teardown failed without running it: what it cleans up stays.
     ///
+    /// Its notice says `erasing` meanwhile, then `erased`.
+    ///
     /// - Returns: What the purge did; `nil` when the entry is being purged or restored already.
     @discardableResult
     package func eraseWithoutTeardown(_ entry: TrashedWorktree) async -> PurgeResult? {
-        guard !runningTeardowns.contains(entry.recordFile),
-            let result = await trash.retry(entry, teardown: .skip)
-        else { return nil }
-        await show(result, of: entry, tornDown: false)
-        return result
+        await work(.erase, on: entry)
     }
 
     /// Shows a notice for each teardown that failed at a purge Drakkar started by itself, after the Undo
@@ -163,24 +168,52 @@ extension AppStore {
         }
     }
 
-    /// Shows what Run teardown again (`tornDown`) or Erase anyway did to `entry`, with the failed
-    /// teardowns read again: an erase that failed may have left the entry or only its branch.
-    private func show(_ result: PurgeResult, of entry: TrashedWorktree, tornDown: Bool) async {
+    /// Runs `work` on `entry` with its notice and row marked meanwhile, then shows what it did.
+    private func work(_ work: TrashEntryWork, on entry: TrashedWorktree) async -> PurgeResult? {
         let file = entry.recordFile
+        guard trashEntryWork[file] == nil else { return nil }
+        trashEntryWork[file] = work
+        let before = teardownNotices.first { $0.entry.recordFile == file }
+        showTeardownNotice(TeardownNotice(entry: entry, kind: work == .teardown ? .running : .erasing))
+        let result = await trash.retry(entry, teardown: work == .teardown ? .run : .skip)
+        guard let result else {
+            trashEntryWork[file] = nil
+            if let before { showTeardownNotice(before) } else { dropTeardownNotice(of: entry) }
+            return nil
+        }
+        let left = await readFailedTeardowns()
+        trashEntryWork[file] = nil
+        show(result, of: entry, left: left.first { $0.recordFile == file })
+        return result
+    }
+
+    /// Shows what Run teardown again or Erase anyway did to `entry`; `left` is the entry as the trash
+    /// holds it now, `nil` when it is gone.
+    ///
+    /// `erased` only when the folder went; an entry the purge found gone or moved back by hand goes from
+    /// the list and its notice without a word.
+    private func show(_ result: PurgeResult, of entry: TrashedWorktree, left: TrashedWorktree?) {
+        let file = entry.recordFile
+        if let left { keepFailed(left) } else { forgetFailed(entry) }
         let failure = result.failures.first { $0.record.recordFile == file }
         let ran = result.teardowns.first { $0.record.recordFile == file }
-        await failedTeardowns()
-        // Re-check after await: another purge may have shown a newer notice of the entry meanwhile.
-        guard !runningTeardowns.contains(file) else { return }
-        let kind: TeardownNotice.Kind
-        if let failure {
+        let erased = result.erased.contains { $0.recordFile == file }
+        if erased, failure == nil {
+            showTeardownNotice(TeardownNotice(entry: entry, kind: .erased(tornDown: ran?.run.succeeded == true)))
+        } else if let failure {
             // A teardown that ran and failed again; anything else left something for another reason.
             let failedAgain = ran.map { !$0.run.succeeded && $0.run.result != .cancelled } ?? false
-            kind = failedAgain ? .failed : .leftover(reason: failure.reason)
+            showTeardownNotice(
+                TeardownNotice(entry: failure.record, kind: failedAgain ? .failed : .leftover(reason: failure.reason))
+            )
         } else {
-            kind = .erased(tornDown: tornDown)
+            dropTeardownNotice(of: entry)
         }
-        showTeardownNotice(TeardownNotice(entry: failure?.record ?? entry, kind: kind))
+    }
+
+    /// The trashed worktrees whose teardown failed, newest first, as the trash holds them now.
+    private func readFailedTeardowns() async -> [TrashedWorktree] {
+        await trash.failedTeardowns(settings: settings, projects: projects.map(\.project.root))
     }
 
     /// Shows `notice` in place of the entry's earlier one.
@@ -201,6 +234,7 @@ extension AppStore {
     }
 
     private func forgetFailed(_ entry: TrashedWorktree) {
+        failedTeardownChanges += 1
         failedTeardownEntries.removeAll { $0.recordFile == entry.recordFile }
     }
 }

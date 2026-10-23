@@ -324,10 +324,10 @@ struct WorkspaceSettingsView: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            if form.isRunningTeardown(entry) {
+            if let word = form.workWord(entry) {
                 HStack(spacing: DesignTokens.Space.s6) {
                     PulsingDot(color: Theme.Color.statusWorking.color, diameter: Metrics.dotMedium)
-                    Text("running")
+                    Text(word)
                 }
                 .font(caption)
                 .foregroundStyle(Theme.Color.textMuted.color)

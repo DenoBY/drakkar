@@ -153,8 +153,17 @@ struct WorktreeEdgeCaseTests {
         #expect(disk.exists(failed.trashedFolder))
         #expect(try String(contentsOf: runs, encoding: .utf8) == "ran\n")
 
+        // While the folder goes the notice says so and the entry's actions wait.
+        let app = disk.app
+        let (seen, saw) = AsyncStream<TeardownNotice.Kind?>.makeStream()
+        disk.removals.beforePurge.withLock { hook in
+            hook = { saw.yield(await MainActor.run { app.teardownNotices.first?.kind }) }
+        }
         let erased = try #require(await disk.app.eraseWithoutTeardown(failed))
-        #expect(erased.failures.isEmpty)
+        var kinds = seen.makeAsyncIterator()
+        #expect(await kinds.next() == .erasing)
+        #expect(!disk.app.isRunningTeardown(failed))
+        #expect(erased.failures.isEmpty && erased.erased.map(\.recordFile) == [failed.recordFile])
         #expect(!disk.exists(failed.trashedFolder))
         #expect(disk.app.failedTeardowns(of: repo).isEmpty)
         #expect(await disk.app.failedTeardowns().isEmpty)
@@ -162,6 +171,11 @@ struct WorktreeEdgeCaseTests {
         #expect(disk.app.teardownNotices.count == 1 && gone.kind == .erased(tornDown: false))
         #expect(gone.title == "\(workspace.name) erased")
         #expect(gone.detail == "Teardown did not finish; what it cleans up is still there.")
+
+        // The same entry again: the purge finds it gone and erases nothing, so nothing says erased.
+        let none = try #require(await disk.app.eraseWithoutTeardown(failed))
+        #expect(none.erased.isEmpty && none.failures.isEmpty)
+        #expect(disk.app.teardownNotices.isEmpty)
         #expect(try String(contentsOf: runs, encoding: .utf8) == "ran\n")
         #expect(try await disk.git("branch", "--list", workspace.folderName, in: repo).isEmpty)
     }
@@ -222,6 +236,62 @@ struct WorktreeEdgeCaseTests {
         let notice = try #require(disk.app.teardownNotices.first)
         #expect(notice.kind == .failed && notice.name == workspace.name)
         #expect(notice.detail.hasSuffix("until teardown succeeds. gone"))
+    }
+
+    @Test("A failed teardown shows in the window of its project; closed, it waits until the project opens again")
+    func failureWaitsForItsProject() async throws {
+        let disk = try await DiskWorkspaces(repositories: ["repo", "other"])
+        let repo = disk.repo()
+        let project = await disk.open(repo)
+        let first = try #require(disk.app.window(of: project))
+        let second = WindowModel(frame: nil)
+        disk.app.windows.append(second)
+        await disk.app.open(disk.repo("other"), in: second)
+        #expect(project.saveWorkspaceSettings(setup: nil, teardown: "exit 1", copy: []))
+        let workspace = try await disk.newWorkspace(in: project)
+        let review = disk.center.store(for: project)
+        await review.beginDelete(workspace)
+        await review.runDelete(choice: try review.deleteDialog().defaultChoice)
+        await disk.app.trash.purgeWaiting()
+        #expect(disk.app.teardownNotices(in: first).map(\.kind) == [.failed])
+        #expect(disk.app.teardownNotices(in: second).isEmpty)
+
+        disk.app.closeProject(project)
+        #expect(disk.app.teardownNotices.count == 1)
+        #expect(disk.app.teardownNotices(in: second).isEmpty)
+        _ = await disk.app.open(repo, in: second)
+        #expect(disk.app.teardownNotices(in: second).map(\.name) == [workspace.name])
+    }
+
+    @Test("A read of the trash an erase overtook does not bring the erased entry back to Workspace settings")
+    func staleReadOfFailures() async throws {
+        let disk = try await DiskWorkspaces()
+        let repo = disk.repo()
+        let project = await disk.open(repo)
+        #expect(project.saveWorkspaceSettings(setup: nil, teardown: "exit 1", copy: []))
+        let workspace = try await disk.newWorkspace(in: project)
+        let review = disk.center.store(for: project)
+        await review.beginDelete(workspace)
+        await review.runDelete(choice: try review.deleteDialog().defaultChoice)
+        await disk.app.trash.purgeWaiting()
+        let failed = try #require(disk.app.failedTeardowns(of: repo).first)
+
+        let (reached, reach) = AsyncStream<Void>.makeStream()
+        let (released, release) = AsyncStream<Void>.makeStream()
+        disk.removals.afterTrashRead.withLock { hook in
+            hook = {
+                reach.yield()
+                for await _ in released { break }
+            }
+        }
+        let read = Task { await disk.app.failedTeardowns() }
+        for await _ in reached { break }
+        #expect(await disk.app.eraseWithoutTeardown(failed) != nil)
+        #expect(disk.app.failedTeardowns(of: repo).isEmpty)
+        release.yield()
+        // The read saw the entry before the erase; the list keeps what the erase left.
+        #expect(await read.value.map(\.recordFile) == [failed.recordFile])
+        #expect(disk.app.failedTeardowns(of: repo).isEmpty)
     }
 
     @Test("Undo before the purge: the teardown never runs")

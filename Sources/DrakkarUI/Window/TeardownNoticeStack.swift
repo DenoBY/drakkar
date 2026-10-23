@@ -4,7 +4,7 @@ import DrakkarState
 
 /// The notices of teardowns the trash purge ran for the projects of a window:
 /// `ws-3 · teardown failed` with Run teardown again, Show full output and Erase anyway, which stays until
-/// it is closed; `ws-3 · running teardown` while it runs again; `ws-3 erased` once it is gone.
+/// it is closed; `ws-3 · running teardown` or `ws-3 · erasing` meanwhile; `ws-3 erased` once it is gone.
 ///
 /// The store decides which notices exist; this draws them and reports the ones that closed.
 @MainActor
@@ -39,7 +39,7 @@ final class TeardownNoticeStack {
     /// A failure stays until it is closed, as the folder waits in the trash; a result fades as usual.
     private static func lifetime(of kind: TeardownNotice.Kind) -> Duration {
         switch kind {
-        case .failed, .running, .leftover: ReviewMetrics.teardownNoticeLifetime
+        case .failed, .running, .erasing, .leftover: ReviewMetrics.teardownNoticeLifetime
         case .erased: Metrics.noticeLifetime
         }
     }
@@ -62,6 +62,8 @@ final class TeardownNoticeStack {
                 links: [],
                 detailStyle: DesignTokens.Text.monoSmall
             )
+        case .erasing:
+            view = NoticeView(mark: .pulsingDot(.working), title: notice.title, detail: notice.detail, links: [])
         case .erased:
             view = NoticeView(mark: .dot(.done), title: notice.title, detail: notice.detail, links: [])
         case .leftover:

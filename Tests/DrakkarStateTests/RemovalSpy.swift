@@ -8,6 +8,10 @@ final class RemovalSpy: WorktreeManager {
     let inner: GitWorktreeManager
     /// Called with the repository before its plan runs.
     let beforeRemove = Mutex<(@Sendable (URL) async -> Void)?>(nil)
+    /// Called once before the next purge runs.
+    let beforePurge = Mutex<(@Sendable () async -> Void)?>(nil)
+    /// Called once after the next read of the trash, before it returns.
+    let afterTrashRead = Mutex<(@Sendable () async -> Void)?>(nil)
 
     init(_ inner: GitWorktreeManager) {
         self.inner = inner
@@ -64,11 +68,22 @@ final class RemovalSpy: WorktreeManager {
     }
 
     func purge(_ trashed: [TrashedWorktree], teardown: TeardownAtPurge) async -> PurgeResult {
-        await inner.purge(trashed, teardown: teardown)
+        if let hook = beforePurge.withLock({ hook in
+            defer { hook = nil }; return hook
+        }) {
+            await hook()
+        }
+        return await inner.purge(trashed, teardown: teardown)
     }
 
     func trashedWorktrees(settings: Settings, projects: [URL]) async -> [TrashedWorktree] {
-        await inner.trashedWorktrees(settings: settings, projects: projects)
+        let read = await inner.trashedWorktrees(settings: settings, projects: projects)
+        if let hook = afterTrashRead.withLock({ hook in
+            defer { hook = nil }; return hook
+        }) {
+            await hook()
+        }
+        return read
     }
 
     func nextFreeLinkName(in members: [LinkedMemberOptions], excluding: Set<String>) async throws -> String {
