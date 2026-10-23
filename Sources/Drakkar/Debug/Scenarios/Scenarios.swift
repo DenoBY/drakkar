@@ -39,6 +39,7 @@ enum Scenarios {
         ("linked-finish", LinkedFinishScenario.scenario),
         ("teardown-at-purge", TeardownAtPurgeScenario.scenario),
         ("setup-skip", SetupSkipScenario.scenario),
+        ("new-workspace-links", NewWorkspaceLinksScenario.scenario),
     ])
 
     /// Code every scenario goes through: a change here runs them all on `--changed`.
