@@ -8,10 +8,11 @@ import Foundation
 ///
 /// An agent that ends its turn while its background subagents run waits for them: `waiting · N agents`
 /// with a blue ring, no notice; a subagent's question needs the user at once and its notice tells the
-/// question; one "Finished" when the last is done. That finish rings the status dot of its tab in the
+/// question; a background shell keeps it waiting the same way (`waiting · 1 shell`); one "Finished" when
+/// the last is done. That finish rings the status dot of its tab in the
 /// strip, of its row and of the project tab until a click opens the tab; a failure does the same, and Go
-/// to tab takes its ring off. An agent in sight that asks to run a command shows it after `needs you` in
-/// its pane's header. A failure out of sight whose agent works again loses its rings by itself.
+/// to tab takes its ring off. An agent in sight that asks to run a command shows only `needs you` in its
+/// pane's header, not the command. A failure out of sight whose agent works again loses its rings by itself.
 ///
 /// The stand-in claude sends no hooks: its agents' events are sent as the hook server hands them over.
 enum AgentStatusScenario {
@@ -24,10 +25,11 @@ enum AgentStatusScenario {
         summary:
             "A claude tab out of sight stops with two background agents: waiting · 2 agents, a blue ring, ○ 1 waiting, "
             + "no notice; one agent asks three questions — needs you at once, the notice says Asks you · the first +2; "
-            + "the last one done — one Finished that rings its tab in the strip, its row and the project tab, × keeps "
+            + "the last one done, the agent stops with a background shell — waiting · 1 shell, a blue ring, "
+            + "○ 1 waiting, no Finished; the shell done — one Finished that rings its tab in the strip, its row and the project tab, × keeps "
             + "the rings, a click on the tab takes them off; a failure gives Failed · rate limit, Go to tab takes its "
-            + "rings off; the claude in sight asks to run cd <repo> && swift test — its header says needs you · swift "
-            + "test; tab 1 fails on a server error out of sight and works again — its rings go by themselves; ⇧⌘[ "
+            + "rings off; the claude in sight asks to run cd <repo> && swift test — its header says needs you, "
+            + "without the command; tab 1 fails on a server error out of sight and works again — its rings go by themselves; ⇧⌘[ "
             + "goes back to tab 1"
     ) { s in
         let repo = try await s.prepare("Make the repository backend on main") {
@@ -109,11 +111,34 @@ enum AgentStatusScenario {
         }
 
         try await s.prepare(
-            "a2 finishes; claude takes up the results and stops (SubagentStop, UserPromptSubmit, Stop)"
+            "a2 finishes; claude takes up the results, starts the checks in a background shell and stops "
+                + "(SubagentStop, UserPromptSubmit, Stop)"
         ) {
             send(.subagentStop, subagent: "a2", running: ["a2"], from: agent, s: s)
             send(.userPromptSubmit, prompt: wakeUp("a2"), from: agent, s: s)
-            send(.stop, running: [], from: agent, s: s)
+            send(.stop, running: [], tasks: ["b1": .shell], from: agent, s: s)
+        }
+        try await s.step("Look at the tab row, the status bar and the dots while the shell runs") {
+        } expect: {
+            _ = try s.ui.label("waiting · 1 shell", in: window)
+            _ = try s.ui.label("○ 1 waiting", in: window)
+            try ScenarioCheckFailure.requireEqual(
+                agent.status,
+                AgentStatus.waiting(agents: 0, tasks: BackgroundTaskCounts(shells: 1)),
+                "the agent's status"
+            )
+            let rings = s.ui.views(in: window).compactMap { $0 as? StatusDotView }.filter { $0.style == .workingRing }
+            try ScenarioCheckFailure.requireEqual(rings.count, 5, "blue rings")
+            let finished = s.ui.labels("Finished", in: window)
+            try s.check(finished.isEmpty, "no Finished while the shell runs", got: "\(finished.count) notices")
+            let unseen = project.unseenEvent(of: first)
+            try s.check(unseen == nil, "no unseen event", got: "\(String(describing: unseen))")
+        }
+        await s.shot("waiting-shell", of: window)
+
+        try await s.prepare("The shell is done; claude takes up its output and stops (UserPromptSubmit, Stop)") {
+            send(.userPromptSubmit, prompt: wakeUp("b1"), from: agent, s: s)
+            send(.stop, running: [], tasks: [:], from: agent, s: s)
         }
         // The notice fades in 3 s; the other checks may take longer.
         var sawFinished = false
@@ -230,7 +255,8 @@ enum AgentStatusScenario {
         try await s.step("Look at the pane's header") {
         } expect: {
             _ = try s.ui.label("needs you", in: window)
-            _ = try s.ui.label("· swift test", in: window)
+            let asked = s.ui.labels("· swift test", in: window)
+            try s.check(asked.isEmpty, "the header does not repeat what the agent asks", got: "\(asked.count) labels")
             let bodies = s.app.store.notices.map(\.body)
             try s.check(bodies.isEmpty, "no notice for the tab in sight", got: "\(bodies)")
         }
@@ -317,7 +343,7 @@ enum AgentStatusScenario {
 
     /// Sends the hook event `name` from the claude of `pane`, or from its subagent `subagent`, as the hook
     /// server hands it over: as Claude Code 2.1.303 sends it, a prompt has no `source`, and `Stop` and
-    /// `SubagentStop` list the background subagents in flight (`running`).
+    /// `SubagentStop` list the background subagents (`running`) and other tasks (`tasks`) in flight.
     @MainActor
     private static func send(
         _ name: HookEvent.Name,
@@ -326,6 +352,7 @@ enum AgentStatusScenario {
         input: HookEvent.ToolInput? = nil,
         error: String? = nil,
         running: Set<String>? = nil,
+        tasks: [String: BackgroundTaskKind]? = nil,
         prompt: String? = nil,
         from pane: PaneModel,
         s: ScenarioContext
@@ -340,12 +367,13 @@ enum AgentStatusScenario {
                 toolInput: input,
                 error: error,
                 prompt: prompt,
-                backgroundAgents: running
+                backgroundAgents: running,
+                backgroundTasks: tasks
             )
         )
     }
 
-    /// The prompt Claude Code wakes the agent with when its background agent `id` finished.
+    /// The prompt Claude Code wakes the agent with when its background agent or shell `id` finished.
     private static func wakeUp(_ id: String) -> String {
         "<task-notification>\n<task-id>\(id)</task-id>\n<status>completed</status>\n</task-notification>"
     }

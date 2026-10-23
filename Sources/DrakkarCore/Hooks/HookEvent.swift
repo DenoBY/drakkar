@@ -84,6 +84,8 @@ package struct HookEvent: Sendable, Hashable {
     package var toolWorktreePath: URL?
     /// The subagent an `Agent` call ran, from `tool_response.agentId` of its `PostToolUse`.
     package var toolAgentID: String?
+    /// The background task a `Monitor` call started, from `tool_response.taskId` of its `PostToolUse`.
+    package var monitorTaskID: String?
     /// `tool_response.status`: `completed` once an `Agent` call's subagent finished; a background
     /// one is still running when its call returns.
     package var toolStatus: String?
@@ -94,6 +96,9 @@ package struct HookEvent: Sendable, Hashable {
     /// `Stop` and `SubagentStop`; `nil` when the event has no such list (another event, an older
     /// Claude Code).
     package var backgroundAgents: Set<String>?
+    /// The session's other background tasks still running, such as shells, by id, from the same list;
+    /// `nil` when the event has none.
+    package var backgroundTasks: [String: BackgroundTaskKind]?
 
     package init(
         name: Name,
@@ -115,8 +120,10 @@ package struct HookEvent: Sendable, Hashable {
         mcpServerName: String? = nil,
         toolWorktreePath: URL? = nil,
         toolAgentID: String? = nil,
+        monitorTaskID: String? = nil,
         toolStatus: String? = nil,
-        backgroundAgents: Set<String>? = nil
+        backgroundAgents: Set<String>? = nil,
+        backgroundTasks: [String: BackgroundTaskKind]? = nil
     ) {
         self.name = name
         self.sessionID = sessionID
@@ -137,8 +144,10 @@ package struct HookEvent: Sendable, Hashable {
         self.mcpServerName = mcpServerName
         self.toolWorktreePath = toolWorktreePath
         self.toolAgentID = toolAgentID
+        self.monitorTaskID = monitorTaskID
         self.toolStatus = toolStatus
         self.backgroundAgents = backgroundAgents
+        self.backgroundTasks = backgroundTasks
     }
 
     /// Decodes the JSON a hook receives on stdin or as an HTTP body.
@@ -173,8 +182,10 @@ package struct HookEvent: Sendable, Hashable {
             mcpServerName: raw.string("mcp_server_name"),
             toolWorktreePath: raw.response["worktreePath"].flatMap { URL(absolutePath: $0, isDirectory: true) },
             toolAgentID: raw.response["agentId"],
+            monitorTaskID: raw.string("tool_name") == "Monitor" ? raw.response["taskId"] : nil,
             toolStatus: raw.response["status"],
-            backgroundAgents: raw.backgroundAgents
+            backgroundAgents: raw.backgroundAgents,
+            backgroundTasks: raw.backgroundTasks
         )
     }
 
@@ -215,7 +226,7 @@ package struct HookEvent: Sendable, Hashable {
     private static let taskNotificationTag = "<task-notification>"
 
     /// Top-level string fields of the hook input, what `tool_input` asks, the string fields of
-    /// `tool_response` and the subagents of `background_tasks`; other objects are not needed.
+    /// `tool_response` and the running entries of `background_tasks`; other objects are not needed.
     private struct Raw: Decodable {
         var fields: [String: String] = [:]
         /// `nil` when `tool_input` is absent or not an object.
@@ -224,6 +235,8 @@ package struct HookEvent: Sendable, Hashable {
         var response: [String: String] = [:]
         /// Ids of the running or pending subagents of `background_tasks`; `nil` when it is absent.
         var backgroundAgents: Set<String>?
+        /// The other running or pending tasks of `background_tasks` by id; `nil` when it is absent.
+        var backgroundTasks: [String: BackgroundTaskKind]?
 
         init(from decoder: any Decoder) throws {
             let input = try decoder.container(keyedBy: AnyKey.self)
@@ -244,29 +257,72 @@ package struct HookEvent: Sendable, Hashable {
                 }
             }
             if var tasks = try? input.nestedUnkeyedContainer(forKey: AnyKey("background_tasks")) {
-                var agents: Set<String> = []
-                while !tasks.isAtEnd {
-                    guard let task = try? tasks.nestedContainer(keyedBy: AnyKey.self) else {
-                        // Skips an entry of another shape.
-                        _ = try? tasks.decode(Skipped.self)
-                        continue
-                    }
-                    if let id = Self.runningSubagent(task) { agents.insert(id) }
-                }
-                backgroundAgents = agents
+                readBackgroundTasks(&tasks)
             }
         }
 
+        /// Takes the running subagents and other tasks of the `background_tasks` list.
+        private mutating func readBackgroundTasks(_ tasks: inout UnkeyedDecodingContainer) {
+            var agents: Set<String> = []
+            var others: [String: BackgroundTaskKind] = [:]
+            while !tasks.isAtEnd {
+                guard let task = try? tasks.nestedContainer(keyedBy: AnyKey.self) else {
+                    // Skips an entry of another shape.
+                    _ = try? tasks.decode(Skipped.self)
+                    continue
+                }
+                if let id = Self.runningSubagent(task) {
+                    agents.insert(id)
+                } else if let id = task.lenient(String.self, "id"), let kind = Self.runningTask(task) {
+                    others[id] = kind
+                }
+            }
+            backgroundAgents = agents
+            backgroundTasks = others
+        }
+
         /// The id of a task entry that is a subagent still running or about to; shells, monitors,
-        /// workflows and a backgrounded main session are not agents of the pane's agent.
+        /// workflows, a backgrounded main session and observers are not agents of the pane's agent.
         private static func runningSubagent(_ task: KeyedDecodingContainer<AnyKey>) -> String? {
+            let agentType = task.lenient(String.self, "agent_type")
             // `type` is a label (`subagent`), or the raw kind when Claude Code has no label for it.
             guard let id = task.lenient(String.self, "id"),
                 ["subagent", "local_agent"].contains(task.lenient(String.self, "type")),
                 ["running", "pending"].contains(task.lenient(String.self, "status")),
-                task.lenient(String.self, "agent_type") != "main-session"
+                agentType != "main-session",
+                !isObserver(task, agentType: agentType)
             else { return nil }
             return id
+        }
+
+        /// The kind of a task entry that is no subagent and still runs or is about to; `nil` for one
+        /// nothing waits for.
+        private static func runningTask(_ task: KeyedDecodingContainer<AnyKey>) -> BackgroundTaskKind? {
+            guard ["running", "pending"].contains(task.lenient(String.self, "status")) else { return nil }
+            // The Monitor tool's task is a `local_bash` one, labelled `shell` too.
+            switch task.lenient(String.self, "type") {
+            case "shell", "local_bash": return .shell
+            case "monitor", "monitor_mcp", "monitor_ws": return .monitor
+            case "workflow", "local_workflow": return .workflow
+            case "subagent", "local_agent":
+                // A backgrounded main session or an observer: not the agent's own work.
+                return nil
+            case "dream", "auto-mode scan", "auto_mode_scan", "memory import", "local_memory_import":
+                // Claude Code's own housekeeping: it never wakes the agent, so nothing waits for it.
+                return nil
+            case nil:
+                return nil
+            default:
+                return .other
+            }
+        }
+
+        /// Whether a subagent entry is an observer: it watches an agent's turns and never wakes it, so
+        /// nothing waits for it.
+        private static func isObserver(_ task: KeyedDecodingContainer<AnyKey>, agentType: String?) -> Bool {
+            // The entry has no flag for it; an observer's description is `<agent_type>@<observed agent>`.
+            guard let agentType, let description = task.lenient(String.self, "description") else { return false }
+            return description.hasPrefix(agentType + "@")
         }
 
         /// Any JSON value, read only to move past it.

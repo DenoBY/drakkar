@@ -18,12 +18,14 @@ extension GitWorktreeManager {
                     continue
                 }
                 // A workspace without a marker has nowhere to keep a block; one with a block keeps it.
-                guard var marker, marker.ports == nil else { continue }
+                guard let marker, marker.ports == nil else { continue }
                 guard let block = await allocatePorts(for: [project], layout: layout) else { break }
-                marker.ports = block
                 do {
-                    try await markers.write(marker, in: worktree)
-                    given[worktree] = block
+                    // Only the block is written: the rest may have changed since the read.
+                    let written = try await markers.update(in: worktree) { $0.ports = block }
+                    if written?.ports == block {
+                        given[worktree] = block
+                    }
                 } catch {
                     Self.logPortsFailure("Writing the ports into a marker", error)
                 }

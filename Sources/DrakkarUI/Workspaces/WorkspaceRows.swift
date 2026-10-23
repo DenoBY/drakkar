@@ -201,7 +201,7 @@ package final class WorkspaceRowView: Surface {
         alphaValue = content.elsewhere == nil ? 1 : RowMetrics.elsewhereOpacity
         chip.isHidden = content.diff == nil || content.elsewhere != nil
         if let diff = content.diff {
-            chip.show(additions: diff.additions, deletions: diff.deletions, muted: content.isCurrent)
+            chip.show(additions: diff.additions, deletions: diff.deletions)
         }
         toolTip = content.hint
         needsLayout = true

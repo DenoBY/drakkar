@@ -448,7 +448,7 @@ package final class DiffStatChip: Surface {
     package var onPress: (() -> Void)?
     private let label = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textBody)
 
-    /// Creates an empty chip; set the counts with ``show(additions:deletions:muted:)``.
+    /// Creates an empty chip; set the counts with ``show(additions:deletions:)``.
     package init() {
         super.init(border: Theme.Color.borderControl, cornerRadius: DesignTokens.Radius.xs)
         addSubview(label)
@@ -466,12 +466,11 @@ package final class DiffStatChip: Surface {
     /// - Parameters:
     ///   - additions: Lines added.
     ///   - deletions: Lines removed.
-    ///   - muted: Both counts in body colour, as on the selected row.
-    package func show(additions: Int, deletions: Int, muted: Bool) {
+    package func show(additions: Int, deletions: Int) {
         let text = NSMutableAttributedString()
         let font = DesignTokens.Text.monoSmall.nsFont
-        let add = muted ? Theme.Color.textBody : Theme.Color.statusDone
-        let del = muted ? Theme.Color.textBody : Theme.Color.statusError
+        let add = Theme.Color.statusDone
+        let del = Theme.Color.statusError
         if additions == 0 && deletions == 0 {
             text.append(NSAttributedString(string: "±0", attributes: [.font: font, .foregroundColor: add.nsColor]))
         } else {

@@ -16,14 +16,30 @@ struct GitFormatTests {
             Ref(name: "v1", kind: .tag),
         ]
         #expect(
-            RefChip.chips(for: refs, remotes: ["origin"]).map(\.text) == ["origin & ghostty-pin", "origin/main", "v1"]
+            RefChip.chips(for: refs, remotes: ["origin"]) == [
+                RefChip(name: "ghostty-pin", kind: .twin),
+                RefChip(name: "origin/main", kind: .remote),
+                RefChip(name: "v1", kind: .tag),
+            ]
         )
     }
 
-    @Test("The checked-out branch keeps its own chip")
+    @Test("The checked-out branch keeps its own chip, shared with its remote twin; a detached HEAD stays alone")
     func headChip() {
         let refs = [Ref(name: "main", kind: .head), Ref(name: "HEAD", kind: .head)]
-        #expect(RefChip.chips(for: refs, remotes: ["origin"]).map(\.text) == ["main", "HEAD"])
+        #expect(
+            RefChip.chips(for: refs, remotes: ["origin"]) == [
+                RefChip(name: "main", kind: .local), RefChip(name: "HEAD", kind: .local),
+            ]
+        )
+        let tracked = [Ref(name: "main", kind: .head), Ref(name: "origin/main", kind: .remote)]
+        #expect(RefChip.chips(for: tracked, remotes: ["origin"]) == [RefChip(name: "main", kind: .twin)])
+        let detached = [Ref(name: "HEAD", kind: .head), Ref(name: "origin/HEAD", kind: .remote)]
+        #expect(
+            RefChip.chips(for: detached, remotes: ["origin"]) == [
+                RefChip(name: "HEAD", kind: .local), RefChip(name: "origin/HEAD", kind: .remote),
+            ]
+        )
     }
 
     @Test("Dates read Today, Yesterday, or the day and time")

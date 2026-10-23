@@ -297,6 +297,13 @@ final class FakeWorktrees: WorktreeManager, Sendable {
 
     func renameMarkerBranch(_ old: String, to branch: String, of worktree: URL) async throws {}
 
+    /// The pane and the session each `setRequester` call wrote, by worktree.
+    let requesters = Mutex<[URL: (paneID: String, sessionID: String)]>([:])
+
+    func setRequester(paneID: String, sessionID: String, of worktree: URL) async throws {
+        requesters.withLock { $0[worktree] = (paneID, sessionID) }
+    }
+
     /// The worktrees each `assignPorts` call was asked about, in order.
     let portRuns = Mutex<[[URL]]>([])
 

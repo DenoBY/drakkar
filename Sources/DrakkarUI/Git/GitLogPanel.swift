@@ -10,9 +10,11 @@ private enum LogPanelMetrics {
     static let treeIndent: CGFloat = 16
     static let treeIcon: CGFloat = 13
     static let treeChevron: CGFloat = 10
-    /// The filter bar: 34 tall, `padding: 0 8px`, chips 4 apart, text field 110 to 220 wide.
+    /// The filter bar: 34 tall per line, `padding: 0 8px`, chips 4 apart both ways, text field 110 to 220 wide.
     static let filterBar: CGFloat = 34
     static let filterGap: CGFloat = 4
+    /// Least room between the last chip and the count of matching commits.
+    static let countGap: CGFloat = 8
     static let searchMinimum: CGFloat = 110
     static let searchMaximum: CGFloat = 220
     static let searchHeight: CGFloat = 26
@@ -818,9 +820,9 @@ final class GitLogPanel: FlippedView {
             height: height - Dims.treePadding * 2
         )
         tree.resize(width: treeScroll.contentSize.width)
-        bar.frame = NSRect(x: logX, y: top, width: logWidth, height: Dims.filterBar)
-        layoutBar(width: logWidth)
-        let tableY = top + Dims.filterBar + Dims.tableTop
+        let barHeight = layoutBar(width: logWidth)
+        bar.frame = NSRect(x: logX, y: top, width: logWidth, height: barHeight)
+        let tableY = top + barHeight + Dims.tableTop
         tableScroll.frame = NSRect(x: logX, y: tableY, width: logWidth, height: max(0, bounds.height - tableY))
         table.resize()
         noMatch.frame = NSRect(x: logX, y: tableY, width: logWidth, height: Dims.emptyRow)
@@ -840,23 +842,84 @@ final class GitLogPanel: FlippedView {
         details.resize(width: detailsScroll.contentSize.width)
     }
 
-    private func layoutBar(width: CGFloat) {
-        typealias Dims = LogPanelMetrics
+    /// Places the search, the chips and the count in the bar; returns the bar's height.
+    private func layoutBar(width: CGFloat) -> CGFloat {
         let chips = [branchChip, userChip, dateChip, pathsChip]
-        let chipsWidth = chips.reduce(0) { $0 + $1.fittingWidth + Dims.filterGap }
-        let countWidth = count.stringValue.isEmpty ? 0 : count.fittingWidth + DesignTokens.Space.s8
+        let frames = Self.filterBar(
+            width: width,
+            chips: chips.map(\.fittingWidth),
+            count: count.stringValue.isEmpty ? nil : count.fittingWidth
+        )
+        search.frame = frames.search
+        for (chip, frame) in zip(chips, frames.chips) { chip.frame = frame }
+        if let line = frames.count {
+            bar.place(count, x: line.minX, top: line.minY, height: line.height, width: line.width)
+        }
+        return frames.height
+    }
+
+    /// Frames of the filter bar's parts in a log `width` wide, and the bar's height.
+    struct FilterBarFrames: Equatable {
+        var search: NSRect
+        var chips: [NSRect]
+        /// The count of matching commits, flush right on its line; `nil` while no filter is set.
+        var count: NSRect?
+        var height: CGFloat
+    }
+
+    /// Lays out the filter bar as a wrapping row: the search gives up room down to its least width, then
+    /// the chips and the count that still do not fit move to lines below, so none reaches the details.
+    ///
+    /// - Parameters:
+    ///   - width: The log column's width.
+    ///   - chips: The chips' fitting widths, in order.
+    ///   - count: The count's fitting width, `nil` without a count.
+    /// - Returns: Frames in the bar's flipped coordinates and its height, 34 per line.
+    static func filterBar(width: CGFloat, chips: [CGFloat], count: CGFloat?) -> FilterBarFrames {
+        typealias Dims = LogPanelMetrics
         let pad = DesignTokens.Space.s8
-        let searchWidth = max(Dims.searchMinimum, min(Dims.searchMaximum, width - pad * 2 - chipsWidth - countWidth))
-        let top = (Dims.filterBar - Dims.searchHeight) / 2
-        search.frame = NSRect(x: pad, y: top, width: searchWidth, height: Dims.searchHeight)
-        var x = pad + searchWidth + Dims.filterGap
-        for chip in chips {
-            chip.frame = NSRect(x: x, y: top, width: chip.fittingWidth, height: Dims.chipHeight)
-            x += chip.fittingWidth + Dims.filterGap
+        let inner = max(0, width - pad * 2)
+        let searchLeast = min(Dims.searchMinimum, inner)
+        // The line of each chip, then of the count, with the search at its least width on line 0.
+        let items =
+            chips.map { (width: min($0, inner), gap: Dims.filterGap) }
+            + (count.map { [(width: min($0, inner), gap: Dims.countGap)] } ?? [])
+        var lineOf: [Int] = []
+        var line = 0
+        var used = searchLeast
+        for item in items {
+            if used + item.gap + item.width > inner {
+                line += 1
+                used = item.width
+            } else {
+                used += item.gap + item.width
+            }
+            lineOf.append(line)
         }
-        if countWidth > 0 {
-            bar.place(count, x: width - pad - count.fittingWidth, height: Dims.filterBar - 1, width: count.fittingWidth)
+        // The search takes back what its line has left, up to its widest.
+        let firstLine = zip(items, lineOf).filter { $0.1 == 0 }.reduce(searchLeast) { $0 + $1.0.gap + $1.0.width }
+        let searchWidth = min(Dims.searchMaximum, searchLeast + max(0, inner - firstLine))
+        let margin = (Dims.filterBar - Dims.chipHeight) / 2
+        let pitch = Dims.chipHeight + Dims.filterGap
+        var frames = FilterBarFrames(
+            search: NSRect(x: pad, y: margin, width: searchWidth, height: Dims.searchHeight),
+            chips: [],
+            count: nil,
+            height: Dims.filterBar + CGFloat(line) * pitch
+        )
+        var x = pad + searchWidth
+        for (index, item) in items.enumerated() {
+            let isFirst = lineOf[index] > 0 && (index == 0 || lineOf[index - 1] != lineOf[index])
+            x = isFirst ? pad : x + item.gap
+            let y = margin + CGFloat(lineOf[index]) * pitch
+            if index < chips.count {
+                frames.chips.append(NSRect(x: x, y: y, width: item.width, height: Dims.chipHeight))
+                x += item.width
+            } else {
+                frames.count = NSRect(x: width - pad - item.width, y: y, width: item.width, height: Dims.chipHeight)
+            }
         }
+        return frames
     }
 }
 

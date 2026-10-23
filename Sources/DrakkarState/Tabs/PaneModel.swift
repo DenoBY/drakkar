@@ -299,8 +299,9 @@ nonisolated extension AgentStatus {
         case .idle: "idle"
         case .working: "working"
         case .needsYou: "needs you"
-        case .waiting(let agents, let workspaces):
-            (["waiting"] + Self.count(agents, "agent") + Self.count(workspaces, "workspace")).joined(separator: " · ")
+        case .waiting(let agents, let tasks, let workspaces):
+            (["waiting"] + Self.count(agents, "agent") + tasks.kinds.flatMap { Self.count(tasks[$0], $0.noun) }
+                + Self.count(workspaces, "workspace")).joined(separator: " · ")
         case .done: "done"
         case .error: "error"
         case .exited: "exited"
@@ -314,8 +315,8 @@ nonisolated extension AgentStatus {
         count == 0 ? [] : ["\(count) \(noun)\(count == 1 ? "" : "s")"]
     }
 
-    /// True while the agent works, waits for an answer, for its background subagents or for the
-    /// workspaces it created: merging or deleting its folder would cut that short.
+    /// True while the agent works, waits for an answer, for its background subagents or other tasks, or
+    /// for the workspaces it created: merging or deleting its folder would cut that short.
     package var isBusy: Bool {
         switch self {
         case .working, .needsYou, .waiting: true
@@ -325,8 +326,15 @@ nonisolated extension AgentStatus {
 
     /// True while the agent's turn is over and only workspaces it created still work.
     package var waitsOnlyForWorkspaces: Bool {
-        if case .waiting(agents: 0, workspaces: let workspaces) = self { return workspaces > 0 }
+        if case .waiting(agents: 0, let tasks, let workspaces) = self { return tasks.isEmpty && workspaces > 0 }
         return false
+    }
+
+    /// The background tasks of an agent whose turn is over, when they are all it waits for: no subagent,
+    /// no workspace; `nil` otherwise.
+    var onlyBackgroundTasks: BackgroundTaskCounts? {
+        guard case .waiting(agents: 0, let tasks, workspaces: 0) = self, !tasks.isEmpty else { return nil }
+        return tasks
     }
 
     /// True when closing the agent would interrupt it: it is busy with more than the workspaces it
@@ -341,7 +349,7 @@ nonisolated extension AgentStatus {
         guard count > 0 else { return self }
         switch self {
         case .done: return .waiting(agents: 0, workspaces: count)
-        case .waiting(let agents, _): return .waiting(agents: agents, workspaces: count)
+        case .waiting(let agents, let tasks, _): return .waiting(agents: agents, tasks: tasks, workspaces: count)
         default: return self
         }
     }

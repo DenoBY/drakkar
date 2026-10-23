@@ -99,7 +99,8 @@ package final class FilterChip: ClickableSurface {
         place(label, x: x, height: bounds.height, width: label.fittingWidth)
         x += label.fittingWidth + DesignTokens.Space.s4
         if !value.isHidden {
-            let width = min(value.fittingWidth, Dims.valueMaxWidth)
+            // A chip narrower than it fits, in a narrow log, cuts its value.
+            let width = max(0, min(value.fittingWidth, Dims.valueMaxWidth) - max(0, fittingWidth - bounds.width))
             place(value, x: x, height: bounds.height, width: width)
             x += width + DesignTokens.Space.s4
         }

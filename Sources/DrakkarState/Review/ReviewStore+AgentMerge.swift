@@ -180,16 +180,27 @@ extension ReviewStore {
 
     /// Why `merge_workspace` leaves `workspace` alone while its agents are busy with `statuses`.
     private static func busyRefusal(of workspace: WorkspaceModel, statuses: [AgentStatus]) -> String {
+        let tasks = statuses.compactMap(\.onlyBackgroundTasks)
+        if !tasks.isEmpty, tasks.count == statuses.count {
+            return "\(workspace.name)'s agent still runs \(backgroundPhrase(tasks.reduce(BackgroundTaskCounts(), +)))."
+        }
         guard statuses.allSatisfy(\.waitsOnlyForWorkspaces) else {
             return "\(workspace.name)'s agent is still working."
         }
         // Each child holds one agent only, so the agents' counts add up to the workspaces they wait for.
         let workspaces = statuses.reduce(0) { sum, status in
-            guard case .waiting(_, let count) = status else { return sum }
+            guard case .waiting(_, _, let count) = status else { return sum }
             return sum + count
         }
         let count = workspaces == 1 ? "1 workspace" : "\(workspaces) workspaces"
         return "\(workspace.name)'s agent is waiting for \(count)."
+    }
+
+    /// `a background shell`, `2 background shells`, or `3 background tasks` for tasks of several kinds.
+    private static func backgroundPhrase(_ tasks: BackgroundTaskCounts) -> String {
+        let kinds = tasks.kinds
+        let noun = kinds.count == 1 ? kinds[0].noun : BackgroundTaskKind.other.noun
+        return tasks.total == 1 ? "a background \(noun)" : "\(tasks.total) background \(noun)s"
     }
 
     /// The Review dialog open about `workspace`, `Merge` or `Delete`; `nil` when none is.

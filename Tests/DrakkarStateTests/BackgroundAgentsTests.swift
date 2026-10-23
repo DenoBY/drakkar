@@ -272,6 +272,22 @@ struct BackgroundAgentsTests {
         #expect(older.backgroundAgents == nil)
     }
 
+    @Test("A running observer in background_tasks is not waited for: the agent is done")
+    func observerNotCounted() async throws {
+        let observer =
+            #"{"id":"a9","type":"subagent","status":"running","description":"reviewer@main","agent_type":"reviewer"}"#
+        let subagent =
+            #"{"id":"a1","type":"subagent","status":"running","description":"Write tests","agent_type":"general-purpose"}"#
+        let both = try HookEvent(json: Data(Real.stop(tasks: "[\(observer),\(subagent)]").utf8))
+        #expect(both.backgroundAgents == ["a1"])
+
+        let agent = try await agent()
+        try agent.post(Real.prompt())
+        try agent.post(Real.stop(tasks: "[\(observer)]"))
+        #expect(agent.pane.status == .done)
+        #expect(await eventually { agent.posted == ["Finished"] })
+    }
+
     @Test("Real payloads: no source on prompts, background_tasks on stops; one Finished, the wake-ups keep the count")
     func realPayloads() async throws {
         let agent = try await agent()

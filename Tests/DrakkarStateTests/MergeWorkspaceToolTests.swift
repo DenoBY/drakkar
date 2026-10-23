@@ -215,6 +215,67 @@ struct MergeWorkspaceToolTests {
         #expect(read("work.txt", in: fixture.repo) == nil)
     }
 
+    @Test("A workspace whose agent still runs a background shell is not merged; the answer and notice say what runs")
+    func refusedWhileItsAgentRunsBackgroundTasks() async throws {
+        let fixture = try await fixture()
+        let app = fixture.disk.app
+        let shell = #"{"id":"b1","type":"shell","status":"running","description":"checks","command":"make"}"#
+        let server = #"{"id":"b2","type":"shell","status":"running","description":"server","command":"npm run dev"}"#
+        let monitor = #"{"id":"m1","type":"monitor","status":"running","description":"logs"}"#
+        let subagent = #"{"id":"a1","type":"subagent","status":"running","description":"Docs"}"#
+        let name = fixture.workspace.name
+        let cases = [
+            ([shell], "\(name)'s agent still runs a background shell."),
+            ([shell, server], "\(name)'s agent still runs 2 background shells."),
+            ([shell, server, monitor], "\(name)'s agent still runs 3 background tasks."),
+            ([subagent, shell], "\(name)'s agent is still working."),
+        ]
+        for (tasks, reason) in cases {
+            app.handle(HookEvent(name: .userPromptSubmit, sessionID: "ws", agentID: fixture.ownAgent))
+            let stop =
+                #"{"hook_event_name":"Stop","session_id":"ws","stop_hook_active":false,"#
+                + #""background_tasks":[\#(tasks.joined(separator: ","))]}"#
+            app.handle(try HookEvent(json: Data(stop.utf8), agentID: fixture.ownAgent))
+            let result = await merge(fixture, ["workspace": .string(fixture.name), "delete": true])
+            #expect(result.isError)
+            #expect(result.text == "Not merged: \(reason)")
+            #expect(fixture.review.notice == .failure(title: "\(fixture.name) not merged", detail: reason))
+        }
+        #expect(read("work.txt", in: fixture.repo) == nil)
+
+        // The shell is done: woken by its result, the agent ends its turn with nothing in flight.
+        let done = #"{"hook_event_name":"Stop","session_id":"ws","stop_hook_active":false,"background_tasks":[]}"#
+        app.handle(try HookEvent(json: Data(done.utf8), agentID: fixture.ownAgent))
+        let merged = await merge(fixture, ["workspace": .string(fixture.name)])
+        #expect(!merged.isError, "\(merged.text)")
+    }
+
+    @Test("Deleting its own workspace waits for the agent's background shell: its result wakes the agent")
+    func ownDeleteAfterBackgroundShell() async throws {
+        let fixture = try await fixture()
+        let agent = fixture.ownAgent
+        let app = fixture.disk.app
+        func post(_ json: String) throws {
+            app.handle(try HookEvent(json: Data(json.utf8), agentID: agent))
+        }
+        let session = #""session_id":"ws","cwd":"/tmp/ws""#
+        let running = #"[{"id":"b1","type":"shell","status":"running","description":"checks","command":"make"}]"#
+        try post(#"{"hook_event_name":"UserPromptSubmit",\#(session),"prompt":"merge it once the checks pass"}"#)
+        let result = await merge(fixture, ["delete": true], by: agent)
+        #expect(result.text.contains("Deleted when this turn ends."), "\(result.text)")
+        try post(#"{"hook_event_name":"Stop",\#(session),"stop_hook_active":false,"background_tasks":\#(running)}"#)
+        // Longer than the turn's settle: the deletion would have run by now.
+        try await Task.sleep(for: ReviewStore.turnSettle + .milliseconds(500))
+        #expect(fixture.disk.exists(fixture.workspace.path))
+        #expect(fixture.review.deferredDeletes[agent] != nil)
+
+        let wakeUp = #"<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n</task-notification>"#
+        try post(#"{"hook_event_name":"UserPromptSubmit",\#(session),"prompt":"\#(wakeUp)"}"#)
+        #expect(fixture.review.deferredDeletes[agent] != nil)
+        try post(#"{"hook_event_name":"Stop",\#(session),"stop_hook_active":false,"background_tasks":[]}"#)
+        #expect(await eventuallyOnDisk { !fixture.disk.exists(fixture.workspace.path) })
+    }
+
     @Test("Deleting its own workspace waits for the workspaces its agent created too, then runs")
     func ownDeleteAfterChildWorkspaces() async throws {
         let fixture = try await fixture()

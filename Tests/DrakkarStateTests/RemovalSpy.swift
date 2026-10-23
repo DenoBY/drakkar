@@ -113,6 +113,10 @@ final class RemovalSpy: WorktreeManager {
         try await inner.renameMarkerBranch(old, to: branch, of: worktree)
     }
 
+    func setRequester(paneID: String, sessionID: String, of worktree: URL) async throws {
+        try await inner.setRequester(paneID: paneID, sessionID: sessionID, of: worktree)
+    }
+
     func assignPorts(to worktrees: [URL], in project: URL, layout: WorktreeLayout) async -> [URL: PortBlock] {
         await inner.assignPorts(to: worktrees, in: project, layout: layout)
     }

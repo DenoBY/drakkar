@@ -58,9 +58,10 @@ package enum AgentStatus: Sendable, Hashable, Codable {
     case idle
     case working
     case needsYou
-    /// The agent ended its turn (`Stop`) while this many of its background subagents still run, and
-    /// this many workspaces it created still work: `waiting · 2 agents · 1 workspace`, no notice yet.
-    case waiting(agents: Int, workspaces: Int = 0)
+    /// The agent ended its turn (`Stop`) while this many of its background subagents and these other
+    /// background tasks still run, and this many workspaces it created still work:
+    /// `waiting · 2 agents · 1 shell · 1 workspace`, no notice yet.
+    case waiting(agents: Int, tasks: BackgroundTaskCounts = BackgroundTaskCounts(), workspaces: Int = 0)
     case done
     case error
     case exited(code: Int32)

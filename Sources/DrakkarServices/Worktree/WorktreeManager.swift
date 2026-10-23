@@ -600,6 +600,16 @@ package protocol WorktreeManager: Sendable {
     /// - Throws: `GitError` when git cannot locate the gitdir, `WorktreeError` when the marker cannot be written.
     func renameMarkerBranch(_ old: String, to branch: String, of worktree: URL) async throws
 
+    /// Writes the pane and the session of the agent that asked for a child workspace into its marker, once
+    /// that agent is on another session; a worktree without a marker is left alone.
+    ///
+    /// - Parameters:
+    ///   - paneID: The agent's pane (`DRAKKAR_AGENT_ID`).
+    ///   - sessionID: The agent's session now.
+    ///   - worktree: The worktree folder; it must exist, since git locates the gitdir from it.
+    /// - Throws: `GitError` when git cannot locate the gitdir, `WorktreeError` when the marker cannot be written.
+    func setRequester(paneID: String, sessionID: String, of worktree: URL) async throws
+
     // MARK: - Ports
 
     /// Gives each workspace whose marker has no block of ports one and writes it into the marker.
