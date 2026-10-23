@@ -139,7 +139,6 @@ struct WorkspaceSettingsView: View {
                     .contentShape(Rectangle())
             }
             .settingsButtonStyle()
-            .help("Drops your edits and shows the settings from the file")
         }
         .padding(.horizontal, DesignTokens.Space.s16)
         .padding(.vertical, DesignTokens.Space.s8)
@@ -247,7 +246,6 @@ struct WorkspaceSettingsView: View {
             }
             .settingsButtonStyle(enabled: canAllow)
             .disabled(!canAllow)
-            .help("Runs them in new workspaces from now on, without asking")
             Spacer(minLength: 0)
         }
         .font(fonts.small)
@@ -400,7 +398,6 @@ struct WorkspaceSettingsView: View {
                         .contentShape(Rectangle())
                     }
                     .settingsButtonStyle()
-                    .help("Pick an untracked file or folder of the project")
                 } else if rows.isEmpty {
                     Text("Nothing is copied.")
                         .font(fonts.small)
@@ -545,7 +542,6 @@ struct WorkspaceSettingsView: View {
                     Text("Revoke").foregroundStyle(Theme.Color.accentText.color)
                 }
                 .settingsButtonStyle()
-                .help("Stops this project's language servers; Files asks again before starting them")
                 Spacer(minLength: 0)
             }
             .font(fonts.field)
@@ -631,6 +627,5 @@ struct WorkspaceSettingsView: View {
             .contentShape(Rectangle())
         }
         .settingsButtonStyle()
-        .help("Opens a claude tab that sets up workspaces and saves them through Drakkar")
     }
 }

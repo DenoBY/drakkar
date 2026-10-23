@@ -51,7 +51,6 @@ struct SettingsRootView: View {
                 focus: $searchFocused
             )
             .disabled(model.isDialogShown)
-            .help("Finds settings on every page: matching sections stay in the list, matching rows are highlighted")
             .padding(.bottom, DesignTokens.Space.s8)
             ForEach(model.visiblePages) { page in
                 NavItem(page: page, isCurrent: page == model.page, count: model.matchCount(on: page)) {

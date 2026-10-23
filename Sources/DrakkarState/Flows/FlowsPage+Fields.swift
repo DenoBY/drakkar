@@ -78,25 +78,16 @@ extension FlowsPage {
                 help: "When claude wants to stop and files changed."
             )
         case .event:
-            return FlowFieldWords(
-                hint: "Drakkar’s own events are marked: a hook there would fight Drakkar.",
-                help: "Any Claude Code hook event."
-            )
+            return FlowFieldWords(hint: "Drakkar’s own events are marked: a hook there would fight Drakkar.")
         case .matcher:
-            return FlowFieldWords(
-                hint: "A tool name, auto or manual for compaction…; empty — always.",
-                help: "What the event is filtered on."
-            )
+            return FlowFieldWords(hint: "A tool name, auto or manual for compaction…; empty — always.")
         case .hook:
             return FlowFieldWords(
                 hint: "Drakkar passes it to Claude Code as it is.",
                 help: "As in Claude Code settings: command, http, mcp_tool, prompt or agent."
             )
         case .files:
-            return FlowFieldWords(
-                hint: "Claude may use the files next to SKILL.md.",
-                help: "A skill folder: claude reads SKILL.md when the task fits."
-            )
+            return FlowFieldWords(hint: "Claude may use the files next to SKILL.md.")
         case .set:
             return FlowFieldWords(help: "None — the line sits in its group; a set — it moves there.")
         }

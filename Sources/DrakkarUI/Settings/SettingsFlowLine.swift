@@ -58,11 +58,7 @@ struct FlowLineRow: View {
                 .settingsButtonStyle(enabled: !isWaiting)
                 .disabled(isWaiting)
                 .frame(width: FlowsSettingsMetrics.switchColumn, height: FlowsSettingsMetrics.rowMinHeight)
-                .help(
-                    isWaiting
-                        ? FlowsPage.waitingSwitchHelp(waitReason)
-                        : isOn ? (isLit ? "Turn off; it stays in the flow" : offHelp) : "Turn on"
-                )
+                .help(isWaiting ? FlowsPage.waitingSwitchHelp(waitReason) : isOn && !isLit ? offHelp ?? "" : "")
                 .accessibilityLabel(title.isEmpty ? "New line" : title)
                 .accessibilityAddTraits(.isToggle)
                 .accessibilityValue(isOn ? "on" : "off")
@@ -106,7 +102,6 @@ struct FlowLineRow: View {
                         .help(detail)
                     if isWaiting {
                         SettingsLink(title: "Allow") { actions.allow(line) }
-                            .help("Turns it on: Drakkar will run this command in every project with this flow")
                             .fixedSize()
                     }
                 }
@@ -150,10 +145,11 @@ struct FlowLineRow: View {
     }
 
     /// Why a line that is on does nothing.
-    private var offHelp: String {
+    /// Why a line that is on does nothing; `nil` when the switch says it all.
+    private var offHelp: String? {
         if case .roleDone = line.kind { return "Its role is off; turn off this line too" }
         return line.set.map { flow.set($0) == nil ? "Its set \($0) is not in this flow" : "Its set is off" }
-            .map { $0 + "; turn off this line too" } ?? "Turn off; it stays in the flow"
+            .map { $0 + "; turn off this line too" }
     }
 
     private var titleColor: RGBA {
@@ -396,7 +392,6 @@ private struct FlowLineEditor: View {
                         SettingsLink(title: "Reveal in Finder") {
                             model.reveal(folder.appending(path: flow.slug).appending(path: flow.itemPath(of: current)))
                         }
-                        .help("The skill’s folder: SKILL.md and the files next to it")
                     }
                 }
                 // Symlinks are not part of the skill: say which were left out.
@@ -422,7 +417,6 @@ private struct FlowLineEditor: View {
                     SettingsLink(title: "Reveal in Finder") {
                         model.reveal(folder.appending(path: flow.slug).appending(path: flow.filePath(of: current)))
                     }
-                    .help("The skill’s file: its header and its SKILL.md text")
                 }
             }
             .padding(.top, SettingsMetrics.labelTop)
@@ -694,7 +688,6 @@ private struct FlowLineEditor: View {
                     .contentShape(Rectangle())
                 }
                 .settingsButtonStyle()
-                .help("Earlier versions of this line; one brings it back")
                 .settingsMenu(isOpen: model.openMenu == Menu.history, below: FlowsSettingsMetrics.actionHeight) {
                     SettingsMenu(items: historyItems, width: FlowsSettingsMetrics.historyWidth, pick: restoreVersion)
                 }
@@ -710,13 +703,12 @@ private struct FlowLineEditor: View {
                     Text("Revert").font(fonts.small).foregroundStyle(Theme.Color.textBody.color)
                 }
                 .settingsButtonStyle()
-                .help("Back to how it was when you opened it")
             }
             Button(action: remove) {
                 Text("Delete").font(fonts.small).foregroundStyle(Theme.Color.statusError.color)
             }
             .settingsButtonStyle()
-            .help("Gone from this flow; its text stays in History")
+            .help("Its text stays in History")
             Button {
                 model.openMenu = nil
                 state.open(nil)
@@ -733,7 +725,6 @@ private struct FlowLineEditor: View {
                     .contentShape(Rectangle())
             }
             .settingsButtonStyle()
-            .help("Closes it; changes are already saved")
         }
     }
 
@@ -759,7 +750,6 @@ private struct FlowLineEditor: View {
             label: FlowsPage.summary(of: current),
             note: "now",
             monoNote: true,
-            help: "Now",
             isTicked: true,
             isSelected: true
         )
@@ -770,7 +760,6 @@ private struct FlowLineEditor: View {
                     label: entry.line.map(FlowsPage.summary(of:)) ?? "A version that no longer reads",
                     note: entry.date.map { $0.formatted(.dateTime.month(.abbreviated).day().hour().minute()) },
                     monoNote: true,
-                    help: "Brings this back",
                     isTicked: false,
                     isEnabled: entry.line != nil
                 )
