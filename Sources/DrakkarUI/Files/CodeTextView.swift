@@ -671,8 +671,10 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
     }
 
     override func mouseMoved(with event: NSEvent) {
-        super.mouseMoved(with: event)
         isMouseOverText = receivesMouse(at: event.locationInWindow)
+        // NSTextView sets the I-beam on every move, also under a control or dialog on top, which
+        // sets its own cursor only as the mouse enters it.
+        if isMouseOverText { super.mouseMoved(with: event) }
         reportHover(flags: event.modifierFlags)
         setTextCursor(at: event.locationInWindow)
     }

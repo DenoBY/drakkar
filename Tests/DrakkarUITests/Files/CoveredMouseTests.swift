@@ -4,7 +4,7 @@ import Testing
 @testable import DrakkarUI
 
 @MainActor
-@Suite("Editor and diff under a dialog")
+@Suite("Editor, diff and transcript under a dialog or a floating control")
 struct CoveredMouseTests {
     private let window: NSWindow = {
         let window = NSWindow(
@@ -63,6 +63,36 @@ struct CoveredMouseTests {
         host.present(dialog, scrim: true, dismissOnOutsideClick: nil)
         #expect(try cursorAfterMove(over: editor, to: NSPoint(x: 300, y: 200)) != NSCursor.iBeam)
         #expect(try cursorAfterMove(over: editor, to: NSPoint(x: 50, y: 50)) != NSCursor.iBeam)
+    }
+
+    @Test("Over a control floating on the editor a move keeps its pointing hand")
+    func underFloatingControl() throws {
+        let editor = try editor()
+        let control = Surface()
+        control.showsPointingHand = true
+        control.frame = NSRect(x: 100, y: 10, width: 60, height: 30)
+        try #require(window.contentView).addSubview(control)
+        NSCursor.pointingHand.set()
+        editor.mouseMoved(with: try moved(to: NSPoint(x: 130, y: 375)))
+        #expect(NSCursor.current == NSCursor.pointingHand)
+    }
+
+    @Test("Over a dialog a move in a transcript leaves the cursor alone")
+    func transcriptUnderDialog() throws {
+        let content = try #require(window.contentView)
+        let document = TranscriptDocument(builder: TranscriptBlockBuilder())
+        let canvas = TranscriptCanvas(document: document, style: TranscriptStyle())
+        canvas.frame = content.bounds
+        content.addSubview(canvas)
+        NSCursor.iBeam.set()
+        canvas.mouseMoved(with: try moved(to: NSPoint(x: 300, y: 200)))
+        #expect(NSCursor.current == NSCursor.arrow)
+        let host = try #require(OverlayHost.of(window))
+        let dialog = NSView(frame: NSRect(x: 200, y: 150, width: 200, height: 100))
+        host.present(dialog, scrim: true, dismissOnOutsideClick: nil)
+        NSCursor.iBeam.set()
+        canvas.mouseMoved(with: try moved(to: NSPoint(x: 300, y: 200)))
+        #expect(NSCursor.current == NSCursor.iBeam)
     }
 
     @Test("A move in a diff under a dialog reaches it as the mouse leaving")
