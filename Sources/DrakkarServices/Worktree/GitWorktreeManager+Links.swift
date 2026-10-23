@@ -153,24 +153,22 @@ extension GitWorktreeManager {
     }
 
     package func setLinkID(_ id: UUID?, of worktree: URL) async throws {
-        guard var marker = try await markers.read(in: worktree), marker.linkID != id else { return }
-        marker.linkID = id
-        try await markers.write(marker, in: worktree)
+        try await markers.update(in: worktree) { $0.linkID = id }
     }
 
     package func renameMarkerBranch(_ old: String, to branch: String, of worktree: URL) async throws {
-        guard old != branch, var marker = try await markers.read(in: worktree), marker.branch == old else { return }
-        marker.branch = branch
-        try await markers.write(marker, in: worktree)
+        try await markers.update(in: worktree) { marker in
+            if marker.branch == old {
+                marker.branch = branch
+            }
+        }
     }
 
     package func setRequester(paneID: String, sessionID: String, of worktree: URL) async throws {
-        guard var marker = try await markers.read(in: worktree),
-            marker.paneID != paneID || marker.sessionID != sessionID
-        else { return }
-        marker.paneID = paneID
-        marker.sessionID = sessionID
-        try await markers.write(marker, in: worktree)
+        try await markers.update(in: worktree) { marker in
+            marker.paneID = paneID
+            marker.sessionID = sessionID
+        }
     }
 
     /// The typed name, checked in every member, or the next free one.
