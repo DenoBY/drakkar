@@ -258,15 +258,25 @@ package struct HookEvent: Sendable, Hashable {
         }
 
         /// The id of a task entry that is a subagent still running or about to; shells, monitors,
-        /// workflows and a backgrounded main session are not agents of the pane's agent.
+        /// workflows, a backgrounded main session and observers are not agents of the pane's agent.
         private static func runningSubagent(_ task: KeyedDecodingContainer<AnyKey>) -> String? {
+            let agentType = task.lenient(String.self, "agent_type")
             // `type` is a label (`subagent`), or the raw kind when Claude Code has no label for it.
             guard let id = task.lenient(String.self, "id"),
                 ["subagent", "local_agent"].contains(task.lenient(String.self, "type")),
                 ["running", "pending"].contains(task.lenient(String.self, "status")),
-                task.lenient(String.self, "agent_type") != "main-session"
+                agentType != "main-session",
+                !isObserver(task, agentType: agentType)
             else { return nil }
             return id
+        }
+
+        /// Whether a subagent entry is an observer: it watches an agent's turns and never wakes it, so
+        /// nothing waits for it.
+        private static func isObserver(_ task: KeyedDecodingContainer<AnyKey>, agentType: String?) -> Bool {
+            // The entry has no flag for it; an observer's description is `<agent_type>@<observed agent>`.
+            guard let agentType, let description = task.lenient(String.self, "description") else { return false }
+            return description.hasPrefix(agentType + "@")
         }
 
         /// Any JSON value, read only to move past it.
