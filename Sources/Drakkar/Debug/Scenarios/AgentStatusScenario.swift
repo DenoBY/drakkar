@@ -10,8 +10,8 @@ import Foundation
 /// with a blue ring, no notice; a subagent's question needs the user at once and its notice tells the
 /// question; one "Finished" when the last is done. That finish rings the status dot of its tab in the
 /// strip, of its row and of the project tab until a click opens the tab; a failure does the same, and Go
-/// to tab takes its ring off. An agent in sight that asks to run a command shows it after `needs you` in
-/// its pane's header. A failure out of sight whose agent works again loses its rings by itself.
+/// to tab takes its ring off. An agent in sight that asks to run a command shows only `needs you` in its
+/// pane's header, not the command. A failure out of sight whose agent works again loses its rings by itself.
 ///
 /// The stand-in claude sends no hooks: its agents' events are sent as the hook server hands them over.
 enum AgentStatusScenario {
@@ -26,8 +26,8 @@ enum AgentStatusScenario {
             + "no notice; one agent asks three questions — needs you at once, the notice says Asks you · the first +2; "
             + "the last one done — one Finished that rings its tab in the strip, its row and the project tab, × keeps "
             + "the rings, a click on the tab takes them off; a failure gives Failed · rate limit, Go to tab takes its "
-            + "rings off; the claude in sight asks to run cd <repo> && swift test — its header says needs you · swift "
-            + "test; tab 1 fails on a server error out of sight and works again — its rings go by themselves; ⇧⌘[ "
+            + "rings off; the claude in sight asks to run cd <repo> && swift test — its header says needs you, "
+            + "without the command; tab 1 fails on a server error out of sight and works again — its rings go by themselves; ⇧⌘[ "
             + "goes back to tab 1"
     ) { s in
         let repo = try await s.prepare("Make the repository backend on main") {
@@ -230,7 +230,8 @@ enum AgentStatusScenario {
         try await s.step("Look at the pane's header") {
         } expect: {
             _ = try s.ui.label("needs you", in: window)
-            _ = try s.ui.label("· swift test", in: window)
+            let asked = s.ui.labels("· swift test", in: window)
+            try s.check(asked.isEmpty, "the header does not repeat what the agent asks", got: "\(asked.count) labels")
             let bodies = s.app.store.notices.map(\.body)
             try s.check(bodies.isEmpty, "no notice for the tab in sight", got: "\(bodies)")
         }
