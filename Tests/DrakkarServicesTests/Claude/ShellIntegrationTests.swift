@@ -231,6 +231,23 @@ struct ShellIntegrationTests {
         #expect(missing.status == 127)
     }
 
+    @Test("A shim given its claude runs that one, with the hooks, though another claude is first on PATH")
+    func givenClaude() async throws {
+        let setup = try ShimSetup(claude: .home)
+        let decoy = try setup.temp.write("#!/bin/sh\nexit 3\n", to: "decoy bin/claude")
+        let decoyPath = decoy.path(percentEncoded: false)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: decoyPath)
+        let bins = [setup.integration.binDirectory, decoy.deletingLastPathComponent()]
+        let path = bins.map { $0.path(percentEncoded: false) }.joined(separator: ":") + ":/usr/bin:/bin"
+        let run = try await setup.run(["a"], environment: ["PATH": path], fake: .home)
+        #expect(run.arguments == ["--settings", setup.settingsFile, "a"])
+        #expect(run.environment["DRAKKAR_AGENT_ID"] == "pane-7")
+        #expect(run.status == 0)
+
+        let missing = try await setup.run(["b"], environment: ["PATH": path], fake: nil)
+        #expect(missing.status == 127)
+    }
+
     @Test("zsh in a pane defines claude, reads the user's startup files and gets its ZDOTDIR back")
     func zshStartup() async throws {
         let setup = try ShimSetup()
@@ -289,8 +306,8 @@ private struct ShimSetup {
     let home: URL
     let realBin: URL
 
-    /// Writes the shim; with `mcpConfig` it also adds Drakkar's MCP server.
-    init(mcpConfig: String? = nil) throws {
+    /// Writes the shim; with `mcpConfig` it also adds Drakkar's MCP server, with `claude` it runs that.
+    init(mcpConfig: String? = nil, claude: Place? = nil) throws {
         temp = try TempFolder()
         integration = ShellIntegration(folder: AppSupportFolder(url: temp.url.appending(path: "support")))
         endpoint = HookEndpoint(
@@ -304,8 +321,17 @@ private struct ShimSetup {
             endpoint: endpoint,
             settingsFile: URL(filePath: settingsFile),
             mcpConfigFile: mcpConfig.map { URL(filePath: $0) },
-            home: home
+            home: home,
+            claude: claude.map { fake(at: $0) }
         )
+    }
+
+    /// Where ``run(_:environment:fake:through:)`` puts the fake `claude` at `place`.
+    func fake(at place: Place) -> URL {
+        switch place {
+        case .path: realBin.appending(path: "claude")
+        case .home: home.appending(path: ".local/bin/claude")
+        }
     }
 
     /// A `claude` that writes its arguments and environment next to itself.

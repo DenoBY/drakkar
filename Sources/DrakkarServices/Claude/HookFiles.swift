@@ -26,13 +26,15 @@ package struct HookFiles: Sendable, Hashable {
     ///   - folder: Drakkar's Application Support folder.
     ///   - shim: Writes `bin/claude` for shell panes; `nil` writes none.
     ///   - home: The home folder whose install folders the shim tries when `claude` is not on `PATH`.
+    ///   - claude: The program the shim runs in place of the user's `claude`; `nil` looks for theirs.
     /// - Returns: The files written.
     /// - Throws: `PersistenceError` when the hook settings could not be written.
     package static func write(
         for endpoint: HookEndpoint,
         in folder: AppSupportFolder,
         shim: ShellIntegration?,
-        home: URL = FileManager.default.homeDirectoryForCurrentUser
+        home: URL = FileManager.default.homeDirectoryForCurrentUser,
+        claude: URL? = nil
     ) throws(PersistenceError) -> HookFiles {
         let settings = try HookSettings.write(for: endpoint, in: folder)
         var mcpConfig: URL?
@@ -42,7 +44,13 @@ package struct HookFiles: Sendable, Hashable {
             log.error("MCP config not written: \(String(describing: error), privacy: .private)")
         }
         do {
-            try shim?.writeShim(endpoint: endpoint, settingsFile: settings, mcpConfigFile: mcpConfig, home: home)
+            try shim?.writeShim(
+                endpoint: endpoint,
+                settingsFile: settings,
+                mcpConfigFile: mcpConfig,
+                home: home,
+                claude: claude
+            )
         } catch {
             // Shells still work; a claude typed there just runs without status.
             log.error("Claude shim not written: \(String(describing: error), privacy: .private)")
