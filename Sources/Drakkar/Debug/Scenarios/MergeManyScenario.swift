@@ -65,12 +65,17 @@ enum MergeManyScenario {
             }
         }
 
+        let file = "src/file-01.txt"
         try await s.step("Press ⌘3 (Review of the workspace)", within: .seconds(30)) {
             try s.user.press("3", .command, in: window)
         } expect: {
             try ScenarioCheckFailure.requireEqual(project.mode, .review, "the mode")
             let merge = try s.ui.button("Merge into main…", in: window)
             try s.check(merge.isEnabled, "Merge into main… enabled", got: "disabled")
+            // Merge into main… is on before Review has read the changes: the user waits for the files and
+            // the diff, which Return goes into.
+            _ = try s.ui.changedFileRow(file, in: window)
+            _ = try s.ui.diffView(in: window)
         }
         await s.shot("review", of: window)
 
@@ -85,7 +90,6 @@ enum MergeManyScenario {
             try requireFooterFits(in: window, s: s)
         }
 
-        let file = "src/file-01.txt"
         try await s.step("Click \(file) in CHANGED FILES, press Return twice: a note on the first line") {
             try s.user.press(try s.ui.changedFileRow(file, in: window))
             s.user.type("\n", in: window)
