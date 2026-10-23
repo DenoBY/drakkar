@@ -239,6 +239,8 @@ package struct RemovalStepResult: Sendable, Hashable {
         case failed(reason: String)
         /// The teardown command's outcome; anything but success counts as a failed step.
         case teardown(SetupOutcome)
+        /// The teardown is readied and waits for the purge of the trashed folder.
+        case teardownAtPurge
         /// The branch stays: it has commits that are not merged.
         case keptBranch(uniqueCommits: Int)
     }
@@ -265,7 +267,7 @@ package struct RemovalStepResult: Sendable, Hashable {
     /// True when the step did not do what it should have.
     package var failed: Bool {
         switch outcome {
-        case .done, .keptBranch:
+        case .done, .keptBranch, .teardownAtPurge:
             false
         case .failed:
             true
@@ -316,6 +318,10 @@ package struct TrashRequest: Sendable, Hashable {
     /// checks in the main checkout.
     package var branchCheckFolder: URL?
 
+    /// The deleted workspace's name in Drakkar's tools, kept with its teardown for the run log; `nil` names it
+    /// by its folder.
+    package var workspaceName: String?
+
     package init(root: URL?, batch: UUID, mergedInto: String? = nil, branchCheckFolder: URL? = nil) {
         self.root = root
         self.batch = batch
@@ -337,6 +343,7 @@ package struct RestoreFailure: Sendable, Hashable {
 
 /// A trashed worktree the purge left, wholly or partly.
 package struct PurgeFailure: Sendable, Hashable {
+    /// The record as it stays, with ``TrashedWorktree/failedTeardown`` when its teardown failed.
     package var record: TrashedWorktree
     package var reason: String
 
@@ -344,6 +351,39 @@ package struct PurgeFailure: Sendable, Hashable {
         self.record = record
         self.reason = reason
     }
+}
+
+/// A teardown a purge ran in a trashed worktree.
+package struct PurgedTeardown: Sendable, Hashable {
+    /// The record with the teardown that ran, and with ``TrashedWorktree/failedTeardown`` when it failed.
+    package var record: TrashedWorktree
+    package var run: WorkspaceCommandRun
+
+    package init(record: TrashedWorktree, run: WorkspaceCommandRun) {
+        self.record = record
+        self.run = run
+    }
+}
+
+/// What a purge did.
+package struct PurgeResult: Sendable, Hashable {
+    /// The worktrees it left, wholly or partly, with why.
+    package var failures: [PurgeFailure]
+    /// The teardowns it ran, failed ones too.
+    package var teardowns: [PurgedTeardown]
+
+    package init(failures: [PurgeFailure] = [], teardowns: [PurgedTeardown] = []) {
+        self.failures = failures
+        self.teardowns = teardowns
+    }
+}
+
+/// What a purge does with the teardown Delete readied for a trashed worktree.
+package enum TeardownAtPurge: Sendable, Hashable {
+    /// Runs it first; when it fails, the worktree stays in the trash, marked with the run.
+    case run
+    /// Erases the worktree without running it.
+    case skip
 }
 
 /// Why a workspace operation failed.
@@ -440,8 +480,9 @@ package protocol WorktreeManager: Sendable {
     /// command source and approval as setup.
     ///
     /// With `trash`, each removed folder is renamed into the trash on its volume and its git entry
-    /// stays, marked; the deletion of its branch waits for ``purge(_:)``. A folder that cannot be
-    /// renamed, such as one on another volume, is erased as without `trash`.
+    /// stays, marked; the teardown, readied with the workspace's command, scripts and variables, and the
+    /// deletion of its branch wait for ``purge(_:teardown:)``. A folder that cannot be renamed, such as one
+    /// on another volume, is erased as without `trash`: its teardown runs right before.
     ///
     /// - Parameters:
     ///   - steps: The plan's steps, in order.
@@ -464,13 +505,19 @@ package protocol WorktreeManager: Sendable {
     /// - Returns: The worktrees that did not come back, with why.
     func restore(_ trashed: [TrashedWorktree]) async -> [RestoreFailure]
 
-    /// Erases trashed worktrees for good: the folder, git's entry, then the branch as the Delete
-    /// dialog chose (`-d` or `-D`), unless it got new commits since.
+    /// Erases trashed worktrees for good: the teardown Delete readied, in the trashed folder, then the
+    /// folder, git's entry, then the branch as the Delete dialog chose (`-d` or `-D`), unless it got new
+    /// commits since.
     ///
-    /// A worktree whose path holds a worktree again is left alone.
+    /// A worktree whose path holds a worktree again is left alone. One whose teardown fails stays in the
+    /// trash, its record marked with the run (``TrashedWorktree/failedTeardown``); one whose teardown was
+    /// stopped stays unmarked, for the next purge.
     ///
-    /// - Returns: What stayed, with why.
-    func purge(_ trashed: [TrashedWorktree]) async -> [PurgeFailure]
+    /// - Parameters:
+    ///   - trashed: The worktrees to erase.
+    ///   - teardown: Whether their teardowns run first.
+    /// - Returns: What stayed, with why, and the teardowns that ran.
+    func purge(_ trashed: [TrashedWorktree], teardown: TeardownAtPurge) async -> PurgeResult
 
     /// Returns the trashed worktrees under the workspace root `settings` name and in the given
     /// repositories' own trash.

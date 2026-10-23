@@ -344,6 +344,15 @@ struct DiskProbe {
         SystemProcessCommandLines().arguments(of: pid)?.joined(separator: " ") ?? ""
     }
 
+    /// The trashed folder whose record the trash mark `mark` in a gitdir names.
+    func trashedFolder(marked mark: URL) throws -> URL {
+        let record = try String(contentsOf: mark, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let data = FileManager.default.contents(atPath: record), let trashed = TrashedWorktree.decode(data) else {
+            throw ScenarioCheckFailure(expected: "a trash record at \(record)", actual: "none")
+        }
+        return trashed.trashedFolder
+    }
+
     /// True when `url` exists.
     func exists(_ url: URL) -> Bool {
         FileManager.default.fileExists(atPath: url.path(percentEncoded: false))

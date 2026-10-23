@@ -95,7 +95,10 @@ package struct RemovalSummary: Sendable, Hashable {
 
 /// One thing the executor does to remove a worktree.
 package enum RemovalStep: Sendable, Hashable {
-    /// Runs the project's teardown command in the target, after the worktrees nested in it are gone.
+    /// Readies the project's teardown command for the target, after the worktrees nested in it are gone.
+    ///
+    /// It runs when the trashed folder is purged, so Undo finds everything it would clean up; a folder
+    /// erased instead of trashed has it run right before.
     case teardown(URL)
     /// Clears the worktree's lock (`git worktree unlock`).
     case unlock(URL)

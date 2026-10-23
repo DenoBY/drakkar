@@ -108,25 +108,93 @@ struct WorktreeEdgeCaseTests {
         #expect(try await disk.git("log", "--format=%s", "-1", in: repo) != "initial")
     }
 
-    @Test("A failing teardown is reported; the folder and the branch go anyway")
+    @Test("A teardown failing at the purge keeps the folder in the trash; the sweep leaves it; Erase anyway clears it")
     func teardownFails() async throws {
         let disk = try await DiskWorkspaces()
         let repo = disk.repo()
         let project = await disk.open(repo)
-        #expect(project.saveWorkspaceSettings(setup: nil, teardown: "echo broken >&2; exit 3", copy: []))
+        let runs = disk.base.appending(path: "runs.txt")
+        let teardown = "echo ran >> '\(runs.path(percentEncoded: false))'; echo broken >&2; exit 3"
+        #expect(project.saveWorkspaceSettings(setup: nil, teardown: teardown, copy: []))
         let workspace = try await disk.newWorkspace(in: project)
         let review = disk.center.store(for: project)
         await review.beginDelete(workspace)
         await review.runDelete(choice: try review.deleteDialog().defaultChoice)
         #expect(!disk.exists(workspace.path))
-        guard case .deleted(_, let detail, let teardownFailed, _, _) = review.notice else {
+        guard case .deleted(_, _, let teardownFailed, _, _) = review.notice else {
             Issue.record("expected a deleted notice, got \(String(describing: review.notice))")
             return
         }
-        #expect(teardownFailed)
-        #expect(detail.contains("code 3"))
+        #expect(!teardownFailed)
+        #expect(!disk.exists(runs))
+
         await disk.app.trash.purgeWaiting()
+        let failed = try #require(await disk.app.failedTeardowns().first)
+        #expect(failed.failedTeardown?.result == .failed(status: 3))
+        #expect(failed.failedTeardown?.output == "broken")
+        #expect(disk.exists(failed.trashedFolder))
+        #expect(try await !disk.git("branch", "--list", workspace.folderName, in: repo).isEmpty)
+        let last = project.services.workspaceRuns.lastRemoved(in: PathKey.normalized(repo))
+        #expect(last?.workspace == workspace.name && last?.run.result == .failed(status: 3))
+
+        // The sweep neither erases it nor runs its teardown again.
+        let later = failed.deletedAt.addingTimeInterval(TrashKeeper.maxAge + 1)
+        await disk.app.trash.sweep(settings: disk.app.settings, projects: [repo], now: later)
+        #expect(disk.exists(failed.trashedFolder))
+        #expect(try String(contentsOf: runs, encoding: .utf8) == "ran\n")
+
+        let erased = try #require(await disk.app.eraseWithoutTeardown(failed))
+        #expect(erased.failures.isEmpty)
+        #expect(!disk.exists(failed.trashedFolder))
+        #expect(await disk.app.failedTeardowns().isEmpty)
+        #expect(try String(contentsOf: runs, encoding: .utf8) == "ran\n")
         #expect(try await disk.git("branch", "--list", workspace.folderName, in: repo).isEmpty)
+    }
+
+    @Test("Run teardown again on a failed entry: once it passes, the entry goes")
+    func teardownRunsAgain() async throws {
+        let disk = try await DiskWorkspaces()
+        let repo = disk.repo()
+        let project = await disk.open(repo)
+        let fixed = disk.base.appending(path: "fixed")
+        let teardown = "test -e '\(fixed.path(percentEncoded: false))'"
+        #expect(project.saveWorkspaceSettings(setup: nil, teardown: teardown, copy: []))
+        let workspace = try await disk.newWorkspace(in: project)
+        let review = disk.center.store(for: project)
+        await review.beginDelete(workspace)
+        await review.runDelete(choice: try review.deleteDialog().defaultChoice)
+        await disk.app.trash.purgeWaiting()
+        let failed = try #require(await disk.app.failedTeardowns().first)
+
+        try disk.write("fixed", "", in: disk.base)
+        let again = try #require(await disk.app.runTeardownAgain(failed))
+        #expect(again.failures.isEmpty && again.teardowns.map(\.run.result) == [.succeeded])
+        #expect(!disk.exists(failed.trashedFolder))
+        #expect(await disk.app.failedTeardowns().isEmpty)
+        #expect(project.services.workspaceRuns.lastRemoved(in: PathKey.normalized(repo))?.run.succeeded == true)
+    }
+
+    @Test("Undo before the purge: the teardown never runs")
+    func undoSkipsTeardown() async throws {
+        let disk = try await DiskWorkspaces()
+        let repo = disk.repo()
+        let project = await disk.open(repo)
+        let mark = disk.base.appending(path: "teardown.txt")
+        let teardown = "touch '\(mark.path(percentEncoded: false))'"
+        #expect(project.saveWorkspaceSettings(setup: nil, teardown: teardown, copy: []))
+        let workspace = try await disk.newWorkspace(in: project)
+        let review = disk.center.store(for: project)
+        await review.beginDelete(workspace)
+        await review.runDelete(choice: try review.deleteDialog().defaultChoice)
+        guard case .deleted(_, _, _, _, let undo) = review.notice else {
+            Issue.record("expected a deleted notice, got \(String(describing: review.notice))")
+            return
+        }
+        await review.undoDelete(try #require(undo))
+        await disk.app.trash.purgeWaiting()
+        #expect(disk.exists(workspace.path))
+        #expect(!disk.exists(mark))
+        #expect(project.services.workspaceRuns.lastRemoved(in: PathKey.normalized(repo)) == nil)
     }
 
     @Test("A process working in the folder needs a confirmation; then the folder goes")

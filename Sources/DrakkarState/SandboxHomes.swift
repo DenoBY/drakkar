@@ -18,9 +18,14 @@ package struct SandboxHomes: Sendable {
         claude = ClaudeHome(root: root.appending(path: "claude", directoryHint: .isDirectory))
     }
 
-    /// A worktree manager whose `~/` is ``home``.
-    package func worktrees(git: any GitClient, runner: any ProcessRunner, shell: String) -> GitWorktreeManager {
-        GitWorktreeManager(git: git, runner: runner, shell: shell, home: home)
+    /// A worktree manager whose `~/` is ``home``; `teardowns` keeps the teardowns readied for the purge.
+    package func worktrees(
+        git: any GitClient,
+        runner: any ProcessRunner,
+        shell: String,
+        teardowns: TrashTeardownLedger = TrashTeardownLedger(file: nil)
+    ) -> GitWorktreeManager {
+        GitWorktreeManager(git: git, runner: runner, shell: shell, home: home, teardowns: teardowns)
     }
 
     /// An inventory that reads the session registry of ``claude``.

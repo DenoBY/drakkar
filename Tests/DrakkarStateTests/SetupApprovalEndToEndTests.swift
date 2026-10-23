@@ -226,7 +226,7 @@ struct SetupApprovalEndToEndTests {
         #expect(project.setupStatus(at: workspace.path) == nil)
     }
 
-    @Test("Delete runs the approved teardown script, not one the workspace's agent rewrote, and keeps the rewrite")
+    @Test("The purge runs the approved teardown script, not the agent's rewrite; Delete keeps the rewrite")
     func teardownRunsApprovedScript() async throws {
         let disk = try await DiskWorkspaces()
         let repo = disk.repo()
@@ -243,13 +243,16 @@ struct SetupApprovalEndToEndTests {
         try disk.write(".drakkar/teardown.sh", "echo agent > '\(mark)'\n", in: workspace.path)
 
         let review = disk.center.store(for: project)
-        await review.beginDelete(workspace)
-        var choice = try review.deleteDialog().defaultChoice
-        choice.confirmedLosingWork = true
-        choice.confirmedBusy = true
-        await review.runDelete(choice: choice)
+        let delete = { (workspace: WorkspaceModel) in
+            await review.beginDelete(workspace)
+            var choice = try review.deleteDialog().defaultChoice
+            choice.confirmedLosingWork = true
+            choice.confirmedBusy = true
+            await review.runDelete(choice: choice)
+        }
+        try await delete(workspace)
         #expect(!disk.exists(workspace.path))
-        #expect(try String(contentsOfFile: mark, encoding: .utf8) == "approved\n")
+        #expect(!FileManager.default.fileExists(atPath: mark))
         guard case .deleted(_, let detail, false, _, let undo?) = review.notice else {
             Issue.record("expected the deletion with Undo, got \(String(describing: review.notice))")
             return
@@ -258,6 +261,13 @@ struct SetupApprovalEndToEndTests {
         // The rewrite was moved aside and went to the trash with the folder: Undo brings it back.
         await review.undoDelete(undo)
         #expect(read(".drakkar.kept/teardown.sh", in: workspace.path) == "echo agent > '\(mark)'\n")
+        #expect(!FileManager.default.fileExists(atPath: mark))
+
+        let key = PathKey.normalized(workspace.path)
+        let restored = try #require(project.workspaces.first { PathKey.normalized($0.path) == key })
+        try await delete(restored)
+        await disk.app.trash.purgeWaiting()
+        #expect(try String(contentsOfFile: mark, encoding: .utf8) == "approved\n")
     }
 
     @Test("A file in .drakkar/ Drakkar cannot read stops the setup instead of being approved unseen")

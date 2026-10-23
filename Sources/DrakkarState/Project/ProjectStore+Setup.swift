@@ -273,10 +273,12 @@ extension ProjectStore {
         return creatingWorkspaces.contains { $0.name == workspace.folderName || $0.name == link }
     }
 
-    /// Runs a removal plan of this project's worktrees and keeps each teardown's run.
+    /// Runs a removal plan of this project's worktrees and keeps the run of each teardown that ran or was
+    /// refused now.
     ///
     /// The run is the workspace's last when the workspace stays, the project's last teardown of a deleted
-    /// workspace when it went. Every worktree the plan tears down, removes or drops counts as busy
+    /// workspace when it went. A teardown readied for the trash runs at the purge, which keeps its run
+    /// (``TrashKeeper``). Every worktree the plan tears down, removes or drops counts as busy
     /// (``runsCommand(at:)``) until the plan ends.
     ///
     /// - Parameters:
@@ -302,6 +304,10 @@ extension ProjectStore {
         // Only the paths this plan added: another removal may hold some of them too.
         let added = busy.subtracting(removingWorktrees)
         removingWorktrees.formUnion(added)
+        var trash = trash
+        for case .teardown(let worktree) in steps {
+            trash?.workspaceName = workspace(at: worktree).map(toolName(of:))
+        }
         let result = await services.worktrees.remove(
             plan: steps,
             in: project.root,

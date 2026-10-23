@@ -289,7 +289,7 @@ struct TrashEndToEndTests {
 
     // MARK: - Relaunch
 
-    @Test("Quit with a Delete in the trash: after relaunch it stays hidden, Undo is over, the sweep purges it")
+    @Test("Quit with a Delete in the trash: after relaunch it stays hidden, Undo is over, the sweep purges it at once")
     func relaunchResumesPurge() async throws {
         let disk = try await DiskWorkspaces()
         await disk.app.start(launchDirectory: nil)
@@ -299,7 +299,10 @@ struct TrashEndToEndTests {
         let path = workspace.path
         let other = try await disk.newWorkspace(in: project, type: "feature", name: "other")
         let undo = try #require(try await delete(workspace, in: project, disk: disk))
-        let record = try #require(records(disk).first)
+        var record = try #require(records(disk).first)
+        // Records keep whole seconds: the Delete lands before the relaunch, as it would outside a test.
+        record.deletedAt -= 10
+        try WorktreeTrash.save(record)
 
         await disk.app.shutdown()
         await disk.relaunch()
@@ -315,11 +318,12 @@ struct TrashEndToEndTests {
         #expect(isFailure(review.notice))
         #expect(!disk.exists(path))
 
-        // Not old enough yet: the sweep leaves it.
+        // Another Drakkar using the same trash may still offer its Undo: the sweep leaves it.
         await disk.app.trash.sweep(settings: disk.app.settings, projects: [repo], now: record.deletedAt)
         #expect(disk.exists(record.trashedFolder))
-        let later = record.deletedAt.addingTimeInterval(TrashKeeper.maxAge + 1)
-        await disk.app.trash.sweep(settings: disk.app.settings, projects: [repo], now: later)
+        // Left by an earlier run, it does not wait for the age entries of this run wait for.
+        let undoOver = record.deletedAt.addingTimeInterval(TimeInterval(TrashKeeper.undoWindow.components.seconds))
+        await disk.app.trash.sweep(settings: disk.app.settings, projects: [repo], now: undoOver)
         #expect(!disk.exists(record.trashedFolder))
         #expect(records(disk).isEmpty)
         #expect(disk.gitdirEntries(in: repo).count == 1)
@@ -553,6 +557,10 @@ struct TrashEndToEndTests {
         #expect(detail.contains("no longer in the trash"))
         #expect(!disk.exists(path))
 
+        // An entry of this run waits the longer age: its Delete may still be writing records.
+        let undoOver = record.deletedAt.addingTimeInterval(TimeInterval(TrashKeeper.undoWindow.components.seconds))
+        await disk.app.trash.sweep(settings: disk.app.settings, projects: [repo], now: undoOver)
+        #expect(records(disk).count == 1)
         let later = record.deletedAt.addingTimeInterval(TrashKeeper.maxAge + 1)
         await disk.app.trash.sweep(settings: disk.app.settings, projects: [repo], now: later)
         #expect(records(disk).isEmpty)

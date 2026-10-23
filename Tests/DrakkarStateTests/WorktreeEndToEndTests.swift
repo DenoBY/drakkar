@@ -222,9 +222,10 @@ struct WorktreeEndToEndTests {
         #expect(facts.teardown != nil)
         #expect(facts.outcome == .ready)
         await review.runDelete(choice: facts.defaultChoice)
-        #expect(try String(contentsOf: teardownFile, encoding: .utf8) == "ws-1")
         #expect(!disk.exists(workspace.path))
+        #expect(!disk.exists(teardownFile))
         await disk.app.trash.purgeWaiting()
+        #expect(try String(contentsOf: teardownFile, encoding: .utf8) == "ws-1")
         #expect(try await disk.git("branch", "--list", "feature/x", in: repo).isEmpty)
     }
 

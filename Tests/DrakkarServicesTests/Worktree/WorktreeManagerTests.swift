@@ -589,7 +589,7 @@ struct WorktreeManagerTests {
         return (project, path)
     }
 
-    @Test("Teardown moves the agent's rewrite aside into .drakkar.kept/ and runs the approved script")
+    @Test("Teardown moves the agent's rewrite aside into .drakkar.kept/ at Delete; the purge runs the approved script")
     func teardownSetsEditsAside() async throws {
         let (project, path) = try await workspaceWithRewrittenTeardown()
         let mark = teardownMark(of: project)
@@ -602,12 +602,17 @@ struct WorktreeManagerTests {
             trash: TrashRequest(root: project.root, batch: UUID())
         )
         #expect(result.completed)
-        #expect((try? String(contentsOf: mark, encoding: .utf8)) == "new\n")
+        #expect(result.steps.first?.outcome == .teardownAtPurge)
+        #expect(!FileManager.default.fileExists(atPath: mark.path(percentEncoded: false)))
         #expect(result.steps.first?.setAside == SetAsideScripts(file: ".drakkar/teardown.sh", folder: ".drakkar.kept"))
-        let trashed = try #require(result.trashed.first).trashedFolder
-        #expect(project.repo.read(".drakkar.kept/teardown.sh", in: trashed)?.contains("agent") == true)
+        let record = try #require(result.trashed.first)
+        #expect(project.repo.read(".drakkar.kept/teardown.sh", in: record.trashedFolder)?.contains("agent") == true)
         // An agent's `git add -A` leaves it out.
         #expect(project.repo.read(".git/info/exclude")?.contains("/.drakkar.kept*/") == true)
+
+        let purged = await manager.purge(result.trashed, teardown: .run)
+        #expect(purged.failures.isEmpty)
+        #expect((try? String(contentsOf: mark, encoding: .utf8)) == "new\n")
     }
 
     @Test("Only .drakkar.kept and .drakkar.kept-<number> are folders a teardown moved aside")
@@ -834,7 +839,7 @@ struct WorktreeManagerTests {
         #expect(project.repo.exists("late.txt", in: path))
     }
 
-    @Test("A file the teardown leaves stops the removal, which says the teardown already ran")
+    @Test("Erasing without the trash: a file the teardown leaves stops the removal, which says the teardown ran")
     func refusalAfterTeardownSaysSo() async throws {
         var project = try await project()
         project.preferences.teardownCommand = "touch left.txt"
@@ -844,7 +849,7 @@ struct WorktreeManagerTests {
             plan: [.teardown(path), .remove(path, force: .none)],
             in: project.url,
             preferences: project.preferences,
-            trash: TrashRequest(root: project.root, batch: UUID())
+            trash: nil
         )
         guard case .failed(let reason) = result.steps.last?.outcome else {
             Issue.record("expected the removal to stop, got \(String(describing: result.steps.last))")
@@ -872,8 +877,9 @@ struct WorktreeManagerTests {
             trash: TrashRequest(root: project.root, batch: UUID())
         )
         #expect(result.completed)
-        #expect((try? String(contentsOf: mark, encoding: .utf8)) == "new\n")
         #expect(!FileManager.default.fileExists(atPath: path.path(percentEncoded: false)))
+        #expect(await manager.purge(result.trashed, teardown: .run).failures.isEmpty)
+        #expect((try? String(contentsOf: mark, encoding: .utf8)) == "new\n")
     }
 
     @Test("Unlock, forced removal, stale entry drop and branch deletion all run")

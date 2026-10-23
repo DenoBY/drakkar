@@ -24,6 +24,10 @@ struct TrashSession {
     /// Branches whose worktree went to the trash: their deletion waits for the purge.
     var deferredBranches: Set<String> = []
     var trashed: [TrashedWorktree] = []
+    /// The teardowns readied for the purge, keyed by the canonical path of their worktree.
+    var teardowns: [URL: TrashedWorktree.Teardown] = [:]
+    /// Readied teardowns that ran because their worktree was erased instead of trashed, not reported yet.
+    var ranTeardowns: [RemovalStepResult] = []
 }
 
 extension GitWorktreeManager {
@@ -74,7 +78,7 @@ extension GitWorktreeManager {
             commonDir: session.commonDir
         )
         let record = TrashedWorktree(
-            entry: Self.freeEntryName(for: key.lastPathComponent, in: folder),
+            entry: Self.freeEntryName(in: folder),
             originalPath: key.path(percentEncoded: false),
             trashFolder: folder.path(percentEncoded: false),
             projectRoot: session.project.path(percentEncoded: false),
@@ -87,7 +91,8 @@ extension GitWorktreeManager {
             branchCheckFolder: session.request.branchCheckFolder?.path(percentEncoded: false),
             deletedAt: Date(),
             batch: session.request.batch,
-            sequence: session.trashed.count
+            sequence: session.trashed.count,
+            teardown: session.teardowns[key]
         )
         do {
             try trash.put(record)
@@ -95,18 +100,24 @@ extension GitWorktreeManager {
             Self.trashLog.notice("Erasing instead of trashing: \(String(describing: error), privacy: .private)")
             return false
         }
+        if record.teardown != nil {
+            teardowns.keep(record)
+        }
         session.trashed.append(record)
+        session.teardowns[key] = nil
         if let branch {
             session.deferredBranches.insert(branch)
         }
         return true
     }
 
-    private static func freeEntryName(for name: String, in folder: URL) -> String {
+    private static func freeEntryName(in folder: URL) -> String {
         while true {
-            let id = UUID().uuidString.prefix(8).lowercased()
-            let entry = "\(id)-\(name)"
-            if !FileManager.default.fileExists(atPath: folder.appending(path: entry).path(percentEncoded: false)) {
+            let entry = UUID().uuidString.prefix(8).lowercased()
+            let taken = [entry, entry + ".json"].contains { name in
+                FileManager.default.fileExists(atPath: folder.appending(path: name).path(percentEncoded: false))
+            }
+            if !taken {
                 return entry
             }
         }
@@ -130,6 +141,7 @@ extension GitWorktreeManager {
                 failures.append(RestoreFailure(record: record, reason: error.message))
                 continue
             }
+            teardowns.forget(record)
             do {
                 try await git.repairWorktree(at: record.original, in: URL(filePath: record.projectRoot))
             } catch {
@@ -140,30 +152,109 @@ extension GitWorktreeManager {
         return failures
     }
 
-    package func purge(_ trashed: [TrashedWorktree]) async -> [PurgeFailure] {
-        var failures: [PurgeFailure] = []
+    package func purge(_ trashed: [TrashedWorktree], teardown: TeardownAtPurge) async -> PurgeResult {
+        var result = PurgeResult()
         for record in trashed {
-            if let reason = await purge(record) {
-                failures.append(PurgeFailure(record: record, reason: reason))
-            }
+            let purged = await purge(record, teardown: teardown)
+            result.teardowns += [purged.teardown].compactMap(\.self)
+            result.failures += [purged.failure].compactMap(\.self)
         }
-        return failures
+        return result
     }
 
-    /// Erases one trashed worktree: its folder, git's entry, then its branch as the user chose.
+    /// Erases one trashed worktree: its teardown first, then its folder, git's entry, then its branch as the
+    /// user chose.
     ///
-    /// - Returns: Why something stayed, `nil` when everything went.
-    private func purge(_ record: TrashedWorktree) async -> String? {
+    /// Works under the entry's lock, on the record as it is on disk then: another purge, Undo or Erase
+    /// anyway may have finished it, or failed its teardown, meanwhile.
+    ///
+    /// - Returns: The teardown's run when one ran, and what stayed with why, `nil` when everything went.
+    private func purge(_ seen: TrashedWorktree, teardown mode: TeardownAtPurge) async -> (
+        teardown: PurgedTeardown?, failure: PurgeFailure?
+    ) {
+        guard let lock = WorktreeTrash.lock(seen) else {
+            return (nil, PurgeFailure(record: seen, reason: "another purge is working on it"))
+        }
+        defer { WorktreeTrash.release(lock) }
+        // A failure marked since the caller looked waits for the user, not for another try.
+        guard let record = WorktreeTrash.reread(seen), seen.failedTeardown != nil || record.failedTeardown == nil
+        else { return (nil, nil) }
         let original = record.original.appending(path: ".git")
         if FileManager.default.fileExists(atPath: original.path(percentEncoded: false)) {
             if Self.dotGitPoints(at: original, to: record.gitdir) {
                 // The folder was moved back by hand: it is a worktree again, not trash.
                 WorktreeTrash.forget(record)
-                return nil
+                teardowns.forget(record)
+                return (nil, nil)
             }
             // Another worktree lives there now; git's entry and the branch may be its own.
-            return "\(record.originalPath) is a worktree again"
+            return (nil, PurgeFailure(record: record, reason: "\(record.originalPath) is a worktree again"))
         }
+        guard mode == .run, let teardown = record.teardown else {
+            return (nil, await erase(record).map { PurgeFailure(record: record, reason: $0) })
+        }
+        // The record lies where the repository can write: only a teardown Delete readied runs.
+        guard teardowns.holds(record) else {
+            let reason = "its teardown is not one Drakkar readied, so it does not run; it stays in the trash"
+            return (nil, PurgeFailure(record: record, reason: reason))
+        }
+        return await purge(record, after: teardown)
+    }
+
+    /// Runs the readied teardown of a trashed worktree, then erases it when the teardown passed; marks the
+    /// record with the run when it failed.
+    private func purge(_ record: TrashedWorktree, after teardown: TrashedWorktree.Teardown) async -> (
+        teardown: PurgedTeardown?, failure: PurgeFailure?
+    ) {
+        let ran: (outcome: SetupOutcome, run: WorkspaceCommandRun)
+        if let reason = Self.teardownRefusal(record) {
+            let outcome = SetupOutcome.couldNotStart(reason: reason)
+            ran = (outcome, WorkspaceCommandRun(outcome, command: teardown.command, started: Date(), duration: .zero))
+        } else {
+            ran = await runTeardown(teardown, in: record.trashedFolder)
+        }
+        var kept = record
+        guard ran.outcome.succeeded else {
+            // A teardown stopped by quitting runs again at the next purge; a failed one waits for the user.
+            if ran.outcome != .cancelled {
+                kept.failedTeardown = ran.run
+                save(kept, "Marking a failed teardown")
+            }
+            let reason = "teardown \(ran.run.summary); the folder stays in the trash"
+            return (PurgedTeardown(record: kept, run: ran.run), PurgeFailure(record: kept, reason: reason))
+        }
+        // Done once: an erase that fails now must not run it again in a half-erased folder.
+        kept.teardown = nil
+        kept.failedTeardown = nil
+        save(kept, "Noting a teardown that ran")
+        teardowns.forget(record)
+        return (
+            // The run goes with the record it ran for, which names the workspace.
+            PurgedTeardown(record: record, run: ran.run),
+            await erase(kept).map { PurgeFailure(record: kept, reason: $0) }
+        )
+    }
+
+    /// Why a readied teardown cannot run in the trashed folder, `nil` when it can.
+    private static func teardownRefusal(_ record: TrashedWorktree) -> String? {
+        // A link put in its place would run the teardown in someone else's folder.
+        guard WorktreeTrash.holdsFolder(record) else { return "the folder is no longer in the trash" }
+        guard WorktreeTrash.isMarked(record) else { return "git's entry no longer marks it as trashed" }
+        return nil
+    }
+
+    private func save(_ record: TrashedWorktree, _ step: String) {
+        do throws(WorktreeTrashError) {
+            try WorktreeTrash.save(record)
+        } catch {
+            Self.trashLog.error("\(step, privacy: .public) failed: \(error.message, privacy: .private)")
+        }
+    }
+
+    /// Erases the folder of a trashed worktree, then git's entry and the branch.
+    ///
+    /// - Returns: Why something stayed, `nil` when everything went.
+    private func erase(_ record: TrashedWorktree) async -> String? {
         do throws(WorktreeTrashError) {
             try await WorktreeTrash.erase(record)
         } catch {
@@ -181,6 +272,7 @@ extension GitWorktreeManager {
             problems.append(problem)
         }
         WorktreeTrash.forget(record)
+        teardowns.forget(record)
         return problems.isEmpty ? nil : problems.joined(separator: "; ")
     }
 

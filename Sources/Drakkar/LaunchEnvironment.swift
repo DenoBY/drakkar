@@ -57,8 +57,9 @@ struct LaunchEnvironment {
 
     /// The worktree manager, whose `~/` is ``home``.
     func worktrees(git: any GitClient, runner: any ProcessRunner, shell: String) -> GitWorktreeManager {
-        homes?.worktrees(git: git, runner: runner, shell: shell)
-            ?? GitWorktreeManager(git: git, runner: runner, shell: shell)
+        let teardowns = TrashTeardownLedger(folder: folder)
+        return homes?.worktrees(git: git, runner: runner, shell: shell, teardowns: teardowns)
+            ?? GitWorktreeManager(git: git, runner: runner, shell: shell, teardowns: teardowns)
     }
 
     /// The worktree inventory, which reads Claude Code's session registry in ``claudeHome``.
