@@ -607,6 +607,31 @@ struct AgentWorkspaceToolsTests {
         #expect(!fresh.isMerged)
     }
 
+    @Test("A merged child whose agent's turn ended with a background shell running stays until the shell is done")
+    func backgroundShellStays() async throws {
+        let fixture = try await parentOnDisk()
+        let project = fixture.project
+        let child = try await child(fixture)
+        let pane = try #require(project.tabs(for: child).first?.agentPane)
+        try await commitAndMerge(child, into: fixture)
+        let shell = #"[{"id":"b1","type":"shell","status":"running","description":"server","command":"npm run dev"}]"#
+        func stop(_ tasks: String) throws {
+            let json =
+                #"{"hook_event_name":"Stop","session_id":"child","stop_hook_active":false,"#
+                + #""background_tasks":\#(tasks)}"#
+            fixture.disk.app.handle(try HookEvent(json: Data(json.utf8), agentID: pane.agentID))
+        }
+        try stop(shell)
+        #expect(pane.statusWord == "waiting · 1 shell")
+        await project.refreshGit()
+        #expect(await eventuallyOnDisk { child.isMerged })
+        #expect(await eventuallyOnDisk { project.mergeCheckTask == nil })
+        #expect(project.workspaces.contains { $0 === child })
+
+        try stop("[]")
+        #expect(await eventuallyOnDisk { !project.workspaces.contains { $0 === child } })
+    }
+
     @Test("A child the user made shows merged after a merge from a terminal but is never removed by itself")
     func userChildStays() async throws {
         let fixture = try await parentOnDisk()
