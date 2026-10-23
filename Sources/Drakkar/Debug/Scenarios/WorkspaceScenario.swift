@@ -474,10 +474,9 @@ enum WorkspaceScenario {
         let ids = (try? FileManager.default.contentsOfDirectory(atPath: entries.path(percentEncoded: false))) ?? []
         let marks = ids.map { entries.appending(path: "\($0)/\(TrashedWorktree.markFileName)") }.filter(s.disk.exists)
         try s.check(marks.count == 1, "one entry marked \(TrashedWorktree.markFileName)", got: "\(marks.count)")
-        let record = try String(contentsOf: marks[0], encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
-        let folder = URL(filePath: record).deletingPathExtension()
+        let folder = try s.disk.trashedFolder(marked: marks[0])
         try s.check(
-            s.disk.exists(folder) && folder.lastPathComponent.hasSuffix(path.lastPathComponent),
+            s.disk.exists(folder) && folder.lastPathComponent == path.lastPathComponent,
             "the folder in the trash at \(folder.path(percentEncoded: false))",
             got: "no folder there"
         )

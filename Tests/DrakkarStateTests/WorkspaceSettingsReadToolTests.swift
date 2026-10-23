@@ -174,6 +174,9 @@ struct WorkspaceSettingsReadToolTests {
         await review.runDelete(choice: try review.deleteDialog().defaultChoice)
         #expect(await eventuallyOnDisk { fixture.project.workspaces.isEmpty })
         #expect(fixture.project.services.workspaceRuns.lastRuns(in: key) == nil)
+        // The teardown runs when the trash is purged.
+        #expect(try await fixture.read()["last_teardown_of_a_deleted_workspace"] == nil)
+        await fixture.disk.app.trash.purgeWaiting()
         let answer = try await fixture.read()
         #expect(answer["workspaces"] == [])
         let teardown = try #require(answer["last_teardown_of_a_deleted_workspace"])
@@ -191,6 +194,7 @@ struct WorkspaceSettingsReadToolTests {
         await review.beginDelete(deleted)
         await review.runDelete(choice: try review.deleteDialog().defaultChoice)
         #expect(await eventuallyOnDisk { fixture.project.workspaces.count == 1 })
+        await fixture.disk.app.trash.purgeWaiting()
 
         let result = await fixture.call(WorkspaceSettingsMCPTools.workspaceSettings)
         let answer = try JSONDecoder().decode(LSPAny.self, from: Data(result.text.utf8))

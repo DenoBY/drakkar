@@ -27,6 +27,16 @@ struct RanCommand {
     let setAside: SetAsideScripts?
 }
 
+/// What a setup or teardown command found before it could start.
+struct ReadyCommand {
+    /// Why it must not run, `nil` when it may.
+    var refusal: SetupOutcome?
+    /// The fingerprints of the `.drakkar/` it may run with, when it is the repository's approved command.
+    var approvedFiles: [String: String]?
+    /// Where the workspace's own `.drakkar/` went, if it was moved aside.
+    var setAside: SetAsideScripts?
+}
+
 /// How making a workspace's `.drakkar/` the main checkout's went.
 enum DrakkarFolderCopy: Equatable {
     /// The main checkout's is in place; `setAside` tells where the workspace's own went first, if anywhere.

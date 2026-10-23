@@ -56,22 +56,40 @@ package struct WorktreeTrash: Sendable {
     /// - Parameter record: Where the folder was and where it goes.
     /// - Throws: `WorktreeTrashError`; nothing stays behind then, the folder is where it was.
     package func put(_ record: TrashedWorktree) throws(WorktreeTrashError) {
-        let fileManager = FileManager.default
-        let folder = URL(filePath: record.trashFolder, directoryHint: .isDirectory)
         do {
-            try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
+            // The trash folder and the entry that holds the moved folder under its own name.
+            try FileManager.default.createDirectory(
+                at: record.trashedFolder.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
             try record.encoded().write(to: record.recordFile, options: .atomic)
             try Data(record.recordFile.path(percentEncoded: false).utf8)
                 .write(to: Self.markFile(record), options: .atomic)
         } catch {
             Self.forget(record)
+            Self.dropEmptyEntry(record)
             throw .fileOperationFailed(path: record.trashFolder, reason: error.localizedDescription)
         }
         do {
             try move(record.original, record.trashedFolder)
         } catch {
             Self.forget(record)
+            Self.dropEmptyEntry(record)
             throw .moveFailed(reason: error.localizedDescription)
+        }
+    }
+
+    /// Writes the record again, such as with a failed teardown.
+    ///
+    /// - Throws: `WorktreeTrashError.fileOperationFailed` when it cannot be written.
+    package static func save(_ record: TrashedWorktree) throws(WorktreeTrashError) {
+        do {
+            try record.encoded().write(to: record.recordFile, options: .atomic)
+        } catch {
+            throw .fileOperationFailed(
+                path: record.recordFile.path(percentEncoded: false),
+                reason: error.localizedDescription
+            )
         }
     }
 
@@ -101,14 +119,16 @@ package struct WorktreeTrash: Sendable {
             throw .moveFailed(reason: error.localizedDescription)
         }
         Self.forget(record)
+        Self.dropEmptyEntry(record)
     }
 
-    /// Deletes the trashed folder for good, off the caller's actor: it may hold many files.
+    /// Deletes the trashed folder for good, with the entry that holds it, off the caller's actor: it may
+    /// hold many files.
     ///
     /// - Throws: `WorktreeTrashError.fileOperationFailed` when the folder stays.
     @concurrent
     package static func erase(_ record: TrashedWorktree) async throws(WorktreeTrashError) {
-        let folder = record.trashedFolder
+        let folder = record.trashEntry
         guard exists(folder.path(percentEncoded: false)) else { return }
         do {
             try FileManager.default.removeItem(at: folder)
@@ -128,6 +148,13 @@ package struct WorktreeTrash: Sendable {
                 log.error("Dropping a trash file failed: \(error.localizedDescription, privacy: .public)")
             }
         }
+    }
+
+    /// Removes the folder that held a moved folder once it is empty; records of version 1 have none.
+    private static func dropEmptyEntry(_ record: TrashedWorktree) {
+        guard record.trashEntry != record.trashedFolder else { return }
+        // `rmdir` leaves a folder that still holds something, such as the moved folder after a failed move back.
+        _ = Darwin.rmdir(record.trashEntry.path(percentEncoded: false))
     }
 
     /// Returns the records in a trash folder.

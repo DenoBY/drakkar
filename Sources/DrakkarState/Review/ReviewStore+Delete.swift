@@ -602,7 +602,8 @@ extension ReviewStore {
 
     /// Undo on a Delete notice: moves the folders back from the trash and refreshes the projects.
     ///
-    /// Teardown already ran and is not undone; closed tabs do not reopen, retired agents come back stopped.
+    /// The teardown has not run: it waits for the purge. Closed tabs do not reopen, retired agents come back
+    /// stopped.
     package func undoDelete(_ undo: DeleteUndo) async {
         guard let app = project?.app else { return }
         guard let failures = await app.undoDelete(undo.batch) else {

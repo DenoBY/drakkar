@@ -13,10 +13,14 @@ struct WorktreeTrashTests {
         let manager: GitWorktreeManager
 
         var root: URL { repo.sibling("root") }
-        var preferences: ProjectPreferences { ProjectPreferences(root: repo.url) }
+        var preferences: ProjectPreferences
+
+        /// Where the teardown of ``withTeardown(_:)`` writes.
+        var teardownMark: URL { repo.url.deletingLastPathComponent().appending(path: "teardown.txt") }
 
         init(trash: WorktreeTrash = WorktreeTrash()) async throws {
             repo = try await TempRepository()
+            preferences = ProjectPreferences(root: repo.url)
             try repo.write(".gitignore", ".env\n")
             try repo.write("README.md", "readme\n")
             try await repo.commitAll("init")
@@ -48,6 +52,18 @@ struct WorktreeTrashTests {
                 preferences: preferences,
                 trash: TrashRequest(root: root, batch: batch)
             )
+        }
+
+        /// Sets a teardown typed in Drakkar that writes its folder's name, the workspace's name and key, then
+        /// exits with `status`.
+        mutating func withTeardown(exiting status: Int = 0) {
+            preferences.teardownCommand =
+                #"printf '%s %s %s' "$(basename "$PWD")" "$DRAKKAR_WORKSPACE" "$DRAKKAR_WORKSPACE_KEY" > "#
+                + "'\(teardownMark.path(percentEncoded: false))'; exit \(status)"
+        }
+
+        func teardownRan() -> String? {
+            try? String(contentsOf: teardownMark, encoding: .utf8)
         }
 
         func listed() async throws -> [Worktree] {
@@ -115,7 +131,7 @@ struct WorktreeTrashTests {
         #expect(record.deleteBranch == .force)
         #expect(try await fixture.branchExists(branch))
 
-        let failures = await fixture.manager.purge(result.trashed)
+        let failures = await fixture.manager.purge(result.trashed, teardown: .run).failures
         #expect(failures.isEmpty)
         #expect(!Self.exists(record.trashedFolder) && !Self.exists(record.recordFile))
         #expect(!Self.exists(record.gitdir))
@@ -134,7 +150,7 @@ struct WorktreeTrashTests {
         let later = try await fixture.repo.commitAll("later")
         try await fixture.repo.git("update-ref", "refs/heads/\(branch)", later)
 
-        let failures = await fixture.manager.purge(result.trashed)
+        let failures = await fixture.manager.purge(result.trashed, teardown: .run).failures
         #expect(failures.first?.reason.contains("new commits") == true)
         #expect(try await fixture.branchExists(branch))
     }
@@ -197,6 +213,123 @@ struct WorktreeTrashTests {
         let record = try #require(result.trashed.first)
         #expect(Self.exists(record.trashedFolder))
         #expect(await fixture.manager.trashedWorktrees(settings: settings(fixture), projects: []).count == 1)
+    }
+
+    // MARK: - Teardown at the purge
+
+    @Test("Delete readies the teardown; the purge runs it in the trashed folder, under its name, with its variables")
+    func teardownRunsAtPurge() async throws {
+        var fixture = try await Fixture()
+        fixture.withTeardown()
+        let workspace = try await fixture.create()
+        let name = workspace.path.lastPathComponent
+
+        let result = await fixture.remove([.teardown(workspace.path), .remove(workspace.path, force: .none)])
+        #expect(result.completed)
+        #expect(result.steps.first?.outcome == .teardownAtPurge && result.steps.first?.run == nil)
+        #expect(fixture.teardownRan() == nil)
+        let record = try #require(result.trashed.first)
+        #expect(record.trashedFolder.lastPathComponent == name)
+        #expect(record.trashedFolder.deletingLastPathComponent().lastPathComponent == record.entry)
+        #expect(record.teardown?.environment["DRAKKAR_WORKSPACE"] == name)
+        // The record on disk carries it, for a purge after a relaunch.
+        let stored = WorktreeTrash.records(in: URL(filePath: record.trashFolder, directoryHint: .isDirectory))
+        #expect(stored.first?.teardown == record.teardown)
+
+        let purged = await fixture.manager.purge(result.trashed, teardown: .run)
+        #expect(purged.failures.isEmpty)
+        #expect(purged.teardowns.map(\.run.result) == [.succeeded])
+        #expect(fixture.teardownRan() == "\(name) \(name) \(name.replacingOccurrences(of: "-", with: "_"))")
+        #expect(!Self.exists(record.trashEntry) && !Self.exists(record.recordFile))
+        #expect(try await fixture.listed().count == 1)
+    }
+
+    @Test("Undo before the purge brings the workspace back with its teardown never run")
+    func undoBeforeTeardown() async throws {
+        var fixture = try await Fixture()
+        fixture.withTeardown()
+        let workspace = try await fixture.create()
+
+        let result = await fixture.remove([.teardown(workspace.path), .remove(workspace.path, force: .none)])
+        let record = try #require(result.trashed.first)
+        #expect(await fixture.manager.restore(result.trashed).isEmpty)
+        #expect(fixture.teardownRan() == nil)
+        #expect(Self.exists(workspace.path) && !Self.exists(record.trashEntry))
+        #expect(try await fixture.listed().allSatisfy { !$0.isPrunable })
+    }
+
+    @Test("A failed teardown keeps the entry, marked with its run; run again or erased without it, it goes")
+    func failedTeardownStays() async throws {
+        var fixture = try await Fixture()
+        fixture.withTeardown(exiting: 3)
+        let workspace = try await fixture.create()
+        let branch = try #require(workspace.branch)
+        let result = await fixture.remove([
+            .teardown(workspace.path), .remove(workspace.path, force: .none), .deleteBranch(branch, force: true),
+        ])
+
+        let purged = await fixture.manager.purge(result.trashed, teardown: .run)
+        let failure = try #require(purged.failures.first)
+        #expect(failure.record.failedTeardown?.result == .failed(status: 3))
+        #expect(purged.teardowns.first?.run == failure.record.failedTeardown)
+        #expect(Self.exists(failure.record.trashedFolder) && Self.exists(failure.record.gitdir))
+        #expect(try await fixture.branchExists(branch))
+        let listed = await fixture.manager.trashedWorktrees(settings: settings(fixture), projects: [])
+        #expect(listed.map(\.failedTeardown?.result) == [.failed(status: 3)])
+        #expect(try await fixture.inventoryPaths() == ["repo"])
+
+        // Run again fails the same way and stays.
+        let again = await fixture.manager.purge(listed, teardown: .run)
+        #expect(again.failures.count == 1 && Self.exists(failure.record.trashedFolder))
+
+        let erased = await fixture.manager.purge(listed, teardown: .skip)
+        #expect(erased.failures.isEmpty && erased.teardowns.isEmpty)
+        #expect(!Self.exists(failure.record.trashEntry) && !Self.exists(failure.record.recordFile))
+        #expect(try await !fixture.branchExists(branch))
+    }
+
+    @Test("A folder erased instead of trashed runs its teardown right before")
+    func erasedFolderRunsTeardown() async throws {
+        var fixture = try await Fixture(trash: WorktreeTrash { _, _ in throw POSIXError(.EXDEV) })
+        fixture.withTeardown()
+        let workspace = try await fixture.create()
+
+        let result = await fixture.remove([.teardown(workspace.path), .remove(workspace.path, force: .none)])
+        #expect(result.completed && result.trashed.isEmpty)
+        #expect(result.steps.map(\.outcome).contains { if case .teardown(.finished) = $0 { true } else { false } })
+        #expect(result.steps.compactMap(\.run).map(\.result) == [.succeeded])
+        #expect(fixture.teardownRan()?.hasPrefix(workspace.path.lastPathComponent) == true)
+        #expect(!Self.exists(workspace.path))
+    }
+
+    @Test("An entry in the old layout, <id>-<name> beside its record, still restores and purges")
+    func oldLayout() async throws {
+        let fixture = try await Fixture()
+        var entries: [TrashedWorktree] = []
+        for _ in 0..<2 {
+            let workspace = try await fixture.create()
+            let result = await fixture.remove([.remove(workspace.path, force: .none)])
+            let current = try #require(result.trashed.first)
+            // As an earlier Drakkar left it: the folder itself named `<id>-<name>`, no teardown.
+            try FileManager.default.moveItem(at: current.trashedFolder, to: current.original)
+            WorktreeTrash.forget(current)
+            try FileManager.default.removeItem(at: current.trashEntry)
+            var old = current
+            old.version = 1
+            old.entry = "0123abcd-\(current.name)"
+            try WorktreeTrash().put(old)
+            entries.append(old)
+        }
+        let trash = fixture.root.appending(path: TrashedWorktree.rootTrashFolder, directoryHint: .isDirectory)
+        #expect(Set(WorktreeTrash.records(in: trash).map(\.entry)) == Set(entries.map(\.entry)))
+        #expect(entries.allSatisfy { Self.exists($0.trashedFolder) && $0.trashedFolder == $0.trashEntry })
+
+        #expect(await fixture.manager.restore([entries[0]]).isEmpty)
+        #expect(Self.exists(entries[0].original.appending(path: "README.md")))
+        let purged = await fixture.manager.purge([entries[1]], teardown: .run)
+        #expect(purged.failures.isEmpty && purged.teardowns.isEmpty)
+        #expect(!Self.exists(entries[1].trashedFolder) && !Self.exists(entries[1].gitdir))
+        #expect(WorktreeTrash.records(in: trash).isEmpty)
     }
 
     private func settings(_ fixture: Fixture) -> Settings {

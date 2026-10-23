@@ -376,29 +376,69 @@ package struct GitWorktreeManager: WorktreeManager {
         in place: CommandPlace,
         environment: [String: String]
     ) async -> (outcome: SetupOutcome, setAside: SetAsideScripts?) {
+        let ready = await ready(command, settings: settings, preferences: preferences, in: place)
+        if let refusal = ready.refusal {
+            return (refusal, ready.setAside)
+        }
+        return (await launch(command, in: place.workspace, environment: environment), ready.setAside)
+    }
+
+    /// Checks the command's approval and makes the workspace's `.drakkar/` the main checkout's, as
+    /// ``run(_:settings:preferences:in:environment:)`` needs before it starts the command.
+    private func ready(
+        _ command: String,
+        settings: ProjectWorkspaceSettings,
+        preferences: ProjectPreferences,
+        in place: CommandPlace
+    ) async -> ReadyCommand {
         var approved: WorkspaceCommands?
         if let commands = settings.commandSource.approvable {
             if let problem = DrakkarFolder.problem(in: commands.files) {
-                return (.couldNotStart(reason: problem), nil)
+                return ReadyCommand(refusal: .couldNotStart(reason: problem))
             }
             if let approval = settings.approvalNeeded(for: command, preferences: preferences) {
-                return (approval, nil)
+                return ReadyCommand(refusal: approval)
             }
             approved = commands
         }
         let scripts = await prepareScripts(approved: approved, in: place)
-        if let refusal = scripts.refusal {
-            return (refusal, scripts.setAside)
-        }
+        return ReadyCommand(refusal: scripts.refusal, approvedFiles: approved?.files, setAside: scripts.setAside)
+    }
+
+    /// Starts the command with the login shell in `folder` and waits for it.
+    private func launch(_ command: String, in folder: URL, environment: [String: String]) async -> SetupOutcome {
         var request = ProcessRequest(
             executable: shell,
             arguments: ["-l"],
-            currentDirectory: place.workspace,
+            currentDirectory: folder,
             environment: environment
         )
         // A script file, not `-c`: Foundation would hand the shell `й` decomposed.
         request.script = command
-        return (await Self.outcome(of: request, runner: runner), scripts.setAside)
+        return await Self.outcome(of: request, runner: runner)
+    }
+
+    /// Runs a teardown Delete readied, in `folder`: the trashed worktree at the purge, or the worktree
+    /// itself right before it is erased instead.
+    ///
+    /// The repository's approved command runs only while `.drakkar/` there is still what was approved.
+    ///
+    /// - Returns: How it ended and its run as the workspace run log keeps it.
+    func runTeardown(_ teardown: TrashedWorktree.Teardown, in folder: URL) async -> (
+        outcome: SetupOutcome, run: WorkspaceCommandRun
+    ) {
+        let started = Date()
+        let clock = ContinuousClock()
+        let start = clock.now
+        let outcome: SetupOutcome
+        if let approved = teardown.approvedFiles, DrakkarFolder.fingerprints(in: folder) != approved {
+            let reason = "\(DrakkarFolder.name)/ is not the approved version (it changed since Delete)."
+            outcome = .couldNotStart(reason: reason)
+        } else {
+            outcome = await launch(teardown.command, in: folder, environment: teardown.environment)
+        }
+        let run = WorkspaceCommandRun(outcome, command: teardown.command, started: started, duration: clock.now - start)
+        return (outcome, run)
     }
 
     private static func outcome(of request: ProcessRequest, runner: any ProcessRunner) async -> SetupOutcome {
@@ -466,6 +506,9 @@ package struct GitWorktreeManager: WorktreeManager {
         for (index, step) in steps.enumerated() {
             let tornDown = result.steps.contains { if case .teardown(.finished) = $0.outcome { true } else { false } }
             let done = await run(step, in: project, preferences: preferences, tornDown: tornDown, session: &session)
+            // A teardown readied for the trash that ran because the folder was erased instead.
+            result.steps += session?.ranTeardowns ?? []
+            session?.ranTeardowns = []
             result.steps.append(done)
             if done.failed, !step.continuesOnFailure {
                 result.skipped = Array(steps[(index + 1)...])
@@ -485,30 +528,13 @@ package struct GitWorktreeManager: WorktreeManager {
         session: inout TrashSession?
     ) async -> RemovalStepResult {
         let outcome: RemovalStepResult.Outcome
-        var setAside: SetAsideScripts?
-        var ran: WorkspaceCommandRun?
         do {
             switch step {
             case .deleteBranch(let branch, _) where session?.deferredBranches.contains(branch) == true:
                 // The branch goes with the purge, so Undo finds the worktree's branch where it was.
                 outcome = .done
             case .teardown(let worktree):
-                let settings = ProjectWorkspaceSettings.read(project: project, preferences: preferences)
-                if let command = settings.teardown {
-                    let environment = await scriptEnvironment(of: worktree)
-                    let teardown = await run(
-                        command,
-                        settings: settings,
-                        preferences: preferences,
-                        in: CommandPlace(workspace: worktree, project: project, use: .teardown),
-                        environment: environment
-                    )
-                    outcome = .teardown(teardown.outcome)
-                    setAside = teardown.setAside
-                    ran = teardown.run
-                } else {
-                    outcome = .done
-                }
+                return await teardownStep(worktree, in: project, preferences: preferences, session: &session)
             case .unlock(let worktree):
                 try await git.unlockWorktree(at: worktree, in: project)
                 outcome = .done
@@ -531,7 +557,50 @@ package struct GitWorktreeManager: WorktreeManager {
         } catch {
             outcome = .failed(reason: Self.reason(error))
         }
-        return RemovalStepResult(step: step, outcome: outcome, setAside: setAside, run: ran)
+        return RemovalStepResult(step: step, outcome: outcome)
+    }
+
+    /// Readies the project's teardown for a worktree going to the trash, or runs it now when the worktree
+    /// is erased instead.
+    ///
+    /// Readying does at Delete everything but the run: the approval, the main checkout's `.drakkar/`
+    /// in the worktree (the workspace's own moved aside) and the variables. What stops the teardown then
+    /// is reported now, and nothing runs at the purge.
+    private func teardownStep(
+        _ worktree: URL,
+        in project: URL,
+        preferences: ProjectPreferences,
+        session: inout TrashSession?
+    ) async -> RemovalStepResult {
+        let step = RemovalStep.teardown(worktree)
+        let settings = ProjectWorkspaceSettings.read(project: project, preferences: preferences)
+        guard let command = settings.teardown else {
+            return RemovalStepResult(step: step, outcome: .done)
+        }
+        let place = CommandPlace(workspace: worktree, project: project, use: .teardown)
+        let environment = await scriptEnvironment(of: worktree)
+        guard let name = session.map({ $0.request.workspaceName ?? worktree.lastPathComponent }) else {
+            let ran = await run(
+                command,
+                settings: settings,
+                preferences: preferences,
+                in: place,
+                environment: environment
+            )
+            return RemovalStepResult(step: step, outcome: .teardown(ran.outcome), setAside: ran.setAside, run: ran.run)
+        }
+        let ready = await ready(command, settings: settings, preferences: preferences, in: place)
+        if let refusal = ready.refusal {
+            let run = WorkspaceCommandRun(refusal, command: command, started: Date(), duration: .zero)
+            return RemovalStepResult(step: step, outcome: .teardown(refusal), setAside: ready.setAside, run: run)
+        }
+        session?.teardowns[GitWorktreeInventory.canonical(worktree)] = TrashedWorktree.Teardown(
+            command: command,
+            environment: environment,
+            approvedFiles: ready.approvedFiles,
+            workspace: name
+        )
+        return RemovalStepResult(step: step, outcome: .teardownAtPurge, setAside: ready.setAside)
     }
 
     /// Moves a worktree into the trash, or removes it with git when it cannot go there.
@@ -567,6 +636,12 @@ package struct GitWorktreeManager: WorktreeManager {
         }
         if let first = unconfirmed.first ?? Self.setAsideFolder(in: worktree) {
             return refusal(first)
+        }
+        if let teardown = session?.teardowns.removeValue(forKey: GitWorktreeInventory.canonical(worktree)) {
+            let ran = await runTeardown(teardown, in: worktree)
+            session?.ranTeardowns.append(
+                RemovalStepResult(step: .teardown(worktree), outcome: .teardown(ran.outcome), run: ran.run)
+            )
         }
         try await git.removeWorktree(at: worktree, force: step.force, in: project)
         return .done

@@ -301,7 +301,7 @@ final class ReviewWorktrees: WorktreeManager, Sendable {
 
     func restore(_ trashed: [TrashedWorktree]) async -> [RestoreFailure] { [] }
 
-    func purge(_ trashed: [TrashedWorktree]) async -> [PurgeFailure] { [] }
+    func purge(_ trashed: [TrashedWorktree], teardown: TeardownAtPurge) async -> PurgeResult { PurgeResult() }
 
     func trashedWorktrees(settings: Settings, projects: [URL]) async -> [TrashedWorktree] { [] }
 

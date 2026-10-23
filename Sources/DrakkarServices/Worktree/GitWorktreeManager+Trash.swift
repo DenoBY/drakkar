@@ -24,6 +24,10 @@ struct TrashSession {
     /// Branches whose worktree went to the trash: their deletion waits for the purge.
     var deferredBranches: Set<String> = []
     var trashed: [TrashedWorktree] = []
+    /// The teardowns readied for the purge, keyed by the canonical path of their worktree.
+    var teardowns: [URL: TrashedWorktree.Teardown] = [:]
+    /// Readied teardowns that ran because their worktree was erased instead of trashed, not reported yet.
+    var ranTeardowns: [RemovalStepResult] = []
 }
 
 extension GitWorktreeManager {
@@ -74,7 +78,7 @@ extension GitWorktreeManager {
             commonDir: session.commonDir
         )
         let record = TrashedWorktree(
-            entry: Self.freeEntryName(for: key.lastPathComponent, in: folder),
+            entry: Self.freeEntryName(in: folder),
             originalPath: key.path(percentEncoded: false),
             trashFolder: folder.path(percentEncoded: false),
             projectRoot: session.project.path(percentEncoded: false),
@@ -87,7 +91,8 @@ extension GitWorktreeManager {
             branchCheckFolder: session.request.branchCheckFolder?.path(percentEncoded: false),
             deletedAt: Date(),
             batch: session.request.batch,
-            sequence: session.trashed.count
+            sequence: session.trashed.count,
+            teardown: session.teardowns[key]
         )
         do {
             try trash.put(record)
@@ -96,17 +101,20 @@ extension GitWorktreeManager {
             return false
         }
         session.trashed.append(record)
+        session.teardowns[key] = nil
         if let branch {
             session.deferredBranches.insert(branch)
         }
         return true
     }
 
-    private static func freeEntryName(for name: String, in folder: URL) -> String {
+    private static func freeEntryName(in folder: URL) -> String {
         while true {
-            let id = UUID().uuidString.prefix(8).lowercased()
-            let entry = "\(id)-\(name)"
-            if !FileManager.default.fileExists(atPath: folder.appending(path: entry).path(percentEncoded: false)) {
+            let entry = UUID().uuidString.prefix(8).lowercased()
+            let taken = [entry, entry + ".json"].contains { name in
+                FileManager.default.fileExists(atPath: folder.appending(path: name).path(percentEncoded: false))
+            }
+            if !taken {
                 return entry
             }
         }
@@ -140,30 +148,59 @@ extension GitWorktreeManager {
         return failures
     }
 
-    package func purge(_ trashed: [TrashedWorktree]) async -> [PurgeFailure] {
-        var failures: [PurgeFailure] = []
+    package func purge(_ trashed: [TrashedWorktree], teardown: TeardownAtPurge) async -> PurgeResult {
+        var result = PurgeResult()
         for record in trashed {
-            if let reason = await purge(record) {
-                failures.append(PurgeFailure(record: record, reason: reason))
-            }
+            let purged = await purge(record, teardown: teardown)
+            result.teardowns += [purged.teardown].compactMap(\.self)
+            result.failures += [purged.failure].compactMap(\.self)
         }
-        return failures
+        return result
     }
 
-    /// Erases one trashed worktree: its folder, git's entry, then its branch as the user chose.
+    /// Erases one trashed worktree: its teardown first, then its folder, git's entry, then its branch as the
+    /// user chose.
     ///
-    /// - Returns: Why something stayed, `nil` when everything went.
-    private func purge(_ record: TrashedWorktree) async -> String? {
+    /// - Returns: The teardown's run when one ran, and what stayed with why, `nil` when everything went.
+    private func purge(_ record: TrashedWorktree, teardown mode: TeardownAtPurge) async -> (
+        teardown: PurgedTeardown?, failure: PurgeFailure?
+    ) {
         let original = record.original.appending(path: ".git")
         if FileManager.default.fileExists(atPath: original.path(percentEncoded: false)) {
             if Self.dotGitPoints(at: original, to: record.gitdir) {
                 // The folder was moved back by hand: it is a worktree again, not trash.
                 WorktreeTrash.forget(record)
-                return nil
+                return (nil, nil)
             }
             // Another worktree lives there now; git's entry and the branch may be its own.
-            return "\(record.originalPath) is a worktree again"
+            return (nil, PurgeFailure(record: record, reason: "\(record.originalPath) is a worktree again"))
         }
+        guard mode == .run, let teardown = record.teardown else {
+            return (nil, await erase(record).map { PurgeFailure(record: record, reason: $0) })
+        }
+        let ran = await runTeardown(teardown, in: record.trashedFolder)
+        guard ran.outcome.succeeded else {
+            var kept = record
+            // A teardown stopped by quitting runs again at the next purge; a failed one waits for the user.
+            if ran.outcome != .cancelled {
+                kept.failedTeardown = ran.run
+                do throws(WorktreeTrashError) {
+                    try WorktreeTrash.save(kept)
+                } catch {
+                    Self.trashLog.error("Marking a failed teardown failed: \(error.message, privacy: .private)")
+                }
+            }
+            let reason = "teardown \(ran.run.summary); the folder stays in the trash"
+            return (PurgedTeardown(record: kept, run: ran.run), PurgeFailure(record: kept, reason: reason))
+        }
+        let purged = PurgedTeardown(record: record, run: ran.run)
+        return (purged, await erase(record).map { PurgeFailure(record: record, reason: $0) })
+    }
+
+    /// Erases the folder of a trashed worktree, then git's entry and the branch.
+    ///
+    /// - Returns: Why something stayed, `nil` when everything went.
+    private func erase(_ record: TrashedWorktree) async -> String? {
         do throws(WorktreeTrashError) {
             try await WorktreeTrash.erase(record)
         } catch {

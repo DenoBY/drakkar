@@ -131,7 +131,10 @@ struct WorkspacePortsEndToEndTests {
         let review = disk.center.store(for: backend)
         await review.beginDelete(linked)
         await review.runLinkedDelete(.deleteBoth, choice: try review.deleteDialog().defaultChoice)
-        // Delete both drops the link before the first step, so teardown names no other member.
+        #expect(!disk.exists(setups.appending(path: "down-backend")))
+        await disk.app.trash.purgeWaiting()
+        // Delete both drops the link before the first step, so teardown names no other member; at the purge
+        // each runs in its own repository's folder, still named after it.
         let (backendDown, frontendDown) = (try read("down-backend"), try read("down-frontend"))
         #expect(backendDown == "\(link.name) \(backendPorts.base) \(backendPorts.base) 10 ")
         #expect(frontendDown == "\(link.name) \(frontendPorts.base) \(frontendPorts.base) 10 ")
@@ -335,6 +338,7 @@ struct WorkspacePortsEndToEndTests {
         let review = disk.center.store(for: alpha)
         await review.beginDelete(workspace)
         await review.runDelete(choice: try review.deleteDialog().defaultChoice)
+        await disk.app.trash.purgeWaiting()
         #expect(try String(contentsOf: teardownFile, encoding: .utf8) == "ws-2 41010 41010 10")
     }
 

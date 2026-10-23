@@ -2,10 +2,35 @@ import Foundation
 
 /// A worktree folder Delete moved to the trash instead of erasing it, so Undo can bring it back.
 ///
-/// It is saved as `<entry>.json` next to the moved folder `<entry>/`. The folder's git entry stays
-/// (git lists it as prunable) with the mark ``markFileName`` in it, so the inventory leaves it out; its
-/// branch is deleted only when the trash is purged.
+/// It is saved as `<entry>.json` next to `<entry>/`, which holds the moved folder under its own name. The
+/// folder's git entry stays (git lists it as prunable) with the mark ``markFileName`` in it, so the
+/// inventory leaves it out; the project's teardown runs and its branch is deleted only when the trash is
+/// purged.
 package struct TrashedWorktree: Sendable, Hashable, Codable {
+    /// The project's teardown as Delete readied it: the purge runs it in the trashed folder first.
+    package struct Teardown: Sendable, Hashable, Codable {
+        package var command: String
+        /// The variables it runs with, as the workspace had them: its name, key, index and ports.
+        package var environment: [String: String]
+        /// SHA-256 of the `.drakkar/` files the repository's approved command may run with, by path;
+        /// `nil` for a command the user typed in Drakkar.
+        package var approvedFiles: [String: String]?
+        /// The workspace's name in Drakkar's tools, for the run log.
+        package var workspace: String
+
+        package init(
+            command: String,
+            environment: [String: String],
+            approvedFiles: [String: String]?,
+            workspace: String
+        ) {
+            self.command = command
+            self.environment = environment
+            self.approvedFiles = approvedFiles
+            self.workspace = workspace
+        }
+    }
+
     /// How the purge deletes the branch, as the user confirmed it in the Delete dialog.
     package enum BranchDeletion: String, Sendable, Hashable, Codable {
         /// `git branch -d`.
@@ -15,7 +40,8 @@ package struct TrashedWorktree: Sendable, Hashable, Codable {
     }
 
     package var version: Int
-    /// The folder name in the trash: `<short id>-<worktree name>`.
+    /// The entry's name in the trash: `<short id>`, the folder that holds the worktree's folder; in records
+    /// of version 1, `<short id>-<worktree name>`, the moved folder itself.
     package var entry: String
     /// Where the worktree was, as git spells it.
     package var originalPath: String
@@ -47,9 +73,14 @@ package struct TrashedWorktree: Sendable, Hashable, Codable {
     package var batch: UUID
     /// The order the worktrees went in; Undo brings them back in reverse, parents before the copies in them.
     package var sequence: Int
+    /// The teardown the purge runs before it erases the folder; `nil` when there is none to run.
+    package var teardown: Teardown?
+    /// The teardown's last run at a purge, when it failed: the purge then left the entry in the trash, and
+    /// the sweep does not try it again.
+    package var failedTeardown: WorkspaceCommandRun?
 
-    /// The format this version of Drakkar writes.
-    package static let currentVersion = 1
+    /// The format this version of Drakkar writes: 2 keeps the folder's name under `<entry>/`.
+    package static let currentVersion = 2
     /// The file in the worktree's gitdir that marks it as trashed; it holds the path of the record.
     package static let markFileName = "drakkar-trashed"
     /// The trash folder under the workspace root.
@@ -71,8 +102,10 @@ package struct TrashedWorktree: Sendable, Hashable, Codable {
         branchCheckFolder: String? = nil,
         deletedAt: Date,
         batch: UUID,
-        sequence: Int
+        sequence: Int,
+        teardown: Teardown? = nil
     ) {
+        self.teardown = teardown
         self.mergedInto = mergedInto
         self.branchCheckFolder = branchCheckFolder
         version = Self.currentVersion
@@ -90,9 +123,15 @@ package struct TrashedWorktree: Sendable, Hashable, Codable {
         self.sequence = sequence
     }
 
-    /// The moved folder.
-    package var trashedFolder: URL {
+    /// What the entry takes in the trash folder: the folder holding the moved one, or the moved folder itself
+    /// in records of version 1.
+    package var trashEntry: URL {
         URL(filePath: trashFolder, directoryHint: .isDirectory).appending(path: entry, directoryHint: .isDirectory)
+    }
+
+    /// The moved folder, under its own name so a teardown that reads it finds the workspace's.
+    package var trashedFolder: URL {
+        version < 2 ? trashEntry : trashEntry.appending(path: name, directoryHint: .isDirectory)
     }
 
     /// The record next to the moved folder.
@@ -130,14 +169,22 @@ package struct TrashedWorktree: Sendable, Hashable, Codable {
         return commonDir.appending(path: commonDirTrashFolder, directoryHint: .isDirectory)
     }
 
-    /// True when the purge may run: Undo is over or the entry outlived `maxAge`.
+    /// True when the sweep may purge the entry: no Undo can still be waiting for it and no teardown of it failed.
+    ///
+    /// An entry an earlier run of Drakkar left goes once `undo` is over, in case another Drakkar using the same
+    /// trash still offers its Undo. One this run made waits `maxAge`: its records are written while its Delete
+    /// runs, before the Delete starts the Undo that keeps it.
     ///
     /// - Parameters:
     ///   - now: The current time.
-    ///   - maxAge: How long an entry may stay in the trash at most.
-    /// - Returns: True once the entry is `maxAge` old.
-    package func isExpired(now: Date, maxAge: TimeInterval) -> Bool {
-        now.timeIntervalSince(deletedAt) >= maxAge
+    ///   - launched: When this run of Drakkar started.
+    ///   - undo: How long a Delete can be undone.
+    ///   - maxAge: How long an entry of this run may stay in the trash at most.
+    /// - Returns: True when the sweep may purge it.
+    package func isSweepable(now: Date, launched: Date, undo: TimeInterval, maxAge: TimeInterval) -> Bool {
+        guard failedTeardown == nil else { return false }
+        let age = now.timeIntervalSince(deletedAt)
+        return age >= maxAge || (deletedAt < launched && age >= undo)
     }
 
     /// Decodes a record; `nil` when the data is not one.

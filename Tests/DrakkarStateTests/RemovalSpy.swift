@@ -63,8 +63,8 @@ final class RemovalSpy: WorktreeManager {
         await inner.restore(trashed)
     }
 
-    func purge(_ trashed: [TrashedWorktree]) async -> [PurgeFailure] {
-        await inner.purge(trashed)
+    func purge(_ trashed: [TrashedWorktree], teardown: TeardownAtPurge) async -> PurgeResult {
+        await inner.purge(trashed, teardown: teardown)
     }
 
     func trashedWorktrees(settings: Settings, projects: [URL]) async -> [TrashedWorktree] {
