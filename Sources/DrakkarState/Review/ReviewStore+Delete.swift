@@ -438,7 +438,10 @@ extension ReviewStore {
         if let link {
             linked = try await linkedRemovals(of: link, besides: workspace)
         }
-        let lostAgentFiles = await lostAgentFiles(in: snapshot)
+        var lostAgentFiles = await lostAgentFiles(in: snapshot, of: project)
+        for member in linked {
+            lostAgentFiles += await self.lostAgentFiles(of: member, workspaceName: workspace.name)
+        }
         let folder = PathKey.normalized(workspace.path)
         let root = PathKey.normalized(project.project.root) + "/"
         let tab = project.tab(for: workspace)
@@ -472,25 +475,70 @@ extension ReviewStore {
     /// so that theirs reach the workspace before it is read: only those left go with the folders. Files
     /// made from another base than the one it merges into now count as not synced, as before Delete
     /// asked for them: no carry can take them, so asking would keep the worktree for good.
-    private func lostAgentFiles(in snapshot: RemovalSnapshot) async -> [LostAgentFiles] {
-        guard let project else { return [] }
+    ///
+    /// - Parameters:
+    ///   - snapshot: The worktrees one repository's part of the removal takes.
+    ///   - store: The open project of that repository, whose models hold the copies.
+    ///   - repository: The name of a linked workspace's other repository, such as `frontend`; its rows
+    ///     then name their worktree and base with it. `nil` for the workspace's own repository.
+    /// - Returns: The edits, one entry per worktree that holds some.
+    private func lostAgentFiles(
+        in snapshot: RemovalSnapshot,
+        of store: ProjectStore,
+        repository: String? = nil
+    ) async -> [LostAgentFiles] {
         var lost: [LostAgentFiles] = []
         for member in snapshot.members {
             let key = PathKey.normalized(member.path)
-            guard let copy = project.copies.first(where: { PathKey.normalized($0.path) == key }),
-                let base = project.agentFilesBaseName(of: copy)
+            guard let copy = store.copies.first(where: { PathKey.normalized($0.path) == key }),
+                let base = store.agentFilesBaseName(of: copy)
             else { continue }
-            await project.syncAgentFiles(of: copy)
+            await store.syncAgentFiles(of: copy)
             guard !copy.agentFilesElsewhere else { continue }
-            let edits = await project.uncarriedAgentFiles(of: copy)
+            let edits = await store.uncarriedAgentFiles(of: copy)
             guard edits.keepsCopy else { continue }
+            // The other repository's own member is named by its folder, the repository; its copies' base by
+            // the repository too, as the workspace has the same name in each.
+            let isMember = snapshot.isTarget(member)
             lost.append(
                 LostAgentFiles(
                     worktree: copy.path,
                     name: member.name,
-                    isTarget: snapshot.isTarget(member),
+                    isTarget: repository == nil && isMember,
                     edits: edits,
-                    base: base
+                    base: repository.map { isMember ? base : "\(base) in \($0)" } ?? base
+                )
+            )
+        }
+        return lost
+    }
+
+    /// The agent-file edits a linked workspace's `member` in another repository loses: read with its
+    /// project's copies when that project is open, else straight from its folders, as nothing carries
+    /// them before they go.
+    ///
+    /// - Parameters:
+    ///   - member: The member, with the worktrees its removal takes.
+    ///   - workspaceName: The workspace's name, the same in each repository: the base of a closed
+    ///     project's copies.
+    /// - Returns: The edits, one entry per worktree that holds some.
+    private func lostAgentFiles(of member: LinkedRemoval, workspaceName: String) async -> [LostAgentFiles] {
+        guard let project else { return [] }
+        if let store = project.app?.project(at: member.projectRoot) {
+            return await lostAgentFiles(in: member.snapshot, of: store, repository: member.repository)
+        }
+        var lost: [LostAgentFiles] = []
+        for worktree in member.snapshot.members {
+            let edits = await ProjectStore.uncarriedAgentFiles(at: worktree.path, in: project.services.agentFiles)
+            guard edits.keepsCopy else { continue }
+            let isMember = member.snapshot.isTarget(worktree)
+            lost.append(
+                LostAgentFiles(
+                    worktree: worktree.path,
+                    name: worktree.name,
+                    isTarget: false,
+                    edits: edits,
+                    base: isMember ? member.base : "\(workspaceName) in \(member.repository)"
                 )
             )
         }

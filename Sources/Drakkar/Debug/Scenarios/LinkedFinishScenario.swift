@@ -11,6 +11,9 @@ import Foundation
 /// the rename while claude works there, in the red line under Name with Push disabled; once claude is idle
 /// the line goes, Push renames and pushes, and the Pushed notice tells what the backend did not push.
 /// Create pull request then warns in yellow under Branch that the backend's work is not in it.
+///
+/// Delete… of the workspace lists the agent-file edits of a subagent's copy in backend, made by the real
+/// `worktree-create` hook from the backend worktree, under LOST WITH IT beside its own repository's.
 enum LinkedFinishScenario {
     static let scenario = Scenario(
         block: .review,
@@ -25,17 +28,25 @@ enum LinkedFinishScenario {
             "Sources/DrakkarUI/Review/ReviewCoordinator.swift",
             "Sources/DrakkarUI/Components/NoticeView.swift",
             "Sources/DrakkarState/Project/ProjectStore+LinkedWorkspace.swift",
-        ).adding(Scenarios.newWorkspace),
+            "Sources/DrakkarState/Review/ReviewStore+LinkedDelete.swift",
+        ).adding(Scenarios.newWorkspace, Scenarios.deleteWorkspace),
         summary:
             "A linked workspace in app and backend: Merge into main… of app warns that backend keeps a commit and "
             + "2 uncommitted files; Push branch refuses the rename while claude works, under Name with Push "
             + "disabled; once claude is idle Push renames and pushes, and the notice says what backend did not push; "
-            + "Create pull request warns that backend's work is not in it"
+            + "Create pull request warns that backend's work is not in it; Delete… lists the agent-file edit of a "
+            + "subagent's copy in backend"
     ) { s in
-        let (app, backend, remote) = try await s.prepare("Make app with origin, and backend") {
+        let (app, backend, remote) = try await s.prepare(
+            "Make app with origin, and backend that keeps .claude out of git with a skill"
+        ) {
             let app = try await s.disk.makeGitRepository("app")
             let remote = try await s.disk.addOrigin("app-origin.git", to: app)
             let backend = try await s.disk.makeGitRepository("backend")
+            // Before the workspace: its backend worktree gets the skill and the snapshot of it its
+            // agents' copies are made from.
+            try await s.disk.commit("Ignore agent files", writing: [".gitignore": ".claude/\n"], in: backend)
+            try s.disk.write("Build it.\n", to: skill, in: backend)
             return (app, backend, remote)
         }
         let window = try await s.openProject(app)
@@ -152,6 +163,66 @@ enum LinkedFinishScenario {
                 "Create pull request closed",
                 got: "still open"
             )
+        }
+
+        try await deleteListsOtherCopy(name: name, other: other, window: window, s: s)
+    }
+
+    static let skill = ".claude/skills/build/SKILL.md"
+    static let copyName = "agent-b7"
+
+    /// Delete… of the workspace lists the agent-file edit of a subagent's copy in backend, as it lists
+    /// those of app's own copies; Cancel keeps everything.
+    private static func deleteListsOtherCopy(name: String, other: URL, window: NSWindow, s: ScenarioContext)
+        async throws
+    {
+        let copy = try await s.prepare("claude in \(name) of backend has a subagent edit the skill in its copy") {
+            let copy = try await AgentCopiesScenario.makeHookCopy(
+                copyName,
+                of: other,
+                agentID: nil,
+                session: UUID().uuidString.lowercased(),
+                s: s
+            )
+            // A branch of its own: the automatic removal never takes the copy before its edit is read.
+            _ = try await s.disk.git(["switch", "--quiet", "-c", "mine-\(copyName)"], in: copy)
+            try s.disk.write("Build it twice.\n", to: skill, in: copy)
+            return copy
+        }
+
+        try await s.step("Press ⌘1 (Workspaces)") {
+            try s.user.press("1", .command, in: window)
+        } expect: {
+            _ = try s.ui.workspaceRow(name, in: window)
+        }
+
+        try await s.step("Right-click \(name)") {
+            try s.user.rightClick(try s.ui.workspaceRow(name, in: window))
+        } expect: {
+            _ = try s.ui.menuItem("Delete workspace…", in: window)
+        }
+
+        try await s.step("Click Delete workspace…", within: .seconds(30)) {
+            try s.user.press(try s.ui.menuItem("Delete workspace…", in: window))
+        } expect: {
+            let dialog = try s.ui.requireDialog("Delete workspace", in: window)
+            _ = try s.ui.label("LOST WITH IT", in: window, inside: dialog)
+            _ = try s.ui.label(
+                "1 agent file in \(copyName) not carried to \(name) in backend: \(skill)",
+                in: window,
+                inside: dialog
+            )
+            _ = try s.ui.button("Delete both", in: window, inside: dialog)
+        }
+        await s.shot("delete-linked-agent-files", of: window)
+
+        try await s.step("Click Cancel") {
+            let dialog = try s.ui.requireDialog("Delete workspace", in: window)
+            try s.user.press(try s.ui.button("Cancel", in: window, inside: dialog))
+        } expect: {
+            try s.check(s.ui.dialog("Delete workspace", in: window) == nil, "the dialog closed", got: "still open")
+            try s.check(s.disk.exists(copy), "the copy in backend kept", got: "removed")
+            try ScenarioCheckFailure.requireEqual(try s.disk.read(skill, in: copy), "Build it twice.\n", "its skill")
         }
     }
 

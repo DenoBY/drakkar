@@ -664,13 +664,15 @@ extension ReviewStore {
     ///
     /// - Returns: The kept result with its notice, which has Open in Review; `nil` when none would go.
     private func keepForAgentFiles(_ removal: DeleteFacts) -> DeleteAfterMerge? {
-        guard !removal.lostAgentFiles.isEmpty else { return nil }
+        // Only its own repository's worktrees go: a link's other members stay where they are.
+        let own = removal.ownLostAgentFiles
+        guard !own.isEmpty else { return nil }
         let workspace = removal.workspace
-        let lost = removal.lostAgentFiles.map { lost in
+        let lost = own.map { lost in
             lost.summary + (lost.paths.isEmpty ? "" : ": " + lost.paths.joined(separator: ", ")) + "."
         }
         // Its own edits first; else those of the first copy inside that holds some.
-        let shown = removal.lostAgentFiles.first(where: \.isTarget) ?? removal.lostAgentFiles.first
+        let shown = own.first(where: \.isTarget) ?? own.first
         let detail = lost.joined(separator: " ")
         // Its own notice, with Open in Review: `keep` would replace it with a plain failure.
         notice = .keptAgentFiles(

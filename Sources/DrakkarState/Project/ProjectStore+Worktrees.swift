@@ -356,8 +356,8 @@ extension ProjectStore {
     /// workspaces from their parent's branch), agents' copies against their parent's branch, external
     /// worktrees against the main branch.
     ///
-    /// One `git diff --numstat` per copy; uncommitted files and unique commits of agents' copies are read
-    /// only by ``refreshBusy()``.
+    /// One `git diff --numstat` per copy; agents' copies also get what they hold read again
+    /// (``refreshWork(of:)``), what keeps them busy only by ``refreshBusy()``.
     func refreshCounts() async {
         for copy in copies where copy.availability == .present {
             await refreshCounts(of: copy)
@@ -372,6 +372,7 @@ extension ProjectStore {
             await forgetMergeIfMoved(copy)
         } else if let parentPath = agentWorktrees.first(where: { $0.value.contains { $0 === copy } })?.key {
             await updateCounts(of: copy, base: countBase(of: parentPath))
+            await refreshWork(of: copy)
             // A subagent's copy whose branch got merged into its parent is clean now.
             scheduleSubagentCopyChecks(of: [copy])
         } else if externalWorktrees.contains(where: { $0 === copy }) {
@@ -465,17 +466,30 @@ extension ProjectStore {
         let found = await services.occupancy.busyReasons(of: entries)
         let reasons = Dictionary(found.map { (PathKey.normalized($0.key), $0.value) }, uniquingKeysWith: +)
         for copy in checked {
-            let work = await readWork(of: copy)
+            // A failed read leaves the state to the line counts alone.
+            let work = await readWork(of: copy) ?? CopyWork()
             // Re-check after await: the copy may have been removed meanwhile.
             guard copies.contains(where: { $0 === copy }) else { continue }
             var busy = reasons[PathKey.normalized(copy.path)] ?? []
             if !tabs(for: copy).isEmpty { busy.append(.drakkarTab) }
             copy.update(busy: busy, uncommitted: work.uncommitted, uniqueCommits: work.uniqueCommits)
-            if copy.copyState != nil {
-                copy.update(commitsAhead: work.commitsAhead, changesInParent: work.changesInParent)
-                copy.update(agentFileEdits: work.agentFileEdits)
-            }
+            if copy.copyState != nil { copy.update(agentWork: work) }
         }
+    }
+
+    /// Reads again what an agent's copy holds that its parent lacks, without what keeps it busy.
+    ///
+    /// Its parent's branch moving takes its commits in or leaves them out, whoever moved it: Merge,
+    /// an agent, or git in a terminal. Its row's state follows.
+    ///
+    /// A failed read keeps what the last one found: it comes with every refresh.
+    private func refreshWork(of copy: WorkspaceModel) async {
+        let work = await readWork(of: copy)
+        // Re-check after await: the copy may have been removed meanwhile.
+        guard let work, copies.contains(where: { $0 === copy }) else { return }
+        copy.update(uncommitted: work.uncommitted)
+        copy.update(uniqueCommits: work.uniqueCommits)
+        copy.update(agentWork: work)
     }
 
     /// Checks which agents' copies hold work that quitting Drakkar would stop: a process its tabs run
@@ -520,8 +534,9 @@ extension ProjectStore {
     /// agent's copy, the commits its parent's branch lacks: Clean up keeps those even when another
     /// branch, such as a pushed one, holds them, unless the parent's branch has their changes.
     ///
-    /// An agent's copy also gets its agent-file edits not carried into its parent.
-    private func readWork(of copy: WorkspaceModel) async -> CopyWork {
+    /// An agent's copy also gets its agent-file edits not carried into its parent. `nil` when git could
+    /// not read it.
+    private func readWork(of copy: WorkspaceModel) async -> CopyWork? {
         let git = services.git
         var uncommitted: Int?
         var unique: Int?
@@ -544,8 +559,8 @@ extension ProjectStore {
                 agentFileEdits = await uncarriedAgentFiles(of: copy)
             }
         } catch {
-            // The state then rests on the line counts alone.
             Self.log.error("Reading a copy's work failed: \(String(describing: error), privacy: .private)")
+            return nil
         }
         return CopyWork(
             uncommitted: uncommitted,

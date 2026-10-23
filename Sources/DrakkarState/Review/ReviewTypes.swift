@@ -563,6 +563,13 @@ package struct DeleteFacts {
     /// must agree to; empty when it loses none (a merged worktree's are carried first).
     package var lostAgentFiles: [LostAgentFiles] = []
 
+    /// The agent-file edits of the worktrees in the workspace's own repository: those a removal of its
+    /// ``snapshot`` alone loses, without the link's other members.
+    var ownLostAgentFiles: [LostAgentFiles] {
+        let own = Set(snapshot.members.map { PathKey.normalized($0.path) })
+        return lostAgentFiles.filter { own.contains(PathKey.normalized($0.worktree)) }
+    }
+
     /// Commits `Delete the branch too` would lose: the branch's commits on no other branch and not on origin.
     package var lostWithBranch: Int { removed.uniqueCommits }
 
