@@ -576,6 +576,12 @@ package final class TerminalView: NSView {
 
     override package func mouseMoved(with event: NSEvent) {
         releaseLostLeftPress(event)
+        // Under a dialog or menu over the terminal the mouse is outside: no link lights up and
+        // libghostty asks for no cursor shape there.
+        guard let window, Self.view(at: event.locationInWindow, in: window)?.isDescendant(of: self) == true else {
+            if let surface { ghostty_surface_mouse_pos(surface, -1, -1, mods(event)) }
+            return
+        }
         sendMousePosition(event)
     }
 
