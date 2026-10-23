@@ -246,11 +246,23 @@ enum TabsScenario {
             try ScenarioCheckFailure.requireEqual(items.first?.accessibilityLabel(), renamed, "the first row of ▾")
             let selected = items.indices.filter { items[$0].isAccessibilitySelected() }
             try ScenarioCheckFailure.requireEqual(selected, [items.count - 1], "the row of the tab in front")
+            let digits = items.flatMap(UIProbe.subtree).compactMap { ($0 as? NSTextField)?.stringValue }
+                .filter { $0.count == 1 && $0.first?.isWholeNumber == true }
+            try ScenarioCheckFailure.requireEqual(digits, [], "the digits on the rows of ▾")
             // The rows get their frames at once but come into sight only on the menu's next layout pass:
             // until then no row is on screen, and the next step would find nothing to choose.
             _ = try s.ui.menuItem(renamed, in: window)
         }
         await s.shot("tabs-menu", of: window)
+
+        try await s.step("Press 1 in ▾") {
+            s.user.pressInFocus("1", [], in: window)
+        } expect: {
+            // A row a key picks runs at once: the menu would be closed by the first look.
+            _ = try s.ui.menuItem(renamed, in: window)
+            let inFront = project.openTabs.last?.id == project.activeTabID
+            try s.check(inFront, "the last tab still in front", got: "another tab")
+        }
 
         try await s.step("Choose \(renamed) in ▾") {
             try s.user.press(try s.ui.menuItem(renamed, in: window))

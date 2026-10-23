@@ -217,12 +217,17 @@ struct CurrentRowMenuTests {
         )
     }
 
+    /// The rows of the strip's ▾, as it builds them.
+    private func rows(_ picked: @escaping (String) -> Void) -> [MenuItem] {
+        ["main", "fix-reattach", "tests"].map { name in
+            TabStripView.allTabsRow(name, isCurrent: name == "fix-reattach") { picked(name) }
+        }
+    }
+
     private func menu(_ picked: @escaping (String) -> Void) -> PopupMenu {
         var entries: [MenuEntry] = [.header("TABS", trailing: "drakkar")]
-        for (index, name) in ["main", "fix-reattach", "tests"].enumerated() {
-            var item = MenuItem(name, key: "\(index + 1)") { picked(name) }
-            item.accessKey = Character("\(index + 1)")
-            item.isCurrent = name == "fix-reattach"
+        for var item in rows(picked) {
+            let name = item.title
             item.titleDot = name == "main" ? .working : nil
             item.detail = name == "fix-reattach" ? "3 panes" : nil
             entries.append(.item(item))
@@ -242,10 +247,13 @@ struct CurrentRowMenuTests {
         #expect(picked == ["fix-reattach", "tests"])
     }
 
-    @Test("A digit picks the tab at that place")
-    func digitPicks() throws {
+    @Test("The rows show no digit, and a digit picks none of them")
+    func noDigits() throws {
+        #expect(rows { _ in }.allSatisfy { $0.key == nil && $0.accessKey == nil })
         var picked: [String] = []
-        menu { picked.append($0) }.keyDown(with: try key(20, "3"))
-        #expect(picked == ["tests"])
+        let menu = menu { picked.append($0) }
+        menu.keyDown(with: try key(18, "1"))
+        menu.keyDown(with: try key(20, "3"))
+        #expect(picked.isEmpty)
     }
 }
