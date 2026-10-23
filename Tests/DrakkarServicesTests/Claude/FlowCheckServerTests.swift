@@ -65,11 +65,13 @@ struct FlowCheckServerTests {
             try? await Task.sleep(for: requestTimeout + .milliseconds(500))
             return decision
         }
-        let url = endpoint.flowURL(flow: "work", line: "tests", limit: .seconds(1))
+        let url = endpoint.flowURL(line: "tests", check: "c0ffee", limit: .seconds(1))
         let (status, reply) = try await post(url, token: "t0k")
         #expect(status == 200)
         #expect(reply == decision)
-        #expect(seen.withLock { $0 } == [FlowCheckRequest(agentID: "pane-1", flow: "work", line: "tests", body: body)])
+        #expect(
+            seen.withLock { $0 } == [FlowCheckRequest(agentID: "pane-1", line: "tests", check: "c0ffee", body: body)]
+        )
 
         // A real hook after it is the first event: the check never reached the stream.
         _ = try await post(endpoint.url, token: "t0k")
@@ -87,7 +89,7 @@ struct FlowCheckServerTests {
             await gate.wait()
             return nil
         }
-        let url = endpoint.flowURL(flow: "work", line: "tests", limit: .seconds(60))
+        let url = endpoint.flowURL(line: "tests", check: "c0ffee", limit: .seconds(60))
         let first = Task { try await post(url, token: "t0k") }
         let second = Task { try await post(url, token: "t0k") }
         #expect(await waitUntil { server.openLongRequests == 2 })
@@ -117,7 +119,7 @@ struct FlowCheckServerTests {
         #expect(await waitUntil { server.openLongRequests == 1 })
         #expect(await waitUntil { server.openConnections == 0 })
 
-        let check = endpoint.flowURL(flow: "work", line: "tests", limit: .seconds(1))
+        let check = endpoint.flowURL(line: "tests", check: "c0ffee", limit: .seconds(1))
         #expect(try await post(check, token: "t0k").0 == 503)
         #expect(try await post(endpoint.url, token: "t0k").0 == 200)
 
@@ -140,7 +142,7 @@ struct FlowCheckServerTests {
             return nil
         }
         let started = ContinuousClock.now
-        let url = endpoint.flowURL(flow: "work", line: "tests", limit: .seconds(1))
+        let url = endpoint.flowURL(line: "tests", check: "c0ffee", limit: .seconds(1))
         await #expect(throws: (any Error).self) { try await post(url, token: "t0k") }
         let waited = ContinuousClock.now - started
         #expect(waited >= .milliseconds(1300) && waited < .seconds(9))
@@ -150,7 +152,7 @@ struct FlowCheckServerTests {
         await server.stop()
     }
 
-    @Test("A check without a flow or line is 400, without the token 401; neither reaches the provider")
+    @Test("A check without a line is 400, without the token 401; neither reaches the provider")
     func refused() async throws {
         let server = LocalHookServer(token: "t0k")
         let endpoint = try await server.start()
@@ -163,8 +165,10 @@ struct FlowCheckServerTests {
         #expect(
             try await post(base.appending(queryItems: [URLQueryItem(name: "flow", value: "w")]), token: "t0k").0 == 400
         )
-        #expect(try await post(endpoint.flowURL(flow: "w", line: "l", limit: .seconds(1)), token: "wrong").0 == 401)
-        #expect(try await post(endpoint.flowURL(flow: "w", line: "l", limit: .seconds(1)), token: "t0k").0 == 200)
+        #expect(
+            try await post(endpoint.flowURL(line: "l", check: "c0ffee", limit: .seconds(1)), token: "wrong").0 == 401
+        )
+        #expect(try await post(endpoint.flowURL(line: "l", check: "c0ffee", limit: .seconds(1)), token: "t0k").0 == 200)
         #expect(asked.withLock { $0 } == 1)
         await server.stop()
     }

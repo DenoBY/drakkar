@@ -5,12 +5,15 @@ import os
 
 /// Runs the checks of flow lines that Claude Code's hooks post to `/flow`, and decides what claude hears.
 ///
-/// The pane comes from `X-Drakkar-Agent` only, and the flow from the pane's project as it is now; the
-/// flow the request names is not used. A caller with the token and a live agent id thus cannot run
-/// another flow's allowed line in this pane's folder, and a running session whose project moved to
-/// another flow gets that flow's checks at once. The line, by the request's id, runs only while it
-/// is enabled and allowed in that flow, checked on every request and again after its command:
-/// turning a line off works at once, without waiting for the plugins to be rebuilt.
+/// The pane comes from `X-Drakkar-Agent` only, and the flow from the pane's project as it is now. A
+/// caller with the token and a live agent id thus cannot run another flow's allowed line in this
+/// pane's folder. The line, by the request's id, runs only while it is enabled and allowed in that
+/// flow and reads as its hook was written (the request's `check`, `FlowHooks.fingerprint(of:)`): a
+/// running session keeps the hooks it started with, so a line that changed, or another flow's line
+/// with the same id after the project moved, stays silent until claude restarts, while lines that
+/// read the same go on. This is checked on every request and again after the command: turning a
+/// line off works at once, without waiting for the plugins to be rebuilt. An around-tools check
+/// runs only for a tool its line names.
 ///
 /// A command runs as a script of `/bin/sh` from a private temporary file, byte for byte as the user
 /// wrote it and never spliced into another command line, in the pane's workspace folder, with the
@@ -64,7 +67,8 @@ final class FlowCheckRunner {
     private func target(of request: FlowCheckRequest) -> Target? {
         guard let app, let agentID = request.agentID, let place = app.place(ofAgent: agentID),
             let flow = app.flows.flow(forProject: place.project.project.root),
-            let line = app.flows.runnableLine(request.line, inFlow: flow.slug)
+            let line = app.flows.runnableLine(request.line, inFlow: flow.slug),
+            let check = request.check, FlowHooks.fingerprint(of: line) == check
         else { return nil }
         let folder = place.tab.workspacePath
         return Target(line: line, folder: folder, folders: [folder] + place.project.linkedDirectories(of: place.tab))
@@ -83,7 +87,8 @@ final class FlowCheckRunner {
             return .proceed
         case (.finishCheck(let check), .stop):
             return await finish(check, target, input: input, body: body)
-        case (.toolCheck(let check), let event) where Self.event(of: check.timing) == event:
+        case (.toolCheck(let check), let event)
+        where Self.event(of: check.timing) == event && FlowHooks.matches(tool: input.toolName, tools: check.tools):
             switch check.action {
             case .command(let command):
                 let file = check.timing == .before ? nil : input.filePath

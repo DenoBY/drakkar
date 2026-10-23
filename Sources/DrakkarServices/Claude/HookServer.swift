@@ -16,17 +16,18 @@ package typealias StatusLineProvider = @Sendable (_ agentID: String?, _ status: 
 package struct FlowCheckRequest: Sendable, Hashable {
     /// The pane from `X-Drakkar-Agent`, `nil` when the request named none.
     package var agentID: String?
-    /// The flow's slug, from the `flow` query item.
-    package var flow: String
     /// The line's id, from the `line` query item.
     package var line: String
+    /// The fingerprint of the line as its hook was written, from the `check` query item; `nil` from
+    /// the hooks of a session started before hooks carried one.
+    package var check: String?
     /// The hook's JSON input as Claude Code sent it.
     package var body: Data
 
-    package init(agentID: String?, flow: String, line: String, body: Data) {
+    package init(agentID: String?, line: String, check: String?, body: Data) {
         self.agentID = agentID
-        self.flow = flow
         self.line = line
+        self.check = check
         self.body = body
     }
 }
@@ -149,7 +150,7 @@ package enum HookServerError: Error, Sendable, Hashable {
 /// stream of server messages. `POST /statusline` takes the status line input of an agent and answers
 /// with Drakkar's line as plain text.
 ///
-/// `POST /flow?flow=<slug>&line=<id>&limit=<s>` runs a flow line's check (`FlowCheckProvider`) and
+/// `POST /flow?line=<id>&check=<fingerprint>&limit=<s>` runs a flow line's check (`FlowCheckProvider`) and
 /// answers with its decision. It is not a hook event: nothing reaches `events`. A check may run a test
 /// suite, so such a request waits up to its line's limit plus 5 s instead of the 10 s of the others,
 /// and once its head is read it moves to a pool of its own: busy checks never take the slots status
@@ -564,7 +565,9 @@ struct RequestHandler: Sendable {
         }
     }
 
-    /// A `/flow` request with its flow, line and deadline from the query; 400 without a flow or line.
+    /// A `/flow` request with its line, fingerprint and deadline from the query; 400 without a line.
+    ///
+    /// The `flow` older hooks send is ignored: the pane's project decides the flow.
     ///
     /// The deadline is the `limit` the line's hook names (its whole budget, `FlowLine.checkBudget`),
     /// at most the longest budget a line can have, plus `HookServerTiming.flowCheckMargin`; without
@@ -574,11 +577,11 @@ struct RequestHandler: Sendable {
         func value(_ name: String) -> String? {
             items.first { $0.name == name }?.value.flatMap { $0.isEmpty ? nil : $0 }
         }
-        guard let flow = value("flow"), let line = value("line") else { return .status(.badRequest) }
+        guard let line = value("line") else { return .status(.badRequest) }
         let maxSeconds = (FlowLine.maxTimeLimit + FlowLine.snapshotLimit).components.seconds
         let limit = value("limit").flatMap(Int64.init).map { Duration.seconds(min(max($0, 1), maxSeconds)) }
         return .flow(
-            FlowCheckRequest(agentID: agentID, flow: flow, line: line, body: request.body),
+            FlowCheckRequest(agentID: agentID, line: line, check: value("check"), body: request.body),
             deadline: (limit ?? FlowLine.defaultTimeLimit) + timing.flowCheckMargin
         )
     }

@@ -1,10 +1,11 @@
+import CryptoKit
 import DrakkarCore
 import Foundation
 import os
 
 /// The `hooks/hooks.json` of a flow plugin: one hook per enabled line that runs at a hook event.
 ///
-/// Drakkar's own lines are `http` hooks to ``HookEndpoint/flowURL(flow:line:limit:)`` with the same
+/// Drakkar's own lines are `http` hooks to ``HookEndpoint/flowURL(line:check:limit:)`` with the same
 /// `X-Drakkar-Token` / `X-Drakkar-Agent` headers as ``HookSettings``, filled by Claude Code from the
 /// pane's environment (`allowedEnvVars`), so the file holds no secret. Which event and filter each
 /// kind gets:
@@ -21,7 +22,9 @@ import os
 /// The URL's `limit` is the line's whole budget (`FlowLine.checkBudget`: its time limit, plus the
 /// snapshot limit for a check on changed files); the server answers by that plus 5 s, and `timeout`
 /// is the budget plus ``timeoutMargin``, so Claude Code never cancels a check Drakkar is still
-/// answering. The caller leaves out lines that wait for the user's Allow by passing them disabled.
+/// answering. The URL's `check` is the line's ``fingerprint(of:)``: a running session keeps these hooks
+/// until claude restarts, and Drakkar runs a check only while the line still reads as its hook was
+/// written. The caller leaves out lines that wait for the user's Allow by passing them disabled.
 package enum FlowHooks {
     /// Seconds Claude Code waits beyond a line's budget: the server's 5 s and 10 s more.
     static let timeoutMargin: Int64 = 15
@@ -38,7 +41,7 @@ package enum FlowHooks {
         var events: [String: [[String: Any]]] = [:]
         var snapshotLine: FlowLine?
         for line in flow.lines where line.enabled {
-            for (event, group) in groups(for: line, flow: flow.slug, endpoint: endpoint) {
+            for (event, group) in groups(for: line, endpoint: endpoint) {
                 events[event, default: []].append(group)
             }
             if case .finishCheck(let check) = line.kind, check.condition == .filesChanged, snapshotLine == nil {
@@ -48,7 +51,7 @@ package enum FlowHooks {
         if let line = snapshotLine {
             // The check line's own URL: Drakkar takes the snapshot when this line gets UserPromptSubmit.
             events["UserPromptSubmit", default: []].append(
-                ["hooks": [handler(flow: flow.slug, line: line, endpoint: endpoint)]]
+                ["hooks": [handler(line: line, endpoint: endpoint)]]
             )
         }
         guard !events.isEmpty else { return nil }
@@ -66,8 +69,8 @@ package enum FlowHooks {
     }
 
     /// The matcher groups of one line, by event.
-    private static func groups(for line: FlowLine, flow: String, endpoint: HookEndpoint) -> [(String, [String: Any])] {
-        let own = { [handler(flow: flow, line: line, endpoint: endpoint)] }
+    private static func groups(for line: FlowLine, endpoint: HookEndpoint) -> [(String, [String: Any])] {
+        let own = { [handler(line: line, endpoint: endpoint)] }
         switch line.kind {
         case .messageCommand:
             return [("UserPromptSubmit", ["hooks": own()])]
@@ -112,11 +115,11 @@ package enum FlowHooks {
     }
 
     /// An `http` hook to the line's check on the hook server.
-    private static func handler(flow: String, line: FlowLine, endpoint: HookEndpoint) -> [String: Any] {
+    private static func handler(line: FlowLine, endpoint: HookEndpoint) -> [String: Any] {
         let limit = line.checkBudget ?? FlowLine.defaultTimeLimit
         return [
             "type": "http",
-            "url": endpoint.flowURL(flow: flow, line: line.id, limit: limit).absoluteString,
+            "url": endpoint.flowURL(line: line.id, check: fingerprint(of: line) ?? "", limit: limit).absoluteString,
             "headers": [
                 HookSettings.tokenHeader: "${\(ClaudeEnvironment.token)}",
                 HookSettings.agentHeader: "${\(ClaudeEnvironment.agentID)}",
@@ -126,7 +129,29 @@ package enum FlowHooks {
         ]
     }
 
+    /// The SHA-256 of the line's `FlowLine.checkText`, in hex; `nil` for a line without a check.
+    package static func fingerprint(of line: FlowLine) -> String? {
+        line.checkText.map { SHA256.hash(data: Data($0.utf8)).map { String(format: "%02x", $0) }.joined() }
+    }
+
     // MARK: - Tools
+
+    /// Whether a call of `tool` is one the hooks of `tools` fire for, by tool name only: the pattern of
+    /// `Tool: pattern` is Claude Code's to match.
+    ///
+    /// A name with characters other than letters, digits and `_` is a regular expression, as in a
+    /// `matcher`; `*` is every tool.
+    package static func matches(tool: String?, tools: String) -> Bool {
+        toolFilters(tools).contains { filter in
+            guard let matcher = filter.matcher else { return true }
+            guard let tool else { return false }
+            return matcher.split(separator: "|").map(String.init).contains { name in
+                if name == "*" { return true }
+                if name.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "_" }) { return name == tool }
+                return tool.range(of: name, options: .regularExpression) != nil
+            }
+        }
+    }
 
     /// One hook's filter on tool calls: `matcher` on the tool name, `if` with one permission rule.
     struct ToolFilter: Hashable {

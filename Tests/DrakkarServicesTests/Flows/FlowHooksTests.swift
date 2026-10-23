@@ -84,6 +84,46 @@ struct FlowHooksTests {
         try #require((group["hooks"] as? [[String: Any]])?.first)
     }
 
+    /// The fingerprint in the hook URL of line `id` of ``flow``.
+    private func check(_ id: String) throws -> String {
+        try #require(Self.flow.line(id).flatMap(FlowHooks.fingerprint(of:)))
+    }
+
+    @Test("A line's fingerprint changes with what it runs, its tools and its time limit, not with its title")
+    func fingerprint() throws {
+        let line = try #require(Self.flow.line("no-commit"))
+        let fingerprint = try #require(FlowHooks.fingerprint(of: line))
+        var renamed = line
+        renamed.title = "Another title"
+        #expect(FlowHooks.fingerprint(of: renamed) == fingerprint)
+        guard case .toolCheck(let check) = line.kind else {
+            Issue.record("expected an around-tools line")
+            return
+        }
+        for changed in [
+            FlowToolCheck(timing: check.timing, tools: "Bash", action: check.action, timeLimit: check.timeLimit),
+            FlowToolCheck(timing: check.timing, tools: check.tools, action: .command("x"), timeLimit: check.timeLimit),
+            FlowToolCheck(timing: .after, tools: check.tools, action: check.action, timeLimit: check.timeLimit),
+            FlowToolCheck(timing: check.timing, tools: check.tools, action: check.action, timeLimit: .seconds(7)),
+        ] {
+            var other = line
+            other.kind = .toolCheck(changed)
+            #expect(FlowHooks.fingerprint(of: other) != fingerprint)
+        }
+        #expect(FlowHooks.fingerprint(of: FlowLine(id: "r", title: "R", kind: .rule(text: "Be brief."))) == nil)
+    }
+
+    @Test("A tool call matches the line's tool names, a pattern's tool, a regular expression or every tool")
+    func toolMatch() {
+        #expect(FlowHooks.matches(tool: "Edit", tools: "Edit, Write"))
+        #expect(!FlowHooks.matches(tool: "Bash", tools: "Edit, Write"))
+        #expect(FlowHooks.matches(tool: "Bash", tools: "Bash: git commit*"))
+        #expect(!FlowHooks.matches(tool: "Edit", tools: "Bash: git commit*"))
+        #expect(FlowHooks.matches(tool: "mcp__drakkar__flow_get", tools: "mcp__drakkar__.*"))
+        #expect(FlowHooks.matches(tool: "Read", tools: ""))
+        #expect(!FlowHooks.matches(tool: nil, tools: "Edit"))
+    }
+
     @Test("Each line gets its event, matcher, if and timeout; disabled lines and rules none")
     func entries() throws {
         let hooks = try hooks(Self.flow)
@@ -96,11 +136,16 @@ struct FlowHooksTests {
         let prompt = try #require(hooks["UserPromptSubmit"])
         #expect(prompt.count == 2)
         let branch = try handler(prompt[0])
-        #expect(branch["url"] as? String == "http://127.0.0.1:4711/flow?flow=work&line=branch&limit=5")
+        #expect(
+            branch["url"] as? String == "http://127.0.0.1:4711/flow?line=branch&check=\(try check("branch"))&limit=5"
+        )
         #expect(branch["timeout"] as? Int == 20)
         // The snapshot for "files changed" goes to the check's own line.
         // The snapshot's 30 s are part of the budget of a check on changed files.
-        #expect(try handler(prompt[1])["url"] as? String == "http://127.0.0.1:4711/flow?flow=work&line=tests&limit=630")
+        #expect(
+            try handler(prompt[1])["url"] as? String
+                == "http://127.0.0.1:4711/flow?line=tests&check=\(try check("tests"))&limit=630"
+        )
 
         let before = try #require(hooks["PreToolUse"]?.first)
         #expect(before["matcher"] as? String == "Bash")
