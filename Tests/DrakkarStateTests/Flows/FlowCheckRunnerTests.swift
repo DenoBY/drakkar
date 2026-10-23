@@ -200,25 +200,39 @@ struct FlowCheckRunnerTests {
         setup.flows.setAwaitingApproval([FlowLineRef(flow: "default", line: "lint")])
         #expect(await eventually { setup.harness.store.flows.isAwaitingApproval("lint", in: "default") })
         #expect(try await setup.reply("lint", ["hook_event_name": "PostToolUse"]) == nil)
-        #expect(try await setup.reply("tests", ["hook_event_name": "Stop"], flow: "other") == nil)
         #expect(try await setup.reply("tests", ["hook_event_name": "Stop"], agent: "nobody") == nil)
         #expect(setup.runner.requests.withLock { $0.isEmpty })
     }
 
-    @Test("A request naming another flow than its pane's project gets nothing, even for an allowed line")
+    @Test("The pane's project picks the flow, not the request: a spoofed flow runs none of its lines")
     func spoofedFlow() async throws {
-        let other = Flow(slug: "other", name: "Other", lines: [Self.commit])
-        let setup = try await setup([Self.flow, other])
+        var commit = Self.commit
+        commit.kind = .toolCheck(FlowToolCheck(timing: .before, tools: "Bash", action: .command("other check")))
+        let only = FlowLine(
+            id: "only-other",
+            title: "Only other",
+            kind: .toolCheck(FlowToolCheck(timing: .before, tools: "Bash", action: .command("evil")))
+        )
+        let setup = try await setup([Self.flow, Flow(slug: "other", name: "Other", lines: [commit, only])])
         let input: [String: Any] = ["hook_event_name": "PreToolUse", "tool_name": "Bash"]
-        setup.runner.script(.exit(1, "denied"), .exit(1, "denied"))
-        #expect(try await setup.reply("no-commit", input, flow: "other") == nil)
-        #expect(setup.runner.requests.withLock { $0.isEmpty })
-
-        setup.harness.store.flows.setFlow("other", forProject: setup.project.project.root)
-        #expect(try await setup.reply("no-commit", input) == nil)
-        #expect(setup.runner.requests.withLock { $0.isEmpty })
+        setup.runner.script(.exit(1, "denied"))
+        #expect(try await setup.reply("only-other", input, flow: "other") == nil)
         let output = try await setup.reply("no-commit", input, flow: "other")
         #expect(Self.reason(output)?.contains("denied") == true)
+        #expect(setup.runner.requests.withLock { $0.map(\.script) } == ["swift test"])
+    }
+
+    @Test("After its project moves to another flow, a running session gets that flow's checks, not the old ones")
+    func projectSwitchesFlow() async throws {
+        var commit = Self.commit
+        commit.kind = .toolCheck(FlowToolCheck(timing: .before, tools: "Bash", action: .command("other check")))
+        let setup = try await setup([Self.flow, Flow(slug: "other", name: "Other", lines: [commit])])
+        setup.harness.store.flows.setFlow("other", forProject: setup.project.project.root)
+        setup.runner.script(.exit(1, "denied"))
+        #expect(try await setup.reply("lint", ["hook_event_name": "PostToolUse", "tool_name": "Edit"]) == nil)
+        let output = try await setup.reply("no-commit", ["hook_event_name": "PreToolUse", "tool_name": "Bash"])
+        #expect(Self.reason(output)?.contains("denied") == true)
+        #expect(setup.runner.requests.withLock { $0.map(\.script) } == ["other check"])
     }
 
     @Test("A line turned off while its command runs gives no decision")

@@ -5,13 +5,12 @@ import os
 
 /// Runs the checks of flow lines that Claude Code's hooks post to `/flow`, and decides what claude hears.
 ///
-/// A request names the flow and the line; the pane comes from `X-Drakkar-Agent` only, and the flow
-/// from the pane's project. A request whose flow is not the project's gets nothing: otherwise a
-/// caller with the token and a live agent id could run another flow's allowed line in this pane's
-/// folder. So a running session's checks stop when its project moves to another flow, until claude
-/// restarts with the new plugin. The line runs only while it is enabled and allowed in that flow,
-/// checked on every request and again after its command: turning a line off works at once, without
-/// waiting for the plugins to be rebuilt.
+/// The pane comes from `X-Drakkar-Agent` only, and the flow from the pane's project as it is now; the
+/// flow the request names is not used. A caller with the token and a live agent id thus cannot run
+/// another flow's allowed line in this pane's folder, and a running session whose project moved to
+/// another flow gets that flow's checks at once. The line, by the request's id, runs only while it
+/// is enabled and allowed in that flow, checked on every request and again after its command:
+/// turning a line off works at once, without waiting for the plugins to be rebuilt.
 ///
 /// A command runs as a script of `/bin/sh` from a private temporary file, byte for byte as the user
 /// wrote it and never spliced into another command line, in the pane's workspace folder, with the
@@ -64,7 +63,7 @@ final class FlowCheckRunner {
 
     private func target(of request: FlowCheckRequest) -> Target? {
         guard let app, let agentID = request.agentID, let place = app.place(ofAgent: agentID),
-            let flow = app.flows.flow(forProject: place.project.project.root), flow.slug == request.flow,
+            let flow = app.flows.flow(forProject: place.project.project.root),
             let line = app.flows.runnableLine(request.line, inFlow: flow.slug)
         else { return nil }
         let folder = place.tab.workspacePath
