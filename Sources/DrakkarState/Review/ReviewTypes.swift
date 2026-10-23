@@ -815,6 +815,8 @@ package nonisolated struct DeleteUndo: Sendable, Hashable {
     package var batch: UUID
     /// The deleted worktree's name, for the notice when Undo fails.
     package var name: String
+    /// True when the project's teardown waits for the purge: Undo brings back what it would clean up.
+    package var teardownWaits = false
 
     package init(batch: UUID, name: String) {
         self.batch = batch
@@ -858,10 +860,10 @@ package nonisolated enum ReviewNotice: Sendable, Hashable {
     /// read, would have gone with the folder. Open in Review shows `workspace`, the worktree that holds
     /// them (the merged one, or a copy inside it), at `file` when one is known.
     case keptAgentFiles(title: String, detail: String, workspace: URL, file: String?)
-    /// Delete went through: `ws-3 deleted`, or with something to tell, such as a branch that stays;
-    /// `teardownFailed` when the project's teardown failed before the folder went, `output` what that
-    /// teardown printed (`nil` when it printed nothing). `undo` is `nil` when the folders were erased,
-    /// not trashed.
+    /// Delete went through: `ws-3 deleted`, or with something to tell, such as a branch that stays or why
+    /// the teardown won't run at the purge; `teardownFailed` when the project's teardown ran and failed
+    /// because the folder was erased instead of trashed, `output` what that teardown printed (`nil` when
+    /// it printed nothing). `undo` is `nil` when the folders were erased, not trashed.
     case deleted(title: String, detail: String, teardownFailed: Bool, output: TeardownOutput?, undo: DeleteUndo?)
     /// Blocks of changes went back: `Change rolled back`, `daemon/conn.py · lines 52–53 as in HEAD`.
     case rolledBack(title: String, detail: String)

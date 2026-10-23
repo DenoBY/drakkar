@@ -22,10 +22,10 @@ package enum WorkspaceSettingsMCPTools {
             MCPTool(
                 name: saveWorkspaceSettings,
                 description: "Save this project's Drakkar workspace settings: the setup command run in each new "
-                    + "workspace, the teardown command run before a workspace is deleted, and the list of untracked "
-                    + "files and folders copied into new workspaces and agent copies. Use only when the user asks "
-                    + "you, the agent, to set up workspaces for this project, or Drakkar's workspace setup request "
-                    + "does. Saves where the project keeps its workspace settings: on this Mac or in "
+                    + "workspace, the teardown command run a couple of minutes after a workspace is deleted, and the "
+                    + "list of untracked files and folders copied into new workspaces and agent copies. Use only when "
+                    + "the user asks you, the agent, to set up workspaces for this project, or Drakkar's workspace "
+                    + "setup request does. Saves where the project keeps its workspace settings: on this Mac or in "
                     + ".drakkar/workspace.json. The copy list applies at once; setup and teardown wait for the "
                     + "user's Allow in Drakkar before they run. A field you leave out stays as it is.",
                 inputSchema: [
@@ -40,7 +40,10 @@ package enum WorkspaceSettingsMCPTools {
                         ],
                         "teardown": [
                             "type": "string",
-                            "description": "Shell command run before a workspace is deleted; \"\" for none.",
+                            "description": .string(
+                                "Shell command run a couple of minutes after a workspace is deleted, in its folder "
+                                    + "moved to Drakkar's trash; \"\" for none."
+                            ),
                         ],
                         "copy": [
                             "type": "array",

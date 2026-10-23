@@ -371,10 +371,14 @@ package struct PurgeResult: Sendable, Hashable {
     package var failures: [PurgeFailure]
     /// The teardowns it ran, failed ones too.
     package var teardowns: [PurgedTeardown]
+    /// The worktrees whose folder it erased, as they were handed to it; git's entry or the branch of one
+    /// may have stayed (``failures``).
+    package var erased: [TrashedWorktree]
 
-    package init(failures: [PurgeFailure] = [], teardowns: [PurgedTeardown] = []) {
+    package init(failures: [PurgeFailure] = [], teardowns: [PurgedTeardown] = [], erased: [TrashedWorktree] = []) {
         self.failures = failures
         self.teardowns = teardowns
+        self.erased = erased
     }
 }
 

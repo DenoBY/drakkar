@@ -68,6 +68,15 @@ package final class AppStore {
     package internal(set) var notices: [AgentNotice] = []
     /// Notices about projects' workspace settings, oldest first: an agent's save, a project never set up.
     package internal(set) var workspaceNotices: [WorkspaceNotice] = []
+    /// Notices of teardowns the trash purge ran, oldest first, one per trash entry.
+    package internal(set) var teardownNotices: [TeardownNotice] = []
+    /// The trashed worktrees whose teardown failed at the purge, newest first, as last read or purged.
+    package internal(set) var failedTeardownEntries: [TrashedWorktree] = []
+    /// Counts the changes of ``failedTeardownEntries`` other than a read of the trash: a read that started
+    /// before one is older than the list.
+    @ObservationIgnored var failedTeardownChanges = 0
+    /// What runs on trash entries whose teardown failed, by record file: the teardown again, or an erase.
+    package internal(set) var trashEntryWork: [URL: TrashEntryWork] = [:]
     /// Agents' saves of workspace settings Undo can still revert, oldest first.
     @ObservationIgnored var workspaceSettingsChanges: [AgentWorkspaceSettingsChange] = []
     /// Roots of the projects, normalized, whose "aren't set up" notice was shown since Drakkar started.
@@ -159,6 +168,7 @@ package final class AppStore {
         flowChecks = FlowCheckRunner(git: services.git, commands: services.flowCommands)
         flows.app = self
         flowChecks.app = self
+        trash.onPurge = { [weak self] result in self?.notePurge(result) }
     }
 
     /// All open projects, window by window.

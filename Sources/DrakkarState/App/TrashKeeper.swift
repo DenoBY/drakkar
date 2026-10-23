@@ -5,7 +5,7 @@ import os
 
 /// Keeps deleted worktrees in the trash while Undo is offered, then purges them, their teardowns first.
 ///
-/// Undo lasts ``undoWindow`` and ends when the app quits. Entries an earlier run left go at the first sweep
+/// Undo lasts ``undo`` and ends when the app quits. Entries an earlier run left go at the first sweep
 /// once their Undo is over; entries of this run that outlived a failed purge go once they are older than
 /// ``maxAge``. An entry whose teardown failed stays until the user runs it again or erases the entry.
 final class TrashKeeper {
@@ -27,6 +27,10 @@ final class TrashKeeper {
 
     static let log = Logger(subsystem: "dev.drakkar", category: "worktree")
 
+    /// How long a Delete of this run can be undone: ``undoWindow``, shorter in a scenario.
+    var undo = TrashKeeper.undoWindow
+    /// Gets what each purge Drakkar starts by itself did, after the Undo window or at a sweep.
+    var onPurge: ((PurgeResult) -> Void)?
     private let services: StoreServices
     /// When this run started: the sweep purges entries left from before at once.
     private let launched: Date
@@ -50,8 +54,9 @@ final class TrashKeeper {
         kept.records += records
         kept.link = kept.link ?? link
         if kept.timer == nil {
+            let wait = undo
             kept.timer = Task { [weak self] in
-                try? await Task.sleep(for: Self.undoWindow)
+                try? await Task.sleep(for: wait)
                 guard !Task.isCancelled else { return }
                 await self?.purge(batch)
             }
@@ -83,6 +88,7 @@ final class TrashKeeper {
         let result = await services.worktrees.purge(kept.records, teardown: .run)
         batches[batch] = nil
         note(result)
+        onPurge?(result)
     }
 
     /// Purges the trash left from earlier runs now and every ``sweepInterval``.
@@ -117,7 +123,9 @@ final class TrashKeeper {
                 && record.isSweepable(now: now, launched: launched, undo: undo, maxAge: Self.maxAge)
         }
         guard !due.isEmpty else { return }
-        note(await services.worktrees.purge(due, teardown: .run))
+        let result = await services.worktrees.purge(due, teardown: .run)
+        note(result)
+        onPurge?(result)
     }
 
     /// Returns the entries whose teardown failed at the purge, still in the trash.
@@ -158,6 +166,12 @@ final class TrashKeeper {
 }
 
 extension AppStore {
+    /// How long a Delete can be undone before the purge; a scenario shortens it to reach the purge.
+    package var trashUndoWindow: Duration {
+        get { trash.undo }
+        set { trash.undo = newValue }
+    }
+
     /// Brings back everything one Delete put in the trash and links a linked workspace's members again.
     ///
     /// Closed tabs do not open again: the user picks up the workspace from the sidebar. Agents kept with
@@ -177,26 +191,5 @@ extension AppStore {
             in: kept.records.map { URL(filePath: $0.originalPath, directoryHint: .isDirectory) }
         )
         return failures
-    }
-
-    /// The trashed worktrees whose teardown failed at the purge, newest first: they stay in the trash until
-    /// ``runTeardownAgain(_:)`` passes or ``eraseWithoutTeardown(_:)`` erases them.
-    package func failedTeardowns() async -> [TrashedWorktree] {
-        await trash.failedTeardowns(settings: settings, projects: projects.map(\.project.root))
-    }
-
-    /// Runs the teardown of a trashed worktree again and erases the worktree when it passes; when it fails
-    /// again, the entry stays, marked with the new run.
-    ///
-    /// - Returns: What the purge did; `nil` when the entry is being purged or restored already.
-    package func runTeardownAgain(_ record: TrashedWorktree) async -> PurgeResult? {
-        await trash.retry(record, teardown: .run)
-    }
-
-    /// Erases a trashed worktree whose teardown failed without running it: what it cleans up stays.
-    ///
-    /// - Returns: What the purge did; `nil` when the entry is being purged or restored already.
-    package func eraseWithoutTeardown(_ record: TrashedWorktree) async -> PurgeResult? {
-        await trash.retry(record, teardown: .skip)
     }
 }

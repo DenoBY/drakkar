@@ -68,7 +68,7 @@ final class WorkspaceSettingsSheet {
         // makes the loop run again when a line or a pattern is added.
         _ = (
             form.setup, form.teardown, form.copy, form.snapshot, form.matches, form.agentRoots,
-            form.languageServersAllowed, form.drakkarFolder, form.sharing
+            form.languageServersAllowed, form.drakkarFolder, form.sharing, form.failedTeardowns
         )
         let ideal = NSHostingView(rootView: view(scrolls: false)).fittingSize.height.rounded(.up)
         let height = min(ideal, host.bounds.height - WorkspaceSettingsMetrics.windowMargin)
