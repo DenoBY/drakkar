@@ -8,8 +8,8 @@ import Foundation
 ///
 /// An agent that ends its turn while its background subagents run waits for them: `waiting · N agents`
 /// with a blue ring, no notice; a subagent's question needs the user at once; one "Finished" when the
-/// last is done. That finish rings the status dot of its row and of the project tab until the tab is
-/// opened; a failure does the same, and Go to tab takes its ring off.
+/// last is done. That finish rings the status dot of its tab in the strip, of its row and of the project
+/// tab until a click opens the tab; a failure does the same, and Go to tab takes its ring off.
 ///
 /// The stand-in claude sends no hooks: its agents' events are sent as the hook server hands them over.
 enum AgentStatusScenario {
@@ -20,9 +20,9 @@ enum AgentStatusScenario {
         ).adding(Scenarios.tabs, Scenarios.agentNotices),
         summary:
             "A claude tab out of sight stops with two background agents: waiting · 2 agents, a blue ring, ○ 1 waiting, "
-            + "no notice; one agent asks — needs you at once; the last one done — one Finished that rings its row and "
-            + "the project tab, × keeps the ring, opening the tab takes it off; a failure gives Failed · rate limit, "
-            + "Go to tab takes its ring off"
+            + "no notice; one agent asks — needs you at once; the last one done — one Finished that rings its tab in "
+            + "the strip, its row and the project tab, × keeps the rings, a click on the tab takes them off; a failure "
+            + "gives Failed · rate limit, Go to tab takes its rings off; ⇧⌘[ goes back to tab 1"
     ) { s in
         let repo = try await s.prepare("Make the repository backend on main") {
             try await s.disk.makeGitRepository("backend")
@@ -113,7 +113,8 @@ enum AgentStatusScenario {
                 "no waiting count in the status bar",
                 got: "still there"
             )
-            try requireRings(2, in: window, s: s)
+            try requireRings(3, in: window, s: s)
+            try requireDot(on: stripTab(first, of: project, in: window, s: s), .done, ringed: true, s: s)
         }
         await s.shot("finished-unseen", of: window)
 
@@ -131,11 +132,11 @@ enum AgentStatusScenario {
                 AgentStatus.done,
                 "the event of tab 1"
             )
-            try requireRings(2, in: window, s: s)
+            try requireRings(3, in: window, s: s)
         }
 
-        try await s.step("Press ⇧⌘[ (Previous Tab)") {
-            try s.user.press("{", .command, in: window)
+        try await s.step("Click tab 1 in the tab strip") {
+            try s.user.press(try stripTab(first, of: project, in: window, s: s))
         } expect: {
             try s.check(
                 project.activeTab === first,
@@ -148,7 +149,9 @@ enum AgentStatusScenario {
                 got: "\(String(describing: project.unseenEvent))"
             )
             try requireRings(0, in: window, s: s)
+            try requireDot(on: stripTab(first, of: project, in: window, s: s), .done, ringed: false, s: s)
         }
+        await s.shot("finished-seen", of: window)
 
         try await s.prepare("The claude of tab 2 works, then fails on a rate limit (StopFailure)") {
             send(.userPromptSubmit, from: claudes[1], s: s)
@@ -168,7 +171,8 @@ enum AgentStatusScenario {
                 AgentStatus.error,
                 "the event of the project tab"
             )
-            try requireRings(2, in: window, s: s)
+            try requireRings(3, in: window, s: s)
+            try requireDot(on: stripTab(second, of: project, in: window, s: s), .error, ringed: true, s: s)
         }
         await s.shot("failed-unseen", of: window)
 
@@ -188,6 +192,44 @@ enum AgentStatusScenario {
             try requireRings(0, in: window, s: s)
         }
         await s.shot("seen", of: window)
+
+        try await s.step("Press ⇧⌘[ (Previous Tab)") {
+            try s.user.press("{", .command, in: window)
+        } expect: {
+            try s.check(
+                project.activeTab === first,
+                "tab 1 in front",
+                got: project.activeTab.map { project.title(of: $0) } ?? "none"
+            )
+        }
+    }
+
+    /// The button of `tab` in the strip: by place, as the tabs of one workspace share its name.
+    @MainActor
+    private static func stripTab(
+        _ tab: TabModel,
+        of project: ProjectStore,
+        in window: NSWindow,
+        s: ScenarioContext
+    ) throws -> NSView {
+        let strip = try s.ui.tabStrip(in: window)
+        let index = try s.found(project.openTabs.firstIndex { $0 === tab }, "the tab among the open ones")
+        return try s.found(
+            strip.tabs.indices.contains(index) ? strip.tabs[index] : nil,
+            "tab \(index + 1) in the strip",
+            got: "\(strip.tabs.count) tabs"
+        )
+    }
+
+    /// Fails unless the status dot of the strip's tab `button` is `style`, with or without the unseen ring.
+    @MainActor
+    private static func requireDot(on button: NSView, _ style: DotStyle, ringed: Bool, s: ScenarioContext) throws {
+        let dot = try s.found(
+            UIProbe.subtree(button).compactMap { $0 as? StatusDotView }.first,
+            "a status dot on the tab"
+        )
+        try ScenarioCheckFailure.requireEqual(dot.style, style, "the dot of the tab")
+        try ScenarioCheckFailure.requireEqual(dot.showsUnseenRing, ringed, "the ring on the tab")
     }
 
     /// Fails unless `count` status dots on screen in `window` wear the unseen ring.
