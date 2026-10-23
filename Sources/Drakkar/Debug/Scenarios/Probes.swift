@@ -128,6 +128,25 @@ struct UIProbe {
         return row
     }
 
+    /// The chip on top of Review's sidebar that opens the list of targets.
+    func reviewTargetChip(in window: NSWindow) throws(ScenarioCheckFailure) -> ReviewTargetChip {
+        guard let chip = views(in: window).compactMap({ $0 as? ReviewTargetChip }).first else {
+            throw ScenarioCheckFailure(expected: "the Review target chip on screen", actual: summary(of: window))
+        }
+        return chip
+    }
+
+    /// The rows of the open list of Review's targets, top to bottom, labelled `main, uncommitted`,
+    /// `agent-a1b, +1  unmerged`.
+    func reviewTargets(in window: NSWindow) -> [NSView] {
+        let all = views(in: window)
+        let popups = all.compactMap { $0 as? PopupMenu }
+        return all.filter { view in
+            view.accessibilityRole() == .menuItem && !popups.contains { view.isDescendant(of: $0) }
+        }
+        .sorted { $0.convert($0.bounds, to: nil).maxY > $1.convert($1.bounds, to: nil).maxY }
+    }
+
     /// The item of an open pop-up menu in `window` titled `title`, found by its accessibility label.
     func menuItem(_ title: String, in window: NSWindow) throws(ScenarioCheckFailure) -> NSView {
         let menus = views(in: window).compactMap { $0 as? PopupMenu }
