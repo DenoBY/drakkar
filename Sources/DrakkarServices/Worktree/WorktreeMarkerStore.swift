@@ -4,14 +4,14 @@ import os
 
 /// Reads and writes Drakkar's marker (`drakkar.json`) in the gitdir of a worktree.
 ///
-/// Writes and changes go one at a time through every copy of the store, so two changes of one marker
-/// made at once both land.
+/// Writes and changes go one at a time across every store, so two changes of one marker made at once
+/// both land.
 package struct WorktreeMarkerStore: Sendable {
     private static let log = Logger(subsystem: "dev.drakkar", category: "worktree")
 
     private let git: any GitClient
-    /// Shared by every copy of the store.
-    private let files = MarkerFiles()
+    /// One for every store, however made: two stores of one marker must wait for each other too.
+    private static let files = MarkerFiles()
 
     package init(git: any GitClient) {
         self.git = git
@@ -34,7 +34,7 @@ package struct WorktreeMarkerStore: Sendable {
     /// - Throws: `GitError` when git cannot locate the gitdir, `WorktreeError.fileOperationFailed` when
     ///   the file cannot be written.
     package func write(_ marker: DrakkarWorktreeMarker, in worktree: URL) async throws {
-        try await files.write(marker, to: try await file(in: worktree))
+        try await Self.files.write(marker, to: try await file(in: worktree))
     }
 
     /// Changes the marker of a worktree: reads, edits and writes it in one step, so a change made
@@ -52,7 +52,7 @@ package struct WorktreeMarkerStore: Sendable {
         in worktree: URL,
         _ transform: @Sendable (inout DrakkarWorktreeMarker) -> Void
     ) async throws -> DrakkarWorktreeMarker? {
-        try await files.update(at: try await file(in: worktree), transform)
+        try await Self.files.update(at: try await file(in: worktree), transform)
     }
 
     /// Returns the marker in a gitdir already located, such as one found by the inventory.
