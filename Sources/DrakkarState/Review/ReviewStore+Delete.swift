@@ -622,6 +622,9 @@ extension ReviewStore {
 
     /// Shows a notice for what happened, with Undo when the folders went to the trash; returns false
     /// when the removal stopped.
+    ///
+    /// A teardown readied for the trash runs at the purge, so a reason it will not run is told in the
+    /// future tense; one that ran because a folder was erased instead tells how it ended.
     func report(_ result: RemovalResult, name: String, undo: DeleteUndo?) -> Bool {
         var title: String?
         // After Undo the agent's edit is not where it was: it says where to look.
@@ -629,13 +632,16 @@ extension ReviewStore {
         var stopped: String?
         var teardownFailed = false
         var output: TeardownOutput?
+        var undo = undo
+        undo?.teardownWaits = result.steps.contains { $0.outcome == .teardownAtPurge }
         for done in result.steps {
             switch (done.step, done.outcome) {
             case (.teardown, .teardown(let outcome)) where !outcome.succeeded:
-                title = title ?? "Deleted \(name) · teardown failed"
-                teardownFailed = true
-                details.append(Self.teardownMessage(outcome))
-                output = Self.teardownOutput(outcome, workspace: name)
+                let told = Self.teardownReport(outcome, name: name, trashed: undo != nil)
+                title = title ?? told.title
+                teardownFailed = teardownFailed || told.failed
+                details.append(told.detail)
+                output = told.output ?? output
             case (.deleteBranch(let branch, _), .failed(let reason)):
                 title = title ?? "Deleted \(name); a branch stays"
                 details.append("\(branch) not deleted: \(reason)")
@@ -676,6 +682,29 @@ extension ReviewStore {
         return true
     }
 
+    /// What the Delete notice says of a teardown that did not succeed: a reason it won't run at the purge
+    /// of a `trashed` folder, or how it ended when it ran because the folder was erased; only the latter
+    /// is a failure, with a title and its output.
+    private static func teardownReport(_ outcome: SetupOutcome, name: String, trashed: Bool) -> TeardownReport {
+        if trashed, isRefusal(outcome) {
+            return TeardownReport(title: nil, detail: teardownSkipMessage(outcome), failed: false, output: nil)
+        }
+        return TeardownReport(
+            title: "Deleted \(name) · teardown failed",
+            detail: teardownMessage(outcome),
+            failed: true,
+            output: teardownOutput(outcome, workspace: name)
+        )
+    }
+
+    /// What the Delete notice says of a teardown.
+    private struct TeardownReport {
+        var title: String?
+        var detail: String
+        var failed: Bool
+        var output: TeardownOutput?
+    }
+
     /// What a teardown that ran printed, for Show full output; `nil` when it did not run or printed nothing.
     private static func teardownOutput(_ outcome: SetupOutcome, workspace: String) -> TeardownOutput? {
         guard case .finished(let result) = outcome else { return nil }
@@ -705,6 +734,34 @@ extension ReviewStore {
             return "Teardown moved from .drakkar/workspace.json waits for Allow, so it did not run."
         case .needsApproval(_, _, .thisMac):
             return "Teardown is not approved, so it did not run."
+        }
+    }
+
+    /// True when `outcome` is a reason the teardown did not start, rather than how a run of it ended.
+    private static func isRefusal(_ outcome: SetupOutcome) -> Bool {
+        switch outcome {
+        case .keptChanges, .needsApproval, .couldNotStart: true
+        case .finished, .cancelled: false
+        }
+    }
+
+    /// Why a teardown Delete readied for the purge will not run, said at Delete.
+    static func teardownSkipMessage(_ outcome: SetupOutcome) -> String {
+        switch outcome {
+        case .keptChanges(let file):
+            "Teardown won’t run: \(file) was changed in this workspace; what it cleans up stays."
+        case .needsApproval(_, _, .repository):
+            "Teardown from .drakkar/workspace.json is not approved, so it won’t run."
+        case .needsApproval(_, _, .agent):
+            "Teardown waits for Allow, so it won’t run."
+        case .needsApproval(_, _, .projectFile):
+            "Teardown moved from .drakkar/workspace.json waits for Allow, so it won’t run."
+        case .needsApproval(_, _, .thisMac):
+            "Teardown is not approved, so it won’t run."
+        case .couldNotStart(let reason):
+            "Teardown won’t run: \(reason)."
+        case .finished, .cancelled:
+            teardownMessage(outcome)
         }
     }
 

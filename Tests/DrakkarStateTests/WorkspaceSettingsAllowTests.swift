@@ -224,6 +224,11 @@ extension WorkspaceSettingsTests {
         let created = CreatedWorkspace(workspace: workspace, setup: outcome)
         #expect(ProjectStore.setupProblem(of: created) == "its setup is not approved, so it did not run")
         #expect(ReviewStore.teardownMessage(outcome) == "Teardown is not approved, so it did not run.")
+        #expect(ReviewStore.teardownSkipMessage(outcome) == "Teardown is not approved, so it won’t run.")
+        #expect(
+            ReviewStore.teardownSkipMessage(.keptChanges(path: ".drakkar/teardown.sh"))
+                == "Teardown won’t run: .drakkar/teardown.sh was changed in this workspace; what it cleans up stays."
+        )
     }
 
     @Test("Done with nothing edited marks the question answered and changes nothing else")

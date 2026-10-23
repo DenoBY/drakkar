@@ -60,6 +60,11 @@ package final class StatusDotView: NSView {
     package var ringColor = Theme.Color.statusIdle {
         didSet { needsDisplay = true }
     }
+    /// Fades the dot out and in while something runs, such as a teardown run again; it stays still when
+    /// the user asked for less motion.
+    package var pulses = false {
+        didSet { if pulses != oldValue { updatePulse() } }
+    }
     private let diameter: CGFloat
 
     /// Creates a dot `diameter` points wide.
@@ -79,6 +84,26 @@ package final class StatusDotView: NSView {
     }
 
     override package var fittingSize: NSSize { intrinsicContentSize }
+
+    override package func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if pulses { updatePulse() }
+    }
+
+    private func updatePulse() {
+        let key = "pulse"
+        wantsLayer = true
+        layer?.removeAnimation(forKey: key)
+        guard pulses, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 1
+        fade.toValue = Metrics.pulseOpacity
+        fade.duration = Metrics.pulseHalfPeriod
+        fade.autoreverses = true
+        fade.repeatCount = .infinity
+        fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        layer?.add(fade, forKey: key)
+    }
 
     override package func hitTest(_ point: NSPoint) -> NSView? { nil }
 

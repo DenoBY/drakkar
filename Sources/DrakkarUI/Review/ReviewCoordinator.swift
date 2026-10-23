@@ -212,6 +212,13 @@ package final class ReviewCoordinator {
 /// The window asks for the two halves one after the other when the mode first shows; the first
 /// makes CHANGED FILES and parks it, the second takes it, so both halves share one tree.
 @MainActor
+extension ReviewCoordinator {
+    /// The tooltip of Undo after Delete while the project's teardown waits for the purge.
+    static func undoHint(_ undo: DeleteUndo) -> String? {
+        undo.teardownWaits ? "Brings the folder and the branch back; teardown has not run yet" : nil
+    }
+}
+
 private final class ReviewModeProvider: WorkAreaProvider {
     private weak var coordinator: ReviewCoordinator?
     private var parked: [ObjectIdentifier: (project: WeakProject, list: ReviewFileList)] = [:]
@@ -349,7 +356,7 @@ private final class Presenter {
             // A workspace the merge deleted comes back with the same Undo as after Delete; the merge
             // stays.
             let undoLink = undo.map { undo in
-                NoticeLink("Undo") { [weak store] in
+                NoticeLink("Undo", toolTip: ReviewCoordinator.undoHint(undo)) { [weak store] in
                     Task { await store?.undoDelete(undo) }
                 }
             }
@@ -434,7 +441,7 @@ private final class Presenter {
     /// Shows `ws-3 deleted` with Show full output and Undo.
     private static func showDeleted(_ notice: DeletedNotice, store: ReviewStore, in window: NSWindow) {
         let undoLink = notice.undo.map { undo in
-            NoticeLink("Undo") { [weak store] in
+            NoticeLink("Undo", toolTip: ReviewCoordinator.undoHint(undo)) { [weak store] in
                 Task { await store?.undoDelete(undo) }
             }
         }

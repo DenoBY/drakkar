@@ -45,6 +45,8 @@ final class WorkspaceSettingsForm {
     private(set) var sharing: WorkspaceFileSharing = .committed
     /// The open dropdown, as `SettingsSelect` wants it.
     var isSharingMenuOpen = false
+    /// The record file of the Teardown failed row whose menu is open: the row stays lit.
+    var teardownMenuEntry: URL?
     let projectName: String
 
     init(project: ProjectStore) {
@@ -141,8 +143,59 @@ final class WorkspaceSettingsForm {
     /// The line of the copy list for `.drakkar/`.
     static let drakkarFolderTitle = ".drakkar/"
 
+    // MARK: - Teardown failed
+
+    /// The deleted workspaces of the project whose teardown failed when the trash was purged, newest first:
+    /// they stay in the trash until it runs.
+    var failedTeardowns: [TrashedWorktree] {
+        guard let project, let app = project.app else { return [] }
+        return app.failedTeardowns(of: project.project.root)
+    }
+
+    /// True while Run teardown again runs the teardown of `entry`.
+    func isRunningTeardown(_ entry: TrashedWorktree) -> Bool {
+        project?.app?.isRunningTeardown(entry) ?? false
+    }
+
+    func runTeardownAgain(_ entry: TrashedWorktree) {
+        guard let app = project?.app else { return }
+        Task { await app.runTeardownAgain(entry) }
+    }
+
+    func eraseWithoutTeardown(_ entry: TrashedWorktree) {
+        guard let app = project?.app else { return }
+        Task { await app.eraseWithoutTeardown(entry) }
+    }
+
+    /// `exit 1 · 2 min ago`, `exit 2 · yesterday 18:40`: how the teardown of a Teardown failed row ended,
+    /// and when.
+    static func failedTeardownLine(_ run: WorkspaceCommandRun, now: Date = Date(), calendar: Calendar = .current)
+        -> String
+    {
+        let outcome =
+            switch run.result {
+            case .failed(let status): "exit \(status)"
+            case .couldNotStart: "did not start"
+            case .succeeded, .cancelled, .keptChanges, .notApproved: "did not finish"
+            }
+        let ended = run.started.addingTimeInterval(run.duration ?? 0)
+        let seconds = now.timeIntervalSince(ended)
+        let when: String
+        if seconds < 60 {
+            when = "just now"
+        } else if seconds < 3600 {
+            when = "\(Int(seconds / 60)) min ago"
+        } else {
+            // `Today 17:01` as Git writes it, in the middle of a line.
+            let date = GitFormat.date(ended, now: now, calendar: calendar)
+            when = date.prefix(1).lowercased() + date.dropFirst()
+        }
+        return "\(outcome) · \(when)"
+    }
+
     private func load() async {
         guard let project else { return }
+        await project.app?.failedTeardowns()
         if isFromRepository { sharing = await project.workspaceFileSharing() }
         // On this Mac the folder is kept out of git before the card says so.
         drakkarFolder = await project.keepDrakkarFolderOutOfGit()

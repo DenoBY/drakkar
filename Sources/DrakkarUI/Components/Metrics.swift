@@ -86,6 +86,9 @@ package enum Metrics {
     package static let idleRingWidth: CGFloat = 1.5
     /// Width of the halo around a live working dot.
     package static let haloWidth: CGFloat = 3
+    /// A pulsing dot fades to this opacity and back once a second (`@keyframes pulse { 50% { opacity: .35 } }`).
+    package static let pulseOpacity: Float = 0.35
+    package static let pulseHalfPeriod: CFTimeInterval = 0.5
     /// The ring around a dot whose event the user has not seen: its stroke, and the gap inside it
     /// (`outline: 1.5px solid; outline-offset: 1.5px`).
     package static let unseenRingWidth: CGFloat = 1.5

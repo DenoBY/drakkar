@@ -32,6 +32,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         // The coordinator also brings the project forward in its window.
         if let open = hooks.openWorkspaceSettings { open(project) } else { showWorkspaceSettings(for: project) }
     }
+    private lazy var teardownNotices = TeardownNoticeStack(window: window, store: store)
     private var loop: ObservationLoop?
     /// Set once `beforeClose` agreed, so the close it starts goes through.
     private var closeConfirmed = false
@@ -127,6 +128,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         flowNotices.update(store.flows.notices(in: model))
         hookNotice.update(store.hookNotice(in: model))
         workspaceNotices.update(store.workspaceNotices(in: model))
+        teardownNotices.update(store.teardownNotices(in: model))
         if store.windowToFocus == model.id {
             if window?.isMiniaturized == true { window?.deminiaturize(nil) }
             NSApp.activate()

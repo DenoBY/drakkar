@@ -103,6 +103,8 @@ package final class NoticeView: Surface {
     package enum Mark {
         /// A status dot.
         case dot(DotStyle)
+        /// A status dot that fades out and in: something runs now.
+        case pulsingDot(DotStyle)
         /// An agent's mark, such as claude's `✻`, in the accent colour: a change the agent made, as
         /// flow notices show.
         case agent(String)
@@ -117,24 +119,30 @@ package final class NoticeView: Surface {
     ///   - links: Links after the detail, in order; each closes the notice unless it says otherwise.
     ///   - alert: Red text on lines of its own between the detail and the links.
     ///   - footnote: Muted text on lines of its own under the links.
+    ///   - detailStyle: The detail's text style: `monoSmall` for a command.
     package init(
         mark: Mark,
         title: String,
         detail: String?,
         links: [NoticeLink],
         alert: String? = nil,
-        footnote: String? = nil
+        footnote: String? = nil,
+        detailStyle: TextStyle = DesignTokens.Text.small
     ) {
         switch mark {
         case .dot(let style):
             self.dot = StatusDotView(style, diameter: Metrics.dotLarge)
+        case .pulsingDot(let style):
+            let dot = StatusDotView(style, diameter: Metrics.dotLarge)
+            dot.pulses = true
+            self.dot = dot
         case .agent(let mark):
             let glyph = TextLabel(mark, style: DesignTokens.Text.small, color: Theme.Color.accent)
             glyph.alignment = .center
             self.dot = glyph
         }
         self.title = TextLabel(title, style: DesignTokens.Text.bodyStrong, color: Theme.Color.textPrimary)
-        self.detail = detail.map { Self.detailLabel($0) }
+        self.detail = detail.map { Self.detailLabel($0, style: detailStyle) }
         self.alert = alert.map { Self.detailLabel($0, color: Theme.Color.statusError) }
         self.footnote = footnote.map { Self.detailLabel($0) }
         self.links = links.map { link in
@@ -368,8 +376,11 @@ package final class NoticeView: Surface {
     }
 
     /// Muted text, or text in `color`, that wraps with 18-point lines.
-    private static func detailLabel(_ text: String, color: RGBA = Theme.Color.textMuted) -> TextLabel {
-        let style = DesignTokens.Text.small
+    private static func detailLabel(
+        _ text: String,
+        color: RGBA = Theme.Color.textMuted,
+        style: TextStyle = DesignTokens.Text.small
+    ) -> TextLabel {
         let label = TextLabel("", style: style, color: color).wraps(lines: NoticeMetrics.maxDetailLines)
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineBreakMode = .byWordWrapping

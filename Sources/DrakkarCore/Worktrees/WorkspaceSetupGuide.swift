@@ -8,7 +8,7 @@ package enum WorkspaceSetupGuide {
     private static let intro =
         "Set up Drakkar workspaces for this project. Save them with Drakkar's "
         + "\(WorkspaceSettingsMCPTools.saveWorkspaceSettings) tool, not by writing a file: \"setup\" (make a "
-        + "fresh worktree ready to run), \"teardown\" (clean up before a workspace is deleted) and \"copy\" "
+        + "fresh worktree ready to run), \"teardown\" (clean up after a workspace is deleted) and \"copy\" "
         + "(untracked files to copy from the main checkout, gitignore patterns).\n"
 
     /// The rules of a good setup, by section: copy, services and data, ports, teardown, rules, the answer.
@@ -48,6 +48,9 @@ package enum WorkspaceSetupGuide {
         + "$DRAKKAR_PORT_BASE for the app, $DRAKKAR_PORT_BASE + 1, + 2… for the others) and write them into "
         + "its env; never compute ports from $DRAKKAR_WORKSPACE_INDEX.\n"
         + "\nTeardown\n"
+        + "- Teardown runs a couple of minutes after Delete (or at Drakkar's next launch), in the deleted folder "
+        + "moved to Drakkar's trash: the same folder name at another path, so never rely on the workspace's "
+        + "absolute path; use $DRAKKAR_WORKSPACE_KEY and the other variables.\n"
         + "- Teardown drops only data stores whose names contain $DRAKKAR_WORKSPACE_KEY, never the main one, and "
         + "stops only what setup started. It must also work while the shared services are stopped: start them "
         + "for the cleanup and leave them as they were.\n"
