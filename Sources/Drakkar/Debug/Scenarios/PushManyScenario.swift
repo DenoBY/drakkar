@@ -4,9 +4,11 @@ import DrakkarState
 import DrakkarUI
 import Foundation
 
-/// Push of 60 commits on a long branch name from the smallest window, then Push rejected.
+/// Push of 60 commits on a long branch name from a window that fills the screen and from the smallest one,
+/// then Push rejected.
 ///
-/// The dialog fits with Push whole, the last commit is reached by scrolling, ↓ moves the selection and keeps
+/// In the big window the dialog grows to half the window's height and the commits scroll. In the smallest
+/// the dialog fits with Push whole, the last commit is reached by scrolling, ↓ moves the selection and keeps
 /// it in sight, and Push sends them to the remote. Then a teammate pushes 30 commits first: Push rejected
 /// fits and offers its actions.
 enum PushManyScenario {
@@ -23,7 +25,8 @@ enum PushManyScenario {
             "Sources/DrakkarUI/Components/Dialog.swift",
         ),
         summary:
-            "⇧⌘K with \(outgoing) commits on a long branch in a 760×420 window: the dialog fits, Push is whole, "
+            "⇧⌘K with \(outgoing) commits on a long branch: in a window that fills the screen the dialog takes at "
+            + "most half its height and the commits scroll; in a 760×420 window the dialog fits, Push is whole, "
             + "the last commit is reached by scrolling, ↓ moves the selection into sight, Push sends them; "
             + "after a teammate's \(theirs) commits Push rejected fits with its actions"
     ) { s in
@@ -40,6 +43,34 @@ enum PushManyScenario {
             return (repo, remote)
         }
         let window = try await s.openProject(repo)
+        try await s.useWholeScreen(window)
+
+        try await s.step("Press ⇧⌘K (Push…) in the window that fills the screen") {
+            try s.user.press("K", .command, in: window)
+        } expect: {
+            let dialog = try s.ui.requireDialog("Push", in: window)
+            _ = try s.ui.button("Push \(outgoing) commits", in: window, inside: dialog)
+            let half = try s.found(dialog.superview, "the dialog's host").bounds.height / 2
+            try s.check(
+                dialog.frame.height <= half,
+                "the dialog at most \(Int(half)) tall, half the window",
+                got: "\(Int(dialog.frame.height))"
+            )
+            // The oldest commit, last in the list, is out of sight until the commits are scrolled.
+            try s.check(
+                !UIProbe.isOnScreen(try commitSubject(1, in: dialog, s: s)),
+                "“\(subject(1))” out of sight",
+                got: "in sight"
+            )
+        }
+        await s.shot("push-whole-screen", of: window)
+
+        try await s.step("Press Esc") {
+            s.user.pressInFocus("\u{1b}", [], in: window)
+        } expect: {
+            try s.check(s.ui.dialog("Push", in: window) == nil, "Push closed", got: "still open")
+        }
+
         try await s.useSmallestWindow(window)
         // Newest first, as the list shows them.
         let hashes = try await s.disk.git(["rev-list", "-n", "\(outgoing)", "HEAD"], in: repo)
