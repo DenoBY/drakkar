@@ -223,6 +223,38 @@ func listDialogGrowsToHalfTheWindow() throws {
     #expect(cardHeight(needed: 8000, shortest: 1000) == host.bounds.height - 64)
 }
 
+@MainActor
+@Test("A dialog too short for its list's shortest body scrolls the body whole at that height")
+func listDialogScrollsWholeBelowItsShortest() throws {
+    let window = NSWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 760, height: 420),
+        styleMask: [.titled, .resizable],
+        backing: .buffered,
+        defer: true
+    )
+    window.isReleasedWhenClosed = false
+    func shown(shortest: CGFloat) -> (body: NSRect, scroll: NSScrollView?) {
+        let body = ListBody(needed: 8000, shortest: shortest)
+        let dialog = DialogView(
+            title: "Merge into",
+            width: 540,
+            body: body,
+            hint: "",
+            buttons: [ChromeButton("Merge", style: .primary)]
+        )
+        dialog.show(in: window)
+        defer { dialog.close() }
+        return (body.frame, body.enclosingScrollView)
+    }
+    let tall = shown(shortest: 1000)
+    let scroll = try #require(tall.scroll)
+    #expect(tall.body.height == 1000)
+    #expect(scroll.frame.height < 1000)
+    let fits = shown(shortest: 100)
+    let fitsScroll = try #require(fits.scroll)
+    #expect(fits.body.height == fitsScroll.frame.height)
+}
+
 /// A tall body whose text view, at the bottom in a box of its own, has the body as its delegate, as the
 /// Commit window's message does.
 @MainActor

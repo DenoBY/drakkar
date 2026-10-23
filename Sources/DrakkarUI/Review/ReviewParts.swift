@@ -390,6 +390,9 @@ final class DottedLink: NSView {
 }
 
 /// A dialog body of views stacked top to bottom with their own gaps before each.
+///
+/// A view that is a ``DialogBody`` with a list of its own gives up height first when the dialog has less
+/// than the stack needs, down to its shortest; the rest of the stack stays as it is.
 final class StackBody: FlippedView, DialogBody {
     /// A view of the stack and the gap above it.
     struct Item {
@@ -422,26 +425,61 @@ final class StackBody: FlippedView, DialogBody {
         needsLayout = true
     }
 
+    var fitsShorterHeight: Bool {
+        items.contains { shrinking($0) != nil }
+    }
+
     func height(forWidth width: CGFloat) -> CGFloat {
+        total(heights(forWidth: width))
+    }
+
+    func shortestHeight(forWidth width: CGFloat) -> CGFloat {
         let inner = width - insets.left - insets.right
-        var y = insets.top
-        for (index, item) in items.enumerated() {
-            if index > 0 { y += item.gapBefore }
-            y += itemHeight(item, width: inner - item.indent)
-        }
-        return y + insets.bottom
+        return total(
+            items.map { item in
+                let width = inner - item.indent
+                return shrinking(item)?.shortestHeight(forWidth: width) ?? itemHeight(item, width: width)
+            }
+        )
     }
 
     override func layout() {
         super.layout()
         let inner = bounds.width - insets.left - insets.right
+        var heights = heights(forWidth: bounds.width)
+        var excess = total(heights) - bounds.height
+        for (index, item) in items.enumerated() where excess > 0 {
+            guard let body = shrinking(item) else { continue }
+            let shortest = body.shortestHeight(forWidth: inner - item.indent)
+            let given = max(shortest, heights[index] - excess)
+            excess -= heights[index] - given
+            heights[index] = given
+        }
         var y = insets.top
         for (index, item) in items.enumerated() {
             if index > 0 { y += item.gapBefore }
-            let height = itemHeight(item, width: inner - item.indent)
+            let height = heights[index]
             item.view.frame = NSRect(x: insets.left + item.indent, y: y, width: inner - item.indent, height: height)
             y += height
         }
+    }
+
+    /// The heights the items need at `width` of the body.
+    private func heights(forWidth width: CGFloat) -> [CGFloat] {
+        let inner = width - insets.left - insets.right
+        return items.map { itemHeight($0, width: inner - $0.indent) }
+    }
+
+    /// The body's height with items of `heights`, gaps and insets.
+    private func total(_ heights: [CGFloat]) -> CGFloat {
+        let gaps = items.dropFirst().map(\.gapBefore).reduce(0, +)
+        return insets.top + heights.reduce(0, +) + gaps + insets.bottom
+    }
+
+    /// The item's view when it scrolls a list of its own and so may be given less than it needs.
+    private func shrinking(_ item: Item) -> (any DialogBody)? {
+        guard item.height == nil, let body = item.view as? any DialogBody, body.fitsShorterHeight else { return nil }
+        return body
     }
 
     private func itemHeight(_ item: Item, width: CGFloat) -> CGFloat {
@@ -453,9 +491,15 @@ final class StackBody: FlippedView, DialogBody {
 }
 
 /// A grey box of rows inside a dialog: `background: surface-terminal; border; radius 8`.
+///
+/// A run of its rows may be a list that scrolls inside the box when the box is given less than it needs.
 package final class DialogBox: Surface, DialogBody {
     private var rows: [(NSView, CGFloat)] = []
     private let padding: NSEdgeInsets
+    /// The rows that scroll, and how many of them stay in sight however short the box.
+    private var list: (rows: Range<Int>, shortest: Int)?
+    private let listScroll = ChromeScrollView()
+    private let listDocument = FlippedView()
 
     init(padding: NSEdgeInsets) {
         self.padding = padding
@@ -472,27 +516,85 @@ package final class DialogBox: Surface, DialogBody {
     }
 
     /// Replaces the rows; each has its own height.
-    func set(_ rows: [(NSView, CGFloat)]) {
+    ///
+    /// - Parameters:
+    ///   - rows: The rows top to bottom with their heights.
+    ///   - list: The rows that scroll when the box is short, with the count that stays in sight; `nil`
+    ///     keeps every row in place and the box as tall as they are.
+    func set(_ rows: [(NSView, CGFloat)], list: (rows: Range<Int>, shortest: Int)? = nil) {
         self.rows.forEach { $0.0.removeFromSuperview() }
         self.rows = rows
-        rows.forEach { addSubview($0.0) }
+        self.list = list
+        for (index, row) in rows.enumerated() {
+            if list?.rows.contains(index) == true { listDocument.addSubview(row.0) } else { addSubview(row.0) }
+        }
+        if list != nil, listScroll.superview == nil {
+            listScroll.drawsBackground = false
+            listScroll.hasVerticalScroller = true
+            listScroll.hasHorizontalScroller = false
+            listScroll.documentView = listDocument
+            addSubview(listScroll)
+        }
+        listScroll.isHidden = list == nil
         needsLayout = true
     }
+
+    package var fitsShorterHeight: Bool { list != nil }
 
     package func height(forWidth width: CGFloat) -> CGFloat {
         padding.top + rows.map(\.1).reduce(0, +) + padding.bottom
     }
 
+    package func shortestHeight(forWidth width: CGFloat) -> CGFloat {
+        guard let list else { return height(forWidth: width) }
+        let hidden = rows[list.rows].dropFirst(list.shortest).map(\.1).reduce(0, +)
+        return height(forWidth: width) - hidden
+    }
+
     override package func layout() {
         super.layout()
+        let width = bounds.width - padding.left - padding.right
+        guard let list else {
+            var y = padding.top
+            for (view, height) in rows {
+                view.frame = NSRect(x: padding.left, y: y, width: width, height: height)
+                y += height
+            }
+            return
+        }
+        let listed = rows[list.rows].map(\.1).reduce(0, +)
+        let shown = max(0, min(listed, listed - (height(forWidth: bounds.width) - bounds.height)))
         var y = padding.top
-        for (view, height) in rows {
-            view.frame = NSRect(
-                x: padding.left,
-                y: y,
-                width: bounds.width - padding.left - padding.right,
-                height: height
-            )
+        for (view, height) in rows[..<list.rows.lowerBound] {
+            view.frame = NSRect(x: padding.left, y: y, width: width, height: height)
+            y += height
+        }
+        listScroll.frame = NSRect(x: padding.left, y: y, width: width, height: shown)
+        // A scroller that takes room (a mouse attached) narrows the rows instead of covering them; it shows
+        // only once the list is laid out, so its room is taken from the start.
+        let rowWidth = NSScrollView.contentSize(
+            forFrameSize: listScroll.frame.size,
+            horizontalScrollerClass: nil,
+            verticalScrollerClass: listed > shown + 0.5 ? ChromeScroller.self : nil,
+            borderType: .noBorder,
+            controlSize: .regular,
+            scrollerStyle: listScroll.scrollerStyle
+        ).width
+        listDocument.frame = NSRect(x: 0, y: 0, width: rowWidth, height: listed)
+        var rowTop: CGFloat = 0
+        for (view, height) in rows[list.rows] {
+            view.frame = NSRect(x: 0, y: rowTop, width: rowWidth, height: height)
+            rowTop += height
+        }
+        let clip = listScroll.contentView
+        let origin = clip.constrainBoundsRect(clip.bounds).origin
+        if origin != clip.bounds.origin {
+            clip.scroll(to: origin)
+            listScroll.reflectScrolledClipView(clip)
+        }
+        y += shown
+        for (view, height) in rows[list.rows.upperBound...] {
+            view.frame = NSRect(x: padding.left, y: y, width: width, height: height)
             y += height
         }
     }
