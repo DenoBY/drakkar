@@ -6,7 +6,8 @@ import Foundation
 ///
 /// A copy the `worktree-create` hook made may be removed only when its subagent cannot work in it
 /// any more. The hook runs before `SubagentStart` reaches Drakkar, so a copy whose subagent Drakkar
-/// has not heard of counts as working while the session that asked for it is alive.
+/// has not heard of counts as working while the session that asked for it is alive, until the turn
+/// that asked for it ends: a declined `Agent` call leaves a copy whose subagent never starts.
 ///
 /// A subagent's copy is named after its agent (`agent-<id>`); a workflow agent's (`wf_<run>-<n>`) is
 /// not, so the first `SubagentStart` whose `cwd` is such a folder names its agent. Later ones there
@@ -20,6 +21,9 @@ struct SubagentActivity: Equatable {
     private(set) var running: Set<String> = []
     /// Subagents that stopped, by `agent_id`.
     private(set) var stopped: Set<String> = []
+    /// Subagents that got a copy but had not started when the turn that asked for them ended, by
+    /// `agent_id`.
+    private(set) var unstarted: Set<String> = []
     /// Sessions whose `claude` ended and have not started again.
     private(set) var endedSessions: Set<String> = []
     /// Sessions each pane's `claude` ran since it started, by the pane's agent id: `/clear` and
@@ -40,6 +44,7 @@ struct SubagentActivity: Equatable {
             if let id = event.subagentID {
                 running.insert(id)
                 stopped.remove(id)
+                unstarted.remove(id)
                 runners[id] = SubagentRunner(session: event.sessionID, pane: event.agentID)
                 claimWorkflowCopy(at: event.cwd, for: id)
             }
@@ -63,6 +68,7 @@ struct SubagentActivity: Equatable {
         // A late event of a stopped subagent must not bring it back.
         guard let id = event.subagentID, !stopped.contains(id) else { return }
         running.insert(id)
+        unstarted.remove(id)
         if runners[id] == nil { runners[id] = SubagentRunner(session: event.sessionID, pane: event.agentID) }
     }
 
@@ -83,7 +89,27 @@ struct SubagentActivity: Equatable {
     private mutating func stop(_ id: String) {
         running.remove(id)
         stopped.insert(id)
+        unstarted.remove(id)
         runners[id] = nil
+    }
+
+    /// Returns the subagent of the copy with `marker` when the turn that `event` ends asked for it and
+    /// it never started: the call was declined, so it never will.
+    ///
+    /// A foreground subagent starts and stops within its turn; a background one still in flight is
+    /// in `event`'s list. A workflow agent's copy names no agent and is left to its session.
+    func unstartedAgent(of marker: DrakkarWorktreeMarker, endingTurn event: HookEvent) -> String? {
+        guard let id = SubagentCopy.agentID(name: marker.agentName), !running.contains(id), !stopped.contains(id),
+            event.backgroundAgents?.contains(id) != true
+        else { return nil }
+        // `/clear` gives the pane's claude a new session; the pane stays.
+        let samePane = marker.paneID != nil && marker.paneID == event.agentID
+        return marker.sessionID == event.sessionID || samePane ? id : nil
+    }
+
+    /// Notes subagents whose copies the turn that asked for them left without starting them.
+    mutating func noteUnstarted(_ ids: some Sequence<String>) {
+        unstarted.formUnion(ids)
     }
 
     /// Takes a session's start or end; `/clear` and `/resume` end it but the same claude goes on.
@@ -130,7 +156,8 @@ struct SubagentActivity: Equatable {
 
     /// Returns whether the agent that asked for the copy at `path` with `marker` may still work in it.
     ///
-    /// A subagent's copy is free once its subagent stopped or its session no pane runs. A `claude -w`
+    /// A subagent's copy is free once its subagent stopped, never started in the turn that asked for it,
+    /// or its session no pane runs. A `claude -w`
     /// or EnterWorktree copy has only its session to go by, and a session can run before its
     /// `SessionStart` reaches the pane or go on after `/clear` under another id; such a copy made this
     /// run is free only once its session's `claude` ended.
@@ -144,7 +171,7 @@ struct SubagentActivity: Equatable {
         let agent = agentID(of: marker, at: path)
         if let agent {
             if running.contains(agent) { return true }
-            if stopped.contains(agent) { return false }
+            if stopped.contains(agent) || unstarted.contains(agent) { return false }
         }
         guard let session = marker.sessionID else { return false }
         if liveSessions.contains(session) { return true }
@@ -212,7 +239,7 @@ extension AppStore {
 
     /// Follows subagents through one hook event and checks the copies it may have freed: the
     /// subagent's own after `SubagentStop`, the one an `Agent` call names in its `PostToolUse`, every
-    /// one after `SessionEnd`.
+    /// one after `SessionEnd`, those of subagents that never started once their turn ends.
     ///
     /// A copy an `Agent` call or a `SubagentStop` in it names that no project lists yet is found by the
     /// refresh this asks for, whose counts check it.
@@ -220,6 +247,7 @@ extension AppStore {
         let before = subagentActivity
         subagentActivity.record(event)
         if subagentActivity != before { subagentRuns += 1 }
+        freeUnstartedCopies(after: event)
         let matches: (WorkspaceModel, DrakkarWorktreeMarker) -> Bool
         switch event.name {
         case .subagentStop:
@@ -252,6 +280,32 @@ extension AppStore {
             event.name == .subagentStop && event.subagentID.map { SubagentCopy.mayBeCopy(event.cwd, of: $0) } == true
         if !found, event.toolWorktreePath != nil || stoppedInCopy, let agentID = event.agentID {
             place(ofAgent: agentID)?.project.scheduleRefresh()
+        }
+    }
+}
+
+extension AppStore {
+    /// Frees the copies of subagents that never started in the turn `event` ends, if it ends the main
+    /// agent's turn; an empty one goes.
+    ///
+    /// The turn ends at Stop or StopFailure, or otherwise at the user's next prompt; Claude Code's
+    /// prompt that wakes the agent with a background task's result continues it.
+    private func freeUnstartedCopies(after event: HookEvent) {
+        switch event.name {
+        case .stop where event.subagentID == nil, .stopFailure where event.subagentID == nil,
+            .userPromptSubmit where event.subagentID == nil && !event.isInjectedPrompt:
+            break
+        default:
+            return
+        }
+        for project in projects {
+            let unstarted = project.subagentCopies().compactMap { copy, marker in
+                subagentActivity.unstartedAgent(of: marker, endingTurn: event).map { (copy: copy, agent: $0) }
+            }
+            guard !unstarted.isEmpty else { continue }
+            subagentActivity.noteUnstarted(unstarted.map(\.agent))
+            subagentRuns += 1
+            project.scheduleSubagentCopyChecks(of: unstarted.map(\.copy))
         }
     }
 }
