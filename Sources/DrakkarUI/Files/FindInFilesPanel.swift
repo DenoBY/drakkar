@@ -513,8 +513,8 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, OverlayMenu 
 
 /// One row per match: the line with the match lit, the file and line number on the right.
 ///
-/// The rows are drawn, not views: to VoiceOver each is a ``HitRowElement``, which a press selects as
-/// a click does.
+/// The rows are drawn, not views: to VoiceOver each is a ``DrawnRowElement``, which a press selects as
+/// a click does, Return then opens it.
 final class HitList: FlippedView {
     var onPick: ((Int, Bool) -> Void)?
     private var hits: [SearchHit] = []
@@ -557,7 +557,7 @@ final class HitList: FlippedView {
 
     private var rendered: [Int: (line: NSAttributedString, file: NSAttributedString)] = [:]
     /// The rows to VoiceOver, kept while the hits stay the same; `nil` until asked for.
-    private var rowElements: [HitRowElement]?
+    private var rowElements: [DrawnRowElement]?
     private var selectedRow: SelectedRow?
 
     /// The selected hit drawn with its match lit as the current one.
@@ -656,7 +656,7 @@ final class HitList: FlippedView {
         // Made once per list of hits, when VoiceOver first asks: a broad search finds thousands.
         let made = hits.indices.map { index in
             let id = hits[index].id
-            return HitRowElement(
+            return DrawnRowElement(
                 label: Self.spokenName(of: hits[index]),
                 frame: rowRect(index),
                 parent: self,
@@ -683,31 +683,6 @@ final class HitList: FlippedView {
     /// The file, the line number and the line, as VoiceOver reads a row: `src/cart.py:3 · fee = 5`.
     static func spokenName(of hit: SearchHit) -> String {
         "\(hit.path):\(hit.line) · \(hit.text.trimmingCharacters(in: .whitespaces))"
-    }
-}
-
-/// A row of ``HitList`` to VoiceOver: a button named by its match.
-nonisolated final class HitRowElement: NSAccessibilityElement {
-    private let press: @MainActor () -> Bool
-
-    /// Creates the row; `frame` is in the list's coordinates.
-    @MainActor
-    init(label: String, frame: NSRect, parent: NSView, isSelected: Bool, press: @escaping @MainActor () -> Bool) {
-        self.press = press
-        super.init()
-        setAccessibilityRole(.button)
-        setAccessibilityLabel(label)
-        setAccessibilityParent(parent)
-        setAccessibilityFrameInParentSpace(frame)
-        setAccessibilitySelected(isSelected)
-        setAccessibilityEnabled(true)
-    }
-
-    /// Selects the match as a click does, Return then opens it; false once the list no longer shows it.
-    override func accessibilityPerformPress() -> Bool {
-        // AppKit asks accessibility elements for their actions on the main thread.
-        let press = press
-        return MainActor.assumeIsolated { press() }
     }
 }
 
