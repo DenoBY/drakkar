@@ -30,7 +30,8 @@ package protocol DialogBody: NSView {
     /// Height the body needs at `width`.
     func height(forWidth width: CGFloat) -> CGFloat
     /// True when the body takes a shorter height than it asks for and scrolls a part of its own; the
-    /// dialog then gives it the height left and draws no line over the footer.
+    /// dialog then gives it the height left, down to its ``shortestHeight(forWidth:)``, below which the
+    /// body scrolls whole.
     var fitsShorterHeight: Bool { get }
     /// Height the body keeps at `width` however short the dialog's share of the window; only for a body
     /// that ``fitsShorterHeight``.
@@ -46,8 +47,9 @@ extension DialogBody {
 ///
 /// The card is never taller than the window less the margins: the title row and the footer stay put
 /// and the body scrolls, with a line over the footer while it does. A body that ``DialogBody/fitsShorterHeight``
-/// grows the card only to half the window, or to its shortest height when that is taller. A focused field of
-/// the body, and a view passed to ``reveal(_:)``, are scrolled into sight.
+/// grows the card only to half the window, or to its shortest height when that is taller, and scrolls whole
+/// only when the window is too short for that. A focused field of the body, and a view passed to
+/// ``reveal(_:)``, are scrolled into sight.
 ///
 /// Esc cancels; Return (or ⌘Return when ``requiresCommandForDefault``) runs the default action.
 package final class DialogView: Surface {
@@ -108,16 +110,12 @@ package final class DialogView: Surface {
         titleRow.addSubview(titleLabel)
         if let accessory { titleRow.addSubview(accessory) }
         addSubview(titleRow)
-        if body.fitsShorterHeight {
-            addSubview(body)
-        } else {
-            bodyScroll.drawsBackground = false
-            bodyScroll.hasVerticalScroller = true
-            bodyScroll.hasHorizontalScroller = false
-            bodyScroll.documentView = bodyDocument
-            bodyDocument.addSubview(body)
-            addSubview(bodyScroll)
-        }
+        bodyScroll.drawsBackground = false
+        bodyScroll.hasVerticalScroller = true
+        bodyScroll.hasHorizontalScroller = false
+        bodyScroll.documentView = bodyDocument
+        bodyDocument.addSubview(body)
+        addSubview(bodyScroll)
         footerLine.dividers = [.top]
         footerLine.isHidden = true
         addSubview(footerLine)
@@ -160,7 +158,7 @@ package final class DialogView: Surface {
 
     /// Scrolls the body so that `view`, a view inside it, is in sight: its top first when it is taller.
     package func reveal(_ view: NSView) {
-        guard !body.fitsShorterHeight, view.isDescendant(of: bodyDocument) else { return }
+        guard view.isDescendant(of: bodyDocument) else { return }
         layoutSubtreeIfNeeded()
         let clip = bodyScroll.contentView
         let rect = bodyDocument.convert(view.bounds, from: view)
@@ -170,6 +168,8 @@ package final class DialogView: Surface {
             top = min(rect.maxY + DialogMetrics.scrollingBodyBottom, bodyDocument.frame.height) - visible.height
         }
         top = max(0, min(top, rect.minY))
+        // A body that fits does not move, whatever its own list keeps out of sight.
+        top = clip.constrainBoundsRect(NSRect(origin: NSPoint(x: 0, y: top), size: visible.size)).minY
         guard top != visible.minY else { return }
         clip.scroll(to: NSPoint(x: 0, y: top))
         bodyScroll.reflectScrolledClipView(clip)
@@ -275,13 +275,9 @@ package final class DialogView: Surface {
             height: max(0, bounds.height - Metrics.dialogTitleHeight - footerHeight)
         )
         footerLine.frame = NSRect(x: 0, y: frame.maxY, width: bounds.width, height: 1)
-        guard !body.fitsShorterHeight else {
-            body.frame = frame
-            return
-        }
         bodyScroll.frame = frame
         // Half a point of slack: heights measured at fractional widths round differently.
-        let scrolls = body.height(forWidth: frame.width) > frame.height + 0.5
+        let scrolls = needed(forWidth: frame.width) > frame.height + 0.5
         // A legacy scroller takes its strip off the width once the body scrolls.
         let width = NSScrollView.contentSize(
             forFrameSize: frame.size,
@@ -291,7 +287,7 @@ package final class DialogView: Surface {
             controlSize: .regular,
             scrollerStyle: bodyScroll.scrollerStyle
         ).width
-        let needed = body.height(forWidth: width)
+        let needed = needed(forWidth: width)
         footerLine.isHidden = !scrolls
         bodyScroll.verticalScrollElasticity = scrolls ? .allowed : .none
         bodyDocument.frame = NSRect(
@@ -307,6 +303,11 @@ package final class DialogView: Surface {
             clip.scroll(to: origin)
             bodyScroll.reflectScrolledClipView(clip)
         }
+    }
+
+    /// Height the body scrolls within: all of it, or for a body with a list of its own its shortest.
+    private func needed(forWidth width: CGFloat) -> CGFloat {
+        body.fitsShorterHeight ? body.shortestHeight(forWidth: width) : body.height(forWidth: width)
     }
 
     // MARK: - Keyboard

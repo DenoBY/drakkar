@@ -4,11 +4,12 @@ import DrakkarState
 import DrakkarUI
 import Foundation
 
-/// Merge of a big workspace, 50 commits over 40 files, from the smallest window.
+/// Merge of a big workspace, 50 commits over 40 files, from the smallest window and one that fills the screen.
 ///
-/// Merge into main… fits with Merge whole, and still does once Show all lists every commit. Then main
-/// changes 25 of the files too: Can't merge cleanly fits with Ask claude to resolve whole, which hands the
-/// task to the workspace's claude in its tab and leaves main as it was.
+/// Merge into main… fits with Merge whole, and still does once Show all lists every commit. In the big
+/// window Show all grows the dialog only to half the window and the commits scroll in their own list while
+/// the switches stay put. Then main changes 25 of the files too: Can't merge cleanly fits with Ask claude to
+/// resolve whole, which hands the task to the workspace's claude in its tab and leaves main as it was.
 enum MergeManyScenario {
     static let commits = 50
     static let files = 40
@@ -19,6 +20,7 @@ enum MergeManyScenario {
         covers: ScenarioPaths(
             "Sources/DrakkarUI/Review/ReviewDialogs.swift",
             "Sources/DrakkarUI/Review/ReviewDialogParts.swift",
+            "Sources/DrakkarUI/Review/ReviewParts.swift",
             "Sources/DrakkarUI/Review/ReviewCoordinator.swift",
             "Sources/DrakkarUI/Review/ReviewView.swift",
             "Sources/DrakkarUI/Review/ReviewSidebar.swift",
@@ -31,8 +33,10 @@ enum MergeManyScenario {
         ).adding(Scenarios.newWorkspace),
         summary:
             "A workspace with \(commits) commits over \(files) files in a 760×420 window: Merge into main… fits "
-            + "with Merge whole, Show all keeps it so; with \(conflicts) files in conflict Can’t merge cleanly "
-            + "fits, Ask claude to resolve sends the task to the workspace's claude in its tab, main untouched"
+            + "with Merge whole, Show all keeps it so; in a window that fills the screen Show all grows Merge "
+            + "only to half the window and just the commits scroll; with \(conflicts) files in conflict Can’t "
+            + "merge cleanly fits, Ask claude to resolve sends the task to the workspace's claude in its tab, "
+            + "main untouched"
     ) { s in
         let repo = try await s.prepare("Make shop on main with \(files) files") {
             let repo = try await s.disk.makeGitRepository("shop")
@@ -137,21 +141,63 @@ enum MergeManyScenario {
             _ = try s.ui.label("\(commits) commits", in: window, inside: dialog)
             let merge = try s.ui.button("Merge", in: window, inside: dialog)
             try s.check(merge.isEnabled, "Merge enabled", got: "disabled")
-            // The oldest commit, at the end of the list, is reached by scrolling the dialog.
-            let oldest = try s.found(
-                UIProbe.subtree(dialog).compactMap { $0 as? NSTextField }.first { $0.stringValue == "Rework source 1" },
-                "the commit “Rework source 1” listed"
-            )
-            try UIProbe.revealWhole(oldest, "“Rework source 1”")
+            // The oldest commit, at the end of the list, is reached by scrolling the list and the dialog.
+            try UIProbe.revealWhole(try oldestCommit(in: dialog, s: s), "“Rework source 1”")
+            let delete = try s.ui.checkbox("Delete workspace after merge", in: window, inside: dialog)
+            try UIProbe.revealWhole(delete, "Delete workspace after merge")
         }
         await s.shot("merge-all-commits", of: window)
 
-        try await s.step("Click Cancel") {
-            let dialog = try s.ui.requireDialog("Merge into", in: window)
-            try s.user.press(try s.ui.button("Cancel", in: window, inside: dialog))
+        try await cancelMerge(in: window, s: s)
+        try await s.useWholeScreen(window)
+
+        var folded: CGFloat = 0
+        try await s.step("Click Merge into main… in the window that fills the screen") {
+            try s.user.press(try s.ui.button("Merge into main…", in: window))
         } expect: {
-            try s.check(s.ui.dialog("Merge into", in: window) == nil, "Merge into closed", got: "still open")
+            let dialog = try s.ui.requireDialog("Merge into", in: window)
+            _ = try s.ui.label("\(commits - 5) more commits", in: window, inside: dialog)
+            folded = dialog.frame.height
         }
+
+        try await s.step("Click Show all in the window that fills the screen") {
+            let dialog = try s.ui.requireDialog("Merge into", in: window)
+            try s.user.press(try s.ui.button("Show all", in: window, inside: dialog))
+        } expect: {
+            let dialog = try s.ui.requireDialog("Merge into", in: window)
+            _ = try s.ui.label("\(commits) commits", in: window, inside: dialog)
+            let half = try s.found(dialog.superview, "the dialog's host").bounds.height / 2
+            // Folded, the dialog is as tall as its switches and five commits: the least it takes.
+            let tallest = max(half, folded)
+            try s.check(
+                dialog.frame.height <= tallest + 0.5,
+                "the dialog at most \(Int(tallest)) tall: half the window, or its switches and five commits",
+                got: "\(Int(dialog.frame.height))"
+            )
+            let oldest = try oldestCommit(in: dialog, s: s)
+            // A row scrolled out of a nested list keeps a visible rect of the list's size beside its bounds.
+            try s.check(
+                !oldest.visibleRect.intersects(oldest.bounds),
+                "“Rework source 1” out of sight",
+                got: "\(NSStringFromRect(oldest.visibleRect.intersection(oldest.bounds))) of it shown"
+            )
+            let delete = try s.ui.checkbox("Delete workspace after merge", in: window, inside: dialog)
+            try UIProbe.requireWhole(delete, "Delete workspace after merge")
+            let place = delete.convert(delete.bounds, to: nil)
+            // Scrolling to the oldest commit moves only the list: the switches and Merge stay.
+            try UIProbe.revealWhole(oldest, "“Rework source 1”")
+            try UIProbe.requireWhole(delete, "Delete workspace after merge, after scrolling the commits")
+            try ScenarioCheckFailure.requireEqual(
+                delete.convert(delete.bounds, to: nil),
+                place,
+                "where Delete workspace after merge is"
+            )
+            try UIProbe.requireWhole(try s.ui.button("Merge", in: window, inside: dialog), "Merge")
+        }
+        await s.shot("merge-all-commits-whole-screen", of: window)
+
+        try await cancelMerge(in: window, s: s)
+        try await s.useSmallestWindow(window)
 
         let main = try await s.prepare("main changes \(conflicts) of the same files") {
             let changed = DiskProbe.numberedFiles(files, in: "src", version: "edited on main")
@@ -201,6 +247,23 @@ enum MergeManyScenario {
             try ScenarioCheckFailure.requireEqual(try await s.disk.porcelainStatus(of: repo), "", "main's status")
         }
         await s.shot("asked-claude", of: window)
+    }
+
+    /// The oldest commit's subject in the Merge dialog, last in its list.
+    private static func oldestCommit(in dialog: NSView, s: ScenarioContext) throws -> NSTextField {
+        try s.found(
+            UIProbe.subtree(dialog).compactMap { $0 as? NSTextField }.first { $0.stringValue == "Rework source 1" },
+            "the commit “Rework source 1” listed"
+        )
+    }
+
+    private static func cancelMerge(in window: NSWindow, s: ScenarioContext) async throws {
+        try await s.step("Click Cancel") {
+            let dialog = try s.ui.requireDialog("Merge into", in: window)
+            try s.user.press(try s.ui.button("Cancel", in: window, inside: dialog))
+        } expect: {
+            try s.check(s.ui.dialog("Merge into", in: window) == nil, "Merge into closed", got: "still open")
+        }
     }
 
     /// The notes label of Review's footer: `● No notes yet · …` or `● 1 note in 1 file`.
