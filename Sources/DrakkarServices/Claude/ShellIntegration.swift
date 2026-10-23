@@ -121,18 +121,22 @@ package struct ShellIntegration: Sendable, Hashable {
     ///   - settingsFile: The file `HookSettings.write(for:in:)` wrote.
     ///   - mcpConfigFile: The file `MCPConfig.write(for:in:)` wrote; `nil` adds no MCP server.
     ///   - home: Home folder, for the install folders tried when `claude` is not on `PATH`.
+    ///   - claude: The program the shim runs whatever `PATH` holds, such as a scenario's stand-in;
+    ///     `nil` looks for the user's `claude`.
     /// - Throws: `PersistenceError.writeFailed`.
     package func writeShim(
         endpoint: HookEndpoint,
         settingsFile: URL,
         mcpConfigFile: URL? = nil,
-        home: URL = FileManager.default.homeDirectoryForCurrentUser
+        home: URL = FileManager.default.homeDirectoryForCurrentUser,
+        claude: URL? = nil
     ) throws(PersistenceError) {
         let script = shimScript(
             endpoint: endpoint,
             settingsFile: settingsFile,
             mcpConfigFile: mcpConfigFile,
-            fallbacks: LoginShellClaudeLocator.knownPaths(home: home)
+            fallbacks: LoginShellClaudeLocator.knownPaths(home: home),
+            claude: claude
         )
         // Owner-only from the start: the script holds the token.
         try Self.write(script, to: shim, permissions: 0o700)
@@ -150,10 +154,15 @@ package struct ShellIntegration: Sendable, Hashable {
     /// In a linked workspace a session also gets the other worktrees with `--add-dir`, unless the
     /// user passes `--add-dir` themselves. Drakkar's MCP server comes with the hooks, next to any
     /// `--mcp-config` of the user's, and so do the project's flow plugins (`--plugin-dir`, which may be
-    /// given more than once) while their folder exists.
-    func shimScript(endpoint: HookEndpoint, settingsFile: URL, mcpConfigFile: URL? = nil, fallbacks: [String])
-        -> String
-    {
+    /// given more than once) while their folder exists. A shim given its `claude` runs that one and
+    /// looks for no other.
+    func shimScript(
+        endpoint: HookEndpoint,
+        settingsFile: URL,
+        mcpConfigFile: URL? = nil,
+        fallbacks: [String],
+        claude: URL? = nil
+    ) -> String {
         let quote = ShellQuote.word
         // Before `--settings`, which ends the values of `--mcp-config`.
         let mcpConfig =
@@ -162,33 +171,17 @@ package struct ShellIntegration: Sendable, Hashable {
             } ?? ""
         let loopback = ClaudeLauncher.loopbackHosts.joined(separator: ",")
         let addDir = ClaudeLauncher.addDirOption
+        let lookup =
+            claude.map { "real=\(quote($0.path(percentEncoded: false)))" } ?? Self.pathLookup(fallbacks: fallbacks)
         return """
             #!/bin/sh
             # Written by Drakkar on every launch; do not edit. Runs your claude with Drakkar's hooks
             # so a claude typed in a Drakkar shell shows its status in the pane.
             shim=\(quote(shim.path(percentEncoded: false)))
             shims=$shim${\(Self.visitedShims):+:$\(Self.visitedShims)}
-            real=
-            set -f
             old_ifs=$IFS
-            IFS=:
-            for candidate in $PATH; do
-              candidate=${candidate:-.}/claude
-              [ -f "$candidate" ] && [ -x "$candidate" ] || continue
-              for seen in $shims; do
-                if [ "$candidate" -ef "$seen" ]; then continue 2; fi
-              done
-              real=$candidate
-              break
-            done
-            IFS=$old_ifs
-            set +f
-            if [ -z "$real" ]; then
-              for candidate in \(fallbacks.map(quote).joined(separator: " ")); do
-                if [ -f "$candidate" ] && [ -x "$candidate" ]; then real=$candidate; break; fi
-              done
-            fi
-            if [ -z "$real" ]; then
+            \(lookup)
+            if [ -z "$real" ] || [ ! -x "$real" ]; then
               echo "claude: command not found" >&2
               exit 127
             fi
@@ -234,6 +227,32 @@ package struct ShellIntegration: Sendable, Hashable {
             exec "$real" "$@"
 
             """
+    }
+
+    /// The part of the shim that sets `real` to the first `claude` on `PATH` that is not a Drakkar shim,
+    /// else to the first of `fallbacks` there is.
+    private static func pathLookup(fallbacks: [String]) -> String {
+        """
+        real=
+        set -f
+        IFS=:
+        for candidate in $PATH; do
+          candidate=${candidate:-.}/claude
+          [ -f "$candidate" ] && [ -x "$candidate" ] || continue
+          for seen in $shims; do
+            if [ "$candidate" -ef "$seen" ]; then continue 2; fi
+          done
+          real=$candidate
+          break
+        done
+        IFS=$old_ifs
+        set +f
+        if [ -z "$real" ]; then
+          for candidate in \(fallbacks.map(ShellQuote.word).joined(separator: " ")); do
+            if [ -f "$candidate" ] && [ -x "$candidate" ]; then real=$candidate; break; fi
+          done
+        fi
+        """
     }
 
     /// zsh startup file in `ZDOTDIR`: defines `claude`, then goes on as zsh would have.

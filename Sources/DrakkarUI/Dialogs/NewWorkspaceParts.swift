@@ -138,6 +138,19 @@ final class FormSelect: Surface {
     }
 
     override func isAccessibilityEnabled() -> Bool { isEnabled }
+
+    override func isAccessibilityElement() -> Bool { true }
+
+    override func accessibilityRole() -> NSAccessibility.Role? { .popUpButton }
+
+    override func accessibilityValue() -> Any? { name.stringValue }
+
+    /// Opens the menu as a click does; false while the select is disabled.
+    override func accessibilityPerformPress() -> Bool {
+        guard isEnabled, let onPress else { return false }
+        onPress()
+        return true
+    }
 }
 
 /// A mono caption with a small icon: `⎇ feature/login-redirect`.
