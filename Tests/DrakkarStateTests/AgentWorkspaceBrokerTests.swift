@@ -73,6 +73,30 @@ struct AgentWorkspaceBrokerTests {
         #expect(await broker.call(tool: DrakkarMCPTools.workspaceInfo, arguments: [:], agentID: "stranger").isError)
     }
 
+    @Test("A workspace's agent may edit its folder and the linked one; the main checkout's agent is not limited")
+    func editScope() async throws {
+        let setup = await open()
+        let (broker, agent, store) = (setup.broker, setup.agent, setup.harness.store)
+        defer { withExtendedLifetime(setup.harness) {} }
+        let project = try #require(store.projects.first)
+        let folder = project.workspaces[0].path
+        let own = "\(WorkspaceEnvironment.path(of: folder)), /links/ws-3/frontend"
+
+        let instructions = try #require(await broker.instructions(forAgent: agent))
+        let rule = "Edit only files in \(own); the main checkout and other workspaces are read-only"
+        #expect(instructions.contains(rule))
+        let scope = try #require(store.editScope(ofAgent: agent))
+        #expect(scope.name == "ws-3")
+        #expect(scope.folders == [folder, Self.frontTree])
+        #expect(scope.readOnly == [project.main.path, Self.frontRoot])
+
+        let main = project.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first
+        let mainAgent = try #require(main?.agentID)
+        #expect(store.editScope(ofAgent: mainAgent) == nil)
+        #expect(await broker.instructions(forAgent: mainAgent)?.contains("Edit only") == false)
+        #expect(store.editScope(ofAgent: "stranger") == nil)
+    }
+
     @Test("create_workspaces without tasks answers with an error result")
     func noTasks() async {
         let setup = await open()
