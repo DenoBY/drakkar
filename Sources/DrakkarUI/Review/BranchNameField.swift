@@ -114,7 +114,8 @@ final class BranchNameField: FlippedView, DialogBody, NSTextFieldDelegate {
         BranchName.compose(type: type, name: typedName)
     }
 
-    /// Why the name cannot be used, `nil` while it can or is being checked.
+    /// Why the branch cannot get this name now: the name is taken or invalid, or the branch is in use;
+    /// `nil` while it can or the name is being checked.
     var problem: String? {
         if branch.isEmpty { return "Type a name for the branch." }
         return shownRefusal ?? check?.problem(for: branch)

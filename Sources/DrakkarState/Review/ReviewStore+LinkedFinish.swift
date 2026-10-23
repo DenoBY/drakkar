@@ -82,8 +82,11 @@ extension ReviewStore {
         let other = project.projectStore(at: member.projectRoot)
         let key = PathKey.normalized(member.worktree)
         let model = other?.copies.first { PathKey.normalized($0.path) == key }
-        // Its own Merge's target while its project is open; the base it was made from otherwise.
-        let base = model.flatMap { other?.mergeTarget(of: $0).branch } ?? member.base
+        // Its own Merge's target while its project is open; the base it was made from otherwise, and when
+        // its main checkout is on a detached HEAD, where `HEAD..HEAD` would count nothing.
+        let target = model.flatMap { model in other.map { $0.mergeTarget(of: model) } }
+        let hasBranch = target.map { $0.isParent || other?.main.branch != nil } ?? false
+        let base = hasBranch ? target?.branch ?? member.base : member.base
         let nested = other.flatMap { store in store.inventory.map { store.nested(in: $0, of: member.worktree) } } ?? []
         let status = try await git.status(in: member.worktree).excluding(nested: nested)
         let commits: Int

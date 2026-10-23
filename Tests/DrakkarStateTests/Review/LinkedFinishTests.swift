@@ -141,7 +141,60 @@ struct LinkedFinishTests {
         #expect(facts.linkedWarning == "ws-3 in backend has 1 commit not in main; it is not in this pull request.")
     }
 
+    /// `fix` linked with `other`, a second workspace of the same project, as the link's primary member.
+    private func openPair(_ change: (inout ReviewRepository) -> Void = { _ in }) async throws
+        -> (Opened, other: WorkspaceModel)
+    {
+        let opened = try await open(linked: false) {
+            $0.workspaces = ["fix", "other"]
+            change(&$0)
+        }
+        let other = try #require(opened.project.workspaces.first { $0.folderName == "other" })
+        opened.harness.store.links = [
+            WorkspaceLink(
+                name: "ws-3",
+                branch: "ws-3",
+                primary: opened.harness.root,
+                members: [
+                    WorkspaceLink.Member(projectRoot: opened.harness.root, worktree: other.path, base: "main"),
+                    WorkspaceLink.Member(
+                        projectRoot: opened.harness.root,
+                        worktree: opened.workspace.path,
+                        base: "main"
+                    ),
+                ]
+            )
+        ]
+        return (opened, other)
+    }
+
+    @Test("The other half's main checkout on a detached HEAD counts its commits against the link's base")
+    func detachedMainUsesLinkBase() async throws {
+        let (opened, other) = try await openPair { $0.aheadByCopy = ["other": 1] }
+        opened.harness.store.links[0].members[0].base = "develop"
+        opened.project.main.update(branch: nil)
+        let warning = await opened.review.linkedWarning(of: opened.workspace, for: .merge)
+        #expect(warning?.hasSuffix("has 1 commit not in develop; it is not merged.") == true)
+        #expect(opened.harness.git.state.withLock { $0.counted }.contains("develop..HEAD"))
+        withExtendedLifetime(other) {}
+    }
+
     // MARK: - Busy branch
+
+    @Test("The other half's branch is not renamed while the link's agent in the primary half works")
+    func linkedAgentRefuses() async throws {
+        let (opened, other) = try await openPair { $0.branches = ["fix": "ws-4"] }
+        let review = opened.review
+        #expect(review.renameRefusal(of: opened.workspace) == nil)
+        _ = opened.project.addTab(in: other.path, kind: .claude, start: .new(sessionID: UUID()))
+        let refusal = "An agent in \(opened.workspace.name) is working. Rename the branch when it stops."
+        #expect(review.renameRefusal(of: opened.workspace) == refusal)
+        #expect(!(await review.renameAndPush(opened.workspace, type: "feature", name: "oauth")))
+        #expect(review.notice == .failure(title: "Not renamed", detail: refusal))
+        let state = opened.harness.git.state.withLock { $0 }
+        #expect(state.renames.isEmpty)
+        #expect(state.pushes.isEmpty)
+    }
 
     @Test("A branch is not renamed while an agent in the workspace works or needs the user")
     func busyAgentRefuses() async throws {

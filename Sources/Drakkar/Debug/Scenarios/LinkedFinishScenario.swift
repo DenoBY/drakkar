@@ -10,6 +10,7 @@ import Foundation
 /// and its uncommitted files, which the merge leaves out. Push branch of the unnamed `ws-N` branch refuses
 /// the rename while claude works there, in the red line under Name with Push disabled; once claude is idle
 /// the line goes, Push renames and pushes, and the Pushed notice tells what the backend did not push.
+/// Create pull request then warns in yellow under Branch that the backend's work is not in it.
 enum LinkedFinishScenario {
     static let scenario = Scenario(
         block: .review,
@@ -28,7 +29,8 @@ enum LinkedFinishScenario {
         summary:
             "A linked workspace in app and backend: Merge into main… of app warns that backend keeps a commit and "
             + "2 uncommitted files; Push branch refuses the rename while claude works, under Name with Push "
-            + "disabled; once claude is idle Push renames and pushes, and the notice says what backend did not push"
+            + "disabled; once claude is idle Push renames and pushes, and the notice says what backend did not push; "
+            + "Create pull request warns that backend's work is not in it"
     ) { s in
         let (app, backend, remote) = try await s.prepare("Make app with origin, and backend") {
             let app = try await s.disk.makeGitRepository("app")
@@ -130,21 +132,51 @@ enum LinkedFinishScenario {
             try ScenarioCheckFailure.requireEqual(tip, try await s.disk.hash(in: workspace.path), "origin's \(branch)")
             try s.check(warned, "the Pushed notice with “\(pushWarning)”", got: "none")
         }
+
+        let pullRequestWarning =
+            "\(name) in backend has 1 commit not in main and 2 uncommitted files; they are not in this pull request."
+        try await openMenuItem("Push and create PR…", window, s: s)
+        try await s.step("Look under Branch: the yellow line on backend", within: .seconds(30)) {
+        } expect: {
+            let dialog = try s.ui.requireDialog("Create pull request", in: window)
+            _ = try s.ui.label(pullRequestWarning, in: window, inside: dialog)
+        }
+        await s.shot("pull-request-linked-warning", of: window)
+
+        try await s.step("Click Cancel") {
+            let dialog = try s.ui.requireDialog("Create pull request", in: window)
+            try s.user.press(try s.ui.button("Cancel", in: window, inside: dialog))
+        } expect: {
+            try s.check(
+                s.ui.dialog("Create pull request", in: window) == nil,
+                "Create pull request closed",
+                got: "still open"
+            )
+        }
     }
 
     /// Opens Push branch from the ▾ beside Merge into main… in Review's footer.
     private static func openPushBranch(_ window: NSWindow, s: ScenarioContext) async throws {
+        try await openMenuItem("Push branch", window, s: s)
+        try await s.step("Look at the window: Push branch is open") {
+        } expect: {
+            _ = try s.ui.requireDialog("Push branch", in: window)
+        }
+    }
+
+    /// Clicks `title` in the menu of the ▾ beside Merge into main… in Review's footer.
+    private static func openMenuItem(_ title: String, _ window: NSWindow, s: ScenarioContext) async throws {
         try await s.step("Click ▾ beside Merge into main…") {
             let merge = try s.ui.button("Merge into main…", in: window)
             let split = try s.found(merge.superview as? FooterSplitButton, "the split button of Merge")
             try s.user.press(split.more)
         } expect: {
-            _ = try s.ui.menuItem("Push branch", in: window)
+            _ = try s.ui.menuItem(title, in: window)
         }
-        try await s.step("Click Push branch") {
-            try s.user.press(try s.ui.menuItem("Push branch", in: window))
+        try await s.step("Click \(title)") {
+            try s.user.press(try s.ui.menuItem(title, in: window))
         } expect: {
-            _ = try s.ui.requireDialog("Push branch", in: window)
+            try s.check(s.ui.menuItems(in: window).isEmpty, "the menu closed", got: "still open")
         }
     }
 }
