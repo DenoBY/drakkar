@@ -7,6 +7,7 @@ import Foundation
 /// Push of 60 commits on a long branch name from a window that fills the screen and from the smallest one,
 /// then Push rejected.
 ///
+/// The long branch is cut in the middle in the dialog's title and in the title bar, whole in their tooltips.
 /// In the big window the dialog grows to half the window's height and the commits scroll. In the smallest
 /// the dialog fits with Push whole, the last commit is reached by scrolling, ↓ moves the selection and keeps
 /// it in sight, and Push sends them to the remote. Then a teammate pushes 30 commits first: Push rejected
@@ -56,6 +57,7 @@ enum PushManyScenario {
                 "the dialog at most \(Int(half)) tall, half the window",
                 got: "\(Int(dialog.frame.height))"
             )
+            try requireBranchCut(branch, in: dialog, window: window, s: s)
             // The oldest commit, last in the list, is out of sight until the commits are scrolled.
             try s.check(
                 !UIProbe.isOnScreen(try commitSubject(1, in: dialog, s: s)),
@@ -88,6 +90,7 @@ enum PushManyScenario {
                 got: s.ui.focus(in: window)
             )
             try requireSelected(hashes[0], in: dialog, s: s)
+            try requireBranchCut(branch, in: dialog, window: window, s: s)
         }
         await s.shot("push-open", of: window)
 
@@ -188,6 +191,41 @@ enum PushManyScenario {
         try s.found(
             UIProbe.subtree(dialog).compactMap { $0 as? NSTextField }.first { $0.stringValue == subject(index) },
             "the row “\(subject(index))”"
+        )
+    }
+
+    /// Fails unless the long `branch` is cut in the middle in the dialog's title, clear of the summary after
+    /// it, and in the title bar's branch widget, each with the whole name in its tooltip.
+    private static func requireBranchCut(
+        _ branch: String,
+        in dialog: DialogView,
+        window: NSWindow,
+        s: ScenarioContext
+    ) throws {
+        let title = try s.found(
+            UIProbe.subtree(dialog).compactMap { $0 as? BranchTitle }.first,
+            "the branch after the dialog's title"
+        )
+        let texts = title.subviews.compactMap { $0 as? NSTextField }.filter { !$0.isHidden && !$0.stringValue.isEmpty }
+        for (index, text) in texts.enumerated() {
+            for other in texts[(index + 1)...] where text.frame.insetBy(dx: 0.5, dy: 0.5).intersects(other.frame) {
+                throw ScenarioCheckFailure(
+                    expected: "“\(text.stringValue)” clear of “\(other.stringValue)” in the title",
+                    actual: "one over the other: \(NSStringFromRect(text.frame)), \(NSStringFromRect(other.frame))"
+                )
+            }
+        }
+        try s.check(
+            title.toolTip?.hasPrefix(branch) == true,
+            "the whole branch in the title's tooltip",
+            got: title.toolTip ?? "none"
+        )
+        let widget = try s.ui.titleBranch(in: window).button
+        try UIProbe.requireWhole(widget, "the branch in the title bar")
+        try s.check(
+            widget.toolTip?.hasPrefix(branch + "\n") == true,
+            "the whole branch heading the title bar's tooltip",
+            got: widget.toolTip ?? "none"
         )
     }
 
