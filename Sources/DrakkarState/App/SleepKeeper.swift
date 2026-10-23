@@ -55,8 +55,8 @@ final class SleepKeeper {
 }
 
 extension AppStore {
-    /// True while an agent in any open project is working, or its background subagents are; hidden
-    /// tabs count too.
+    /// True while an agent in any open project is working, or its background subagents or other tasks
+    /// are; hidden tabs count too.
     ///
     /// An agent that waits only for the workspaces it created does not: their agents count.
     var isAnyAgentWorking: Bool {

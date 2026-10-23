@@ -660,18 +660,18 @@ package final class AppStore {
 
     /// Deletes a workspace its own agent merged with `delete` once that agent's turn is over.
     ///
-    /// The turn is over at Stop or StopFailure with no background subagent of it running, and after a
-    /// Stop once no workspace it created holds it; the user's new prompt or the end of the session first
-    /// means the turn ended otherwise. Claude Code's prompt that wakes the agent with a background task's
+    /// The turn is over at Stop or StopFailure with no background subagent or other task of it running,
+    /// and after a Stop once no workspace it created holds it; the user's new prompt or the end of the
+    /// session first means the turn ended otherwise. Claude Code's prompt that wakes the agent with a background task's
     /// result continues the turn.
     private func followDeferredDelete(_ event: HookEvent, of pane: PaneModel, in project: ProjectStore) {
         let agentID = pane.agentID
         guard event.subagentID == nil, let review = project.review, review.deferredDeletes[agentID] != nil
         else { return }
         switch event.name {
-        case .stop where !pane.subagents.running.isEmpty, .stopFailure where !pane.subagents.running.isEmpty:
-            // Deleting the workspace would end them: the last one's end ends the turn (``awaitWake(of:)``),
-            // or the agent's next Stop after it takes up their results.
+        case .stop where pane.subagents.hasWork, .stopFailure where pane.subagents.hasWork:
+            // Deleting the workspace would end them: the last subagent's end ends the turn
+            // (``awaitWake(of:)``), or the agent's next Stop after it takes up their results.
             break
         case .stop where pane.holdingWorkspaces > 0:
             // The agent waits for the workspaces it created: the last one's release ends the turn
