@@ -1,4 +1,5 @@
 import AppKit
+import DrakkarCore
 import Testing
 
 @testable import DrakkarUI
@@ -171,6 +172,21 @@ struct PopupSubmenuTests {
         #expect(window.childWindows?.contains(panel) == true)
         opened.parent.close()
         #expect(opened.child.superview == nil && window.childWindows?.contains(panel) != true)
+    }
+
+    @Test("Its shadow-menu falls in a window under it that the mouse goes through, and goes with it")
+    func childShadow() throws {
+        let opened = try openMoveToGroup()
+        let panel = try #require(opened.child.window as? SubmenuPanel)
+        let shadow = panel.shadowPanel
+        let room = MenuShadowPanel.room
+        #expect(shadow.parent === window && shadow.ignoresMouseEvents && !shadow.hasShadow && !shadow.canBecomeKey)
+        #expect(shadow.frame.minX + room.left == panel.frame.minX && shadow.frame.maxX - room.right == panel.frame.maxX)
+        #expect(shadow.frame.minY + room.bottom == panel.frame.minY && shadow.frame.maxY - room.top == panel.frame.maxY)
+        let caster = try #require(shadow.contentView?.subviews.first as? Surface)
+        #expect(caster.dropShadow == DesignTokens.Shadow.menu && opened.child.dropShadow == nil)
+        opened.parent.close()
+        #expect(window.childWindows?.contains(shadow) != true && !shadow.isVisible)
     }
 
     @Test("Folding a group closes the open submenu, whose row moves; the menu stays")

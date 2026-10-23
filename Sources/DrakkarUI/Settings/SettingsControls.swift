@@ -43,11 +43,6 @@ enum SettingsMetrics {
     static let menuDetailRowHeight: CGFloat = 46
     static let menuDetailSize: Double = 11.5
     static let menuDetailGap: CGFloat = 1
-    /// The shadow of menus and dropdown lists.
-    ///
-    /// `box-shadow: 0 8px 24px` in `shadow-menu`. Without it a list over an open
-    /// flow line, of the same colour, looks see-through.
-    static let menuShadow = SettingsShadow(color: Theme.Color.shadowMenu, radius: 12, y: 8)
     /// The note under a dropdown's options lines up with their labels.
     static let menuNoteIndent: CGFloat = 30
     static let pathWidth: CGFloat = 480
@@ -78,17 +73,10 @@ extension RGBA {
     var color: Color { Color(nsColor: nsColor) }
 }
 
-/// A drop shadow under a floating view.
-struct SettingsShadow {
-    var color: RGBA
-    var radius: CGFloat
-    var y: CGFloat
-}
-
 extension View {
-    /// The shadow of a menu or a dropdown list.
+    /// The shadow of a menu or a dropdown list, as the menus of the other windows cast it.
     func settingsMenuShadow() -> some View {
-        let shadow = SettingsMetrics.menuShadow
+        let shadow = DesignTokens.Shadow.menu
         return self.shadow(color: shadow.color.color, radius: shadow.radius, y: shadow.y)
     }
 }

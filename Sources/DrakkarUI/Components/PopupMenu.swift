@@ -305,6 +305,7 @@ package final class PopupMenu: Surface, OverlayMenu {
             border: Theme.Color.borderControl,
             cornerRadius: DesignTokens.Radius.lg
         )
+        dropShadow = DesignTokens.Shadow.menu
         scrollView.drawsBackground = false
         scrollView.hasVerticalScroller = true
         scrollView.autohidesScrollers = true
@@ -517,9 +518,11 @@ package final class PopupMenu: Surface, OverlayMenu {
         guard let content = panel.contentView else { return }
         self.frame = content.bounds
         autoresizingMask = [.width, .height]
+        // The panel's shadow window draws it: the menu fills its window, which would cut it off.
+        dropShadow = nil
         content.addSubview(self)
         submenuPanel = panel
-        parent.addChildWindow(panel, ordered: .above)
+        panel.show(over: parent)
         // No click catcher sees the green button or a drag of the window's edge, and the submenu would
         // stay behind while the window changes under it. A move takes the child window along.
         for name in Self.parentWindowChanges {
@@ -628,8 +631,7 @@ package final class PopupMenu: Surface, OverlayMenu {
                 NotificationCenter.default.removeObserver(self, name: name, object: panel.parent)
             }
             removeFromSuperview()
-            panel.parent?.removeChildWindow(panel)
-            panel.orderOut(nil)
+            panel.hide()
         }
         if let parentMenu, parentMenu.openSubmenu === self {
             parentMenu.openSubmenu = nil
