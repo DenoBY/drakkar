@@ -328,7 +328,6 @@ extension WorkspacesArea: PaneHeaderDelegate {
                 item.iconColor = Theme.Color.textMuted
             }
             item.accessKey = key?.first
-            item.isSelected = index == 0
             entries.append(.item(item))
         }
         let headerFrame = paneView(of: pane)?.headerFrameInWindow ?? .zero

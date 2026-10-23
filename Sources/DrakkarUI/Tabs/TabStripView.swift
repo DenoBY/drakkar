@@ -556,11 +556,10 @@ package final class TabStripView: Surface {
     /// The Claude and Shell rows of the "+" and split menus; `1` and `2` pick them, as shown on the
     /// right and as in the menu of a row without tabs.
     ///
-    /// ↵ opens a shell, as it did while Shell was the first row; only "+" lights it.
+    /// The menus open with no row lit; ↵ opens a shell, as it did while Shell was the first row.
     static func agentRows(
         shellHint: String,
         claudeHint: String,
-        selectsShell: Bool = false,
         pick: @escaping (AgentKind) -> Void
     ) -> [MenuEntry] {
         var claude = MenuItem("Claude", glyph: "✻", key: "1", hint: claudeHint) { pick(.claude) }
@@ -569,7 +568,6 @@ package final class TabStripView: Surface {
         var shell = MenuItem("Shell", glyph: "❯", key: "2", hint: shellHint) { pick(.shell) }
         shell.iconColor = Theme.Color.textMuted
         shell.accessKey = "2"
-        shell.isSelected = selectsShell
         shell.isReturnDefault = true
         return [.item(claude), .item(shell)]
     }
@@ -580,8 +578,7 @@ package final class TabStripView: Surface {
         let place = project.repository.isGit ? project.mainName : project.project.name
         let rows = Self.agentRows(
             shellHint: "A shell in your main checkout",
-            claudeHint: "claude in your main checkout: works on your files and your branch directly",
-            selectsShell: true
+            claudeHint: "claude in your main checkout: works on your files and your branch directly"
         ) { [weak project] kind in project?.newTab(kind) }
         let menu = PopupMenu(
             [.header(title, trailingIcon: icon, trailing: place)] + rows,

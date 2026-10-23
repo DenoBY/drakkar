@@ -77,7 +77,7 @@ package struct MenuItem {
     /// Red text and icon: Delete.
     package var isDestructive = false
     package var isEnabled = true
-    /// Highlighted as the current choice.
+    /// Lit as the value a select holds, such as the active filter; menus of actions open with no row lit.
     package var isSelected = false
     /// Picked by ↵ while no row is highlighted, in place of the first enabled row; the first ↓ or ↑
     /// highlights it, so the keyboard starts where ↵ would go.
@@ -244,7 +244,6 @@ package final class PopupMenu: Surface, OverlayMenu {
     private let hintLine: MenuHintLine?
     private let footnote: TextLabel?
     private let footnoteDivider = Surface(background: Theme.Color.borderDivider)
-    private let highlightsFirst: Bool
     /// The menu this one opened from as its submenu.
     private weak var parentMenu: PopupMenu?
     /// The submenu open beside one of this menu's rows.
@@ -269,18 +268,15 @@ package final class PopupMenu: Surface, OverlayMenu {
     ///   - searchPlaceholder: Adds a search field that filters the items.
     ///   - keyHints: Adds a hint line about the keys at the bottom.
     ///   - footnote: Adds a muted note under a divider at the bottom, wrapped to the width.
-    ///   - highlightsFirst: Opens with the first enabled row highlighted, so Return picks it.
     package init(
         _ entries: [MenuEntry],
         width: CGFloat,
         searchPlaceholder: String? = nil,
         keyHints: MenuKeyHints? = nil,
-        footnote: String? = nil,
-        highlightsFirst: Bool = false
+        footnote: String? = nil
     ) {
         self.entries = entries
         menuWidth = width
-        self.highlightsFirst = highlightsFirst
         hintLine = keyHints.map(MenuHintLine.init)
         self.footnote = footnote.map {
             TextLabel($0, style: DesignTokens.Text.caption, color: Theme.Color.textMuted).wraps()
@@ -433,8 +429,6 @@ package final class PopupMenu: Surface, OverlayMenu {
         present(in: host, at: origin, height: height) { [weak self] in self?.close() }
         if let current = rows.firstIndex(where: { $0.item.isCurrent && $0.item.isEnabled }) {
             highlight(current)
-        } else if highlightsFirst {
-            highlight(rows.firstIndex { $0.item.isEnabled })
         }
     }
 
