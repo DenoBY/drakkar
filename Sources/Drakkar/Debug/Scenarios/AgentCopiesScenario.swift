@@ -5,8 +5,8 @@ import DrakkarState
 import DrakkarUI
 import Foundation
 
-/// A subagent's copy shows under YOUR BRANCH as `⑂ 1 agent worktree`; its finish is ringed until Review
-/// shows the copy; Delete… asks and moves it to the trash.
+/// A subagent's copy shows under YOUR BRANCH as `⑂ 1 agent worktree`; its finish rings nothing, its main
+/// agent tells it; Delete… asks and moves it to the trash.
 ///
 /// A copy kept by agent-file edits alone reads `2 agent files`, and its Delete asks for "Delete this
 /// work too". A copy whose `Agent` call was declined works until the main agent's Stop shows its
@@ -39,8 +39,6 @@ enum AgentCopiesScenario {
             "Sources/DrakkarState/Agents/ProjectStore+CleanCopies.swift",
             "Sources/DrakkarState/Agents/ProjectStore+AgentFiles.swift",
             "Sources/DrakkarState/Project/AgentCopyState.swift",
-            "Sources/DrakkarState/Project/ProjectStore+Unseen.swift",
-            "Sources/DrakkarState/App/AppStore+Unseen.swift",
             "Sources/DrakkarState/Review/ProjectStore+ReviewTargets.swift",
             "Sources/DrakkarUI/Review/ReviewView.swift",
             "Sources/DrakkarUI/Review/ReviewTargetMenu.swift",
@@ -48,7 +46,7 @@ enum AgentCopiesScenario {
         ).adding(Scenarios.tabs, Scenarios.newWorkspace, Scenarios.deleteWorkspace),
         summary:
             "A subagent's copy shows as ⑂ 1 agent worktree under YOUR BRANCH, working while its subagent runs; "
-            + "its finish is ringed until Review shows the copy; Delete… asks and moves it to the trash; "
+            + "its finish rings nothing; Delete… asks and moves it to the trash; "
             + "a copy kept by agent files reads 2 agent files and its Delete needs the tick; a declined call's empty "
             + "copy stops working and goes at the main agent's Stop; a copy made by the real "
             + "worktree-create hook from a workspace's claude gets vendor/ and .claude/settings.local.json of "
@@ -115,16 +113,15 @@ enum AgentCopiesScenario {
             // Its commit is not in main: the copy stays, as unmerged work.
             try s.check(label.hasSuffix("unmerged"), "“… unmerged” on the row", got: label)
             try s.check(s.disk.exists(copy), "the copy kept", got: "removed")
-            // Not seen yet: the closed group's dot and the project tab's are ringed.
-            try AgentStatusScenario.requireRings(2, in: window, s: s)
+            // A copy's finish is no event of its own: its main agent's status tells it.
+            try AgentStatusScenario.requireRings(0, in: window, s: s)
         }
 
         try await s.step("Click ⑂ 1 agent worktree") {
             try s.user.press(try s.ui.sidebarButton("1 agent worktree", in: window))
         } expect: {
             _ = try s.ui.sidebarButton(name, in: window)
-            // The ring moves to the copy's own row.
-            try AgentStatusScenario.requireRings(2, in: window, s: s)
+            try AgentStatusScenario.requireRings(0, in: window, s: s)
         }
         await s.shot("copies", of: window)
 
@@ -132,7 +129,7 @@ enum AgentCopiesScenario {
             try s.user.press(try s.ui.sidebarButton(name, in: window))
         } expect: {
             try ScenarioCheckFailure.requireEqual(project.mode, .review, "the mode")
-            try s.check(project.unseenEvent == nil, "the copy seen in Review", got: "still unseen")
+            _ = try s.ui.reviewTargetChip(in: window)
             try AgentStatusScenario.requireRings(0, in: window, s: s)
         }
 

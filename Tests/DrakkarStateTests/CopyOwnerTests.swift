@@ -99,22 +99,6 @@ struct CopyOwnerTests {
         #expect(names(under: nil, fixture).isEmpty)
     }
 
-    @Test("A copy's unseen finish rings the ⑂ row under its own tab, not the others")
-    func unseenUnderItsTab() async throws {
-        let fixture = try await fixture()
-        let copy = try await makeCopy(
-            fixture,
-            name: "feat-ring",
-            session: Self.secondSession,
-            pane: try fixture.pane(of: fixture.second)
-        )
-        let main = fixture.project.main.path
-        fixture.project.noteUnseenFinish(in: copy)
-        #expect(fixture.project.hasUnseenCopy(under: main, tab: fixture.second.id))
-        #expect(!fixture.project.hasUnseenCopy(under: main, tab: fixture.first.id))
-        #expect(!fixture.project.hasUnseenCopy(under: main, tab: nil))
-    }
-
     @Test("The pane keeps the copy under its tab after /clear gave the pane another session")
     func paneOutlivesClear() async throws {
         let fixture = try await fixture()

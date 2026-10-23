@@ -138,12 +138,8 @@ struct SubagentCopiesTests {
         #expect(fixture.disk.exists(URL(filePath: path)))
 
         send(fixture, .subagentStop, subagent: "a69a147c9ee25803e")
-        #expect(project.isUnseen(copy: model))
         #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: path)) })
         #expect(await eventuallyOnDisk { copy(fixture, at: path) == nil })
-        // The copy went: so did its ring.
-        #expect(project.unseen.isEmpty)
-        #expect(project.unseenEvent == nil)
         #expect(await settled(fixture))
         #expect(try await !branchExists(fixture, "drakkar/agent-a69a147c9ee25803e"))
     }
@@ -314,8 +310,8 @@ struct SubagentCopiesTests {
         #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: path)) })
     }
 
-    @Test("A subagent's finish rings its copy, the closed ⑂ row and the project until Review shows the copy")
-    func finishedCopyUnseenUntilReviewed() async throws {
+    @Test("A subagent's finish out of sight rings neither its copy nor the project")
+    func finishedCopyRingsNothing() async throws {
         let fixture = try await fixture()
         let project = fixture.project
         let app = fixture.disk.app
@@ -324,23 +320,12 @@ struct SubagentCopiesTests {
         let path = try await makeCopy(fixture, name: "agent-a5")
         try fixture.disk.write("notes.txt", "wip\n", in: URL(filePath: path))
         await project.refreshGit()
-        let model = try #require(copy(fixture, at: path))
-        // A call launched in the background is no finish.
+        _ = try #require(copy(fixture, at: path))
         send(fixture, .postToolUse, subagent: "a5", tool: "Agent", worktreePath: path, status: "async_launched")
-        #expect(!project.isUnseen(copy: model))
         send(fixture, .subagentStop, subagent: "a5")
-        #expect(project.isUnseen(copy: model))
-        #expect(project.hasUnseenCopy(under: project.main.path, tab: nil))
-        #expect(project.unseenEvent == .done)
-
-        let review = fixture.disk.center.store(for: project)
-        review.review(model)
-        #expect(!project.isUnseen(copy: model))
+        // Uncommitted work keeps the copy.
+        #expect(copy(fixture, at: path) != nil)
         #expect(project.unseenEvent == nil)
-        // In sight in Review, its next finish rings nothing.
-        send(fixture, .subagentStart, subagent: "a5")
-        send(fixture, .subagentStop, subagent: "a5")
-        #expect(!project.isUnseen(copy: model))
     }
 
     @Test("A background subagent's copy no refresh has listed goes on its SubagentStop, whose cwd is the copy")
