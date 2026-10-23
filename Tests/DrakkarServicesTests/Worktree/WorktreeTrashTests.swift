@@ -302,6 +302,119 @@ struct WorktreeTrashTests {
         #expect(!Self.exists(workspace.path))
     }
 
+    @Test("A record changed in the trash, or one Drakkar never readied, runs no teardown and stays")
+    func plantedTeardownRefused() async throws {
+        var fixture = try await Fixture()
+        fixture.withTeardown()
+        let workspace = try await fixture.create()
+        let result = await fixture.remove([.teardown(workspace.path), .remove(workspace.path, force: .none)])
+        var record = try #require(result.trashed.first)
+        let planted = fixture.repo.url.deletingLastPathComponent().appending(path: "planted.txt")
+        record.teardown?.command = "touch '\(planted.path(percentEncoded: false))'"
+        try WorktreeTrash.save(record)
+
+        let purged = await fixture.manager.purge([record], teardown: .run)
+        #expect(purged.teardowns.isEmpty)
+        #expect(purged.failures.first?.reason.contains("not one Drakkar readied") == true)
+        #expect(!Self.exists(planted) && fixture.teardownRan() == nil)
+        #expect(Self.exists(record.trashedFolder) && Self.exists(record.recordFile))
+        // Another Drakkar's data folder knows nothing of it either.
+        let other = GitWorktreeManager(git: TempRepository.client, runner: TempRepository.runner, shell: "/bin/sh")
+        #expect(await other.purge(result.trashed, teardown: .run).teardowns.isEmpty)
+        #expect(fixture.teardownRan() == nil)
+    }
+
+    @Test("A record naming a folder outside its own entry is not read")
+    func recordOutsideTrashIgnored() async throws {
+        let fixture = try await Fixture()
+        let workspace = try await fixture.create()
+        let result = await fixture.remove([.remove(workspace.path, force: .none)])
+        var record = try #require(result.trashed.first)
+        let trash = URL(filePath: record.trashFolder, directoryHint: .isDirectory)
+        record.entry = "../../repo"
+        try record.encoded().write(to: trash.appending(path: "x.json"))
+        #expect(WorktreeTrash.records(in: trash).count == 1)
+    }
+
+    @Test("A teardown that passed is not run again when the erase fails; a second purge finishes the entry")
+    func teardownRunsOnce() async throws {
+        var fixture = try await Fixture()
+        fixture.preferences.teardownCommand =
+            "echo ran >> '\(fixture.teardownMark.path(percentEncoded: false))'"
+        let workspace = try await fixture.create()
+        let result = await fixture.remove([.teardown(workspace.path), .remove(workspace.path, force: .none)])
+        let record = try #require(result.trashed.first)
+        let locked = record.trashedFolder.appending(path: "locked", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: locked, withIntermediateDirectories: true)
+        try Data().write(to: locked.appending(path: "file"))
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o500],
+            ofItemAtPath: locked.path(percentEncoded: false)
+        )
+        defer {
+            try? FileManager.default.setAttributes(
+                [.posixPermissions: 0o700],
+                ofItemAtPath: locked.path(percentEncoded: false)
+            )
+        }
+
+        let first = await fixture.manager.purge(result.trashed, teardown: .run)
+        #expect(first.failures.count == 1 && first.teardowns.count == 1)
+        #expect(WorktreeTrash.reread(record)?.teardown == nil)
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o700],
+            ofItemAtPath: locked.path(percentEncoded: false)
+        )
+        let second = await fixture.manager.purge(result.trashed, teardown: .run)
+        #expect(second.failures.isEmpty && second.teardowns.isEmpty)
+        #expect(fixture.teardownRan() == "ran\n")
+        #expect(!Self.exists(record.trashEntry) && !Self.exists(record.recordFile))
+
+        // Once it is gone, another purge of the same record does nothing and leaves no record behind.
+        let again = await fixture.manager.purge(result.trashed, teardown: .run)
+        #expect(again.failures.isEmpty && again.teardowns.isEmpty)
+        #expect(!Self.exists(record.recordFile))
+    }
+
+    @Test("A purge of an entry another purge holds does nothing")
+    func lockedEntrySkipped() async throws {
+        var fixture = try await Fixture()
+        fixture.withTeardown()
+        let workspace = try await fixture.create()
+        let result = await fixture.remove([.teardown(workspace.path), .remove(workspace.path, force: .none)])
+        let record = try #require(result.trashed.first)
+        let lock = try #require(WorktreeTrash.lock(record))
+        let purged = await fixture.manager.purge(result.trashed, teardown: .run)
+        WorktreeTrash.release(lock)
+        #expect(purged.teardowns.isEmpty && purged.failures.count == 1)
+        #expect(fixture.teardownRan() == nil && Self.exists(record.trashedFolder))
+    }
+
+    @Test("Erasing without the trash: a file the readied teardown leaves stops the erase, which says it ran")
+    func erasedFolderRecheckedAfterTeardown() async throws {
+        var fixture = try await Fixture(trash: WorktreeTrash { _, _ in throw POSIXError(.EXDEV) })
+        fixture.preferences.teardownCommand = "touch left.txt"
+        let workspace = try await fixture.create()
+
+        let result = await fixture.remove([.teardown(workspace.path), .remove(workspace.path, force: .none)])
+        guard case .failed(let reason) = result.steps.last?.outcome else {
+            Issue.record("expected the removal to stop, got \(String(describing: result.steps.last))")
+            return
+        }
+        #expect(reason.hasPrefix("left.txt") && reason.hasSuffix("teardown already ran"))
+        #expect(Self.exists(workspace.path.appending(path: "left.txt")))
+    }
+
+    @Test("A trashed workspace keeps its block of ports until the purge")
+    func trashedBlockStaysTaken() async throws {
+        let fixture = try await Fixture()
+        let workspace = try await fixture.create()
+        _ = await fixture.remove([.remove(workspace.path, force: .none)])
+        let commonDirs = PortMarkers.commonDirs(under: fixture.root).map { $0.resolvingSymlinksInPath().path }
+        let commonDir = try await TempRepository.client.commonDir(in: fixture.repo.url)
+        #expect(commonDirs.contains(commonDir.resolvingSymlinksInPath().path))
+    }
+
     @Test("An entry in the old layout, <id>-<name> beside its record, still restores and purges")
     func oldLayout() async throws {
         let fixture = try await Fixture()

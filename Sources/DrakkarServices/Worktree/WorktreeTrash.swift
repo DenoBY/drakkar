@@ -79,10 +79,14 @@ package struct WorktreeTrash: Sendable {
         }
     }
 
-    /// Writes the record again, such as with a failed teardown.
+    /// Writes the record again, such as with a failed teardown, while it is still in the trash.
     ///
-    /// - Throws: `WorktreeTrashError.fileOperationFailed` when it cannot be written.
+    /// - Throws: `WorktreeTrashError.folderGone` when the record is gone, as after a purge or Undo;
+    ///   `fileOperationFailed` when it cannot be written.
     package static func save(_ record: TrashedWorktree) throws(WorktreeTrashError) {
+        guard exists(record.recordFile.path(percentEncoded: false)) else {
+            throw .folderGone(path: record.recordFile.path(percentEncoded: false))
+        }
         do {
             try record.encoded().write(to: record.recordFile, options: .atomic)
         } catch {
@@ -157,7 +161,7 @@ package struct WorktreeTrash: Sendable {
         _ = Darwin.rmdir(record.trashEntry.path(percentEncoded: false))
     }
 
-    /// Returns the records in a trash folder.
+    /// Returns the records in a trash folder, each one that describes an entry of this folder.
     package static func records(in folder: URL) -> [TrashedWorktree] {
         let path = folder.path(percentEncoded: false)
         guard let names = try? FileManager.default.contentsOfDirectory(atPath: path) else {
@@ -165,9 +169,76 @@ package struct WorktreeTrash: Sendable {
             return []
         }
         return names.filter { $0.hasSuffix(".json") }.compactMap { name in
-            FileManager.default.contents(atPath: folder.appending(path: name).path(percentEncoded: false))
-                .flatMap(TrashedWorktree.decode)
+            read(folder.appending(path: name))
         }
+    }
+
+    /// Reads the record of `record` again from its file, `nil` once it is gone.
+    package static func reread(_ record: TrashedWorktree) -> TrashedWorktree? {
+        read(record.recordFile)
+    }
+
+    /// Reads the record in `file`; `nil` when there is none, or when it names any other place than its own
+    /// entry beside `file`: whoever can write the trash must not point a purge at other folders.
+    private static func read(_ file: URL) -> TrashedWorktree? {
+        guard let data = FileManager.default.contents(atPath: file.path(percentEncoded: false)),
+            let record = TrashedWorktree.decode(data),
+            (1...TrashedWorktree.currentVersion).contains(record.version),
+            isOneName(record.entry), isOneName(record.name),
+            samePath(record.recordFile, file)
+        else { return nil }
+        return record
+    }
+
+    private static func isOneName(_ name: String) -> Bool {
+        !name.isEmpty && name != "." && name != ".." && !name.contains("/")
+    }
+
+    /// True when git's entry of the worktree carries the mark naming this record.
+    package static func isMarked(_ record: TrashedWorktree) -> Bool {
+        guard let data = FileManager.default.contents(atPath: markFile(record).path(percentEncoded: false)) else {
+            return false
+        }
+        let path = data.lossyUTF8.trimmingCharacters(in: .whitespacesAndNewlines)
+        return samePath(URL(filePath: path), record.recordFile)
+    }
+
+    /// True when two files are one, `/var` and `/private/var` alike.
+    private static func samePath(_ first: URL, _ second: URL) -> Bool {
+        let key = { (url: URL) in url.resolvingSymlinksInPath().standardizedFileURL.path(percentEncoded: false) }
+        return key(first) == key(second)
+    }
+
+    /// Takes the entry's lock, so two purges, of this Drakkar or another sharing the trash, never work on
+    /// one entry at once.
+    ///
+    /// - Returns: The lock, `nil` when another purge holds it or it cannot be taken.
+    package static func lock(_ record: TrashedWorktree) -> EntryLock? {
+        let file = record.recordFile.deletingPathExtension().appendingPathExtension("lock")
+        let descriptor = open(file.path(percentEncoded: false), O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
+        guard descriptor >= 0 else { return nil }
+        guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else {
+            close(descriptor)
+            return nil
+        }
+        return EntryLock(file: file, descriptor: descriptor)
+    }
+
+    /// A trash entry's lock; ``release(_:)`` lets it go.
+    package struct EntryLock: Sendable {
+        fileprivate let file: URL
+        fileprivate let descriptor: Int32
+    }
+
+    /// Lets the lock go, removing its file once the entry's record is gone.
+    package static func release(_ lock: EntryLock) {
+        // Removed while held: a purge that opened the file meanwhile finds the record gone and stops.
+        if !exists(lock.file.deletingPathExtension().appendingPathExtension("json").path(percentEncoded: false)) {
+            unlink(lock.file.path(percentEncoded: false))
+        }
+        // `LOCK_UN` before `close`: a process starting meanwhile may hold the descriptor until its exec.
+        flock(lock.descriptor, LOCK_UN)
+        close(lock.descriptor)
     }
 
     /// True when the gitdir belongs to a worktree in the trash: marked, with its record still there.

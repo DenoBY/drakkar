@@ -87,9 +87,15 @@ enum PortMarkers {
     }
 
     /// Returns the common dirs of the repositories with worktrees under the workspace root:
-    /// `<root>/<repo key>/<name>` and `<root>/links/<ws-N>/<repository>`.
+    /// `<root>/<repo key>/<name>`, `<root>/links/<ws-N>/<repository>` and those in its trash.
     static func commonDirs(under root: URL) -> Set<URL> {
-        var found = Set<URL>()
+        // A trashed workspace keeps its block until the purge, whose teardown gets that `PORT`.
+        let trash = root.appending(path: TrashedWorktree.rootTrashFolder, directoryHint: .isDirectory)
+        var found = Set(
+            WorktreeTrash.records(in: trash).map {
+                URL(filePath: $0.commonDir, directoryHint: .isDirectory).standardizedFileURL
+            }
+        )
         for group in subfolders(of: root) {
             // A linked workspace is one level deeper: its members sit in `links/<ws-N>/`.
             let worktrees =

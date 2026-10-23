@@ -14,6 +14,8 @@ package struct GitWorktreeManager: WorktreeManager {
     let markers: WorktreeMarkerStore
     private let copier: WorkspaceCopier
     let trash: WorktreeTrash
+    /// The teardowns Delete readied, kept where the repository cannot write: the purge runs only these.
+    let teardowns: TrashTeardownLedger
     /// Shared by every copy of the manager, so creations that run at once add their worktrees in turn.
     let addGate = WorktreeAddGate()
     /// Hands out the workspaces' blocks of ports, inside the add gate.
@@ -26,6 +28,7 @@ package struct GitWorktreeManager: WorktreeManager {
     ///   - shell: Login shell for the setup and teardown commands, so they see the user's `PATH`.
     ///   - home: The user's home folder, for a Location setting starting with `~/`.
     ///   - trash: Moves deleted worktrees aside for Undo.
+    ///   - teardowns: Keeps the teardowns Delete readied for the purge, in Drakkar's data folder.
     ///   - ports: Hands out the workspaces' blocks of ports.
     package init(
         git: any GitClient,
@@ -33,9 +36,11 @@ package struct GitWorktreeManager: WorktreeManager {
         shell: String,
         home: URL = FileManager.default.homeDirectoryForCurrentUser,
         trash: WorktreeTrash = WorktreeTrash(),
+        teardowns: TrashTeardownLedger = TrashTeardownLedger(file: nil),
         ports: PortLedger = PortLedger()
     ) {
         self.trash = trash
+        self.teardowns = teardowns
         self.ports = ports
         self.git = git
         self.runner = runner
@@ -605,10 +610,11 @@ package struct GitWorktreeManager: WorktreeManager {
 
     /// Moves a worktree into the trash, or removes it with git when it cannot go there.
     ///
-    /// Re-checked right before, after the plan and the teardown: an agent or the teardown may have
-    /// changed files since the user confirmed, and only the `confirmed` ones may go. The `.drakkar/`
-    /// Drakkar copied for the teardown is its own change; the `.drakkar.kept/` it moved aside, which git
-    /// does not see, goes to the trash, so it stops only an erase for good.
+    /// Re-checked right before, after the plan: an agent or a teardown may have changed files since the
+    /// user confirmed, and only the `confirmed` ones may go. A folder erased instead of trashed runs the
+    /// teardown readied for it first and is checked again after it. The `.drakkar/` Drakkar copied for
+    /// the teardown is its own change; the `.drakkar.kept/` it moved aside, which git does not see, goes
+    /// to the trash, so it stops only an erase for good.
     private func remove(
         _ step: PlannedRemoval,
         in project: URL,
@@ -616,18 +622,15 @@ package struct GitWorktreeManager: WorktreeManager {
         session: inout TrashSession?
     ) async throws -> RemovalStepResult.Outcome {
         let worktree = step.worktree
-        var unconfirmed = try await git.status(in: worktree).changes.map(\.path).filter { !step.confirmed.contains($0) }
-        if unconfirmed.contains(where: DrakkarFolder.contains), try await holdsCopiedDrakkarFolder(worktree) {
-            unconfirmed.removeAll(where: DrakkarFolder.contains)
-        }
-        let refusal = { (path: String) in
+        var unconfirmed = try await unconfirmedChanges(of: step)
+        let refusal = { (path: String, tornDown: Bool) in
             let ran = tornDown ? "; teardown already ran" : ""
             return RemovalStepResult.Outcome.failed(
                 reason: "\(path) in \(worktree.lastPathComponent) changed after the check, so it stays\(ran)"
             )
         }
         if let first = unconfirmed.first(where: { !DrakkarFolder.isSetAside($0) }) {
-            return refusal(first)
+            return refusal(first, tornDown)
         }
         // A rename that fails, such as across volumes, erases the folder as before: no Undo.
         if var current = session, moveToTrash(worktree, session: &current) {
@@ -635,16 +638,32 @@ package struct GitWorktreeManager: WorktreeManager {
             return .done
         }
         if let first = unconfirmed.first ?? Self.setAsideFolder(in: worktree) {
-            return refusal(first)
+            return refusal(first, tornDown)
         }
         if let teardown = session?.teardowns.removeValue(forKey: GitWorktreeInventory.canonical(worktree)) {
             let ran = await runTeardown(teardown, in: worktree)
             session?.ranTeardowns.append(
                 RemovalStepResult(step: .teardown(worktree), outcome: .teardown(ran.outcome), run: ran.run)
             )
+            // Re-check after await: the teardown, or an agent meanwhile, may have left files.
+            unconfirmed = try await unconfirmedChanges(of: step)
+            if let first = unconfirmed.first ?? Self.setAsideFolder(in: worktree) {
+                return refusal(first, true)
+            }
         }
         try await git.removeWorktree(at: worktree, force: step.force, in: project)
         return .done
+    }
+
+    /// The changed and untracked files of the worktree the user did not confirm, leaving out the
+    /// `.drakkar/` Drakkar copied there.
+    private func unconfirmedChanges(of step: PlannedRemoval) async throws -> [String] {
+        let worktree = step.worktree
+        var unconfirmed = try await git.status(in: worktree).changes.map(\.path).filter { !step.confirmed.contains($0) }
+        if unconfirmed.contains(where: DrakkarFolder.contains), try await holdsCopiedDrakkarFolder(worktree) {
+            unconfirmed.removeAll(where: DrakkarFolder.contains)
+        }
+        return unconfirmed
     }
 
     /// Drops the gitdir entry whose `gitdir` file names `worktree`.

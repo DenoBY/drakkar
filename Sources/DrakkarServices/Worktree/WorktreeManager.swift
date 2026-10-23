@@ -355,6 +355,7 @@ package struct PurgeFailure: Sendable, Hashable {
 
 /// A teardown a purge ran in a trashed worktree.
 package struct PurgedTeardown: Sendable, Hashable {
+    /// The record with the teardown that ran, and with ``TrashedWorktree/failedTeardown`` when it failed.
     package var record: TrashedWorktree
     package var run: WorkspaceCommandRun
 
