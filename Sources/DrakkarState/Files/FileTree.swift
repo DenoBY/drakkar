@@ -86,8 +86,6 @@ package struct FileTreeRow: Sendable, Hashable, Identifiable {
     package var isExpanded: Bool
     /// The entry's own mark; a folder only ever carries `.ignored`, never its files' changes.
     package var mark: GitMark?
-    /// A folder read from disk and found empty: it has nothing to open, so no chevron.
-    package var isEmpty = false
     /// Where a symbolic link points, as written: `../shared`.
     package var link: String?
     /// A link to a folder above it: shown, but it does not open.
@@ -137,19 +135,25 @@ package struct FileTree: Sendable {
     package var marks: [String: GitMark]
     /// Paths never shown, such as the workspaces' folder.
     package var hidden: Set<String>
+    /// True once ``files`` and the ignored entries arrived: an unread folder they leave out holds nothing to show.
+    package var isListed: Bool
+    private let ignoredEntries: [String]
 
     package init(
         contents: [String: FolderRead] = [:],
         files: [String] = [],
         ignored: [String] = [],
         marks: [String: GitMark] = [:],
-        hidden: Set<String> = []
+        hidden: Set<String> = [],
+        isListed: Bool = false
     ) {
         self.contents = contents
         self.files = files
         self.ignored = IgnoredPaths(ignored)
         self.marks = marks
         self.hidden = hidden
+        self.isListed = isListed
+        ignoredEntries = ignored
     }
 
     /// Visible rows, folders before files at every level.
@@ -163,7 +167,8 @@ package struct FileTree: Sendable {
         var rows: [FileTreeRow] = []
         switch filter {
         case .project:
-            projectRows(in: "", depth: 0, expanded: expanded, showsIgnored: showsIgnored, into: &rows)
+            let pass = pass(showsIgnored: showsIgnored)
+            projectRows(in: "", depth: 0, expanded: expanded, pass: pass, into: &rows)
         case .changes:
             let root = Node(name: "", path: "")
             for file in files where marks[file]?.isChange == true && !isHidden(file) {
@@ -184,8 +189,12 @@ package struct FileTree: Sendable {
     ///
     /// Ignored folders and links are never joined: they open on their own.
     package func onlyFolder(in folder: String, showsIgnored: Bool) -> String? {
+        onlyFolder(in: folder, pass: pass(showsIgnored: showsIgnored))
+    }
+
+    private func onlyFolder(in folder: String, pass: Pass) -> String? {
         guard !ignored.contains(folder), case .some(.entries) = contents[folder] else { return nil }
-        let children = visibleChildren(of: folder, showsIgnored: showsIgnored)
+        let children = visibleChildren(of: folder, pass: pass)
         guard children.count == 1, let only = children.first, only.entry.isFolder, only.entry.link == nil,
             !only.isIgnored
         else { return nil }
@@ -199,11 +208,32 @@ package struct FileTree: Sendable {
     package func folders(filter: TreeFilter) -> Set<String> {
         var folders = Set<String>()
         for file in files where (filter == .project || marks[file]?.isChange == true) && !isHidden(file) {
-            var end = file.endIndex
-            // From the file's own folder up; a folder met before had its parents added then.
-            while let slash = file[..<end].lastIndex(of: "/") {
-                guard folders.insert(String(file[..<slash])).inserted else { break }
-                end = slash
+            insertFolders(above: file, into: &folders)
+        }
+        return folders
+    }
+
+    /// Adds the folders above `path` to `folders`, unless the tree never shows its name (`.DS_Store`).
+    private func insertFolders(above path: String, into folders: inout Set<String>) {
+        guard !NoisePaths.alwaysHidden.contains((path as NSString).lastPathComponent) else { return }
+        var end = path.endIndex
+        // From the entry's own folder up; a folder met before had its parents added then.
+        while let slash = path[..<end].lastIndex(of: "/") {
+            guard folders.insert(String(path[..<slash])).inserted else { break }
+            end = slash
+        }
+    }
+
+    /// The folders that hold something to show, from git's lists; `nil` before they arrived.
+    ///
+    /// With ignored files shown, every folder above an ignored entry counts too.
+    private func listedFolders(showsIgnored: Bool) -> Set<String>? {
+        guard isListed else { return nil }
+        var folders = folders(filter: .project)
+        if showsIgnored {
+            for entry in ignoredEntries {
+                let path = entry.hasSuffix("/") ? String(entry.dropLast()) : entry
+                if !isHidden(path) { insertFolders(above: path, into: &folders) }
             }
         }
         return folders
@@ -219,14 +249,41 @@ package struct FileTree: Sendable {
         var isIgnored: Bool
     }
 
-    private func visibleChildren(of folder: String, showsIgnored: Bool) -> [Child] {
+    /// What one pass over the tree works out once: the folders git's lists vouch for, and which folders show.
+    private final class Pass {
+        let listed: Set<String>?
+        let showsIgnored: Bool
+        var shown: [String: Bool] = [:]
+        private let files: [String]
+        /// Git's entries themselves: a submodule is listed as one, not by the files inside it.
+        private lazy var entries = Set(files)
+
+        init(listed: Set<String>?, showsIgnored: Bool, files: [String]) {
+            self.listed = listed
+            self.showsIgnored = showsIgnored
+            self.files = files
+        }
+
+        /// Whether git's lists vouch for a folder; true before they arrived.
+        func lists(_ folder: String) -> Bool {
+            guard let listed else { return true }
+            return listed.contains(folder) || entries.contains(folder)
+        }
+    }
+
+    private func pass(showsIgnored: Bool) -> Pass {
+        Pass(listed: listedFolders(showsIgnored: showsIgnored), showsIgnored: showsIgnored, files: files)
+    }
+
+    private func visibleChildren(of folder: String, pass: Pass) -> [Child] {
         guard case .entries(let entries) = contents[folder] else { return [] }
         let children = entries.compactMap { entry -> Child? in
             let path = folder.isEmpty ? entry.name : folder + "/" + entry.name
             guard !hidden.contains(path) else { return nil }
             let isIgnored = ignored.contains(path)
-            if isIgnored, !showsIgnored { return nil }
-            return Child(entry: entry, path: path, isIgnored: isIgnored)
+            if isIgnored, !pass.showsIgnored { return nil }
+            let child = Child(entry: entry, path: path, isIgnored: isIgnored)
+            return !entry.isFolder || shows(child, pass: pass) ? child : nil
         }
         return children.sorted { lhs, rhs in
             if lhs.entry.isFolder != rhs.entry.isFolder { return lhs.entry.isFolder }
@@ -234,14 +291,31 @@ package struct FileTree: Sendable {
         }
     }
 
+    /// Whether a folder holds a file the tree shows somewhere below: an empty folder has no row.
+    ///
+    /// A read folder answers from what it holds; an unread one from git's lists, or, when they say nothing
+    /// of it (ignored, a link, a plain folder before its listing), from the look its parent's read took inside.
+    private func shows(_ folder: Child, pass: Pass) -> Bool {
+        guard folder.entry.hasEntries else { return false }
+        if let known = pass.shown[folder.path] { return known }
+        let shows =
+            switch contents[folder.path] {
+            case .unreadable: true
+            case .entries: !visibleChildren(of: folder.path, pass: pass).isEmpty
+            case nil: folder.isIgnored || folder.entry.link != nil || pass.lists(folder.path)
+            }
+        pass.shown[folder.path] = shows
+        return shows
+    }
+
     private func projectRows(
         in folder: String,
         depth: Int,
         expanded: Set<String>,
-        showsIgnored: Bool,
+        pass: Pass,
         into rows: inout [FileTreeRow]
     ) {
-        for child in visibleChildren(of: folder, showsIgnored: showsIgnored) {
+        for child in visibleChildren(of: folder, pass: pass) {
             guard child.entry.isFolder else {
                 var row = FileTreeRow(
                     id: child.path,
@@ -259,7 +333,7 @@ package struct FileTree: Sendable {
             var shown = child.path
             var name = child.entry.name
             if child.entry.link == nil {
-                while let only = onlyFolder(in: shown, showsIgnored: showsIgnored) {
+                while let only = onlyFolder(in: shown, pass: pass) {
                     name += "/" + (only as NSString).lastPathComponent
                     shown = only
                 }
@@ -274,15 +348,12 @@ package struct FileTree: Sendable {
                 isExpanded: open,
                 mark: child.isIgnored ? .ignored : nil
             )
-            row.isEmpty =
-                read != nil && read != .unreadable
-                && visibleChildren(of: shown, showsIgnored: showsIgnored).isEmpty
             row.link = child.entry.link
             row.isLoop = child.entry.isLoop
             row.isUnreadable = read == .unreadable
             rows.append(row)
             if open {
-                projectRows(in: shown, depth: depth + 1, expanded: expanded, showsIgnored: showsIgnored, into: &rows)
+                projectRows(in: shown, depth: depth + 1, expanded: expanded, pass: pass, into: &rows)
             }
         }
     }
