@@ -180,8 +180,13 @@ extension ReviewStore {
 
     /// Why `merge_workspace` leaves `workspace` alone while its agents are busy with `statuses`.
     private static func busyRefusal(of workspace: WorkspaceModel, statuses: [AgentStatus]) -> String {
-        guard statuses.allSatisfy(\.waitsOnlyForWorkspaces), case .waiting(_, let workspaces)? = statuses.first else {
+        guard statuses.allSatisfy(\.waitsOnlyForWorkspaces) else {
             return "\(workspace.name)'s agent is still working."
+        }
+        // Each child holds one agent only, so the agents' counts add up to the workspaces they wait for.
+        let workspaces = statuses.reduce(0) { sum, status in
+            guard case .waiting(_, let count) = status else { return sum }
+            return sum + count
         }
         let count = workspaces == 1 ? "1 workspace" : "\(workspaces) workspaces"
         return "\(workspace.name)'s agent is waiting for \(count)."
