@@ -22,7 +22,7 @@ struct UnseenEventsTests {
     @Test("Working and waiting for agents are work again; the events and idle are not")
     func work() {
         #expect(UnseenEvents.isWork(.working))
-        #expect(UnseenEvents.isWork(.waitingForAgents(2)))
+        #expect(UnseenEvents.isWork(.waiting(agents: 2)))
         for status in [AgentStatus.idle, .stopped, .done, .needsYou, .error, .exited(code: 1), .notFound] {
             #expect(!UnseenEvents.isWork(status))
         }

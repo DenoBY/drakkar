@@ -29,7 +29,7 @@ struct UnseenEvents: Equatable {
     /// True when `status` makes an earlier event of its agent old news: the agent works again.
     static func isWork(_ status: AgentStatus) -> Bool {
         switch status {
-        case .working, .waitingForAgents: true
+        case .working, .waiting: true
         default: false
         }
     }
