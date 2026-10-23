@@ -61,7 +61,6 @@ struct BranchTypesField: View {
                     .contentShape(Rectangle())
                 }
                 .settingsButtonStyle()
-                .help("A type offered before the branch name, such as feature")
             }
         }
         .frame(maxWidth: WorkspacesSettingsMetrics.chipsWidth, alignment: .leading)
@@ -163,7 +162,6 @@ struct ProjectWorkspaceList: View {
                 Text("Workspace settings…").font(fonts.small).foregroundStyle(Theme.Color.accentText.color)
             }
             .settingsButtonStyle()
-            .help("Setup, teardown and the files copied into \(project.project.name)'s new workspaces")
         }
         .padding(.horizontal, DesignTokens.Space.s10)
         .frame(height: WorkspacesSettingsMetrics.rowHeight)

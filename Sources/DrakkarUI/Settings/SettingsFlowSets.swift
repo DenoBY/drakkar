@@ -102,7 +102,7 @@ struct FlowSetBlockView: View {
             .settingsButtonStyle(enabled: !isDraft)
             .disabled(isDraft)
             .frame(width: FlowsSettingsMetrics.switchColumn)
-            .help(set.enabled ? "Turn off every line of the set; each keeps its own switch" : "Turn the set on")
+            .help(set.enabled ? "Turn off every line of the set; each keeps its own switch" : "")
             .accessibilityLabel(set.name.isEmpty ? "New set" : set.name)
             .accessibilityAddTraits(.isToggle)
             .accessibilityValue(set.enabled ? "on" : "off")
@@ -125,7 +125,6 @@ struct FlowSetBlockView: View {
                         .contentShape(Rectangle())
                 }
                 .settingsButtonStyle()
-                .help(isExpanded ? "Hide its lines" : "Show its lines")
                 .accessibilityAddTraits(isOpen ? .isSelected : [])
             }
             HStack(spacing: DesignTokens.Space.s10) {
@@ -193,7 +192,6 @@ struct FlowSetBlockView: View {
                 id: "delete",
                 label: "Delete set and its lines…",
                 noteBelow: true,
-                help: "Asks first. Their texts stay in History",
                 isDanger: true
             ),
         ]
@@ -248,7 +246,6 @@ struct FlowSetBlockView: View {
                         .contentShape(Rectangle())
                 }
                 .settingsButtonStyle()
-                .help("Closes it; changes are already saved")
             }
         }
         .padding(
@@ -337,11 +334,7 @@ struct FlowPluginBlockView: View {
             .settingsButtonStyle(enabled: !isWaiting)
             .disabled(isWaiting)
             .frame(width: FlowsSettingsMetrics.switchColumn)
-            .help(
-                isWaiting
-                    ? "Allow it first: the update runs something new"
-                    : isOn ? "Turn off; claude stops loading it" : "Turn on"
-            )
+            .help(isWaiting ? "Allow it first: the update runs something new" : "")
             .accessibilityLabel(line.title)
             .accessibilityAddTraits(.isToggle)
             .accessibilityValue(isOn ? "on" : "off")
@@ -365,7 +358,6 @@ struct FlowPluginBlockView: View {
                     .contentShape(Rectangle())
                 }
                 .settingsButtonStyle()
-                .help(isExpanded ? "Hide what it holds" : "What it holds")
             }
             HStack(spacing: DesignTokens.Space.s10) {
                 Text(status.map(FlowsPage.pluginSummary) ?? "")
@@ -380,7 +372,6 @@ struct FlowPluginBlockView: View {
                         .foregroundStyle(Theme.Color.statusWaiting.color)
                         .lineLimit(1)
                     SettingsLink(title: "Allow") { actions.allow(line) }
-                        .help("Shows what it runs first; then claude loads it in every project with this flow")
                         .fixedSize()
                 }
                 FlowMoreButton(isOpen: isMenuOpen, owner: status?.plugin?.contents.name ?? line.title) {
