@@ -66,6 +66,46 @@ package struct FlowLine: Sendable, Hashable, Identifiable {
         return timeLimit
     }
 
+    /// Everything the hook of a line that runs at a hook event stands for, `nil` for one that does not.
+    ///
+    /// The line id, the kind, what it runs or says, the tools, timing, condition or role that decide
+    /// when, and its budget, length-prefixed like ``approvalText(inFlow:)``. A session's hooks keep
+    /// the line as it was when claude started: a check runs only while the line still reads the same,
+    /// in whichever flow it is.
+    package var checkText: String? {
+        let parts: [String]
+        switch kind {
+        case .messageCommand(let command):
+            parts = [command.command]
+        case .toolCheck(let check):
+            parts = [check.timing.rawValue, check.tools] + Self.parts(of: check.action)
+        case .finishCheck(let check):
+            parts = [check.condition.rawValue] + Self.parts(of: check.action)
+        case .roleDone(let done):
+            parts = [done.role, done.command]
+        case .rule, .ruleWhenFits, .skill, .role, .rawHook, .plugin:
+            return nil
+        }
+        guard let budget = checkBudget else { return nil }
+        let fields = [id, FlowFile.kindName(of: kind)] + parts + [String(budget.components.seconds)]
+        return fields.map { "\($0.utf8.count):\($0)" }.joined(separator: "\n")
+    }
+
+    private static func parts(of action: FlowCheckAction) -> [String] {
+        switch action {
+        case .command(let command): ["command", command]
+        case .reminder(let text): ["reminder", text]
+        }
+    }
+
+    private static func parts(of action: FlowFinishCheck.Action) -> [String] {
+        switch action {
+        case .command(let command): ["command", command]
+        case .handTo(let role, let message): ["hand-to", role, message]
+        case .reminder(let text): ["reminder", text]
+        }
+    }
+
     /// What the line does, with what only that kind of line has.
     package enum Kind: Sendable, Hashable {
         /// Always: text added to every session of the flow.

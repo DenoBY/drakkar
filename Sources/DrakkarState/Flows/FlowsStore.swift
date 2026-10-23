@@ -312,10 +312,8 @@ package final class FlowsStore {
     /// Line `id` of `flow` when it may run now: it works (``Flow/isActive(_:)``) and does not wait for
     /// the user's Allow.
     ///
-    /// `flow` comes from the hook's URL: a running session keeps the flow it started with until
-    /// claude restarts, even after its project moves to another flow. Asked on every check, so
-    /// turning a line or its set off or changing its command stops it at once, before the plugins
-    /// are rebuilt.
+    /// Asked on every check, so turning a line or its set off or changing its command stops it at
+    /// once, before the plugins are rebuilt.
     func runnableLine(_ id: String, inFlow flow: String) -> FlowLine? {
         guard let flow = self.flow(flow), let line = runnable(flow).line(id), line.enabled else { return nil }
         return line

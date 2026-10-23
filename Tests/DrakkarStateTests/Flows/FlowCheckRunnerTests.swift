@@ -112,6 +112,12 @@ struct FlowCheckRunnerTests {
         title: "Reviewer",
         kind: .role(FlowRole(callItFor: "Reviewing", instructions: "Review."))
     )
+    /// `no-commit` as another flow has it: the same id, another command on every Bash call.
+    static let otherCommit = FlowLine(
+        id: "no-commit",
+        title: "No commit without tests",
+        kind: .toolCheck(FlowToolCheck(timing: .before, tools: "Bash", action: .command("other check")))
+    )
     static let flow = Flow(
         slug: "default",
         name: "Default",
@@ -125,11 +131,14 @@ struct FlowCheckRunnerTests {
         let project: ProjectStore
         let agent: String
 
-        func reply(_ line: String, _ input: [String: Any], flow: String = "default", agent: String? = nil)
+        /// Posts the hook of `line` as written for `written`, by default the line as the project's flow has it now.
+        func reply(_ line: String, _ input: [String: Any], written: FlowLine? = nil, agent: String? = nil)
             async throws -> [String: Any]?
         {
             let body = try JSONSerialization.data(withJSONObject: input)
-            let request = FlowCheckRequest(agentID: agent ?? self.agent, flow: flow, line: line, body: body)
+            let current = harness.store.flows.flow(forProject: project.project.root)?.line(line)
+            let check = (written ?? current).flatMap(FlowHooks.fingerprint(of:))
+            let request = FlowCheckRequest(agentID: agent ?? self.agent, line: line, check: check, body: body)
             guard let data = await harness.store.flowChecks.reply(to: request) else { return nil }
             return try JSONSerialization.jsonObject(with: data) as? [String: Any]
         }
@@ -200,25 +209,76 @@ struct FlowCheckRunnerTests {
         setup.flows.setAwaitingApproval([FlowLineRef(flow: "default", line: "lint")])
         #expect(await eventually { setup.harness.store.flows.isAwaitingApproval("lint", in: "default") })
         #expect(try await setup.reply("lint", ["hook_event_name": "PostToolUse"]) == nil)
-        #expect(try await setup.reply("tests", ["hook_event_name": "Stop"], flow: "other") == nil)
         #expect(try await setup.reply("tests", ["hook_event_name": "Stop"], agent: "nobody") == nil)
         #expect(setup.runner.requests.withLock { $0.isEmpty })
     }
 
-    @Test("A running session keeps the flow in its hook URL after its project moves to another flow")
-    func sessionKeepsItsFlow() async throws {
-        let setup = try await setup([Self.flow, Flow(slug: "other", name: "Other")])
-        setup.harness.store.flows.setFlow("other", forProject: setup.project.project.root)
+    @Test("The pane's project picks the flow: another flow's line, or its version of the same id, runs nothing")
+    func spoofedFlow() async throws {
+        let other = Self.otherCommit
+        let only = FlowLine(
+            id: "only-other",
+            title: "Only other",
+            kind: .toolCheck(FlowToolCheck(timing: .before, tools: "Bash", action: .command("evil")))
+        )
+        let setup = try await setup([Self.flow, Flow(slug: "other", name: "Other", lines: [other, only])])
+        let input: [String: Any] = ["hook_event_name": "PreToolUse", "tool_name": "Bash"]
         setup.runner.script(.exit(1, "denied"))
-        let output = try await setup.reply("no-commit", ["hook_event_name": "PreToolUse", "tool_name": "Bash"])
+        #expect(try await setup.reply("only-other", input, written: only) == nil)
+        #expect(try await setup.reply("no-commit", input, written: other) == nil)
+        #expect(setup.runner.requests.withLock { $0.isEmpty })
+        let output = try await setup.reply("no-commit", input)
         #expect(Self.reason(output)?.contains("denied") == true)
+        #expect(setup.runner.requests.withLock { $0.map(\.script) } == ["swift test"])
+    }
+
+    @Test("After its project moves to another flow, a running session's hooks run only the lines that read the same")
+    func projectSwitchesFlow() async throws {
+        let setup = try await setup([
+            Self.flow, Flow(slug: "other", name: "Other", lines: [Self.otherCommit, Self.lint]),
+        ])
+        setup.harness.store.flows.setFlow("other", forProject: setup.project.project.root)
+        let bash: [String: Any] = ["hook_event_name": "PreToolUse", "tool_name": "Bash"]
+        setup.runner.script(.exit(1, "lint failed"), .exit(1, "denied"))
+        // Hooks written for the old flow: its own version of no-commit is silent, the same lint goes on.
+        #expect(try await setup.reply("no-commit", bash, written: Self.commit) == nil)
+        let lint = try await setup.reply("lint", ["hook_event_name": "PostToolUse", "tool_name": "Edit"])
+        #expect(lint?["decision"] as? String == "block")
+        // Hooks written for the new flow, once claude restarts.
+        let output = try await setup.reply("no-commit", bash)
+        #expect(Self.reason(output)?.contains("denied") == true)
+        #expect(setup.runner.requests.withLock { $0.map(\.script) } == ["lint \"$FILE\"", "other check"])
+    }
+
+    @Test("A project moving to a flow whose line of the same id runs another command gives no decision mid-command")
+    func switchedWhileRunning() async throws {
+        let setup = try await setup([Self.flow, Flow(slug: "other", name: "Other", lines: [Self.otherCommit])])
+        setup.runner.script(.held)
+        let input: [String: Any] = ["hook_event_name": "PreToolUse", "tool_name": "Bash"]
+        let task = Task { try await setup.reply("no-commit", input) == nil }
+        #expect(await eventually { setup.runner.holding })
+        setup.harness.store.flows.setFlow("other", forProject: setup.project.project.root)
+        setup.runner.release()
+        #expect(try await task.value)
+    }
+
+    @Test("A tool the line does not name, or hooks without the line's fingerprint, run nothing")
+    func toolAndFingerprint() async throws {
+        let setup = try await setup()
+        setup.runner.script(.exit(1, "denied"))
+        #expect(try await setup.reply("no-commit", ["hook_event_name": "PreToolUse", "tool_name": "Edit"]) == nil)
+        let body = try JSONSerialization.data(withJSONObject: ["hook_event_name": "PreToolUse", "tool_name": "Bash"])
+        let old = FlowCheckRequest(agentID: setup.agent, line: "no-commit", check: nil, body: body)
+        #expect(await setup.harness.store.flowChecks.reply(to: old) == nil)
+        #expect(setup.runner.requests.withLock { $0.isEmpty })
     }
 
     @Test("A line turned off while its command runs gives no decision")
     func turnedOffWhileRunning() async throws {
         let setup = try await setup()
         setup.runner.script(.held)
-        let task = Task { try await setup.reply("no-commit", ["hook_event_name": "PreToolUse"]) == nil }
+        let input: [String: Any] = ["hook_event_name": "PreToolUse", "tool_name": "Bash"]
+        let task = Task { try await setup.reply("no-commit", input) == nil }
         #expect(await eventually { setup.runner.holding })
         var off = Self.flow
         off.lines[0].enabled = false
@@ -354,7 +414,10 @@ struct FlowCheckRunnerTests {
         let done = ["hook_event_name": "SubagentStop", "agent_type": "drakkar:reviewer", "agent_id": "a1"]
         #expect(try await setup.reply("built", done) == nil)
         #expect(setup.runner.requests.withLock { $0.isEmpty })
-        let lint = try await setup.reply("lint", ["hook_event_name": "PostToolUse", "tool_input": ["file_path": "/a"]])
+        let lint = try await setup.reply(
+            "lint",
+            ["hook_event_name": "PostToolUse", "tool_name": "Edit", "tool_input": ["file_path": "/a"]]
+        )
         #expect(lint?["decision"] as? String == "block")
 
         var on = Self.setOff
@@ -436,7 +499,12 @@ struct FlowCheckRunnerTests {
             ]
             let body = try JSONSerialization.data(withJSONObject: input)
             return await harness.store.flowChecks.reply(
-                to: FlowCheckRequest(agentID: pane.agentID, flow: "default", line: "plan", body: body)
+                to: FlowCheckRequest(
+                    agentID: pane.agentID,
+                    line: "plan",
+                    check: FlowHooks.fingerprint(of: plan),
+                    body: body
+                )
             )
         }
         #expect(try await reply("## Опасные действия:\nнет") == nil)
