@@ -233,7 +233,8 @@ extension ProjectStore {
                     requester: request.requester
                 )
                 store.forgetEarlierWorkspace(at: made.workspace.path)
-                store.adoptCreated(made.workspace, linkID: link.id, origin: origin, ports: made.ports)
+                let model = store.adoptCreated(made.workspace, linkID: link.id, origin: origin, ports: made.ports)
+                store.followRequesterSession(of: model)
                 store.reportProblems(of: made)
                 // The agent runs here; the other project only answers for its own setup.
                 store.finishSetup(
@@ -258,6 +259,7 @@ extension ProjectStore {
             origin: Self.origin(of: request),
             ports: primary.ports
         )
+        followRequesterSession(of: model)
         creatingWorkspaces.removeAll { $0.id == pending }
         if !problems.isEmpty {
             notice = .failure(title: "\(created.name) created with problems", detail: problems.joined(separator: " · "))
