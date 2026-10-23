@@ -56,21 +56,17 @@ package enum OperationText {
         operation.isMerge ? "Abort merge" : "Abort"
     }
 
-    /// The tooltip of the bar's Abort: where the branch goes back to, and the git command.
+    /// The tooltip of the bar's Abort: where the branch goes back to.
     package static func abortHint(_ operation: GitOperation) -> String {
-        operation.isMerge
-            ? "Puts \(branch(operation)) back as before the merge: git merge --abort"
-            : "Puts \(branch(operation)) back as before the rebase: git rebase --abort"
+        "Puts \(branch(operation)) back as before the \(operation.isMerge ? "merge" : "rebase")"
     }
 
-    /// The tooltip of Continue: what is left to resolve, or what it runs.
-    package static func continueHint(_ operation: GitOperation) -> String {
+    /// The tooltip of Continue: what is left to resolve; `nil` when nothing is.
+    package static func continueHint(_ operation: GitOperation) -> String? {
         let conflicts = operation.conflictedPaths.count
         if conflicts == 1 { return "Resolve the file with conflicts first" }
         if conflicts > 1 { return "Resolve the \(conflicts) files with conflicts first" }
-        return operation.isMerge
-            ? "Commits the merge with its message: git commit --no-edit"
-            : "Replays the rest of the commits: git rebase --continue"
+        return nil
     }
 
     /// The title of the question Abort asks.
@@ -118,15 +114,13 @@ package enum OperationText {
 
     // MARK: - Skip
 
-    /// The tooltip of the bar's Skip: what it leaves out, or why there is nothing to leave out.
-    package static func skipHint(_ operation: GitOperation) -> String {
-        guard operation.canSkip else {
-            if operation.replayed != nil {
-                return "Nothing to skip: the commit is already made at this stop; Continue goes on"
-            }
-            return "Nothing to skip: git stopped at an exec or break line, not on a commit"
+    /// The tooltip of the bar's Skip: why there is nothing to leave out; `nil` when Skip can go on.
+    package static func skipHint(_ operation: GitOperation) -> String? {
+        guard !operation.canSkip else { return nil }
+        if operation.replayed != nil {
+            return "Nothing to skip: the commit is already made at this stop; Continue goes on"
         }
-        return "Leaves \(commit(operation)) out and goes on: git rebase --skip"
+        return "Nothing to skip: git stopped at an exec or break line, not on a commit"
     }
 
     /// The title of the question Skip asks: `Skip commit 2 of 5?`.

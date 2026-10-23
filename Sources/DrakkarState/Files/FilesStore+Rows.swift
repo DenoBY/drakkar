@@ -61,11 +61,6 @@ extension FilesStore {
         return hidden.subtracting([""])
     }
 
-    /// Number of changed files in the shown copy, for the Changes hint.
-    package var changeCount: Int {
-        listings[copyPath]?.marks.values.count { $0.isChange } ?? 0
-    }
-
     /// Opens or closes a folder row; an opened folder is read from disk again.
     package func toggle(_ row: FileTreeRow) {
         guard row.isFolder, !row.isLoop else { return }

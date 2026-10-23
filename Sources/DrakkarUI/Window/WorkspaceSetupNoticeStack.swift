@@ -43,23 +43,23 @@ final class WorkspaceSetupNoticeStack {
 
     private func makeView(_ notice: WorkspaceNotice) -> NoticeView {
         let name = store.project(at: notice.project)?.project.name ?? notice.project.lastPathComponent
-        let show = NoticeLink("Show", toolTip: "Opens Workspace settings of \(name)") { [weak self] in
+        let show = NoticeLink("Show") { [weak self] in
             self?.withProject(of: notice) { self?.openSettings($0) }
         }
         let view: NoticeView
         switch notice.kind {
         case .agentSaved:
-            let undo = NoticeLink("Undo", toolTip: "Puts the workspace settings back as they were") { [weak store] in
+            let undo = NoticeLink("Undo") { [weak store] in
                 Task { await store?.undoWorkspaceSettings(notice) }
             }
             view = NoticeView(mark: agentMark(notice), title: notice.title, detail: notice.detail, links: [show, undo])
             view.toolTip = "Setup and teardown wait for Allow in Workspace settings"
         case .notSetUp(let notCopied):
             let links = [
-                NoticeLink("Ask claude", toolTip: "Starts claude in a setup tab") { [weak self] in
+                NoticeLink("Ask claude") { [weak self] in
                     self?.withProject(of: notice) { SetupAssistant.ask(in: $0) }
                 },
-                NoticeLink("Set up…", toolTip: "Opens Workspace settings of \(name)") { [weak self] in
+                NoticeLink("Set up…") { [weak self] in
                     self?.withProject(of: notice) { self?.openSettings($0) }
                 },
                 NoticeLink("Nothing to set up", toolTip: "Drakkar will not ask again for \(name)") { [weak self] in

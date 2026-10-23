@@ -80,8 +80,6 @@ final class BranchNameField: FlippedView, DialogBody, NSTextFieldDelegate {
         super.init(frame: .zero)
         nameBox.showsFocus = true
         nameBox.field.delegate = self
-        nameBox.toolTip = "The branch's name here and on origin"
-        typeSelect.toolTip = "Branch type"
         typeSelect.onPress = { [weak self] in self?.pickType() }
         useFree.textFont = DesignTokens.Text.small.nsFont
         useFree.onPress = { [weak self] in self?.takeSuggestion() }

@@ -147,7 +147,6 @@ final class WorkspaceSettingsSheet {
         let body = MoveToProjectBody(scripts: scripts, sharing: sharing)
         let cancel = ChromeButton("Cancel", style: .plain)
         let move = ChromeButton("Move", style: .primary)
-        move.toolTip = "Writes the file; the settings become the project’s"
         let dialog = DialogView(
             title: "Move settings to the project?",
             width: WorkspaceSettingsMetrics.moveWidth,
@@ -188,7 +187,6 @@ final class WorkspaceSettingsSheet {
         }
         let cancel = ChromeButton("Cancel", style: .plain)
         let move = ChromeButton("Move", style: .primary)
-        move.toolTip = "Keeps the settings in Drakkar and deletes the file"
         let dialog = DialogView(
             title: "Move settings back to this Mac?",
             width: WorkspaceSettingsMetrics.moveWidth,

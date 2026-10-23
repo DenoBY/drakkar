@@ -123,42 +123,29 @@ package final class WorkspaceErrorCard: Surface {
         func button(
             _ title: String,
             _ style: ChromeButton.Style,
-            _ action: WorkspaceErrorAction,
-            hint: String
+            _ action: WorkspaceErrorAction
         ) -> (ChromeButton, WorkspaceErrorAction) {
             let result = ChromeButton(title, style: style)
-            result.toolTip = hint
             result.textFont =
                 style == .primary
                 ? DesignTokens.Text.title.resized(to: ErrorCardMetrics.buttonFont) : DesignTokens.Text.small.nsFont
             return (result, action)
         }
         if !error.leftBehind.isEmpty {
-            let shown = error.leftBehind.map(\.lastPathComponent).joined(separator: ", ")
             return [
-                button("Delete it…", .secondary, .deleteLeftBehind, hint: "Open Delete for \(shown)"),
-                button("Keep it", .plain, .dismiss, hint: "Keep \(shown) as an ordinary workspace"),
+                button("Delete it…", .secondary, .deleteLeftBehind),
+                button("Keep it", .plain, .dismiss),
             ]
         }
-        if let other {
+        if other != nil {
             return [
-                button("Try again…", .primary, .tryAgain, hint: "Open New workspace with the same fields"),
-                button(
-                    "Create in \(projectName) only",
-                    .secondary,
-                    .createHereOnly,
-                    hint: "The same workspace without Also in \(other)"
-                ),
+                button("Try again…", .primary, .tryAgain),
+                button("Create in \(projectName) only", .secondary, .createHereOnly),
             ]
         }
         return [
-            button(
-                "Use \(error.suggestedName)",
-                .primary,
-                .useSuggested,
-                hint: "Create it as \(error.suggestedName) instead"
-            ),
-            button("Show folder", .secondary, .showFolder, hint: "Reveal the folder of the workspaces in Finder"),
+            button("Use \(error.suggestedName)", .primary, .useSuggested),
+            button("Show folder", .secondary, .showFolder),
         ]
     }
 

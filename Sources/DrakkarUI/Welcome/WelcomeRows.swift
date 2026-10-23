@@ -99,7 +99,6 @@ package final class GroupHeaderView: WelcomeHoverRow, WelcomeListRow {
             }
             field.onCancel = { [weak self] in self?.actions?.cancelEditing() }
         }
-        toolTip = row.isCollapsed ? "Show its projects" : "Hide its projects"
         more.onPress = { [weak self] in
             guard let self else { return }
             self.actions?.groupMenu(self.row, at: nil, anchor: self.more)
@@ -319,7 +318,6 @@ package final class ProjectRowView: WelcomeHoverRow, WelcomeListRow {
             field.onCancel = { [weak self] in self?.actions?.cancelEditing() }
         }
         open.textFont = DesignTokens.Text.small.nsFont
-        open.toolTip = row.isOpen ? "Bring its window to the front" : "Open \(row.path) with its tabs"
         open.onPress = { [weak self] in
             guard let self else { return }
             self.actions?.openProject(self.row.root)

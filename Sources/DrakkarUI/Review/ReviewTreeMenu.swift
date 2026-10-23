@@ -37,8 +37,7 @@ enum ReviewTreeMenu {
         }
         var entries: [MenuEntry] = []
         if case .file(let path) = scope, first.kind != .deleted, let url = store.url(of: path) {
-            var open = MenuItem("Open in editor", icon: .file, key: "i") { links.openFile(url) }
-            open.hint = "The file in Files, on this copy"
+            let open = MenuItem("Open in editor", icon: .file, key: "i") { links.openFile(url) }
             entries += [.item(open), .divider]
         }
         if !untracked.isEmpty { entries.append(.item(addToGit)) }
@@ -96,8 +95,7 @@ enum ReviewTreeMenu {
         var delete = MenuItem(
             "Delete…",
             icon: .trash,
-            key: scope == .unversioned ? nil : Keymap.keys(of: .delete, in: keymap),
-            hint: "Moves it to the Trash after a confirmation"
+            key: scope == .unversioned ? nil : Keymap.keys(of: .delete, in: keymap)
         ) { [weak store] in
             guard let store else { return }
             perform(.delete, scope, store: store, window: nil)
@@ -130,7 +128,7 @@ enum ReviewTreeMenu {
     }
 
     private static func addItem(_ scope: ReviewScope, store: ReviewStore, count: Int) -> MenuItem {
-        var item = MenuItem("Add to git", icon: .plus, hint: "git add") { [weak store] in
+        var item = MenuItem("Add to git", icon: .plus) { [weak store] in
             guard let store else { return }
             Task { await store.addToGit(scope) }
         }

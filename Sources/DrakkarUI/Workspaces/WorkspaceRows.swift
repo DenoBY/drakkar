@@ -462,7 +462,6 @@ package final class TabRowView: Surface, DepthIndented {
         } else {
             trailing.isHidden = true
         }
-        toolTip = tab.isOpen ? nil : "No tab open · click to open"
         needsLayout = true
     }
 

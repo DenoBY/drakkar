@@ -43,12 +43,12 @@ struct PopupReturnTests {
 
     /// The rows of the "+" menu (Shell lit) or of a split menu (nothing lit), as the strip builds them.
     private func agentMenu(plus: Bool, _ picked: @escaping (AgentKind) -> Void) -> PopupMenu {
-        show(TabStripView.agentRows(shellHint: "", claudeHint: "", selectsShell: plus, pick: picked))
+        show(TabStripView.agentRows(selectsShell: plus, pick: picked))
     }
 
     @Test("The strip's rows: Claude on 1 above Shell on 2, Shell lit only in +", arguments: [true, false])
     func agentRowOrder(plus: Bool) throws {
-        let items = TabStripView.agentRows(shellHint: "", claudeHint: "", selectsShell: plus) { _ in }
+        let items = TabStripView.agentRows(selectsShell: plus) { _ in }
             .compactMap { entry -> MenuItem? in
                 if case .item(let item) = entry { item } else { nil }
             }

@@ -148,8 +148,7 @@ package final class GitFeature {
         let copy = NoticeLink("Copy \(GitText.short(stash))") { [weak window] in
             CopyNotice.copy(stash, as: .hash, in: window)
         }
-        let toolTip = "Show them in the Git log (⌘9)"
-        let viewCommits = NoticeLink("View commits", toolTip: toolTip) { [weak self, weak project] in
+        let viewCommits = NoticeLink("View commits") { [weak self, weak project] in
             guard let self, let project else { return }
             self.showLog(project)
         }

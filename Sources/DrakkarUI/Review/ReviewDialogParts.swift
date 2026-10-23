@@ -172,8 +172,6 @@ enum DialogParts {
 
     /// The footer buttons: Cancel and the main action.
     static func cancel(_ action: @escaping () -> Void) -> ChromeButton {
-        let button = ChromeButton("Cancel", style: .plain, onPress: action)
-        button.toolTip = "Esc"
-        return button
+        ChromeButton("Cancel", style: .plain, onPress: action)
     }
 }

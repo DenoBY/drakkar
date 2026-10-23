@@ -25,7 +25,6 @@ package final class WelcomeListView: FlippedView, WelcomeRowActions {
         super.init(frame: .zero)
         bar.dividers = [.bottom]
         search.field.delegate = self
-        openButton.toolTip = "Opens the macOS folder picker; the chosen folder opens as a project (⌘O)"
         openButton.onPress = { [weak self] in self?.onOpenFolder?() }
         [search, openButton].forEach(bar.addSubview)
         scroll.drawsBackground = false
@@ -189,12 +188,7 @@ package final class WelcomeListView: FlippedView, WelcomeRowActions {
             ),
             .item(item("Reveal in Finder", icon: .reveal, action: reveal)),
             .item(
-                item(
-                    "Workspace settings…",
-                    icon: .gear,
-                    hint: "Setup, teardown and the files copied into new workspaces",
-                    action: settings
-                )
+                item("Workspace settings…", icon: .gear, action: settings)
             ),
             .divider,
             .item(
@@ -229,7 +223,7 @@ package final class WelcomeListView: FlippedView, WelcomeRowActions {
         if row.group != nil {
             entries.append(
                 .item(
-                    item("No group", icon: .minus, hint: "Back to the top level of the list") { [weak self] in
+                    item("No group", icon: .minus) { [weak self] in
                         self?.welcome.app.moveKnownProject(row.root, toGroup: nil)
                     }
                 )
@@ -237,7 +231,7 @@ package final class WelcomeListView: FlippedView, WelcomeRowActions {
         }
         entries.append(
             .item(
-                item("New group…", icon: .plus, hint: "Name it in the list") { [weak self] in
+                item("New group…", icon: .plus) { [weak self] in
                     self?.welcome.beginNewGroup(.project(row.root))
                 }
             )
@@ -250,12 +244,12 @@ package final class WelcomeListView: FlippedView, WelcomeRowActions {
         guard let window else { return }
         let entries: [MenuEntry] = [
             .item(
-                item("New group…", icon: .plus, hint: "Name it in the list") { [weak self] in
+                item("New group…", icon: .plus) { [weak self] in
                     self?.welcome.beginNewGroup(.empty)
                 }
             ),
             .item(
-                item("Rename group…", icon: .pencil, hint: "The name turns into a field in the list") { [weak self] in
+                item("Rename group…", icon: .pencil) { [weak self] in
                     self?.welcome.beginRenameGroup(row.name)
                 }
             ),

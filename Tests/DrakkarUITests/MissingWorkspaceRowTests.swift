@@ -20,7 +20,7 @@ struct MissingWorkspaceRowTests {
                 hint: nil
             )
         )
-        row.showLinks(links.map { RowAction(title: $0, hint: "") {} })
+        row.showLinks(links.map { RowAction(title: $0) {} })
         return row
     }
 

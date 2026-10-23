@@ -73,7 +73,6 @@ final class CommitDiffTab: FlippedView, DiffViewDelegate {
         )
         text.append(GitFormat.text("   \(commit.author)   \(GitFormat.date(commit.date))", font, Theme.Color.textMuted))
         meta.attributedStringValue = text
-        copy.toolTip = "Copy the full hash of \(GitText.short(commit.hash))"
         let file = store.file
         let filePath = store.path ?? ""
         let slash = filePath.lastIndex(of: "/").map { filePath.index(after: $0) } ?? filePath.startIndex

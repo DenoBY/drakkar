@@ -837,8 +837,8 @@ final class ReviewView: FlippedView, DiffViewDelegate {
 /// needs you` and the view switch.
 private final class ReviewHeader: Surface {
     let modes = ReviewModeSwitch([
-        .init(title: "Whole file", key: "w", hint: "Every line of the file, changes inline"),
-        .init(title: "Changes", key: "c", hint: "Only changed hunks, the rest folded"),
+        .init(title: "Whole file", key: "w"),
+        .init(title: "Changes", key: "c"),
         .init(title: "Final", key: "f", hint: "The code as it will be: no +/−, markers in the margin"),
     ])
     let compare = ReviewCompareSwitch()
@@ -860,8 +860,6 @@ private final class ReviewHeader: Surface {
     init() {
         super.init(background: Theme.Color.surfaceChrome)
         dividers = [.bottom]
-        status.toolTip = "Go to its tab"
-        commits.toolTip = "Show these commits in the Git log"
         pullRequest.onPress = { [weak self] in
             guard let self, let url = self.pullRequestURL else { return }
             self.onPullRequest?(url)
@@ -927,7 +925,6 @@ private final class ReviewHeader: Surface {
         if let request = store.targetPullRequest {
             pullRequest.isHidden = false
             pullRequest.label.stringValue = "PR #\(request.number) · \(request.word)"
-            pullRequest.toolTip = "Open PR #\(request.number) on GitHub"
             pullRequestURL = request.url
         } else {
             pullRequest.isHidden = true
@@ -949,13 +946,11 @@ private final class ReviewHeader: Surface {
         let otherName = LinkNames.repository(other.projectRoot)
         linkChip.isHidden = false
         linkChip.show(project: otherName)
-        linkChip.toolTip = "Open \(otherName) at this workspace"
         alsoIn.isHidden = false
         let files =
             app.project(at: other.projectRoot).flatMap { LinkNames.workspace(at: other.worktree, in: $0) }
             .map { ": " + ReviewNaming.plural($0.changedFiles, "file", "files") } ?? ""
         alsoIn.label.stringValue = "Also in \(otherName)\(files) →"
-        alsoIn.toolTip = "Review of \(otherName) on this workspace"
         alsoIn.needsDisplay = true
         guard let place = ReviewView.primaryPlace(of: target, app: app) else { return }
         let primaryStatus = place.project.status(of: place.workspace)
@@ -1090,7 +1085,6 @@ private final class ReviewFooter: Surface {
     /// Send's whole title; a narrow footer shows `Send` with it in the tooltip.
     private var sendTitle = ""
     private static let shortSend = "Send"
-    private static let sendHint = "Paste all notes as one markdown message into the agent prompt and switch to its tab"
     /// Measures Send's titles without touching the shown button.
     private let sendMeasure = ChromeButton("", style: .primary)
     /// What `show` asks for; `layout` hides what does not fit.
@@ -1114,9 +1108,7 @@ private final class ReviewFooter: Surface {
         for button in [copy, copyMain, deleteMerged, openTerminal, more] {
             button.textColor = Theme.Color.textPrimary
         }
-        send.toolTip = Self.sendHint
         more.setAccessibilityLabel("More note actions")
-        deleteMerged.toolTip = "Remove the worktree, its branch and the agent tab"
         split.more.toolTip = "Merge, push or create a PR"
         [
             notesLabel, send, copy, clear, delete, openTerminal, split, copyMain, more, mergedDot, mergedLabel,
@@ -1140,13 +1132,10 @@ private final class ReviewFooter: Surface {
         switch target.kind {
         case .agent:
             delete.title = "Delete agent worktree…"
-            delete.toolTip = "Remove the agent's worktree and its branch when merged"
         case .external:
             delete.title = "Delete…"
-            delete.toolTip = "Remove the worktree; its branch stays unless merged"
         case .main, .workspace, .legacyWorkspace:
             delete.title = "Delete workspace…"
-            delete.toolTip = "Remove the worktree, its branch and the agent tab"
         }
         // Note actions show only with notes; Send only when a running claude can take them.
         // Your branch has a footer only with notes, so its label never says "No notes yet".
@@ -1174,8 +1163,7 @@ private final class ReviewFooter: Surface {
         split.main.title = "Merge into \(into)…"
         let block = target.mergeBlock
         let refusal = store.targetMergeRefusal
-        split.main.toolTip =
-            block?.reason ?? refusal?.reason ?? "Merge \(target.branch ?? target.name) into \(into) on this Mac"
+        split.main.toolTip = block?.reason ?? refusal?.reason
         split.main.isEnabled = !store.isRunning && block == nil && refusal == nil
         split.more.isEnabled = !store.isRunning
         mergedLabel.stringValue = "merged into \(into) · nothing left to merge"
@@ -1234,7 +1222,7 @@ private final class ReviewFooter: Surface {
             left(notesLabel, width: fit.label ?? 0)
             let title = fit.shortSend ? Self.shortSend : sendTitle
             if send.title != title { send.title = title }
-            send.toolTip = fit.shortSend ? sendTitle : Self.sendHint
+            send.toolTip = fit.shortSend ? sendTitle : nil
             left(send, width: fit.shortSend ? widths.shortSend : full)
             let other = noteCopy === copy ? copyMain : copy
             other.isHidden = true

@@ -47,10 +47,10 @@ final class GitLogPanel: FlippedView {
         iconSize: LogPanelMetrics.searchIcon,
         padding: DesignTokens.Space.s8
     )
-    private let branchChip = FilterChip(name: "Branch", hint: "Commits of one branch")
-    private let userChip = FilterChip(name: "User", hint: "Commits of one author")
-    private let dateChip = FilterChip(name: "Date", hint: "Commits made in a period")
-    private let pathsChip = FilterChip(name: "Paths", hint: "Commits that touch these files or folders")
+    private let branchChip = FilterChip(name: "Branch")
+    private let userChip = FilterChip(name: "User")
+    private let dateChip = FilterChip(name: "Date")
+    private let pathsChip = FilterChip(name: "Paths")
     private let count = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let table = GitLogTable()
     private let tableScroll = ChromeScrollView()

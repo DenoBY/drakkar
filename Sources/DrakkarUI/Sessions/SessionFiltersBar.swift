@@ -26,17 +26,16 @@ final class SessionFiltersBar: Panel, NSTextFieldDelegate {
     private let query = BareField(font: Typography.row, placeholder: "Filter by title or branch")
     private let clear = SessionButton(look: .icon, glyph: SessionGlyph.close, glyphSize: SessionListMetrics.clearIcon)
     private let queryKey = TextLabel("⌘F", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
-    private let branch = FilterChip(name: "Branch", hint: "Sessions of one branch, or of agent workspaces")
+    private let branch = FilterChip(name: "Branch")
     private var branchMenu: PopupMenu?
     /// The last listing shown, whose branches and counts the Branch menu lists.
     private var listing: SessionListing?
     private var currentBranch = ""
-    private let favourites = FilterToggle("Favourites", mark: .star, hint: "Only favourite sessions")
-    private let liveOnly = FilterToggle("Live only", hint: "Only sessions running now")
+    private let favourites = FilterToggle("Favourites", mark: .star)
+    private let liveOnly = FilterToggle("Live only")
     private let sdk = FilterToggle(
         "sdk sessions",
-        hint: "Show sessions started by tools through the SDK (entrypoint sdk-cli), such as commit messages "
-            + "and titles. Hidden by default."
+        hint: "Sessions that tools started through the SDK, such as commit messages and titles"
     )
     private let shown = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
 
@@ -44,7 +43,6 @@ final class SessionFiltersBar: Panel, NSTextFieldDelegate {
         self.store = store
         super.init(fill: Theme.Color.surfaceChrome, edges: [.bottom])
         query.delegate = self
-        query.toolTip = "Filter by title, first prompt or branch (⌘F)"
         clear.iconColor = Theme.Color.textMuted
         clear.toolTip = "Clear text (Esc)"
         clear.onPress = { [weak self] in self?.setText("") }
@@ -76,7 +74,6 @@ final class SessionFiltersBar: Panel, NSTextFieldDelegate {
         self.listing = listing
         currentBranch = mainName
         showBranch()
-        favourites.toolTip = "Only favourite sessions"
         favourites.show(isOn: filter.favouritesOnly, count: listing.favourites)
         liveOnly.show(isOn: filter.liveOnly, count: listing.live)
         sdk.show(isOn: filter.showsSDK, count: listing.sdk)
@@ -135,10 +132,9 @@ final class SessionFiltersBar: Panel, NSTextFieldDelegate {
             icon: Icon,
             iconColor: RGBA = Theme.Color.textMuted,
             count: Int,
-            filter: SessionBranchFilter,
-            hint: String
+            filter: SessionBranchFilter
         ) -> MenuEntry {
-            var item = MenuItem(title, icon: icon, hint: hint) { [weak store] in store?.filter.branch = filter }
+            var item = MenuItem(title, icon: icon) { [weak store] in store?.filter.branch = filter }
             item.iconColor = iconColor
             item.note = "\(count)"
             item.isSelected = selected == filter
@@ -159,30 +155,25 @@ final class SessionFiltersBar: Panel, NSTextFieldDelegate {
                 "All branches",
                 icon: .branch,
                 count: listing?.searched ?? 0,
-                filter: .all,
-                hint: "Sessions on any branch"
+                filter: .all
             ),
             choice(
                 Self.inWorkspaces,
                 icon: .workspaces,
                 count: listing?.inWorkspaces ?? 0,
-                filter: .workspaces,
-                hint: "Sessions in agent workspaces, removed ones included"
+                filter: .workspaces
             ),
             .divider,
         ]
         func branchEntry(_ name: String, isCurrent: Bool) -> MenuEntry {
             let ranInWorkspace = inWorkspace.contains(name)
             let icon: Icon = isCurrent ? .star : (ranInWorkspace ? .workspaces : .branch)
-            let hint =
-                isCurrent ? "Current branch" : (ranInWorkspace ? "Branch of workspace \(name)" : "Sessions on \(name)")
             return choice(
                 name,
                 icon: icon,
                 iconColor: isCurrent ? Theme.Color.statusWaiting : Theme.Color.textMuted,
                 count: counts[name] ?? 0,
-                filter: .branch(name),
-                hint: hint
+                filter: .branch(name)
             )
         }
         entries.append(branchEntry(currentBranch, isCurrent: true))
@@ -318,7 +309,7 @@ private final class FilterToggle: Panel {
     private var isOn = false
     private var count = 0
 
-    init(_ title: String, mark: Mark = .checkbox, hint: String) {
+    init(_ title: String, mark: Mark = .checkbox, hint: String? = nil) {
         self.title = title
         self.mark = mark
         super.init(border: Theme.Color.borderControl, radius: DesignTokens.Radius.sm)

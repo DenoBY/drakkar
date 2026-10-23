@@ -19,8 +19,8 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, OverlayMenu 
     private let queryLine = Surface(background: Theme.Color.borderDivider)
     private let scope = SegmentedControl(
         [
-            Segment("In project", hint: "Every file of the copy the active tab works in"),
-            Segment("Directory", hint: "One folder of the copy"),
+            Segment("In project"),
+            Segment("Directory"),
         ],
         selectedIndex: 0,
         compact: true
@@ -72,7 +72,6 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, OverlayMenu 
             folderField.stringValue = folder + "/"
         }
         scope.onChange = { [weak self] _ in self?.queryChanged() }
-        includeIgnored.toolTip = "Also search files git ignores; slower on big folders such as node_modules"
         includeIgnored.onChange = { [weak self] on in
             self?.search.includesIgnored = on
             self?.queryChanged()
@@ -156,7 +155,6 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, OverlayMenu 
         let hits = search.hits
         let copy = search.searchedCopy.map(store.name(of:)) ?? ""
         copyLabel.stringValue = copy
-        copyLabel.toolTip = "The copy the active tab works in. Other copies are searched from their own tabs."
         let maskText = search.mask ?? "all"
         mask.title = "Files"
         mask.keyHint = maskText + " ▾"

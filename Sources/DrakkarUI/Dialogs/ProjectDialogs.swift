@@ -83,9 +83,7 @@ enum ProjectDialogs {
 
         let cancel = ChromeButton("Cancel", style: .plain)
         let stop = ChromeButton("Stop claude", style: .destructive)
-        stop.toolTip = "Stops claude and closes the tab; the session can be resumed from Sessions"
         let keep = ChromeButton("Keep running in the background", style: .primary)
-        keep.toolTip = "The tab closes; the session keeps running. Click the row in the sidebar to open it again"
         let accessory = TitleName(glyph: "✻", name: name + "?")
         let dialog = DialogView(
             title: request.forgetting == nil ? "Close" : "Forget",
@@ -128,7 +126,6 @@ enum ProjectDialogs {
 
         let cancel = ChromeButton("Cancel", style: .plain)
         let close = ChromeButton("Close", style: .destructive)
-        close.toolTip = "Closes the pane and stops what runs in it"
         let dialog = DialogView(
             title: "Close the pane?",
             width: ProjectDialogMetrics.closePaneWidth,
@@ -195,9 +192,6 @@ enum ProjectDialogs {
 
         let cancel = ChromeButton("Cancel", style: .plain)
         let close = ChromeButton("Close", style: .destructive)
-        close.toolTip =
-            request.origin == .tab
-            ? "Closes the tab and stops what runs in it" : "Closes the tabs and stops what runs in them"
         let dialog = DialogView(
             title: title,
             width: ProjectDialogMetrics.closePaneWidth,
@@ -253,7 +247,6 @@ enum ProjectDialogs {
         let body = TextDialogBody([text])
         let cancel = ChromeButton("Cancel", style: .plain)
         let commit = ChromeButton("Commit all files…", style: .primary)
-        commit.toolTip = "Opens Commit with every file checked"
         let dialog = DialogView(
             title: "New workspace needs a first commit",
             width: ProjectDialogMetrics.firstCommitWidth,

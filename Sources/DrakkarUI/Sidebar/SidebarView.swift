@@ -41,10 +41,10 @@ package final class SidebarView: Surface {
         self.project = project
         self.hooks = hooks
         modeItems = [
-            ModeItem(.workspaces, title: "Workspaces", icon: .workspaces, key: "⌘1"),
-            ModeItem(.sessions, title: "Sessions", icon: .sessions, key: "⌘2"),
-            ModeItem(.review, title: "Review", icon: .review, key: "⌘3"),
-            ModeItem(.files, title: "Files", icon: .folder, key: "⌘4"),
+            ModeItem(.workspaces, title: "Workspaces", icon: .workspaces),
+            ModeItem(.sessions, title: "Sessions", icon: .sessions),
+            ModeItem(.review, title: "Review", icon: .review),
+            ModeItem(.files, title: "Files", icon: .folder),
         ]
         workspaces = WorkspacesSidebar(project: project, hooks: hooks)
         super.init(background: Theme.Color.surfaceSidebar)
@@ -159,12 +159,11 @@ private final class ModeItem: Surface {
     private let dot = StatusDotView(diameter: Metrics.dotMedium)
     private let count = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
 
-    init(_ mode: WorkMode, title: String, icon: Icon, key: String) {
+    init(_ mode: WorkMode, title: String, icon: Icon) {
         self.mode = mode
         self.icon = IconView(icon, size: SidebarMetrics.itemIcon, color: Theme.Color.textBody)
         self.title = TextLabel(title, style: DesignTokens.Text.body, color: Theme.Color.textBody)
         super.init(cornerRadius: DesignTokens.Radius.sm)
-        toolTip = "\(title) (\(key))"
         showsPointingHand = true
         count.alignment = .right
         [self.icon, self.title, dot, count].forEach(addSubview)
