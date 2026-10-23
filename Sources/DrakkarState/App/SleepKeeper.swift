@@ -57,11 +57,15 @@ final class SleepKeeper {
 extension AppStore {
     /// True while an agent in any open project is working, or its background subagents are; hidden
     /// tabs count too.
+    ///
+    /// An agent that waits only for the workspaces it created does not: their agents count.
     var isAnyAgentWorking: Bool {
         projects.contains { project in
             project.tabs.contains { tab in
                 tab.orderedPanes.contains { pane in
-                    pane.kind == .claude && (pane.displayStatus == .working || pane.displayStatus.isWaitingForAgents)
+                    let status = pane.displayStatus
+                    return pane.kind == .claude && (status == .working || status.isWaiting)
+                        && !status.waitsOnlyForWorkspaces
                 }
             }
         }

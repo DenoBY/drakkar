@@ -48,7 +48,13 @@ final class CreationCall {
     }
 
     /// Starts the creations; they go on after the call is answered, until each ends.
-    func start(project: ProjectStore, parent: WorkspaceModel, requests: [ChildWorkspaceRequest], asker: TabModel?) {
+    func start(
+        project: ProjectStore,
+        parent: WorkspaceModel,
+        requests: [ChildWorkspaceRequest],
+        asker: TabModel?,
+        requester: AgentRequester
+    ) {
         let observer = ChildCreationObserver(
             added: { [weak self] index, child in self?.note(index, .added(child)) },
             finished: { [weak self] index, result in self?.note(index, .finished(result)) }
@@ -59,6 +65,7 @@ final class CreationCall {
                 parent: parent,
                 requests: requests,
                 asker: asker,
+                requester: requester,
                 observer: observer
             )
             self?.end(results)

@@ -182,6 +182,8 @@ package struct NewWorkspaceRequest: Sendable, Hashable {
     package var parentBranch: String?
     /// Who asked for the workspace.
     package var createdBy: WorkspaceCreator
+    /// The agent that asked, for an agent's child workspace: it waits for the child once its turn is over.
+    package var requester: AgentRequester
     /// True when the agent's tab opens in the background, named after the workspace, with `task`
     /// already sent: an agent's child workspace.
     package var startsWithTask: Bool
@@ -196,6 +198,7 @@ package struct NewWorkspaceRequest: Sendable, Hashable {
         parent: URL? = nil,
         parentBranch: String? = nil,
         createdBy: WorkspaceCreator = .user,
+        requester: AgentRequester = AgentRequester(),
         startsWithTask: Bool = false
     ) {
         self.branchType = branchType
@@ -207,6 +210,7 @@ package struct NewWorkspaceRequest: Sendable, Hashable {
         self.parent = parent
         self.parentBranch = parentBranch
         self.createdBy = createdBy
+        self.requester = requester
         self.startsWithTask = startsWithTask
     }
 }
@@ -243,6 +247,8 @@ package struct PendingWorkspace: Sendable, Hashable, Identifiable {
     /// The name its row shows once made, such as `login-form`; `nil` shows the folder name.
     package var title: String?
     package var createdBy: WorkspaceCreator
+    /// The agent that asked for it, which waits for it.
+    package var requester: AgentRequester
 
     package init(
         id: UUID = UUID(),
@@ -251,7 +257,8 @@ package struct PendingWorkspace: Sendable, Hashable, Identifiable {
         progress: CopyProgress? = nil,
         parent: URL? = nil,
         title: String? = nil,
-        createdBy: WorkspaceCreator = .user
+        createdBy: WorkspaceCreator = .user,
+        requester: AgentRequester = AgentRequester()
     ) {
         self.id = id
         self.name = name
@@ -260,6 +267,7 @@ package struct PendingWorkspace: Sendable, Hashable, Identifiable {
         self.parent = parent
         self.title = title
         self.createdBy = createdBy
+        self.requester = requester
     }
 
     /// The name of its row: the branch name asked for, else the folder name.

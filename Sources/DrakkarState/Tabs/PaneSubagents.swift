@@ -62,7 +62,7 @@ struct PaneSubagents: Equatable {
     /// run waits for them.
     func resting(_ status: AgentStatus) -> AgentStatus {
         switch status {
-        case .done where !running.isEmpty, .waitingForAgents: .waitingForAgents(running.count)
+        case .done where !running.isEmpty, .waiting: .waiting(agents: running.count)
         default: status
         }
     }
@@ -79,7 +79,7 @@ extension PaneModel {
         let wasAsked = subagents.asking != nil
         noteSubagents(inOwn: event)
         guard let reported = event.agentStatus else {
-            if event.name == .sessionEnd, wasAsked || status.isWaitingForAgents { setStatus(.idle, at: event) }
+            if event.name == .sessionEnd, wasAsked || status.isWaiting { setStatus(.idle, at: event) }
             return
         }
         let own = subagents.resting(reported)
@@ -145,7 +145,7 @@ extension PaneModel {
             self.ask = back == .needsYou ? under : nil
         } else if let under = subagents.statusUnderAsk {
             subagents.statusUnderAsk = subagents.resting(under)
-        } else if status.isWaitingForAgents, subagents.resting(status) != status {
+        } else if status.isWaiting, subagents.resting(status) != status {
             setStatus(subagents.resting(status), at: event)
         }
     }
@@ -153,7 +153,7 @@ extension PaneModel {
     /// The agent's last background subagent stopped and the agent did not take up its result: the
     /// turn is over.
     func finishWaiting() {
-        guard status == .waitingForAgents(0) else { return }
+        guard status == .waiting(agents: 0) else { return }
         status = .done
         lastActivity = Date()
     }
@@ -167,9 +167,10 @@ extension PaneModel {
 }
 
 nonisolated extension AgentStatus {
-    /// True while the agent's turn is over and its background subagents still run.
-    package var isWaitingForAgents: Bool {
-        if case .waitingForAgents = self { return true }
+    /// True while the agent's turn is over and its background subagents or the workspaces it created
+    /// still work.
+    package var isWaiting: Bool {
+        if case .waiting = self { return true }
         return false
     }
 }

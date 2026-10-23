@@ -75,7 +75,7 @@ enum StripScroll {
             // Error, exited and not found share a rank; several of them read as errors, as in the
             // status bar. Agents waiting for theirs read as the status bar counts them.
             let word =
-                top.isFailure && count > 1 ? "errors" : top.isWaitingForAgents ? "waiting" : top.word
+                top.isFailure && count > 1 ? "errors" : top.isWaiting ? "waiting" : top.word
             text += ", \(count) \(word)"
         }
         return text

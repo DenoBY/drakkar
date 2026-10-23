@@ -122,7 +122,7 @@ extension AgentWorkspaceBroker {
         guard !panes.isEmpty else { return "not running" }
         switch AgentStatus.rollup(panes.map(\.displayStatus)) {
         // Its turn is over, but its background subagents still work.
-        case .working, .waitingForAgents: return "working"
+        case .working, .waiting: return "working"
         case .needsYou: return "waiting"
         case .done: return "done"
         case .idle, .stopped: return "idle"

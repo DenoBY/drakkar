@@ -40,9 +40,13 @@ package struct DrakkarWorktreeMarker: Sendable, Hashable, Codable {
     package var createdBy: WorkspaceCreator
     /// The name Claude Code gave a subagent's copy: `agent-<agent_id>` for a subagent.
     package var agentName: String?
-    /// The Claude Code session whose agent asked for a subagent's copy.
+    /// The Claude Code session whose agent asked for a subagent's copy or, with `create_workspaces`, for
+    /// a child workspace.
+    ///
+    /// It outlives a relaunch, which resumes the session in a pane with a new id.
     package var sessionID: String?
-    /// The Drakkar pane (`DRAKKAR_AGENT_ID`) whose agent asked for a subagent's copy.
+    /// The Drakkar pane (`DRAKKAR_AGENT_ID`) whose agent asked for a subagent's copy or for a child
+    /// workspace.
     ///
     /// Unlike ``sessionID`` it outlives `/clear`. Markers written before the field have none.
     package var paneID: String?

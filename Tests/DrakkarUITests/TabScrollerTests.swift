@@ -66,7 +66,7 @@ struct TabScrollerTests {
         )
         #expect(StripScroll.hint(noun: "tabs", hidden: 2, statuses: [.idle, .idle]) == "All tabs: 2 out of sight")
         #expect(
-            StripScroll.hint(noun: "tabs", hidden: 3, statuses: [.waitingForAgents(2), .done, .waitingForAgents(1)])
+            StripScroll.hint(noun: "tabs", hidden: 3, statuses: [.waiting(agents: 2), .done, .waiting(agents: 1)])
                 == "All tabs: 3 out of sight, 2 waiting"
         )
     }

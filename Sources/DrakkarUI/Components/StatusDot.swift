@@ -33,7 +33,7 @@ extension AgentStatus {
     package var dotStyle: DotStyle {
         switch self {
         case .working: .working
-        case .waitingForAgents: .workingRing
+        case .waiting: .workingRing
         case .needsYou: .waiting
         case .done: .done
         case .error, .exited, .notFound: .error

@@ -24,7 +24,7 @@ struct UnseenEvents: Equatable {
         case .done: .done
         case .needsYou: .needsYou
         case .error, .exited, .notFound: .error
-        case .idle, .working, .waitingForAgents, .stopped: nil
+        case .idle, .working, .waiting, .stopped: nil
         }
     }
 
