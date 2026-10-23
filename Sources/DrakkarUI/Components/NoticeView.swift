@@ -239,15 +239,31 @@ package final class NoticeView: Surface {
     }
 
     override package func mouseEntered(with event: NSEvent) {
-        guard pausesOnHover, let task = fadeTask, host != nil else { return }
+        guard pausesOnHover else { return }
+        pauseCountdown()
+    }
+
+    override package func mouseExited(with event: NSEvent) {
+        guard pausesOnHover else { return }
+        resumeCountdown()
+    }
+
+    /// Keeps the notice up, with the time it has left, until ``resumeCountdown()``.
+    ///
+    /// - Returns: False when it was not counting down: already held, or closed.
+    @discardableResult
+    package func pauseCountdown() -> Bool {
+        guard let task = fadeTask, host != nil else { return false }
         task.cancel()
         fadeTask = nil
         remaining = max(.zero, remaining - (ContinuousClock.now - countdownStart))
         alphaValue = 1
+        return true
     }
 
-    override package func mouseExited(with event: NSEvent) {
-        guard pausesOnHover, fadeTask == nil, host != nil else { return }
+    /// Counts down again what was left at ``pauseCountdown()``.
+    package func resumeCountdown() {
+        guard fadeTask == nil, host != nil else { return }
         startCountdown()
     }
 

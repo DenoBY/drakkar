@@ -72,7 +72,7 @@ enum AgentStatusScenario {
             let unseen = project.unseenEvent(of: first)
             try s.check(unseen == nil, "no unseen event", got: "\(String(describing: unseen))")
         }
-        try await shot("waiting-two", of: window, project: project, s: s)
+        await s.shot("waiting-two", of: window)
 
         try await s.prepare("Background agent a2 asks three questions (PreToolUse AskUserQuestion)") {
             let questions = ["Which port should the dev server use?", "Keep the old config?", "Run the migrations?"]
@@ -95,7 +95,7 @@ enum AgentStatusScenario {
             )
             try ScenarioCheckFailure.requireEqual(agent.status, AgentStatus.needsYou, "the agent's status")
         }
-        try await shot("question-notice", of: window, project: project, s: s)
+        await s.shot("question-notice", of: window)
 
         try await s.prepare("The user answers; a2 goes on, a1 finishes (PostToolUse, SubagentStop)") {
             send(.postToolUse, subagent: "a2", tool: "AskUserQuestion", from: agent, s: s)
@@ -138,7 +138,7 @@ enum AgentStatusScenario {
             try requireRings(3, in: window, s: s)
             try requireDot(on: stripTab(first, of: project, in: window, s: s), .done, ringed: true, s: s)
         }
-        try await shot("finished-unseen", of: window, project: project, s: s)
+        await s.shot("finished-unseen", of: window)
 
         try await s.step("Click × on the notice") {
             let notice = try s.ui.label("backend · main · tab 1", in: window)
@@ -173,7 +173,7 @@ enum AgentStatusScenario {
             try requireRings(0, in: window, s: s)
             try requireDot(on: stripTab(first, of: project, in: window, s: s), .done, ringed: false, s: s)
         }
-        try await shot("finished-seen", of: window, project: project, s: s)
+        await s.shot("finished-seen", of: window)
 
         try await s.prepare("The claude of tab 2 works, then fails on a rate limit (StopFailure)") {
             send(.userPromptSubmit, from: claudes[1], s: s)
@@ -196,7 +196,7 @@ enum AgentStatusScenario {
             try requireRings(3, in: window, s: s)
             try requireDot(on: stripTab(second, of: project, in: window, s: s), .error, ringed: true, s: s)
         }
-        try await shot("failed-unseen", of: window, project: project, s: s)
+        await s.shot("failed-unseen", of: window)
 
         try await s.step("Click Go to tab") {
             try s.user.press(try s.ui.button("Go to tab", in: window))
@@ -213,7 +213,7 @@ enum AgentStatusScenario {
             )
             try requireRings(0, in: window, s: s)
         }
-        try await shot("seen", of: window, project: project, s: s)
+        await s.shot("seen", of: window)
 
         try await s.prepare("The claude of tab 2 asks to run cd <repo> && swift test (PermissionRequest Bash)") {
             let folder = repo.resolvingSymlinksInPath().standardizedFileURL.path(percentEncoded: false)
@@ -233,7 +233,7 @@ enum AgentStatusScenario {
             let bodies = s.app.store.notices.map(\.body)
             try s.check(bodies.isEmpty, "no notice for the tab in sight", got: "\(bodies)")
         }
-        try await shot("asks-header", of: window, project: project, s: s)
+        await s.shot("asks-header", of: window)
 
         try await s.step("Press ⇧⌘[ (Previous Tab)") {
             try s.user.press("{", .command, in: window)
@@ -279,21 +279,6 @@ enum AgentStatusScenario {
     private static func look(at project: ProjectStore, s: ScenarioContext) {
         s.app.store.isActive = true
         s.app.store.keyWindowID = s.app.store.window(of: project)?.id
-    }
-
-    /// Takes a picture of `window`, and the user still looks at it afterwards.
-    ///
-    /// The window comes in front for the picture, and the app may resign active on the way: the next
-    /// notice would go to macOS instead of the window.
-    @MainActor
-    private static func shot(
-        _ name: String,
-        of window: NSWindow,
-        project: ProjectStore,
-        s: ScenarioContext
-    ) async throws {
-        await s.shot(name, of: window)
-        try await s.prepare("The user still looks at the window") { look(at: project, s: s) }
     }
 
     /// Fails unless `count` status dots on screen in `window` wear the unseen ring.
