@@ -19,14 +19,19 @@ package enum WorkspaceEnvironment {
     package static let portBase = "DRAKKAR_PORT_BASE"
     /// How many ports the block holds.
     package static let portCount = "DRAKKAR_PORT_COUNT"
-    /// The variables of a block of ports; Drakkar's own environment never holds them, so a workspace
-    /// without a block gets none.
-    package static let portNames: Set<String> = [port, portBase, portCount]
     /// Prefix of the names Drakkar gives workspaces.
     package static let namePrefix = "ws-"
     /// The folder the `worktree-create` hook puts subagents' copies in, `WorktreeLocation.agentsPath`;
     /// every pane of a project under a workspace root gets it, the main checkout's too.
     package static let agentWorktrees = "DRAKKAR_AGENT_WORKTREES"
+    /// The variables Drakkar sets per workspace, but for `DRAKKAR_LINKED_*`.
+    private static let names: Set<String> = [workspace, index, key, port, portBase, portCount, agentWorktrees]
+
+    /// Returns whether Drakkar sets `name` per workspace; its own environment never holds one, so each
+    /// workspace, the main checkout and other worktrees get only their own.
+    package static func isWorkspaceVariable(_ name: String) -> Bool {
+        names.contains(name) || name.hasPrefix(linkedPrefix)
+    }
 
     /// Returns the variables of the workspace in `folder`, named after the folder.
     package static func variables(for folder: URL) -> [String: String] {
