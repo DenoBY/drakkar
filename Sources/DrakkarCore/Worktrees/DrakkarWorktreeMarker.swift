@@ -43,7 +43,8 @@ package struct DrakkarWorktreeMarker: Sendable, Hashable, Codable {
     /// The Claude Code session whose agent asked for a subagent's copy or, with `create_workspaces`, for
     /// a child workspace.
     ///
-    /// It outlives a relaunch, which resumes the session in a pane with a new id.
+    /// It outlives a relaunch, which resumes the session in a pane with a new id. A child workspace's
+    /// follows its agent's `/clear` and `/resume`.
     package var sessionID: String?
     /// The Drakkar pane (`DRAKKAR_AGENT_ID`) whose agent asked for a subagent's copy or for a child
     /// workspace.

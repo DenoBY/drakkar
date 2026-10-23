@@ -641,9 +641,11 @@ package final class AppStore {
         let before = pane.displayStatus
         let statusBefore = pane.status
         let wasInShell = pane.isInShell
+        let sessionBefore = pane.sessionID
         // A hook that comes after the process ended, such as a permission request it never waited
         // for, must not cover "exited".
         if pane.exit == nil, pane.admit(event) { pane.apply(event) }
+        if let sessionBefore, pane.sessionID != sessionBefore { followSession(of: pane, from: sessionBefore) }
         if event.name == .sessionStart, !event.sessionID.isEmpty {
             recordLinkedSession(event.sessionID, in: project.workspace(of: tab))
         }

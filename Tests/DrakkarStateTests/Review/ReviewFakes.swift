@@ -278,6 +278,8 @@ final class ReviewWorktrees: WorktreeManager, Sendable {
 
     func renameMarkerBranch(_ old: String, to branch: String, of worktree: URL) async throws {}
 
+    func setRequester(paneID: String, sessionID: String, of worktree: URL) async throws {}
+
     func create(
         _ options: WorkspaceOptions,
         in project: URL,

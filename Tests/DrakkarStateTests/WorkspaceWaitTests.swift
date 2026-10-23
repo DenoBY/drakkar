@@ -20,9 +20,15 @@ struct WorkspaceWaitTests {
 
         var store: AppStore { harness.store }
 
-        func send(_ name: HookEvent.Name, session: String = "s1", source: String? = nil, to pane: PaneModel? = nil) {
+        func send(
+            _ name: HookEvent.Name,
+            session: String = "s1",
+            source: String? = nil,
+            reason: String? = nil,
+            to pane: PaneModel? = nil
+        ) {
             let agentID = (pane ?? self.pane).agentID
-            store.handle(HookEvent(name: name, sessionID: session, agentID: agentID, source: source))
+            store.handle(HookEvent(name: name, sessionID: session, agentID: agentID, source: source, reason: reason))
         }
 
         /// The tabs of the notifications posted so far.
@@ -144,6 +150,71 @@ struct WorkspaceWaitTests {
         #expect(await eventually { resumed.holdingWorkspaces == 1 })
         creator.send(.stop, to: resumed)
         #expect(resumed.statusWord == "waiting · 1 workspace")
+    }
+
+    @Test("A done creator waits again while its child works again, then is done with a ring only")
+    func waitsAgainForChild() async throws {
+        let creator = try await creator()
+        let child = try await child(of: creator)
+        creator.send(.stop)
+        creator.send(.stop, session: "child-form", to: child)
+        #expect(await eventually { creator.pane.displayStatus == .done })
+        creator.project.markSeen(creator.tab)
+        #expect(creator.project.unseenEvent(of: creator.tab) == nil)
+
+        creator.send(.userPromptSubmit, session: "child-form", source: "user", to: child)
+        #expect(await eventually { creator.pane.statusWord == "waiting · 1 workspace" })
+        #expect(creator.project.unseenEvent(of: creator.tab) == nil)
+
+        creator.send(.stop, session: "child-form", to: child)
+        #expect(await eventually { creator.pane.displayStatus == .done })
+        #expect(creator.project.unseenEvent(of: creator.tab) == .done)
+        let childTab = try #require(creator.project.tabs.first { $0.panes[child.id] != nil })
+        #expect(await eventually { creator.notified.count == 2 })
+        #expect(creator.notified == [childTab.id.uuidString, childTab.id.uuidString])
+    }
+
+    @Test("Children follow their creator's /clear: after a relaunch the pane that resumes the new session waits")
+    func followsClear() async throws {
+        let creator = try await creator()
+        let form = try await child(of: creator)
+        let workspace = try #require(
+            creator.project.workspaces.first { creator.project.tabs(for: $0).contains { $0.panes[form.id] != nil } }
+        )
+        creator.send(.sessionEnd, reason: "clear")
+        creator.send(.sessionStart, session: "s2", source: "clear")
+        #expect(
+            await eventually {
+                creator.harness.worktrees.requesters.withLock { $0[workspace.path]?.sessionID } == "s2"
+            }
+        )
+
+        // A relaunch: the pane has a new id, and its old one names nobody.
+        let resumed = try await relaunch(creator, session: "s2")
+        // Another /clear there: the marker's pane is gone, its session finds the agent.
+        creator.send(.sessionStart, session: "s3", source: "clear", to: resumed)
+        #expect(
+            await eventually {
+                creator.harness.worktrees.requesters.withLock { $0[workspace.path]?.paneID } == resumed.agentID
+            }
+        )
+        #expect(creator.harness.worktrees.requesters.withLock { $0[workspace.path]?.sessionID } == "s3")
+
+        let again = try await relaunch(creator, session: "s3")
+        creator.send(.userPromptSubmit, session: "s3", source: "user", to: again)
+        #expect(await eventually { again.holdingWorkspaces == 1 })
+        creator.send(.stop, session: "s3", to: again)
+        #expect(again.statusWord == "waiting · 1 workspace")
+    }
+
+    /// Closes the creator's tab and opens a claude tab that resumes `session`, as a relaunch does.
+    private func relaunch(_ creator: Creator, session: String) async throws -> PaneModel {
+        let tab = try #require(creator.project.tabs.first { $0.agentPane?.sessionID == session })
+        creator.project.removeTab(tab)
+        let resumed = try #require(creator.project.newTab(.claude).agentPane)
+        #expect(await eventually { resumed.command != nil })
+        creator.send(.sessionStart, session: session, source: "resume", to: resumed)
+        return resumed
     }
 
     @Test("create_workspaces writes the caller's pane and session into the child's request")
