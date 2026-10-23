@@ -122,9 +122,11 @@ extension AppStore {
         }
     }
 
-    /// Moves the workspaces the agent in `pane` created onto its new session, once `/clear`, `/resume` or a
-    /// fork of a session that runs elsewhere started one in the pane instead of `old`: after a relaunch the
-    /// pane has a new id, and only the session it resumes finds the agent its children hold. A workspace
+    /// Moves the workspaces the agent in `pane` created onto its new session.
+    ///
+    /// `/clear`, `/resume` or a fork of a session that runs elsewhere started it in the pane instead of
+    /// `old`: after a relaunch the pane has a new id, and only the session it resumes finds the agent its
+    /// children hold. A workspace
     /// still being created follows once it is made (``ProjectStore/followRequesterSession(of:)``).
     ///
     /// A child already moved to this pane's id follows it whatever its session; one on `old` follows

@@ -881,7 +881,8 @@ final class GitLogPanel: FlippedView {
         let inner = max(0, width - pad * 2)
         let searchLeast = min(Dims.searchMinimum, inner)
         // The line of each chip, then of the count, with the search at its least width on line 0.
-        let items = chips.map { (width: min($0, inner), gap: Dims.filterGap) }
+        let items =
+            chips.map { (width: min($0, inner), gap: Dims.filterGap) }
             + (count.map { [(width: min($0, inner), gap: Dims.countGap)] } ?? [])
         var lineOf: [Int] = []
         var line = 0
