@@ -59,9 +59,17 @@ enum SecondLaunchScenario {
     private static func launch(_ second: SecondLaunch, repo: URL, support: AppSupportFolder, s: ScenarioContext)
         async throws
     {
+        // The second launch is never active either, as one from a terminal: only Launch Services can
+        // bring this Drakkar forward then.
+        try await s.step("Work in another app") {
+            NSApp.deactivate()
+        } expect: {
+            try s.check(!NSApp.isActive, "this Drakkar not active", got: "active")
+        }
         try await s.step("Launch Drakkar again with shop as its argument", within: launchLimit) {
             try second.start()
         } expect: {
+            try s.check(NSApp.isActive, "this Drakkar brought forward", got: "not active")
             try s.check(!second.isRunning, "the second launch gone", got: "still running")
             try s.check(
                 second.status == 0 && second.exited,

@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 
 @testable import DrakkarServices
@@ -18,5 +19,14 @@ struct LaunchHandoverTests {
     func folderTaken() {
         #expect(LaunchHandover.next(holderRunning: false, claimedFolder: true) == .startHere)
         #expect(LaunchHandover.next(holderRunning: true, claimedFolder: true) == .startHere)
+    }
+
+    @Test("Launch Services opens a holder's app bundle, never a bare executable or an unknown one")
+    func bundleToOpen() {
+        let app = URL(filePath: "/Applications/Drakkar.app", directoryHint: .isDirectory)
+        #expect(LaunchHandover.bundleToOpen(holderBundle: app) == app)
+        let debug = URL(filePath: "/Users/me/drakkar/.build/debug", directoryHint: .isDirectory)
+        #expect(LaunchHandover.bundleToOpen(holderBundle: debug) == nil)
+        #expect(LaunchHandover.bundleToOpen(holderBundle: nil) == nil)
     }
 }

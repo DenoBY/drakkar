@@ -347,7 +347,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 start(folder: folder, harness: nil)
                 return
             case .bringForwardAndQuit:
-                if let running { bringForward(running) }
+                if let running { await bringForward(running, folders: request.folders) }
             case .quit:
                 break
             }
@@ -355,15 +355,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// Asks `running` itself to come forward, never Launch Services: Launch Services would start a new
-    /// Drakkar, without this launch's data folder, if the holder quit just before.
+    /// Brings `running` forward through Launch Services, which does so even for a launch that never was
+    /// active, such as one from a terminal. `activate()`, the holder's own included, is only a request,
+    /// which macOS grants only while this launch is active and gives way to it (``handOver(to:folder:)``).
     ///
-    /// Like the holder's own `activate()`, it is a request, which macOS grants while this launch is active
-    /// and gives way to it (``handOver(to:folder:)``); a launch that never was active, such as one from a
-    /// terminal, may leave the holder where it is.
-    private func bringForward(_ running: NSRunningApplication) {
+    /// Should the holder quit just before, Launch Services starts a Drakkar in its place: with this
+    /// launch's environment and `folders` it runs as this launch would have, on the same data folder.
+    private func bringForward(_ running: NSRunningApplication, folders: [String]) async {
         guard !running.isTerminated else { return }
-        if !running.activate() { log.notice("Running Drakkar not brought forward") }
+        guard let bundle = LaunchHandover.bundleToOpen(holderBundle: running.bundleURL) else {
+            if !running.activate() { log.notice("Running Drakkar not brought forward") }
+            return
+        }
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = true
+        // Another copy of Drakkar that runs holds another data folder.
+        configuration.allowsRunningApplicationSubstitution = false
+        configuration.arguments = folders
+        configuration.environment = ProcessInfo.processInfo.environment
+        do {
+            _ = try await NSWorkspace.shared.openApplication(at: bundle, configuration: configuration)
+        } catch {
+            log.error("Running Drakkar not brought forward: \(String(describing: error), privacy: .private)")
+        }
     }
 
     private func listenForLaunches(in folder: AppSupportFolder, holding lock: InstanceLock) {
