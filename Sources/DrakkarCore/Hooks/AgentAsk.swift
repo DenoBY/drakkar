@@ -26,6 +26,7 @@ package struct AgentAsk: Sendable, Hashable {
     /// Characters a subject keeps; a longer one is cut at a word.
     package static let subjectLimit = 140
 
+    /// Creates an ask; `subject` is put on one line and cut to `subjectLimit`.
     package init(verb: Verb, subject: String, moreQuestions: Int = 0) {
         self.verb = verb
         self.subject = Self.cut(subject)
@@ -118,6 +119,9 @@ extension HookEvent {
         return server.isEmpty || name.isEmpty ? tool : "\(server) › \(name)"
     }
 
+    /// The folders macOS links into `/private`.
+    private static let privateLinks = ["/private/var/", "/private/tmp/", "/private/etc/"]
+
     /// The first line of `command` that has text, without `cd <root> &&` before it; `nil` when there
     /// is none.
     static func shownCommand(_ command: String, root: String) -> String? {
@@ -145,9 +149,13 @@ extension HookEvent {
     }
 
     /// `daemon/conn.py` for a file in `root`, `~/.ssh/config` for one in `home`, other paths whole.
+    ///
+    /// Read from the text alone: `..` and `.` are taken out, and `/private` before the folders macOS
+    /// links into it, as `root` and `home` come without it.
     static func shownPath(_ path: String, root: String, home: String) -> String {
         guard path.hasPrefix("/") else { return path }
-        let standard = (path as NSString).standardizingPath
+        var standard = URL(filePath: path).standardized.path(percentEncoded: false)
+        if privateLinks.contains(where: { standard.hasPrefix($0) }) { standard.removeFirst("/private".count) }
         if standard.hasPrefix(root + "/") { return String(standard.dropFirst(root.count + 1)) }
         if standard == home { return "~" }
         if standard.hasPrefix(home + "/") { return "~" + standard.dropFirst(home.count) }

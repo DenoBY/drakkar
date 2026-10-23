@@ -81,7 +81,9 @@ struct AgentAskTests {
         let write = try ask("Write", #"{"file_path":"\#(root)/docs/ring.md","content":"x"}"#)
         #expect(write?.line == "Asks to write · docs/ring.md")
         #expect(try ask("Read", #"{"file_path":"\#(home)/.ssh/config"}"#)?.line == "Asks to read · ~/.ssh/config")
-        #expect(try ask("Read", #"{"file_path":"/etc/hosts"}"#)?.subject == "/etc/hosts")
+        #expect(try ask("Read", #"{"file_path":"/private/etc/hosts"}"#)?.subject == "/etc/hosts")
+        #expect(try ask("Read", #"{"file_path":"/private/etc/no-such-file"}"#)?.subject == "/etc/no-such-file")
+        #expect(try ask("Read", #"{"file_path":"/private/Users/x"}"#)?.subject == "/private/Users/x")
         #expect(try ask("Edit", #"{"old_string":"a"}"#)?.line == "Asks to use · Edit")
     }
 

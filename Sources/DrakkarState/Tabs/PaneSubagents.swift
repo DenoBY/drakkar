@@ -18,7 +18,7 @@ struct PaneSubagents: Equatable {
     /// The pane's status under that question: what it goes back to once the question is answered.
     var statusUnderAsk: AgentStatus?
     /// What the agent itself asked under that question, while it was asking too.
-    private(set) var askUnder: AgentAsk?
+    var askUnder: AgentAsk?
 
     mutating func start(_ id: String) {
         running.insert(id)
@@ -83,10 +83,12 @@ extension PaneModel {
             return
         }
         let own = subagents.resting(reported)
-        // A subagent's question stays up over the agent's own work; it goes on under it.
-        if subagents.asking != nil, own != .needsYou {
+        // A subagent's question stays up over the agent's own work; it goes on under it. The agent's own
+        // question shows and stays once the subagent's is answered.
+        if subagents.asking != nil {
             subagents.statusUnderAsk = own
-            return
+            subagents.askUnder = own == .needsYou ? ask : nil
+            guard own == .needsYou else { return }
         }
         setStatus(own, at: event)
         self.ask = own == .needsYou ? ask : nil

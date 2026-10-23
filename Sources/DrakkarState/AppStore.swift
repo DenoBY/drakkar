@@ -1124,7 +1124,8 @@ extension PaneModel {
     /// Updates status, session, title and what the agent asks from one of its hook events.
     func apply(_ event: HookEvent) {
         isStarting = false
-        applyStatus(of: event, ask: event.ask(root: PathKey.normalized(directory), home: Self.home))
+        let asks = event.agentStatus == .needsYou
+        applyStatus(of: event, ask: asks ? event.ask(root: PathKey.normalized(directory), home: Self.home) : nil)
         // What a subagent runs is not the agent's; its question set its own detail.
         if event.subagentID != nil { return }
         switch event.name {
