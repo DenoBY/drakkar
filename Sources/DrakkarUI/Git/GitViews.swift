@@ -181,6 +181,9 @@ enum GitFormat {
 }
 
 /// `⎇ main → origin/main  4 files · +128 −34` after a dialog title.
+///
+/// Branch names too long for the row are cut in the middle, before the summary is, and shown whole in the
+/// tooltip.
 package final class BranchTitle: FlippedView {
     /// Opens a menu from the branch, which then shows `▾` like the Files copy chip; `nil` keeps it plain text.
     package var onPick: (() -> Void)? {
@@ -197,6 +200,8 @@ package final class BranchTitle: FlippedView {
     private let pickArea = Surface(cornerRadius: DesignTokens.Radius.sm)
     private let icon = IconView(.branch, size: GitMetrics.titleIcon, color: Theme.Color.statusRemote)
     private let name = TextLabel("", font: Typography.monoRow, color: Theme.Color.textPrimary)
+    private let arrow = TextLabel("", font: Typography.monoRow, color: Theme.Color.textMuted)
+    private let target = TextLabel("", font: Typography.monoRow, color: Theme.Color.textPrimary)
     private let chevron = IconView(.chevronDown, size: GitMetrics.pickChevron, color: Theme.Color.textMuted)
     private let summary = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let trailing = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
@@ -205,7 +210,9 @@ package final class BranchTitle: FlippedView {
     package init() {
         super.init(frame: .zero)
         chevron.isHidden = true
-        [pickArea, icon, name, chevron, summary, trailing].forEach(addSubview)
+        name.lineBreakMode = .byTruncatingMiddle
+        target.lineBreakMode = .byTruncatingMiddle
+        [pickArea, icon, name, arrow, target, chevron, summary, trailing].forEach(addSubview)
     }
 
     /// The branch, as a menu anchor.
@@ -241,13 +248,14 @@ package final class BranchTitle: FlippedView {
         trailing: String? = nil,
         trailingSummary: NSAttributedString? = nil
     ) {
-        let font = Typography.monoRow
-        let text = NSMutableAttributedString(attributedString: GitFormat.text(branch, font, Theme.Color.textPrimary))
+        name.stringValue = branch
         if let arrow, let target {
-            text.append(GitFormat.text(arrow, font, Theme.Color.textMuted))
-            text.append(GitFormat.text(target, font, Theme.Color.textPrimary))
+            self.arrow.stringValue = arrow
+            self.target.stringValue = target
+        } else {
+            self.arrow.stringValue = ""
+            self.target.stringValue = ""
         }
-        name.attributedStringValue = text
         self.summary.attributedStringValue = summary ?? NSAttributedString()
         if let trailingSummary {
             self.trailing.attributedStringValue = trailingSummary
@@ -272,8 +280,25 @@ package final class BranchTitle: FlippedView {
             height: GitMetrics.titleIcon
         )
         var x = GitMetrics.titleIcon + DesignTokens.Space.s6
-        place(name, x: x, height: height, width: name.fittingWidth)
-        x += name.fittingWidth
+        // The dialog lets the accessory run 6 points past its right inset.
+        let right = bounds.width - DesignTokens.Space.s6
+        let trailingWidth = trailing.stringValue.isEmpty ? 0 : trailing.fittingWidth
+        let summaryGap = DesignTokens.Space.s10 - DesignTokens.Space.s4
+        let chip = onPick == nil ? 0 : DesignTokens.Space.s2 + GitMetrics.pickChevron + DesignTokens.Space.s6
+        let room = right - trailingWidth - summary.fittingWidth - summaryGap - chip - x
+        let widths = namesWidths(room: room)
+        place(name, x: x, height: height, width: widths.branch)
+        x += widths.branch
+        if !arrow.stringValue.isEmpty {
+            place(arrow, x: x, height: height, width: arrow.fittingWidth)
+            x += arrow.fittingWidth
+            place(target, x: x, height: height, width: widths.target)
+            x += widths.target
+        }
+        arrow.isHidden = arrow.stringValue.isEmpty
+        target.isHidden = arrow.isHidden
+        let isCut = widths.branch < name.fittingWidth || (!target.isHidden && widths.target < target.fittingWidth)
+        toolTip = isCut ? name.stringValue + arrow.stringValue + target.stringValue : nil
         if onPick != nil {
             x += DesignTokens.Space.s2
             chevron.frame = NSRect(
@@ -289,12 +314,23 @@ package final class BranchTitle: FlippedView {
             x += padding
         }
         pickArea.isHidden = onPick == nil
-        x += DesignTokens.Space.s10 - DesignTokens.Space.s4
-        // The dialog lets the accessory run 6 points past its right inset.
-        let right = bounds.width - DesignTokens.Space.s6
-        let trailingWidth = trailing.stringValue.isEmpty ? 0 : trailing.fittingWidth
+        x += summaryGap
         if trailingWidth > 0 { place(trailing, x: right - trailingWidth, height: height, width: trailingWidth) }
         place(summary, x: x, height: height, width: max(0, min(summary.fittingWidth, right - trailingWidth - x)))
+    }
+
+    /// Widths of the branch and the target in `room`: whole when they fit, else the longer one is cut
+    /// first, and both to half of what the arrow leaves when both are long.
+    private func namesWidths(room: CGFloat) -> (branch: CGFloat, target: CGFloat) {
+        let branch = name.fittingWidth
+        guard !arrow.stringValue.isEmpty else { return (min(branch, max(0, room)), 0) }
+        let target = target.fittingWidth
+        let names = max(0, room - arrow.fittingWidth)
+        guard branch + target > names else { return (branch, target) }
+        let half = names / 2
+        if branch <= half { return (branch, names - branch) }
+        if target <= half { return (names - target, target) }
+        return (half, half)
     }
 }
 

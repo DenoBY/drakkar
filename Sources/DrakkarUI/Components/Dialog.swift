@@ -32,17 +32,22 @@ package protocol DialogBody: NSView {
     /// True when the body takes a shorter height than it asks for and scrolls a part of its own; the
     /// dialog then gives it the height left and draws no line over the footer.
     var fitsShorterHeight: Bool { get }
+    /// Height the body keeps at `width` however short the dialog's share of the window; only for a body
+    /// that ``fitsShorterHeight``.
+    func shortestHeight(forWidth width: CGFloat) -> CGFloat
 }
 
 extension DialogBody {
     package var fitsShorterHeight: Bool { false }
+    package func shortestHeight(forWidth width: CGFloat) -> CGFloat { height(forWidth: width) }
 }
 
 /// A dialog centred over the window on a scrim: title row, body, footer with a key hint and buttons.
 ///
 /// The card is never taller than the window less the margins: the title row and the footer stay put
-/// and the body scrolls, with a line over the footer while it does. A focused field of the body, and
-/// a view passed to ``reveal(_:)``, are scrolled into sight.
+/// and the body scrolls, with a line over the footer while it does. A body that ``DialogBody/fitsShorterHeight``
+/// grows the card only to half the window, or to its shortest height when that is taller. A focused field of
+/// the body, and a view passed to ``reveal(_:)``, are scrolled into sight.
 ///
 /// Esc cancels; Return (or ⌘Return when ``requiresCommandForDefault``) runs the default action.
 package final class DialogView: Surface {
@@ -206,11 +211,13 @@ package final class DialogView: Surface {
 
     private func frameIn(_ host: OverlayHost) -> NSRect {
         let width = min(dialogWidth, host.bounds.width - DialogMetrics.windowMargin)
-        let full = Metrics.dialogTitleHeight + body.height(forWidth: width - DialogMetrics.border * 2) + footerHeight
-        let height = max(
-            Metrics.dialogTitleHeight + footerHeight,
-            min(full, host.bounds.height - DialogMetrics.windowMargin)
-        )
+        let bodyWidth = width - DialogMetrics.border * 2
+        let chrome = Metrics.dialogTitleHeight + footerHeight
+        var tallest = host.bounds.height - DialogMetrics.windowMargin
+        if body.fitsShorterHeight {
+            tallest = min(tallest, max(chrome + body.shortestHeight(forWidth: bodyWidth), host.bounds.height / 2))
+        }
+        let height = max(chrome, min(chrome + body.height(forWidth: bodyWidth), tallest))
         return NSRect(
             x: ((host.bounds.width - width) / 2).rounded(),
             y: ((host.bounds.height - height) / 2).rounded(),
