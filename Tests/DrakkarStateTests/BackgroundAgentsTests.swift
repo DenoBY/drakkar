@@ -118,6 +118,48 @@ struct BackgroundAgentsTests {
         #expect(await eventually { agent.posted == ["Finished"] })
     }
 
+    @Test("A subagent's question over the agent's own tells its own; answered, the agent's comes back")
+    func subagentQuestionOverAgents() async throws {
+        let agent = try await agent()
+        agent.send(.subagentStart, subagent: "a1")
+        try agent.post(
+            #"{"session_id":"s1","hook_event_name":"PermissionRequest","tool_name":"Bash","tool_input":{"command":"make"}}"#
+        )
+        #expect(agent.pane.activity == "Asks to run · make")
+        try agent.post(
+            #"""
+            {"session_id":"s1","agent_id":"a1","hook_event_name":"PreToolUse","tool_name":"AskUserQuestion",
+             "tool_input":{"questions":[{"question":"Which port?"}]}}
+            """#
+        )
+        #expect(agent.pane.activity == "Asks you · Which port?")
+        agent.send(.postToolUse, subagent: "a1", tool: "AskUserQuestion")
+        #expect(agent.pane.status == .needsYou)
+        #expect(agent.pane.activity == "Asks to run · make")
+        agent.send(.postToolUse, tool: "Bash")
+        #expect(agent.pane.status == .working)
+        #expect(agent.pane.ask == nil)
+    }
+
+    @Test("The agent that asks while its subagent's question is up still needs the user once that is answered")
+    func agentQuestionUnderSubagents() async throws {
+        let agent = try await agent()
+        agent.send(.subagentStart, subagent: "a1")
+        try agent.post(
+            #"""
+            {"session_id":"s1","agent_id":"a1","hook_event_name":"PreToolUse","tool_name":"AskUserQuestion",
+             "tool_input":{"questions":[{"question":"Which port?"}]}}
+            """#
+        )
+        try agent.post(
+            #"{"session_id":"s1","hook_event_name":"PermissionRequest","tool_name":"Bash","tool_input":{"command":"make"}}"#
+        )
+        #expect(agent.pane.activity == "Asks to run · make")
+        agent.send(.postToolUse, subagent: "a1", tool: "AskUserQuestion")
+        #expect(agent.pane.status == .needsYou)
+        #expect(agent.pane.activity == "Asks to run · make")
+    }
+
     @Test("A subagent's own events leave the tab's status alone; its question needs the user at once")
     func subagentQuestion() async throws {
         let agent = try await agent()
@@ -128,7 +170,7 @@ struct BackgroundAgentsTests {
 
         agent.send(.permissionRequest, subagent: "a2", tool: "Bash")
         #expect(agent.pane.status == .needsYou)
-        #expect(await eventually { agent.posted == ["Waiting for your confirmation · Bash"] })
+        #expect(await eventually { agent.posted == ["Asks to use · Bash"] })
         // a1 stops while a2 asks: the question stays up.
         agent.send(.subagentStop, subagent: "a1")
         #expect(agent.pane.status == .needsYou)
@@ -136,7 +178,7 @@ struct BackgroundAgentsTests {
         agent.send(.postToolUse, subagent: "a2", tool: "Bash")
         #expect(agent.pane.status == .waitingForAgents(1))
         try await Task.sleep(for: .milliseconds(100))
-        #expect(agent.posted == ["Waiting for your confirmation · Bash"])
+        #expect(agent.posted == ["Asks to use · Bash"])
     }
 
     @Test("While the agent works, a subagent's events change nothing; a foreground one leaves nothing to wait for")

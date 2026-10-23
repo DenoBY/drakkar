@@ -735,13 +735,21 @@ package final class AppStore {
     ) {
         guard !pane.isQuietAfterRestore, !isVisible(tab, in: project) else { return }
         let place = project.noticeTitle(of: tab)
-        let body = Self.notificationBody(kind, detail: pane.statusDetail)
+        let ask = kind == .needsYou ? pane.ask : nil
+        let body = Self.notificationBody(kind, detail: kind == .needsYou ? ask?.line : pane.statusDetail)
         notifiedPanes[tab.id.uuidString] = pane.id
         // macOS files a banner of the frontmost app straight into Notification Center without showing
         // it, so while Drakkar is in front the notice is drawn in the window instead; posting both
         // would leave a duplicate there.
         if isActive, let windowID = noticeWindow(for: project) {
-            let notice = AgentNotice(kind: kind, tabID: tab.id, windowID: windowID, title: place, body: body)
+            let notice = AgentNotice(
+                kind: kind,
+                tabID: tab.id,
+                windowID: windowID,
+                title: place,
+                body: body,
+                ask: ask
+            )
             notices = Self.adding(notice, to: notices)
             services.playAlert()
             return
@@ -850,7 +858,7 @@ package final class AppStore {
     /// The second line of a notification.
     package static func notificationBody(_ kind: AgentNotification.Kind, detail: String?) -> String {
         switch kind {
-        case .needsYou: "Waiting for your confirmation" + (detail.map { " · \($0)" } ?? "")
+        case .needsYou: detail ?? AgentAsk.waitingLine
         case .finished: "Finished"
         case .failed: "Failed" + (detail.flatMap(failureReason).map { " · \($0)" } ?? "")
         case .workspacesCreated: detail ?? ""
@@ -1110,10 +1118,14 @@ package final class AppStore {
 }
 
 extension PaneModel {
-    /// Updates status, session and title from one of the agent's hook events.
+    /// The home folder, where paths an agent asks about start with `~`.
+    private static let home = PathKey.normalized(FileManager.default.homeDirectoryForCurrentUser)
+
+    /// Updates status, session, title and what the agent asks from one of its hook events.
     func apply(_ event: HookEvent) {
         isStarting = false
-        applyStatus(of: event)
+        let asks = event.agentStatus == .needsYou
+        applyStatus(of: event, ask: asks ? event.ask(root: PathKey.normalized(directory), home: Self.home) : nil)
         // What a subagent runs is not the agent's; its question set its own detail.
         if event.subagentID != nil { return }
         switch event.name {

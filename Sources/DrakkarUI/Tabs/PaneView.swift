@@ -57,6 +57,8 @@ package final class PaneView: Surface {
     private let name = TextLabel("", font: DesignTokens.Text.small.nsFont, color: Theme.Color.textPrimary)
     private let path = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let status = StatusWordView(diameter: Metrics.dotSmall)
+    /// `· Which database should the tests use? +2` after `needs you`: what the agent asks.
+    private let ask = TextLabel("", style: DesignTokens.Text.caption, color: Theme.Color.textMuted)
     private let content = FlippedView()
     private let exitStrip = ExitStrip()
     private let retiredStrip = RetiredStrip()
@@ -78,6 +80,7 @@ package final class PaneView: Surface {
         header.addSubview(name)
         header.addSubview(path)
         header.addSubview(status)
+        header.addSubview(ask)
         addSubview(header)
         addSubview(content)
         addSubview(exitStrip)
@@ -178,6 +181,9 @@ package final class PaneView: Surface {
         } else {
             self.status.isHidden = true
         }
+        let asked = isAgent && status == .needsYou ? pane.ask : nil
+        ask.isHidden = asked == nil
+        ask.stringValue = asked.map { "· " + $0.summary } ?? ""
         // The frame marks the focused split; a lone pane needs none (the 1pt inset stays, so nothing shifts).
         updateFrameMark()
         // A retired agent's strip stands in for the exit strip: its folder is gone, so it resumes elsewhere.
@@ -355,13 +361,20 @@ package final class PaneView: Surface {
         let nameWidth = name.fittingWidth
         header.place(name, x: x, height: height, width: nameWidth)
         x += nameWidth + DesignTokens.Space.s8 - PaneMetrics.headerSlack
+        let pathX = x + PaneMetrics.headerSlack
         var right = bounds.width - DesignTokens.Space.s12
         if !status.isHidden {
             let width = status.intrinsicContentSize.width
+            if !ask.isHidden {
+                // The path keeps its width; what the agent asks takes the rest, cut at the tail.
+                let room = right - width - DesignTokens.Space.s6 - (pathX + path.fittingWidth + DesignTokens.Space.s12)
+                let askWidth = max(0, min(ask.fittingWidth, room))
+                header.place(ask, x: right - askWidth, height: height, width: askWidth)
+                if askWidth > 0 { right -= askWidth + DesignTokens.Space.s6 - PaneMetrics.headerSlack }
+            }
             status.frame = NSRect(x: right - width, y: 0, width: width, height: height)
             right -= width + DesignTokens.Space.s12
         }
-        let pathX = x + PaneMetrics.headerSlack
         header.place(path, x: pathX, height: height, width: max(0, right - pathX))
     }
 

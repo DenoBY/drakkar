@@ -59,6 +59,8 @@ package struct HookEvent: Sendable, Hashable {
     package var transcript: URL?
     /// Tool of `PreToolUse`, `PostToolUse` and `PermissionRequest`.
     package var toolName: String?
+    /// What the tool is asked to do, from `tool_input`; `nil` when the event has none.
+    package var toolInput: ToolInput?
     /// Kind of a `Notification`, such as `permission_prompt` or `idle_prompt`.
     package var notificationType: String?
     /// Text of a `Notification` or an `Elicitation`.
@@ -101,6 +103,7 @@ package struct HookEvent: Sendable, Hashable {
         cwd: URL? = nil,
         transcript: URL? = nil,
         toolName: String? = nil,
+        toolInput: ToolInput? = nil,
         notificationType: String? = nil,
         message: String? = nil,
         error: String? = nil,
@@ -122,6 +125,7 @@ package struct HookEvent: Sendable, Hashable {
         self.cwd = cwd
         self.transcript = transcript
         self.toolName = toolName
+        self.toolInput = toolInput
         self.notificationType = notificationType
         self.message = message
         self.error = error
@@ -157,6 +161,7 @@ package struct HookEvent: Sendable, Hashable {
             cwd: raw.string("cwd").flatMap { URL(absolutePath: $0, isDirectory: true) },
             transcript: raw.string("transcript_path").flatMap { URL(absolutePath: $0, isDirectory: false) },
             toolName: raw.string("tool_name"),
+            toolInput: raw.input,
             notificationType: raw.string("notification_type"),
             message: raw.string("message"),
             error: raw.string("error"),
@@ -209,10 +214,12 @@ package struct HookEvent: Sendable, Hashable {
     /// How Claude Code's prompt of a finished background task starts.
     private static let taskNotificationTag = "<task-notification>"
 
-    /// Top-level string fields of the hook input, those of `tool_response` and the subagents of
-    /// `background_tasks`; other objects such as `tool_input` are not needed.
+    /// Top-level string fields of the hook input, what `tool_input` asks, the string fields of
+    /// `tool_response` and the subagents of `background_tasks`; other objects are not needed.
     private struct Raw: Decodable {
         var fields: [String: String] = [:]
+        /// `nil` when `tool_input` is absent or not an object.
+        var input: ToolInput?
         /// String fields of `tool_response`; empty when it is absent or not an object.
         var response: [String: String] = [:]
         /// Ids of the running or pending subagents of `background_tasks`; `nil` when it is absent.
@@ -224,6 +231,9 @@ package struct HookEvent: Sendable, Hashable {
                 if let value = input.lenient(String.self, key.stringValue) {
                     fields[key.stringValue] = value
                 }
+            }
+            if let toolInput = try? input.nestedContainer(keyedBy: AnyKey.self, forKey: AnyKey("tool_input")) {
+                self.input = ToolInput(toolInput)
             }
             // A `tool_response` of another shape, such as a string, only costs these fields.
             if let output = try? input.nestedContainer(keyedBy: AnyKey.self, forKey: AnyKey("tool_response")) {
@@ -260,12 +270,58 @@ package struct HookEvent: Sendable, Hashable {
         }
 
         /// Any JSON value, read only to move past it.
-        private struct Skipped: Decodable {
+        fileprivate struct Skipped: Decodable {
             init(from decoder: any Decoder) throws {}
         }
 
         func string(_ key: String) -> String? {
             fields[key]
+        }
+    }
+}
+
+extension HookEvent {
+    /// The fields of `tool_input` that tell what a tool is asked to do; the rest are not read.
+    package struct ToolInput: Sendable, Hashable {
+        /// The `question` of each of `questions`, as `AskUserQuestion` asks them.
+        package var questions: [String] = []
+        /// The shell command of `Bash`.
+        package var command: String?
+        /// `file_path`, or `notebook_path` of `NotebookEdit`.
+        package var filePath: String?
+        /// The address of `WebFetch`.
+        package var url: String?
+        /// The query of `WebSearch`.
+        package var query: String?
+
+        package init(
+            questions: [String] = [],
+            command: String? = nil,
+            filePath: String? = nil,
+            url: String? = nil,
+            query: String? = nil
+        ) {
+            self.questions = questions
+            self.command = command
+            self.filePath = filePath
+            self.url = url
+            self.query = query
+        }
+
+        fileprivate init(_ input: KeyedDecodingContainer<AnyKey>) {
+            command = input.lenient(String.self, "command")
+            filePath = input.lenient(String.self, "file_path") ?? input.lenient(String.self, "notebook_path")
+            url = input.lenient(String.self, "url")
+            query = input.lenient(String.self, "query")
+            guard var list = try? input.nestedUnkeyedContainer(forKey: AnyKey("questions")) else { return }
+            while !list.isAtEnd {
+                guard let entry = try? list.nestedContainer(keyedBy: AnyKey.self) else {
+                    // Skips an entry of another shape.
+                    _ = try? list.decode(Raw.Skipped.self)
+                    continue
+                }
+                if let question = entry.lenient(String.self, "question") { questions.append(question) }
+            }
         }
     }
 }

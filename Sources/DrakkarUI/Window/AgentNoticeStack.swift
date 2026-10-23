@@ -41,14 +41,22 @@ final class AgentNoticeStack {
             case .finished: .done
             case .failed: .error
             }
-        let view = NoticeView(
-            dot: dot,
-            title: notice.title,
-            detail: notice.body,
-            actionTitle: created ? "Show" : "Go to tab"
-        ) { [weak store] in
-            store?.openNotice(notice)
-        }
+        let open = NoticeLink(created ? "Show" : "Go to tab") { [weak store] in store?.openNotice(notice) }
+        // What the agent asks: the verb muted, then the question, command or path; two lines at most.
+        let view =
+            if let ask = notice.ask {
+                NoticeView(
+                    mark: .dot(dot),
+                    title: notice.title,
+                    detail: ask.summary,
+                    links: [open],
+                    detailStyle: ask.isCode ? DesignTokens.Text.monoSmall : DesignTokens.Text.small,
+                    detailLead: ask.verb.rawValue + " · ",
+                    detailLines: 2
+                )
+            } else {
+                NoticeView(dot: dot, title: notice.title, detail: notice.body, links: [open])
+            }
         view.pausesOnHover = true
         view.onClose = { [weak store] in store?.dismissNotice(id: notice.id) }
         return view

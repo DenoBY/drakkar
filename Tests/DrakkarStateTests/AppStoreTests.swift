@@ -210,7 +210,7 @@ struct ProjectStoreTests {
     @Test("Notification bodies are plain text")
     func bodyText() {
         #expect(AppStore.notificationBody(.finished, detail: nil) == "Finished")
-        #expect(AppStore.notificationBody(.needsYou, detail: "Bash") == "Waiting for your confirmation · Bash")
+        #expect(AppStore.notificationBody(.needsYou, detail: "Asks to run · make") == "Asks to run · make")
         #expect(AppStore.notificationBody(.needsYou, detail: nil) == "Waiting for your confirmation")
     }
 

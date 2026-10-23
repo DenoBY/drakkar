@@ -1,3 +1,4 @@
+import DrakkarCore
 import DrakkarServices
 import Foundation
 
@@ -13,4 +14,6 @@ package struct AgentNotice: Identifiable, Sendable, Hashable {
     package let title: String
     /// Second line, the body of the macOS notification.
     package let body: String
+    /// What the agent asks, which the second line tells, for a notice of an agent that needs the user.
+    package var ask: AgentAsk?
 }
