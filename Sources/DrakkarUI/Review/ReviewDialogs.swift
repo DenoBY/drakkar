@@ -280,7 +280,8 @@ private final class MergeDialog {
             rows.append((row, ReviewMetrics.commitRow))
         }
         if folds { rows.append((foldRow(), ReviewMetrics.commitRow)) }
-        summary.set(rows)
+        // Only the commits scroll when the dialog is short; the branches and Show fewer stay in place.
+        summary.set(rows, list: (1..<1 + shown.count, ReviewMetrics.foldedCommits))
     }
 
     /// `35 more commits  Show all`, or `40 commits  Show fewer` once open.
