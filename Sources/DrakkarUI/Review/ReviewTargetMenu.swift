@@ -11,7 +11,7 @@ import DrakkarState
 /// ↑↓ move, Return or a click picks, Esc or a click outside closes.
 final class ReviewTargetMenu: Surface, OverlayMenu {
     private let onPick: (WorkspaceModel) -> Void
-    private var rows: [TargetRow] = []
+    private var rows: [TargetMenuRow] = []
     private var highlighted: Int?
     private var onClose: (() -> Void)?
     private weak var host: OverlayHost?
@@ -54,17 +54,7 @@ final class ReviewTargetMenu: Surface, OverlayMenu {
             content.addSubview(label)
             y += Dims.targetHeaderHeight
         }
-        func row(_ workspace: WorkspaceModel, depth: Int, copyState: AgentCopyState? = nil) {
-            var look = ReviewTargetLook(workspace, in: project)
-            if workspace === current { look.useCounts(of: store) }
-            let row = TargetRow(
-                workspace: workspace,
-                look: look,
-                isCurrent: workspace === current,
-                copyState: copyState
-            )
-            row.indent = CGFloat(depth) * Dims.targetChildIndent
-            let height = copyState == nil ? Dims.targetRowHeight : Dims.targetCopyHeight
+        func add(_ row: TargetMenuRow, height: CGFloat) {
             row.frame = NSRect(x: padding, y: y, width: width, height: height)
             row.onHover = { [weak self, weak row] in
                 guard let self, let row, let index = self.rows.firstIndex(where: { $0 === row }) else { return }
@@ -78,17 +68,29 @@ final class ReviewTargetMenu: Surface, OverlayMenu {
             rows.append(row)
             y += height
         }
+        func row(_ workspace: WorkspaceModel, depth: Int) {
+            var look = ReviewTargetLook(workspace, in: project)
+            if workspace === current { look.useCounts(of: store) }
+            let row = TargetRow(workspace: workspace, look: look, isCurrent: workspace === current)
+            row.indent = CGFloat(depth) * Dims.targetChildIndent
+            add(row, height: Dims.targetRowHeight)
+        }
         func copies(under parent: WorkspaceModel, depth: Int) {
             let (shown, cleanLeftOut) = project.reviewCopies(under: parent, current: current)
-            for copy in shown { row(copy, depth: depth, copyState: project.copyState(of: copy) ?? .clean) }
+            for copy in shown {
+                add(
+                    CopyTargetRow(copy: copy, in: project, depth: depth, isCurrent: copy === current),
+                    height: Dims.targetCopyHeight
+                )
+            }
             guard cleanLeftOut > 0 else { return }
             let note = TextLabel(
                 "\(cleanLeftOut) clean \(cleanLeftOut == 1 ? "copy" : "copies") not listed",
                 style: DesignTokens.Text.caption,
                 color: Theme.Color.textMuted
             )
-            let left =
-                CGFloat(depth) * Dims.targetChildIndent + Dims.targetRowLeft + Dims.targetCopyIcon + Dims.targetCopyGap
+            // Under the copies' names.
+            let left = CGFloat(depth - 1) * Dims.targetChildIndent + SidebarGridMetrics.nameX(level: 1)
             note.frame = NSRect(
                 x: padding + left,
                 y: y + Dims.targetCopyNoteTop,
@@ -231,148 +233,27 @@ private final class MenuCaps: FlippedView {
     }
 }
 
-/// A target: status dot, name over its note and the `+N −M` chip, outlined in the accent on the current
-/// target.
-///
-/// An agent's copy is one line: ⑂, its name in mono and its state word.
-private final class TargetRow: Surface {
+/// A row of the target menu: highlighted by the pointer or the arrows, picks its target on click.
+private class TargetMenuRow: Surface {
     let workspace: WorkspaceModel
     let isCurrent: Bool
-    /// How far in a child workspace sits.
-    var indent: CGFloat = 0
     var onHover: (() -> Void)?
     var onPick: (() -> Void)?
     var isHighlighted = false {
-        didSet {
-            background = isHighlighted ? Theme.Color.surfaceSelected : nil
-            name.color = isHighlighted ? Theme.Color.textPrimary : Theme.Color.textBody
-        }
+        didSet { background = isHighlighted ? Theme.Color.surfaceSelected : nil }
     }
-    private let dot: StatusDotView
-    /// ⑂ in place of the dot on an agent's copy.
-    private let fork = IconView(.worktree, size: ReviewMetrics.targetCopyIcon)
-    private let isCopy: Bool
-    private let name: TextLabel
-    private let note: TextLabel
-    private let stat: Surface
-    private let counts = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
 
-    /// Creates the row of `workspace`.
-    ///
-    /// - Parameters:
-    ///   - workspace: The target the row picks.
-    ///   - look: Its name, note, dot and counts.
-    ///   - isCurrent: True for the review's target.
-    ///   - copyState: The state of an agent's copy, `nil` for the main checkout or a workspace.
-    init(
-        workspace: WorkspaceModel,
-        look: ReviewTargetLook,
-        isCurrent: Bool,
-        copyState: AgentCopyState? = nil
-    ) {
+    init(workspace: WorkspaceModel, isCurrent: Bool) {
         self.workspace = workspace
         self.isCurrent = isCurrent
-        isCopy = copyState != nil
-        dot = StatusDotView(look.dot, diameter: ReviewMetrics.targetDot)
-        let font = copyState == nil ? DesignTokens.Text.bodyStrong.nsFont : DesignTokens.Text.code.nsFont
-        name = TextLabel(look.name, font: font, color: Theme.Color.textBody)
-        if let copyState {
-            let (word, color) = Self.word(for: copyState)
-            note = TextLabel(word, style: DesignTokens.Text.caption, color: color)
-        } else {
-            note = TextLabel(look.note, style: DesignTokens.Text.caption, color: look.noteColor)
-        }
-        stat = Surface(
-            border: isCurrent ? Theme.Color.accent : Theme.Color.borderControl,
-            cornerRadius: DesignTokens.Radius.xs
-        )
         super.init(cornerRadius: DesignTokens.Radius.sm)
-        counts.attributedStringValue = look.counts(font: DesignTokens.Text.monoSmall.nsFont)
-        stat.addSubview(counts)
         showsPointingHand = true
         setAccessibilityRole(.menuItem)
-        setAccessibilityLabel("\(look.name), \(note.stringValue)")
-        dot.isHidden = isCopy
-        fork.isHidden = !isCopy
-        [dot, fork, name, note, stat].forEach(addSubview)
-    }
-
-    /// The state word of a copy and its colour, as at the end of its sidebar row.
-    private static func word(for state: AgentCopyState) -> (String, RGBA) {
-        switch state {
-        case .working: ("working", Theme.Color.statusWorking)
-        case .abandoned: ("abandoned", Theme.Color.statusWaiting)
-        case .unmerged: ("unmerged", Theme.Color.textMuted)
-        case .noAgentRunning: ("no agent running", Theme.Color.textMuted)
-        case .merged: ("merged", Theme.Color.textMuted)
-        case .clean: ("clean", Theme.Color.textMuted)
-        }
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) is not supported")
-    }
-
-    override func layout() {
-        super.layout()
-        typealias Dims = ReviewMetrics
-        let height = bounds.height
-        let dotSize = Dims.targetDot
-        let left = indent + Dims.targetRowLeft
-        dot.frame = NSRect(x: left, y: (height - dotSize) / 2, width: dotSize, height: dotSize)
-        let countsWidth = counts.fittingWidth
-        let statWidth = countsWidth + Dims.targetStatPadding * 2
-        let statX = bounds.width - Dims.targetRowRight - statWidth
-        stat.frame = NSRect(
-            x: statX,
-            y: (height - Dims.targetStatHeight) / 2,
-            width: statWidth,
-            height: Dims.targetStatHeight
-        )
-        let countsHeight = counts.fittingSize.height
-        counts.frame = NSRect(
-            x: Dims.targetStatPadding,
-            y: (Dims.targetStatHeight - countsHeight) / 2,
-            width: countsWidth,
-            height: countsHeight
-        )
-        if isCopy {
-            layoutCopy(left: left, statX: statX)
-            return
-        }
-        let textX = left + Dims.targetDot + Dims.targetRowGap
-        let textWidth = max(0, statX - Dims.targetRowGap - textX)
-        let nameHeight = name.fittingSize.height
-        let top = (height - nameHeight - Dims.targetNoteLine) / 2
-        name.frame = NSRect(x: textX, y: top, width: textWidth, height: nameHeight)
-        note.frame = NSRect(x: textX, y: top + nameHeight, width: textWidth, height: Dims.targetNoteLine)
-    }
-
-    /// ⑂, the name and its state word on one line; the word keeps its width, the name gives way.
-    private func layoutCopy(left: CGFloat, statX: CGFloat) {
-        typealias Dims = ReviewMetrics
-        let height = bounds.height
-        fork.frame = NSRect(
-            x: left,
-            y: (height - Dims.targetCopyIcon) / 2,
-            width: Dims.targetCopyIcon,
-            height: Dims.targetCopyIcon
-        )
-        let textX = left + Dims.targetCopyIcon + Dims.targetCopyGap
-        let right = statX - Dims.targetRowGap
-        let wordWidth = note.fittingWidth
-        let nameHeight = name.fittingSize.height
-        let nameWidth = min(name.fittingWidth, max(0, right - textX - Dims.targetCopyGap - wordWidth))
-        name.frame = NSRect(x: textX, y: (height - nameHeight) / 2, width: nameWidth, height: nameHeight)
-        let wordHeight = note.fittingSize.height
-        let wordX = textX + nameWidth + Dims.targetCopyGap
-        note.frame = NSRect(
-            x: wordX,
-            y: (height - wordHeight) / 2,
-            width: max(0, min(wordWidth, right - wordX)),
-            height: wordHeight
-        )
     }
 
     override func updateTrackingAreas() {
@@ -403,4 +284,97 @@ private final class TargetRow: Surface {
     }
 
     override func mouseDown(with event: NSEvent) {}
+}
+
+/// A target: status dot, name over its note and the `+N −M` chip, outlined in the accent on the current
+/// target.
+private final class TargetRow: TargetMenuRow {
+    /// How far in a child workspace sits.
+    var indent: CGFloat = 0
+    override var isHighlighted: Bool {
+        didSet { name.color = isHighlighted ? Theme.Color.textPrimary : Theme.Color.textBody }
+    }
+    private let dot: StatusDotView
+    private let name: TextLabel
+    private let note: TextLabel
+    private let stat: Surface
+    private let counts = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+
+    /// Creates the row of `workspace` with `look`, its name, note, dot and counts; `isCurrent` for the
+    /// review's target.
+    init(workspace: WorkspaceModel, look: ReviewTargetLook, isCurrent: Bool) {
+        dot = StatusDotView(look.dot, diameter: ReviewMetrics.targetDot)
+        name = TextLabel(look.name, font: DesignTokens.Text.bodyStrong.nsFont, color: Theme.Color.textBody)
+        note = TextLabel(look.note, style: DesignTokens.Text.caption, color: look.noteColor)
+        stat = Surface(
+            border: isCurrent ? Theme.Color.accent : Theme.Color.borderControl,
+            cornerRadius: DesignTokens.Radius.xs
+        )
+        super.init(workspace: workspace, isCurrent: isCurrent)
+        counts.attributedStringValue = look.counts(font: DesignTokens.Text.monoSmall.nsFont)
+        stat.addSubview(counts)
+        setAccessibilityLabel("\(look.name), \(look.note)")
+        [dot, name, note, stat].forEach(addSubview)
+    }
+
+    override func layout() {
+        super.layout()
+        typealias Dims = ReviewMetrics
+        let height = bounds.height
+        let dotSize = Dims.targetDot
+        let left = indent + Dims.targetRowLeft
+        dot.frame = NSRect(x: left, y: (height - dotSize) / 2, width: dotSize, height: dotSize)
+        let countsWidth = counts.fittingWidth
+        let statWidth = countsWidth + Dims.targetStatPadding * 2
+        let statX = bounds.width - Dims.targetRowRight - statWidth
+        stat.frame = NSRect(
+            x: statX,
+            y: (height - Dims.targetStatHeight) / 2,
+            width: statWidth,
+            height: Dims.targetStatHeight
+        )
+        let countsHeight = counts.fittingSize.height
+        counts.frame = NSRect(
+            x: Dims.targetStatPadding,
+            y: (Dims.targetStatHeight - countsHeight) / 2,
+            width: countsWidth,
+            height: countsHeight
+        )
+        let textX = left + Dims.targetDot + Dims.targetRowGap
+        let textWidth = max(0, statX - Dims.targetRowGap - textX)
+        let nameHeight = name.fittingSize.height
+        let top = (height - nameHeight - Dims.targetNoteLine) / 2
+        name.frame = NSRect(x: textX, y: top, width: textWidth, height: nameHeight)
+        note.frame = NSRect(x: textX, y: top + nameHeight, width: textWidth, height: Dims.targetNoteLine)
+    }
+}
+
+/// An agent's copy under its parent: the sidebar's row of the copy, its `⑂` under the parent's name.
+private final class CopyTargetRow: TargetMenuRow {
+    private let row = AgentCopyRow(level: 1, rightPadding: ReviewMetrics.targetRowRight)
+
+    /// Creates the row of `copy`, `depth` steps in: one under main or a top workspace.
+    init(copy: WorkspaceModel, in project: ProjectStore, depth: Int, isCurrent: Bool) {
+        super.init(workspace: copy, isCurrent: isCurrent)
+        row.depthIndent = CGFloat(depth - 1) * ReviewMetrics.targetChildIndent
+        row.show(
+            name: SubagentCopy.rowName(branch: copy.branch, madeOn: copy.markerBranch, folder: copy.folderName),
+            state: CopyStateDisplay(copy, in: project),
+            hint: nil
+        )
+        setAccessibilityLabel("\(row.accessibilityLabel() ?? ""), \(row.spokenState)")
+        addSubview(row)
+    }
+
+    override func layout() {
+        super.layout()
+        row.frame = bounds
+    }
+
+    // The menu row takes the clicks and the pointer, not the copy's row inside it.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        frame.contains(point) ? self : nil
+    }
+
+    override func accessibilityChildren() -> [Any]? { [] }
 }

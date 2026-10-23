@@ -103,7 +103,6 @@ final class CopyStateView: FlippedView {
         isUnseen = unseen
         dot.isHidden = false
         dot.ringColor = Theme.Color.statusIdle
-        word.use(DesignTokens.Text.caption)
         word.color = Theme.Color.textMuted
         showCounts(additions: 0, deletions: 0)
         style(display)
@@ -130,7 +129,7 @@ final class CopyStateView: FlippedView {
         case .workingWithChanges(let additions, let deletions):
             dot.style = .working
             showCounts(additions: additions, deletions: deletions)
-            showMono("working")
+            word.stringValue = "working"
         case .state(.abandoned):
             dot.style = .idle
             dot.ringColor = Theme.Color.statusWaiting
@@ -139,10 +138,10 @@ final class CopyStateView: FlippedView {
         case .state(.unmerged(let additions, let deletions)):
             dot.isHidden = true
             showCounts(additions: additions, deletions: deletions)
-            showMono("unmerged")
+            word.stringValue = "unmerged"
         case .agentFiles(let count):
             dot.isHidden = true
-            showMono(count == 1 ? "1 agent file" : "\(count) agent files")
+            word.stringValue = count == 1 ? "1 agent file" : "\(count) agent files"
         case .state(.noAgentRunning):
             dot.isHidden = true
             word.stringValue = "no agent running"
@@ -153,13 +152,6 @@ final class CopyStateView: FlippedView {
             dot.style = .idle
             word.stringValue = "clean"
         }
-    }
-
-    /// The word of a state with counts, in mono like them.
-    private func showMono(_ text: String) {
-        word.use(DesignTokens.Text.monoSmall)
-        word.color = Theme.Color.textMuted
-        word.stringValue = text
     }
 
     /// `+24 −3` in mono, green and red; none hides them.
@@ -349,8 +341,8 @@ final class WorktreeGroupRow: Surface, DepthIndented {
     }
 }
 
-/// One agent's copy under an open `⑂` row: icon, its name in mono (the branch of its own or the folder),
-/// state.
+/// One agent's copy under an open `⑂` row, or under its parent in Review's target list: icon, its name in
+/// mono (the branch of its own or the folder), state.
 final class AgentCopyRow: Surface, DepthIndented {
     var onOpen: (() -> Void)?
     var depthIndent: CGFloat = 0 {
@@ -365,10 +357,16 @@ final class AgentCopyRow: Surface, DepthIndented {
     private let icon = IconView(.worktree, size: WorktreeRowMetrics.iconSize)
     private let name: TextLabel
     private let state = CopyStateView()
+    private let level: Int
+    private let rightPadding: CGFloat
     /// The press began on this row as a plain click.
     private var isPressed = false
 
-    init() {
+    /// Creates a row whose `⑂` and name sit in the columns of grid level `level`, its state
+    /// `rightPadding` from the right edge.
+    init(level: Int = 2, rightPadding: CGFloat = SidebarGridMetrics.rightPadding) {
+        self.level = level
+        self.rightPadding = rightPadding
         let font = DesignTokens.Text.code.resized(to: WorktreeRowMetrics.nameFont)
         name = TextLabel("", font: font, color: Theme.Color.textBody)
         super.init(cornerRadius: DesignTokens.Radius.sm)
@@ -389,7 +387,7 @@ final class AgentCopyRow: Surface, DepthIndented {
     func show(
         name: String,
         state display: CopyStateDisplay,
-        hint: String,
+        hint: String?,
         stateHint: String? = nil,
         unseen: Bool = false
     ) {
@@ -400,23 +398,26 @@ final class AgentCopyRow: Surface, DepthIndented {
         needsLayout = true
     }
 
+    /// The state in words, as the row shows it: `working`, `+1  unmerged`.
+    var spokenState: String { state.spokenWord }
+
     override func layout() {
         super.layout()
         typealias Dims = WorktreeRowMetrics
         typealias Grid = SidebarGridMetrics
         let height = bounds.height
-        // Level 2, one step in from its group; level 3 under a tab.
+        // In the sidebar level 2, one step in from its group; level 3 under a tab.
         let indent = depthIndent + tabIndent
         icon.frame = NSRect(
-            x: indent + Grid.iconX(level: 2) + (Grid.iconColumn - Dims.iconSize) / 2,
+            x: indent + Grid.iconX(level: level) + (Grid.iconColumn - Dims.iconSize) / 2,
             y: (height - Dims.iconSize) / 2,
             width: Dims.iconSize,
             height: Dims.iconSize
         )
         let width = state.intrinsicContentSize.width
-        let right = bounds.width - Grid.rightPadding
+        let right = bounds.width - rightPadding
         state.frame = NSRect(x: right - width, y: 0, width: width, height: height)
-        let nameX = indent + Grid.nameX(level: 2)
+        let nameX = indent + Grid.nameX(level: level)
         place(name, x: nameX, height: height, width: max(0, right - width - Dims.gap - nameX))
     }
 

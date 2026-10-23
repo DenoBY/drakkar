@@ -43,6 +43,7 @@ enum AgentCopiesScenario {
             "Sources/DrakkarState/App/AppStore+Unseen.swift",
             "Sources/DrakkarState/Review/ProjectStore+ReviewTargets.swift",
             "Sources/DrakkarUI/Review/ReviewView.swift",
+            "Sources/DrakkarUI/Review/ReviewTargetMenu.swift",
             "Sources/DrakkarState/Agents/AppStore+AgentCopyFiles.swift",
         ).adding(Scenarios.tabs, Scenarios.newWorkspace, Scenarios.deleteWorkspace),
         summary:
@@ -133,6 +134,26 @@ enum AgentCopiesScenario {
             try ScenarioCheckFailure.requireEqual(project.mode, .review, "the mode")
             try s.check(project.unseenEvent == nil, "the copy seen in Review", got: "still unseen")
             try AgentStatusScenario.requireRings(0, in: window, s: s)
+        }
+
+        try await s.step("Click the Review target chip") {
+            try s.user.press(try s.ui.reviewTargetChip(in: window))
+        } expect: {
+            // The copy's row under main reads as in the sidebar: its name, then its counts and state.
+            let labels = s.ui.reviewTargets(in: window).compactMap { $0.accessibilityLabel() }
+            try s.check(labels.first?.hasPrefix("main, ") == true, "main first", got: "\(labels)")
+            let row = s.ui.reviewTargets(in: window).first { $0.accessibilityLabel()?.hasPrefix("\(name), ") == true }
+            let copyRow = try s.found(row, "the row of \(name) under main")
+            let label = copyRow.accessibilityLabel() ?? ""
+            try s.check(label.hasSuffix("unmerged") && label.contains("+"), "“\(name), +N  unmerged”", got: label)
+            try ScenarioCheckFailure.requireEqual(copyRow.frame.height, Metrics.subRowHeight, "the copy row's height")
+        }
+        await s.shot("review-targets", of: window)
+
+        try await s.step("Press Esc") {
+            s.user.pressInFocus("\u{1b}", [], in: window)
+        } expect: {
+            try s.check(s.ui.reviewTargets(in: window).isEmpty, "the list of targets closed", got: "still open")
         }
 
         try await s.step("Press ⌘1 (Workspaces)") {
