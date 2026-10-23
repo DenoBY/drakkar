@@ -168,6 +168,61 @@ func tallDialogScrollsBody() throws {
     #expect(shown.minY > 0)
 }
 
+/// A body that scrolls a list of its own, `needed` tall with all its rows and `shortest` with none.
+@MainActor
+private final class ListBody: NSView, DialogBody {
+    let needed: CGFloat
+    let shortest: CGFloat
+
+    init(needed: CGFloat, shortest: CGFloat) {
+        self.needed = needed
+        self.shortest = shortest
+        super.init(frame: .zero)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    var fitsShorterHeight: Bool { true }
+
+    func height(forWidth width: CGFloat) -> CGFloat { needed }
+
+    func shortestHeight(forWidth width: CGFloat) -> CGFloat { shortest }
+}
+
+@MainActor
+@Test("A dialog with a list grows to half the window, never below its shortest body, and fits a short list")
+func listDialogGrowsToHalfTheWindow() throws {
+    let window = NSWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 1400, height: 900),
+        styleMask: [.titled, .resizable],
+        backing: .buffered,
+        defer: true
+    )
+    window.isReleasedWhenClosed = false
+    let host = try #require(OverlayHost.of(window))
+    func cardHeight(needed: CGFloat, shortest: CGFloat) -> CGFloat {
+        let dialog = DialogView(
+            title: "Push",
+            width: 760,
+            body: ListBody(needed: needed, shortest: shortest),
+            hint: "",
+            buttons: [ChromeButton("Push", style: .primary)]
+        )
+        dialog.show(in: window)
+        defer { dialog.close() }
+        return dialog.frame.height
+    }
+    let chrome = cardHeight(needed: 0, shortest: 0)
+    #expect(cardHeight(needed: 8000, shortest: 180) == host.bounds.height / 2)
+    #expect(cardHeight(needed: 200, shortest: 180) == chrome + 200)
+    window.setContentSize(NSSize(width: 760, height: 420))
+    #expect(cardHeight(needed: 8000, shortest: 180) == chrome + 180)
+    #expect(cardHeight(needed: 8000, shortest: 1000) == host.bounds.height - 64)
+}
+
 /// A tall body whose text view, at the bottom in a box of its own, has the body as its delegate, as the
 /// Commit window's message does.
 @MainActor

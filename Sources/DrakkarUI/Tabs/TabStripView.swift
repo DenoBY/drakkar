@@ -643,7 +643,8 @@ package final class TabStripView: Surface {
                 item.glyph = "❯"
                 item.iconColor = Theme.Color.textMuted
             }
-            item.titleDot = tab.agentPane == nil ? nil : tab.status.dotStyle
+            // An unseen event gives the dot its colour; the ring stays on the strip's tab.
+            item.titleDot = tab.agentPane == nil ? nil : (project.unseenEvent(of: tab) ?? tab.status).dotStyle
             let panes = tab.orderedPanes.count
             item.detail = panes > 1 ? "\(panes) panes" : nil
             entries.append(.item(item))
@@ -819,7 +820,10 @@ private final class TabButton: Surface {
         super.init(background: isSelected ? Theme.Color.surfaceTerminal : nil)
         showsPointingHand = true
         dividers = [.right]
-        dot.style = tab.agentPane == nil ? .hidden : tab.status.dotStyle
+        let unseen = project.unseenEvent(of: tab)
+        dot.style = tab.agentPane == nil ? .hidden : (unseen ?? tab.status).dotStyle
+        // The ring draws in the gap around the dot, so the tab keeps its width when it goes.
+        dot.showsUnseenRing = unseen != nil
         dot.toolTip =
             tab.retirement?.note ?? tab.statusPane?.statusWord
         close.iconSize = StripMetrics.closeIcon
@@ -956,6 +960,21 @@ private final class TabButton: Surface {
         guard renameField == nil else { return }
         onSelect?()
         onPress?(event)
+    }
+
+    override func isAccessibilityElement() -> Bool { true }
+
+    override func accessibilityRole() -> NSAccessibility.Role? { .button }
+
+    override func accessibilityLabel() -> String? { name.stringValue }
+
+    override func isAccessibilitySelected() -> Bool { isSelected }
+
+    /// Opens the tab, as a click does.
+    override func accessibilityPerformPress() -> Bool {
+        guard renameField == nil, let onSelect else { return false }
+        onSelect()
+        return true
     }
 
     override func otherMouseUp(with event: NSEvent) {

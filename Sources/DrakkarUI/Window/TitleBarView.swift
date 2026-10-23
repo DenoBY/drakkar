@@ -8,6 +8,8 @@ private enum TitleBarMetrics {
     static let trafficLight: CGFloat = 12
     /// Sidebar toggle, "+" and the branch widget.
     static let button: CGFloat = 28
+    /// The branch widget at its widest: a longer name is cut in the middle.
+    static let branchMaxWidth: CGFloat = 360
     /// Gap between the Git log button and the branch widget.
     static let logGap: CGFloat = 8
     static let openIcon: CGFloat = 14
@@ -707,6 +709,8 @@ private final class LogButton: ChromeButton {
 }
 
 /// The branch widget: `⎇ main ↑2 ▾`; `⎇ main · merging ▾` while a merge or rebase waits.
+///
+/// A name too long for ``TitleBarMetrics/branchMaxWidth`` is cut in the middle and heads the tooltip whole.
 private final class BranchButton: ChromeButton {
     private static let hint = "Branch of the project in your main checkout"
     private let branchIcon = IconView(.branch, size: TitleBarMetrics.branchIcon, color: Theme.Color.statusRemote)
@@ -718,6 +722,7 @@ private final class BranchButton: ChromeButton {
         super.init(style: .secondary)
         toolTip = Self.hint
         setAccessibilityIdentifier(TitleBarView.branchIdentifier)
+        name.lineBreakMode = .byTruncatingMiddle
         [branchIcon, name, counts, chevron].forEach(addSubview)
     }
 
@@ -726,14 +731,17 @@ private final class BranchButton: ChromeButton {
     /// `upstreamHint` is the tooltip's second line: the counts in words, or why there are none.
     func show(branch: String, ahead: Int, behind: Int, upstreamHint: String?, operation: GitOperation?) {
         name.stringValue = branch
+        let hint: String
         if let operation {
             counts.stringValue = OperationText.branchState(operation)
             counts.color = Theme.Color.statusWaiting
-            toolTip = OperationText.branchHint(operation)
+            hint = OperationText.branchHint(operation)
         } else {
             counts.attributedStringValue = Self.counts(ahead: ahead, behind: behind)
-            toolTip = [Self.hint, upstreamHint].compactMap(\.self).joined(separator: "\n")
+            hint = [Self.hint, upstreamHint].compactMap(\.self).joined(separator: "\n")
         }
+        let isCut = otherWidth + name.fittingWidth > TitleBarMetrics.branchMaxWidth
+        toolTip = isCut ? branch + "\n" + hint : hint
         needsLayout = true
         needsDisplay = true
     }
@@ -754,12 +762,16 @@ private final class BranchButton: ChromeButton {
     }
 
     var fittingWidth: CGFloat {
+        ceil(min(otherWidth + name.fittingWidth, TitleBarMetrics.branchMaxWidth))
+    }
+
+    /// The width of all but the name: paddings, icon, counts and chevron.
+    private var otherWidth: CGFloat {
         typealias Dims = TitleBarMetrics
         var width =
-            DesignTokens.Space.s10 * 2 + Dims.branchIcon + DesignTokens.Space.s8 + name.fittingWidth
-            + DesignTokens.Space.s8 + Dims.chevron
+            DesignTokens.Space.s10 * 2 + Dims.branchIcon + DesignTokens.Space.s8 + DesignTokens.Space.s8 + Dims.chevron
         if !counts.stringValue.isEmpty { width += DesignTokens.Space.s8 + counts.fittingWidth }
-        return ceil(width)
+        return width
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -779,7 +791,7 @@ private final class BranchButton: ChromeButton {
         let iconSize = TitleBarMetrics.branchIcon
         branchIcon.frame = NSRect(x: x, y: (height - iconSize) / 2, width: iconSize, height: iconSize)
         x += iconSize + DesignTokens.Space.s8
-        let nameWidth = name.fittingWidth
+        let nameWidth = max(0, min(name.fittingWidth, bounds.width - otherWidth))
         place(name, x: x, height: height, width: nameWidth)
         x += nameWidth + DesignTokens.Space.s8
         if !counts.stringValue.isEmpty {

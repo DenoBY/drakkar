@@ -263,6 +263,16 @@ extension ScenarioContext {
         }
     }
 
+    /// Makes `window` fill its screen, as a user zooms it: room for a dialog to grow.
+    func useWholeScreen(_ window: NSWindow) async throws {
+        let screen = try found(window.screen?.visibleFrame, "the window's screen")
+        try await prepare("The user makes the window fill the screen, \(Int(screen.width))×\(Int(screen.height))") {
+            window.setFrame(screen, display: true)
+            window.contentView?.layoutSubtreeIfNeeded()
+            try check(window.frame == screen, "the window at \(screen.size)", got: "\(window.frame.size)")
+        }
+    }
+
     /// Fails unless `url`, symlinks resolved, lies inside the scenario's root: what the run writes must
     /// never land in the user's folders, even through a broken sandbox.
     func requireInsideRoot(_ url: URL, _ what: String) throws {

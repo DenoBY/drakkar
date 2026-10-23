@@ -78,7 +78,7 @@ struct SidebarGridTests {
         let state = laidOut(row).subviews.compactMap { $0 as? CopyStateView }.first
         let labels = state.map { frames(of: TextLabel.self, in: $0) } ?? []
         let origin = state?.frame.minX ?? 0
-        // The counts, then the word; `unmerged` in mono is a little wider than the column's word room.
+        // The counts, then the word.
         #expect(labels.count == 2)
         let countsEnd = labels.first.map { origin + $0.maxX } ?? 0
         let wordStart = labels.last.map { origin + $0.minX } ?? 0
@@ -88,6 +88,37 @@ struct SidebarGridTests {
             wordStart <= width - SidebarGridMetrics.rightPadding - SidebarGridMetrics.statusColumn + 7
                 + SidebarGridMetrics.dotGap
         )
+    }
+
+    @Test("A copy's state word is caption whatever the state holds; only +N −M is mono")
+    func wordFont() {
+        let caption = DesignTokens.Text.caption.nsFont
+        let mono = DesignTokens.Text.monoSmall.nsFont
+        let displays: [CopyStateDisplay] = [
+            .state(.working), .workingWithChanges(additions: 18, deletions: 2),
+            .state(.unmerged(additions: 24, deletions: 3)), .agentFiles(2), .state(.clean),
+        ]
+        for display in displays {
+            let state = CopyStateView()
+            state.show(display)
+            state.frame = NSRect(origin: .zero, size: state.intrinsicContentSize)
+            state.layoutSubtreeIfNeeded()
+            let labels = state.subviews.compactMap { $0 as? TextLabel }.filter { !$0.isHidden }
+            #expect(labels.last?.font == caption, "\(display)")
+            let counts = labels.dropLast().map { $0.attributedStringValue.attribute(.font, at: 0, effectiveRange: nil) }
+            #expect(counts.allSatisfy { $0 as? NSFont == mono }, "\(display)")
+        }
+    }
+
+    @Test("In Review's target list a copy's ⑂ sits at 30, its name at 52 and its state 8 from the right")
+    func targetListColumns() {
+        let row = AgentCopyRow(level: 1, rightPadding: 8)
+        row.show(name: "fix/flaky-stale-lock", state: .state(.working), hint: nil)
+        _ = laidOut(row)
+        #expect(frames(of: IconView.self, in: row).first?.minX == 30.5)
+        #expect(frames(of: TextLabel.self, in: row).first?.minX == 52)
+        let state = row.subviews.compactMap { $0 as? CopyStateView }.first
+        #expect(state?.frame.maxX == width - 8)
     }
 
     /// A tab of two panes, the first running `first`.

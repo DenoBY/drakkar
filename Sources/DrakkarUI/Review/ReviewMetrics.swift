@@ -78,11 +78,9 @@ enum ReviewMetrics {
     static let targetNoteLine: CGFloat = 16
     /// A child workspace sits one step in, `padding-left: 28px` against 8.
     static let targetChildIndent: CGFloat = 20
-    /// An agent's copy: one line, ⑂ 12 then 8 to its name; the clean-copies line under them.
-    static let targetCopyHeight: CGFloat = 36
-    static let targetCopyIcon: CGFloat = 12
-    static let targetCopyGap: CGFloat = 8
-    /// The clean-copies line: `padding: 2px 8px 6px 50px`, 16-point line.
+    /// An agent's copy: the sidebar's row of a copy, as tall; the clean-copies line under them.
+    static let targetCopyHeight: CGFloat = Metrics.subRowHeight
+    /// The clean-copies line: `padding: 2px 8px 6px 52px`, 16-point line.
     static let targetCopyNoteHeight: CGFloat = 24
     static let targetCopyNoteTop: CGFloat = 2
     /// The `+N −M` chip of a row: 24 tall, `padding: 0 6px`.

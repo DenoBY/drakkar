@@ -275,6 +275,10 @@ private final class PushBody: FlippedView, DialogBody {
         redirectHeight(width: width) + max(PushMetrics.splitHeight, listTop + listContentHeight) + 1
     }
 
+    func shortestHeight(forWidth width: CGFloat) -> CGFloat {
+        redirectHeight(width: width) + PushMetrics.splitHeight + 1
+    }
+
     /// Places the note at the top; returns where the commits start.
     private func layoutRedirect() -> CGFloat {
         let top = redirectHeight(width: bounds.width)
