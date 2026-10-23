@@ -33,6 +33,7 @@ enum FilesEditorScenario {
             "Sources/DrakkarUI/Components/TreeControls.swift",
             "Sources/DrakkarUI/Components/TreeActions.swift",
             "Sources/DrakkarUI/Components/ChangeMapScale.swift",
+            "Sources/DrakkarUI/Components/MouseReceiver.swift",
             "Sources/DrakkarState/TreeNavigation.swift",
         ),
         summary: "Files: the tree is the disk, the eye shows ignored; edit and ⌘S; ⌘P opens by name; ⇧⌘F opens a match"

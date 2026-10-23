@@ -672,13 +672,13 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
 
     override func mouseMoved(with event: NSEvent) {
         super.mouseMoved(with: event)
-        isMouseOverText = true
+        isMouseOverText = receivesMouse(at: event.locationInWindow)
         reportHover(flags: event.modifierFlags)
-        setTextCursor()
+        setTextCursor(at: event.locationInWindow)
     }
 
     override func cursorUpdate(with event: NSEvent) {
-        if !setTextCursor() { super.cursorUpdate(with: event) }
+        if !setTextCursor(at: event.locationInWindow) { super.cursorUpdate(with: event) }
     }
 
     override func flagsChanged(with event: NSEvent) {
@@ -690,12 +690,16 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
     ///
     /// NSTextView turns it into a crosshair while ⌥ is held, offering a column selection; here ⌥
     /// alone keeps the I-beam. ⌥-drag still selects a column, under the crosshair while it drags.
-    /// - Returns: False when the mouse is off the text, over a scroller or outside the view.
+    /// - Parameter windowPoint: The mouse in window coordinates; `nil` reads where it is now.
+    /// - Returns: False when the mouse is off the text, over a scroller, outside the view or over
+    ///   another view on top of it.
     @discardableResult
-    private func setTextCursor() -> Bool {
+    private func setTextCursor(at windowPoint: NSPoint? = nil) -> Bool {
         guard let window else { return false }
-        let point = convert(window.mouseLocationOutsideOfEventStream, from: nil)
-        guard rectClear(ofScrollersIn: visibleRect).contains(point) else { return false }
+        let windowPoint = windowPoint ?? window.mouseLocationOutsideOfEventStream
+        guard rectClear(ofScrollersIn: visibleRect).contains(convert(windowPoint, from: nil)),
+            receivesMouse(at: windowPoint)
+        else { return false }
         (definitionLink == nil ? NSCursor.iBeam : NSCursor.pointingHand).set()
         return true
     }

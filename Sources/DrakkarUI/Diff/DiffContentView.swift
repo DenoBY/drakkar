@@ -397,7 +397,7 @@ final class DiffContentView: NSView {
     }
 
     override func mouseMoved(with event: NSEvent) {
-        onMouse?(.moved, event)
+        onMouse?(receivesMouse(at: event.locationInWindow) ? .moved : .exited, event)
     }
 
     override func mouseExited(with event: NSEvent) {
