@@ -39,6 +39,7 @@ package struct BackgroundTaskCounts: Sendable, Hashable, Codable {
         for kind in kinds { self[kind] += 1 }
     }
 
+    /// The count of tasks of `kind`.
     package subscript(kind: BackgroundTaskKind) -> Int {
         get {
             switch kind {
@@ -61,6 +62,7 @@ package struct BackgroundTaskCounts: Sendable, Hashable, Codable {
     /// All the tasks, of every kind.
     package var total: Int { shells + monitors + workflows + others }
 
+    /// True when no task of any kind runs.
     package var isEmpty: Bool { total == 0 }
 
     /// The kinds with a task, in the order the status names them.

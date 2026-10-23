@@ -27,6 +27,10 @@ enum LogTableMetrics {
     static let chipIconGap: CGFloat = 4
     static let chipTwinOffset: CGFloat = 6
     static let chipGap: CGFloat = 8
+    /// The tag icon on its 24-point grid: the outline that parts a twin's icons and the hole.
+    static let tagGrid: CGFloat = 24
+    static let tagOutline: CGFloat = 2
+    static let tagHole = CGRect(x: 5.9, y: 5.9, width: 3.2, height: 3.2)
     /// Least name width a chip shortens to; shorter forms say nothing.
     static let chipMinimumText: CGFloat = 30
     /// Least subject width kept while chips can still shorten.
@@ -348,18 +352,18 @@ final class GitLogTable: NSView {
     /// Draws a filled `Icon.tag` with its hole, outlined in the row's background so a twin's icons part.
     private func drawTag(at origin: NSPoint, color: RGBA, background: RGBA) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
-        let grid: CGFloat = 24
-        let outline: CGFloat = 2
-        let hole = CGRect(x: 5.9, y: 5.9, width: 3.2, height: 3.2)
+        typealias Dims = LogTableMetrics
+        let grid = Dims.tagGrid
+        let hole = Dims.tagHole
         context.saveGState()
         context.translateBy(x: origin.x, y: origin.y)
-        context.scaleBy(x: LogTableMetrics.chipIcon / grid, y: LogTableMetrics.chipIcon / grid)
+        context.scaleBy(x: Dims.chipIcon / grid, y: Dims.chipIcon / grid)
         context.addPath(Icon.tag.path)
         context.setFillColor(color.nsColor.cgColor)
         context.fillPath()
         context.addPath(Icon.tag.path)
         context.setStrokeColor(background.nsColor.cgColor)
-        context.setLineWidth(outline)
+        context.setLineWidth(Dims.tagOutline)
         context.setLineJoin(.round)
         context.strokePath()
         context.setFillColor(background.nsColor.cgColor)
