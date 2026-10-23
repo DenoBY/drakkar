@@ -356,8 +356,8 @@ extension ProjectStore {
     /// workspaces from their parent's branch), agents' copies against their parent's branch, external
     /// worktrees against the main branch.
     ///
-    /// One `git diff --numstat` per copy; uncommitted files and unique commits of agents' copies are read
-    /// only by ``refreshBusy()``.
+    /// One `git diff --numstat` per copy; agents' copies also get what they hold read again
+    /// (``refreshWork(of:)``), what keeps them busy only by ``refreshBusy()``.
     func refreshCounts() async {
         for copy in copies where copy.availability == .present {
             await refreshCounts(of: copy)
@@ -372,6 +372,7 @@ extension ProjectStore {
             await forgetMergeIfMoved(copy)
         } else if let parentPath = agentWorktrees.first(where: { $0.value.contains { $0 === copy } })?.key {
             await updateCounts(of: copy, base: countBase(of: parentPath))
+            await refreshWork(of: copy)
             // A subagent's copy whose branch got merged into its parent is clean now.
             scheduleSubagentCopyChecks(of: [copy])
         } else if externalWorktrees.contains(where: { $0 === copy }) {
@@ -471,11 +472,21 @@ extension ProjectStore {
             var busy = reasons[PathKey.normalized(copy.path)] ?? []
             if !tabs(for: copy).isEmpty { busy.append(.drakkarTab) }
             copy.update(busy: busy, uncommitted: work.uncommitted, uniqueCommits: work.uniqueCommits)
-            if copy.copyState != nil {
-                copy.update(commitsAhead: work.commitsAhead, changesInParent: work.changesInParent)
-                copy.update(agentFileEdits: work.agentFileEdits)
-            }
+            if copy.copyState != nil { copy.update(agentWork: work) }
         }
+    }
+
+    /// Reads again what an agent's copy holds that its parent lacks, without what keeps it busy.
+    ///
+    /// Its parent's branch moving takes its commits in or leaves them out, whoever moved it: Merge,
+    /// an agent, or git in a terminal. Its row's state follows.
+    private func refreshWork(of copy: WorkspaceModel) async {
+        let work = await readWork(of: copy)
+        // Re-check after await: the copy may have been removed meanwhile.
+        guard copies.contains(where: { $0 === copy }) else { return }
+        copy.update(uncommitted: work.uncommitted)
+        copy.update(uniqueCommits: work.uniqueCommits)
+        copy.update(agentWork: work)
     }
 
     /// Checks which agents' copies hold work that quitting Drakkar would stop: a process its tabs run

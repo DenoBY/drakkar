@@ -175,10 +175,17 @@ extension ProjectStore {
                     folder: key,
                     gitdir: gitdirs[key].map(PathKey.normalized),
                     branch: copy.branch,
-                    base: workspaces.contains { $0 === copy } ? defaultBase(of: copy) : nil
+                    base: refreshBase(of: copy)
                 )
             }
         )
+    }
+
+    /// The branch whose move reads `copy` again: a workspace's default base, an agent's copy's parent's
+    /// branch; `nil` for external worktrees.
+    private func refreshBase(of copy: WorkspaceModel) -> String? {
+        if workspaces.contains(where: { $0 === copy }) { return defaultBase(of: copy) }
+        return agentWorktrees.first { $0.value.contains { $0 === copy } }.map { countBase(of: $0.key) }
     }
 
     /// Keeps a Location inside the repository out of the main checkout's status, Files and Open file:

@@ -251,14 +251,16 @@ package final class WorkspaceModel: Identifiable {
     package internal(set) var busyReasons: [BusyReason]?
     /// Files with uncommitted changes, nested worktrees left out, `nil` until read.
     ///
-    /// Agents' copies and external worktrees get it from ``ProjectStore/refreshBusy()``, workspaces an
-    /// agent made or that have children with their line counts; other workspaces never.
+    /// Agents' copies get it with their line counts and from ``ProjectStore/refreshBusy()``, external
+    /// worktrees from the latter, workspaces an agent made or that have children with their line counts;
+    /// other workspaces never.
     package internal(set) var uncommittedCount: Int?
     /// Commits of the branch that no other branch has; read on demand like ``uncommittedCount``.
     package internal(set) var uniqueCommits: Int?
     /// Commits of the branch that its base does not have; read with the line counts, `nil` until then.
     ///
-    /// An agent's copy gets it against its parent's branch from ``ProjectStore/refreshBusy()``.
+    /// An agent's copy gets it against its parent's branch, with its line counts and from
+    /// ``ProjectStore/refreshBusy()``.
     package internal(set) var commitsAhead: Int?
     /// True for an agent's copy whose commits ``commitsAhead`` counts are in its parent's branch as
     /// changes: squashed or cherry-picked there, so merging it would change no file.
@@ -442,6 +444,12 @@ package final class WorkspaceModel: Identifiable {
         if self.agentFileEdits != agentFileEdits { self.agentFileEdits = agentFileEdits }
     }
 
+    /// Takes the commits and agent-file edits an agent's copy holds against its parent.
+    func update(agentWork work: CopyWork) {
+        update(commitsAhead: work.commitsAhead, changesInParent: work.changesInParent)
+        update(agentFileEdits: work.agentFileEdits)
+    }
+
     /// Notes that a merge check saw the branch ahead of its parent's.
     func noteCommitsAhead() {
         wasAhead = true
@@ -451,10 +459,14 @@ package final class WorkspaceModel: Identifiable {
         if uncommittedCount != uncommitted { uncommittedCount = uncommitted }
     }
 
+    func update(uniqueCommits: Int?) {
+        if self.uniqueCommits != uniqueCommits { self.uniqueCommits = uniqueCommits }
+    }
+
     func update(busy: [BusyReason], uncommitted: Int?, uniqueCommits: Int?) {
         if busyReasons != busy { busyReasons = busy }
-        if uncommittedCount != uncommitted { uncommittedCount = uncommitted }
-        if self.uniqueCommits != uniqueCommits { self.uniqueCommits = uniqueCommits }
+        update(uncommitted: uncommitted)
+        update(uniqueCommits: uniqueCommits)
     }
 
     func rename(_ name: String?) {

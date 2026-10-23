@@ -39,7 +39,8 @@ nonisolated struct GitRefreshRouter: Sendable {
         var folder: String
         var gitdir: String?
         var branch: String?
-        /// The branch it is counted against: a child workspace's parent's, a linked workspace's base.
+        /// The branch it is counted against: a child workspace's parent's, a linked workspace's base, an
+        /// agent's copy's parent's.
         var base: String?
 
         init(folder: String, gitdir: String?, branch: String?, base: String? = nil) {

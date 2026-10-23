@@ -391,6 +391,67 @@ struct CleanCopiesTests {
         #expect(!(try await disk.git("branch", "--list", "feature/x", in: repo)).isEmpty)
     }
 
+    @Test("A copy whose branch a terminal merges into main is not unmerged after the refresh")
+    func mergedOutsideReadsAgain() async throws {
+        let disk = try await DiskWorkspaces()
+        let repo = disk.repo()
+        let project = await disk.open(repo)
+        let base = try await head(of: repo, disk: disk)
+        let first = try await disk.addClaudeCopy("agent-m1", base: base, in: repo)
+        let second = try await disk.addClaudeCopy("agent-m2", base: base, in: repo)
+        try disk.write("m1.txt", "m1\n", in: first)
+        try await disk.commitAll("first work", in: first)
+        try disk.write("m2.txt", "m2\n", in: second)
+        try await disk.commitAll("second work", in: second)
+        await project.refreshGit()
+        await project.refreshBusy()
+        let rows = project.agentWorktrees(of: project.main)
+        let firstRow = try #require(rows.first { $0.folderName == "agent-m1" })
+        let secondRow = try #require(rows.first { $0.folderName == "agent-m2" })
+        #expect(firstRow.copyState == .unmerged(additions: 1, deletions: 0))
+
+        try await disk.git("merge", "--no-ff", "--quiet", "--no-edit", "worktree-agent-m1", in: repo)
+        await project.refreshGit()
+        #expect(firstRow.copyState == .clean)
+        #expect(secondRow.copyState == .unmerged(additions: 1, deletions: 0))
+
+        try await disk.git("merge", "--no-ff", "--quiet", "--no-edit", "worktree-agent-m2", in: repo)
+        await project.refreshGit()
+        #expect(firstRow.copyState == .clean)
+        #expect(secondRow.copyState == .clean)
+    }
+
+    @Test("A copy of a workspace is read again when the workspace's branch takes it in from a terminal")
+    func mergedIntoWorkspaceOutsideReadsAgain() async throws {
+        let disk = try await DiskWorkspaces()
+        let repo = disk.repo()
+        let project = await disk.open(repo)
+        let workspace = try await disk.newWorkspace(in: project)
+        let branch = try #require(workspace.branch)
+        let copy = workspace.path.appending(path: ".claude/worktrees/agent-w1", directoryHint: .isDirectory)
+        try await disk.git(
+            "worktree",
+            "add",
+            "--quiet",
+            "-b",
+            "drakkar/agent-w1",
+            copy.path(percentEncoded: false),
+            in: workspace.path
+        )
+        try disk.write("w1.txt", "w1\n", in: copy)
+        try await disk.commitAll("copy work", in: copy)
+        await project.refreshGit()
+        await project.refreshBusy()
+        let row = try #require(project.agentWorktrees(of: workspace).first)
+        #expect(row.copyState == .unmerged(additions: 1, deletions: 0))
+
+        try await disk.git("merge", "--no-ff", "--quiet", "--no-edit", "drakkar/agent-w1", in: workspace.path)
+        await project.refreshGit(
+            .paths([repo.appending(path: ".git/refs/heads/\(branch)").path(percentEncoded: false)])
+        )
+        #expect(row.copyState == .clean)
+    }
+
     @Test("A copy with unmerged work reads working while its agent runs, and unmerged again once it stopped")
     func workingOverUnmerged() async throws {
         let disk = try await DiskWorkspaces()
