@@ -613,19 +613,25 @@ package final class TabStripView: Surface {
         menu.show(in: window, anchor: anchor, placement: .belowTrailing) { [weak button] in button?.isOn = false }
     }
 
-    /// The ▾ of a strip that scrolls: every tab in strip order, the active one highlighted; 1–9 pick
-    /// the first nine while it is open.
+    /// A row of the ▾ of a strip that scrolls; the mouse, ↑↓ and ↵ pick it, a digit does not.
+    static func allTabsRow(_ title: String, isCurrent: Bool, pick: @escaping () -> Void) -> MenuItem {
+        var item = MenuItem(title, action: pick)
+        item.isCurrent = isCurrent
+        return item
+    }
+
+    /// The ▾ of a strip that scrolls: every tab in strip order, the active one highlighted.
     package func showAllTabsMenu() {
         guard let project, let window else { return }
         var entries: [MenuEntry] = [.header("TABS", trailing: project.project.name)]
-        for (index, tab) in project.openTabs.enumerated() {
-            let key = index < 9 ? String(index + 1) : nil
-            var item = MenuItem(project.title(of: tab), key: key) { [weak self, weak project, weak tab] in
+        for tab in project.openTabs {
+            let pick = { [weak self, weak project, weak tab] in
                 guard let project, let tab else { return }
                 project.activate(tab)
                 // ↵ right away picks the active tab, which the wheel may have taken out of sight.
                 self?.revealActive()
             }
+            var item = Self.allTabsRow(project.title(of: tab), isCurrent: tab.id == project.activeTabID, pick: pick)
             switch tab.content {
             case .custom(let content):
                 item.glyph = content.glyph
@@ -640,8 +646,6 @@ package final class TabStripView: Surface {
             item.titleDot = tab.agentPane == nil ? nil : tab.status.dotStyle
             let panes = tab.orderedPanes.count
             item.detail = panes > 1 ? "\(panes) panes" : nil
-            item.accessKey = key?.first
-            item.isCurrent = tab.id == project.activeTabID
             entries.append(.item(item))
         }
         overflowButton.isOn = true
