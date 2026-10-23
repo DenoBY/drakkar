@@ -15,6 +15,8 @@ package enum SessionEnvironment {
     private static let userPrefixes = ["CLAUDE_CODE_USE_"]
     private static let userNames: Set<String> = ["CLAUDE_CODE_OAUTH_TOKEN"]
 
+    /// Removes a foreign Claude Code session's and a workspace's variables from `environment`.
+    ///
     /// - Returns: `environment` without the variables of a foreign Claude Code session and of a workspace.
     package static func cleaned(_ environment: [String: String]) -> [String: String] {
         environment.filter { !isForeign($0.key) }
