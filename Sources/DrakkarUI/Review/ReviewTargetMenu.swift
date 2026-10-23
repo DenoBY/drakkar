@@ -184,9 +184,16 @@ final class ReviewTargetMenu: Surface, OverlayMenu {
 
     // MARK: - Keyboard
 
+    private static let escapeKey: UInt16 = 53
+
     override var acceptsFirstResponder: Bool { true }
 
     override func keyDown(with event: NSEvent) {
+        // By its key code, as PopupMenu does: AppKit turns Esc into cancelOperation only while the app is active.
+        if event.keyCode == Self.escapeKey {
+            close()
+            return
+        }
         switch event.specialKey {
         case .downArrow?:
             highlight(((highlighted ?? -1) + 1) % max(rows.count, 1))

@@ -1,5 +1,7 @@
 import AppKit
 import DrakkarCore
+import DrakkarState
+import DrakkarUI
 import Foundation
 
 /// An end-to-end scenario: steps a user takes in the real app, each checked before the next.
@@ -126,8 +128,25 @@ final class ScenarioContext {
     /// The request is `shots/<n>-<name>.request` holding the window number, the picture
     /// `shots/<n>-<name>.png`, or `shots/<n>-<name>.failed` with screencapture's error. Only that window
     /// is taken, never the screen.
+    ///
+    /// The picture leaves the app as it found it: the notices in `window` keep the time they had left, and
+    /// the window the user looked at is still the one they look at, as when no picture is taken.
     func shot(_ name: String, of window: NSWindow?) async {
         guard takesShots else { return }
+        let notices = window?.contentView.map(UIProbe.subtree)?.compactMap { $0 as? NoticeView } ?? []
+        // A slow picture would outlast them, and the next step would miss what the user saw.
+        let held = notices.filter { $0.pauseCountdown() }
+        let store = app.store
+        let looked = (isActive: store.isActive, keyWindowID: store.keyWindowID)
+        await takePicture(name, of: window)
+        // The window comes in front for the picture: the app may resign active on the way, and the next
+        // notice would go to macOS instead of the window.
+        if store.isActive != looked.isActive { store.isActive = looked.isActive }
+        if store.keyWindowID != looked.keyWindowID { store.keyWindowID = looked.keyWindowID }
+        for notice in held { notice.resumeCountdown() }
+    }
+
+    private func takePicture(_ name: String, of window: NSWindow?) async {
         shots += 1
         let stem = ScenarioShot.stem(index: shots, name: name)
         let index = recorder.begin("Screenshot \(stem)", kind: .shot)
