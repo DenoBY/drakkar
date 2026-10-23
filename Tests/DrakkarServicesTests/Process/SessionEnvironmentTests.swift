@@ -22,4 +22,13 @@ struct SessionEnvironmentTests {
             ]
         )
     }
+
+    @Test("drops a workspace's block of ports, so a workspace without one never shares it")
+    func dropsWorkspacePorts() {
+        let environment = [
+            "PORT": "41000", "DRAKKAR_PORT_BASE": "41000", "DRAKKAR_PORT_COUNT": "10",
+            "DRAKKAR_WORKSPACE": "ws-1", "PATH": "/usr/bin",
+        ]
+        #expect(SessionEnvironment.cleaned(environment) == ["DRAKKAR_WORKSPACE": "ws-1", "PATH": "/usr/bin"])
+    }
 }
