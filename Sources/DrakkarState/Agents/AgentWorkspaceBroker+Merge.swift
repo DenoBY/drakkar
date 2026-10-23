@@ -60,6 +60,10 @@ extension AgentWorkspaceBroker {
     /// The answer to `merge_workspace`: what happened, then what the agent can do next.
     static func text(of merge: AgentMerge) -> String {
         let name = merge.workspace
+        let minutes = Int(TrashKeeper.undoWindow.components.seconds / 60)
+        let goes =
+            " Drakkar deletes it on its own once its agents stop working; Undo for "
+            + ReviewNaming.plural(minutes, "minute", "minutes") + "."
         let target = merge.target
         var lines: [String] = []
         switch merge.outcome {
@@ -76,6 +80,7 @@ extension AgentWorkspaceBroker {
                 "Merged \(name) into \(target): " + ReviewNaming.plural(commits, "commit", "commits") + ", "
                     + ReviewNaming.plural(files, "file", "files") + "."
                     + (merge.deletesAfterTurn ? " Deleted when this turn ends." : "")
+                    + (merge.deletesByItself ? goes : "")
             )
         case .alreadyMerged:
             lines.append(

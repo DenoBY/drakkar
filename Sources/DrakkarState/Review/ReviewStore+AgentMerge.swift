@@ -107,6 +107,8 @@ struct AgentMerge {
     var deleted = false
     /// True when the workspace is the caller's own and goes once the caller's turn ends.
     var deletesAfterTurn = false
+    /// True when Drakkar removes the merged workspace by itself: an agent asked for it and no Delete was.
+    var deletesByItself = false
     /// Why the workspace stayed although Delete was asked for.
     var kept: String?
     /// The stash commit the target's uncommitted changes stay in.
@@ -227,6 +229,9 @@ extension ReviewStore {
             deferredDeletes[caller] = DeferredDelete(facts: agreed, tabs: tabs)
             report.deletesAfterTurn = true
         }
+        // An agent's workspace goes once merged and idle (``ProjectStore/scheduleMergeChecks(after:)``).
+        report.deletesByItself =
+            !deleteAfter && workspace.createdBy == .agent && report.outcome.isMerged && !report.deleted
         return report
     }
 

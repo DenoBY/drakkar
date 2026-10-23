@@ -724,4 +724,35 @@ struct MergeWorkspaceToolTests {
         #expect(childAgent.directory == fixture.workspace.path)
         #expect(fixture.project.tabs(for: fixture.workspace).contains { $0 === childTab })
     }
+
+    @Test("Merged without delete, an agent's workspace is said to go by itself; the user's is not")
+    func agentWorkspaceGoesByItself() async throws {
+        let fixture = try await fixture()
+        let user = await merge(fixture, ["workspace": .string(fixture.name)])
+        #expect(!user.isError, "\(user.text)")
+        #expect(!user.text.contains("deletes it on its own"))
+
+        let task: LSPAny = ["task": "Do the form", "name": "form", "type": "feature"]
+        let made = await fixture.broker.call(
+            tool: DrakkarMCPTools.createWorkspaces,
+            arguments: ["tasks": [task]],
+            agentID: fixture.ownAgent
+        )
+        #expect(!made.isError, "\(made.text)")
+        #expect(await eventuallyOnDisk { fixture.project.creatingWorkspaces.isEmpty })
+        let child = try #require(fixture.project.children(of: fixture.workspace).first)
+        try fixture.disk.write("form.txt", "form\n", in: child.path)
+        try await fixture.disk.commitAll("form", in: child.path)
+        await refresh(fixture.project)
+        let childAgent = try #require(fixture.project.tabs(for: child).first?.agentPane)
+        fixture.disk.app.handle(HookEvent(name: .stop, sessionID: "child", agentID: childAgent.agentID))
+
+        let result = await merge(
+            fixture,
+            ["workspace": .string(fixture.project.toolName(of: child))],
+            by: fixture.ownAgent
+        )
+        #expect(!result.isError, "\(result.text)")
+        #expect(result.text.contains("Drakkar deletes it on its own once its agents stop working; Undo for 2 minutes."))
+    }
 }
