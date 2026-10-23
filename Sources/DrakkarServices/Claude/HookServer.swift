@@ -93,6 +93,12 @@ package protocol HookServer: Sendable {
     /// Only replies to `SessionStart` carry it; every other event still gets an empty reply.
     func provideSessionContext(_ provider: @escaping SessionContextProvider) async
 
+    /// Sets where the edit scope of a workspace's agent comes from.
+    ///
+    /// A `PreToolUse` of a file-editing tool then waits for it, and its reply refuses a file outside
+    /// the scope (``EditGuard``); until then, and for an agent without a scope, the reply is empty.
+    func provideEditScopes(_ provider: @escaping EditScopeProvider) async
+
     /// Sets who answers the MCP tools at `HookEndpoint.mcpURL`; until then calls say to wait.
     func provideMCPTools(_ handler: any MCPToolHandler) async
 
@@ -122,6 +128,9 @@ extension HookServer {
 
     /// A server no hook script reaches, such as a fake in a harness, has no copies to fill.
     package func provideAgentCopyFiles(_ provider: @escaping AgentCopyFilesProvider) async {}
+
+    /// A server no agent's hooks reach, such as a fake in a harness, has no edits to refuse.
+    package func provideEditScopes(_ provider: @escaping EditScopeProvider) async {}
 }
 
 /// Why the hook server is not running.
@@ -133,9 +142,10 @@ package enum HookServerError: Error, Sendable, Hashable {
 ///
 /// A request is accepted only with the token in `X-Drakkar-Token`, so other local processes cannot
 /// fake agent status or call tools. `POST /hook` takes hook events: every one gets an empty reply,
-/// Drakkar watches and never decides, except `SessionStart`: its reply may carry context for
-/// Claude, such as the other repositories of a linked workspace. `POST /mcp` is Drakkar's MCP
-/// server (Streamable HTTP, plain JSON replies, no session); `GET /mcp` gets 405, as there is no
+/// Drakkar watches and never decides, except `SessionStart`, whose reply may carry context for
+/// Claude, such as the other repositories of a linked workspace, and a `PreToolUse` of a file-editing
+/// tool, whose reply refuses a file outside the workspace of the agent (``EditGuard``). `POST /mcp`
+/// is Drakkar's MCP server (Streamable HTTP, plain JSON replies, no session); `GET /mcp` gets 405, as there is no
 /// stream of server messages. `POST /statusline` takes the status line input of an agent and answers
 /// with Drakkar's line as plain text.
 ///
@@ -163,6 +173,7 @@ package actor LocalHookServer: HookServer {
     private let slots: ConnectionSlots
     private let longSlots: ConnectionSlots
     private let contexts = SessionContextSource()
+    private let editScopes = EditScopeSource()
     private let mcpTools = MCPToolSource()
     private let statusLines = StatusLineSource()
     private let flowChecks = FlowCheckSource()
@@ -275,6 +286,7 @@ package actor LocalHookServer: HookServer {
             continuation: continuation,
             unexpandedMCPHeaders: unexpandedSink,
             contexts: contexts,
+            editScopes: editScopes,
             statusLines: statusLines,
             flowChecks: flowChecks,
             agentCopies: agentCopies,
@@ -307,6 +319,10 @@ package actor LocalHookServer: HookServer {
 
     package func provideSessionContext(_ provider: @escaping SessionContextProvider) {
         contexts.set(provider)
+    }
+
+    package func provideEditScopes(_ provider: @escaping EditScopeProvider) async {
+        editScopes.set(provider)
     }
 
     package func provideMCPTools(_ handler: any MCPToolHandler) {
@@ -446,6 +462,7 @@ struct RequestHandler: Sendable {
     let continuation: AsyncStream<HookEvent>.Continuation
     let unexpandedMCPHeaders: AsyncStream<Void>.Continuation
     let contexts: SessionContextSource
+    let editScopes: EditScopeSource
     let statusLines: StatusLineSource
     let flowChecks: FlowCheckSource
     let agentCopies: AgentCopySource
@@ -462,6 +479,8 @@ struct RequestHandler: Sendable {
         /// A session or subagent started in the pane `agentID` (`event` is `.sessionStart` or
         /// `.subagentStart`); the reply may carry context for it.
         case sessionStart(agentID: String, event: HookEvent.Name)
+        /// A file-editing tool is about to run in the pane `agentID`; the reply may refuse it.
+        case editGuard(agentID: String, body: Data)
         /// An MCP message; ``MCPResponder`` answers it, which may take as long as creating worktrees.
         case mcp(HTTPRequest)
         /// The status line input of the pane `agentID`; the reply is Drakkar's line.
@@ -524,16 +543,24 @@ struct RequestHandler: Sendable {
             var event = try HookEvent(json: request.body, agentID: agent)
             event.receivedAt = Date()
             continuation.yield(event)
-            if let agent, contexts.isSet {
-                switch event.name {
-                case .sessionStart, .subagentStart: return .sessionStart(agentID: agent, event: event.name)
-                default: break
-                }
-            }
-            return .status(.ok)
+            return reply(to: event, body: request.body)
         } catch {
             Self.log.error("Unreadable hook event: \(String(describing: error), privacy: .public)")
             return .status(.badRequest)
+        }
+    }
+
+    /// The reply to a published hook event: context for a starting session, a check of a file edit,
+    /// an empty reply for the rest.
+    private func reply(to event: HookEvent, body: Data) -> Reply {
+        guard let agent = event.agentID else { return .status(.ok) }
+        switch event.name {
+        case .sessionStart where contexts.isSet, .subagentStart where contexts.isSet:
+            return .sessionStart(agentID: agent, event: event.name)
+        case .preToolUse where editScopes.isSet && EditGuard.checks(event):
+            return .editGuard(agentID: agent, body: body)
+        default:
+            return .status(.ok)
         }
     }
 
@@ -842,6 +869,11 @@ private final class HookConnection: Sendable {
             Task {
                 let reply = await handler.sessionStartResponse(agentID: agentID, event: event)
                 self.respond(reply)
+            }
+        case .editGuard(let agentID, let body):
+            let source = handler.editScopes
+            Task {
+                self.respond(await source.response(agentID: agentID, body: body))
             }
         case .statusLine(let agentID, let status):
             let source = handler.statusLines

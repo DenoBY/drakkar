@@ -29,6 +29,7 @@ enum Scenarios {
         ("merge-tool", MergeToolScenario.scenario),
         ("agent-status", AgentStatusScenario.scenario),
         ("tools-notice", ToolsNoticeScenario.scenario),
+        ("edit-scope", EditScopeScenario.scenario),
         ("push-many", PushManyScenario.scenario),
         ("commit", CommitScenario.scenario),
         ("merge-many", MergeManyScenario.scenario),
@@ -225,6 +226,10 @@ enum FakeClaude {
     static let banner = "Fake claude is ready"
     /// Its answer to every line typed to it.
     static let reply = "Fake claude: done."
+    /// What `edit <tool> <path>` prints when Drakkar's hook let the edit through.
+    static let editAllowed = "Edit allowed."
+    /// The start of what `edit <tool> <path>` prints when Drakkar's hook refused the edit; the reason follows.
+    static let editRefused = "Edit refused: Drakkar refused this edit:"
 }
 
 extension ScenarioContext {

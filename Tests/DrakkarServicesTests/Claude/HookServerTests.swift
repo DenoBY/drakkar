@@ -266,6 +266,37 @@ struct HookServerTests {
         await server.stop()
     }
 
+    @Test("PreToolUse of an edit outside a pane's workspace is refused; main's agent and other tools get empty replies")
+    func editGuard() async throws {
+        let server = LocalHookServer(token: "t0k")
+        let endpoint = try await server.start()
+        await server.provideEditScopes { agentID in
+            guard agentID == "in-workspace" else { return nil }
+            let folder = URL(filePath: "/worktrees/drakkar/ws-3", directoryHint: .isDirectory)
+            return AgentEditScope(name: "ws-3", folders: [folder])
+        }
+        func edit(_ path: String, tool: String = "Edit") -> Data {
+            Data(
+                #"{"hook_event_name":"PreToolUse","session_id":"s-1","cwd":"/worktrees/drakkar/ws-3","tool_name":"\#(tool)","tool_input":{"file_path":"\#(path)"}}"#
+                    .utf8
+            )
+        }
+        let outside = edit("/projects/drakkar/Package.swift")
+
+        let (status, reply) = try await post(outside, to: endpoint, token: "t0k", agent: "in-workspace")
+        #expect(status == 200)
+        let json = try #require(try JSONSerialization.jsonObject(with: reply) as? [String: Any])
+        let output = try #require(json["hookSpecificOutput"] as? [String: String])
+        #expect(output["permissionDecision"] == "deny")
+        #expect(await nextEvent(of: server)?.name == .preToolUse)
+
+        #expect(try await post(edit("Sources/a.swift"), to: endpoint, token: "t0k", agent: "in-workspace").1.isEmpty)
+        #expect(try await post(outside, to: endpoint, token: "t0k", agent: "main-agent").1.isEmpty)
+        let bash = edit("/projects/drakkar/Package.swift", tool: "Bash")
+        #expect(try await post(bash, to: endpoint, token: "t0k", agent: "in-workspace").1.isEmpty)
+        await server.stop()
+    }
+
     @Test("SessionStart of any source and SubagentStart get the context under their own event name")
     func contextForEverySource() async throws {
         let server = LocalHookServer(token: "t0k")

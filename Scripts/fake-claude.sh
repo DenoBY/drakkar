@@ -8,11 +8,37 @@
 # with the pane's DRAKKAR_HOOK_URL, DRAKKAR_TOKEN and DRAKKAR_AGENT_ID, as
 # claude does, and prints the tool's text.
 #
-# The scenarios look for these two texts (FakeClaude in
+# A line `edit <tool> <path>` sends the PreToolUse hook of that file-editing
+# tool to DRAKKAR_HOOK_URL, as claude's hook does, and prints `Edit allowed.`
+# or `Edit refused: <reason>`.
+#
+# The scenarios look for these texts (FakeClaude in
 # Sources/Drakkar/Debug/Scenarios/Scenarios.swift); change both together.
+session=fake
+previous=
+for argument in "$@"; do
+    [ "$previous" = --session-id ] && session=$argument
+    previous=$argument
+done
 printf '\033[38;5;173m*\033[0m Fake claude is ready\n> '
 while IFS= read -r line; do
     case $line in
+    "edit "*)
+        rest=${line#edit }
+        tool=${rest%% *}
+        file=${rest#"$tool" }
+        body=$(printf '{"hook_event_name":"PreToolUse","session_id":"%s","cwd":"%s","tool_name":"%s","tool_input":{"file_path":"%s"}}' \
+            "$session" "$PWD" "$tool" "$file")
+        reason=$(printf 'X-Drakkar-Token: %s\nX-Drakkar-Agent: %s\n' "${DRAKKAR_TOKEN:-}" "${DRAKKAR_AGENT_ID:-}" |
+            /usr/bin/curl -s -X POST -H 'Content-Type: application/json' -H @- --data "$body" "${DRAKKAR_HOOK_URL:-}" |
+            /usr/bin/plutil -extract hookSpecificOutput.permissionDecisionReason raw -o - - 2>/dev/null)
+        if [ -n "$reason" ]; then
+            printf 'Edit refused: %s\n' "$reason"
+        else
+            printf 'Edit allowed.\n'
+        fi
+        printf 'Fake claude: done.\n> '
+        ;;
     "mcp "*)
         rest=${line#mcp }
         tool=${rest%% *}

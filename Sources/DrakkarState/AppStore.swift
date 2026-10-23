@@ -193,6 +193,9 @@ package final class AppStore {
         await services.hookServer.provideSessionContext { [weak self] agentID, event in
             await self?.sessionStartContext(forAgent: agentID, event: event)
         }
+        await services.hookServer.provideEditScopes { [weak self] agentID in
+            await self?.editScope(ofAgent: agentID)
+        }
         await services.hookServer.provideMCPTools(DrakkarTools(app: self))
         await services.hookServer.provideStatusLine { [weak self] agentID, status in
             await self?.statusLine(status, fromAgent: agentID) ?? ""

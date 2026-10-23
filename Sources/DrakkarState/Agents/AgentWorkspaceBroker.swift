@@ -34,6 +34,11 @@ final class AgentWorkspaceBroker: MCPToolHandler {
         if let branch = workspace.branch { place += " on branch \(branch)" }
         lines.append(place + " (folder \(WorkspaceEnvironment.path(of: workspace.path))).")
         if !workspace.isMain {
+            let own = ([workspace.path] + info.linked.map(\.worktree)).map(WorkspaceEnvironment.path(of:))
+            lines.append(
+                "Edit only files in \(own.joined(separator: ", ")); the main checkout and other workspaces are "
+                    + "read-only from here."
+            )
             let parent = project.parentWorkspace(of: workspace) ?? project.main
             let parentBranch = parent.branch.map { " on branch \($0)" } ?? ""
             lines.append("Its parent is \(describe(parent, in: project))\(parentBranch); merges go there.")
