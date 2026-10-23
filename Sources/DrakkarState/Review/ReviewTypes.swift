@@ -471,6 +471,8 @@ package struct MergeFacts {
     package var uncommittedInWorkspace: [String]
     /// Tip of the workspace branch when the dialog opened; a squash deletes the branch only at this tip.
     package var tip: String?
+    /// What the other worktrees of its linked workspace keep that the merge leaves out; `nil` when none.
+    package var linkedWarning: String?
 }
 
 /// A file the merge stops on.
@@ -753,6 +755,9 @@ package struct PullRequestFacts {
     package var repository: String?
     /// The name offered for a `ws-N` branch that is not pushed yet; `nil` once it has a name.
     package var proposal: BranchProposal?
+    /// What the other worktrees of its linked workspace keep that the pull request leaves out; `nil`
+    /// when none.
+    package var linkedWarning: String?
 }
 
 /// The name offered for a workspace branch that has none yet (`ws-N`) before its first push.
@@ -827,8 +832,9 @@ package nonisolated struct TeardownOutput: Sendable, Hashable {
 
 /// A notice Review shows at the bottom right of the window.
 package nonisolated enum ReviewNotice: Sendable, Hashable {
-    /// Push branch went through.
-    case pushed(remoteBranch: String, localBranch: String, workspace: URL)
+    /// Push branch went through; `linkedWarning` says what the other worktrees of its linked workspace
+    /// keep that the push left out.
+    case pushed(remoteBranch: String, localBranch: String, workspace: URL, linkedWarning: String?)
     case pullRequestOpened(number: Int, url: URL, remoteBranch: String, base: String, isDraft: Bool)
     /// A clean merge; `stash` names the stash commit when the uncommitted changes could not come back.
     /// `target` is the branch it went into. `undo` brings back a workspace the merge deleted into the

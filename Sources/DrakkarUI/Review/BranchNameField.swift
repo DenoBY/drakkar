@@ -5,7 +5,9 @@ import DrakkarState
 /// `[feature ▾] / [login-redirect]` with a note under it: the one name a workspace branch gets here and
 /// on origin before its first push.
 ///
-/// The name is checked as it is typed; a taken one turns the field red and offers a free one.
+/// The name is checked as it is typed; a taken one turns the field red and offers a free one. A branch
+/// in use, under a busy agent or checked out in another copy, is refused in the same red line while it
+/// lasts; the field stays as it is, since the name is fine.
 @MainActor
 final class BranchNameField: FlippedView, DialogBody, NSTextFieldDelegate {
     /// What the note under the field says while the name is fine.
@@ -31,12 +33,16 @@ final class BranchNameField: FlippedView, DialogBody, NSTextFieldDelegate {
     private(set) var type: String?
     private var check: PushNameCheck?
     private var checking: Task<Void, Never>?
+    /// Why the branch must not be renamed now, as the store last said; it follows the agent's status.
+    private var refusal: String?
+    private var refusalLoop: ObservationLoop?
     private let typeSelect = TypeSelect()
     private let slash = TextLabel("/", font: Typography.monoRow, color: Theme.Color.textMuted)
     private let nameBox: FieldBox
     private let noteLabel = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted).wraps()
     private let errorDot = StatusDotView(.error, diameter: Metrics.dotMedium)
     private let errorLabel = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.statusError)
+    private let refusalLabel = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.statusError).wraps()
     private let useFree = ChromeButton("", style: .link)
     private let noteGap: CGFloat
     /// How long typing pauses before the name is checked; git and origin are asked each time.
@@ -82,9 +88,10 @@ final class BranchNameField: FlippedView, DialogBody, NSTextFieldDelegate {
         let hasTypes = !types.isEmpty
         typeSelect.isHidden = !hasTypes
         slash.isHidden = !hasTypes
-        [typeSelect, slash, nameBox, noteLabel, errorDot, errorLabel, useFree].forEach(addSubview)
+        [typeSelect, slash, nameBox, noteLabel, errorDot, errorLabel, refusalLabel, useFree].forEach(addSubview)
         update()
         scheduleCheck()
+        refusalLoop = ObservationLoop { [weak self] in self?.followRefusal() }
     }
 
     @available(*, unavailable)
@@ -94,6 +101,7 @@ final class BranchNameField: FlippedView, DialogBody, NSTextFieldDelegate {
 
     isolated deinit {
         checking?.cancel()
+        refusalLoop?.cancel()
     }
 
     /// The rest of the name as typed; ``branch`` is its slug after the type.
@@ -109,7 +117,20 @@ final class BranchNameField: FlippedView, DialogBody, NSTextFieldDelegate {
     /// Why the name cannot be used, `nil` while it can or is being checked.
     var problem: String? {
         if branch.isEmpty { return "Type a name for the branch." }
-        return check?.problem(for: branch)
+        return shownRefusal ?? check?.problem(for: branch)
+    }
+
+    /// The refusal while the branch would be renamed; keeping its name renames nothing.
+    private var shownRefusal: String? {
+        branch == current ? nil : refusal
+    }
+
+    /// Reads the refusal again, observed: an agent that stops takes the red line away.
+    private func followRefusal() {
+        let now = store?.renameRefusal(of: workspace)
+        guard now != refusal else { return }
+        refusal = now
+        update()
     }
 
     // MARK: - Check
@@ -186,12 +207,15 @@ final class BranchNameField: FlippedView, DialogBody, NSTextFieldDelegate {
         let small = DesignTokens.Text.small.nsFont
         let mono = ReviewType.mono12
         let failing = check.flatMap { $0.problem(for: branch) } != nil
+        let refused = shownRefusal
         nameBox.isInvalid = failing
-        errorDot.isHidden = !failing
-        errorLabel.isHidden = !failing
-        noteLabel.isHidden = failing
+        errorDot.isHidden = !failing && refused == nil
+        errorLabel.isHidden = !failing || refused != nil
+        refusalLabel.isHidden = refused == nil
+        refusalLabel.stringValue = refused ?? ""
+        noteLabel.isHidden = failing || refused != nil
         useFree.isHidden = true
-        if let check, failing {
+        if let check, failing, refused == nil {
             let text = RichText()
             switch check {
             case .takenLocally(let free), .takenOnOrigin(let free):
@@ -245,8 +269,18 @@ final class BranchNameField: FlippedView, DialogBody, NSTextFieldDelegate {
 
     private var lineHeight: CGFloat { DesignTokens.Text.small.lineHeight }
 
+    /// Where the text of the red line starts, after its dot.
+    private var errorTextX: CGFloat { Metrics.dotMedium + DesignTokens.Space.s6 }
+
     func height(forWidth width: CGFloat) -> CGFloat {
-        let below = noteLabel.isHidden ? lineHeight : noteLabel.fittingHeight(width: width)
+        let below =
+            if !noteLabel.isHidden {
+                noteLabel.fittingHeight(width: width)
+            } else if !refusalLabel.isHidden {
+                refusalLabel.fittingHeight(width: width - errorTextX)
+            } else {
+                lineHeight
+            }
         return rowHeight + noteGap + max(lineHeight, below)
     }
 
@@ -269,9 +303,15 @@ final class BranchNameField: FlippedView, DialogBody, NSTextFieldDelegate {
         )
         let dot = Metrics.dotMedium
         errorDot.frame = NSRect(x: 0, y: top + (lineHeight - dot) / 2, width: dot, height: dot)
-        let textX = dot + DesignTokens.Space.s6
+        let textX = errorTextX
         let errorWidth = min(errorLabel.fittingWidth, bounds.width - textX)
         place(errorLabel, x: textX, top: top, height: lineHeight, width: errorWidth)
+        refusalLabel.frame = NSRect(
+            x: textX,
+            y: top,
+            width: bounds.width - textX,
+            height: refusalLabel.fittingHeight(width: bounds.width - textX)
+        )
         let linkWidth = useFree.intrinsicContentSize.width
         useFree.frame = NSRect(
             x: textX + errorWidth + DesignTokens.Space.s12,

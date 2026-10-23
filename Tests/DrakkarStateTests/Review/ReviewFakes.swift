@@ -51,6 +51,8 @@ struct ReviewRepository: Sendable {
     var defaultBranch: String?
     /// What every commit count answers, and the revisions it was asked for.
     var ahead = 0
+    /// What a commit count in one copy answers instead of ``ahead``, by folder name.
+    var aheadByCopy: [String: Int] = [:]
     var counted: [String] = []
     /// Targets of the diffs read, in order.
     var diffTargets: [DiffTarget] = []
@@ -141,7 +143,7 @@ final class ReviewGit: GitClient, Sendable {
     func commitCount(_ revisions: String, in repository: URL) async throws -> Int {
         state.withLock {
             $0.counted.append(revisions)
-            return $0.ahead
+            return $0.aheadByCopy[repository.lastPathComponent] ?? $0.ahead
         }
     }
 
