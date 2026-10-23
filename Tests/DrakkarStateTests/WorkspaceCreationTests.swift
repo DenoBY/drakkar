@@ -503,8 +503,7 @@ struct QuitCopiesTests {
             return nil
         }
         harness.store.handle(HookEvent(name: .sessionStart, sessionID: "s1", agentID: pane.agentID))
-        // The turn that asked for the copy goes on: a prompt now would be a later turn's.
-        harness.store.handle(HookEvent(name: .preToolUse, sessionID: "s1", agentID: pane.agentID, toolName: "Agent"))
+        harness.store.handle(HookEvent(name: .userPromptSubmit, sessionID: "s1", agentID: pane.agentID))
         return (project, pane)
     }
 

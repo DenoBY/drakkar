@@ -491,7 +491,7 @@ struct SubagentCopiesTests {
         #expect(fixture.disk.exists(URL(filePath: entered)))
     }
 
-    @Test("A declined Agent call's copy works until its turn ends without the subagent, then goes empty")
+    @Test("A declined Agent call's copy works until a Stop listing the session's background subagents, then goes")
     func declinedCallCopyGoes() async throws {
         let fixture = try await fixture()
         let path = try await makeCopy(fixture, name: "agent-a11")
@@ -499,11 +499,15 @@ struct SubagentCopiesTests {
         let model = try #require(copy(fixture, at: path))
         // The hook ran; the subagent's start may still be on its way.
         #expect(fixture.project.copyState(of: model) == .working)
+        // The user declined the call and writes the next prompt, which may come mid-turn; a Stop without
+        // the list cannot tell a queued background subagent.
+        send(fixture, .userPromptSubmit)
+        send(fixture, .stop)
+        #expect(fixture.project.copyState(of: model) == .working)
         #expect(await settled(fixture))
         #expect(fixture.disk.exists(URL(filePath: path)))
 
-        // The user declined the call and writes the next prompt: the session lives on.
-        send(fixture, .userPromptSubmit)
+        send(fixture, .stop, background: [])
         #expect(fixture.project.copyState(of: model) != .working)
         #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: path)) })
         #expect(await settled(fixture))
@@ -517,37 +521,75 @@ struct SubagentCopiesTests {
         await fixture.project.refreshGit()
         try fixture.disk.write("notes.txt", "wip\n", in: URL(filePath: path))
         let model = try #require(copy(fixture, at: path))
-        send(fixture, .stop)
+        send(fixture, .stop, background: [])
         #expect(fixture.project.copyState(of: model) != .working)
         #expect(await settled(fixture))
         #expect(fixture.disk.exists(URL(filePath: path)))
     }
 
-    @Test("A Stop that lists the copy's background subagent, a subagent's Stop and a woken agent leave it working")
-    func turnEndsThatKeepCopy() async throws {
+    @Test("A queued background subagent's copy survives the Stop and the prompt: launched or listed, it may start")
+    func backgroundCallCopiesStay() async throws {
         let fixture = try await fixture()
-        let path = try await makeCopy(fixture, name: "agent-a13")
+        let launched = try await makeCopy(fixture, name: "agent-a13")
+        let listed = try await makeCopy(fixture, name: "agent-a14")
         await fixture.project.refreshGit()
-        let model = try #require(copy(fixture, at: path))
-        send(fixture, .stop, background: ["a13"])
-        send(fixture, .stop, subagent: "a14")
+        // The main agent's call returned at once; the subagent has not started yet.
         fixture.disk.app.handle(
             HookEvent(
-                name: .userPromptSubmit,
+                name: .postToolUse,
                 sessionID: Self.session,
                 agentID: fixture.agent,
-                prompt: "<task-notification>done</task-notification>"
+                toolName: "Agent",
+                toolAgentID: "a13",
+                toolStatus: "async_launched"
             )
         )
+        send(fixture, .stop, background: ["a14"])
+        send(fixture, .userPromptSubmit)
+        send(fixture, .stop, subagent: "a15", background: [])
+        for path in [launched, listed] {
+            let model = try #require(copy(fixture, at: path))
+            #expect(fixture.project.copyState(of: model) == .working)
+        }
+        #expect(await settled(fixture))
+        #expect(fixture.disk.exists(URL(filePath: launched)))
+        #expect(fixture.disk.exists(URL(filePath: listed)))
+    }
+
+    @Test("A SubagentStart after the Stop that marked the copy, before its check, keeps it until its own stop")
+    func startBeforeCheckKeepsCopy() async throws {
+        let fixture = try await fixture()
+        let path = try await makeCopy(fixture, name: "agent-a16")
+        await fixture.project.refreshGit()
+        let model = try #require(copy(fixture, at: path))
+        send(fixture, .stop, background: [])
+        send(fixture, .subagentStart, subagent: "a16")
         #expect(fixture.project.copyState(of: model) == .working)
         #expect(await settled(fixture))
         #expect(fixture.disk.exists(URL(filePath: path)))
-        // It started after all: its own stop frees it.
-        send(fixture, .subagentStart, subagent: "a13")
-        send(fixture, .stop)
-        #expect(fixture.project.copyState(of: model) == .working)
-        send(fixture, .subagentStop, subagent: "a13")
+        send(fixture, .subagentStop, subagent: "a16")
         #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: path)) })
+    }
+
+    @Test("Only the Stop of the session that asked for the copy marks it")
+    func otherSessionDoesNotMark() {
+        let marker = DrakkarWorktreeMarker(
+            id: UUID(),
+            projectRoot: "/tmp/shop",
+            name: "agent-a17",
+            branch: "drakkar/agent-a17",
+            base: "abc",
+            createdBy: .subagent,
+            agentName: "agent-a17",
+            sessionID: "other-session",
+            paneID: "pane-1"
+        )
+        let activity = SubagentActivity()
+        let stop = { (session: String) in
+            HookEvent(name: .stop, sessionID: session, agentID: "pane-1", backgroundAgents: [])
+        }
+        #expect(activity.unstartedAgent(of: marker, endingTurn: stop(Self.session)) == nil)
+        #expect(activity.unstartedAgent(of: marker, endingTurn: stop("other-session")) == "a17")
     }
 
     @Test("Closing the project cancels its pending copy checks: nothing is removed after")
