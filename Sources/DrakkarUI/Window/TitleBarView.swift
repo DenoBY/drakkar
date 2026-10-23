@@ -876,7 +876,6 @@ enum BranchMenu {
                 isFilled: ref.isCurrent,
                 toggle: { [weak project] in project?.toggleFavourite(ref) }
             )
-            item.isSelected = ref.isCurrent && inRecent
             if let workspace = inWorkspace[ref.name], ref.kind == .local {
                 item.note = project.checkedOutNote(holder: workspace)
                 item.noteColor = Theme.Color.statusWaiting

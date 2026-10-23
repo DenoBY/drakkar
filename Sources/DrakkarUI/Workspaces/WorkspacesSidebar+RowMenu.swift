@@ -41,8 +41,7 @@ extension WorkspacesSidebar {
         else { return }
         let menuView = PopupMenu(
             Self.rowMenuEntries(menu, workspace: workspace, project: project),
-            width: RowMenuMetrics.width,
-            highlightsFirst: true
+            width: RowMenuMetrics.width
         )
         let frame = row.convert(row.bounds, to: nil)
         let point = NSPoint(x: frame.minX + RowMenuMetrics.inset, y: frame.minY - RowMenuMetrics.gap)
