@@ -77,7 +77,6 @@ final class CopyStateView: FlippedView {
     private let dot = StatusDotView(diameter: Metrics.dotMedium)
     private let word = TextLabel("", style: DesignTokens.Text.caption, color: Theme.Color.textMuted)
     private var display: CopyStateDisplay?
-    private var isUnseen = false
 
     init() {
         super.init(frame: .zero)
@@ -95,22 +94,15 @@ final class CopyStateView: FlippedView {
         counts.isHidden ? word.stringValue : counts.stringValue + "  " + word.stringValue
     }
 
-    /// Shows `display`; `unseen` puts a done dot in a ring before it: a subagent finished in the copy and
-    /// the user has not looked at it in Review.
-    func show(_ display: CopyStateDisplay, unseen: Bool = false) {
-        guard display != self.display || unseen != isUnseen else { return }
+    /// Shows `display`.
+    func show(_ display: CopyStateDisplay) {
+        guard display != self.display else { return }
         self.display = display
-        isUnseen = unseen
         dot.isHidden = false
         dot.ringColor = Theme.Color.statusIdle
         word.color = Theme.Color.textMuted
         showCounts(additions: 0, deletions: 0)
         style(display)
-        dot.showsUnseenRing = unseen
-        if unseen {
-            dot.isHidden = false
-            dot.style = .done
-        }
         invalidateIntrinsicContentSize()
         needsLayout = true
     }
@@ -239,9 +231,7 @@ final class WorktreeGroupRow: Surface, DepthIndented {
     ///
     /// The row shows its copies' most important state: one that outranks clean and
     /// merged stays before `28 clean · Clean up`, which stands for those two on its own.
-    ///
-    /// `unseen`: a closed row's copy holds a finish the user has not seen, which its dot shows in a ring.
-    func show(count: Int, isOpen: Bool, rollup: CopyStateDisplay?, clean: Int?, unseen: Bool = false) {
+    func show(count: Int, isOpen: Bool, rollup: CopyStateDisplay?, clean: Int?) {
         chevron.icon = isOpen ? .chevronDown : .chevronRight
         title.stringValue = count == 1 ? "1 agent worktree" : "\(count) agent worktrees"
         let showsClean = (clean ?? 0) > 0
@@ -250,8 +240,8 @@ final class WorktreeGroupRow: Surface, DepthIndented {
         self.clean = clean ?? 0
         if showsClean { cleanCount.stringValue = "\(self.clean) clean ·" }
         let saysClean = rollup == .state(.clean) || rollup == .state(.merged)
-        state.isHidden = rollup == nil || (showsClean && saysClean && !unseen)
-        if let rollup { state.show(rollup, unseen: unseen) }
+        state.isHidden = rollup == nil || (showsClean && saysClean)
+        if let rollup { state.show(rollup) }
         toolTip = isOpen ? "Hide the copies agents made here" : "Show the copies agents made here"
         isShownOpen = isOpen
         needsLayout = true
@@ -382,17 +372,9 @@ final class AgentCopyRow: Surface, DepthIndented {
     }
 
     /// Shows the copy; `stateHint` is the tooltip of its state, such as where a merged copy's changes are.
-    ///
-    /// `unseen`: its subagent finished and the user has not opened it in Review; a done dot in a ring.
-    func show(
-        name: String,
-        state display: CopyStateDisplay,
-        hint: String?,
-        stateHint: String? = nil,
-        unseen: Bool = false
-    ) {
+    func show(name: String, state display: CopyStateDisplay, hint: String?, stateHint: String? = nil) {
         self.name.stringValue = name
-        state.show(display, unseen: unseen)
+        state.show(display)
         state.toolTip = stateHint
         toolTip = hint
         needsLayout = true
