@@ -207,6 +207,60 @@ struct WorkspaceWaitTests {
         #expect(again.statusWord == "waiting · 1 workspace")
     }
 
+    @Test("Children follow their creator onto the fork its resume makes of a session that runs elsewhere")
+    func followsFork() async throws {
+        let creator = try await creator()
+        let form = try await child(of: creator)
+        let workspace = try #require(
+            creator.project.workspaces.first { creator.project.tabs(for: $0).contains { $0.panes[form.id] != nil } }
+        )
+        // A relaunch with the session still open in a terminal: the resume forks it.
+        creator.harness.sessions.live.withLock { $0 = [LiveSession(pid: 99, sessionID: "s1")] }
+        creator.project.close(creator.tab, answer: .stop)
+        creator.project.reopenClosedTab()
+        let resumed = try #require(creator.project.activeTab?.agentPane)
+        #expect(await eventually { resumed.command?.command?.contains("--fork-session") == true })
+        let fork = try #require(resumed.sessionID)
+        #expect(fork != "s1")
+        #expect(
+            await eventually {
+                creator.harness.worktrees.requesters.withLock { $0[workspace.path]?.sessionID } == fork
+            }
+        )
+        #expect(creator.harness.worktrees.requesters.withLock { $0[workspace.path]?.paneID } == resumed.agentID)
+
+        let again = try await relaunch(creator, session: fork)
+        creator.send(.userPromptSubmit, session: fork, source: "user", to: again)
+        #expect(await eventually { again.holdingWorkspaces == 1 })
+        creator.send(.stop, session: fork, to: again)
+        #expect(again.statusWord == "waiting · 1 workspace")
+    }
+
+    @Test("A child whose creator clears while it is being created names the creator's new session")
+    func followsClearDuringCreation() async throws {
+        let creator = try await creator()
+        creator.harness.worktrees.duringCreate.withLock {
+            $0 = { @MainActor in
+                creator.send(.sessionEnd, reason: "clear")
+                creator.send(.sessionStart, session: "s2", source: "clear")
+            }
+        }
+        let form = try await child(of: creator)
+        let workspace = try #require(
+            creator.project.workspaces.first { creator.project.tabs(for: $0).contains { $0.panes[form.id] != nil } }
+        )
+        #expect(
+            await eventually {
+                creator.harness.worktrees.requesters.withLock { $0[workspace.path]?.sessionID } == "s2"
+            }
+        )
+        #expect(workspace.requester == AgentRequester(pane: creator.pane.agentID, session: "s2"))
+
+        let resumed = try await relaunch(creator, session: "s2")
+        creator.send(.userPromptSubmit, session: "s2", source: "user", to: resumed)
+        #expect(await eventually { resumed.holdingWorkspaces == 1 })
+    }
+
     /// Closes the creator's tab and opens a claude tab that resumes `session`, as a relaunch does.
     private func relaunch(_ creator: Creator, session: String) async throws -> PaneModel {
         let tab = try #require(creator.project.tabs.first { $0.agentPane?.sessionID == session })

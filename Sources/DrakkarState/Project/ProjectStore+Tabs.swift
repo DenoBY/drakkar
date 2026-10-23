@@ -167,6 +167,8 @@ extension ProjectStore {
         // the pane's at once, so a resume of the same session started meanwhile does not fork too.
         pane.hasTranscript = false
         pane.sessionID = fork.uuidString.lowercased()
+        // Claude starts on the new session, so no hook tells of the change.
+        app?.followSession(of: pane, from: session)
         return .fork(sessionID: session, newSessionID: fork)
     }
 

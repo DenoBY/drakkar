@@ -186,6 +186,7 @@ extension ProjectStore {
         // Nothing kept for an earlier workspace at this path belongs to this one.
         forgetEarlierWorkspace(at: created.workspace.path)
         let model = adoptCreated(created.workspace, origin: Self.origin(of: request), ports: created.ports)
+        followRequesterSession(of: model)
         creatingWorkspaces.removeAll { $0.id == pending }
         reportProblems(of: created)
         holdTask(of: request, for: model)
