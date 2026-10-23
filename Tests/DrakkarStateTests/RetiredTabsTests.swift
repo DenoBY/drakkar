@@ -97,6 +97,22 @@ struct RetiredTabsTests {
         #expect(project.tabs(for: fixture.workspace).isEmpty)
     }
 
+    @Test("A retired tab drops its unseen ring, and the project shows none for a retired tab")
+    func retiredTabHasNoRing() async throws {
+        let fixture = try await fixture()
+        let project = fixture.project
+        let tab = fixture.tab
+        project.noteUnseen(.done, of: tab, from: fixture.agent)
+        #expect(project.unseenEvent == .done)
+        _ = try await delete(fixture)
+        #expect(tab.retirement != nil)
+        #expect(project.unseenEvent(of: tab) == nil)
+        #expect(project.unseenEvent == nil)
+
+        project.noteUnseen(.error, of: tab, from: fixture.agent)
+        #expect(project.unseenEvent == nil)
+    }
+
     @Test("Merge with Delete in Review keeps the agent with a merged strip")
     func mergeWithDeleteRetires() async throws {
         let fixture = try await fixture(commit: true)

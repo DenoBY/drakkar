@@ -90,9 +90,11 @@ extension ProjectStore {
 
     /// The most important event the user has not seen in the project, for its tab in the title bar:
     /// error, then needs you, then done; `nil` once no row has one.
+    ///
+    /// Retired tabs have no row, so they do not count.
     package var unseenEvent: AgentStatus? {
         guard !unseen.isEmpty else { return nil }
-        return unseen.top { tab(id: $0) != nil }
+        return unseen.top { tab(id: $0).map { $0.retirement == nil } ?? false }
     }
 
     /// Notes what the agent in `pane` of `tab` did out of the user's sight.
