@@ -90,7 +90,9 @@ struct WorktreeManagerTests {
         )
     }
 
-    @Test("A workspace made from another one by an agent keeps its parent, parent branch, task and agent in the marker")
+    @Test(
+        "An agent's child keeps its parent, parent branch, task and agent in its marker, then the agent's new session"
+    )
     func childMarker() async throws {
         let project = try await project()
         let parent = try await create(WorkspaceOptions(base: "main"), in: project)
@@ -113,6 +115,11 @@ struct WorktreeManagerTests {
         let own = try #require(try await manager.markers.read(in: parent.workspace.path))
         #expect(own.parent == nil && own.createdBy == .user)
         #expect(own.paneID == nil && own.sessionID == nil)
+
+        try await manager.setRequester(paneID: "pane-2", sessionID: "session-2", of: child.workspace.path)
+        let moved = try #require(try await manager.markers.read(in: child.workspace.path))
+        #expect(moved.paneID == "pane-2" && moved.sessionID == "session-2")
+        #expect(moved.task == "Split the parser" && moved.id == marker.id)
     }
 
     @Test("Creations at once get their own names: adding the worktrees takes turns")

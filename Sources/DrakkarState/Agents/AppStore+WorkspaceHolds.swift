@@ -7,7 +7,8 @@ import Observation
 /// A child holds the agent its marker names while it is being created, its setup runs or waits for "Run
 /// this setup?", or a claude in its tabs is busy, waiting for its own children included. The agent is
 /// the pane with the marker's pane id, else the one on its session: after a relaunch the pane has a new
-/// id and the resumed session the old one. Children the user made, and those made before markers named
+/// id and the resumed session the old one, or the one `/clear` moved the markers to
+/// (``AppStore/followSession(of:from:)``). Children the user made, and those made before markers named
 /// the agent, hold nobody; so do the agents' copies of subagents.
 @MainActor
 struct WorkspaceHolds {
@@ -118,6 +119,50 @@ extension AppStore {
                     }
                 }
             }
+        }
+    }
+
+    /// Moves the workspaces the agent in `pane` created onto its new session, once `/clear` or `/resume`
+    /// started one in the pane instead of `old`: after a relaunch the pane has a new id, and only the
+    /// session it resumes finds the agent its children hold.
+    ///
+    /// A child already moved to this pane's id follows it whatever its session; one on `old` follows
+    /// unless another agent is on `old` too, or its marker's pane is still open.
+    func followSession(of pane: PaneModel, from old: String) {
+        guard let session = pane.sessionID, session != old else { return }
+        let agents = projects.flatMap(\.tabs).flatMap(\.orderedPanes).filter {
+            $0.kind == .claude && $0.retirement == nil
+        }
+        let sharesOld = agents.contains { $0 !== pane && $0.sessionID == old }
+        for project in projects {
+            for workspace in project.workspaces where workspace.createdBy == .agent {
+                let named = workspace.requester
+                let follows =
+                    named.pane == pane.agentID
+                    || (named.session == old && !sharesOld && !agents.contains { $0.agentID == named.pane })
+                guard follows, named != AgentRequester(pane: pane.agentID, session: session) else { continue }
+                project.setRequester(of: workspace, pane: pane.agentID, session: session)
+            }
+        }
+    }
+}
+
+extension ProjectStore {
+    /// Names the agent in pane `pane` on session `session` as the one that asked for `workspace`, in the
+    /// model and in its marker; a marker that cannot be written costs only the wait after a relaunch, and
+    /// is logged.
+    func setRequester(of workspace: WorkspaceModel, pane: String, session: String) {
+        // A git refresh that read the old marker would name the old session again.
+        workspaceGeneration += 1
+        workspace.requester = AgentRequester(pane: pane, session: session)
+        Task {
+            do {
+                try await services.worktrees.setRequester(paneID: pane, sessionID: session, of: workspace.path)
+            } catch {
+                Self.log.error("Writing a marker's requester failed: \(String(describing: error), privacy: .private)")
+            }
+            // A list read during the write holds the old marker.
+            workspaceGeneration += 1
         }
     }
 }

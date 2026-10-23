@@ -164,6 +164,15 @@ extension GitWorktreeManager {
         try await markers.write(marker, in: worktree)
     }
 
+    package func setRequester(paneID: String, sessionID: String, of worktree: URL) async throws {
+        guard var marker = try await markers.read(in: worktree),
+            marker.paneID != paneID || marker.sessionID != sessionID
+        else { return }
+        marker.paneID = paneID
+        marker.sessionID = sessionID
+        try await markers.write(marker, in: worktree)
+    }
+
     /// The typed name, checked in every member, or the next free one.
     private func chooseLinkName(
         _ chosen: String?,
