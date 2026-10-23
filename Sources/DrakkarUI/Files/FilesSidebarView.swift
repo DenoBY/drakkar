@@ -643,7 +643,7 @@ final class TreeCell: Surface {
     /// `highlight` marks the row the keyboard is on: brighter while the tree has the keyboard.
     func show(_ row: FileTreeRow, isActive: Bool, highlight: RGBA?, menuOpen: Bool) {
         depth = row.depth
-        chevron.isHidden = !row.isFolder || row.isEmpty || row.isLoop
+        chevron.isHidden = !row.isFolder || row.isLoop
         chevron.icon = row.isExpanded ? .chevronDown : .chevronRight
         icon.content = row.isFolder ? .folder : FileIconContent(fileName: row.name)
         icon.outlineColor = row.mark == .ignored ? Theme.Color.statusIdle : Theme.Color.textMuted

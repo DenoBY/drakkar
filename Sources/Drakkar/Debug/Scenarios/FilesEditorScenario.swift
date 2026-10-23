@@ -4,7 +4,8 @@ import DrakkarState
 import DrakkarUI
 import Foundation
 
-/// The Files mode: the tree is the folder on disk with ignored entries hidden until the eye shows them; a file opened from the tree, edited and
+/// The Files mode: the tree is the folder on disk with ignored entries hidden until the eye shows them and
+/// no empty folders; a file opened from the tree, edited and
 /// saved with ⌘S; ⌘P opens a file by part of its name; ⇧⌘F finds a line, a click picks the match and
 /// Return opens the file on that line.
 enum FilesEditorScenario {
@@ -21,6 +22,8 @@ enum FilesEditorScenario {
     ]
     /// Ignored by `.gitignore`: on disk, hidden in the tree until the eye is pressed.
     static let ignored: [String: String] = [".env": "TOKEN=secret\n", "build/out.log": "built\n"]
+    /// Folders with nothing the tree shows, one quite empty, one with only `.DS_Store`: never in the tree.
+    static let empty = ["drafts", "dust"]
     /// The match Find in files picks: not the first one, which is selected already.
     static let hitName = "\(checkout):3 · SHIPPING_FEE = 5"
 
@@ -38,7 +41,7 @@ enum FilesEditorScenario {
         ),
         summary: "Files: the tree is the disk, the eye shows ignored; edit and ⌘S; ⌘P opens by name; ⇧⌘F opens a match"
     ) { s in
-        let repo = try await s.prepare("Make shop with src/, notes.txt and ignored .env and build/") {
+        let repo = try await s.prepare("Make shop: src/, notes.txt, ignored .env and build/, empty drafts/ and dust/") {
             let repo = try await s.disk.makeGitRepository("shop")
             try FileManager.default.createDirectory(at: repo.appending(path: "src"), withIntermediateDirectories: true)
             try await s.disk.commit("Add the shop", writing: files, in: repo)
@@ -47,11 +50,16 @@ enum FilesEditorScenario {
                 withIntermediateDirectories: true
             )
             for (path, text) in ignored { try s.disk.write(text, to: path, in: repo) }
+            try FileManager.default.createDirectory(
+                at: repo.appending(path: "drafts"),
+                withIntermediateDirectories: true
+            )
+            try s.disk.write("x", to: "dust/.DS_Store", in: repo)
             return repo
         }
         let window = try await s.openProject(repo)
         let project = try s.ui.project(at: repo)
-        let shown = try await s.prepare("Read what the tree should show: the root on disk, without .git and ignored") {
+        let shown = try await s.prepare("Read what the tree should show: the root without .git, ignored and empty") {
             try await rootEntries(of: repo, s: s)
         }
 
@@ -214,13 +222,13 @@ enum FilesEditorScenario {
     }
 
     /// The names the tree's root should show, split into the ones always shown and the ones git ignores:
-    /// what is on disk without `.git` and `.DS_Store`, a folder with its `/`.
+    /// what is on disk without `.git`, `.DS_Store` and the empty folders, a folder with its `/`.
     private static func rootEntries(of repo: URL, s: ScenarioContext) async throws -> (
         visible: [String], ignored: [String]
     ) {
         let manager = FileManager.default
         let names = try manager.contentsOfDirectory(atPath: repo.path(percentEncoded: false))
-            .filter { $0 != ".git" && $0 != ".DS_Store" }
+            .filter { $0 != ".git" && $0 != ".DS_Store" && !empty.contains($0) }
             .map { name -> String in
                 var folder: ObjCBool = false
                 manager.fileExists(atPath: repo.appending(path: name).path(percentEncoded: false), isDirectory: &folder)

@@ -38,7 +38,8 @@ struct FileTreeTests {
         ],
         ignored: [".venv/", "node_modules/", ".env", "daemon/__pycache__/"],
         marks: ["daemon/conn.py": .modified, "scratch.py": .untracked],
-        hidden: [".worktrees"]
+        hidden: [".worktrees"],
+        isListed: true
     )
 
     @Test("Project shows the disk: folders first, ignored entries dimmed, a read chain of single folders joined")
@@ -57,8 +58,6 @@ struct FileTreeTests {
         #expect(rows.first { $0.name == "__pycache__" }?.mark == .ignored)
         #expect(rows.first { $0.name == ".env" }?.mark == .ignored)
         #expect(rows.first { $0.name == "Sources/Drakkar" }?.id == "Sources/Drakkar/")
-        // Not read yet: it may hold something, so it keeps its chevron.
-        #expect(rows.first { $0.name == "node_modules" }?.isEmpty == false)
         #expect(rows.first { $0.name == "conn.py" }?.depth == 1)
     }
 
@@ -87,7 +86,7 @@ struct FileTreeTests {
         #expect(tree.mark(of: ".venv/bin/python") == .ignored)
     }
 
-    @Test("Links show their target; a loop shows but does not open; an empty or unreadable folder says so")
+    @Test("Links show their target; a loop does not open; an unreadable folder says so, an empty one has no row")
     func linksAndStates() {
         let disk = FileTree(
             contents: [
@@ -103,14 +102,50 @@ struct FileTreeTests {
             ]
         )
         let rows = disk.rows(filter: .project, expanded: ["loop", "private", "shared"], showsIgnored: true)
-        #expect(rows.map(\.name) == ["empty", "loop", "private", "shared", "proto"])
+        #expect(rows.map(\.name) == ["loop", "private", "shared", "proto"])
         // A link is never joined with what it holds.
         #expect(rows.first { $0.name == "shared" }?.link == "../shared")
         #expect(rows.first { $0.name == "loop" }?.isExpanded == false)
         #expect(rows.first { $0.name == "loop" }?.node.isFolder == false)
-        #expect(rows.first { $0.name == "empty" }?.isEmpty == true)
         #expect(rows.first { $0.name == "private" }?.isUnreadable == true)
-        #expect(rows.first { $0.name == "private" }?.isEmpty == false)
+    }
+
+    @Test("A folder with no file to show below it has no row, read or not")
+    func emptyFolders() {
+        let disk = FileTree(
+            contents: [
+                "": Self.folder("a/", "dust/", "env/", "src/", "sub/", "z/", "README.md"),
+                "a": Self.folder("b/"),
+                "src": .entries([
+                    FolderEntry(name: "app", isFolder: true),
+                    FolderEntry(name: "gone", isFolder: true, hasEntries: false),
+                ]),
+                "z": Self.folder("c/", "keep/"),
+            ],
+            files: ["README.md", "src/app/main.swift", "sub", "z/keep/x.txt", "dust/.DS_Store"],
+            ignored: ["env/local.env"],
+            isListed: true
+        )
+        // `a` is read down to `b`, which git lists nothing in; `dust` holds only `.DS_Store`; `sub` is a
+        // submodule git lists as one entry; the empty `gone` and `z/c` leave one folder to join with.
+        let rows = disk.rows(filter: .project, expanded: [], showsIgnored: false)
+        #expect(rows.map(\.name) == ["src/app", "sub", "z/keep", "README.md"])
+        // A folder holding only ignored files shows with them.
+        let all = disk.rows(filter: .project, expanded: [], showsIgnored: true)
+        #expect(all.map(\.name) == ["env", "src/app", "sub", "z/keep", "README.md"])
+    }
+
+    @Test("Before git's lists arrive, an unread folder shows unless its parent's read found it empty")
+    func emptyFoldersBeforeListing() {
+        let disk = FileTree(
+            contents: [
+                "": .entries([
+                    FolderEntry(name: "empty", isFolder: true, hasEntries: false),
+                    FolderEntry(name: "src", isFolder: true),
+                ])
+            ]
+        )
+        #expect(disk.rows(filter: .project, expanded: [], showsIgnored: true).map(\.name) == ["src"])
     }
 
     @Test("A joined row stands for each of its folders")

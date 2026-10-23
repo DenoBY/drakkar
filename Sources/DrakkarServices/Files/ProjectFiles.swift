@@ -24,12 +24,15 @@ package struct FolderEntry: Sendable, Hashable {
     package var link: String?
     /// A link to a folder that holds it (`loop → ..`): opening it would never end.
     package var isLoop: Bool
+    /// False for a folder that holds nothing the tree shows, not even `.DS_Store`; true for anything else.
+    package var hasEntries: Bool
 
-    package init(name: String, isFolder: Bool, link: String? = nil, isLoop: Bool = false) {
+    package init(name: String, isFolder: Bool, link: String? = nil, isLoop: Bool = false, hasEntries: Bool = true) {
         self.name = name
         self.isFolder = isFolder
         self.link = link
         self.isLoop = isLoop
+        self.hasEntries = hasEntries
     }
 }
 
@@ -203,21 +206,39 @@ package struct SystemProjectFiles: ProjectFiles {
             guard !NoisePaths.alwaysHidden.contains(name) else { return nil }
             let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
             guard values?.isSymbolicLink == true else {
-                return FolderEntry(name: name, isFolder: values?.isDirectory ?? false)
+                let isFolder = values?.isDirectory ?? false
+                return FolderEntry(name: name, isFolder: isFolder, hasEntries: !isFolder || Self.hasEntries(url))
             }
             let target = url.resolvingSymlinksInPath()
             let isFolder = (try? target.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
             let resolved = target.path(percentEncoded: false)
             let written = try? manager.destinationOfSymbolicLink(atPath: url.path(percentEncoded: false))
             // Loops are found by resolved path: a link to the folder itself or to one above it.
+            let isLoop = isFolder && Self.isSameOrAbove(resolved, home)
             return FolderEntry(
                 name: name,
                 isFolder: isFolder,
                 link: written ?? resolved,
-                isLoop: isFolder && Self.isSameOrAbove(resolved, home)
+                isLoop: isLoop,
+                hasEntries: !isFolder || isLoop || Self.hasEntries(target)
             )
         }
         .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    /// Whether `folder` holds an entry the tree shows; it stops at the first, so a large folder costs no more.
+    ///
+    /// A folder that cannot be read counts as full: the tree shows it, and says why when it opens.
+    static func hasEntries(_ folder: URL) -> Bool {
+        guard let stream = opendir(folder.path(percentEncoded: false)) else { return true }
+        defer { closedir(stream) }
+        while let entry = readdir(stream) {
+            let length = Int(entry.pointee.d_namlen)
+            let name = withUnsafeBytes(of: entry.pointee.d_name) { String(bytes: $0.prefix(length), encoding: .utf8) }
+            guard let name else { return true }
+            if name != ".", name != "..", !NoisePaths.alwaysHidden.contains(name) { return true }
+        }
+        return false
     }
 
     /// Whether `folder` is `inner` or one of the folders above it; both are resolved absolute paths.
