@@ -9,7 +9,8 @@ import Foundation
 /// shows the copy; Delete… asks and moves it to the trash.
 ///
 /// A copy kept by agent-file edits alone reads `2 agent files`, and its Delete asks for "Delete this
-/// work too".
+/// work too". A copy whose `Agent` call was declined works until the main agent's Stop shows its
+/// subagent never started, then goes empty.
 ///
 /// A copy made from a workspace gets the project's copy list from that workspace, without setup, with
 /// the workspace's `.drakkar/` that git does not see: the real `worktree-create` hook runs as Claude Code
@@ -47,7 +48,8 @@ enum AgentCopiesScenario {
         summary:
             "A subagent's copy shows as ⑂ 1 agent worktree under YOUR BRANCH, working while its subagent runs; "
             + "its finish is ringed until Review shows the copy; Delete… asks and moves it to the trash; "
-            + "a copy kept by agent files reads 2 agent files and its Delete needs the tick; a copy made by the real "
+            + "a copy kept by agent files reads 2 agent files and its Delete needs the tick; a declined call's empty "
+            + "copy stops working and goes at the main agent's Stop; a copy made by the real "
             + "worktree-create hook from a workspace's claude gets vendor/ and .claude/settings.local.json of "
             + ".worktreeinclude and the .drakkar/ scripts git does not see from that workspace, without setup"
     ) { s in
@@ -183,6 +185,7 @@ enum AgentCopiesScenario {
         await s.shot("deleted", of: window)
 
         try await keptByAgentFiles(repo: repo, window: window, project: project, pane: pane, s: s)
+        try await declinedCall(repo: repo, window: window, project: project, pane: pane, s: s)
         try await filesFromWorkspace(repo: repo, window: window, project: project, s: s)
     }
 
@@ -275,6 +278,48 @@ enum AgentCopiesScenario {
                 try s.disk.read("CLAUDE.md", in: repo),
                 "# Shop\n",
                 "main's CLAUDE.md"
+            )
+        }
+    }
+
+    // MARK: - Declined call
+
+    static let declinedName = "agent-a20"
+
+    /// A copy whose `Agent` call the user declined: the hook made it, its subagent never starts.
+    private static func declinedCall(
+        repo: URL,
+        window: NSWindow,
+        project: ProjectStore,
+        pane: PaneModel,
+        s: ScenarioContext
+    ) async throws {
+        let copy = try await s.prepare("worktree-create makes \(declinedName); the user declines its Agent call") {
+            let copy = try await makeHookCopy(declinedName, of: repo, pane: pane, s: s)
+            await project.refreshGit()
+            return copy
+        }
+
+        try await s.step("Look at \(declinedName) under ⑂ 1 agent worktree while the call waits") {
+            let group = try s.ui.sidebarButton("1 agent worktree", in: window)
+            if !group.isAccessibilityExpanded() { try s.user.press(group) }
+        } expect: {
+            _ = try s.ui.label("working", in: window, inside: try s.ui.sidebarButton(declinedName, in: window))
+        }
+
+        try await s.prepare("The main agent's turn ends: Stop with no background subagent in flight") {
+            s.app.store.handle(
+                HookEvent(name: .stop, sessionID: session, agentID: pane.agentID, backgroundAgents: [])
+            )
+        }
+
+        try await s.step("Look at the sidebar once the turn ended", within: .seconds(30)) {
+        } expect: {
+            try s.check(!s.disk.exists(copy), "the empty copy gone", got: "it is still there")
+            try s.check(
+                (try? s.ui.sidebarButton("1 agent worktree", in: window)) == nil,
+                "no ⑂ row in the sidebar",
+                got: "the row"
             )
         }
     }
