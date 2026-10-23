@@ -242,7 +242,6 @@ final class WorktreeGroupRow: Surface, DepthIndented {
         let saysClean = rollup == .state(.clean) || rollup == .state(.merged)
         state.isHidden = rollup == nil || (showsClean && saysClean)
         if let rollup { state.show(rollup) }
-        toolTip = isOpen ? "Hide the copies agents made here" : "Show the copies agents made here"
         isShownOpen = isOpen
         needsLayout = true
     }
@@ -437,7 +436,7 @@ final class AgentCopyRow: Surface, DepthIndented {
 /// An action link under a row, such as Review or Forget.
 struct RowAction {
     var title: String
-    var hint: String
+    var hint: String?
     var isEnabled = true
     /// A muted link, such as Dismiss next to an accent one.
     var isMuted = false
@@ -536,10 +535,7 @@ final class ExternalHeader: Surface {
     func show(count: Int, isOpen: Bool) {
         chevron.icon = isOpen ? .chevronDown : .chevronRight
         self.count.stringValue = "\(count)"
-        toolTip =
-            isOpen
-            ? "Hide the worktrees of this repository that Drakkar did not make"
-            : "Worktrees of this repository that Drakkar did not make"
+        toolTip = "Worktrees of this repository that Drakkar did not make"
     }
 
     override func layout() {

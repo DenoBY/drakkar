@@ -88,8 +88,6 @@ private final class NewBranchBody: FlippedView, DialogBody, NSTextFieldDelegate 
         field.field.delegate = self
         field.field.stringValue = store.name
         picker.onClick = { [weak self] in self?.isListOpen.toggle() }
-        picker.toolTip = "Base revision of the new branch"
-        checkout.toolTip = "Switch your main checkout to the new branch"
         checkout.isOn = store.checkout
         checkout.onChange = { [weak store] on in store?.checkout = on }
         listScroll.drawsBackground = false

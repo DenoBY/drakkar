@@ -196,7 +196,8 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate {
 
     private struct ButtonSpec {
         var title: String
-        var hint: String
+        /// Says why the action is off, or what the title leaves out.
+        var hint: String?
         var isEnabled = true
         /// The key the row menu shows: ↵ for the default action.
         var key: String?
@@ -205,13 +206,7 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate {
 
     private func buttonSpecs(for row: SessionRow) -> [ButtonSpec] {
         let actions = actions
-        var fork = ButtonSpec(
-            title: "Fork",
-            hint: row.liveness.isLive
-                ? "A new conversation from this one, in a new tab; the running one is not touched"
-                : "A new conversation from this one, in a new tab; this one stays as it is",
-            run: { actions.fork(row) }
-        )
+        var fork = ButtonSpec(title: "Fork", run: { actions.fork(row) })
         if case .removedWorkspace(let name) = row.place {
             fork.isEnabled = false
             fork.hint = "Workspace \(name) was removed"
@@ -219,40 +214,33 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate {
         switch row.liveness {
         case .inTab:
             return [
-                ButtonSpec(
-                    title: "Go to tab",
-                    hint: "Running in a tab of this project (↵)",
-                    key: "↵",
-                    run: { actions.goToTab(row) }
-                ),
+                ButtonSpec(title: "Go to tab", key: "↵", run: { actions.goToTab(row) }),
                 fork,
             ]
         case .elsewhere:
             return [
-                ButtonSpec(title: "View", hint: "Read the conversation (↵); it runs outside Drakkar", key: "↵") {
+                ButtonSpec(title: "View", hint: "It runs outside Drakkar", key: "↵") {
                     actions.view(row)
                 },
                 fork,
             ]
         case .ended:
-            let place =
-                switch row.place {
-                case .workspace(let name, _): "workspace \(name)"
-                case .removedWorkspace(let name): "\(actions.mainName()): workspace \(name) was removed"
-                case .main, .elsewhere: "your tab's folder"
+            let movedTo: String? =
+                if case .removedWorkspace(let name) = row.place {
+                    "Continues in \(actions.mainName()): workspace \(name) was removed"
+                } else {
+                    nil
                 }
             return [
-                ButtonSpec(title: "View", hint: "Read the conversation (↵)", key: "↵") { actions.view(row) },
+                ButtonSpec(title: "View", key: "↵") { actions.view(row) },
                 ButtonSpec(
                     title: "Continue",
-                    hint: row.continueProblem ?? "claude --resume in a new tab, in \(place)",
+                    hint: row.continueProblem ?? movedTo,
                     isEnabled: row.continueProblem == nil,
                     run: { actions.continueSession(row) }
                 ),
                 fork,
-                ButtonSpec(title: "Rename", hint: "Rename; same as /rename in Claude Code") {
-                    actions.beginRename(row)
-                },
+                ButtonSpec(title: "Rename") { actions.beginRename(row) },
             ]
         }
     }
@@ -279,11 +267,9 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate {
         let save = SessionButton("Rename ↵", look: .accent, padding: SessionListMetrics.actionPadding) { [weak self] in
             self?.commitRename()
         }
-        save.toolTip = "Save the name (↵)"
         let cancel = SessionButton("Esc", padding: SessionListMetrics.escPadding) { [weak self] in
             self?.actions.cancelRename()
         }
-        cancel.toolTip = "Keep the old name (Esc)"
         buttons = [save, cancel]
         buttons.forEach(addSubview)
         layoutSubtreeIfNeeded()

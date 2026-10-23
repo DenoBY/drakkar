@@ -131,7 +131,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         }
 
         ownTitle.text = isGit ? "YOUR BRANCH" : "YOUR FOLDER"
-        newWorkspace.main.toolTip = "Claude in a new workspace from \(project.mainName) (⌘N)"
+        newWorkspace.main.toolTip = "Claude in a new workspace from \(project.mainName)"
         order.append(Slot(ownTitle, WorkspacesSidebarMetrics.labelHeight, 0))
         let mainStatus = project.mainStatus
         let mainTabs = project.mainTabs
@@ -147,7 +147,6 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                 isCurrent: isMainCurrent,
                 diff: isGit && (project.main.additions != 0 || project.main.deletions != 0)
                     ? (project.main.additions, project.main.deletions) : nil,
-                hint: mainTabs.isEmpty ? "No tab open · click to open" : "Switch to the last tab here",
                 context: project.mainContextMeter
             )
         )
@@ -659,28 +658,19 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
 
     private func showNewWorkspaceMenu(from button: ChromeButton, openOptions: (() -> Void)?) {
         guard let window, let project else { return }
-        var claude = MenuItem(
-            "Claude",
-            glyph: "✻",
-            key: "⌘N",
-            hint: "claude in a new worktree from \(project.mainName)"
-        ) {
+        var claude = MenuItem("Claude", glyph: "✻", key: "⌘N") {
             Task { @MainActor [weak project] in await project?.newWorkspace(agent: .claude) }
         }
         claude.iconColor = Theme.Color.accent
-        var shell = MenuItem("Shell", glyph: "❯", hint: "A shell in a new worktree from \(project.mainName)") {
+        var shell = MenuItem("Shell", glyph: "❯") {
             Task { @MainActor [weak project] in await project?.newWorkspace(agent: .shell) }
         }
         shell.iconColor = Theme.Color.textMuted
-        let options = MenuItem("With options…", key: "⇧⌘N", hint: "Pick the agent, the base branch and a name") {
+        let options = MenuItem("With options…", key: "⇧⌘N") {
             openOptions?()
         }
         let hooks = self.hooks
-        let settings = MenuItem(
-            "Workspace settings…",
-            icon: .gear,
-            hint: "Setup, teardown and the files copied into new workspaces"
-        ) { [weak project] in
+        let settings = MenuItem("Workspace settings…", icon: .gear) { [weak project] in
             guard let project else { return }
             hooks.openWorkspaceSettings?(project)
         }
@@ -697,15 +687,14 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         guard let window, let project else { return }
         var items: [MenuEntry] = [
             .item(
-                MenuItem("Open tab", icon: .terminal, hint: "Switch to the last tab in your branch") { [weak project] in
+                MenuItem("Open tab", icon: .terminal) { [weak project] in
                     project?.openMain()
                 }
             )
         ]
         if project.repository.isGit {
             let hooks = self.hooks
-            let hint = "Uncommitted changes of your branch"
-            let review = MenuItem("Review", icon: .review, hint: hint) { [weak project] in
+            let review = MenuItem("Review", icon: .review) { [weak project] in
                 guard let project else { return }
                 hooks.review?(project, project.main)
             }
@@ -735,35 +724,29 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         showMenu(for: workspace, at: row.convert(NSPoint(x: row.bounds.midX, y: row.bounds.midY), to: nil))
     }
 
-    /// Disables a Merge, Push or PR row and says why on the right and in its tooltip.
+    /// Disables a Merge, Push or PR row and says why on the right.
     private static func finishItem(_ item: MenuItem, block: FinishBlock?) -> MenuItem {
         guard let block else { return item }
         var item = item
         item.isEnabled = false
         item.note = block.reason
-        item.hint = block.reason
         return item
     }
 
     private func showMenu(for workspace: WorkspaceModel, at point: NSPoint) {
         guard let window, let project else { return }
-        let branch = workspace.branch ?? workspace.folderName
         let hooks = self.hooks
-        let openHint = "Switch to the ✻ \(workspace.name) tab"
-        let mergeTarget = project.mergeTarget(of: workspace)
-        let reviewHint = "Changes of \(workspace.name) against \(mergeTarget.name)"
-        let pushHint = "git push -u origin \(branch)"
-        let mergeInto = mergeTarget.name
+        let mergeInto = project.mergeTarget(of: workspace).name
         let entries: [MenuEntry] =
             [
                 .item(
-                    MenuItem("Open tab", icon: .terminal, hint: openHint) { [weak project, weak workspace] in
+                    MenuItem("Open tab", icon: .terminal) { [weak project, weak workspace] in
                         guard let workspace else { return }
                         project?.open(workspace)
                     }
                 ),
                 .item(
-                    MenuItem("Review", icon: .review, hint: reviewHint) { [weak project, weak workspace] in
+                    MenuItem("Review", icon: .review) { [weak project, weak workspace] in
                         guard let project, let workspace else { return }
                         hooks.review?(project, workspace)
                     }
@@ -779,7 +762,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                 ),
                 .item(
                     Self.finishItem(
-                        MenuItem("Push branch", icon: .push, hint: pushHint) { [weak project, weak workspace] in
+                        MenuItem("Push branch", icon: .push) { [weak project, weak workspace] in
                             guard let project, let workspace else { return }
                             hooks.pushWorkspace?(project, workspace)
                         },
@@ -788,11 +771,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                 ),
                 .item(
                     Self.finishItem(
-                        MenuItem(
-                            "Push and create PR…",
-                            icon: .pullRequest,
-                            hint: "Push \(branch) and open a pull request on GitHub"
-                        ) { [weak project, weak workspace] in
+                        MenuItem("Push and create PR…", icon: .pullRequest) { [weak project, weak workspace] in
                             guard let project, let workspace else { return }
                             hooks.pullRequest?(project, workspace)
                         },
@@ -813,11 +792,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                 .divider,
                 .item(
                     {
-                        var item = MenuItem(
-                            "Delete workspace…",
-                            icon: .trash,
-                            hint: "Remove the worktree, its branch and the agent tab"
-                        ) { [weak project, weak workspace] in
+                        var item = MenuItem("Delete workspace…", icon: .trash) { [weak project, weak workspace] in
                             guard let project, let workspace else { return }
                             hooks.deleteWorkspace?(project, workspace)
                         }
@@ -906,7 +881,6 @@ private final class NoGitBlock: Surface {
     init() {
         super.init()
         dividers = [.top]
-        button.toolTip = "Runs git init in the folder. Nothing is added or committed: your files stay as they are."
         button.textColor = Theme.Color.textPrimary
         button.onPress = { [weak self] in self?.onInitialize?() }
         addSubview(text)

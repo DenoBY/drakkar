@@ -27,12 +27,10 @@ extension NoticeView {
             : "Install it with \(command)"
         var links: [NoticeLink] = []
         if let installInTerminal {
-            let toolTip =
-                "Opens a shell pane to the right in this project's tab with the command typed; the notice closes"
-            links.append(NoticeLink("Install in terminal", toolTip: toolTip) { installInTerminal(command) })
+            links.append(NoticeLink("Install in terminal") { installInTerminal(command) })
         }
         links.append(
-            NoticeLink("Copy command", toolTip: "Copies the command; the notice closes") {
+            NoticeLink("Copy command") {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(command, forType: .string)
             }

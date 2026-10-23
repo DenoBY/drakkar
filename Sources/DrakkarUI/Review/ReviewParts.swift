@@ -37,7 +37,7 @@ package final class ReviewModeSwitch: Surface {
     struct Choice {
         var title: String
         var key: String
-        var hint: String
+        var hint: String?
     }
 
     var selectedIndex = 0 {
@@ -146,12 +146,8 @@ package final class ReviewCompareSwitch: Surface {
     var onUncommitted: (() -> Void)?
     /// The "vs" side was pressed; it opens the base list when already on, from the segment given.
     var onBase: ((NSView) -> Void)?
-    private let uncommitted = Segment(
-        title: "Uncommitted",
-        base: nil,
-        hint: "Only what is not committed yet, against HEAD"
-    )
-    private let base = Segment(title: "vs ", base: "", hint: "")
+    private let uncommitted = Segment(title: "Uncommitted", base: nil)
+    private let base = Segment(title: "vs ", base: "")
 
     init() {
         super.init(
@@ -189,10 +185,6 @@ package final class ReviewCompareSwitch: Surface {
         base.isSelected = comparison == .sinceBase
         let (name, note) = Self.split(label, branch: branch)
         base.setBase(name, note: note)
-        base.toolTip =
-            comparison == .sinceBase
-            ? "Everything since the branch left \(name) · click to pick another base"
-            : "Everything since the branch left \(name): committed, pushed and uncommitted"
         needsLayout = true
     }
 
@@ -236,7 +228,7 @@ package final class ReviewCompareSwitch: Surface {
         private let note = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
         private let chevron: IconView?
 
-        init(title text: String, base name: String?, hint: String) {
+        init(title text: String, base name: String?) {
             title = TextLabel(text, style: DesignTokens.Text.small, color: Theme.Color.textBody)
             base = name.map { TextLabel($0, font: ReviewType.mono12, color: Theme.Color.textBody) }
             chevron =
@@ -244,7 +236,6 @@ package final class ReviewCompareSwitch: Surface {
                 ? nil
                 : IconView(.chevronDown, size: ReviewMetrics.compareChevron, color: Theme.Color.textBody)
             super.init(cornerRadius: DesignTokens.Radius.sm)
-            toolTip = hint
             showsPointingHand = true
             [title, base, chevron].compactMap(\.self).forEach(addSubview)
             note.isHidden = true

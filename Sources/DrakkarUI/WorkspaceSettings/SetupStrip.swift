@@ -53,12 +53,7 @@ final class SetupStrip: Surface {
     init() {
         super.init(background: Theme.Color.surfaceChrome)
         dividers = [.top]
-        runSkipped.toolTip = "Runs the setup in this workspace now, under the running claude"
         close.toolTip = "Hide"
-        showOutput.toolTip = "The end of what the setup printed"
-        edit.toolTip = "Workspace settings of the project"
-        startAnyway.toolTip = "Starts claude in the folder as it is"
-        runAgain.toolTip = "Runs the same commands again; claude starts when they pass"
         runSkipped.onPress = { [weak self] in self?.actions?.runSkipped() }
         close.onPress = { [weak self] in self?.actions?.dismiss() }
         showOutput.onPress = { [weak self] in
@@ -68,8 +63,6 @@ final class SetupStrip: Surface {
         edit.onPress = { [weak self] in self?.actions?.editSettings() }
         startAnyway.onPress = { [weak self] in self?.actions?.startAnyway() }
         runAgain.onPress = { [weak self] in self?.actions?.runAgain() }
-        askClaude.toolTip = "Opens a claude tab that writes the setup for this project"
-        dontShow.toolTip = "Hides this warning for every workspace of the project"
         askClaude.onPress = { [weak self] in self?.actions?.askClaude() }
         dontShow.onPress = { [weak self] in self?.actions?.dontShowAgain() }
         [

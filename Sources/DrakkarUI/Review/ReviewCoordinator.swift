@@ -138,7 +138,6 @@ package final class ReviewCoordinator {
             Task { await store.beginMerge(workspace) }
         }
         merge.note = "local"
-        merge.hint = "Merge into \(main) on this Mac; checks for conflicts first"
         if let block = workspace.mergeBlock {
             merge.isEnabled = false
             merge.note = block.reason
@@ -157,9 +156,6 @@ package final class ReviewCoordinator {
         push.note = upToDate ? "Up to date" : "origin"
         let proposal = facts?.status.upstream == nil ? store.proposedBranchName(for: workspace) : nil
         let remote = proposal?.branch ?? store.plannedRemoteBranch(of: workspace)
-        push.hint =
-            proposal.map { "Name \($0.current) first, such as \($0.branch); then git push -u origin" }
-            ?? "git push -u origin \(workspace.branch ?? workspace.name):\(remote)"
         let existing = store.openPullRequest(of: workspace)
         var pullRequest = MenuItem(
             existing.map { "PR #\($0.number) is open" } ?? "Push and create PR…",

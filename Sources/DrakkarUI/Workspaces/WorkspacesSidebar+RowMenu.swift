@@ -59,15 +59,14 @@ extension WorkspacesSidebar {
             entries.append(.header("CONTINUE"))
             for session in menu.sessions {
                 let resume: () -> Void = { [weak project] in project?.continueSession(session) }
-                var item = MenuItem(session.title, glyph: "↻", hint: "claude --resume in a new tab", action: resume)
+                var item = MenuItem(session.title, glyph: "↻", action: resume)
                 item.iconColor = Theme.Color.textMuted
                 item.note = session.note
                 entries.append(.item(item))
             }
             let noun = menu.total == 1 ? "session" : "sessions"
             let showAll: () -> Void = { [weak project] in project?.showSessions(of: menu) }
-            let allHint = "The Sessions mode, filtered to this branch"
-            var all = MenuItem("All \(menu.total) \(noun)…", key: "⌘2", hint: allHint, action: showAll)
+            var all = MenuItem("All \(menu.total) \(noun)…", key: "⌘2", action: showAll)
             // An empty glyph keeps the icon column, so the title lines up with the sessions'.
             all.glyph = ""
             all.titleColor = Theme.Color.textBody

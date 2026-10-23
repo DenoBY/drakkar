@@ -557,15 +557,11 @@ package final class TabStripView: Surface {
     /// right and as in the menu of a row without tabs.
     ///
     /// The menus open with no row lit; ↵ opens a shell, as it did while Shell was the first row.
-    static func agentRows(
-        shellHint: String,
-        claudeHint: String,
-        pick: @escaping (AgentKind) -> Void
-    ) -> [MenuEntry] {
-        var claude = MenuItem("Claude", glyph: "✻", key: "1", hint: claudeHint) { pick(.claude) }
+    static func agentRows(pick: @escaping (AgentKind) -> Void) -> [MenuEntry] {
+        var claude = MenuItem("Claude", glyph: "✻", key: "1") { pick(.claude) }
         claude.iconColor = Theme.Color.accent
         claude.accessKey = "1"
-        var shell = MenuItem("Shell", glyph: "❯", key: "2", hint: shellHint) { pick(.shell) }
+        var shell = MenuItem("Shell", glyph: "❯", key: "2") { pick(.shell) }
         shell.iconColor = Theme.Color.textMuted
         shell.accessKey = "2"
         shell.isReturnDefault = true
@@ -576,10 +572,7 @@ package final class TabStripView: Surface {
         guard let project, let window else { return }
         let (title, icon) = placeName(project)
         let place = project.repository.isGit ? project.mainName : project.project.name
-        let rows = Self.agentRows(
-            shellHint: "A shell in your main checkout",
-            claudeHint: "claude in your main checkout: works on your files and your branch directly"
-        ) { [weak project] kind in project?.newTab(kind) }
+        let rows = Self.agentRows { [weak project] kind in project?.newTab(kind) }
         let menu = PopupMenu(
             [.header(title, trailingIcon: icon, trailing: place)] + rows,
             width: Metrics.newTabMenuWidth
@@ -595,10 +588,7 @@ package final class TabStripView: Surface {
         let button = axis == .sideBySide ? splitRightButton : splitDownButton
         let workspace = project.workspace(of: tab)
         let place = workspace.isMain ? project.mainName : workspace.name
-        let rows = Self.agentRows(
-            shellHint: "A shell in the same folder",
-            claudeHint: "Another claude in the same folder"
-        ) { [weak project] kind in project?.split(axis, kind: kind, in: tab) }
+        let rows = Self.agentRows { [weak project] kind in project?.split(axis, kind: kind, in: tab) }
         let title = axis == .sideBySide ? "SPLIT RIGHT" : "SPLIT DOWN"
         let icon: Icon = project.repository.isGit ? .branch : .folder
         let menu = PopupMenu(
@@ -668,13 +658,11 @@ package final class TabStripView: Surface {
             hint: isWorkspace ? "Only the tab title; the workspace keeps its name" : nil
         ) { [weak project] in project?.beginRename(.tab(tab.id)) }
         rename.iconColor = Theme.Color.textBody
-        let rightHint = "A shell or claude next to it, in the same copy"
-        let right = MenuItem("Split right", icon: .splitRight, hint: rightHint) { [weak self] in
+        let right = MenuItem("Split right", icon: .splitRight) { [weak self] in
             project.activate(tab)
             self?.showSplitMenu(.sideBySide)
         }
-        let downHint = "A shell or claude below it, in the same copy"
-        let down = MenuItem("Split down", icon: .splitDown, hint: downHint) { [weak self] in
+        let down = MenuItem("Split down", icon: .splitDown) { [weak self] in
             project.activate(tab)
             self?.showSplitMenu(.stacked)
         }
@@ -698,7 +686,7 @@ package final class TabStripView: Surface {
         let close = MenuItem("Close tab", icon: .close, key: closeKey, hint: closeHint) { [weak self] in
             self?.close(tab)
         }
-        let others = MenuItem("Close other tabs", hint: "Workspaces stay in the sidebar") { [weak self] in
+        let others = MenuItem("Close other tabs") { [weak self] in
             guard let self, let project = self.project else { return }
             project.closeOtherTabs(than: tab, foregrounds: self.pool.foregrounds(in: project.openTabs))
         }

@@ -472,9 +472,9 @@ extension DiffView {
         guard let window, let pick else { return }
         let reference = pick.excerpt.reference
         var entries: [MenuEntry] = [
-            menuItem("Copy", .copy, key: "⌘C", hint: "The code of \(pick.excerpt.label)") { $0.copy(nil) },
+            menuItem("Copy", .copy, key: "⌘C") { $0.copy(nil) },
             menuItem("Copy reference", .link, key: "⇧⌘C", hint: reference) { $0.copyReference() },
-            menuItem("Copy reference with code", .code, key: "⌥⇧⌘C", hint: "The reference and the rows") {
+            menuItem("Copy reference with code", .code, key: "⌥⇧⌘C") {
                 $0.copyReferenceWithCode()
             },
         ]

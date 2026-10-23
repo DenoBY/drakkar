@@ -39,13 +39,7 @@ enum UpdateDialog {
         body.onRender = { [weak dialog] in
             update.isEnabled = store.canUpdate
             update.title = store.phase == .updating ? "Updating…" : "Update"
-            let upstream = store.upstream ?? ""
-            if store.operation != nil {
-                update.toolTip = OperationText.updateHint
-            } else {
-                update.toolTip =
-                    store.mode == .rebase ? "git pull --rebase \(upstream)" : "git pull --no-rebase \(upstream)"
-            }
+            update.toolTip = store.operation == nil ? nil : OperationText.updateHint
             dialog?.bodyDidResize()
         }
         return dialog

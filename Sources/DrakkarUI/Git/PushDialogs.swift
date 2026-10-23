@@ -80,7 +80,6 @@ enum PushDialogs {
             let count = GitText.count(store.outgoing.count, "commit")
             run.title =
                 store.phase == .pushing ? "Pushing…" : (store.force ? "Force push \(count)" : "Push \(count)")
-            run.toolTip = "git push \(store.force ? "--force-with-lease " : "")\(store.target ?? "")"
             run.isEnabled = store.canPush
             // The note of a push that skips the upstream and the commits appear once loaded: the body grows.
             dialog?.bodyDidResize()
@@ -117,9 +116,6 @@ enum PushDialogs {
             updateAndPush.isEnabled = !busy
             updateOnly.isEnabled = !busy
             updateAndPush.title = busy ? "Updating…" : "Update and push"
-            let pull = store.updateMode == .rebase ? "git pull --rebase" : "git pull --no-rebase"
-            updateAndPush.toolTip = "\(pull) && git push"
-            updateOnly.toolTip = pull
             dialog?.bodyDidResize()
         }
         return dialog

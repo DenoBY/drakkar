@@ -53,7 +53,6 @@ enum CommitDialog {
         let title = BranchTitle()
         let cancel = ChromeButton("Cancel", style: .plain)
         let push = ChromeButton("Commit and push…", style: .secondary)
-        push.toolTip = "Commit, then push \(store.branch)"
         let commit = ChromeButton("Commit", style: .primary)
         let canPush = store.canPush && !store.isFirstCommit
         let hint =
@@ -130,7 +129,7 @@ enum CommitDialog {
                 )
             )
             title.show(branch: store.branch, summary: summary, trailing: store.isFirstCommit ? "first commit" : nil)
-            push.toolTip = store.operation.map(OperationText.commitHint) ?? "Commit, then push \(store.branch)"
+            push.toolTip = store.operation.map(OperationText.commitHint)
             commit.title = commitTitle(store, files: files)
             commit.isEnabled = store.canCommit
             // One way to finish a merge or rebase: Continue in the bar above.
@@ -264,7 +263,6 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
         messageBox.addSubview(messageScroll)
         addSubview(messageBox)
         if let amend {
-            amend.toolTip = "Add these changes to the last commit and edit its message"
             amend.onChange = { [weak store] on in store?.setAmending(on) }
             addSubview(amend)
         }

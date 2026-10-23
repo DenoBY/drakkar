@@ -54,7 +54,6 @@ enum ReviewDialogs {
                 let open = ChromeButton("Open in editor", style: .secondary) { links.openFile(url) }
                 open.textFont = DesignTokens.Text.small.nsFont
                 open.textColor = Theme.Color.textPrimary
-                open.toolTip = "Open \(file.path) of \(name) in an editor tab"
                 open.frame.size.height = ReviewMetrics.openEditorHeight
                 let folder =
                     file.path.contains("/")
@@ -101,10 +100,6 @@ enum ReviewDialogs {
             facts.withUncommittedChanges
             ? ChromeButton("Commit…", style: .primary)
             : ChromeButton("Ask ✻ claude to resolve", style: .primary)
-        primary.toolTip =
-            facts.withUncommittedChanges
-            ? "Commit (⌘K)"
-            : "✻ claude merges \(facts.target) into \(name) and resolves the conflicts; switches to its tab"
         let dialog = DialogView(
             title: "Can’t merge cleanly",
             accessory: accessory,
@@ -390,8 +385,7 @@ private final class MergeDialog {
             case .squash: "Squash and merge"
             case .rebase: "Rebase and merge"
             }
-        run.toolTip =
-            facts.refusal?.reason ?? (deleteAfter ? "Merge, then delete the workspace" : "Merge into \(facts.target)")
+        run.toolTip = facts.refusal?.reason
         run.isEnabled = facts.refusal == nil
         showMessage()
         view.bodyDidResize()

@@ -49,9 +49,7 @@ final class AlsoInRow: FlippedView {
         projectButton.onPress = { [weak self] in self?.showProjectMenu() }
         baseButton.onPress = { [weak self] in self?.showBaseMenu() }
         projectButton.toolTip =
-            isAvailable
-            ? "The same workspace in another open project: one branch, folders side by side"
-            : "Linked workspaces need a workspace Location outside the repository"
+            isAvailable ? nil : "Linked workspaces need a workspace Location outside the repository"
         [label, hint, baseLabel, projectButton, baseButton, note].forEach(addSubview)
         update()
     }
@@ -130,7 +128,6 @@ final class AlsoInRow: FlippedView {
     private func showProjectMenu() {
         guard isAvailable, let window, let project else { return }
         var none = MenuItem("none") { [weak self] in self?.choose(nil) }
-        none.hint = "An ordinary workspace in \(project.project.name) only"
         none.isSelected = other == nil
         none.tick = other == nil
         var entries: [MenuEntry] = [.item(none)]
@@ -251,7 +248,6 @@ struct BaseBranchMenu {
                 item.note = mainNote + " · " + String(ref.target.prefix(7))
             } else if workspaceBranches.contains(ref.name) {
                 item.note = "workspace"
-                item.hint = "Committed work of that workspace"
             }
             entries.append(.item(item))
         }

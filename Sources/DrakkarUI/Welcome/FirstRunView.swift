@@ -72,7 +72,6 @@ package final class FirstRunView: FlippedView {
             )
         )
         headingNote.attributedStringValue = note
-        openButton.toolTip = "Opens the macOS folder picker; the chosen folder opens as a project"
         openButton.onPress = { [weak self] in self?.onOpenFolder?() }
         warning.onChoose = { [weak self] in self?.onChooseClaude?() }
         [mark, warning, openButton, heading, headingNote, nothingFound].forEach(content.addSubview)
@@ -198,7 +197,6 @@ private final class ClaudeWarning: Surface {
         show(chosenIsWrong: false)
         install.textFont = DesignTokens.Text.small.nsFont
         choose.textFont = DesignTokens.Text.small.nsFont
-        choose.toolTip = "Opens a file picker to point Drakkar at the claude binary"
         install.onPress = {
             if let guide = AppLinks.claudeInstall { NSWorkspace.shared.open(guide) }
         }
@@ -279,7 +277,7 @@ private final class FoundRow: WelcomeHoverRow {
         super.init(cornerRadius: DesignTokens.Radius.sm)
         dividers = [.top]
         dividerColor = Theme.Color.surfaceTitlebar
-        toolTip = "Open \(path) as a project"
+        toolTip = path
         open.textFont = DesignTokens.Text.small.nsFont
         open.isHidden = true
         open.onPress = { [weak self] in self?.onOpen?() }

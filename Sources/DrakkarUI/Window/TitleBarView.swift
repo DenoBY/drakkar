@@ -712,7 +712,6 @@ private final class LogButton: ChromeButton {
 ///
 /// A name too long for ``TitleBarMetrics/branchMaxWidth`` is cut in the middle and heads the tooltip whole.
 private final class BranchButton: ChromeButton {
-    private static let hint = "Branch of the project in your main checkout"
     private let branchIcon = IconView(.branch, size: TitleBarMetrics.branchIcon, color: Theme.Color.statusRemote)
     private let name = TextLabel("", font: Typography.monoRow, color: Theme.Color.textPrimary)
     private let counts = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
@@ -720,7 +719,6 @@ private final class BranchButton: ChromeButton {
 
     init() {
         super.init(style: .secondary)
-        toolTip = Self.hint
         setAccessibilityIdentifier(TitleBarView.branchIdentifier)
         name.lineBreakMode = .byTruncatingMiddle
         [branchIcon, name, counts, chevron].forEach(addSubview)
@@ -728,20 +726,21 @@ private final class BranchButton: ChromeButton {
 
     /// Shows the branch and its counts, or in their place what stopped halfway on it.
     ///
-    /// `upstreamHint` is the tooltip's second line: the counts in words, or why there are none.
+    /// `upstreamHint` is the tooltip: the counts in words, or why there are none.
     func show(branch: String, ahead: Int, behind: Int, upstreamHint: String?, operation: GitOperation?) {
         name.stringValue = branch
-        let hint: String
+        let hint: String?
         if let operation {
             counts.stringValue = OperationText.branchState(operation)
             counts.color = Theme.Color.statusWaiting
             hint = OperationText.branchHint(operation)
         } else {
             counts.attributedStringValue = Self.counts(ahead: ahead, behind: behind)
-            hint = [Self.hint, upstreamHint].compactMap(\.self).joined(separator: "\n")
+            hint = upstreamHint
         }
         let isCut = otherWidth + name.fittingWidth > TitleBarMetrics.branchMaxWidth
-        toolTip = isCut ? branch + "\n" + hint : hint
+        let lines = [isCut ? branch : nil, hint].compactMap(\.self)
+        toolTip = lines.isEmpty ? nil : lines.joined(separator: "\n")
         needsLayout = true
         needsDisplay = true
     }

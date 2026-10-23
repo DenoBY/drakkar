@@ -45,12 +45,11 @@ package final class FilterChip: ClickableSurface {
     private let value = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textPrimary)
     private let chevron = IconView(.chevronDown, size: FilterMetrics.chevron, color: Theme.Color.textMuted)
     private let clear = ChromeButton(icon: .close, style: .toolbar)
-    private let name: String
+    package let name: String
 
-    init(name: String, hint: String) {
+    init(name: String) {
         self.name = name
         super.init(cornerRadius: DesignTokens.Radius.sm)
-        toolTip = hint
         value.font = DesignTokens.Text.bodyStrong.resized(to: DesignTokens.Text.small.size)
         clear.iconSize = FilterMetrics.clearIcon
         clear.toolTip = "Clear"

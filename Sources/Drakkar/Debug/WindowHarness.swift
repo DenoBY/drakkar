@@ -472,7 +472,7 @@ final class WindowHarness {
             }
             split?.more.onPress?()
         case "branch":
-            press(in: window) { $0.toolTip == "Branch of the project in your main checkout" }
+            press(in: window) { $0.accessibilityIdentifier() == TitleBarView.branchIdentifier }
         default:
             return false
         }

@@ -91,7 +91,6 @@ enum RunSetupDialog {
             .wraps()
         )
         let skip = ChromeButton("Skip", style: .plain)
-        skip.toolTip = "The workspace keeps going without them; the tab says so"
         let run = ChromeButton("Run", style: .primary)
         run.toolTip = "Runs them now and next time without asking"
         let dialog = DialogView(
