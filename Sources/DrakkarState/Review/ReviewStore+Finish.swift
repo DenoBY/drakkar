@@ -152,10 +152,11 @@ extension ReviewStore {
     package func beginMerge(_ workspace: WorkspaceModel) async {
         guard canMerge(workspace) else { return }
         do {
-            guard let facts = try await mergeFacts(of: workspace) else {
+            guard var facts = try await mergeFacts(of: workspace) else {
                 notice = .failure(title: "Nothing to merge", detail: "\(workspace.name) has no branch checked out.")
                 return
             }
+            facts.linkedWarning = await linkedWarning(of: workspace, for: .merge)
             // Re-check after await: the workspace may have been deleted meanwhile.
             guard isCurrent(workspace) else { return }
             show(.merge(facts))
@@ -917,16 +918,50 @@ extension ReviewStore {
         await checkBranchName(name, for: workspace).problem(for: name)
     }
 
-    /// Renames the workspace's local branch to `name` unless it has that name, after checking the name
-    /// is free here and on origin; returns why it did not, `nil` when the branch is called `name`.
-    private func rename(_ workspace: WorkspaceModel, from current: String, to name: String) async throws -> String? {
-        guard let project else { throw CancellationError() }
-        if let problem = await branchNameProblem(name, for: workspace) { return problem }
-        guard name != current else { return nil }
-        // Re-check after await: the workspace may have been deleted or switched branches meanwhile.
-        guard isCurrent(workspace), workspace.branch == current else {
-            return "\(workspace.name) changed meanwhile. Try again."
+    /// Why a rename did not happen.
+    private enum RenameStop {
+        /// The name cannot be used, or the workspace changed meanwhile.
+        case name(String)
+        /// The branch is in use: ``renameRefusal(of:)``.
+        case busy(String)
+    }
+
+    /// Returns why the branch of `workspace` must not be renamed now, `nil` when it may.
+    ///
+    /// An agent working in the workspace, or waiting for the user, would find its branch gone under it;
+    /// another copy with the branch checked out would be left on a name that no longer exists. For a
+    /// linked workspace the agent counted is the one of the link, which works in every worktree.
+    package func renameRefusal(of workspace: WorkspaceModel) -> String? {
+        guard let project, let branch = workspace.branch else { return nil }
+        var tabs = project.tabs(for: workspace)
+        if let primary = project.app?.primaryWorkspace(of: workspace), primary.workspace !== workspace {
+            tabs += primary.project.tabs(for: primary.workspace)
         }
+        let busy = tabs.flatMap(\.orderedPanes).filter { $0.kind == .claude && $0.displayStatus.isBusy }
+        if !busy.isEmpty {
+            let state = busy.contains { $0.displayStatus == .needsYou } ? "needs you" : "is working"
+            return "An agent in \(workspace.name) \(state). Rename the branch when it stops."
+        }
+        let holder = ([project.main] + project.copies).first { $0 !== workspace && $0.branch == branch }
+        if let holder { return "\(branch) is checked out in \(holder.name) too." }
+        return nil
+    }
+
+    /// Renames the workspace's local branch to `name` unless it has that name, after checking the name
+    /// is free here and on origin and the branch is not in use; returns why it did not, `nil` when the
+    /// branch is called `name`.
+    private func rename(_ workspace: WorkspaceModel, from current: String, to name: String) async throws
+        -> RenameStop?
+    {
+        guard let project else { throw CancellationError() }
+        if let problem = await branchNameProblem(name, for: workspace) { return .name(problem) }
+        guard name != current else { return nil }
+        // Re-check after await: the workspace may have been deleted or switched branches meanwhile, or
+        // its agent woken up.
+        guard isCurrent(workspace), workspace.branch == current else {
+            return .name("\(workspace.name) changed meanwhile. Try again.")
+        }
+        if let refusal = renameRefusal(of: workspace) { return .busy(refusal) }
         try await project.renameBranch(of: workspace, from: current, to: name)
         return nil
     }
@@ -958,12 +993,24 @@ extension ReviewStore {
                 notice = .failure(title: "Not renamed", detail: "\(branch) is on origin as \(remote) already.")
                 return false
             }
-            if let problem = try await rename(workspace, from: branch, to: newName) {
+            switch try await rename(workspace, from: branch, to: newName) {
+            case .name(let problem)?:
                 notice = .failure(title: "Not pushed", detail: problem)
                 return false
+            case .busy(let refusal)?:
+                notice = .failure(title: "Not renamed", detail: refusal)
+                return false
+            case nil:
+                break
             }
             try await pushBranch(newName, as: newName, in: workspace)
-            notice = .pushed(remoteBranch: newName, localBranch: newName, workspace: workspace.path)
+            let warning = await linkedWarning(of: workspace, for: .push)
+            notice = .pushed(
+                remoteBranch: newName,
+                localBranch: newName,
+                workspace: workspace.path,
+                linkedWarning: warning
+            )
             if target === workspace { reload() }
             return true
         } catch {
@@ -999,8 +1046,14 @@ extension ReviewStore {
                 }
             }
             try await pushBranch(branch, as: remote, in: workspace)
+            let warning = await linkedWarning(of: workspace, for: .push)
             isRunning = false
-            notice = .pushed(remoteBranch: remote, localBranch: branch, workspace: workspace.path)
+            notice = .pushed(
+                remoteBranch: remote,
+                localBranch: branch,
+                workspace: workspace.path,
+                linkedWarning: warning
+            )
             if target === workspace { reload() }
         } catch {
             isRunning = false
@@ -1046,6 +1099,7 @@ extension ReviewStore {
             let remote = proposal?.branch ?? remoteBranch(of: workspace, upstream: facts.status.upstream)
             let refs = await project.branchRefs()
             let repository = await originName()
+            let warning = await linkedWarning(of: workspace, for: .pullRequest)
             let title =
                 project.tab(for: workspace)?.agentPane?.sessionTitle
                 ?? (facts.commits.count == 1 ? facts.commits[0].subject : workspace.name)
@@ -1064,7 +1118,8 @@ extension ReviewStore {
                         bases: Self.pullRequestBases(refs, busy: project.busyBranches, main: base, excluding: remote),
                         defaultBase: base,
                         repository: repository,
-                        proposal: proposal
+                        proposal: proposal,
+                        linkedWarning: warning
                     )
                 )
             )
@@ -1159,13 +1214,19 @@ extension ReviewStore {
             let head = facts.isPushed ? facts.remoteBranch : name
             let baseName = ReviewNaming.remoteBranch(fromUpstream: base)
             if !facts.isPushed {
-                let problem =
+                let stop: RenameStop? =
                     head == baseName
-                    ? "\(head) is the base of the pull request."
+                    ? .name("\(head) is the base of the pull request.")
                     : try await rename(workspace, from: facts.localBranch, to: head)
-                if let problem {
+                switch stop {
+                case .name(let problem)?:
                     notice = .failure(title: "Pick another name", detail: problem)
                     return
+                case .busy(let refusal)?:
+                    notice = .failure(title: "Not renamed", detail: refusal)
+                    return
+                case nil:
+                    break
                 }
                 updatePullRequestFacts(generation) { $0.localBranch = head }
             }

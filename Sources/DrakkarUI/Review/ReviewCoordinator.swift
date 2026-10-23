@@ -317,11 +317,12 @@ private final class Presenter {
         let view: NoticeView
         var lifetime = Metrics.noticeLifetime
         switch notice {
-        case .pushed(let remote, let local, let path):
+        case .pushed(let remote, let local, let path, let linkedWarning):
+            // The other worktrees of a linked workspace were not pushed: a yellow dot and what they keep.
             view = NoticeView(
-                dot: .done,
+                dot: linkedWarning == nil ? .done : .waiting,
                 title: "Pushed \(remote) to origin",
-                detail: "from \(local) · upstream set",
+                detail: "from \(local) · upstream set" + (linkedWarning.map { " · \($0)" } ?? ""),
                 actionTitle: "Create PR…"
             ) { [weak store, weak project] in
                 guard let store, let workspace = project?.workspace(at: path) else { return }

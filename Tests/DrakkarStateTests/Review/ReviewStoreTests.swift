@@ -381,7 +381,12 @@ struct ReviewStoreTests {
         #expect(pushes == [PushRequest(branch: "worktree-fix", remoteBranch: "worktree-fix", setUpstream: true)])
         #expect(
             review.notice
-                == .pushed(remoteBranch: "worktree-fix", localBranch: "worktree-fix", workspace: workspace.path)
+                == .pushed(
+                    remoteBranch: "worktree-fix",
+                    localBranch: "worktree-fix",
+                    workspace: workspace.path,
+                    linkedWarning: nil
+                )
         )
     }
 

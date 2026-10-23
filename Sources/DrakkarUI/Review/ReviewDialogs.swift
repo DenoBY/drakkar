@@ -191,15 +191,28 @@ private final class MergeDialog {
         self.store = store
         let wayRow = FlippedView()
         let titles: [(MergeWay, String)] = [(.mergeCommit, "Merge commit"), (.squash, "Squash"), (.rebase, "Rebase")]
-        let body = StackBody([
-            .init(view: summary, gapBefore: 0),
-            .init(view: wayRow, gapBefore: DesignTokens.Space.s12, height: ReviewMetrics.wayHeight),
-            .init(view: wayHint, gapBefore: DesignTokens.Space.s8),
-            .init(view: message, gapBefore: 0),
-            .init(view: explanation, gapBefore: DesignTokens.Space.s12),
-            .init(view: checkbox, gapBefore: DesignTokens.Space.s12, height: ReviewMetrics.checkboxRow),
-            .init(view: afterHint, gapBefore: DesignTokens.Space.s2, indent: ReviewMetrics.checkboxHint),
-        ])
+        // The other worktrees of a linked workspace stay as they are: a yellow line says what they keep.
+        let linked: [StackBody.Item] =
+            facts.linkedWarning.map { warning in
+                [
+                    .init(
+                        view: DialogParts.note(warning, color: Theme.Color.statusWaiting),
+                        gapBefore: DesignTokens.Space.s6
+                    )
+                ]
+            } ?? []
+        let body = StackBody(
+            [
+                .init(view: summary, gapBefore: 0),
+                .init(view: wayRow, gapBefore: DesignTokens.Space.s12, height: ReviewMetrics.wayHeight),
+                .init(view: wayHint, gapBefore: DesignTokens.Space.s8),
+                .init(view: message, gapBefore: 0),
+                .init(view: explanation, gapBefore: DesignTokens.Space.s12),
+            ] + linked + [
+                .init(view: checkbox, gapBefore: DesignTokens.Space.s12, height: ReviewMetrics.checkboxRow),
+                .init(view: afterHint, gapBefore: DesignTokens.Space.s2, indent: ReviewMetrics.checkboxHint),
+            ]
+        )
         view = DialogView(
             title: "Merge into",
             accessory: DialogParts.branch(facts.target),

@@ -34,6 +34,7 @@ enum Scenarios {
         ("merge-many", MergeManyScenario.scenario),
         ("merge-tool-conflict", MergeToolConflictScenario.scenario),
         ("quit-busy", QuitBusyScenario.scenario),
+        ("linked-finish", LinkedFinishScenario.scenario),
     ])
 
     /// Code every scenario goes through: a change here runs them all on `--changed`.
