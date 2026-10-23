@@ -205,12 +205,19 @@ struct FlowCheckRunnerTests {
         #expect(setup.runner.requests.withLock { $0.isEmpty })
     }
 
-    @Test("A running session keeps the flow in its hook URL after its project moves to another flow")
-    func sessionKeepsItsFlow() async throws {
-        let setup = try await setup([Self.flow, Flow(slug: "other", name: "Other")])
+    @Test("A request naming another flow than its pane's project gets nothing, even for an allowed line")
+    func spoofedFlow() async throws {
+        let other = Flow(slug: "other", name: "Other", lines: [Self.commit])
+        let setup = try await setup([Self.flow, other])
+        let input: [String: Any] = ["hook_event_name": "PreToolUse", "tool_name": "Bash"]
+        setup.runner.script(.exit(1, "denied"), .exit(1, "denied"))
+        #expect(try await setup.reply("no-commit", input, flow: "other") == nil)
+        #expect(setup.runner.requests.withLock { $0.isEmpty })
+
         setup.harness.store.flows.setFlow("other", forProject: setup.project.project.root)
-        setup.runner.script(.exit(1, "denied"))
-        let output = try await setup.reply("no-commit", ["hook_event_name": "PreToolUse", "tool_name": "Bash"])
+        #expect(try await setup.reply("no-commit", input) == nil)
+        #expect(setup.runner.requests.withLock { $0.isEmpty })
+        let output = try await setup.reply("no-commit", input, flow: "other")
         #expect(Self.reason(output)?.contains("denied") == true)
     }
 

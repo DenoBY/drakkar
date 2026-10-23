@@ -5,15 +5,13 @@ import os
 
 /// Runs the checks of flow lines that Claude Code's hooks post to `/flow`, and decides what claude hears.
 ///
-/// A request names the flow and the line; the pane comes from `X-Drakkar-Agent` only. Hooks send the
-/// flow of the session's hook URL, which a running session keeps after its project moves to another
-/// flow. The line runs only while it is enabled and allowed in that flow, checked on every request
-/// and again after its command: turning a line off works at once, without waiting for the plugins to
-/// be rebuilt.
-///
-/// The flow name is taken from the request and not bound to the pane, so a caller with the token and
-/// a live agent id can run another flow's enabled and allowed line in this pane's folder. This is an
-/// open risk until the session is bound to its flow when it starts.
+/// A request names the flow and the line; the pane comes from `X-Drakkar-Agent` only, and the flow
+/// from the pane's project. A request whose flow is not the project's gets nothing: otherwise a
+/// caller with the token and a live agent id could run another flow's allowed line in this pane's
+/// folder. So a running session's checks stop when its project moves to another flow, until claude
+/// restarts with the new plugin. The line runs only while it is enabled and allowed in that flow,
+/// checked on every request and again after its command: turning a line off works at once, without
+/// waiting for the plugins to be rebuilt.
 ///
 /// A command runs as a script of `/bin/sh` from a private temporary file, byte for byte as the user
 /// wrote it and never spliced into another command line, in the pane's workspace folder, with the
@@ -66,7 +64,8 @@ final class FlowCheckRunner {
 
     private func target(of request: FlowCheckRequest) -> Target? {
         guard let app, let agentID = request.agentID, let place = app.place(ofAgent: agentID),
-            let line = app.flows.runnableLine(request.line, inFlow: request.flow)
+            let flow = app.flows.flow(forProject: place.project.project.root), flow.slug == request.flow,
+            let line = app.flows.runnableLine(request.line, inFlow: flow.slug)
         else { return nil }
         let folder = place.tab.workspacePath
         return Target(line: line, folder: folder, folders: [folder] + place.project.linkedDirectories(of: place.tab))
