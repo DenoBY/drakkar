@@ -122,6 +122,30 @@ struct WorktreeManagerTests {
         #expect(moved.task == "Split the parser" && moved.id == marker.id)
     }
 
+    @Test("Changes of one marker made at once all land in it")
+    func concurrentMarkerChanges() async throws {
+        let project = try await project()
+        let path = try await create(WorkspaceOptions(base: "main"), in: project).workspace.path
+        let manager = manager
+        var branch = "ws-1"
+        for round in 1...8 {
+            let (old, renamed, link) = (branch, "ws-1-\(round)", UUID())
+            try await withThrowingTaskGroup(of: Void.self) { group in
+                group.addTask {
+                    try await manager.setRequester(paneID: "pane-\(round)", sessionID: "session-\(round)", of: path)
+                }
+                group.addTask { try await manager.renameMarkerBranch(old, to: renamed, of: path) }
+                group.addTask { try await manager.setLinkID(link, of: path) }
+                try await group.waitForAll()
+            }
+            branch = renamed
+            let marker = try #require(try await manager.markers.read(in: path))
+            #expect(marker.paneID == "pane-\(round)" && marker.sessionID == "session-\(round)")
+            #expect(marker.branch == renamed)
+            #expect(marker.linkID == link)
+        }
+    }
+
     @Test("Creations at once get their own names: adding the worktrees takes turns")
     func concurrentCreate() async throws {
         let project = try await project()
