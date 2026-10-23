@@ -440,9 +440,7 @@ extension ReviewStore {
         }
         var lostAgentFiles = await lostAgentFiles(in: snapshot, of: project)
         for member in linked {
-            // A closed project has no copies to read: its member goes as its removal plan says.
-            guard let store = project.app?.project(at: member.projectRoot) else { continue }
-            lostAgentFiles += await self.lostAgentFiles(in: member.snapshot, of: store, repository: member.repository)
+            lostAgentFiles += await self.lostAgentFiles(of: member, workspaceName: workspace.name)
         }
         let folder = PathKey.normalized(workspace.path)
         let root = PathKey.normalized(project.project.root) + "/"
@@ -509,6 +507,38 @@ extension ReviewStore {
                     isTarget: repository == nil && isMember,
                     edits: edits,
                     base: repository.map { isMember ? base : "\(base) in \($0)" } ?? base
+                )
+            )
+        }
+        return lost
+    }
+
+    /// The agent-file edits a linked workspace's `member` in another repository loses: read with its
+    /// project's copies when that project is open, else straight from its folders, as nothing carries
+    /// them before they go.
+    ///
+    /// - Parameters:
+    ///   - member: The member, with the worktrees its removal takes.
+    ///   - workspaceName: The workspace's name, the same in each repository: the base of a closed
+    ///     project's copies.
+    /// - Returns: The edits, one entry per worktree that holds some.
+    private func lostAgentFiles(of member: LinkedRemoval, workspaceName: String) async -> [LostAgentFiles] {
+        guard let project else { return [] }
+        if let store = project.app?.project(at: member.projectRoot) {
+            return await lostAgentFiles(in: member.snapshot, of: store, repository: member.repository)
+        }
+        var lost: [LostAgentFiles] = []
+        for worktree in member.snapshot.members {
+            let edits = await ProjectStore.uncarriedAgentFiles(at: worktree.path, in: project.services.agentFiles)
+            guard edits.keepsCopy else { continue }
+            let isMember = member.snapshot.isTarget(worktree)
+            lost.append(
+                LostAgentFiles(
+                    worktree: worktree.path,
+                    name: worktree.name,
+                    isTarget: false,
+                    edits: edits,
+                    base: isMember ? member.base : "\(workspaceName) in \(member.repository)"
                 )
             )
         }

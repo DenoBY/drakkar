@@ -466,7 +466,8 @@ extension ProjectStore {
         let found = await services.occupancy.busyReasons(of: entries)
         let reasons = Dictionary(found.map { (PathKey.normalized($0.key), $0.value) }, uniquingKeysWith: +)
         for copy in checked {
-            let work = await readWork(of: copy)
+            // A failed read leaves the state to the line counts alone.
+            let work = await readWork(of: copy) ?? CopyWork()
             // Re-check after await: the copy may have been removed meanwhile.
             guard copies.contains(where: { $0 === copy }) else { continue }
             var busy = reasons[PathKey.normalized(copy.path)] ?? []
@@ -480,10 +481,12 @@ extension ProjectStore {
     ///
     /// Its parent's branch moving takes its commits in or leaves them out, whoever moved it: Merge,
     /// an agent, or git in a terminal. Its row's state follows.
+    ///
+    /// A failed read keeps what the last one found: it comes with every refresh.
     private func refreshWork(of copy: WorkspaceModel) async {
         let work = await readWork(of: copy)
         // Re-check after await: the copy may have been removed meanwhile.
-        guard copies.contains(where: { $0 === copy }) else { return }
+        guard let work, copies.contains(where: { $0 === copy }) else { return }
         copy.update(uncommitted: work.uncommitted)
         copy.update(uniqueCommits: work.uniqueCommits)
         copy.update(agentWork: work)
@@ -531,8 +534,9 @@ extension ProjectStore {
     /// agent's copy, the commits its parent's branch lacks: Clean up keeps those even when another
     /// branch, such as a pushed one, holds them, unless the parent's branch has their changes.
     ///
-    /// An agent's copy also gets its agent-file edits not carried into its parent.
-    private func readWork(of copy: WorkspaceModel) async -> CopyWork {
+    /// An agent's copy also gets its agent-file edits not carried into its parent. `nil` when git could
+    /// not read it.
+    private func readWork(of copy: WorkspaceModel) async -> CopyWork? {
         let git = services.git
         var uncommitted: Int?
         var unique: Int?
@@ -555,8 +559,8 @@ extension ProjectStore {
                 agentFileEdits = await uncarriedAgentFiles(of: copy)
             }
         } catch {
-            // The state then rests on the line counts alone.
             Self.log.error("Reading a copy's work failed: \(String(describing: error), privacy: .private)")
+            return nil
         }
         return CopyWork(
             uncommitted: uncommitted,

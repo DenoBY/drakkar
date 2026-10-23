@@ -58,8 +58,12 @@ struct LinkedAgentCopyFilesTests {
         async throws -> WorkspaceModel
     {
         let tab = project.addTab(in: workspace.path, kind: .shell, start: nil)
+        let pane = try #require(tab.orderedPanes.first)
+        let session = UUID().uuidString.lowercased()
+        // The session runs in the tab: until its turn ends, the copy may be its subagent's and stays.
+        fixture.disk.app.handle(HookEvent(name: .sessionStart, sessionID: session, agentID: pane.agentID))
         let input = try JSONSerialization.data(withJSONObject: [
-            "session_id": "3a651bcb-7015-4a40-884c-756d61ef59d2", "cwd": workspace.path.path(percentEncoded: false),
+            "session_id": session, "cwd": workspace.path.path(percentEncoded: false),
             "hook_event_name": "WorktreeCreate", "name": name,
         ])
         let result = try await fixture.disk.runner.run(
@@ -126,5 +130,52 @@ struct LinkedAgentCopyFilesTests {
         await review.runLinkedDelete(.deleteBoth, choice: choice)
         #expect(!fixture.disk.exists(other.path))
         #expect(!fixture.disk.exists(primary.path))
+    }
+
+    @Test("Delete both reads the agent-file edits of a closed project's copies from their folders")
+    func deleteBothReadsClosedProject() async throws {
+        let fixture = try await fixture()
+        let primary = try member(of: fixture.backend)
+        let other = try await editedCopy(
+            "agent-l4",
+            in: try member(of: fixture.frontend),
+            of: fixture.frontend,
+            fixture
+        )
+        fixture.disk.app.closeProject(fixture.frontend)
+        let review = fixture.disk.center.store(for: fixture.backend)
+
+        await review.beginDelete(primary)
+        let facts = try review.deleteDialog()
+        #expect(facts.lostAgentFiles.map { PathKey.normalized($0.worktree) } == [PathKey.normalized(other.path)])
+        #expect(
+            facts.lostAgentFiles.map(\.summary) == [
+                "1 agent file in agent-l4 not carried to \(primary.name) in frontend"
+            ]
+        )
+        await review.runLinkedDelete(.deleteBoth, choice: facts.defaultChoice)
+        #expect(fixture.disk.exists(other.path))
+        #expect(fixture.disk.exists(primary.path))
+    }
+
+    @Test("Merge with Delete of a linked workspace is not kept by agent-file edits in the other repository")
+    func mergeAndDeleteLooksAtItsOwnRepository() async throws {
+        let fixture = try await fixture()
+        let primary = try member(of: fixture.backend)
+        let other = try await editedCopy(
+            "agent-l5",
+            in: try member(of: fixture.frontend),
+            of: fixture.frontend,
+            fixture
+        )
+        try fixture.disk.write("work.txt", "work\n", in: primary.path)
+        try await fixture.disk.commitAll("work", in: primary.path)
+        await fixture.backend.refreshGit()
+        let review = fixture.disk.center.store(for: fixture.backend)
+
+        await review.beginMerge(primary)
+        await review.runMerge(.mergeCommit, deleteAfter: true)
+        #expect(!fixture.disk.exists(primary.path), "\(String(describing: review.notice))")
+        #expect(fixture.disk.exists(other.path))
     }
 }
