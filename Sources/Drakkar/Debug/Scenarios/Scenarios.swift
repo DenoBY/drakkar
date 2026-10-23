@@ -36,6 +36,7 @@ enum Scenarios {
         ("quit-busy", QuitBusyScenario.scenario),
         ("linked-finish", LinkedFinishScenario.scenario),
         ("teardown-at-purge", TeardownAtPurgeScenario.scenario),
+        ("setup-skip", SetupSkipScenario.scenario),
     ])
 
     /// Code every scenario goes through: a change here runs them all on `--changed`.

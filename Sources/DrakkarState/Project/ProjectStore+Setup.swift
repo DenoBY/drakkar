@@ -129,7 +129,7 @@ extension ProjectStore {
         if let run { services.workspaceRuns.record(run, as: .setup, in: PathKey.normalized(path)) }
         let shellPaneID = currentFailure(at: path)?.shellPaneID
         switch outcome {
-        case .needsApproval(let command, let commands, _) where wasSkipped(commands):
+        case .needsApproval(let command, let commands, _) where skipsWithoutAsking(commands):
             setSetupStatus(.skipped(SkippedSetup(command: command)), at: path)
             guard !agentRuns else { return }
             startAgent(at: path, agent: agent, replacing: shellPaneID)
@@ -152,10 +152,14 @@ extension ProjectStore {
         }
     }
 
-    /// True when the user answered "Run this setup?" with Skip for exactly `commands`, the scripts of
-    /// `.drakkar/` included: until they change, the setup neither runs nor asks again.
-    func wasSkipped(_ commands: WorkspaceCommands) -> Bool {
-        app?.preferences(for: project.root).skippedCommands.contains(commands) ?? false
+    /// True when a new workspace goes on without `commands` and without asking.
+    ///
+    /// So it is once the user answered "Run this setup?" with Skip for exactly `commands`, the scripts
+    /// of `.drakkar/` included, until they change; while a question about them is open again (Run
+    /// setup now), a new workspace joins it instead.
+    func skipsWithoutAsking(_ commands: WorkspaceCommands) -> Bool {
+        guard app?.preferences(for: project.root).skippedCommands.contains(commands) == true else { return false }
+        return !setupApprovals.contains(where: { $0.commands == commands })
     }
 
     /// Puts a workspace in line for "Run this setup?": it joins the question already open for the same
