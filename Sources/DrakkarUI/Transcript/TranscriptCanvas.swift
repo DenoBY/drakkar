@@ -399,6 +399,8 @@ final class TranscriptCanvas: NSView {
     }
 
     override func mouseMoved(with event: NSEvent) {
+        // A dialog or menu on top keeps the cursor it set as the mouse entered it.
+        guard receivesMouse(at: event.locationInWindow) else { return }
         let point = convert(event.locationInWindow, from: nil)
         (toggleBlock(at: point) != nil ? NSCursor.pointingHand : NSCursor.arrow).set()
     }
