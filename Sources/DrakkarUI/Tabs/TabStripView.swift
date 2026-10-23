@@ -556,7 +556,7 @@ package final class TabStripView: Surface {
     /// The Claude and Shell rows of the "+" and split menus; `1` and `2` pick them, as shown on the
     /// right and as in the menu of a row without tabs.
     ///
-    /// The menus open with no row lit; ↵ opens a shell, as it did while Shell was the first row.
+    /// The menus open with no row lit; ↵ opens a shell (`isReturnDefault`).
     static func agentRows(pick: @escaping (AgentKind) -> Void) -> [MenuEntry] {
         var claude = MenuItem("Claude", glyph: "✻", key: "1") { pick(.claude) }
         claude.iconColor = Theme.Color.accent
