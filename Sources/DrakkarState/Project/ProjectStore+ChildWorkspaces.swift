@@ -501,11 +501,12 @@ extension ProjectStore {
         )
     }
 
-    /// True when a new workspace's setup is one the user did not type and is not approved as it is
-    /// now, so it waits for "Run this setup?".
+    /// True when a new workspace's setup is one the user did not type and neither approved as it is now
+    /// nor skipped without a question about it open, so it waits for "Run this setup?".
     private func setupNeedsApproval() -> Bool {
         let settings = workspaceSettings()
-        return settings.setup != nil && !settings.isApproved
+        guard settings.setup != nil, !settings.isApproved, let commands = settings.approvable else { return false }
+        return !skipsWithoutAsking(commands)
     }
 
     private func child(_ model: WorkspaceModel, request: NewWorkspaceRequest) -> ChildWorkspace {

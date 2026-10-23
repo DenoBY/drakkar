@@ -108,7 +108,8 @@ extension ProjectStore {
     /// Starts the agent of a workspace whose setup ended, or keeps it waiting.
     ///
     /// A failed setup opens a shell tab in place of the agent with the Setup failed strip; a setup
-    /// the user did not type that needs approval waits in ``setupApprovals``.
+    /// the user did not type that needs approval waits in ``setupApprovals``, unless the user skipped
+    /// exactly these commands before: then the agent starts with the Setup skipped strip.
     ///
     /// The run is kept as the workspace's last setup run, for `workspace_settings`.
     ///
@@ -128,6 +129,10 @@ extension ProjectStore {
         if let run { services.workspaceRuns.record(run, as: .setup, in: PathKey.normalized(path)) }
         let shellPaneID = currentFailure(at: path)?.shellPaneID
         switch outcome {
+        case .needsApproval(let command, let commands, _) where skipsWithoutAsking(commands):
+            setSetupStatus(.skipped(SkippedSetup(command: command)), at: path)
+            guard !agentRuns else { return }
+            startAgent(at: path, agent: agent, replacing: shellPaneID)
         case .needsApproval(let command, let commands, let origin):
             let waiter = SetupWaiter(workspace: path, agent: agent, startsAgent: !agentRuns)
             askApproval(command, commands: commands, origin: origin, for: waiter)
@@ -145,6 +150,16 @@ extension ProjectStore {
             guard !agentRuns else { return }
             startAgent(at: path, agent: agent, replacing: shellPaneID)
         }
+    }
+
+    /// True when a new workspace goes on without `commands` and without asking.
+    ///
+    /// So it is once the user answered "Run this setup?" with Skip for exactly `commands`, the scripts
+    /// of `.drakkar/` included, until they change; while a question about them is open again (Run
+    /// setup now), a new workspace joins it instead.
+    func skipsWithoutAsking(_ commands: WorkspaceCommands) -> Bool {
+        guard app?.preferences(for: project.root).skippedCommands.contains(commands) == true else { return false }
+        return !setupApprovals.contains(where: { $0.commands == commands })
     }
 
     /// Puts a workspace in line for "Run this setup?": it joins the question already open for the same

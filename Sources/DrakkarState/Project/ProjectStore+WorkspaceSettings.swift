@@ -308,9 +308,11 @@ extension ProjectStore {
         }
     }
 
-    /// Answers the first "Run this setup?" with Skip: every workspace waiting on it starts its agent
-    /// without the setup, and the teardown from the same file does not run either until the commands
-    /// are approved.
+    /// Answers the first "Run this setup?" with Skip.
+    ///
+    /// Every workspace waiting on it starts its agent without the setup, and the teardown from the same
+    /// file does not run either until the commands are approved. New workspaces skip the same commands
+    /// without asking until they change; Run setup now asks again.
     package func skipSetup() {
         guard !setupApprovals.isEmpty else { return }
         let pending = setupApprovals.removeFirst()
