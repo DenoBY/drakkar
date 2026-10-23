@@ -1,0 +1,158 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+import Testing
+
+@testable import DrakkarState
+
+/// An agent whose turn ends while the workspaces it created with `create_workspaces` still work:
+/// `waiting · N workspaces`, then done with a ring and no notice of its own.
+@MainActor
+@Suite("Waiting for workspaces")
+struct WorkspaceWaitTests {
+    /// A claude tab on the main checkout behind a shell tab, with Drakkar in the background: every notice
+    /// is posted.
+    private struct Creator {
+        let harness: Harness
+        let project: ProjectStore
+        let tab: TabModel
+        let pane: PaneModel
+
+        var store: AppStore { harness.store }
+
+        func send(_ name: HookEvent.Name, session: String = "s1", source: String? = nil, to pane: PaneModel? = nil) {
+            let agentID = (pane ?? self.pane).agentID
+            store.handle(HookEvent(name: name, sessionID: session, agentID: agentID, source: source))
+        }
+
+        /// The tabs of the notifications posted so far.
+        var notified: [String] {
+            harness.notifier.posted.withLock { $0.filter { $0.kind != .workspacesCreated }.map(\.tabID) }
+        }
+    }
+
+    private func creator() async throws -> Creator {
+        let harness = Harness()
+        let project = await harness.open()
+        let tab = project.newTab(.claude)
+        let pane = try #require(tab.agentPane)
+        #expect(await eventually { pane.command != nil })
+        harness.store.handle(HookEvent(name: .sessionStart, sessionID: "s1", agentID: pane.agentID))
+        project.newTab(.shell)
+        harness.store.isActive = false
+        let creator = Creator(harness: harness, project: project, tab: tab, pane: pane)
+        creator.send(.userPromptSubmit, source: "user")
+        return creator
+    }
+
+    /// Has the creator's agent make child `form` with `create_workspaces` and returns its agent's pane,
+    /// working on the task.
+    private func child(of creator: Creator, name: String = "form") async throws -> PaneModel {
+        let earlier = Set(creator.project.workspaces.map(\.path))
+        let result = await AgentWorkspaceBroker(app: creator.store).call(
+            tool: DrakkarMCPTools.createWorkspaces,
+            arguments: ["tasks": [["task": .string("Build the \(name)"), "name": .string(name), "type": "feature"]]],
+            agentID: creator.pane.agentID
+        )
+        #expect(!result.isError, "\(result.text)")
+        #expect(await eventually { creator.project.creatingWorkspaces.isEmpty })
+        let workspace = try #require(creator.project.workspaces.first { !earlier.contains($0.path) })
+        let pane = try #require(creator.project.tabs(for: workspace).first?.agentPane)
+        creator.send(.userPromptSubmit, session: "child-\(name)", source: "user", to: pane)
+        return pane
+    }
+
+    @Test("The creator's Stop while its child works waits for it; the child's end makes it done with a ring only")
+    func waitsForChild() async throws {
+        let creator = try await creator()
+        let child = try await child(of: creator)
+        #expect(await eventually { creator.pane.holdingWorkspaces == 1 })
+        #expect(creator.pane.statusWord == "working")
+
+        creator.send(.stop)
+        #expect(creator.pane.displayStatus == .waiting(agents: 0, workspaces: 1))
+        #expect(creator.pane.statusWord == "waiting · 1 workspace")
+        #expect(creator.project.counts.waiting == 1)
+        #expect(creator.project.unseenEvent(of: creator.tab) == nil)
+        // Closing it stops nothing: its child works in a tab of its own.
+        #expect(!creator.tab.closingInterrupts)
+        #expect(!creator.store.busyPlaces.contains { $0.name == creator.project.mainName })
+
+        creator.send(.stop, session: "child-form", to: child)
+        #expect(child.displayStatus == .done)
+        #expect(await eventually { creator.pane.displayStatus == .done })
+        #expect(creator.project.unseenEvent(of: creator.tab) == .done)
+        let childTab = try #require(creator.project.tabs.first { $0.panes[child.id] != nil })
+        #expect(await eventually { creator.notified == [childTab.id.uuidString] })
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(creator.notified == [childTab.id.uuidString])
+    }
+
+    @Test("Two children and background subagents count in one word; each child held until it is done")
+    func countsBoth() async throws {
+        let creator = try await creator()
+        let form = try await child(of: creator, name: "form")
+        _ = try await child(of: creator, name: "search")
+        #expect(await eventually { creator.pane.holdingWorkspaces == 2 })
+        creator.store.handle(
+            HookEvent(name: .subagentStart, sessionID: "s1", agentID: creator.pane.agentID, subagentID: "a1")
+        )
+        creator.send(.stop)
+        #expect(creator.pane.statusWord == "waiting · 1 agent · 2 workspaces")
+        creator.send(.stop, session: "child-form", to: form)
+        #expect(await eventually { creator.pane.statusWord == "waiting · 1 agent · 1 workspace" })
+    }
+
+    @Test("A workspace the user made, or one whose marker names no agent, holds nobody")
+    func holdsNobody() async throws {
+        let creator = try await creator()
+        let made = await creator.project.createWorkspace(
+            NewWorkspaceRequest(
+                branchName: "by-user",
+                requester: AgentRequester(pane: creator.pane.agentID, session: "s1"),
+                startsWithTask: false
+            )
+        )
+        let byUser = try made.get()
+        let results = await creator.project.newChildWorkspaces(
+            parent: creator.project.main,
+            requests: [ChildWorkspaceRequest(task: "Old marker", name: "old-marker", type: "feature")]
+        )
+        let old = try #require(try results.first?.get())
+        #expect(await eventually { creator.project.creatingWorkspaces.isEmpty })
+        for workspace in [byUser, old.workspace] {
+            let pane = try #require(creator.project.tabs(for: workspace).first?.agentPane)
+            creator.send(.userPromptSubmit, session: "other-\(workspace.folderName)", source: "user", to: pane)
+        }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(creator.pane.holdingWorkspaces == 0)
+        creator.send(.stop)
+        #expect(creator.pane.displayStatus == .done)
+    }
+
+    @Test("After a relaunch the resumed session's pane, with a new id, waits for the child its session created")
+    func matchesSession() async throws {
+        let creator = try await creator()
+        _ = try await child(of: creator)
+        creator.project.removeTab(creator.tab)
+        let resumed = try #require(creator.project.newTab(.claude).agentPane)
+        #expect(resumed.agentID != creator.pane.agentID)
+        // Its claude starts before it reports the session it resumed.
+        #expect(await eventually { resumed.command != nil })
+        creator.send(.sessionStart, source: "resume", to: resumed)
+        creator.send(.userPromptSubmit, source: "user", to: resumed)
+        #expect(await eventually { resumed.holdingWorkspaces == 1 })
+        creator.send(.stop, to: resumed)
+        #expect(resumed.statusWord == "waiting · 1 workspace")
+    }
+
+    @Test("create_workspaces writes the caller's pane and session into the child's request")
+    func requesterInOptions() async throws {
+        let creator = try await creator()
+        _ = try await child(of: creator)
+        let options = try #require(creator.harness.worktrees.createdOptions.withLock { $0.last })
+        #expect(options.paneID == creator.pane.agentID)
+        #expect(options.sessionID == "s1")
+        #expect(options.createdBy == .agent)
+    }
+}

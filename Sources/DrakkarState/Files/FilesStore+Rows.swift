@@ -45,7 +45,8 @@ extension FilesStore {
             files: listing.files,
             ignored: listing.ignored,
             marks: listing.marks,
-            hidden: hiddenPaths(of: copy)
+            hidden: hiddenPaths(of: copy),
+            isListed: listing.isListed
         )
     }
 
@@ -131,7 +132,7 @@ extension FilesStore {
         // In Changes Expand all opens every folder; in Project it leaves ignored and tool folders closed.
         let opens: (FileTreeRow) -> Bool = shownFilter == .changes ? \.isFolder : \.opensWithExpandAll
         return TreeFolds(
-            canExpand: rows.contains { opens($0) && !$0.isExpanded && !$0.isEmpty },
+            canExpand: rows.contains { opens($0) && !$0.isExpanded },
             canCollapse: rows.contains { $0.isFolder && $0.isExpanded }
         )
     }

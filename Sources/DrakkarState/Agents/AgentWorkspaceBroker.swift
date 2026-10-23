@@ -90,6 +90,8 @@ final class AgentWorkspaceBroker: MCPToolHandler {
         let workspace: WorkspaceModel
         /// The caller's tab.
         let tab: TabModel
+        /// The caller's pane.
+        let pane: PaneModel
         /// The caller's agent.
         let agent: AgentKind
         /// The name the tools give the caller's workspace, such as `login-form`; `main` for the main checkout.
@@ -109,6 +111,7 @@ final class AgentWorkspaceBroker: MCPToolHandler {
             project: place.project,
             workspace: workspace,
             tab: place.tab,
+            pane: place.pane,
             agent: place.pane.kind,
             workspaceName: name,
             environment: environment,

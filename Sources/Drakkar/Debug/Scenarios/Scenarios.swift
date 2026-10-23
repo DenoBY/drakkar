@@ -28,6 +28,7 @@ enum Scenarios {
         ("workspace-settings", WorkspaceSettingsScenario.scenario),
         ("merge-tool", MergeToolScenario.scenario),
         ("agent-status", AgentStatusScenario.scenario),
+        ("agent-waits-workspaces", WorkspaceWaitScenario.scenario),
         ("tools-notice", ToolsNoticeScenario.scenario),
         ("edit-scope", EditScopeScenario.scenario),
         ("push-many", PushManyScenario.scenario),

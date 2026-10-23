@@ -202,8 +202,19 @@ extension ProjectStore {
     /// the copy is deleted. Only the copy and its snapshot are read: the base has no say in what the
     /// copy would lose.
     func uncarriedAgentFiles(of copy: WorkspaceModel) async -> AgentFileEdits {
+        await Self.uncarriedAgentFiles(at: copy.path, in: services.agentFiles)
+    }
+
+    /// The agent files the worktree at `folder` did not carry to its base, read without a model of it:
+    /// for a project that is not open.
+    ///
+    /// - Parameters:
+    ///   - folder: The worktree.
+    ///   - agentFiles: The service that reads its agent files and snapshot.
+    /// - Returns: The edits as ``uncarriedAgentFiles(of:)`` reads them.
+    static func uncarriedAgentFiles(at folder: URL, in agentFiles: any AgentFilesSyncing) async -> AgentFileEdits {
         do {
-            let paths = try await services.agentFiles.copyChanges(of: copy.path)?.map(\.path) ?? []
+            let paths = try await agentFiles.copyChanges(of: folder)?.map(\.path) ?? []
             return .files(paths.sorted(by: Self.shallowFirst))
         } catch {
             // Edits may be there unread: keeping the copy loses nothing, removing it might.

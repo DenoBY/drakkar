@@ -69,9 +69,16 @@ package final class TabModel: Identifiable {
         AgentStatus.rollup(orderedPanes.map(\.displayStatus))
     }
 
-    /// True when closing would interrupt an agent that works or waits for an answer.
+    /// True while an agent of the tab works or waits: for an answer, its subagents or the workspaces it
+    /// created.
     package var isBusy: Bool {
         orderedPanes.contains { $0.kind == .claude && $0.displayStatus.isBusy }
+    }
+
+    /// True when closing would interrupt an agent that works or waits for an answer or its subagents; one
+    /// that waits only for the workspaces it created loses nothing.
+    package var closingInterrupts: Bool {
+        orderedPanes.contains { $0.kind == .claude && $0.displayStatus.closingInterrupts }
     }
 
     /// What the first pane runs: the tab's glyph.
@@ -186,12 +193,20 @@ struct WorkspaceOrigin: Equatable {
     var parentBranch: String?
     var task: String?
     var createdBy: WorkspaceCreator = .user
+    var requester = AgentRequester()
 
-    init(parent: URL?, parentBranch: String?, task: String?, createdBy: WorkspaceCreator) {
+    init(
+        parent: URL?,
+        parentBranch: String?,
+        task: String?,
+        createdBy: WorkspaceCreator,
+        requester: AgentRequester = AgentRequester()
+    ) {
         self.parent = parent
         self.parentBranch = parentBranch
         self.task = task
         self.createdBy = createdBy
+        self.requester = requester
     }
 
     init(marker: DrakkarWorktreeMarker) {
@@ -199,17 +214,24 @@ struct WorkspaceOrigin: Equatable {
             parent: marker.parent.map { URL(filePath: $0, directoryHint: .isDirectory) },
             parentBranch: marker.parentBranch,
             task: marker.task,
-            createdBy: marker.createdBy
+            createdBy: marker.createdBy,
+            requester: AgentRequester(pane: marker.paneID, session: marker.sessionID)
         )
     }
 }
 
-/// The `claude` that asked for an agent's copy, as the copy's marker names it.
-struct CopyRequester: Equatable {
+/// The `claude` that asked for an agent's child workspace or a subagent's copy, as the marker names it.
+package struct AgentRequester: Sendable, Hashable {
     /// Its pane's ``PaneModel/agentID``; markers written before Drakkar recorded it have none.
-    var pane: String?
-    /// Its session when it asked; `/clear` starts another one in the same pane.
-    var session: String?
+    package var pane: String?
+    /// Its session when it asked; `/clear` starts another one in the same pane, and after a relaunch
+    /// the pane has another id while the resumed session keeps this one.
+    package var session: String?
+
+    package init(pane: String? = nil, session: String? = nil) {
+        self.pane = pane
+        self.session = session
+    }
 }
 
 /// A working copy shown in the sidebar: the project's own checkout, a workspace, an agent's copy or
@@ -242,8 +264,8 @@ package final class WorkspaceModel: Identifiable {
     package internal(set) var task: String?
     /// Who asked for the workspace; the user for any other copy.
     package internal(set) var createdBy: WorkspaceCreator = .user
-    /// The `claude` that asked for an agent's copy, from its marker.
-    var requester = CopyRequester()
+    /// The `claude` that asked for an agent's child workspace or copy, from its marker or its creation.
+    var requester = AgentRequester()
     /// The lock git keeps on the worktree, `nil` when it is not locked.
     package internal(set) var lock: WorktreeLock?
     /// What keeps the worktree busy, Drakkar's tabs included; `nil` until ``ProjectStore/refreshBusy()``
@@ -251,14 +273,16 @@ package final class WorkspaceModel: Identifiable {
     package internal(set) var busyReasons: [BusyReason]?
     /// Files with uncommitted changes, nested worktrees left out, `nil` until read.
     ///
-    /// Agents' copies and external worktrees get it from ``ProjectStore/refreshBusy()``, workspaces an
-    /// agent made or that have children with their line counts; other workspaces never.
+    /// Agents' copies get it with their line counts and from ``ProjectStore/refreshBusy()``, external
+    /// worktrees from the latter, workspaces an agent made or that have children with their line counts;
+    /// other workspaces never.
     package internal(set) var uncommittedCount: Int?
     /// Commits of the branch that no other branch has; read on demand like ``uncommittedCount``.
     package internal(set) var uniqueCommits: Int?
     /// Commits of the branch that its base does not have; read with the line counts, `nil` until then.
     ///
-    /// An agent's copy gets it against its parent's branch from ``ProjectStore/refreshBusy()``.
+    /// An agent's copy gets it against its parent's branch, with its line counts and from
+    /// ``ProjectStore/refreshBusy()``.
     package internal(set) var commitsAhead: Int?
     /// True for an agent's copy whose commits ``commitsAhead`` counts are in its parent's branch as
     /// changes: squashed or cherry-picked there, so merging it would change no file.
@@ -397,8 +421,6 @@ package final class WorkspaceModel: Identifiable {
         if markerID != marker.id { markerID = marker.id }
         if markerBranch != marker.branch { markerBranch = marker.branch }
         if markerParentID != marker.parentID { markerParentID = marker.parentID }
-        let requester = CopyRequester(pane: marker.paneID, session: marker.sessionID)
-        if self.requester != requester { self.requester = requester }
         update(origin: WorkspaceOrigin(marker: marker))
     }
 
@@ -413,6 +435,7 @@ package final class WorkspaceModel: Identifiable {
         if parentBranch != origin.parentBranch { parentBranch = origin.parentBranch }
         if task != origin.task { task = origin.task }
         if createdBy != origin.createdBy { createdBy = origin.createdBy }
+        if requester != origin.requester { requester = origin.requester }
     }
 
     func update(parentPath: URL?) {
@@ -442,6 +465,12 @@ package final class WorkspaceModel: Identifiable {
         if self.agentFileEdits != agentFileEdits { self.agentFileEdits = agentFileEdits }
     }
 
+    /// Takes the commits and agent-file edits an agent's copy holds against its parent.
+    func update(agentWork work: CopyWork) {
+        update(commitsAhead: work.commitsAhead, changesInParent: work.changesInParent)
+        update(agentFileEdits: work.agentFileEdits)
+    }
+
     /// Notes that a merge check saw the branch ahead of its parent's.
     func noteCommitsAhead() {
         wasAhead = true
@@ -451,10 +480,14 @@ package final class WorkspaceModel: Identifiable {
         if uncommittedCount != uncommitted { uncommittedCount = uncommitted }
     }
 
+    func update(uniqueCommits: Int?) {
+        if self.uniqueCommits != uniqueCommits { self.uniqueCommits = uniqueCommits }
+    }
+
     func update(busy: [BusyReason], uncommitted: Int?, uniqueCommits: Int?) {
         if busyReasons != busy { busyReasons = busy }
-        if uncommittedCount != uncommitted { uncommittedCount = uncommitted }
-        if self.uniqueCommits != uniqueCommits { self.uniqueCommits = uniqueCommits }
+        update(uncommitted: uncommitted)
+        update(uniqueCommits: uniqueCommits)
     }
 
     func rename(_ name: String?) {

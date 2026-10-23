@@ -11,7 +11,7 @@ import Foundation
 /// question; one "Finished" when the last is done. That finish rings the status dot of its tab in the
 /// strip, of its row and of the project tab until a click opens the tab; a failure does the same, and Go
 /// to tab takes its ring off. An agent in sight that asks to run a command shows it after `needs you` in
-/// its pane's header.
+/// its pane's header. A failure out of sight whose agent works again loses its rings by itself.
 ///
 /// The stand-in claude sends no hooks: its agents' events are sent as the hook server hands them over.
 enum AgentStatusScenario {
@@ -27,7 +27,8 @@ enum AgentStatusScenario {
             + "the last one done — one Finished that rings its tab in the strip, its row and the project tab, × keeps "
             + "the rings, a click on the tab takes them off; a failure gives Failed · rate limit, Go to tab takes its "
             + "rings off; the claude in sight asks to run cd <repo> && swift test — its header says needs you · swift "
-            + "test; ⇧⌘[ goes back to tab 1"
+            + "test; tab 1 fails on a server error out of sight and works again — its rings go by themselves; ⇧⌘[ "
+            + "goes back to tab 1"
     ) { s in
         let repo = try await s.prepare("Make the repository backend on main") {
             try await s.disk.makeGitRepository("backend")
@@ -104,7 +105,7 @@ enum AgentStatusScenario {
         try await s.step("Look at the tab row") {
         } expect: {
             _ = try s.ui.label("waiting · 1 agent", in: window)
-            try ScenarioCheckFailure.requireEqual(agent.status, AgentStatus.waitingForAgents(1), "the agent's status")
+            try ScenarioCheckFailure.requireEqual(agent.status, AgentStatus.waiting(agents: 1), "the agent's status")
         }
 
         try await s.prepare(
@@ -235,6 +236,31 @@ enum AgentStatusScenario {
         }
         await s.shot("asks-header", of: window)
 
+        try await s.prepare("The claude of tab 1 works, then fails on a server error (StopFailure)") {
+            send(.userPromptSubmit, from: agent, s: s)
+            send(.stopFailure, error: "server_error", from: agent, s: s)
+        }
+        try await s.step("Look at tab 1's dot") {
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(
+                project.unseenEvent(of: first),
+                AgentStatus.error,
+                "the event of tab 1"
+            )
+            try requireRings(3, in: window, s: s)
+        }
+        try await s.prepare("The claude of tab 1 works again (UserPromptSubmit)") {
+            send(.userPromptSubmit, from: agent, s: s)
+        }
+        try await s.step("Look at tab 1's dot once its claude works again") {
+        } expect: {
+            let unseen = project.unseenEvent(of: first)
+            try s.check(unseen == nil, "no unseen event of tab 1", got: "\(String(describing: unseen))")
+            try requireRings(0, in: window, s: s)
+            try requireDot(on: stripTab(first, of: project, in: window, s: s), .working, ringed: false, s: s)
+        }
+        await s.shot("works-again", of: window)
+
         try await s.step("Press ⇧⌘[ (Previous Tab)") {
             try s.user.press("{", .command, in: window)
         } expect: {
@@ -248,7 +274,7 @@ enum AgentStatusScenario {
 
     /// The button of `tab` in the strip: by place, as the tabs of one workspace share its name.
     @MainActor
-    private static func stripTab(
+    static func stripTab(
         _ tab: TabModel,
         of project: ProjectStore,
         in window: NSWindow,
@@ -276,7 +302,7 @@ enum AgentStatusScenario {
 
     /// Makes the window of `project` the one the user looks at, with Drakkar in front.
     @MainActor
-    private static func look(at project: ProjectStore, s: ScenarioContext) {
+    static func look(at project: ProjectStore, s: ScenarioContext) {
         s.app.store.isActive = true
         s.app.store.keyWindowID = s.app.store.window(of: project)?.id
     }

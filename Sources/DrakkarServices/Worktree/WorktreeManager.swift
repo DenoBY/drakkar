@@ -90,6 +90,10 @@ package struct WorkspaceOptions: Sendable, Hashable {
     package var task: String?
     /// Who asked for the workspace.
     package var createdBy: WorkspaceCreator
+    /// The pane (`DRAKKAR_AGENT_ID`) of the agent that asked, kept in the marker.
+    package var paneID: String?
+    /// The Claude Code session of the agent that asked, kept in the marker.
+    package var sessionID: String?
 
     package init(
         name: String? = nil,
@@ -98,7 +102,9 @@ package struct WorkspaceOptions: Sendable, Hashable {
         parent: URL? = nil,
         parentBranch: String? = nil,
         task: String? = nil,
-        createdBy: WorkspaceCreator = .user
+        createdBy: WorkspaceCreator = .user,
+        paneID: String? = nil,
+        sessionID: String? = nil
     ) {
         self.name = name
         self.base = base
@@ -107,6 +113,8 @@ package struct WorkspaceOptions: Sendable, Hashable {
         self.parentBranch = parentBranch
         self.task = task
         self.createdBy = createdBy
+        self.paneID = paneID
+        self.sessionID = sessionID
     }
 }
 

@@ -5,12 +5,13 @@ import DrakkarState
 import DrakkarUI
 import Foundation
 
-/// A subagent's copy shows under YOUR BRANCH as `⑂ 1 agent worktree`; its finish is ringed until Review
-/// shows the copy; Delete… asks and moves it to the trash.
+/// A subagent's copy shows under YOUR BRANCH as `⑂ 1 agent worktree`; its finish rings nothing, its main
+/// agent tells it; Delete… asks and moves it to the trash.
 ///
 /// A copy kept by agent-file edits alone reads `2 agent files`, and its Delete asks for "Delete this
 /// work too". A copy whose `Agent` call was declined works until the main agent's Stop shows its
-/// subagent never started, then goes empty.
+/// subagent never started, then goes empty. A copy whose branch git merges into main from a terminal
+/// reads `clean` once the app sees main move.
 ///
 /// A copy made from a workspace gets the project's copy list from that workspace, without setup, with
 /// the workspace's `.drakkar/` that git does not see: the real `worktree-create` hook runs as Claude Code
@@ -39,8 +40,6 @@ enum AgentCopiesScenario {
             "Sources/DrakkarState/Agents/ProjectStore+CleanCopies.swift",
             "Sources/DrakkarState/Agents/ProjectStore+AgentFiles.swift",
             "Sources/DrakkarState/Project/AgentCopyState.swift",
-            "Sources/DrakkarState/Project/ProjectStore+Unseen.swift",
-            "Sources/DrakkarState/App/AppStore+Unseen.swift",
             "Sources/DrakkarState/Review/ProjectStore+ReviewTargets.swift",
             "Sources/DrakkarUI/Review/ReviewView.swift",
             "Sources/DrakkarUI/Review/ReviewTargetMenu.swift",
@@ -48,9 +47,10 @@ enum AgentCopiesScenario {
         ).adding(Scenarios.tabs, Scenarios.newWorkspace, Scenarios.deleteWorkspace),
         summary:
             "A subagent's copy shows as ⑂ 1 agent worktree under YOUR BRANCH, working while its subagent runs; "
-            + "its finish is ringed until Review shows the copy; Delete… asks and moves it to the trash; "
+            + "its finish rings nothing; Delete… asks and moves it to the trash; "
             + "a copy kept by agent files reads 2 agent files and its Delete needs the tick; a declined call's empty "
-            + "copy stops working and goes at the main agent's Stop; a copy made by the real "
+            + "copy stops working and goes at the main agent's Stop; a copy whose branch git merges into main from a "
+            + "terminal reads clean, not unmerged; a copy made by the real "
             + "worktree-create hook from a workspace's claude gets vendor/ and .claude/settings.local.json of "
             + ".worktreeinclude and the .drakkar/ scripts git does not see from that workspace, without setup"
     ) { s in
@@ -115,16 +115,15 @@ enum AgentCopiesScenario {
             // Its commit is not in main: the copy stays, as unmerged work.
             try s.check(label.hasSuffix("unmerged"), "“… unmerged” on the row", got: label)
             try s.check(s.disk.exists(copy), "the copy kept", got: "removed")
-            // Not seen yet: the closed group's dot and the project tab's are ringed.
-            try AgentStatusScenario.requireRings(2, in: window, s: s)
+            // A copy's finish is no event of its own: its main agent's status tells it.
+            try AgentStatusScenario.requireRings(0, in: window, s: s)
         }
 
         try await s.step("Click ⑂ 1 agent worktree") {
             try s.user.press(try s.ui.sidebarButton("1 agent worktree", in: window))
         } expect: {
             _ = try s.ui.sidebarButton(name, in: window)
-            // The ring moves to the copy's own row.
-            try AgentStatusScenario.requireRings(2, in: window, s: s)
+            try AgentStatusScenario.requireRings(0, in: window, s: s)
         }
         await s.shot("copies", of: window)
 
@@ -132,7 +131,7 @@ enum AgentCopiesScenario {
             try s.user.press(try s.ui.sidebarButton(name, in: window))
         } expect: {
             try ScenarioCheckFailure.requireEqual(project.mode, .review, "the mode")
-            try s.check(project.unseenEvent == nil, "the copy seen in Review", got: "still unseen")
+            _ = try s.ui.reviewTargetChip(in: window)
             try AgentStatusScenario.requireRings(0, in: window, s: s)
         }
 
@@ -207,6 +206,7 @@ enum AgentCopiesScenario {
 
         try await keptByAgentFiles(repo: repo, window: window, project: project, pane: pane, s: s)
         try await declinedCall(repo: repo, window: window, project: project, pane: pane, s: s)
+        try await mergedFromTerminal(repo: repo, window: window, project: project, pane: pane, s: s)
         try await filesFromWorkspace(repo: repo, window: window, project: project, s: s)
     }
 
@@ -238,7 +238,7 @@ enum AgentCopiesScenario {
             s.app.store.handle(
                 HookEvent(name: .subagentStart, sessionID: session, agentID: pane.agentID, subagentID: "a19")
             )
-            let copy = try await makeHookCopy(name, of: repo, pane: pane, s: s)
+            let copy = try await makeHookCopy(name, of: repo, agentID: pane.agentID, s: s)
             try s.disk.write("# Shop\n\nRun the tests.\n", to: "CLAUDE.md", in: copy)
             try s.disk.write("Build it twice.\n", to: skill, in: copy)
             s.app.store.handle(
@@ -316,7 +316,7 @@ enum AgentCopiesScenario {
         s: ScenarioContext
     ) async throws {
         let copy = try await s.prepare("worktree-create makes \(declinedName); the user declines its Agent call") {
-            let copy = try await makeHookCopy(declinedName, of: repo, pane: pane, s: s)
+            let copy = try await makeHookCopy(declinedName, of: repo, agentID: pane.agentID, s: s)
             await project.refreshGit()
             return copy
         }
@@ -343,6 +343,58 @@ enum AgentCopiesScenario {
                 got: "the row"
             )
         }
+    }
+
+    // MARK: - Merged from a terminal
+
+    static let mergedName = "agent-a21"
+
+    /// A copy whose branch git merges into main from a terminal: its row reads `unmerged`, then `clean`
+    /// once the app sees main move, without a refresh asked for.
+    private static func mergedFromTerminal(
+        repo: URL,
+        window: NSWindow,
+        project: ProjectStore,
+        pane: PaneModel,
+        s: ScenarioContext
+    ) async throws {
+        // A branch of its own: the automatic removal takes only a copy on the marker's, and this one
+        // must stay once it holds nothing main lacks. Its row then reads the branch.
+        let branch = "mine-\(mergedName)"
+        let copy = try await s.prepare("Subagent a21 commits in its copy, on \(branch)") {
+            s.app.store.handle(
+                HookEvent(name: .subagentStart, sessionID: session, agentID: pane.agentID, subagentID: "a21")
+            )
+            let copy = try await makeHookCopy(mergedName, of: repo, agentID: pane.agentID, s: s)
+            _ = try await s.disk.git(["switch", "--quiet", "-c", branch], in: copy)
+            try await s.disk.commit("Add the invoice", writing: ["invoice.txt": "invoice\n"], in: copy)
+            s.app.store.handle(
+                HookEvent(name: .subagentStop, sessionID: session, agentID: pane.agentID, subagentID: "a21")
+            )
+            await project.refreshGit()
+            return copy
+        }
+
+        try await s.step("Look at \(branch) under ⑂ 1 agent worktree") {
+            let group = try s.ui.sidebarButton("1 agent worktree", in: window)
+            if !group.isAccessibilityExpanded() { try s.user.press(group) }
+        } expect: {
+            _ = try s.ui.label("unmerged", in: window, inside: try s.ui.sidebarButton(branch, in: window))
+        }
+
+        try await s.prepare("git in a terminal merges \(branch) into main") {
+            _ = try await s.disk.git(["merge", "--no-ff", "--quiet", "--no-edit", branch], in: repo)
+        }
+
+        try await s.step("Look at \(branch) once main has its commit", within: .seconds(30)) {
+        } expect: {
+            let row = try s.ui.sidebarButton(branch, in: window)
+            let unmerged = s.ui.labels("unmerged", in: window).filter { $0.isDescendant(of: row) }
+            try s.check(unmerged.isEmpty, "no “unmerged” on the row", got: "“unmerged”")
+            _ = try s.ui.label("clean", in: window, inside: row)
+            try s.check(s.disk.exists(copy), "the copy kept: it is on a branch of its own", got: "removed")
+        }
+        await s.shot("merged-from-terminal", of: window)
     }
 
     // MARK: - Files from the workspace
@@ -473,24 +525,36 @@ enum AgentCopiesScenario {
         return URL(filePath: path, directoryHint: .isDirectory)
     }
 
-    /// Makes the copy with Drakkar's `worktree-create` hook, as Claude Code runs it for the subagent of
-    /// `pane`: in a folder of the scenario's root, with its own agent files and their snapshot.
-    private static func makeHookCopy(_ name: String, of repo: URL, pane: PaneModel, s: ScenarioContext)
-        async throws -> URL
-    {
+    /// Makes the copy with Drakkar's `worktree-create` hook, as Claude Code runs it for a subagent of the
+    /// session in `folder`: in a folder of the scenario's root, with its own agent files and their snapshot.
+    ///
+    /// - Parameters:
+    ///   - name: The name Claude Code gives the copy.
+    ///   - folder: The checkout the session runs in, which the copy is made from.
+    ///   - agentID: The claude pane that asks for it; `nil` for a session without a pane in the app.
+    ///   - session: The session that asks for it.
+    ///   - s: The scenario.
+    /// - Returns: The path the hook printed.
+    /// - Throws: `ScenarioCheckFailure` when the hook fails or prints a path outside the scenario's root.
+    static func makeHookCopy(
+        _ name: String,
+        of folder: URL,
+        agentID: String?,
+        session: String = session,
+        s: ScenarioContext
+    ) async throws -> URL {
         let support = AppSupportFolder(url: s.root.url.appending(path: "support", directoryHint: .isDirectory))
         let agents = s.root.url.appending(path: "agent-copies", directoryHint: .isDirectory)
         let input = try JSONSerialization.data(withJSONObject: [
-            "session_id": session, "cwd": repo.path(percentEncoded: false),
+            "session_id": session, "cwd": folder.path(percentEncoded: false),
             "hook_event_name": "WorktreeCreate", "name": name,
         ])
+        var environment = [WorkspaceEnvironment.agentWorktrees: WorkspaceEnvironment.path(of: agents)]
+        if let agentID { environment[ClaudeEnvironment.agentID] = agentID }
         let result = try await SystemProcessRunner().run(
             ProcessRequest(
                 executable: WorktreeHooks.paths(in: support).create.path(percentEncoded: false),
-                environment: [
-                    WorkspaceEnvironment.agentWorktrees: WorkspaceEnvironment.path(of: agents),
-                    ClaudeEnvironment.agentID: pane.agentID,
-                ],
+                environment: environment,
                 input: input,
                 timeout: .seconds(30)
             )

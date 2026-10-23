@@ -285,6 +285,26 @@ struct ProjectFilesTests {
         #expect(src.first { $0.name == "a.swift" }?.isFolder == false)
     }
 
+    @Test("A folder says whether it holds anything to show; .DS_Store alone does not count, an unreadable one does")
+    func folderHasEntries() async throws {
+        let folder = try await TempRepository(initialise: false)
+        let manager = FileManager.default
+        try manager.createDirectory(at: folder.url.appending(path: "empty"), withIntermediateDirectories: true)
+        try folder.write("store/.DS_Store", "x")
+        try folder.write("full/a.txt", "a\n")
+        try folder.write("private/a.txt", "a\n")
+        try manager.createSymbolicLink(
+            atPath: folder.url.appending(path: "nothing").path(percentEncoded: false),
+            withDestinationPath: "empty"
+        )
+        let path = folder.url.appending(path: "private").path(percentEncoded: false)
+        try manager.setAttributes([.posixPermissions: 0o000], ofItemAtPath: path)
+        defer { try? manager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path) }
+        let root = try await files.entries(of: folder.url)
+        let holding = Dictionary(uniqueKeysWithValues: root.map { ($0.name, $0.hasEntries) })
+        #expect(holding == ["empty": false, "full": true, "nothing": false, "private": true, "store": false])
+    }
+
     @Test("A folder without permission fails to read")
     func unreadableFolder() async throws {
         let folder = try await TempRepository(initialise: false)

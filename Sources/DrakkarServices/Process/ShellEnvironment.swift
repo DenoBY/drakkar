@@ -45,6 +45,8 @@ package enum ShellEnvironment {
 
     /// The app's environment updated with the shell's, without app-only and Claude Code session variables.
     ///
+    /// A workspace's variables go too, even ones the user exports: every workspace gets only its own.
+    ///
     /// - Parameters:
     ///   - app: The running app's environment.
     ///   - shell: The environment the user's shell printed.

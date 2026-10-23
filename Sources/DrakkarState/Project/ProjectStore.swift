@@ -23,9 +23,7 @@ package final class ProjectStore: Identifiable {
     /// A child whose parent is not listed is not here: it is a top-level workspace.
     package internal(set) var childWorkspaces: [URL: [WorkspaceModel]] = [:]
     /// Agents' copies by the path of the copy they are shown under: ``main`` or one of ``workspaces``.
-    package internal(set) var agentWorktrees: [URL: [WorkspaceModel]] = [:] {
-        didSet { forgetUnseenOfGoneCopies() }
-    }
+    package internal(set) var agentWorktrees: [URL: [WorkspaceModel]] = [:]
     /// Worktrees of the repository that are neither the project's nor its agents', for the EXTERNAL group.
     package internal(set) var externalWorktrees: [WorkspaceModel] = []
     /// Every tab, open or running in the background, in creation order as the user reordered it
@@ -299,7 +297,7 @@ package final class ProjectStore: Identifiable {
         for pane in tabs.flatMap(\.orderedPanes) where pane.kind == .claude {
             let status = pane.displayStatus
             if status == .working { counts.working += 1 }
-            if status.isWaitingForAgents { counts.waiting += 1 }
+            if status.isWaiting { counts.waiting += 1 }
             if status == .needsYou { counts.needsYou += 1 }
             if status.isFailure { counts.failures.append(pane.statusWord) }
         }

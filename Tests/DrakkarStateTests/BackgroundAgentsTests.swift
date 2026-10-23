@@ -62,7 +62,7 @@ struct BackgroundAgentsTests {
     func oneFinished() async throws {
         let agent = try await agent()
         stopWithTwoRunning(agent)
-        #expect(agent.pane.status == .waitingForAgents(2))
+        #expect(agent.pane.status == .waiting(agents: 2))
         #expect(agent.pane.statusWord == "waiting · 2 agents")
         #expect(agent.project.counts.waiting == 1)
         #expect(agent.project.counts.working == 0)
@@ -73,7 +73,7 @@ struct BackgroundAgentsTests {
         agent.send(.userPromptSubmit, source: "system")
         #expect(agent.pane.status == .working)
         agent.send(.stop)
-        #expect(agent.pane.status == .waitingForAgents(1))
+        #expect(agent.pane.status == .waiting(agents: 1))
 
         agent.send(.subagentStop, subagent: "a2")
         agent.send(.userPromptSubmit, source: "system")
@@ -91,7 +91,7 @@ struct BackgroundAgentsTests {
         stopWithTwoRunning(agent)
         agent.send(.subagentStop, subagent: "a1")
         agent.send(.subagentStop, subagent: "a2")
-        #expect(agent.pane.status == .waitingForAgents(0))
+        #expect(agent.pane.status == .waiting(agents: 0))
         #expect(agent.posted.isEmpty)
         #expect(await eventually { agent.pane.status == .done })
         #expect(await eventually { agent.posted == ["Finished"] })
@@ -113,7 +113,7 @@ struct BackgroundAgentsTests {
         agent.send(.subagentStop, subagent: "a2")
         // Past the first wait, before the second ends.
         try await Task.sleep(for: .milliseconds(750))
-        #expect(agent.pane.status == .waitingForAgents(0))
+        #expect(agent.pane.status == .waiting(agents: 0))
         #expect(agent.posted.isEmpty)
         #expect(await eventually { agent.posted == ["Finished"] })
     }
@@ -166,7 +166,7 @@ struct BackgroundAgentsTests {
         stopWithTwoRunning(agent)
         agent.send(.preToolUse, subagent: "a1", tool: "Bash")
         agent.send(.postToolUse, subagent: "a1", tool: "Bash")
-        #expect(agent.pane.status == .waitingForAgents(2))
+        #expect(agent.pane.status == .waiting(agents: 2))
 
         agent.send(.permissionRequest, subagent: "a2", tool: "Bash")
         #expect(agent.pane.status == .needsYou)
@@ -176,7 +176,7 @@ struct BackgroundAgentsTests {
         #expect(agent.pane.status == .needsYou)
         // Answered: a2 goes on, the tab waits for it again.
         agent.send(.postToolUse, subagent: "a2", tool: "Bash")
-        #expect(agent.pane.status == .waitingForAgents(1))
+        #expect(agent.pane.status == .waiting(agents: 1))
         try await Task.sleep(for: .milliseconds(100))
         #expect(agent.posted == ["Asks to use · Bash"])
     }
@@ -216,7 +216,7 @@ struct BackgroundAgentsTests {
         #expect(await eventually { agent.posted == ["Finished"] })
 
         stopWithTwoRunning(agent)
-        #expect(agent.pane.status == .waitingForAgents(2))
+        #expect(agent.pane.status == .waiting(agents: 2))
         agent.send(.sessionEnd)
         #expect(agent.pane.status == .idle)
         agent.send(.userPromptSubmit)
@@ -227,13 +227,13 @@ struct BackgroundAgentsTests {
 
     @Test("Rollups rank needs you over working over waiting over done; the dot word counts the agents")
     func rollup() {
-        let waiting = AgentStatus.waitingForAgents(1)
+        let waiting = AgentStatus.waiting(agents: 1)
         #expect(AgentStatus.rollup([.done, waiting]) == waiting)
         #expect(AgentStatus.rollup([waiting, .working, .done]) == .working)
         #expect(AgentStatus.rollup([waiting, .needsYou, .working]) == .needsYou)
         #expect(AgentStatus.rollup([waiting, .error]) == .error)
         #expect(waiting.isBusy)
-        #expect(AgentStatus.waitingForAgents(3).word == "waiting · 3 agents")
+        #expect(AgentStatus.waiting(agents: 3).word == "waiting · 3 agents")
     }
 
     @Test("A prompt Claude Code injects is told from the user's")
@@ -279,16 +279,16 @@ struct BackgroundAgentsTests {
         try agent.post(Real.subagentStart("a1"))
         try agent.post(Real.subagentStart("a2"))
         try agent.post(Real.stop(running: ["a1", "a2"]))
-        #expect(agent.pane.status == .waitingForAgents(2))
+        #expect(agent.pane.status == .waiting(agents: 2))
 
         // At its SubagentStop the stopping agent is still in the list.
         try agent.post(Real.subagentStop("a1", running: ["a1", "a2"]))
-        #expect(agent.pane.status == .waitingForAgents(1))
+        #expect(agent.pane.status == .waiting(agents: 1))
         // Claude Code wakes the agent with a1's result: a prompt without source.
         try agent.post(Real.wakeUp("a1"))
         #expect(agent.pane.status == .working)
         try agent.post(Real.stop(running: ["a2"]))
-        #expect(agent.pane.status == .waitingForAgents(1))
+        #expect(agent.pane.status == .waiting(agents: 1))
 
         try agent.post(Real.subagentStop("a2", running: ["a2"]))
         try agent.post(Real.wakeUp("a2"))
@@ -309,7 +309,7 @@ struct BackgroundAgentsTests {
         #expect(agent.pane.subagents.running.isEmpty)
         // a1 still runs: the list of the next Stop brings it back.
         try agent.post(Real.stop(running: ["a1"]))
-        #expect(agent.pane.status == .waitingForAgents(1))
+        #expect(agent.pane.status == .waiting(agents: 1))
         #expect(agent.posted.isEmpty)
     }
 
@@ -326,7 +326,7 @@ struct BackgroundAgentsTests {
         #expect(agent.pane.subagents.running.isEmpty)
         // Its Stop's list still has a2.
         try agent.post(Real.stop(running: ["a2"]))
-        #expect(agent.pane.status == .waitingForAgents(1))
+        #expect(agent.pane.status == .waiting(agents: 1))
     }
 
     @Test("A background agent stopped from /tasks sends no SubagentStop: the next list drops it")
@@ -338,7 +338,7 @@ struct BackgroundAgentsTests {
         try agent.post(Real.stop(running: ["a1", "a2"]))
         // a2 is stopped from /tasks; a1 ends and its list no longer has a2.
         try agent.post(Real.subagentStop("a1", running: ["a1"]))
-        #expect(agent.pane.status == .waitingForAgents(0))
+        #expect(agent.pane.status == .waiting(agents: 0))
         #expect(await eventually { agent.pane.status == .done })
         #expect(await eventually { agent.posted == ["Finished"] })
     }
@@ -397,7 +397,7 @@ struct BackgroundAgentsTests {
         ])
         #expect(agent.pane.status == .needsYou)
         try agent.post(Real.toolDone(by: "a1"))
-        #expect(agent.pane.status == .waitingForAgents(1))
+        #expect(agent.pane.status == .waiting(agents: 1))
     }
 }
 

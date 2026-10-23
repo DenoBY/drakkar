@@ -25,6 +25,8 @@ package final class FilesStore {
         package var contents: [String: FolderRead] = [:]
         /// False until git's listing arrived.
         package var isLoaded = false
+        /// False until ``files`` and ``ignored`` arrived: a listing that failed leaves them empty.
+        package var isListed = false
     }
 
     /// The project the store belongs to; the store does not keep it alive.
@@ -286,8 +288,10 @@ package final class FilesStore {
                     names.insert(copy)
                 } else if item.path.hasPrefix(root + "/") {
                     let relative = String(item.path.dropFirst(root.count + 1))
-                    folders.formUnion(changedFolders(at: relative, isDirectory: item.flags.contains(.isDirectory)))
-                    if changesNames(relative, flags: item.flags) { names.insert(copy) }
+                    let namesChange = changesNames(relative, flags: item.flags)
+                    let isDirectory = item.flags.contains(.isDirectory)
+                    folders.formUnion(changedFolders(at: relative, isDirectory: isDirectory, namesChange: namesChange))
+                    if namesChange { names.insert(copy) }
                 }
             }
             if !folders.isEmpty { refreshed[copy] = .folders(folders) }
@@ -376,6 +380,7 @@ package final class FilesStore {
             ignoredChanged = listing.ignored != files.ignored
             listing.files = files.files
             listing.ignored = files.ignored
+            listing.isListed = true
         }
         let headBefore = listing.head
         if let status {

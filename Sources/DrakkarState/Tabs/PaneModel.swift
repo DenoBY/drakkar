@@ -156,6 +156,9 @@ package final class PaneModel: Identifiable {
     @ObservationIgnored var processID: Int32?
     /// The agent's subagents that run and the one that asks, from their hooks.
     @ObservationIgnored var subagents = PaneSubagents()
+    /// How many of the workspaces the agent created are still being made ready or have a busy agent;
+    /// ``AppStore/watchWorkspaceHolds()`` keeps it.
+    package internal(set) var holdingWorkspaces = 0
 
     package init(id: UUID = UUID(), kind: AgentKind, directory: URL) {
         self.id = id
@@ -167,8 +170,13 @@ package final class PaneModel: Identifiable {
     package var agentID: String { id.uuidString.lowercased() }
 
     /// Status for dots and rollups: an agent whose terminal was refused is an error, a starting one
-    /// counts as working.
+    /// counts as working, one whose turn is over waits for the workspaces it created that still work.
     package var displayStatus: AgentStatus {
+        ownDisplayStatus.holding(workspaces: holdingWorkspaces)
+    }
+
+    /// ``displayStatus`` before the workspaces the agent created hold it.
+    var ownDisplayStatus: AgentStatus {
         // Not an error and nothing to wait for: an idle ring, outside the counters.
         if retirement != nil { return .idle }
         if claudeMissing != nil { return .notFound }
@@ -291,12 +299,8 @@ nonisolated extension AgentStatus {
         case .idle: "idle"
         case .working: "working"
         case .needsYou: "needs you"
-        case .waitingForAgents(let count):
-            switch count {
-            case 0: "waiting"
-            case 1: "waiting · 1 agent"
-            default: "waiting · \(count) agents"
-            }
+        case .waiting(let agents, let workspaces):
+            (["waiting"] + Self.count(agents, "agent") + Self.count(workspaces, "workspace")).joined(separator: " · ")
         case .done: "done"
         case .error: "error"
         case .exited: "exited"
@@ -305,12 +309,40 @@ nonisolated extension AgentStatus {
         }
     }
 
-    /// True while the agent works, waits for an answer or for its background subagents: closing it
-    /// would interrupt it.
+    /// `["2 agents"]` for a count above zero, `[]` for none.
+    private static func count(_ count: Int, _ noun: String) -> [String] {
+        count == 0 ? [] : ["\(count) \(noun)\(count == 1 ? "" : "s")"]
+    }
+
+    /// True while the agent works, waits for an answer, for its background subagents or for the
+    /// workspaces it created: merging or deleting its folder would cut that short.
     package var isBusy: Bool {
         switch self {
-        case .working, .needsYou, .waitingForAgents: true
+        case .working, .needsYou, .waiting: true
         default: false
+        }
+    }
+
+    /// True while the agent's turn is over and only workspaces it created still work.
+    package var waitsOnlyForWorkspaces: Bool {
+        if case .waiting(agents: 0, workspaces: let workspaces) = self { return workspaces > 0 }
+        return false
+    }
+
+    /// True when closing the agent would interrupt it: it is busy with more than the workspaces it
+    /// created, which work in tabs of their own.
+    package var closingInterrupts: Bool {
+        isBusy && !waitsOnlyForWorkspaces
+    }
+
+    /// The status of an agent that reports this one while `count` workspaces it created still work: an
+    /// agent whose turn is over waits for them.
+    func holding(workspaces count: Int) -> AgentStatus {
+        guard count > 0 else { return self }
+        switch self {
+        case .done: return .waiting(agents: 0, workspaces: count)
+        case .waiting(let agents, _): return .waiting(agents: agents, workspaces: count)
+        default: return self
         }
     }
 

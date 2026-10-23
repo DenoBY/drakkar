@@ -44,7 +44,15 @@ extension AgentWorkspaceBroker {
             }
             let fromParent = tasks.contains { $0.base == .parent }
             call.leftBehind = fromParent ? await uncommittedNote(of: info.workspace, in: project) : nil
-            call.start(project: project, parent: info.workspace, requests: requests, asker: info.tab)
+            // Kept in the markers: the caller waits for its children once its turn is over.
+            let requester = AgentRequester(pane: agentID, session: info.pane.sessionID)
+            call.start(
+                project: project,
+                parent: info.workspace,
+                requests: requests,
+                asker: info.tab,
+                requester: requester
+            )
         }
         await call.answer()
         let states = call.states

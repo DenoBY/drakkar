@@ -103,15 +103,17 @@ struct DiskTreeTests {
         #expect(await eventually { row(store, "docs/b.md") != nil })
     }
 
-    @Test("Events become the folders to read: an item's folder, and the item when it is a folder")
+    @Test("Events become the folders to read: a new item's folder and the one above it")
     func eventFolders() async {
         let root = URL(filePath: "/tmp/drakkar-tree-events", directoryHint: .isDirectory)
         let events = [
             FileEvent(path: "/tmp/drakkar-tree-events/src/a.py", flags: .modified),
             FileEvent(path: "/tmp/drakkar-tree-events/new", flags: [.created, .isDirectory]),
+            FileEvent(path: "/tmp/drakkar-tree-events/lib/util/b.py", flags: .created),
         ]
         let affected = await FilesStore.affected(by: events, documents: [], copies: [root])
-        #expect(affected.copies[root] == .folders(["src", "", "new"]))
+        // `lib` reads whether `util` holds anything now.
+        #expect(affected.copies[root] == .folders(["src", "", "new", "lib/util", "lib"]))
         let rescan = await FilesStore.affected(
             by: [FileEvent(path: "/tmp/drakkar-tree-events", flags: .mustRescan)],
             documents: [],
@@ -157,7 +159,7 @@ struct DiskTreeTests {
         #expect(store.rows.count == 1)
     }
 
-    @Test("A folder that cannot be read opens to a note; an empty one has no chevron")
+    @Test("A folder that cannot be read opens to a note; an empty one has no row")
     func unreadableAndEmpty() async throws {
         let (store, project) = await makeStore()
         let copy = project.main.path
@@ -174,8 +176,7 @@ struct DiskTreeTests {
         await store.refresh(copy)
         store.toggle(try #require(row(store, "private")))
         #expect(await eventually { row(store, "private")?.isUnreadable == true })
-        store.toggle(try #require(row(store, "empty")))
-        #expect(await eventually { row(store, "empty")?.isEmpty == true })
+        #expect(row(store, "empty") == nil)
         #expect(store.folds(of: store.rows).canExpand == false)
     }
 

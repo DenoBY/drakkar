@@ -19,36 +19,62 @@ struct UnseenEventsTests {
         }
     }
 
-    @Test("A newer event of an origin replaces the older; clearing one leaves the others")
-    func noteAndClear() {
-        let one = UnseenOrigin.tab(UUID())
-        let other = UnseenOrigin.copy("/copy")
-        var events = UnseenEvents()
-        let first = events.note(.needsYou, at: one)
-        let same = events.note(.needsYou, at: one)
-        let noEvent = events.note(.working, at: one)
-        let newer = events.note(.done, at: one)
-        #expect(first && !same && !noEvent && newer)
-        #expect(events.event(at: one) == .done)
-        events.note(.done, at: other)
-        let cleared = events.clear(one)
-        let again = events.clear(one)
-        #expect(cleared && !again)
-        #expect(events.event(at: one) == nil)
-        #expect(events.event(at: other) == .done)
+    @Test("Working and waiting for agents are work again; the events and idle are not")
+    func work() {
+        #expect(UnseenEvents.isWork(.working))
+        #expect(UnseenEvents.isWork(.waiting(agents: 2)))
+        for status in [AgentStatus.idle, .stopped, .done, .needsYou, .error, .exited(code: 1), .notFound] {
+            #expect(!UnseenEvents.isWork(status))
+        }
     }
 
-    @Test("The top event is the most important of the listed origins: error, then needs you, then done")
+    @Test("A newer event of a tab replaces the older; clearing one leaves the others")
+    func noteAndClear() {
+        let one = UUID()
+        let other = UUID()
+        let pane = UUID()
+        var events = UnseenEvents()
+        let first = events.note(.needsYou, ofTab: one, pane: pane)
+        let same = events.note(.needsYou, ofTab: one, pane: pane)
+        let noEvent = events.note(.working, ofTab: one, pane: pane)
+        let newer = events.note(.done, ofTab: one, pane: pane)
+        #expect(first && !same && !noEvent && newer)
+        #expect(events.event(ofTab: one) == .done)
+        events.note(.done, ofTab: other, pane: UUID())
+        let cleared = events.clear(tab: one)
+        let again = events.clear(tab: one)
+        #expect(cleared && !again)
+        #expect(events.event(ofTab: one) == nil)
+        #expect(events.event(ofTab: other) == .done)
+    }
+
+    @Test("Clearing a tab's event from a pane leaves one another pane of the tab gave")
+    func clearFromPane() {
+        let tab = UUID()
+        let finished = UUID()
+        let failed = UUID()
+        var events = UnseenEvents()
+        events.note(.done, ofTab: tab, pane: finished)
+        events.note(.error, ofTab: tab, pane: failed)
+        let byOther = events.clear(tab: tab, from: finished)
+        #expect(!byOther)
+        #expect(events.event(ofTab: tab) == .error)
+        let byOwn = events.clear(tab: tab, from: failed)
+        #expect(byOwn)
+        #expect(events.isEmpty)
+    }
+
+    @Test("The top event is the most important of the listed tabs: error, then needs you, then done")
     func top() {
-        let done = UnseenOrigin.tab(UUID())
-        let waiting = UnseenOrigin.tab(UUID())
-        let failed = UnseenOrigin.tab(UUID())
+        let done = UUID()
+        let waiting = UUID()
+        let failed = UUID()
         var events = UnseenEvents()
         #expect(events.top { _ in true } == nil)
-        events.note(.done, at: done)
-        events.note(.needsYou, at: waiting)
+        events.note(.done, ofTab: done, pane: UUID())
+        events.note(.needsYou, ofTab: waiting, pane: UUID())
         #expect(events.top { _ in true } == .needsYou)
-        events.note(.exited(code: 2), at: failed)
+        events.note(.exited(code: 2), ofTab: failed, pane: UUID())
         #expect(events.top { _ in true } == .error)
         #expect(events.top { $0 != failed } == .needsYou)
         #expect(events.top { $0 == done } == .done)
@@ -111,7 +137,7 @@ struct UnseenRingTests {
         #expect(project.unseenEvent(of: agents.second) == nil)
     }
 
-    @Test("The ring stays while the agent works again, and goes when its tab is opened")
+    @Test("The ring goes when its tab is opened")
     func clearedByOpening() async throws {
         let harness = Harness()
         let agents = try await agents(harness)
@@ -120,12 +146,30 @@ struct UnseenRingTests {
         send(harness, .userPromptSubmit, to: pane)
         send(harness, .permissionRequest, to: pane)
         #expect(project.unseenEvent(of: agents.first) == .needsYou)
-        send(harness, .postToolUse, to: pane)
-        #expect(pane.displayStatus == .working)
-        #expect(project.unseenEvent(of: agents.first) == .needsYou)
         project.activate(agents.first)
         #expect(project.unseenEvent(of: agents.first) == nil)
         #expect(project.unseenEvent == nil)
+    }
+
+    @Test("The ring goes by itself once its agent works again out of sight")
+    func clearedByWorkAgain() async throws {
+        let harness = Harness()
+        let agents = try await agents(harness)
+        let project = agents.project
+        let pane = try agents.pane(agents.first)
+        send(harness, .userPromptSubmit, to: pane)
+        send(harness, .stopFailure, to: pane, error: "server_error")
+        #expect(project.unseenEvent(of: agents.first) == .error)
+        #expect(project.unseenEvent == .error)
+        send(harness, .userPromptSubmit, to: pane)
+        #expect(pane.displayStatus == .working)
+        #expect(project.unseenEvent(of: agents.first) == nil)
+        #expect(project.unseenEvent == nil)
+
+        send(harness, .permissionRequest, to: pane)
+        #expect(project.unseenEvent(of: agents.first) == .needsYou)
+        send(harness, .postToolUse, to: pane)
+        #expect(project.unseenEvent(of: agents.first) == nil)
     }
 
     @Test("Go to tab in the notice clears the ring; × does not")

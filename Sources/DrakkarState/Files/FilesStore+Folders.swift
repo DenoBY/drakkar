@@ -105,9 +105,14 @@ extension FilesStore {
     }
 
     /// The folders a changed item touches, relative to the copy: its own folder, and itself when it is one.
-    nonisolated static func changedFolders(at relative: String, isDirectory: Bool) -> Set<String> {
-        var folders: Set<String> = [(relative as NSString).deletingLastPathComponent]
+    ///
+    /// An item that came, went or was renamed touches the folder above its own too: that folder's read
+    /// tells whether its own folder holds anything, and an empty folder has no row.
+    nonisolated static func changedFolders(at relative: String, isDirectory: Bool, namesChange: Bool) -> Set<String> {
+        let parent = (relative as NSString).deletingLastPathComponent
+        var folders: Set<String> = [parent]
         if isDirectory, !relative.isEmpty { folders.insert(relative) }
+        if namesChange, !parent.isEmpty { folders.insert((parent as NSString).deletingLastPathComponent) }
         return folders
     }
 }

@@ -129,6 +129,8 @@ extension GitWorktreeManager {
                     createdBy: options.createdBy
                 )
                 marker.parentID = await markerID(of: member.parent)
+                marker.paneID = options.paneID
+                marker.sessionID = options.sessionID
                 // Each member gets its own block: the repositories run their own servers side by side.
                 marker.ports = await allocatePorts(for: members.map(\.project), layout: member.layout)
                 try await addWorktree(at: folder, project: member.project, marker: marker)

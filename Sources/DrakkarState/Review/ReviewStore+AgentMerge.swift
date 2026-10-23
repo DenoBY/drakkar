@@ -146,8 +146,9 @@ extension ReviewStore {
         if let open = openDialogName(of: workspace) {
             return refuse(&report, "\(workspace.name) is open in Review's \(open) dialog.")
         }
-        if hasWorkingAgent(in: workspace, besides: caller) {
-            return refuse(&report, "\(workspace.name)'s agent is still working.")
+        let busy = busyAgents(in: workspace, besides: caller)
+        if !busy.isEmpty {
+            return refuse(&report, Self.busyRefusal(of: workspace, statuses: busy.map(\.displayStatus)))
         }
         guard !isRunning else {
             return refuse(&report, "Review is running another merge, push or delete. Try again when it is done.")
@@ -166,10 +167,29 @@ extension ReviewStore {
 
     /// True when a claude pane of `workspace` other than the caller's works or waits; `nil` counts all.
     func hasWorkingAgent(in workspace: WorkspaceModel, besides caller: String?) -> Bool {
-        guard let project else { return false }
-        return project.tabs(for: workspace).flatMap(\.orderedPanes).contains { pane in
+        !busyAgents(in: workspace, besides: caller).isEmpty
+    }
+
+    /// The claude panes of `workspace` other than the caller's that work or wait, for the workspaces they
+    /// created too; `nil` counts all.
+    private func busyAgents(in workspace: WorkspaceModel, besides caller: String?) -> [PaneModel] {
+        (project?.tabs(for: workspace) ?? []).flatMap(\.orderedPanes).filter { pane in
             pane.agentID != caller && pane.kind == .claude && pane.displayStatus.isBusy
         }
+    }
+
+    /// Why `merge_workspace` leaves `workspace` alone while its agents are busy with `statuses`.
+    private static func busyRefusal(of workspace: WorkspaceModel, statuses: [AgentStatus]) -> String {
+        guard statuses.allSatisfy(\.waitsOnlyForWorkspaces) else {
+            return "\(workspace.name)'s agent is still working."
+        }
+        // Each child holds one agent only, so the agents' counts add up to the workspaces they wait for.
+        let workspaces = statuses.reduce(0) { sum, status in
+            guard case .waiting(_, let count) = status else { return sum }
+            return sum + count
+        }
+        let count = workspaces == 1 ? "1 workspace" : "\(workspaces) workspaces"
+        return "\(workspace.name)'s agent is waiting for \(count)."
     }
 
     /// The Review dialog open about `workspace`, `Merge` or `Delete`; `nil` when none is.
