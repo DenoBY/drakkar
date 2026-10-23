@@ -576,7 +576,7 @@ extension ProjectStore {
     /// Forgets a copy whose folder is gone: closes its tabs and stops their agents, drops git's entry for
     /// it when that entry points to the missing folder, and removes its row.
     ///
-    /// The sidebar asks first when one of its tabs is busy (``tabs(for:)``, ``TabModel/isBusy``).
+    /// The sidebar asks first when one of its tabs is busy (``tabs(for:)``, ``TabModel/closingInterrupts``).
     package func forgetMissing(_ copy: WorkspaceModel) {
         guard copy.availability == .missing, !copy.isMain else { return }
         let key = PathKey.normalized(copy.path)
@@ -610,7 +610,7 @@ extension ProjectStore {
 
     /// Forgets a missing copy, asking first with the close dialog when one of its tabs is busy.
     package func requestForget(_ copy: WorkspaceModel) {
-        let busy = tabs.filter { $0.workspacePath == copy.path && $0.isBusy }
+        let busy = tabs.filter { $0.workspacePath == copy.path && $0.closingInterrupts }
         guard !busy.isEmpty, app?.settings.askBeforeClosingWorkingAgent ?? true else {
             forgetMissing(copy)
             return

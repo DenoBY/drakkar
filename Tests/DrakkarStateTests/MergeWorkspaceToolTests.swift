@@ -183,6 +183,54 @@ struct MergeWorkspaceToolTests {
         #expect(read("work.txt", in: fixture.repo) == nil)
     }
 
+    /// Has the workspace's agent, working, make child `form` with `create_workspaces`; returns the child's
+    /// agent pane once it works and holds the workspace's agent.
+    private func workingChild(_ fixture: Fixture) async throws -> PaneModel {
+        let app = fixture.disk.app
+        app.handle(HookEvent(name: .userPromptSubmit, sessionID: "ws", agentID: fixture.ownAgent))
+        let earlier = Set(fixture.project.workspaces.map(\.path))
+        let made = await fixture.broker.call(
+            tool: DrakkarMCPTools.createWorkspaces,
+            arguments: ["tasks": [["task": "Build the form", "name": "form", "type": "feature"]]],
+            agentID: fixture.ownAgent
+        )
+        #expect(!made.isError, "\(made.text)")
+        #expect(await eventuallyOnDisk { fixture.project.creatingWorkspaces.isEmpty })
+        let child = try #require(fixture.project.workspaces.first { !earlier.contains($0.path) })
+        let pane = try #require(fixture.project.tabs(for: child).first?.agentPane)
+        app.handle(HookEvent(name: .userPromptSubmit, sessionID: "form", agentID: pane.agentID))
+        let own = try #require(app.place(ofAgent: fixture.ownAgent)?.pane)
+        #expect(await eventuallyOnDisk { own.holdingWorkspaces == 1 })
+        return pane
+    }
+
+    @Test("A workspace whose agent waits for the workspaces it created is not merged, and the answer says so")
+    func refusedWhileItsAgentWaitsForWorkspaces() async throws {
+        let fixture = try await fixture()
+        _ = try await workingChild(fixture)
+        fixture.disk.app.handle(HookEvent(name: .stop, sessionID: "ws", agentID: fixture.ownAgent))
+        let result = await merge(fixture, ["workspace": .string(fixture.name), "delete": true])
+        #expect(result.isError)
+        #expect(result.text == "Not merged: \(fixture.workspace.name)'s agent is waiting for 1 workspace.")
+        #expect(read("work.txt", in: fixture.repo) == nil)
+    }
+
+    @Test("Deleting its own workspace waits for the workspaces its agent created too, then runs")
+    func ownDeleteAfterChildWorkspaces() async throws {
+        let fixture = try await fixture()
+        let child = try await workingChild(fixture)
+        let result = await merge(fixture, ["delete": true], by: fixture.ownAgent)
+        #expect(result.text.contains("Deleted when this turn ends."), "\(result.text)")
+        fixture.disk.app.handle(HookEvent(name: .stop, sessionID: "ws", agentID: fixture.ownAgent))
+        // Longer than the turn's settle: the deletion would have run by now.
+        try await Task.sleep(for: ReviewStore.turnSettle + .milliseconds(500))
+        #expect(fixture.disk.exists(fixture.workspace.path))
+        #expect(fixture.review.deferredDeletes[fixture.ownAgent] != nil)
+
+        fixture.disk.app.handle(HookEvent(name: .stop, sessionID: "form", agentID: child.agentID))
+        #expect(await eventuallyOnDisk { !fixture.disk.exists(fixture.workspace.path) })
+    }
+
     @Test(
         "Deleting its own workspace waits for the agent's turn; then the row goes, the tab stays with its last answer"
     )

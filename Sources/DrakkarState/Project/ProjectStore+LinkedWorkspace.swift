@@ -177,7 +177,9 @@ extension ProjectStore {
             primary: primary,
             others: others,
             task: request.task,
-            createdBy: request.createdBy
+            createdBy: request.createdBy,
+            paneID: request.requester.pane,
+            sessionID: request.requester.session
         )
     }
 
@@ -227,7 +229,8 @@ extension ProjectStore {
                     parent: member.parent,
                     parentBranch: member.parentBranch,
                     task: options.task,
-                    createdBy: options.createdBy
+                    createdBy: options.createdBy,
+                    requester: request.requester
                 )
                 store.forgetEarlierWorkspace(at: made.workspace.path)
                 store.adoptCreated(made.workspace, linkID: link.id, origin: origin, ports: made.ports)

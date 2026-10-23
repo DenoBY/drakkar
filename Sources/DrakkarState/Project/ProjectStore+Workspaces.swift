@@ -126,7 +126,9 @@ extension ProjectStore {
             parent: request.parent,
             parentBranch: request.parentBranch,
             task: request.task,
-            createdBy: request.createdBy
+            createdBy: request.createdBy,
+            paneID: request.requester.pane,
+            sessionID: request.requester.session
         )
         let preferences = app?.preferences(for: project.root) ?? ProjectPreferences(root: project.root)
         let reports = CreationReports(

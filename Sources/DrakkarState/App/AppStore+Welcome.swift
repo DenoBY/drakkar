@@ -212,11 +212,13 @@ extension AppStore {
 
     /// Places of one project with agents that work or wait for an answer, in the order of their first tab:
     /// closing its tab asks first when there are any, since it stops them.
+    ///
+    /// An agent that waits only for the workspaces it created loses nothing: their agents count themselves.
     package func busyPlaces(in project: ProjectStore) -> [BusyPlace] {
         var places: [BusyPlace] = []
         var indexes: [URL: Int] = [:]
         for tab in project.tabs {
-            let busy = tab.orderedPanes.filter { $0.kind == .claude && $0.displayStatus.isBusy }
+            let busy = tab.orderedPanes.filter { $0.kind == .claude && $0.displayStatus.closingInterrupts }
             guard !busy.isEmpty else { continue }
             let workspace = project.workspace(of: tab)
             let status = AgentStatus.rollup(busy.map(\.displayStatus))

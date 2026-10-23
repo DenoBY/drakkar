@@ -147,8 +147,9 @@ package struct AddedChildWorkspace {
     package let waitsForApproval: Bool
 }
 
-/// Hears how each request of ``ProjectStore/newChildWorkspaces(parent:requests:notifies:observer:)``
-/// gets on, before the whole batch ends.
+/// Hears how each request of
+/// ``ProjectStore/newChildWorkspaces(parent:requests:notifies:asker:requester:observer:)`` gets on, before
+/// the whole batch ends.
 package struct ChildCreationObserver: Sendable {
     /// The worktree of the request at the index is added; copy, setup and the agent follow.
     package var added: @MainActor @Sendable (Int, AddedChildWorkspace) -> Void
@@ -197,6 +198,7 @@ extension ProjectStore {
     ///   - requests: One per task.
     ///   - notifies: Tells the user "claude created N workspaces" unless they look at the asking tab.
     ///   - asker: The tab of the agent that asks, which the notice opens.
+    ///   - requester: The agent that asks, kept in the markers: it waits for its children once its turn is over.
     ///   - observer: Hears of each request as its worktree is added and as it ends, before the batch ends.
     /// - Returns: One result per request, in the order given.
     package func newChildWorkspaces(
@@ -204,6 +206,7 @@ extension ProjectStore {
         requests: [ChildWorkspaceRequest],
         notifies: Bool = true,
         asker: TabModel? = nil,
+        requester: AgentRequester = AgentRequester(),
         observer: ChildCreationObserver? = nil
     ) async -> [ChildWorkspaceResult] {
         guard app?.settings.agentsCanCreateWorkspaces ?? true else { return requests.map { _ in .failure(.disabled) } }
@@ -212,7 +215,7 @@ extension ProjectStore {
         }
         guard hasCommits else { return requests.map { _ in .failure(.creation(.needsFirstCommit)) } }
         let routes: [ChildRoute] = requests.map { route($0, parent: parent) }
-        var planned = routes.map { plan($0, parent: parent) }
+        var planned = routes.map { plan($0, parent: parent, requester: requester) }
         let roots = Set(planned.compactMap { try? $0.get() }.flatMap { [project.root] + $0.alsoIn.map(\.projectRoot) })
         var branches: [URL: Set<String>] = [:]
         for root in roots {
@@ -231,7 +234,7 @@ extension ProjectStore {
             }
         }
         async let made = create(planned, observer: observer)
-        let delegated = await createElsewhere(routes, observer: observer)
+        let delegated = await createElsewhere(routes, requester: requester, observer: observer)
         var results = await made
         for (index, result) in delegated { results[index] = result }
         if notifies {
@@ -241,10 +244,13 @@ extension ProjectStore {
     }
 
     /// The creation request of a route made here; a failure for one that fails or is made elsewhere.
-    private func plan(_ route: ChildRoute, parent: WorkspaceModel) -> Result<NewWorkspaceRequest, ChildWorkspaceFailure>
-    {
+    private func plan(
+        _ route: ChildRoute,
+        parent: WorkspaceModel,
+        requester: AgentRequester
+    ) -> Result<NewWorkspaceRequest, ChildWorkspaceFailure> {
         switch route {
-        case .here(let request): childRequest(request, parent: parent)
+        case .here(let request): childRequest(request, parent: parent, requester: requester)
         case .failed(let failure): .failure(failure)
         // A placeholder: ``createElsewhere(_:)`` makes it, so it is never named or created here.
         case .elsewhere: .failure(.parentGone)
@@ -255,6 +261,7 @@ extension ProjectStore {
     /// its index.
     private func createElsewhere(
         _ routes: [ChildRoute],
+        requester: AgentRequester,
         observer: ChildCreationObserver?
     ) async -> [Int: ChildWorkspaceResult] {
         await withTaskGroup(of: (Int, ChildWorkspaceResult?).self) { group in
@@ -266,6 +273,7 @@ extension ProjectStore {
                         parent: half,
                         requests: [request],
                         notifies: false,
+                        requester: requester,
                         observer: observer?.single(at: index)
                     )
                     return (index, results.first)
@@ -337,7 +345,8 @@ extension ProjectStore {
     /// The creation request for one task, its name not yet checked against the taken ones.
     private func childRequest(
         _ request: ChildWorkspaceRequest,
-        parent: WorkspaceModel
+        parent: WorkspaceModel,
+        requester: AgentRequester
     ) -> Result<NewWorkspaceRequest, ChildWorkspaceFailure> {
         let parentBranch = parent.isMain ? main.branch : parent.branch
         let parentRef = parent.isMain ? main.branch ?? "HEAD" : countBase(of: parent.path)
@@ -378,6 +387,7 @@ extension ProjectStore {
                 parent: parent.isMain ? nil : parent.path,
                 parentBranch: parentBranch,
                 createdBy: .agent,
+                requester: requester,
                 startsWithTask: true
             )
         )
@@ -551,7 +561,8 @@ extension ProjectStore {
             parent: request.parent,
             parentBranch: request.parentBranch,
             task: request.task,
-            createdBy: request.createdBy
+            createdBy: request.createdBy,
+            requester: request.requester
         )
     }
 
@@ -561,7 +572,8 @@ extension ProjectStore {
             agent: request.agent,
             parent: request.parent,
             title: request.createdBy == .agent ? request.branchName : nil,
-            createdBy: request.createdBy
+            createdBy: request.createdBy,
+            requester: request.requester
         )
     }
 

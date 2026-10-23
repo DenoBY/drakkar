@@ -105,7 +105,7 @@ enum AgentStatusScenario {
         try await s.step("Look at the tab row") {
         } expect: {
             _ = try s.ui.label("waiting · 1 agent", in: window)
-            try ScenarioCheckFailure.requireEqual(agent.status, AgentStatus.waitingForAgents(1), "the agent's status")
+            try ScenarioCheckFailure.requireEqual(agent.status, AgentStatus.waiting(agents: 1), "the agent's status")
         }
 
         try await s.prepare(
@@ -274,7 +274,7 @@ enum AgentStatusScenario {
 
     /// The button of `tab` in the strip: by place, as the tabs of one workspace share its name.
     @MainActor
-    private static func stripTab(
+    static func stripTab(
         _ tab: TabModel,
         of project: ProjectStore,
         in window: NSWindow,
@@ -302,7 +302,7 @@ enum AgentStatusScenario {
 
     /// Makes the window of `project` the one the user looks at, with Drakkar in front.
     @MainActor
-    private static func look(at project: ProjectStore, s: ScenarioContext) {
+    static func look(at project: ProjectStore, s: ScenarioContext) {
         s.app.store.isActive = true
         s.app.store.keyWindowID = s.app.store.window(of: project)?.id
     }

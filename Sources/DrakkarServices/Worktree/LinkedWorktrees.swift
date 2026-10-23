@@ -49,6 +49,10 @@ package struct LinkedWorkspaceOptions: Sendable, Hashable {
     package var task: String?
     /// Who asked for the workspace.
     package var createdBy: WorkspaceCreator
+    /// The pane (`DRAKKAR_AGENT_ID`) of the agent that asked, kept in every member's marker.
+    package var paneID: String?
+    /// The Claude Code session of the agent that asked, kept in every member's marker.
+    package var sessionID: String?
 
     package init(
         id: UUID,
@@ -57,7 +61,9 @@ package struct LinkedWorkspaceOptions: Sendable, Hashable {
         primary: LinkedMemberOptions,
         others: [LinkedMemberOptions],
         task: String? = nil,
-        createdBy: WorkspaceCreator = .user
+        createdBy: WorkspaceCreator = .user,
+        paneID: String? = nil,
+        sessionID: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -66,6 +72,8 @@ package struct LinkedWorkspaceOptions: Sendable, Hashable {
         self.others = others
         self.task = task
         self.createdBy = createdBy
+        self.paneID = paneID
+        self.sessionID = sessionID
     }
 
     /// Every member, the primary first.

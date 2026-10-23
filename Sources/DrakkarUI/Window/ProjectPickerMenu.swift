@@ -613,7 +613,7 @@ private final class PickerRowView: Surface, PickerHighlightable {
         if entry.project.working > 0 { parts.append("\(entry.project.working) working") }
         if !parts.isEmpty { return parts.joined(separator: ", ") }
         switch entry.status {
-        case .waitingForAgents: return "waiting"
+        case .waiting: return "waiting"
         case .done: return "done"
         case .error, .exited, .notFound: return "error"
         default: return "idle"

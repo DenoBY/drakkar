@@ -155,6 +155,8 @@ package struct GitWorktreeManager: WorktreeManager {
             createdBy: options.createdBy
         )
         marker.parentID = await markerID(of: options.parent)
+        marker.paneID = options.paneID
+        marker.sessionID = options.sessionID
         marker.ports = await allocatePorts(for: [project], layout: layout)
         try await addWorktree(at: path, project: project, marker: marker)
         return (Workspace(name: name, path: path, branch: branch, isMain: false), marker.ports)

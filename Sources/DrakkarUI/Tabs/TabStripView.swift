@@ -685,7 +685,7 @@ package final class TabStripView: Surface {
             project.askBeforeClosingRunningPane
             ? project.runningPrograms(in: tab, foregrounds: pool.foregrounds(in: [tab])) : nil
         let closeHint =
-            if tab.isBusy {
+            if tab.closingInterrupts {
                 "Asks first: its agent is busy"
             } else if let programs {
                 "Asks first: \(RunningPrograms.phrase(programs)) \(programs.count == 1 ? "is" : "are") running"

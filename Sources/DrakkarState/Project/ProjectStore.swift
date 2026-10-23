@@ -297,7 +297,7 @@ package final class ProjectStore: Identifiable {
         for pane in tabs.flatMap(\.orderedPanes) where pane.kind == .claude {
             let status = pane.displayStatus
             if status == .working { counts.working += 1 }
-            if status.isWaitingForAgents { counts.waiting += 1 }
+            if status.isWaiting { counts.waiting += 1 }
             if status == .needsYou { counts.needsYou += 1 }
             if status.isFailure { counts.failures.append(pane.statusWord) }
         }
