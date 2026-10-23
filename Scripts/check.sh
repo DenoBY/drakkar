@@ -12,8 +12,10 @@ set -u
 cd "$(dirname "$0")/.." || exit 1
 
 # Run from a Drakkar tab, the tests would inherit its hook address and agent copies folder
-# and reach the running app and ~/.drakkar.
+# and reach the running app and ~/.drakkar, and its workspace's PORT would reach the setup
+# scripts of workspaces the tests make without ports.
 for name in $(env | sed -n 's/^\(DRAKKAR_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$name"; done
+unset PORT
 
 for target in "$@"; do
     [ -d "Tests/$target" ] || { echo "No test target $target; there are: $(ls Tests | tr '\n' ' ')" >&2; exit 1; }

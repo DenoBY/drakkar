@@ -44,11 +44,23 @@ enum ProjectDialogs {
         let name = project.title(of: tab)
         let isWorkspace = !project.workspace(of: tab).isMain
         let status = pane?.displayStatus ?? .working
-        let what = status == .needsYou ? "claude is waiting for you" : "claude is working"
-        let detail = pane?.statusDetail.map { "(\($0))" } ?? ""
         let others = request.tabIDs.count - 1
-
-        let line = StatusLine(dot: status.dotStyle, text: what, detail: detail)
+        let line =
+            if status == .needsYou {
+                // What it asks, as its notification says it.
+                StatusLine(
+                    dot: status.dotStyle,
+                    text: "claude is waiting for you",
+                    detail: pane?.activity ?? "",
+                    detailStyle: DesignTokens.Text.small
+                )
+            } else {
+                StatusLine(
+                    dot: status.dotStyle,
+                    text: "claude is working",
+                    detail: pane?.statusDetail.map { "(\($0))" } ?? ""
+                )
+            }
         let keepHint =
             "Keep running closes the tab only: the session goes on and "
             + (isWorkspace
@@ -349,10 +361,10 @@ private final class StatusLine: FlippedView {
     private let text: TextLabel
     private let detail: TextLabel
 
-    init(dot: DotStyle, text: String, detail: String) {
+    init(dot: DotStyle, text: String, detail: String, detailStyle: TextStyle = DesignTokens.Text.monoSmall) {
         self.dot = StatusDotView(dot, diameter: Metrics.dotLarge)
         self.text = TextLabel(text, style: DesignTokens.Text.body, color: Theme.Color.textBody)
-        self.detail = TextLabel(detail, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+        self.detail = TextLabel(detail, style: detailStyle, color: Theme.Color.textMuted)
         super.init(frame: .zero)
         [self.dot, self.text, self.detail].forEach(addSubview)
     }

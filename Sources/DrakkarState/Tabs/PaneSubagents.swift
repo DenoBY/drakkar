@@ -17,6 +17,8 @@ struct PaneSubagents: Equatable {
     private(set) var asking: String?
     /// The pane's status under that question: what it goes back to once the question is answered.
     var statusUnderAsk: AgentStatus?
+    /// What the agent itself asked under that question, while it was asking too.
+    private(set) var askUnder: AgentAsk?
 
     mutating func start(_ id: String) {
         running.insert(id)
@@ -33,11 +35,14 @@ struct PaneSubagents: Equatable {
         if let stopping { running.remove(stopping) }
     }
 
-    /// Notes that subagent `id` asks the user, over the pane's `status`.
-    mutating func ask(_ id: String, over status: AgentStatus) {
+    /// Notes that subagent `id` asks the user, over the pane's `status` and what the pane asks.
+    mutating func ask(_ id: String, over status: AgentStatus, asking ask: AgentAsk?) {
         // It asks, so it runs, even if its `SubagentStart` got lost.
         running.insert(id)
-        if asking == nil { statusUnderAsk = status }
+        if asking == nil {
+            statusUnderAsk = status
+            askUnder = status == .needsYou ? ask : nil
+        }
         asking = id
     }
 
@@ -48,6 +53,7 @@ struct PaneSubagents: Equatable {
         defer {
             asking = nil
             statusUnderAsk = nil
+            askUnder = nil
         }
         return statusUnderAsk
     }
@@ -63,10 +69,11 @@ struct PaneSubagents: Equatable {
 }
 
 extension PaneModel {
-    /// Takes the status one of the agent's hook events or one of its subagents' says.
-    func applyStatus(of event: HookEvent) {
+    /// Takes the status one of the agent's hook events or one of its subagents' says, and `ask`, what
+    /// the event asks of the user.
+    func applyStatus(of event: HookEvent, ask: AgentAsk?) {
         if let id = event.subagentID {
-            applySubagentStatus(of: event, id: id)
+            applySubagentStatus(of: event, id: id, ask: ask)
             return
         }
         let wasAsked = subagents.asking != nil
@@ -82,6 +89,7 @@ extension PaneModel {
             return
         }
         setStatus(own, at: event)
+        self.ask = own == .needsYou ? ask : nil
     }
 
     /// Takes what an event of the agent itself tells about its subagents and its turn.
@@ -107,7 +115,7 @@ extension PaneModel {
 
     /// Takes an event of subagent `id`: its start and stop count, a question makes the pane need the
     /// user, the asker's next event takes that back.
-    private func applySubagentStatus(of event: HookEvent, id: String) {
+    private func applySubagentStatus(of event: HookEvent, id: String, ask: AgentAsk?) {
         switch event.name {
         case .subagentStart:
             subagents.start(id)
@@ -121,14 +129,18 @@ extension PaneModel {
             break
         }
         if event.agentStatus == .needsYou {
-            subagents.ask(id, over: status)
+            subagents.ask(id, over: status, asking: self.ask)
             statusDetail = event.toolName
             setStatus(.needsYou, at: event)
+            self.ask = ask
             return
         }
         if subagents.asking == id {
             // Answered, or the asker went on or stopped another way.
-            setStatus(subagents.resting(subagents.endAsk() ?? .working), at: event)
+            let under = subagents.askUnder
+            let back = subagents.resting(subagents.endAsk() ?? .working)
+            setStatus(back, at: event)
+            self.ask = back == .needsYou ? under : nil
         } else if let under = subagents.statusUnderAsk {
             subagents.statusUnderAsk = subagents.resting(under)
         } else if status.isWaitingForAgents, subagents.resting(status) != status {

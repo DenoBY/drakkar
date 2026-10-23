@@ -7,9 +7,10 @@ import Foundation
 /// What a claude out of sight shows in its tab row, the status bar, the dots and the notices.
 ///
 /// An agent that ends its turn while its background subagents run waits for them: `waiting · N agents`
-/// with a blue ring, no notice; a subagent's question needs the user at once; one "Finished" when the
-/// last is done. That finish rings the status dot of its row and of the project tab until the tab is
-/// opened; a failure does the same, and Go to tab takes its ring off.
+/// with a blue ring, no notice; a subagent's question needs the user at once and its notice tells the
+/// question; one "Finished" when the last is done. That finish rings the status dot of its row and of the project tab until the tab is
+/// opened; a failure does the same, and Go to tab takes its ring off. An agent in sight that asks to run
+/// a command shows it after `needs you` in its pane's header.
 ///
 /// The stand-in claude sends no hooks: its agents' events are sent as the hook server hands them over.
 enum AgentStatusScenario {
@@ -17,12 +18,14 @@ enum AgentStatusScenario {
         block: .workspaces,
         covers: ScenarioPaths(
             "Sources/DrakkarUI/Window/AgentNoticeStack.swift",
+            "Sources/DrakkarCore/Hooks/AgentAsk.swift",
         ).adding(Scenarios.tabs, Scenarios.agentNotices),
         summary:
             "A claude tab out of sight stops with two background agents: waiting · 2 agents, a blue ring, ○ 1 waiting, "
-            + "no notice; one agent asks — needs you at once; the last one done — one Finished that rings its row and "
-            + "the project tab, × keeps the ring, opening the tab takes it off; a failure gives Failed · rate limit, "
-            + "Go to tab takes its ring off"
+            + "no notice; one agent asks three questions — needs you at once, the notice says Asks you · the first +2; "
+            + "the last one done — one Finished that rings its row and the project tab, × keeps the ring, opening the "
+            + "tab takes it off; a failure gives Failed · rate limit, Go to tab takes its ring off; the claude in "
+            + "sight asks to run cd <repo> && swift test — its header says needs you · swift test"
     ) { s in
         let repo = try await s.prepare("Make the repository backend on main") {
             try await s.disk.makeGitRepository("backend")
@@ -70,18 +73,31 @@ enum AgentStatusScenario {
         }
         await s.shot("waiting-two", of: window)
 
-        try await s.prepare("Background agent a2 asks to run Bash (PermissionRequest)") {
-            send(.permissionRequest, subagent: "a2", tool: "Bash", from: agent, s: s)
+        try await s.prepare("Background agent a2 asks three questions (PreToolUse AskUserQuestion)") {
+            let questions = ["Which port should the dev server use?", "Keep the old config?", "Run the migrations?"]
+            send(
+                .preToolUse,
+                subagent: "a2",
+                tool: "AskUserQuestion",
+                input: HookEvent.ToolInput(questions: questions),
+                from: agent,
+                s: s
+            )
         }
         try await s.step("Look at the notice") {
         } expect: {
             let notice = try s.ui.label("backend · main · tab 1", in: window)
-            _ = try s.ui.label("Waiting for your confirmation · Bash", in: window, inside: notice.superview)
+            _ = try s.ui.label(
+                "Asks you · Which port should the dev server use? +2",
+                in: window,
+                inside: notice.superview
+            )
             try ScenarioCheckFailure.requireEqual(agent.status, AgentStatus.needsYou, "the agent's status")
         }
+        await s.shot("question-notice", of: window)
 
-        try await s.prepare("The user allows it; a2 runs Bash, a1 finishes (PostToolUse, SubagentStop)") {
-            send(.postToolUse, subagent: "a2", tool: "Bash", from: agent, s: s)
+        try await s.prepare("The user answers; a2 goes on, a1 finishes (PostToolUse, SubagentStop)") {
+            send(.postToolUse, subagent: "a2", tool: "AskUserQuestion", from: agent, s: s)
             send(.subagentStop, subagent: "a1", running: ["a1", "a2"], from: agent, s: s)
         }
         try await s.step("Look at the tab row") {
@@ -188,6 +204,26 @@ enum AgentStatusScenario {
             try requireRings(0, in: window, s: s)
         }
         await s.shot("seen", of: window)
+
+        try await s.prepare("The claude of tab 2 asks to run cd <repo> && swift test (PermissionRequest Bash)") {
+            let folder = repo.resolvingSymlinksInPath().standardizedFileURL.path(percentEncoded: false)
+            send(.userPromptSubmit, from: claudes[1], s: s)
+            send(
+                .permissionRequest,
+                tool: "Bash",
+                input: HookEvent.ToolInput(command: "cd \(folder) && swift test"),
+                from: claudes[1],
+                s: s
+            )
+        }
+        try await s.step("Look at the pane's header") {
+        } expect: {
+            _ = try s.ui.label("needs you", in: window)
+            _ = try s.ui.label("· swift test", in: window)
+            let bodies = s.app.store.notices.map(\.body)
+            try s.check(bodies.isEmpty, "no notice for the tab in sight", got: "\(bodies)")
+        }
+        await s.shot("asks-header", of: window)
     }
 
     /// Fails unless `count` status dots on screen in `window` wear the unseen ring.
@@ -206,6 +242,7 @@ enum AgentStatusScenario {
         _ name: HookEvent.Name,
         subagent: String? = nil,
         tool: String? = nil,
+        input: HookEvent.ToolInput? = nil,
         error: String? = nil,
         running: Set<String>? = nil,
         prompt: String? = nil,
@@ -219,6 +256,7 @@ enum AgentStatusScenario {
                 agentID: pane.agentID,
                 subagentID: subagent,
                 toolName: tool,
+                toolInput: input,
                 error: error,
                 prompt: prompt,
                 backgroundAgents: running

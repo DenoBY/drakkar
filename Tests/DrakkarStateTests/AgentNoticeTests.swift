@@ -27,7 +27,13 @@ struct AgentNoticeTests {
 
     private func askPermission(_ harness: Harness, _ pane: PaneModel) {
         harness.store.handle(
-            HookEvent(name: .permissionRequest, sessionID: "s1", agentID: pane.agentID, toolName: "Bash")
+            HookEvent(
+                name: .permissionRequest,
+                sessionID: "s1",
+                agentID: pane.agentID,
+                toolName: "Bash",
+                toolInput: HookEvent.ToolInput(command: "npm test")
+            )
         )
     }
 
@@ -45,7 +51,8 @@ struct AgentNoticeTests {
         #expect(notice.tabID == tab.id)
         #expect(notice.windowID == window.id)
         #expect(notice.kind == .needsYou)
-        #expect(notice.body == "Waiting for your confirmation · Bash")
+        #expect(notice.body == "Asks to run · npm test")
+        #expect(notice.ask == AgentAsk(verb: .run, subject: "npm test"))
         #expect(notice.title == project.noticeTitle(of: tab))
         #expect(harness.store.notices(in: window) == [notice])
         try await Task.sleep(for: .milliseconds(50))

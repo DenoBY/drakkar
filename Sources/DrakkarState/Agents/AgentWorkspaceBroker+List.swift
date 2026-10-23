@@ -59,7 +59,7 @@ extension AgentWorkspaceBroker {
             object["setup_error"] = .string(Self.lastLines(of: failure.output))
         }
         object["agent_status"] = .string(project.note(for: workspace))
-        let detail = project.tabs(for: workspace).compactMap(\.statusPane).compactMap(\.statusDetail).first
+        let detail = project.tabs(for: workspace).compactMap(\.statusPane).compactMap(\.activity).first
         if let detail, !detail.isEmpty { object["agent_detail"] = .string(detail) }
         if !workspace.isMain {
             let parent = project.parentWorkspace(of: workspace) ?? project.main

@@ -286,7 +286,7 @@ package final class WelcomeStore {
         project.orderedTabs.filter { $0.content == .panes }.map { tab in
             let panes = tab.orderedPanes
             let lead = tab.statusPane ?? panes.first
-            let detail = lead?.statusDetail ?? lead?.sessionTitle ?? lead.map(\.terminalTitle) ?? ""
+            let detail = lead?.activity ?? lead?.sessionTitle ?? lead.map(\.terminalTitle) ?? ""
             let word = lead?.kind == .claude ? lead?.statusWord ?? "" : ""
             return WelcomeTab(
                 name: project.title(of: tab),

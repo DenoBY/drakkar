@@ -120,6 +120,9 @@ package final class NoticeView: Surface {
     ///   - alert: Red text on lines of its own between the detail and the links.
     ///   - footnote: Muted text on lines of its own under the links.
     ///   - detailStyle: The detail's text style: `monoSmall` for a command.
+    ///   - detailLead: Muted words before the detail, such as `Asks to run · `; the detail after them
+    ///     is in the body colour.
+    ///   - detailLines: Lines the detail wraps onto at most, three when `nil`.
     package init(
         mark: Mark,
         title: String,
@@ -127,7 +130,9 @@ package final class NoticeView: Surface {
         links: [NoticeLink],
         alert: String? = nil,
         footnote: String? = nil,
-        detailStyle: TextStyle = DesignTokens.Text.small
+        detailStyle: TextStyle = DesignTokens.Text.small,
+        detailLead: String? = nil,
+        detailLines: Int? = nil
     ) {
         switch mark {
         case .dot(let style):
@@ -142,7 +147,17 @@ package final class NoticeView: Surface {
             self.dot = glyph
         }
         self.title = TextLabel(title, style: DesignTokens.Text.bodyStrong, color: Theme.Color.textPrimary)
-        self.detail = detail.map { Self.detailLabel($0, style: detailStyle) }
+        self.detail = detail.map { text in
+            let lines = detailLines ?? NoticeMetrics.maxDetailLines
+            guard let detailLead else { return Self.detailLabel(text, style: detailStyle, lines: lines) }
+            return Self.detailLabel(
+                [
+                    DetailRun(text: detailLead, style: DesignTokens.Text.small, color: Theme.Color.textMuted),
+                    DetailRun(text: text, style: detailStyle, color: Theme.Color.textBody),
+                ],
+                lines: lines
+            )
+        }
         self.alert = alert.map { Self.detailLabel($0, color: Theme.Color.statusError) }
         self.footnote = footnote.map { Self.detailLabel($0) }
         self.links = links.map { link in
@@ -379,21 +394,41 @@ package final class NoticeView: Surface {
     private static func detailLabel(
         _ text: String,
         color: RGBA = Theme.Color.textMuted,
-        style: TextStyle = DesignTokens.Text.small
+        style: TextStyle = DesignTokens.Text.small,
+        lines: Int = NoticeMetrics.maxDetailLines
     ) -> TextLabel {
-        let label = TextLabel("", style: style, color: color).wraps(lines: NoticeMetrics.maxDetailLines)
+        detailLabel([DetailRun(text: text, style: style, color: color)], lines: lines)
+    }
+
+    /// Text of a detail in its own style and colour.
+    private struct DetailRun {
+        var text: String
+        var style: TextStyle
+        var color: RGBA
+    }
+
+    /// Runs of text, each in its own style and colour, that wrap with 18-point lines.
+    private static func detailLabel(_ runs: [DetailRun], lines: Int) -> TextLabel {
+        let first = runs.first?.style ?? DesignTokens.Text.small
+        let label = TextLabel("", style: first, color: runs.first?.color ?? Theme.Color.textMuted).wraps(lines: lines)
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineBreakMode = .byWordWrapping
         paragraph.lineSpacing = max(
             0,
-            NoticeMetrics.lineHeight - NSLayoutManager().defaultLineHeight(for: style.nsFont)
+            NoticeMetrics.lineHeight - NSLayoutManager().defaultLineHeight(for: first.nsFont)
         )
-        label.attributedStringValue = NSAttributedString(
-            string: text,
-            attributes: [
-                .font: style.nsFont, .foregroundColor: color.nsColor, .paragraphStyle: paragraph,
-            ]
-        )
+        let text = NSMutableAttributedString()
+        for run in runs {
+            text.append(
+                NSAttributedString(
+                    string: run.text,
+                    attributes: [
+                        .font: run.style.nsFont, .foregroundColor: run.color.nsColor, .paragraphStyle: paragraph,
+                    ]
+                )
+            )
+        }
+        label.attributedStringValue = text
         return label
     }
 }

@@ -85,6 +85,9 @@ package final class PaneModel: Identifiable {
     package internal(set) var isStarting = false
     /// The tool the agent waits on or runs, such as `Bash`.
     package internal(set) var statusDetail: String?
+    /// What the agent asks of the user while it needs them, from the event that asked; `nil` when that
+    /// event did not tell.
+    package internal(set) var ask: AgentAsk?
     /// Claude Code session the pane runs.
     package internal(set) var sessionID: String?
     /// Title the session got from `/rename` or Claude Code.
@@ -179,6 +182,12 @@ package final class PaneModel: Identifiable {
     /// True for an agent pane whose terminal was refused: nothing runs there, though its task waits for Retry.
     private var isRefusedAgent: Bool { kind == .claude && startFailure != nil }
 
+    /// What the agent waits on or runs, after its status: what it asks while it needs the user, else
+    /// the tool it runs or why its turn failed.
+    package var activity: String? {
+        displayStatus == .needsYou ? ask?.line : statusDetail
+    }
+
     /// The word next to the dot.
     package var statusWord: String {
         if let retirement { return retirement.word }
@@ -228,6 +237,7 @@ package final class PaneModel: Identifiable {
         status = .idle
         subagents = PaneSubagents()
         statusDetail = nil
+        ask = nil
         sessionID = nil
         sessionTitle = nil
         claudeStatus = nil
@@ -269,6 +279,8 @@ package final class PaneModel: Identifiable {
         status = reported
         // What it worked on or waited for is over.
         if reported == .idle { statusDetail = nil }
+        // Asked without a hook, it did not tell what for.
+        ask = nil
     }
 }
 
