@@ -169,6 +169,7 @@ package final class FilterPopover: Surface, NSTextFieldDelegate, OverlayMenu {
             border: Theme.Color.borderControl,
             cornerRadius: DesignTokens.Radius.lg
         )
+        dropShadow = DesignTokens.Shadow.menu
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true

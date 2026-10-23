@@ -91,6 +91,7 @@ final class ProjectPickerMenu: Surface, OverlayMenu {
             border: Theme.Color.borderControl,
             cornerRadius: DesignTokens.Radius.lg
         )
+        dropShadow = DesignTokens.Shadow.menu
         searchField.placeholderAttributedString = NSAttributedString(
             string: "Search projects",
             attributes: [.foregroundColor: Theme.Color.textMuted.nsColor, .font: DesignTokens.Text.body.nsFont]
