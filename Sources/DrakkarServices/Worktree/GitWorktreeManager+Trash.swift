@@ -237,14 +237,8 @@ extension GitWorktreeManager {
 
     /// Why a readied teardown cannot run in the trashed folder, `nil` when it can.
     private static func teardownRefusal(_ record: TrashedWorktree) -> String? {
-        var isFolder: ObjCBool = false
-        guard
-            FileManager.default.fileExists(
-                atPath: record.trashedFolder.path(percentEncoded: false),
-                isDirectory: &isFolder
-            ),
-            isFolder.boolValue
-        else { return "the folder is no longer in the trash" }
+        // A link put in its place would run the teardown in someone else's folder.
+        guard WorktreeTrash.holdsFolder(record) else { return "the folder is no longer in the trash" }
         guard WorktreeTrash.isMarked(record) else { return "git's entry no longer marks it as trashed" }
         return nil
     }

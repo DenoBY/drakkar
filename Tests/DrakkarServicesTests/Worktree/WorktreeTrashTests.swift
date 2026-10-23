@@ -324,6 +324,29 @@ struct WorktreeTrashTests {
         #expect(fixture.teardownRan() == nil)
     }
 
+    @Test("A link put in place of the trashed folder runs no teardown, and the purge leaves what it points to")
+    func linkedFolderRefused() async throws {
+        var fixture = try await Fixture()
+        fixture.withTeardown()
+        let workspace = try await fixture.create()
+        let result = await fixture.remove([.teardown(workspace.path), .remove(workspace.path, force: .none)])
+        let record = try #require(result.trashed.first)
+        let elsewhere = fixture.repo.url.deletingLastPathComponent().appending(path: "elsewhere")
+        try FileManager.default.createDirectory(at: elsewhere, withIntermediateDirectories: true)
+        try Data("keep\n".utf8).write(to: elsewhere.appending(path: "keep.txt"))
+        try FileManager.default.removeItem(at: record.trashedFolder)
+        try FileManager.default.createSymbolicLink(at: record.trashedFolder, withDestinationURL: elsewhere)
+
+        let purged = await fixture.manager.purge(result.trashed, teardown: .run)
+        let failure = try #require(purged.failures.first)
+        #expect(failure.record.failedTeardown?.result == .couldNotStart(reason: "the folder is no longer in the trash"))
+        #expect(fixture.teardownRan() == nil)
+
+        let erased = await fixture.manager.purge([failure.record], teardown: .skip)
+        #expect(erased.failures.isEmpty)
+        #expect(Self.exists(elsewhere.appending(path: "keep.txt")) && !Self.exists(record.trashEntry))
+    }
+
     @Test("A record naming a folder outside its own entry is not read")
     func recordOutsideTrashIgnored() async throws {
         let fixture = try await Fixture()

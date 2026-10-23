@@ -133,12 +133,28 @@ package struct WorktreeTrash: Sendable {
     @concurrent
     package static func erase(_ record: TrashedWorktree) async throws(WorktreeTrashError) {
         let folder = record.trashEntry
-        guard exists(folder.path(percentEncoded: false)) else { return }
+        // `lstat`: a link in the entry's place goes itself, never what it points to.
+        var info = stat()
+        guard lstat(linkPath(folder), &info) == 0 else { return }
         do {
-            try FileManager.default.removeItem(at: folder)
+            try FileManager.default.removeItem(atPath: linkPath(folder))
         } catch {
             throw .fileOperationFailed(path: folder.path(percentEncoded: false), reason: error.localizedDescription)
         }
+    }
+
+    /// True when the entry and the moved folder in it are folders themselves, not links to elsewhere.
+    package static func holdsFolder(_ record: TrashedWorktree) -> Bool {
+        [record.trashEntry, record.trashedFolder].allSatisfy { url in
+            var info = stat()
+            return lstat(linkPath(url), &info) == 0 && info.st_mode & S_IFMT == S_IFDIR
+        }
+    }
+
+    /// The path of `url` without a trailing `/`, with which `lstat` would follow a link.
+    private static func linkPath(_ url: URL) -> String {
+        let path = url.path(percentEncoded: false)
+        return path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
     }
 
     /// Drops the record and the mark, leaving the folder and git's entry as they are.
