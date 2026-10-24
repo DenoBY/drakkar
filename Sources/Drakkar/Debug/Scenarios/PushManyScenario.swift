@@ -13,7 +13,8 @@ import Foundation
 /// the dialog fits with Push whole, the last commit is reached by scrolling, ↓ moves the selection and keeps
 /// it in sight, and Push sends them to the remote. Then a teammate pushes 30 commits first: Push rejected
 /// fits and offers its actions, and its body scrolls to every one of their commits and to how Update and push
-/// goes while the footer stays whole.
+/// goes while the footer stays whole. Last, with a file changed, Update project opens at its full size with the
+/// note on uncommitted changes in it, never growing by the note once the fetch is done.
 enum PushManyScenario {
     static let outgoing = 60
     static let theirs = 30
@@ -22,6 +23,7 @@ enum PushManyScenario {
         block: .git,
         covers: ScenarioPaths(
             "Sources/DrakkarUI/Git/PushDialogs.swift",
+            "Sources/DrakkarUI/Git/UpdateDialog.swift",
             "Sources/DrakkarUI/Git/GitFeature.swift",
             "Sources/DrakkarUI/Git/GitViews.swift",
             "Sources/DrakkarState/Git/PushStore.swift",
@@ -33,7 +35,8 @@ enum PushManyScenario {
             + "most half its height, not growing as the commits come, and they scroll; in a 760×420 window the "
             + "dialog fits, Push is whole, "
             + "the last commit is reached by scrolling, ↓ moves the selection into sight, Push sends them; "
-            + "after a teammate's \(theirs) commits Push rejected fits with its actions and scrolls to all of them"
+            + "after a teammate's \(theirs) commits Push rejected fits with its actions and scrolls to all of them; "
+            + "with a file changed, ⌥⌘T opens Update project at its full size with the note on it"
     ) { s in
         let branch = DiskProbe.longBranchName("push")
         let (repo, remote) = try await s.prepare(
@@ -207,6 +210,32 @@ enum PushManyScenario {
             try s.check(s.ui.dialog("Push rejected", in: window) == nil, "Push rejected closed", got: "still open")
             let tip = try await s.disk.git(["rev-parse", branch], in: remote)
             try ScenarioCheckFailure.requireEqual(tip, teammate, "the remote's \(branch), the teammate's")
+        }
+
+        try await s.prepare("Change a file of shop without committing it") {
+            try s.disk.write("receipt changed\n", to: "receipt/step-1.txt", in: repo)
+        }
+        let updateResizes = DialogResizes(in: window)
+        try await s.step("Press ⌥⌘T (Update project…)") {
+            try s.user.press("t", [.command, .option], in: window)
+        } expect: {
+            let dialog = try s.ui.requireDialog("Update project", in: window)
+            let note = "Uncommitted changes in \(branch) (1 file) are stashed first and put back after."
+            _ = try s.ui.label(note, in: window, inside: dialog)
+            // The fetch from the local origin ends within the wait: the note is in before the dialog shows.
+            try s.check(
+                updateResizes.changes.isEmpty,
+                "Update project open at its full size",
+                got: "resized \(updateResizes.changes.joined(separator: ", "))"
+            )
+        }
+        updateResizes.stop()
+        await s.shot("update-open", of: window)
+
+        try await s.step("Press Esc") {
+            s.user.pressInFocus("\u{1b}", [], in: window)
+        } expect: {
+            try s.check(s.ui.dialog("Update project", in: window) == nil, "Update project closed", got: "still open")
         }
     }
 
