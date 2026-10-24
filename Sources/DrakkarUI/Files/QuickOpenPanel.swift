@@ -22,6 +22,7 @@ package final class QuickOpenPanel: Surface, NSTextFieldDelegate, OverlayMenu {
     )
     private let list = QuickList()
     private let listScroll = ChromeScrollView()
+    private let empty = SearchEmptyState()
     private let footer = PanelFooter()
     private let headerLine = Surface(background: Theme.Color.borderDivider)
     private let search = QuickOpenSearch()
@@ -60,7 +61,8 @@ package final class QuickOpenPanel: Surface, NSTextFieldDelegate, OverlayMenu {
             self?.openSelected(inReview: false)
         }
         footer.onClose = { [weak self] in self?.close() }
-        [searchIcon, field, includeIgnored, scope, headerLine, listScroll, footer].forEach(addSubview)
+        empty.isHidden = true
+        [searchIcon, field, includeIgnored, scope, headerLine, listScroll, empty, footer].forEach(addSubview)
         store.loadAllCopies()
         // Ranks again when a copy's files arrive; the results come back to `showMatches`.
         loop = ObservationLoop { [weak self] in self?.requestMatches() }
@@ -130,6 +132,7 @@ package final class QuickOpenPanel: Surface, NSTextFieldDelegate, OverlayMenu {
         let active = activeCopy
         selected = min(selected, max(0, matches.count - 1))
         list.show(matches, selected: selected, activeCopy: active)
+        updatePlaceholder()
         let copies = Set(matches.map(\.candidate.copy)).count
         let count = matches.count == 1 ? "1 file" : "\(matches.count) files"
         let ignored = matches.count { $0.candidate.mark == .ignored }
@@ -139,6 +142,15 @@ package final class QuickOpenPanel: Surface, NSTextFieldDelegate, OverlayMenu {
         footer.show(hints: hints, trailing: ignored > 0 ? "\(count) · \(ignored) ignored" : "\(count) \(place)")
         if let host { frame = frameIn(host) }
         needsLayout = true
+    }
+
+    /// Says what to type while the field is empty and there is no file to list.
+    ///
+    /// No files yet, or their listing still loading. Typed text with no match keeps the empty list.
+    private func updatePlaceholder() {
+        let typed = !field.stringValue.trimmingCharacters(in: .whitespaces).isEmpty
+        empty.isHidden = typed || !matches.isEmpty
+        if !empty.isHidden { empty.showHint("Type a file name or path") }
     }
 
     private var hints: [(String, String)] {
@@ -204,6 +216,8 @@ package final class QuickOpenPanel: Surface, NSTextFieldDelegate, OverlayMenu {
 
     package func controlTextDidChange(_ notification: Notification) {
         selected = 0
+        // Ranking an empty list again changes nothing the results loop sees.
+        updatePlaceholder()
         requestMatches()
     }
 
@@ -276,6 +290,7 @@ package final class QuickOpenPanel: Surface, NSTextFieldDelegate, OverlayMenu {
             height: max(list.contentHeight, listHeight)
         )
         footer.frame = NSRect(x: 0, y: bounds.height - Dims.panelFooter, width: bounds.width, height: Dims.panelFooter)
+        empty.frame = NSRect(x: 0, y: header, width: bounds.width, height: footer.frame.minY - header)
     }
 }
 

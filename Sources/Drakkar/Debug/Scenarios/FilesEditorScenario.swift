@@ -8,7 +8,8 @@ import Foundation
 /// no empty folders; a file opened from the tree, edited and
 /// saved with ⌘S; ⌘P opens a file by part of its name; ⇧⌘F finds a line, a click picks the match and
 /// Return opens the file on that line; a click on an empty spot of either panel keeps it open; code nested
-/// in code — a template string in JSX — is coloured by what it is.
+/// in code — a template string in JSX — is coloured by what it is; ⌘P in a project without files says what
+/// to type.
 enum FilesEditorScenario {
     static let notes = "notes.txt"
     static let cart = "src/cart.py"
@@ -274,6 +275,56 @@ enum FilesEditorScenario {
             }
         }
         await s.shot("nested-highlight", of: window)
+
+        try await openFileWithoutFiles(s: s)
+    }
+
+    /// ⌘P in a project with no files says what to type in place of the empty list.
+    private static func openFileWithoutFiles(s: ScenarioContext) async throws {
+        let blank = try await s.prepare("Make blank: a repository whose only commit removed its last file") {
+            let blank = try await s.disk.makeGitRepository("blank")
+            _ = try await s.disk.git(["rm", "-q", "README.md"], in: blank)
+            _ = try await s.disk.git(["commit", "-q", "-m", "Remove the readme"], in: blank)
+            return blank
+        }
+        let window = try await s.openProject(blank)
+        let project = try s.ui.project(at: blank)
+
+        try await s.step("Press ⌘4 (Files)") {
+            try s.user.press("4", .command, in: window)
+        } expect: {
+            try s.check(project.mode == .files, "the Files mode", got: "\(project.mode)")
+            // ⌘P shows the panel in the window of the project's Files view: wait for it to be on screen.
+            try s.check(
+                s.ui.views(in: window).contains { $0 is FilesSidebarView },
+                "the Files tree on screen",
+                got: s.ui.summary(of: window)
+            )
+        }
+
+        try await s.step("Press ⌘P (Open File…)") {
+            try s.user.press("p", .command, in: window)
+        } expect: {
+            let panel = try s.found(s.ui.quickOpen(in: window), "the Open file panel")
+            let placeholder = try s.ui.label("Type a file name or path", in: window, inside: panel)
+            try s.check(
+                panel.bounds.contains(panel.convert(placeholder.frame, from: placeholder.superview)),
+                "the placeholder inside the panel",
+                got: "cut off"
+            )
+        }
+        await s.shot("open-file-empty", of: window)
+
+        try await s.step("Type “x”") {
+            s.user.type("x", in: window)
+        } expect: {
+            _ = try s.found(s.ui.quickOpen(in: window), "the Open file panel")
+            try s.check(
+                s.ui.labels("Type a file name or path", in: window).isEmpty,
+                "the placeholder gone",
+                got: "still shown"
+            )
+        }
     }
 
     /// Fails unless a panel's field, not the editor, has the keyboard.

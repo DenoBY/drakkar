@@ -41,7 +41,7 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, OverlayMenu 
     private let resultsScroll = ChromeScrollView()
     private let resultsLine = Surface(background: Theme.Color.borderDivider)
     private let preview = HitPreview()
-    private let empty = FindEmptyState()
+    private let empty = SearchEmptyState()
     private let footer = PanelFooter()
     private var selected = 0
     private weak var host: OverlayHost?
@@ -177,7 +177,7 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, OverlayMenu 
         let searched = search.searchedQuery ?? TextQuery()
         if typed.text.isEmpty {
             empty.isHidden = false
-            empty.show(lead: "Type to search in \(copy)", query: "", tail: "", note: Self.optionsNote)
+            empty.showHint("Type to search in \(copy)", note: Self.optionsNote)
         } else {
             empty.isHidden = hasHits || searched.text.isEmpty
             if !empty.isHidden { showEmpty(copy: copy, query: searched) }
@@ -862,9 +862,9 @@ private final class HitPreview: FlippedView {
     }
 }
 
-/// "No matches for “…” in …" with what narrowed the search and a way to widen it, or the regex problem
-/// with what to do about it.
-private final class FindEmptyState: FlippedView {
+/// The empty results area of a search panel: "No matches for “…” in …" with what narrowed the search and
+/// a way to widen it, the regex problem with what to do about it, or what to type while the field is empty.
+package final class SearchEmptyState: FlippedView {
     var onWiden: (() -> Void)?
     private let title = TextLabel("", style: DesignTokens.Text.body, color: Theme.Color.textPrimary).wraps()
     private let note = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted).wraps()
@@ -886,56 +886,66 @@ private final class FindEmptyState: FlippedView {
         fatalError("init(coder:) is not supported")
     }
 
-    /// Shows the title, with the query in code type between `lead` and `tail`, and the note under it.
+    /// Shows the title, with the query in code type between `lead` and `tail`, and the note under it, none
+    /// when `text` is empty.
     func show(lead: String, query: String, tail: String, note text: String, widen label: String? = nil) {
-        let font = DesignTokens.Text.body.nsFont
-        // An attributed string carries its own paragraph style, so the label's `alignment` is ignored.
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.alignment = .center
-        paragraph.lineBreakMode = .byWordWrapping
-        let line = NSMutableAttributedString(
-            string: lead,
-            attributes: [
-                .font: font, .foregroundColor: Theme.Color.textPrimary.nsColor, .paragraphStyle: paragraph,
-            ]
-        )
-        line.append(
-            NSAttributedString(
-                string: query,
-                attributes: [
-                    .font: FilesFonts.code, .foregroundColor: Theme.Color.textPrimary.nsColor,
-                    .paragraphStyle: paragraph,
-                ]
-            )
-        )
-        line.append(
-            NSAttributedString(
-                string: tail,
-                attributes: [
-                    .font: font, .foregroundColor: Theme.Color.textPrimary.nsColor, .paragraphStyle: paragraph,
-                ]
-            )
-        )
+        let line = Self.titleLine(lead: lead, query: query, tail: tail, color: Theme.Color.textPrimary)
+        show(line, note: text, noteColor: Theme.Color.textMuted, widen: label)
+    }
+
+    /// Shows what to type while the field is empty, dimmer than a result: `text` as a hint, `note` under it.
+    func showHint(_ text: String, note: String = "") {
+        let line = Self.titleLine(lead: text, query: "", tail: "", color: Theme.Color.textMuted)
+        show(line, note: note, noteColor: Theme.Color.textFaint, widen: nil)
+    }
+
+    private func show(_ line: NSAttributedString, note text: String, noteColor: RGBA, widen label: String?) {
         title.attributedStringValue = line
         note.stringValue = text
+        note.color = noteColor
+        note.isHidden = text.isEmpty
         widen.title = label ?? ""
         widen.isHidden = label == nil
         needsLayout = true
     }
 
+    /// The title: the query in code type between `lead` and `tail`, centred, all in `color`.
+    private static func titleLine(lead: String, query: String, tail: String, color: RGBA) -> NSAttributedString {
+        let font = DesignTokens.Text.body.nsFont
+        // An attributed string carries its own paragraph style, so the label's `alignment` is ignored.
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = .center
+        paragraph.lineBreakMode = .byWordWrapping
+        let line = NSMutableAttributedString()
+        for (text, pieceFont) in [(lead, font), (query, FilesFonts.code), (tail, font)] {
+            line.append(
+                NSAttributedString(
+                    string: text,
+                    attributes: [.font: pieceFont, .foregroundColor: color.nsColor, .paragraphStyle: paragraph]
+                )
+            )
+        }
+        return line
+    }
+
     override package func layout() {
         super.layout()
         let width = min(FilesMetrics.findEmptyTextWidth, bounds.width - DesignTokens.Space.s24 * 2)
-        let noteHeight = note.fittingHeight(width: width)
+        let noteHeight = note.isHidden ? 0 : note.fittingHeight(width: width)
         let titleHeight = max(DesignTokens.Text.body.lineHeight + 2, title.fittingHeight(width: width))
         let linkHeight: CGFloat = widen.isHidden ? 0 : DesignTokens.Text.small.lineHeight + DesignTokens.Space.s4
         let total =
-            titleHeight + DesignTokens.Space.s6 + noteHeight + (widen.isHidden ? 0 : DesignTokens.Space.s6 + linkHeight)
+            titleHeight + (note.isHidden ? 0 : DesignTokens.Space.s6 + noteHeight)
+            + (widen.isHidden ? 0 : DesignTokens.Space.s6 + linkHeight)
         var y = (bounds.height - total) / 2
         title.frame = NSRect(x: (bounds.width - width) / 2, y: y, width: width, height: titleHeight)
-        y += titleHeight + DesignTokens.Space.s6
-        note.frame = NSRect(x: (bounds.width - width) / 2, y: y, width: width, height: noteHeight)
-        y += noteHeight + DesignTokens.Space.s6
+        y += titleHeight
+        if !note.isHidden {
+            y += DesignTokens.Space.s6
+            note.frame = NSRect(x: (bounds.width - width) / 2, y: y, width: width, height: noteHeight)
+            y += noteHeight
+        }
+        y += DesignTokens.Space.s6
         let linkWidth = widen.intrinsicContentSize.width
         widen.frame = NSRect(x: (bounds.width - linkWidth) / 2, y: y, width: linkWidth, height: linkHeight)
     }
