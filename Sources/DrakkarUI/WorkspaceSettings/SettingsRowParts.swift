@@ -70,16 +70,30 @@ final class MenuAnchorBox {
 }
 
 /// Lays an empty AppKit view under a SwiftUI control and keeps it in `box`.
+///
+/// Only a view in a window takes the box: `ViewThatFits` also builds the variant it does not show, and
+/// that one's view, never in a window, would leave the menu nowhere to open.
 struct MenuAnchor: NSViewRepresentable {
     var box: MenuAnchorBox
 
-    func makeNSView(context: Context) -> NSView {
-        let view = NSView()
-        box.view = view
+    func makeNSView(context: Context) -> MenuAnchorView {
+        let view = MenuAnchorView()
+        view.box = box
         return view
     }
 
-    func updateNSView(_ view: NSView, context: Context) {
-        box.view = view
+    func updateNSView(_ view: MenuAnchorView, context: Context) {
+        view.box = box
+        if view.window != nil { box.view = view }
+    }
+}
+
+/// The view of ``MenuAnchor``: takes its box once it is in a window.
+final class MenuAnchorView: NSView {
+    weak var box: MenuAnchorBox?
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window != nil { box?.view = self }
     }
 }

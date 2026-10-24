@@ -34,6 +34,11 @@ struct AccessibleElement {
         object.isAccessibilityEnabled?() ?? true
     }
 
+    /// True for the chosen one of a group, such as the mode a segmented control shows.
+    var isSelected: Bool {
+        object.isAccessibilitySelected?() ?? false
+    }
+
     var children: [Any] {
         (object.accessibilityChildren?() ?? nil) ?? []
     }
