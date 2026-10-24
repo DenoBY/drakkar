@@ -30,6 +30,9 @@ struct SubagentActivity: Equatable {
     private(set) var launched: Set<String> = []
     /// Sessions whose `claude` ended and have not started again.
     private(set) var endedSessions: Set<String> = []
+    /// Panes whose `claude` Drakkar saw end, by agent id, until a `claude` starts there again: such a pane
+    /// still shows its session until it closes or reports its exit, but runs it no more.
+    private(set) var endedPanes: Set<String> = []
     /// Sessions each pane's `claude` ran since it started, by the pane's agent id: `/clear` and
     /// `/resume` move it to a new session in the same process.
     private(set) var paneSessions: [String: Set<String>] = [:]
@@ -44,6 +47,9 @@ struct SubagentActivity: Equatable {
     private(set) var runners: [String: SubagentRunner] = [:]
     /// The session of each subagent that started or reported, by `agent_id`.
     private(set) var agentSessions: [String: String] = [:]
+    /// The pane whose `claude` runs each subagent that started or reported, by `agent_id`: another `claude`
+    /// may run the same session (`claude -r` of it in a shell).
+    private(set) var agentPanes: [String: String] = [:]
     /// Subagents some `background_tasks` list named in flight, by `agent_id`: a later list of their
     /// session without them means they are over.
     private(set) var listed: Set<String> = []
@@ -58,6 +64,7 @@ struct SubagentActivity: Equatable {
                 unstarted.remove(id)
                 runners[id] = SubagentRunner(session: event.sessionID, pane: event.agentID)
                 agentSessions[id] = event.sessionID
+                agentPanes[id] = event.agentID
                 claimWorkflowCopy(at: event.cwd, for: id)
             }
         case .subagentStop:
@@ -105,6 +112,7 @@ struct SubagentActivity: Equatable {
         unstarted.remove(id)
         if runners[id] == nil { runners[id] = SubagentRunner(session: event.sessionID, pane: event.agentID) }
         if agentSessions[id] == nil { agentSessions[id] = event.sessionID }
+        if agentPanes[id] == nil { agentPanes[id] = event.agentID }
     }
 
     /// Takes the `PostToolUse` of an `Agent` call.
@@ -157,36 +165,51 @@ struct SubagentActivity: Equatable {
         let session = event.sessionID
         if event.name == .sessionStart {
             endedSessions.remove(session)
+            if let pane = event.agentID { endedPanes.remove(pane) }
         } else if event.reason != "clear", event.reason != "resume" {
-            endedSessions.insert(session)
             // The claude itself ended: so did every session it ran.
-            if let pane = event.agentID, let sessions = paneSessions.removeValue(forKey: pane),
-                sessions.contains(session)
-            {
-                endedSessions.formUnion(sessions)
+            var sessions: Set<String> = [session]
+            if let pane = event.agentID {
+                endedPanes.insert(pane)
+                if let ran = paneSessions.removeValue(forKey: pane), ran.contains(session) { sessions.formUnion(ran) }
             }
-            stopAgents(ofEnded: endedSessions)
+            endedSessions.formUnion(sessions)
+            stopAgents(ofPane: event.agentID, sessions: sessions)
             return
         }
         if let pane = event.agentID { paneSessions[pane, default: []].insert(session) }
     }
 
+    /// Notes that the pane `pane` starts a `claude` again, before its `SessionStart` says so.
+    ///
+    /// The subagents of its earlier `claude` stay stopped: they ended with it.
+    mutating func claudeStarts(inPane pane: String) {
+        endedPanes.remove(pane)
+    }
+
     /// Notes that the `claude` of the pane `pane`, last in `session`, ended without `SessionEnd`.
     ///
-    /// The pane closed or its process died. Every session it ran is over.
+    /// The pane closed or its process died. Every session it ran is over, unless another pane's `claude`
+    /// runs it too.
     mutating func endPane(_ pane: String, session: String?) {
+        endedPanes.insert(pane)
         var sessions = paneSessions.removeValue(forKey: pane) ?? []
         if let session { sessions.insert(session) }
         guard !sessions.isEmpty else { return }
         endedSessions.formUnion(sessions)
-        stopAgents(ofEnded: sessions)
+        stopAgents(ofPane: pane, sessions: sessions)
     }
 
-    /// Stops the subagents of `sessions`, which ended: they ended with their `claude`, though no
-    /// `SubagentStop` says so.
-    private mutating func stopAgents(ofEnded sessions: Set<String>) {
-        runners = runners.filter { !sessions.contains($0.value.session) }
-        let over = running.filter { agentSessions[$0].map(sessions.contains) ?? false }
+    /// Stops the subagents that the `claude` of the pane `pane` ran in `sessions`.
+    ///
+    /// They ended with it, though no `SubagentStop` says so. Another `claude` in one of those sessions
+    /// keeps its own.
+    private mutating func stopAgents(ofPane pane: String?, sessions: Set<String>) {
+        runners = runners.filter { !sessions.contains($0.value.session) || $0.value.pane != pane }
+        let over = running.filter { id in
+            guard let session = agentSessions[id], sessions.contains(session) else { return false }
+            return agentPanes[id] == pane
+        }
         over.forEach { stop($0) }
     }
 
@@ -290,10 +313,15 @@ extension AppStore {
     }
 
     /// Sessions of the `claude` processes running in panes now.
+    ///
+    /// A pane whose `claude` Drakkar saw end runs none, though it shows its session until it closes or
+    /// reports its exit.
     var liveClaudeSessions: Set<String> {
         var sessions = Set<String>()
+        let ended = subagentActivity.endedPanes
         for project in projects {
-            for pane in project.tabs.flatMap(\.orderedPanes) where pane.kind == .claude && pane.exit == nil {
+            for pane in project.tabs.flatMap(\.orderedPanes)
+            where pane.kind == .claude && pane.exit == nil && !ended.contains(pane.agentID) {
                 if let session = pane.sessionID { sessions.insert(session) }
             }
         }
@@ -344,20 +372,29 @@ extension AppStore {
 
 extension AppStore {
     /// Ends the sessions of the `claude` processes in `panes`, which close or exit without
-    /// `SessionEnd`, and checks the copies they may have freed once the panes no longer run them.
+    /// `SessionEnd`, and checks the copies they may have freed.
+    ///
+    /// The checks run even when a `SessionEnd` ended them already: its checks may have found the exiting
+    /// `claude` still in its copy.
     func endSubagentSessions(of panes: [PaneModel]) {
+        let ending = panes.filter { $0.kind == .claude }
+        guard !ending.isEmpty else { return }
         let before = subagentActivity
-        for pane in panes where pane.kind == .claude {
+        for pane in ending {
             subagentActivity.endPane(pane.agentID, session: pane.sessionID)
         }
-        guard subagentActivity != before else { return }
-        subagentRuns += 1
-        // The caller closes the panes or marks them exited after this: until then they count as live.
-        Task { [weak self] in
-            for project in self?.projects ?? [] {
-                project.scheduleSubagentCopyChecks(of: project.subagentCopies().map(\.copy))
-            }
+        if subagentActivity != before { subagentRuns += 1 }
+        for project in projects {
+            project.scheduleSubagentCopyChecks(of: project.subagentCopies().map(\.copy))
         }
+    }
+
+    /// Notes that `pane` starts a `claude` again before its `SessionStart` says so: a check meanwhile
+    /// must find the session it shows live.
+    func claudeStarts(in pane: PaneModel) {
+        let before = subagentActivity
+        subagentActivity.claudeStarts(inPane: pane.agentID)
+        if subagentActivity != before { subagentRuns += 1 }
     }
 
     /// Frees the copies of subagents a main agent's Stop shows never started
