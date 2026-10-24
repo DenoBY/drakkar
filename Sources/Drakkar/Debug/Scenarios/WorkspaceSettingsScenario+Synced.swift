@@ -58,7 +58,11 @@ extension WorkspaceSettingsScenario {
             try s.check(!s.ui.showsText("Only you see these settings.", in: window), "the sheet closed", got: "open")
             let settings = project.workspaceSettings()
             try s.check(settings.sync.contains("docs"), "docs synced", got: settings.sync.joined(separator: ", "))
-            try s.check(!settings.copy.contains("docs/"), "docs/ not copied", got: settings.copy.joined(separator: ", "))
+            try s.check(
+                !settings.copy.contains("docs/"),
+                "docs/ not copied",
+                got: settings.copy.joined(separator: ", ")
+            )
             let stored = try await storedPreferences(s)
             try s.check(
                 stored.syncPaths?.contains("docs") == true,

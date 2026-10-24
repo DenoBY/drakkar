@@ -84,9 +84,10 @@ enum AgentFileLinks {
     ///   - roots: The paths to link, normalized (``WorkspaceCopyList/syncedRoots``); passed as arguments,
     ///     never written into the script.
     ///   - runner: Runs `/bin/sh`.
-    /// - Returns: The roots not linked because git would see the link; none when the script failed.
+    /// - Returns: The roots not linked because git would see the link; `nil` when the script failed or
+    ///   timed out, and some roots may have no link.
     @concurrent
-    static func link(parent: URL, copy: URL, roots: [String], runner: any ProcessRunner) async -> [String] {
+    static func link(parent: URL, copy: URL, roots: [String], runner: any ProcessRunner) async -> [String]? {
         // A glob or a step out of the checkout is no path to link.
         let roots = roots.map(WorkspaceCopyList.normalizedPath).filter(WorkspaceCopyList.namesOnePath)
         guard !roots.isEmpty else { return [] }
@@ -105,10 +106,15 @@ enum AgentFileLinks {
             if !result.stderrText.isEmpty {
                 log.info("Linking synced files: \(result.stderrText, privacy: .private)")
             }
+            // The function never fails: another status is the shell's own failure.
+            guard result.succeeded else {
+                log.error("Linking synced files failed with status \(result.status)")
+                return nil
+            }
             return result.stdoutText.split(separator: "\0").map(String.init).filter(roots.contains)
         } catch {
             log.error("Linking synced files failed: \(error.localizedDescription, privacy: .private)")
-            return []
+            return nil
         }
     }
 }

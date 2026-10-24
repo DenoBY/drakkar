@@ -62,7 +62,7 @@ enum DeleteAfterMerge {
 }
 
 extension ConflictFile {
-    /// `src/a.swift (2 conflicts)`, `CLAUDE.md (agent file)`: how the conflict notice and the agent's
+    /// `src/a.swift (2 conflicts)`, `CLAUDE.md (synced file)`: how the conflict notice and the agent's
     /// answer list it.
     var label: String {
         if isAgentFile { return "\(path) (synced file)" }

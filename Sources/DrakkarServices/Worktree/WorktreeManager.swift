@@ -412,6 +412,8 @@ package enum WorktreeError: Error, Sendable, Hashable {
     case branchTaken(String)
     /// The folder is not a worktree of this project.
     case notAWorkspace(URL)
+    /// The agent copy at the URL did not get its links to the synced files: the linking script failed.
+    case syncedFilesNotLinked(URL)
     case fileOperationFailed(path: String, reason: String)
     /// The Location setting keeps workspaces inside the repository, where the members of a linked
     /// workspace cannot sit side by side.

@@ -43,7 +43,7 @@ final class AgentWorkspaceBroker: MCPToolHandler {
             let parentBranch = parent.branch.map { " on branch \($0)" } ?? ""
             lines.append("Its parent is \(describe(parent, in: project))\(parentBranch); merges go there.")
             lines.append(
-                "Drakkar carries the synced files (such as .claude/ and CLAUDE.md) back into the parent when the "
+                "Drakkar carries the synced files (such as \(SyncPreset.examples)) back into the parent when the "
                     + "workspace is merged: do not copy them over by hand or ask the user to."
             )
         }

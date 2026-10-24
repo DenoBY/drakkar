@@ -52,7 +52,7 @@ enum ReviewMetrics {
     static let agentConflictBarHeight: CGFloat = 40
     static let agentConflictBarPadding: CGFloat = 16
     static let agentConflictBarGap: CGFloat = 10
-    /// `agent file` in "Can't merge cleanly": `height: 18px`.
+    /// `synced file` in "Can't merge cleanly": `height: 18px`.
     static let agentFileTagHeight: CGFloat = 18
     /// The pencil of a file with a note draft, 11 points.
     static let draftIcon: CGFloat = 11

@@ -640,7 +640,9 @@ struct MergeWorkspaceToolTests {
         #expect(!first.isError, "\(first.text)")
         #expect(first.text.hasPrefix("\(fixture.workspace.name) is already merged into main."))
         #expect(
-            first.text.contains("Synced files not carried into main: SKILL.md not carried: main changed the same lines.")
+            first.text.contains(
+                "Synced files not carried into main: SKILL.md not carried: main changed the same lines."
+            )
         )
         #expect(first.text.hasSuffix("then call merge_workspace again to carry them."))
         #expect(disk.exists(path))

@@ -8,12 +8,12 @@ import Foundation
 /// `DRAKKAR_AGENT_WORKTREES` on `drakkar/<name>` from the workspace HEAD and leaves a marker with
 /// `createdBy: subagent` in its gitdir, so the inventory shows it under its workspace. It then posts the
 /// copy's path, and whether it reused it, to Drakkar's `POST /copy` (``LocalHookServer``) with the token on
-/// a curl config, never in the argument list, and waits up to `HookServerTiming.copyDeadline`: Drakkar
-/// links the project's synced files of the checkout it is made from (``AgentFileLinks``), so the
-/// subagent's edits of them land there, and gives a new copy the copied files. When Drakkar does not
-/// answer that it did (no Drakkar, busy, an unknown pane), the script links the agent's own files
-/// itself, as Drakkar would without settings; only past curl's own deadline it does not, as Drakkar may
-/// still be at it. Without the variable for the copy's folder, or when that fails, it falls back to
+/// a curl config, never in the argument list, and waits a little longer than `HookServerTiming.copyDeadline`:
+/// Drakkar links the project's synced files of the checkout it is made from (``AgentFileLinks``), so the
+/// subagent's edits of them land there, and gives a new copy the copied files, answering 202 if it is still
+/// copying at its deadline. When Drakkar does not answer that it did (no Drakkar, busy, an unknown pane,
+/// links that failed), the script links the agent's own files itself, as Drakkar would without settings;
+/// only past curl's own deadline it does not, as Drakkar may still be at it. Without the variable for the copy's folder, or when that fails, it falls back to
 /// Claude Code's place `<main>/.claude/worktrees/<name>` on `worktree-<name>`. Claude Code takes the last
 /// line of stdout as the path, and a failed hook fails the whole `Agent` call, so the script prints only
 /// the path and fails only when no copy could be made anywhere. `worktree-remove` (ExitWorktree only;
@@ -36,8 +36,10 @@ package enum WorktreeHooks {
     static let createTimeout = 600
     /// Seconds Claude Code waits for `worktree-remove`.
     static let removeTimeout = 120
-    /// Seconds `worktree-create` waits for Drakkar to copy the copy list, as long as the server lets it.
-    static let copyTimeout = HookServerTiming().copyDeadline.components.seconds
+    /// Seconds `worktree-create` waits for Drakkar to copy the copy list: a little longer than the server
+    /// lets it, so the hook reads the server's 202 at its deadline instead of a dropped connection, which
+    /// it would take for no Drakkar.
+    static let copyTimeout = HookServerTiming().copyDeadline.components.seconds + 5
 
     /// The scripts inside `folder`.
     package static func paths(in folder: AppSupportFolder) -> Paths {
@@ -229,8 +231,9 @@ package enum WorktreeHooks {
         }
 
         # Asks Drakkar to link the project's synced files into the copy at $path from $top and, unless the
-        # copy is reused, to copy its copy list. Prints nothing; fails when Drakkar did not do it, except past
-        # curl's own deadline: Drakkar may still be linking.
+        # copy is reused, to copy its copy list. Prints nothing; fails when Drakkar did not do it, except for
+        # its 202 at its deadline, which comes after the links, and past curl's own: Drakkar may still be
+        # linking.
         copy_workspace_files() {
           [ -n "${\#(ClaudeEnvironment.hookURL)-}" ] || return 1
           if [ -n "$reuse" ]; then reused=true; else reused=false; fi

@@ -217,6 +217,28 @@ struct HookServerTests {
         await server.stop()
     }
 
+    @Test("A copy still going at the deadline is stopped and answered 202: Drakkar was on it, the hook leaves it")
+    func agentCopyPastDeadline() async throws {
+        let server = LocalHookServer(token: "t0k", timing: HookServerTiming(copyDeadline: .milliseconds(300)))
+        let endpoint = try await server.start()
+        let stopped = Mutex(false)
+        await server.provideAgentCopyFiles { _ in
+            do {
+                try await Task.sleep(for: .seconds(60))
+            } catch {
+                stopped.withLock { $0 = true }
+            }
+            return true
+        }
+        let body = Data(#"{"copy":"/tmp/agent-a1"}"#.utf8)
+        let clock = ContinuousClock()
+        let start = clock.now
+        #expect(try await post(body, to: endpoint, token: "t0k", route: .copy).0 == 202)
+        #expect(clock.now - start < .seconds(10))
+        #expect(await eventually { stopped.withLock { $0 } })
+        await server.stop()
+    }
+
     @Test("A copy without the right token is 401, with no absolute path in its body 400; neither is copied")
     func agentCopyRefused() async throws {
         let server = LocalHookServer(token: "t0k")

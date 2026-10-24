@@ -81,7 +81,8 @@ package protocol WorkspaceFileTools: Sendable {
     /// - Returns: What was copied and what failed.
     /// - Throws: `WorktreeError.notAWorkspace` when the folder is not a copy Drakkar's hook made in this
     ///   project: a linked worktree whose marker says `subagent`, sharing git's data with the marker's
-    ///   parent and the project.
+    ///   parent and the project. `WorktreeError.syncedFilesNotLinked` when the links could not be made:
+    ///   nothing is copied then, so the hook's own links find the roots free.
     func copyIntoAgentCopy(_ request: AgentCopyFiles) async throws -> CopiedFiles
 }
 
@@ -178,12 +179,14 @@ package struct LocalWorkspaceFileTools: WorkspaceFileTools {
         let parent = try await parent(of: request.copy, in: request.project)
         // The links first: the copy never writes through them, so `.claude/settings.local.json` stays the
         // parent's, as the rest of `.claude`.
-        let visible = await AgentFileLinks.link(
-            parent: parent,
-            copy: request.copy,
-            roots: request.synced,
-            runner: runner
-        )
+        guard
+            let visible = await AgentFileLinks.link(
+                parent: parent,
+                copy: request.copy,
+                roots: request.synced,
+                runner: runner
+            )
+        else { throw WorktreeError.syncedFilesNotLinked(request.copy) }
         guard !request.reused else { return CopiedFiles() }
         var patterns = WorkspaceConfig.withoutDrakkarFolder(request.patterns) + visible.map { "/" + $0 }
         // As a workspace gets the main checkout's: a `.drakkar/` the branch brings, tracked files and

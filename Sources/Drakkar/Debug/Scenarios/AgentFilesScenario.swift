@@ -12,7 +12,9 @@ import Foundation
 /// whose agent files cannot be read keeps it, and its notice opens it in Review. A file merged in a
 /// terminal with conflict markers still in stays out of main until they are settled. Merge of a branch that
 /// adds `.claude` as a link, where main keeps its own out of git, is refused and leaves main's files. Delete
-/// of a workspace whose agent files were made from another base lists its skill edit as lost.
+/// of a workspace whose agent files were made from another base lists its skill edit as lost. A Merge that
+/// stops only on `CLAUDE.md` says Drakkar writes main's lines into it, and Ask claude to resolve does so and
+/// hands the markers to the workspace's claude in its tab, main untouched.
 enum AgentFilesScenario {
     static let file = "CLAUDE.md"
     static let original = "# Shop\n\n## Tests\n- Run the tests before you say done.\n"
@@ -38,7 +40,9 @@ enum AgentFilesScenario {
             + "is marked can’t read and counted in red, and Merge carries the rest without touching main's copy; "
             + "a workspace whose agent files record is spoilt says could not be read and does not open; "
             + "Merge of a branch that adds .claude as a link says why and stays disabled, main's .claude kept; "
-            + "Delete of a workspace whose agent files record names another base lists its skill edit as lost"
+            + "Delete of a workspace whose agent files record names another base lists its skill edit as lost; "
+            + "Merge stopped only by CLAUDE.md says Drakkar writes main's lines into it, Ask claude to resolve "
+            + "puts them between markers in the workspace's CLAUDE.md and sends claude the task, main untouched"
     ) { s in
         let repo = try await s.prepare("Make shop that keeps \(file) out of git, with a \(file)") {
             let repo = try await s.disk.makeGitRepository("shop")
@@ -113,6 +117,7 @@ enum AgentFilesScenario {
         try await recordUnread(window: window, project: project, s: s)
         try await linkRefused(repo: repo, window: window, project: project, s: s)
         try await elsewhereLost(repo: repo, window: window, project: project, s: s)
+        try await askToSettleSynced(repo: repo, window: window, project: project, s: s)
     }
 
     static let ignore = ".gitignore"
@@ -615,6 +620,95 @@ enum AgentFilesScenario {
             // Not carried: main keeps the version it took before.
             try ScenarioCheckFailure.requireEqual(try s.disk.read(file, in: repo), edited, "main's \(file)")
         }
+    }
+
+    static let mainsRule = "# Shop\n\n## Tests\n- Run the tests nightly.\n"
+    static let workspacesRule = "# Shop\n\n## Tests\n- Run the tests on every push.\n"
+
+    /// A Merge that stops only on `CLAUDE.md`, changed in the same line in main and the workspace: Can't
+    /// merge cleanly says Drakkar writes main's lines into it; Ask claude to resolve does, between conflict
+    /// markers in the workspace's file, and types the task to the workspace's claude in its tab.
+    private static func askToSettleSynced(repo: URL, window: NSWindow, project: ProjectStore, s: ScenarioContext)
+        async throws
+    {
+        try await s.step("Press ⌘1 (Workspaces)") {
+            try s.user.press("1", .command, in: window)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
+        }
+        let known = Set(project.workspaces.map(\.path))
+        var started: (workspace: WorkspaceModel, pane: PaneModel)?
+        try await s.step("Press ⌘N (claude in a new workspace)", within: .seconds(30)) {
+            try s.user.press("n", .command, in: window)
+        } expect: {
+            let fresh = project.workspaces.first { !known.contains($0.path) && s.disk.exists($0.path) }
+            let made = try s.found(fresh, "a new workspace", got: "none")
+            try s.check(made.syncsAgentFiles, "its own agent files, synced", got: "not synced yet")
+            let tab = try s.found(project.activeTab, "an active tab")
+            try s.check(project.workspace(of: tab) === made, "the workspace's tab in front", got: "another tab")
+            started = (made, try s.runningClaude(in: project))
+        }
+        let (made, pane) = try s.found(started, "the new workspace and its claude")
+        let main = try await s.disk.currentBranch(of: repo)
+        let head = try await s.prepare("main and claude in \(made.name) change one line of \(file); claude commits") {
+            try s.disk.write(mainsRule, to: file, in: repo)
+            try s.disk.write(workspacesRule, to: file, in: made.path)
+            try await s.disk.commit("Add the wishlist", writing: ["wishlist.txt": "wishlist\n"], in: made.path)
+            return try await s.disk.hash(in: repo)
+        }
+
+        try await s.step("Press ⌘3 (Review of the workspace)", within: .seconds(30)) {
+            try s.user.press("3", .command, in: window)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(project.mode, .review, "the mode")
+            // On once Review has read the commit the workspace is ahead with.
+            let merge = try s.ui.button("Merge into \(main)…", in: window)
+            try s.check(merge.isEnabled, "Merge into \(main)… enabled", got: "disabled")
+        }
+
+        try await s.step("Click Merge into \(main)…") {
+            try s.user.press(try s.ui.button("Merge into \(main)…", in: window))
+        } expect: {
+            _ = try s.ui.requireDialog("Merge into", in: window)
+        }
+
+        try await s.step("Click Merge", within: .seconds(30)) {
+            let dialog = try s.ui.requireDialog("Merge into", in: window)
+            try s.user.press(try s.ui.button("Merge", in: window, inside: dialog))
+        } expect: {
+            let dialog = try s.ui.requireDialog("Can’t merge cleanly", in: window)
+            let lead = "\(main) and \(made.name) changed the same lines in 1 file. Nothing was merged: \(main) is untouched."
+            _ = try s.ui.label(lead, in: window, inside: dialog)
+            _ = try s.ui.label("synced file", in: window, inside: dialog)
+            let note =
+                "Drakkar writes \(main)'s lines into the synced files between conflict markers for ✻ claude to settle. "
+                + "You check them in Review, then Merge into \(main) goes through cleanly."
+            _ = try s.ui.label(note, in: window, inside: dialog)
+            let ask = try s.ui.button("Ask ✻ claude to resolve", in: window, inside: dialog)
+            try s.check(ask.isEnabled, "Ask claude to resolve enabled", got: "disabled")
+        }
+        await s.shot("synced-conflict", of: window)
+
+        try await s.step("Click Ask ✻ claude to resolve", within: .seconds(30)) {
+            let dialog = try s.ui.requireDialog("Can’t merge cleanly", in: window)
+            try s.user.press(try s.ui.button("Ask ✻ claude to resolve", in: window, inside: dialog))
+        } expect: {
+            try s.check(s.ui.dialog("Can’t merge cleanly", in: window) == nil, "the dialog closed", got: "still open")
+            let joined = try s.disk.read(file, in: made.path)
+            try s.check(
+                ConflictMarkers.wholeConflict(in: joined) && joined.contains("nightly") && joined.contains("every push"),
+                "\(main)'s and the workspace's lines between markers in its \(file)",
+                got: joined
+            )
+            let tab = try s.found(project.activeTab, "an active tab")
+            try s.check(tab.agentPane === pane, "the tab of \(made.name)'s claude in front", got: project.title(of: tab))
+            let screen = try s.ui.screen(of: pane).replacingOccurrences(of: "\n", with: "")
+            let task = "Merging \(made.branch ?? made.name) into \(main) stops on conflicts in the synced files \(file)."
+            try s.check(screen.contains(task), "the task typed to claude", got: s.tail(screen))
+            try ScenarioCheckFailure.requireEqual(try s.disk.read(file, in: repo), mainsRule, "main's \(file)")
+            try ScenarioCheckFailure.requireEqual(try await s.disk.hash(in: repo), head, "main's HEAD")
+        }
+        await s.shot("synced-asked-claude", of: window)
     }
 
     /// The question before the first workspace of a project never set up.

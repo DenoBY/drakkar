@@ -84,6 +84,15 @@ struct WorkspaceCopyListTests {
         #expect(SyncPreset.named(".claude/skills") == nil)
     }
 
+    @Test("A preset names who reads it and shows a folder with its slash; Claude's presets stand as .claude/ and CLAUDE.md")
+    func presetTexts() throws {
+        let folder = try #require(SyncPreset.named(".claude"))
+        #expect(folder.reader == "Claude Code")
+        #expect(folder.shownPath == ".claude/")
+        #expect(SyncPreset.named("CLAUDE.md")?.shownPath == "CLAUDE.md")
+        #expect(SyncPreset.examples == ".claude/ and CLAUDE.md")
+    }
+
     @Test("Claude's set carries a nested root of a record; what it never carries stays out")
     func nestedRoots() {
         let set = AgentFileSet.claude.with(roots: ["docs/private", ".claude"])

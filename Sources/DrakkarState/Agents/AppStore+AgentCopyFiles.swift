@@ -12,8 +12,9 @@ extension AppStore {
     /// The lists are the ones new workspaces of the project get, `.worktreeinclude` included; setup,
     /// teardown and ports stay with workspaces. What fails goes to the log, and the copy goes on without it.
     ///
-    /// - Returns: False, nothing done, for a pane Drakkar does not know or a folder that is not the hook's
-    ///   copy in that project: the hook then links the agent's own files itself.
+    /// - Returns: False, nothing done, for a pane Drakkar does not know, a folder that is not the hook's
+    ///   copy in that project, or synced files that could not be linked: the hook then links the agent's
+    ///   own files itself.
     func copyWorkspaceFiles(into request: AgentCopyRequest) async -> Bool {
         let copy = request.copy.path(percentEncoded: false)
         guard let agentID = request.agentID, let place = place(ofAgent: agentID) else {

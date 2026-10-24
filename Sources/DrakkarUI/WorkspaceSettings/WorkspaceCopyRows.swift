@@ -132,7 +132,7 @@ extension WorkspaceSettingsForm {
 
     /// The tooltip of a preset's tag: who reads the file.
     static func tagHint(_ preset: SyncPreset) -> String {
-        preset.agent == AgentKind.claude.rawValue ? "Claude Code reads it" : "\(preset.agent) reads it"
+        "\(preset.reader) reads it"
     }
 
     /// The tooltip of a suggested preset in the menu of Add file or folder.

@@ -262,4 +262,54 @@ struct WorkspaceFileToolsTests {
             #expect(!repo.exists(".env", in: folder))
         }
     }
+
+    @Test("When the synced files cannot be linked, the copy gets nothing and says so: the hook links them")
+    func linksFailed() async throws {
+        let repo = try await project()
+        try repo.write(".gitignore", "vendor/\nnode_modules/\n.env\nCLAUDE.md\n.claude\n")
+        try await repo.commitAll("ignore")
+        try repo.write("CLAUDE.md", "rules\n")
+        try repo.write(".claude/settings.local.json", "{}\n")
+        let copy = try await worktree("agent-1", of: repo)
+        try await markCopy(copy, parent: repo.url, of: repo)
+        let tools = LocalWorkspaceFileTools(runner: NoShellRunner(TempRepository.runner))
+
+        for reused in [false, true] {
+            await #expect(throws: WorktreeError.syncedFilesNotLinked(copy)) {
+                try await tools.copyIntoAgentCopy(
+                    AgentCopyFiles(
+                        copy: copy,
+                        project: repo.url,
+                        patterns: [".env", ".claude/settings.local.json"],
+                        synced: AgentFileSet.claude.roots,
+                        reused: reused
+                    )
+                )
+            }
+        }
+        // Room left for the hook's links: nothing at the roots, nothing copied.
+        for path in ["CLAUDE.md", ".claude", ".env"] {
+            #expect(!repo.exists(path, in: copy), "\(path)")
+        }
+    }
+}
+
+/// Runs every program but `/bin/sh`, which never starts.
+final class NoShellRunner: ProcessRunner {
+    private let inner: any ProcessRunner
+
+    init(_ inner: any ProcessRunner) {
+        self.inner = inner
+    }
+
+    func run(_ request: ProcessRequest) async throws -> ProcessResult {
+        guard request.executable != "/bin/sh" else {
+            throw ProcessError.launchFailed(executable: request.executable, reason: "not started")
+        }
+        return try await inner.run(request)
+    }
+
+    func stream(_ request: ProcessRequest) -> AsyncThrowingStream<ProcessEvent, any Error> {
+        inner.stream(request)
+    }
 }

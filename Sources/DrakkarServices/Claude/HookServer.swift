@@ -55,8 +55,8 @@ package struct AgentCopyRequest: Sendable, Hashable {
 /// Links the project's synced files into an agent's copy and copies its copy list; the hook waits until
 /// it returns.
 ///
-/// Returns false when it did nothing for the copy, such as for a pane Drakkar does not know: the hook then
-/// links the agent's own files itself.
+/// Returns false when it did nothing for the copy, such as for a pane Drakkar does not know or links that
+/// failed: the hook then links the agent's own files itself.
 package typealias AgentCopyFilesProvider = @Sendable (AgentCopyRequest) async -> Bool
 
 /// Receives Claude Code hook events from the agents Drakkar started.
@@ -165,9 +165,10 @@ package enum HookServerError: Error, Sendable, Hashable {
 ///
 /// `POST /copy` with `{"copy": "<absolute path>", "reused": false}` comes from `worktree-create`
 /// (``WorktreeHooks``): the reply, empty, waits until the agent copy has the project's synced and copied
-/// files (`AgentCopyFilesProvider`), up to `HookServerTiming.copyDeadline`; 404 says Drakkar did nothing
-/// for it. Copying a large folder takes a while, so it shares the flow checks' pool, and it is not a hook
-/// event either.
+/// files (`AgentCopyFilesProvider`); 404 says Drakkar did nothing for it. At `HookServerTiming.copyDeadline`,
+/// before the hook's curl gives up, the copy stops and the reply is 202: the links come first, so the hook
+/// links nothing itself. Copying a large folder takes a while, so it shares the flow checks' pool, and it
+/// is not a hook event either.
 package actor LocalHookServer: HookServer {
     private static let log = Logger(subsystem: "dev.drakkar", category: "hooks")
 
@@ -792,7 +793,8 @@ package struct HookServerTiming: Sendable, Hashable {
     package var flowCheckMargin: Duration
     /// How long copying the copy list into an agent's copy may take.
     ///
-    /// The curl of `worktree-create` gives up then too, and the copy goes without the rest.
+    /// Then the copy stops, goes without the rest, and `worktree-create` gets 202 before its curl gives up
+    /// (``WorktreeHooks``).
     package var copyDeadline: Duration
     /// Pauses before each try to bind the port of a failed listener again.
     package var relistenDelays: [Duration]
@@ -823,6 +825,8 @@ private final class HookConnection: Sendable {
     /// Set once an MCP request, a flow check or a copy is read, so the request timeout leaves its answer
     /// to the deadline of its own.
     private let answeringLong = Mutex(false)
+    /// Set once a long answer is on its way, by its work or its deadline: the other sends nothing.
+    private let answerClaimed = Mutex(false)
 
     init(connection: NWConnection, handler: RequestHandler, slot: HeldSlot, longSlots: ConnectionSlots) {
         self.connection = connection
@@ -921,26 +925,43 @@ private final class HookConnection: Sendable {
             answerLong(within: deadline, on: queue) { await source.response(to: request) }
         case .copy(let request, let deadline):
             let source = handler.agentCopies
-            answerLong(within: deadline, on: queue) {
+            answerLong(within: deadline, on: queue, atDeadline: HTTPStatus.accepted.response) {
                 await source.copy(request)
             }
         }
     }
 
-    /// Answers with what `work` returns, or drops the connection and cancels `work` past `deadline`.
+    /// Answers with what `work` returns; past `deadline` cancels `work` and answers `atDeadline`, or drops
+    /// the connection without one.
     private func answerLong(
         within deadline: Duration,
         on queue: DispatchQueue,
+        atDeadline: Data? = nil,
         _ work: @escaping @Sendable () async -> Data
     ) {
         answeringLong.withLock { $0 = true }
         let task = Task {
-            self.respond(await work())
+            let response = await work()
+            if self.claimAnswer() { self.respond(response) }
         }
-        // Past the deadline the caller is about to give up: stop the check's command or the copy too.
+        // Past the deadline the caller is about to give up, or waits only for `atDeadline`: stop the check's
+        // command or the copy too.
         queue.asyncAfter(deadline: .now() + Self.dispatchInterval(deadline)) { [weak self] in
             task.cancel()
-            self?.connection.cancel()
+            guard let self else { return }
+            if let atDeadline, self.claimAnswer() {
+                self.respond(atDeadline)
+            } else {
+                self.connection.cancel()
+            }
+        }
+    }
+
+    /// Claims the reply; true only for the first to ask, the work's answer or the deadline's.
+    private func claimAnswer() -> Bool {
+        answerClaimed.withLock { claimed in
+            defer { claimed = true }
+            return !claimed
         }
     }
 

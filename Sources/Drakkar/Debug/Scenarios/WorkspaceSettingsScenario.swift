@@ -5,12 +5,13 @@ import DrakkarState
 import DrakkarUI
 import Foundation
 
-/// Workspace settings from the first New workspace on: the question names the ignored `vendor/`, Set
-/// up… makes the workspace after
-/// Done with `vendor/` in it, Stored in Project writes `.drakkar/workspace.json` and This Mac moves it
-/// back, a setup claude saves through Drakkar's tool waits for Allow (then claude reads it with
-/// `workspace_settings` and runs it again with `run_workspace_setup`), and a script in `.drakkar/` stays out of
-/// git on this Mac, asks Committed or Kept local on the way to the project and is kept out again on the way back.
+/// Workspace settings from the first New workspace on, then the synced lines.
+///
+/// The question names the ignored `vendor/`, Set up… makes the workspace after Done with `vendor/` in it,
+/// Stored in Project writes `.drakkar/workspace.json` and This Mac moves it back, a setup claude saves
+/// through Drakkar's tool waits for Allow (then claude reads it with `workspace_settings` and runs it again
+/// with `run_workspace_setup`), and a script in `.drakkar/` stays out of git on this Mac, asks Committed or
+/// Kept local on the way to the project and is kept out again on the way back.
 /// Then the synced lines (`WorkspaceSettingsScenario+Synced.swift`): the presets git ignores show synced
 /// with `claude`, `docs/` switched to synced is kept, a removed preset comes back from SUGGESTED, and a
 /// workspace's edit in `docs/` is carried into main on Merge.

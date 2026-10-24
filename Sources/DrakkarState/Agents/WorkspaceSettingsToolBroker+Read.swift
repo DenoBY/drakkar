@@ -9,10 +9,16 @@ extension WorkspaceSettingsToolBroker {
         let project = caller.project
         let folder = await project.drakkarFolder()
         let sharing = await project.workspaceFileSharing()
-        let synced = project.workspaceSettings().sync
-        let lines = await project.copyListFacts(for: synced)
-        // Read after the awaits: the settings may have changed meanwhile.
-        let settings = project.workspaceSettings()
+        var synced = project.workspaceSettings().sync
+        var lines = await project.copyListFacts(for: synced)
+        // Re-read after the await: the settings may have changed meanwhile, and the facts must be of their
+        // synced lines.
+        var settings = project.workspaceSettings()
+        while settings.sync != synced {
+            synced = settings.sync
+            lines = await project.copyListFacts(for: synced)
+            settings = project.workspaceSettings()
+        }
         let preferences = app.preferences(for: caller.root)
         var json: [String: LSPAny] = [
             "settings": .object(

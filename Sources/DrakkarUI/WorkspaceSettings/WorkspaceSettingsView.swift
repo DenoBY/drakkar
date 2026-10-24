@@ -27,6 +27,8 @@ enum WorkspaceSettingsMetrics {
     /// `copied | synced` of a copy line: segments 18 tall, `padding: 0 7px`.
     static let modeHeight: CGFloat = 18
     static let modePadding: CGFloat = 7
+    /// The segments sit this far inside the control's border.
+    static let modeInset: CGFloat = 1
     /// The menu of Add file or folder.
     static let addMenuWidth: CGFloat = 280
     static let addIcon: CGFloat = 12
@@ -550,7 +552,7 @@ struct WorkspaceSettingsView: View {
                 .accessibilityAddTraits(isOn ? .isSelected : [])
             }
         }
-        .padding(1)
+        .padding(WorkspaceSettingsMetrics.modeInset)
         .overlay(
             RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).strokeBorder(Theme.Color.borderDivider.color)
         )

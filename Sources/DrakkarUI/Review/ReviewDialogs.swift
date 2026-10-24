@@ -143,7 +143,7 @@ private func resolveNote(_ facts: ConflictFacts) -> String {
     return note.joined(separator: " ")
 }
 
-/// `agent file` beside an agent file in the conflict dialog: it is not git's, Drakkar carries it.
+/// `synced file` beside a synced file in the conflict dialog: it is not git's, Drakkar carries it.
 private final class AgentFileTag: Surface {
     private let label = TextLabel("synced file", style: DesignTokens.Text.caption, color: Theme.Color.textMuted)
 

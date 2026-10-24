@@ -16,15 +16,38 @@ package struct SyncPreset: Sendable, Hashable {
     package var path: String
     /// The agent that reads it (``AgentFileSet/agent``), such as `claude`.
     package var agent: String
+    /// The program that reads it (``AgentFileSet/reader``), such as `Claude Code`.
+    package var reader: String
+    package var isFolder: Bool
 
-    package init(path: String, agent: String) {
+    package init(path: String, agent: String, reader: String, isFolder: Bool) {
         self.path = path
         self.agent = agent
+        self.reader = reader
+        self.isFolder = isFolder
     }
 
     /// The roots of every agent's files, in the agents' order.
     package static let all: [SyncPreset] = AgentFileSet.all.flatMap { files in
-        files.roots.map { SyncPreset(path: $0, agent: files.agent) }
+        files.roots.map {
+            SyncPreset(path: $0, agent: files.agent, reader: files.reader, isFolder: files.folders.contains($0))
+        }
+    }
+
+    /// The path as text shows it: a folder with its `/`, such as `.claude/`.
+    package var shownPath: String {
+        isFolder ? path + "/" : path
+    }
+
+    /// Presets that stand for the rest in a sentence, such as `.claude/ and CLAUDE.md`: each agent's first
+    /// folder and first file.
+    package static var examples: String {
+        let shown = AgentFileSet.all.flatMap { files in
+            let presets = all.filter { $0.agent == files.agent }
+            return [presets.first(where: \.isFolder), presets.first { !$0.isFolder }].compactMap { $0?.shownPath }
+        }
+        guard let last = shown.last else { return "" }
+        return shown.count == 1 ? last : shown.dropLast().joined(separator: ", ") + " and " + last
     }
 
     /// The preset a copy-list line names, such as `.claude` for `/.claude/`; `nil` for any other line.

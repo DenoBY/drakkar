@@ -769,6 +769,64 @@ struct WorktreeHooksTests {
         await server.stop()
     }
 
+    @Test("When Drakkar cannot link the synced files, the hook links the agent's own files itself")
+    func linksWhenDrakkarCouldNot() async throws {
+        let setup = try await Setup()
+        try await Self.ignoreClaudeFiles(in: setup)
+        let server = LocalHookServer(token: "t0k")
+        let endpoint = try await server.start()
+        let tools = LocalWorkspaceFileTools(runner: NoShellRunner(setup.runner))
+        let repo = setup.repo
+        // As the app's provider: a copy that throws is one Drakkar did not do.
+        await server.provideAgentCopyFiles { request in
+            do {
+                _ = try await tools.copyIntoAgentCopy(
+                    AgentCopyFiles(copy: request.copy, project: repo, patterns: [], synced: AgentFileSet.claude.roots)
+                )
+                return true
+            } catch {
+                return false
+            }
+        }
+        let folder = setup.temp.url.appending(path: "agents/main", directoryHint: .isDirectory)
+        let made = try await setup.create(name: "agent-e1", agentWorktrees: folder, pane: "pane-1", hook: endpoint)
+        #expect(made.succeeded, "\(made.stderrText)")
+        let path = Self.lastLine(made)
+        #expect(made.stdoutText == path + "\n")
+        #expect(Self.target(path + "/.claude") == plainPath(setup.repo) + "/.claude")
+        #expect(Self.target(path + "/CLAUDE.md") == plainPath(setup.repo) + "/CLAUDE.md")
+        await server.stop()
+    }
+
+    @Test("Drakkar answers a long copy at its own deadline, before curl's: the hook links nothing")
+    func drakkarAnswersBeforeCurl() async throws {
+        #expect(WorktreeHooks.copyTimeout >= HookServerTiming().copyDeadline.components.seconds + 2)
+        let setup = try await Setup()
+        try await Self.ignoreClaudeFiles(in: setup)
+        let server = LocalHookServer(token: "t0k", timing: HookServerTiming(copyDeadline: .seconds(1)))
+        let endpoint = try await server.start()
+        let stopped = Mutex(false)
+        await server.provideAgentCopyFiles { _ in
+            do {
+                try await Task.sleep(for: .seconds(60))
+            } catch {
+                stopped.withLock { $0 = true }
+            }
+            return true
+        }
+        let folder = setup.temp.url.appending(path: "agents/main", directoryHint: .isDirectory)
+        let clock = ContinuousClock()
+        let start = clock.now
+        let made = try await setup.create(name: "agent-d1", agentWorktrees: folder, pane: "pane-1", hook: endpoint)
+        #expect(clock.now - start < .seconds(20))
+        #expect(made.succeeded, "\(made.stderrText)")
+        let path = Self.lastLine(made)
+        #expect(made.stdoutText == path + "\n")
+        #expect(!Self.isLink(path + "/.claude") && !Self.isLink(path + "/CLAUDE.md"))
+        #expect(await eventually { stopped.withLock { $0 } })
+        await server.stop()
+    }
+
     @Test("Past curl's own deadline the hook links nothing: Drakkar may still be linking")
     func noLinksPastDeadline() async throws {
         let setup = try await Setup()
