@@ -159,7 +159,7 @@ struct WorkspaceSettingsView: View {
                             id: StoredIn.thisMac.rawValue,
                             label: "This Mac",
                             isEnabled: !form.isOverridden,
-                            hint: "Kept in Drakkar on this Mac; runs without asking"
+                            hint: "Runs without asking"
                         ),
                         SettingsSegment(
                             id: StoredIn.project.rawValue,

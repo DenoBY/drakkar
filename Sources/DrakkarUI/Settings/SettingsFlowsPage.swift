@@ -527,7 +527,7 @@ private struct FlowDetail: View {
                 id: FlowDetailMenus.setItem,
                 label: "A set",
                 note: "Sets",
-                help: "An empty set, open to name; lines join it with their Set field",
+                help: "Lines join it with their Set field",
                 startsSection: true
             )
         ]
