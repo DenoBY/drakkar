@@ -4,9 +4,9 @@ import DrakkarState
 import DrakkarUI
 import Foundation
 
-/// A workspace's own edit of an agent file git ignores (`CLAUDE.md`): Review lists it under AGENT FILES,
-/// apart from CHANGED FILES, and Carry agent files copies it into the main checkout with the notice
-/// "Agent files updated: 1".
+/// A workspace's own edit of an agent file git ignores (`CLAUDE.md`): Review lists it under SYNCED FILES,
+/// apart from CHANGED FILES, and Carry synced files copies it into the main checkout with the notice
+/// "Synced files updated: 1".
 ///
 /// A new edit not carried waits for "Delete this work too" in Delete; a Merge with Delete of a workspace
 /// whose agent files cannot be read keeps it, and its notice opens it in Review. A file merged in a
@@ -31,7 +31,7 @@ enum AgentFilesScenario {
         ).adding(Scenarios.tabs, Scenarios.newWorkspace, Scenarios.deleteWorkspace),
         summary:
             "⌘N asks Set up workspaces for shop?, Nothing to set up makes it; the workspace edits its own CLAUDE.md: "
-            + "Review lists it under AGENT FILES, one closed row beside code until clicked; Carry agent files takes it "
+            + "Review lists it under SYNCED FILES, one closed row beside code until clicked; Carry synced files takes it "
             + "to main; "
             + "Delete of a new edit needs the tick; Merge with Delete keeps a workspace whose agent files cannot be read; "
             + "conflict markers merged in a terminal stay out of main until settled; an agent file claude cannot read "
@@ -81,8 +81,8 @@ enum AgentFilesScenario {
             try s.user.press("3", .command, in: window)
         } expect: {
             try s.check(project.mode == .review, "the Review mode", got: "\(project.mode)")
-            _ = try s.ui.label("AGENT FILES", in: window)
-            _ = try s.ui.button("Carry agent files", in: window)
+            _ = try s.ui.label("SYNCED FILES", in: window)
+            _ = try s.ui.button("Carry synced files", in: window)
             _ = try s.ui.changedFileRow(file, in: window)
             let diff = try s.ui.diffView(in: window)
             let shown = try s.found(diff.document, "a file in the diff")
@@ -92,15 +92,15 @@ enum AgentFilesScenario {
         try await foldBesideCode(made, window: window, s: s)
 
         var sawNotice = false
-        try await s.step("Click Carry agent files") {
-            try s.user.press(try s.ui.button("Carry agent files", in: window))
+        try await s.step("Click Carry synced files") {
+            try s.user.press(try s.ui.button("Carry synced files", in: window))
         } expect: {
-            if !s.ui.labels("Agent files updated: 1", in: window).isEmpty { sawNotice = true }
+            if !s.ui.labels("Synced files updated: 1", in: window).isEmpty { sawNotice = true }
             try ScenarioCheckFailure.requireEqual(try s.disk.read(file, in: repo), edited, "main's \(file)")
-            try s.check(sawNotice, "the notice “Agent files updated: 1”", got: "none yet")
+            try s.check(sawNotice, "the notice “Synced files updated: 1”", got: "none yet")
             try s.check(
-                s.ui.labels("AGENT FILES", in: window).isEmpty,
-                "AGENT FILES gone: nothing left to carry",
+                s.ui.labels("SYNCED FILES", in: window).isEmpty,
+                "SYNCED FILES gone: nothing left to carry",
                 got: "still shown"
             )
         }
@@ -118,28 +118,28 @@ enum AgentFilesScenario {
     static let ignore = ".gitignore"
     static let ignored = "CLAUDE.md\n.claude/\n"
 
-    /// Beside a code change AGENT FILES is one closed row with Carry agent files; a click lists its files
+    /// Beside a code change SYNCED FILES is one closed row with Carry synced files; a click lists its files
     /// as a tree, `CLAUDE.md` among them.
     private static func foldBesideCode(_ made: WorkspaceModel, window: NSWindow, s: ScenarioContext) async throws {
         try await s.prepare("claude in the workspace also edits its \(ignore)") {
             try s.disk.write(ignored + "# Local notes\n", to: ignore, in: made.path)
         }
 
-        try await s.step("Look at AGENT FILES beside \(ignore)") {
+        try await s.step("Look at SYNCED FILES beside \(ignore)") {
         } expect: {
             _ = try s.ui.changedFileRow(ignore, in: window)
             let row = try s.ui.agentFilesRow(in: window)
-            try ScenarioCheckFailure.requireEqual(row.accessibilityValue() as? String, "closed", "AGENT FILES")
-            _ = try s.ui.button("Carry agent files", in: window)
+            try ScenarioCheckFailure.requireEqual(row.accessibilityValue() as? String, "closed", "SYNCED FILES")
+            _ = try s.ui.button("Carry synced files", in: window)
             try s.check((try? s.ui.changedFileRow(file, in: window)) == nil, "no \(file) row", got: "listed")
         }
         await s.shot("agent-files-closed", of: window)
 
-        try await s.step("Click AGENT FILES") {
+        try await s.step("Click SYNCED FILES") {
             try s.user.press(try s.ui.agentFilesRow(in: window))
         } expect: {
             let row = try s.ui.agentFilesRow(in: window)
-            try ScenarioCheckFailure.requireEqual(row.accessibilityValue() as? String, "open", "AGENT FILES")
+            try ScenarioCheckFailure.requireEqual(row.accessibilityValue() as? String, "open", "SYNCED FILES")
             _ = try s.ui.changedFileRow(file, in: window)
             _ = try s.ui.changedFileRow(ignore, in: window)
         }
@@ -212,7 +212,7 @@ enum AgentFilesScenario {
             try s.user.press(try s.ui.button("Merge", in: window, inside: dialog))
         } expect: {
             _ = try s.ui.label("Merged; \(made.name) kept", in: window)
-            _ = try s.ui.label("Agent files could not be read.", in: window)
+            _ = try s.ui.label("Synced files could not be read.", in: window)
             _ = try s.ui.button("Open in Review", in: window)
             try s.check(s.disk.exists(made.path), "the workspace kept", got: "deleted")
             try s.check(s.disk.exists(repo.appending(path: "cart.txt")), "the merge in main", got: "not merged")
@@ -239,7 +239,7 @@ enum AgentFilesScenario {
 
     /// A workspace merged into main with git in a terminal while main's lines still sit between conflict
     /// markers in its `CLAUDE.md`: main keeps its own, Review says why without Update project, and once
-    /// claude settles the markers Carry agent files takes the file.
+    /// claude settles the markers Carry synced files takes the file.
     private static func markersStayOut(repo: URL, window: NSWindow, project: ProjectStore, s: ScenarioContext)
         async throws
     {
@@ -296,12 +296,12 @@ enum AgentFilesScenario {
         }
 
         var sawNotice = false
-        try await s.step("Click Carry agent files") {
-            try s.user.press(try s.ui.button("Carry agent files", in: window))
+        try await s.step("Click Carry synced files") {
+            try s.user.press(try s.ui.button("Carry synced files", in: window))
         } expect: {
-            if !s.ui.labels("Agent files updated: 1", in: window).isEmpty { sawNotice = true }
+            if !s.ui.labels("Synced files updated: 1", in: window).isEmpty { sawNotice = true }
             try ScenarioCheckFailure.requireEqual(try s.disk.read(file, in: repo), settled, "main's \(file)")
-            try s.check(sawNotice, "the notice “Agent files updated: 1”", got: "none yet")
+            try s.check(sawNotice, "the notice “Synced files updated: 1”", got: "none yet")
         }
     }
 
@@ -311,7 +311,7 @@ enum AgentFilesScenario {
     static let carriedPast = "# Shop\n\n## Tests\n- Run the tests before each commit.\n"
 
     /// A workspace whose `.claude/agents/reviewer.md` cannot be read: Review marks it `can’t read` and
-    /// counts it in red on the closed AGENT FILES row; Merge carries the rest and leaves main's copy of it
+    /// counts it in red on the closed SYNCED FILES row; Merge carries the rest and leaves main's copy of it
     /// as it was.
     private static func unreadableStaysOut(repo: URL, window: NSWindow, project: ProjectStore, s: ScenarioContext)
         async throws
@@ -352,7 +352,7 @@ enum AgentFilesScenario {
         } expect: {
             try ScenarioCheckFailure.requireEqual(project.mode, .review, "the mode")
             let row = try s.ui.agentFilesRow(in: window)
-            try ScenarioCheckFailure.requireEqual(row.accessibilityValue() as? String, "closed", "AGENT FILES")
+            try ScenarioCheckFailure.requireEqual(row.accessibilityValue() as? String, "closed", "SYNCED FILES")
             // Two files changed; the red number past them counts the one not read.
             _ = try s.ui.label("2", in: window, inside: row)
             _ = try s.ui.label("1", in: window, inside: row)
@@ -362,11 +362,11 @@ enum AgentFilesScenario {
         }
         await s.shot("unreadable-closed", of: window)
 
-        try await s.step("Click AGENT FILES") {
+        try await s.step("Click SYNCED FILES") {
             try s.user.press(try s.ui.agentFilesRow(in: window))
         } expect: {
             let row = try s.ui.agentFilesRow(in: window)
-            try ScenarioCheckFailure.requireEqual(row.accessibilityValue() as? String, "open", "AGENT FILES")
+            try ScenarioCheckFailure.requireEqual(row.accessibilityValue() as? String, "open", "SYNCED FILES")
             let unread = try s.ui.changedFileRow(reviewer, in: window)
             try ScenarioCheckFailure.requireEqual(unread.accessibilityLabel(), "\(reviewer) · can’t read", "its row")
             _ = try s.ui.changedFileRow(file, in: window)
@@ -389,7 +389,7 @@ enum AgentFilesScenario {
         }
     }
 
-    /// A workspace whose agent files record cannot be read: the AGENT FILES row says `could not be read`
+    /// A workspace whose agent files record cannot be read: the SYNCED FILES row says `could not be read`
     /// and a click does not open it.
     private static func recordUnread(window: NSWindow, project: ProjectStore, s: ScenarioContext) async throws {
         try await s.step("Press ⌘1 (Workspaces)") {
@@ -423,20 +423,20 @@ enum AgentFilesScenario {
             let row = try s.ui.agentFilesRow(in: window)
             try ScenarioCheckFailure.requireEqual(
                 row.accessibilityLabel(),
-                "Agent files could not be read",
-                "the AGENT FILES row"
+                "Synced files could not be read",
+                "the SYNCED FILES row"
             )
             _ = try s.ui.label("could not be read", in: window, inside: row)
         }
         await s.shot("record-unread", of: window)
 
         var pressed: Bool?
-        try await s.step("Click AGENT FILES") {
+        try await s.step("Click SYNCED FILES") {
             pressed = try s.ui.agentFilesRow(in: window).accessibilityPerformPress()
         } expect: {
             try ScenarioCheckFailure.requireEqual(pressed, false, "the row taking the click")
             let row = try s.ui.agentFilesRow(in: window)
-            try s.check(row.accessibilityValue() as? String != "open", "AGENT FILES closed", got: "open")
+            try s.check(row.accessibilityValue() as? String != "open", "SYNCED FILES closed", got: "open")
             try s.check((try? s.ui.changedFileRow(file, in: window)) == nil, "no \(file) row", got: "listed")
         }
     }
@@ -557,7 +557,7 @@ enum AgentFilesScenario {
         } expect: {
             let dialog = try s.ui.requireDialog("Delete workspace", in: window)
             _ = try s.ui.label("LOST WITH IT", in: window, inside: dialog)
-            _ = try s.ui.label("1 agent file not carried to main: \(skill)", in: window, inside: dialog)
+            _ = try s.ui.label("1 synced file not carried to main: \(skill)", in: window, inside: dialog)
             let run = try s.ui.button("Delete workspace", in: window, inside: dialog)
             try s.check(!run.isEnabled, "Delete workspace off until the tick", got: "enabled")
         }
@@ -597,7 +597,7 @@ enum AgentFilesScenario {
         } expect: {
             let dialog = try s.ui.requireDialog("Delete workspace", in: window)
             _ = try s.ui.label("LOST WITH IT", in: window, inside: dialog)
-            _ = try s.ui.label("1 agent file not carried to main: \(file)", in: window, inside: dialog)
+            _ = try s.ui.label("1 synced file not carried to main: \(file)", in: window, inside: dialog)
             let tick = try s.ui.checkbox("Delete this work too", in: window, inside: dialog)
             try s.check(!tick.isOn, "“Delete this work too” off", got: "on")
             let run = try s.ui.button("Delete workspace", in: window, inside: dialog)

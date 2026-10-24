@@ -91,7 +91,7 @@ extension AgentWorkspaceBroker {
         }
         if merge.carried > 0 {
             lines.append(
-                "Carried " + ReviewNaming.plural(merge.carried, "agent file", "agent files") + " into \(target)."
+                "Carried " + ReviewNaming.plural(merge.carried, "synced file", "synced files") + " into \(target)."
             )
         }
         if let stash = merge.stash {
@@ -127,7 +127,7 @@ extension AgentWorkspaceBroker {
             )
             if !agentFiles.isEmpty {
                 lines.append(
-                    "The agent files conflict too; once the code merges cleanly, the next call writes \(target)'s "
+                    "The synced files conflict too; once the code merges cleanly, the next call writes \(target)'s "
                         + "lines into them between conflict markers."
                 )
             }
@@ -136,10 +136,7 @@ extension AgentWorkspaceBroker {
         lines += markerAdvice(merge)
         let unjoined = agentFiles.filter { !merge.markers.contains($0) }
         if !unjoined.isEmpty {
-            lines.append(
-                unjoined.joined(separator: ", ") + " cannot be joined line by line; the user settles "
-                    + (unjoined.count == 1 ? "it" : "them") + " in Drakkar's Review, under AGENT FILES."
-            )
+            lines.append(AgentFileWording.notJoinable(unjoined))
         }
         return lines
     }
@@ -148,12 +145,12 @@ extension AgentWorkspaceBroker {
     private static func notCarriedAdvice(_ merge: AgentMerge) -> [String] {
         guard !merge.notCarried.isEmpty else { return [] }
         let reasons = merge.notCarried.map { AgentFileWording.notCarriedLine($0, base: merge.target) }
-        var lines = ["Agent files not carried into \(merge.target): " + reasons.joined(separator: "; ") + "."]
+        var lines = ["Synced files not carried into \(merge.target): " + reasons.joined(separator: "; ") + "."]
         lines += markerAdvice(merge)
         let unjoined = merge.notCarried.map(\.path).filter { !merge.markers.contains($0) }
         if !unjoined.isEmpty {
             lines.append(
-                "The user settles " + unjoined.joined(separator: ", ") + " in Drakkar's Review, under AGENT FILES."
+                "The user settles " + unjoined.joined(separator: ", ") + " in Drakkar's Review, under SYNCED FILES."
             )
         }
         return lines
@@ -163,12 +160,9 @@ extension AgentWorkspaceBroker {
     private static func markerAdvice(_ merge: AgentMerge) -> [String] {
         guard !merge.markers.isEmpty else { return [] }
         let paths = merge.markers.map { WorkspaceEnvironment.path(of: merge.folder.appending(path: $0)) }
-        return [
-            "Drakkar wrote \(merge.target)'s lines into these agent files between conflict markers: "
-                + paths.joined(separator: ", ") + ". Settle every marker there, keeping the intent of both sides "
-                + "(agent files are not in git: do not commit them), then call merge_workspace again to "
-                + (merge.outcome == .alreadyMerged || isMerged(merge) ? "carry them." : "merge.")
-        ]
+        let carries = merge.outcome == .alreadyMerged || isMerged(merge)
+        let then = "call merge_workspace again to " + (carries ? "carry them." : "merge.")
+        return [AgentFileWording.settleMarkers(target: merge.target, paths: paths, then: then)]
     }
 
     private static func isMerged(_ merge: AgentMerge) -> Bool {

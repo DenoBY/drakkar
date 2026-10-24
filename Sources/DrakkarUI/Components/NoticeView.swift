@@ -53,7 +53,7 @@ package final class NoticeView: Surface {
     private let detail: TextLabel?
     /// A red line under the detail, before the links: what went wrong, such as a file not carried.
     private let alert: TextLabel?
-    /// A muted line under the links: `Agent files updated: 2` after a merge.
+    /// A muted line under the links: `Synced files updated: 2` after a merge.
     private let footnote: TextLabel?
     private let links: [ChromeButton]
     private let closeButton = ChromeButton(icon: .close, style: .toolbar)

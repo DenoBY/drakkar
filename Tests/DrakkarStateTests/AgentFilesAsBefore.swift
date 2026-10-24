@@ -16,7 +16,7 @@ extension DiskWorkspaces {
                 try FileManager.default.removeItem(atPath: path)
             }
         }
-        await AgentFileCopies.provide(from: base, into: copy, runner: runner)
+        await AgentFileCopies.provide(from: base, into: copy, roots: AgentFileSet.claude.roots, runner: runner)
         let sync = AgentFilesSync(git: CLIGitClient(runner: runner))
         #expect(await sync.record(of: copy) != nil)
     }

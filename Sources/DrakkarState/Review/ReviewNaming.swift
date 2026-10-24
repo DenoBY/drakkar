@@ -26,12 +26,37 @@ package nonisolated enum ReviewNaming {
     }
 
     /// The prompt that asks claude to resolve merge conflicts inside its workspace.
-    package static func resolvePrompt(branch: String, target: String, paths: [String]) -> String {
-        let files = paths.joined(separator: ", ")
-        return
-            "Merging \(branch) into \(target) stops on conflicts in \(files). "
-            + "Merge \(target) into this branch here, resolve the conflicts keeping the intent of both sides, "
-            + "run the tests, and commit the merge."
+    ///
+    /// Git's files it resolves through a merge of the target; the synced files among `files`, which no
+    /// merge or commit reaches, in the conflict markers Drakkar wrote into those in `marked` in `folder`.
+    package static func resolvePrompt(
+        branch: String,
+        target: String,
+        files: [ConflictFile],
+        marked: [String],
+        in folder: URL
+    ) -> String {
+        let code = files.filter { !$0.isAgentFile }.map(\.path)
+        let synced = files.filter(\.isAgentFile).map(\.path)
+        let syncedList = "the synced files " + synced.joined(separator: ", ")
+        var places = code.joined(separator: ", ")
+        if !synced.isEmpty { places = code.isEmpty ? syncedList : places + " and in " + syncedList }
+        var lines = ["Merging \(branch) into \(target) stops on conflicts in \(places)."]
+        if !code.isEmpty {
+            lines.append(
+                "Merge \(target) into this branch here, resolve the conflicts keeping the intent of both sides, "
+                    + "run the tests, and commit the merge."
+            )
+        }
+        let joined = synced.filter(marked.contains)
+        if !joined.isEmpty {
+            let paths = joined.map { WorkspaceEnvironment.path(of: folder.appending(path: $0)) }
+            let then = "the user merges again from Drakkar's Review."
+            lines.append(AgentFileWording.settleMarkers(target: target, paths: paths, then: then))
+        }
+        let unjoined = synced.filter { !marked.contains($0) }
+        if !unjoined.isEmpty { lines.append(AgentFileWording.notJoinable(unjoined)) }
+        return lines.joined(separator: " ")
     }
 
     /// Message of a squash commit: the session title (or the only commit's subject) and the commits.

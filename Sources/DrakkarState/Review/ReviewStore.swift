@@ -23,7 +23,7 @@ package final class ReviewStore {
     /// Why the changes could not be read.
     package private(set) var loadError: String?
     package internal(set) var selection: ReviewSelection?
-    /// The target's changed agent files (AGENT FILES under CHANGED FILES), with what the base did to the
+    /// The target's changed agent files (SYNCED FILES under CHANGED FILES), with what the base did to the
     /// same files; empty for the main checkout and for copies whose agent files are not synced.
     package internal(set) var agentFiles = ReviewAgentFiles()
     /// Diffs and lines of ``agentFiles``, by path.
@@ -45,7 +45,7 @@ package final class ReviewStore {
     package internal(set) var deletesAddedCopies = false
     /// The UNVERSIONED group of CHANGED FILES, open or closed per copy.
     private var unversionedFolds = CopyFolds()
-    /// AGENT FILES, open or closed per copy.
+    /// SYNCED FILES, open or closed per copy.
     private var agentFilesFolds = CopyFolds()
     /// What the changes shown, or being read, are compared with.
     package internal(set) var comparison: ReviewComparison = .uncommitted
@@ -102,7 +102,7 @@ package final class ReviewStore {
     }
 
     /// Drops what the review keeps for the copy at `path`: its notes and drafts, pull request, comparison,
-    /// bases, last file and the folds of UNVERSIONED and AGENT FILES.
+    /// bases, last file and the folds of UNVERSIONED and SYNCED FILES.
     ///
     /// Called when the user deletes the copy and before a new workspace is made at its path: a `ws-N`
     /// path is used again, and the new workspace must not inherit any of it.
@@ -171,7 +171,7 @@ package final class ReviewStore {
         unversionedFolds.set(isOpen, in: Self.key(target))
     }
 
-    /// True when AGENT FILES lists its files: opened by the user, or the target's only changes, with no
+    /// True when SYNCED FILES lists its files: opened by the user, or the target's only changes, with no
     /// CHANGED FILES to show instead (then the section does not fold).
     package var isAgentFilesOpen: Bool {
         guard let target else { return false }
@@ -179,7 +179,7 @@ package final class ReviewStore {
         return agentFilesFolds.isOpen(in: Self.key(target)) || files.isEmpty
     }
 
-    /// Opens or closes the target's AGENT FILES; the copy keeps it while Drakkar runs.
+    /// Opens or closes the target's SYNCED FILES; the copy keeps it while Drakkar runs.
     package func setAgentFilesOpen(_ isOpen: Bool) {
         guard let target else { return }
         agentFilesFolds.set(isOpen, in: Self.key(target))
@@ -408,7 +408,7 @@ package final class ReviewStore {
                 lines[change.path] = untracked.lines
             }
             var agent: AgentFilesRead?
-            // AGENT FILES is a workspace's: an agent's copy carries its files with its merge, unlisted.
+            // SYNCED FILES is a workspace's: an agent's copy carries its files with its merge, unlisted.
             if workspace.syncsAgentFiles, project.workspaces.contains(where: { $0 === workspace }) {
                 agent = await readAgentFiles(of: workspace)
             }
@@ -441,7 +441,7 @@ package final class ReviewStore {
         let requested = requestedFile
         let wanted = requested ?? pickedFile ?? selection?.file.path ?? target.flatMap { lastFiles[Self.key($0)] }
         requestedFile = nil
-        // A closed UNVERSIONED group or AGENT FILES is opened only by a pick: a reload, a launch or a return
+        // A closed UNVERSIONED group or SYNCED FILES is opened only by a pick: a reload, a launch or a return
         // to the copy shows a tracked file, and a copy with only untracked files shows none.
         let isOpen = isUnversionedOpen
         let shown = { (file: ReviewFile) in file.path == requested || file.kind != .untracked || isOpen }
@@ -506,7 +506,7 @@ package final class ReviewStore {
     // MARK: - Files
 
     /// Shows the diff of a changed file; an untracked one opens the UNVERSIONED group and an agent file
-    /// AGENT FILES, as a link or a note leading to it does.
+    /// SYNCED FILES, as a link or a note leading to it does.
     package func select(_ path: String) {
         if !files.contains(where: { $0.path == path }), agentFiles.file(path) != nil {
             setAgentFilesOpen(true)

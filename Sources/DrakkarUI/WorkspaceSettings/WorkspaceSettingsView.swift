@@ -5,7 +5,7 @@ import SwiftUI
 
 /// Sizes of Workspace settings: a 470-wide card, title row 44 tall, body `padding: 14px 16px 0` with
 /// `gap: 14px`, Committed select 120×26, fields `padding: 7px 10px` with 19-point lines, copy rows 28
-/// tall; the agent file label 18 tall.
+/// tall; the tag of a line 18 tall, its mode segments 18 tall in a 1-point inset track.
 enum WorkspaceSettingsMetrics {
     static let width: CGFloat = 470
     static let titleHeight: CGFloat = 44
@@ -24,6 +24,11 @@ enum WorkspaceSettingsMetrics {
     static let copyRowHeight: CGFloat = 28
     static let copyRowInsets = EdgeInsets(top: 0, leading: 10, bottom: 0, trailing: 8)
     static let copyClose: CGFloat = 11
+    /// `copied | synced` of a copy line: segments 18 tall, `padding: 0 7px`.
+    static let modeHeight: CGFloat = 18
+    static let modePadding: CGFloat = 7
+    /// The menu of Add file or folder.
+    static let addMenuWidth: CGFloat = 280
     static let addIcon: CGFloat = 12
     static let portsIcon: CGFloat = 13
     /// `Language servers: allowed · Revoke`: 36 tall over a divider.
@@ -54,6 +59,8 @@ struct WorkspaceSettingsView: View {
     /// Reload: drops the edits the repository's file took over from and shows the file.
     var reload: () -> Void
     @Environment(\.settingsFonts) private var fonts
+    /// The view under Add file or folder, for its menu to open under it.
+    @State private var addAnchor = MenuAnchorBox()
 
     var body: some View {
         VStack(spacing: 0) {
@@ -386,18 +393,7 @@ struct WorkspaceSettingsView: View {
                     }
                 }
                 if form.canEditCopy {
-                    Button(action: addFiles) {
-                        HStack(spacing: DesignTokens.Space.s6) {
-                            SettingsIcon(data: Icon.plus.pathData)
-                                .icon(size: WorkspaceSettingsMetrics.addIcon, color: Theme.Color.accentText.color)
-                            Text("Add file or folder").font(fonts.field).foregroundStyle(Theme.Color.accentText.color)
-                            Spacer(minLength: 0)
-                        }
-                        .padding(.horizontal, WorkspaceSettingsMetrics.copyRowInsets.leading)
-                        .frame(height: WorkspaceSettingsMetrics.copyRowHeight)
-                        .contentShape(Rectangle())
-                    }
-                    .settingsButtonStyle()
+                    addRow
                 } else if rows.isEmpty {
                     Text("Nothing is copied.")
                         .font(fonts.small)
@@ -417,18 +413,52 @@ struct WorkspaceSettingsView: View {
                 RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).strokeBorder(Theme.Color.borderControl.color)
             )
             .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Radius.sm))
-            Text(copyNote)
+            Text(WorkspaceSettingsForm.copyNote(fromRepository: form.snapshot.copyFromRepository))
                 .font(fonts.small)
                 .foregroundStyle(Theme.Color.textMuted.color)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
 
-    private var copyNote: String {
-        "Folders are cloned on APFS: no extra space, a big one takes a few seconds. "
-            + (form.snapshot.copyFromRepository
-                ? "The list comes from the repository: \(WorkspaceConfig.relativePath) or .worktreeinclude."
-                : "Also reads .worktreeinclude if there is one.")
+    /// Add file or folder: the presets to suggest in a menu under it, else the system's open panel.
+    private var addRow: some View {
+        Button(action: add) {
+            HStack(spacing: DesignTokens.Space.s6) {
+                SettingsIcon(data: Icon.plus.pathData)
+                    .icon(size: WorkspaceSettingsMetrics.addIcon, color: Theme.Color.accentText.color)
+                Text("Add file or folder").font(fonts.field).foregroundStyle(Theme.Color.accentText.color)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, WorkspaceSettingsMetrics.copyRowInsets.leading)
+            .frame(height: WorkspaceSettingsMetrics.copyRowHeight)
+            .contentShape(Rectangle())
+        }
+        .settingsButtonStyle()
+        .help(WorkspaceSettingsForm.addHint)
+        .background(MenuAnchor(box: addAnchor))
+    }
+
+    private func add() {
+        let suggestions = form.suggestions
+        guard !suggestions.isEmpty, let anchor = addAnchor.view, let window = anchor.window else {
+            addFiles()
+            return
+        }
+        let form = form
+        var entries: [MenuEntry] = [.header("SUGGESTED")]
+        for row in suggestions {
+            var item = MenuItem(row.title, hint: WorkspaceSettingsForm.suggestionHint) { form.addSuggestion(row) }
+            let icon = row.title.hasSuffix("/") ? FileIconContent.folder : FileIconContent(fileName: row.title)
+            item.makeLeading = { FileIconView(icon, outlineColor: Theme.Color.textMuted) }
+            item.monoTitle = true
+            item.tag = row.preset?.agent
+            entries.append(.item(item))
+        }
+        var choose = MenuItem(WorkspaceSettingsForm.chooseFilesTitle, icon: .folderOpen, action: addFiles)
+        choose.iconColor = Theme.Color.textMuted
+        entries += [.divider, .item(choose)]
+        PopupMenu(entries, width: WorkspaceSettingsMetrics.addMenuWidth)
+            .show(in: window, anchor: anchor.convert(anchor.bounds, to: nil), placement: .belowLeading)
     }
 
     private func copyRow(_ row: WorkspaceCopyRow) -> some View {
@@ -440,25 +470,34 @@ struct WorkspaceSettingsView: View {
                 .truncationMode(.middle)
                 .frame(maxWidth: .infinity, alignment: .leading)
             switch row.kind {
-            case .agentFile:
-                rowLabel(
-                    "agent file",
-                    help: "Drakkar gives every workspace and agent copy its own copy and brings edits back on merge"
-                )
             case .scripts:
                 rowLabel(
                     "scripts",
                     help: "Drakkar keeps .drakkar/ out of git and gives every workspace and agent copy its scripts"
                 )
-            case .copy:
-                Text(form.matchText(row.pattern))
-                    .font(fonts.font(DesignTokens.Text.caption))
-                    .foregroundStyle(Theme.Color.textMuted.color)
+            case .line:
+                if let preset = row.preset {
+                    rowLabel(preset.agent, help: WorkspaceSettingsForm.tagHint(preset))
+                } else if !row.meta.isEmpty {
+                    Text(row.meta)
+                        .font(fonts.font(DesignTokens.Text.caption))
+                        .foregroundStyle(Theme.Color.textMuted.color)
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+                if form.canEditCopy {
+                    modeSegments(row)
+                } else {
+                    Text(row.mode.rawValue)
+                        .font(fonts.font(DesignTokens.Text.caption))
+                        .foregroundStyle(Theme.Color.textMuted.color)
+                        .fixedSize()
+                }
             }
             Group {
-                if form.canEditCopy, row.kind == .copy {
+                if form.canEditCopy, row.kind == .line {
                     Button {
-                        form.removeCopy(row.pattern)
+                        form.removeCopy(row)
                     } label: {
                         SettingsIcon(data: Icon.close.pathData)
                             .icon(
@@ -470,7 +509,7 @@ struct WorkspaceSettingsView: View {
                             .contentShape(Rectangle())
                     }
                     .settingsButtonStyle()
-                    .help("Stop copying \(row.pattern)")
+                    .help(WorkspaceSettingsForm.removeHint(row))
                 } else {
                     // The × column stays, so the labels line up with those of rows that have one.
                     Color.clear.frame(width: DesignTokens.Space.s16)
@@ -481,7 +520,44 @@ struct WorkspaceSettingsView: View {
         .frame(height: WorkspaceSettingsMetrics.copyRowHeight)
     }
 
-    /// The grey label of a line Drakkar brings itself, which has no ×.
+    /// `copied | synced` of a line; synced is greyed out, with why on hover, for a line it cannot be.
+    private func modeSegments(_ row: WorkspaceCopyRow) -> some View {
+        HStack(spacing: DesignTokens.Space.s2) {
+            ForEach(CopyMode.allCases, id: \.self) { mode in
+                let isOn = row.mode == mode
+                let isEnabled = mode == .copied || row.canSync
+                let color =
+                    isEnabled ? (isOn ? Theme.Color.textPrimary : Theme.Color.textMuted) : Theme.Color.textDisabled
+                Button {
+                    form.setMode(mode, of: row)
+                } label: {
+                    Text(mode.rawValue)
+                        .font(fonts.font(DesignTokens.Text.caption))
+                        .foregroundStyle(color.color)
+                        .padding(.horizontal, WorkspaceSettingsMetrics.modePadding)
+                        .frame(height: WorkspaceSettingsMetrics.modeHeight)
+                        .background(
+                            RoundedRectangle(cornerRadius: DesignTokens.Radius.xs)
+                                .fill(isOn ? Theme.Color.surfacePressed.color : Color.clear)
+                        )
+                        .contentShape(Rectangle())
+                }
+                // Not `.disabled`: a greyed-out synced still says on hover why it is.
+                .settingsButtonStyle(enabled: isEnabled && !isOn)
+                .help(
+                    isEnabled ? WorkspaceSettingsForm.modeHint(mode) : WorkspaceSettingsForm.cannotSyncHint(row.title)
+                )
+                .accessibilityAddTraits(isOn ? .isSelected : [])
+            }
+        }
+        .padding(1)
+        .overlay(
+            RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).strokeBorder(Theme.Color.borderDivider.color)
+        )
+        .fixedSize()
+    }
+
+    /// The grey label of a line: the agent that reads a preset, `scripts` of `.drakkar/`.
     private func rowLabel(_ text: String, help: String) -> some View {
         Text(text)
             .font(fonts.font(DesignTokens.Text.caption))

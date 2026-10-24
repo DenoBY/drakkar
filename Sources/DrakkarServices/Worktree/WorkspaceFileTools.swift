@@ -18,19 +18,25 @@ package struct NotCopiedEntry: Sendable, Hashable {
     }
 }
 
-/// An agent's copy to give the project's copy list, from the workspace the copy was made from.
+/// An agent's copy to give the project's synced and copied files, from the workspace the copy was made from.
 package struct AgentCopyFiles: Sendable, Hashable {
     /// The copy Drakkar's `worktree-create` hook made.
     package var copy: URL
     /// Root of the main checkout of the project whose agent asked for the copy.
     package var project: URL
-    /// The project's copy list, in gitignore syntax.
+    /// The project's copied lines, in gitignore syntax.
     package var patterns: [String]
+    /// The paths the project syncs (``WorkspaceCopyList/syncedRoots``): linked to the parent's.
+    package var synced: [String]
+    /// True when the hook reused a copy it made before: it gets the links only.
+    package var reused: Bool
 
-    package init(copy: URL, project: URL, patterns: [String]) {
+    package init(copy: URL, project: URL, patterns: [String], synced: [String] = [], reused: Bool = false) {
         self.copy = copy
         self.project = project
         self.patterns = patterns
+        self.synced = synced
+        self.reused = reused
     }
 }
 
@@ -48,11 +54,10 @@ package struct CopiedFiles: Sendable, Hashable {
 /// Looks at the files a project's workspaces get, for the Workspace settings sheet, the first-workspace
 /// question and the agent's tool, and copies them into agents' copies.
 package protocol WorkspaceFileTools: Sendable {
-    /// Returns the agent roots, such as `CLAUDE.md` and `.claude`, the project has and git ignores.
+    /// Returns those of `paths`, relative to the project, that git ignores there, one `check-ignore` for all.
     ///
-    /// The agent files bring these into every copy; the copy list leaves them out. When git cannot tell
-    /// what it ignores, none is, as the copy then takes them too.
-    func ignoredAgentRoots(in project: URL) async -> Set<String>
+    /// Only such a path may be synced. When git cannot tell what it ignores, none is.
+    func ignoredPaths(_ paths: [String], in project: URL) async -> Set<String>
 
     /// Returns the usual heavy untracked folders and files (`vendor`, `node_modules`, `.env`, `.venv`)
     /// the project has, git ignores and `copy` does not name, with their sizes when counted in time.
@@ -66,8 +71,12 @@ package protocol WorkspaceFileTools: Sendable {
     /// Returns what the project's `.drakkar/` holds and whether git tracks any of it.
     func drakkarFolder(in project: URL) async -> DrakkarFolderFiles
 
-    /// Copies the files `request.patterns` names from the workspace an agent's copy was made from into it,
-    /// and that workspace's `.drakkar/` when the copy has none.
+    /// Links `request.synced` of the workspace an agent's copy was made from into it (``AgentFileLinks``),
+    /// then, unless the copy is reused, copies the files `request.patterns` names from there, and that
+    /// workspace's `.drakkar/` when the copy has none.
+    ///
+    /// A synced root not linked because git would see the link is cloned with the copied files instead:
+    /// its edits then stay in the copy, but the agent has the files.
     ///
     /// - Returns: What was copied and what failed.
     /// - Throws: `WorktreeError.notAWorkspace` when the folder is not a copy Drakkar's hook made in this
@@ -96,25 +105,20 @@ package struct LocalWorkspaceFileTools: WorkspaceFileTools {
         self.sizeBudget = sizeBudget
     }
 
-    package func ignoredAgentRoots(in project: URL) async -> Set<String> {
-        let roots = Set(AgentFileSet.all.flatMap(\.roots)).filter { Self.exists($0, in: project) }
-        guard !roots.isEmpty else { return [] }
+    package func ignoredPaths(_ paths: [String], in project: URL) async -> Set<String> {
+        let paths = Set(paths.filter { !$0.isEmpty })
+        guard !paths.isEmpty else { return [] }
         do {
-            return try await copier.ignored(roots.sorted(), in: project)
+            return try await copier.ignored(paths.sorted(), in: project)
         } catch {
-            Self.log.error("Cannot tell which agent roots git ignores: \(String(describing: error), privacy: .private)")
+            Self.log.error("Cannot tell which paths git ignores: \(String(describing: error), privacy: .private)")
             return []
         }
     }
 
     package func notCopied(in project: URL, copy: [String]) async -> [NotCopiedEntry] {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: project.path(percentEncoded: false))) ?? []
-        let found = Self.candidates.flatMap { candidate in
-            names.filter { name in
-                name.lowercased() == candidate
-                    && !AgentFileSet.all.contains { $0.agentRoot(ofPattern: name) != nil }
-            }
-        }
+        let found = Self.candidates.flatMap { candidate in names.filter { $0.lowercased() == candidate } }
         guard !found.isEmpty else { return [] }
         let missing: [String]
         do {
@@ -172,13 +176,23 @@ package struct LocalWorkspaceFileTools: WorkspaceFileTools {
 
     package func copyIntoAgentCopy(_ request: AgentCopyFiles) async throws -> CopiedFiles {
         let parent = try await parent(of: request.copy, in: request.project)
-        var patterns = WorkspaceConfig.withoutDrakkarFolder(request.patterns)
+        // The links first: the copy never writes through them, so `.claude/settings.local.json` stays the
+        // parent's, as the rest of `.claude`.
+        let visible = await AgentFileLinks.link(
+            parent: parent,
+            copy: request.copy,
+            roots: request.synced,
+            runner: runner
+        )
+        guard !request.reused else { return CopiedFiles() }
+        var patterns = WorkspaceConfig.withoutDrakkarFolder(request.patterns) + visible.map { "/" + $0 }
         // As a workspace gets the main checkout's: a `.drakkar/` the branch brings, tracked files and
         // all, stays the branch's.
         if !Self.exists(DrakkarFolder.name, in: request.copy), Self.exists(DrakkarFolder.name, in: parent) {
             patterns.append("/\(DrakkarFolder.name)/")
         }
-        let result = await copier.copy(patterns, from: parent, to: request.copy, progress: nil)
+        let linked = request.synced.map(WorkspaceCopyList.normalizedPath).filter { !visible.contains($0) }
+        let result = await copier.copy(patterns, from: parent, to: request.copy, synced: linked, progress: nil)
         return CopiedFiles(copied: result.copied, failures: result.failures)
     }
 

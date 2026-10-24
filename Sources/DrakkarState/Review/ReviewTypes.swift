@@ -512,12 +512,12 @@ package struct LostAgentFiles: Hashable {
 
     /// The row's words for these edits, before their paths.
     ///
-    /// `2 agent files not carried to main`, `2 agent files in agent-7c02 not carried to ws-4`,
-    /// `Agent files could not be read`, `Agent files in agent-7c02 could not be read`.
+    /// `2 synced files not carried to main`, `2 synced files in agent-7c02 not carried to ws-4`,
+    /// `Synced files could not be read`, `Synced files in agent-7c02 could not be read`.
     package var summary: String {
         let place = isTarget ? "" : " in \(name)"
-        guard let count = edits.count else { return "Agent files\(place) could not be read" }
-        return ReviewNaming.plural(count, "agent file", "agent files") + "\(place) not carried to \(base)"
+        guard let count = edits.count else { return "Synced files\(place) could not be read" }
+        return ReviewNaming.plural(count, "synced file", "synced files") + "\(place) not carried to \(base)"
     }
 
     /// The edited files' paths; empty when they could not be read.
@@ -617,12 +617,12 @@ package struct DeleteFacts {
             let before = old.lostAgentFiles.first { PathKey.normalized($0.worktree) == key }
             guard let count = lost.edits.count else {
                 if before?.edits == .unreadable { continue }
-                return "Agent files of \(lost.name) could not be read."
+                return "Synced files of \(lost.name) could not be read."
             }
             let shown = Set(before?.paths ?? [])
             let added = lost.paths.filter { !shown.contains($0) }
-            if !added.isEmpty { return "New agent-file edits in \(lost.name): " + added.joined(separator: ", ") }
-            if count > before?.edits.count ?? 0 { return "\(lost.name) has new agent-file edits." }
+            if !added.isEmpty { return "New synced-file edits in \(lost.name): " + added.joined(separator: ", ") }
+            if count > before?.edits.count ?? 0 { return "\(lost.name) has new synced-file edits." }
         }
         return nil
     }

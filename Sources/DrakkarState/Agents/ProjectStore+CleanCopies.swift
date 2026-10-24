@@ -161,13 +161,13 @@ extension ProjectStore {
             let alone: String?
             switch agentFiles.count {
             case nil:
-                andFiles = "; its agent files could not be read"
-                alone = "its agent files could not be read"
+                andFiles = "; its synced files could not be read"
+                alone = "its synced files could not be read"
             case 0?:
                 andFiles = ""
                 alone = nil
             case let count?:
-                let files = plural(count, "agent file", "agent files")
+                let files = plural(count, "synced file", "synced files")
                 andFiles = " and \(files) not carried"
                 alone = "\(files) not carried to \(parentBranch)"
             }

@@ -255,7 +255,7 @@ struct WorktreeManagerTests {
 
     // MARK: - Copy
 
-    @Test("Without settings the default files are copied; tracked files are left alone")
+    @Test("Without settings the default files are copied; tracked files and a CLAUDE.local.md git sees are left alone")
     func defaultCopy() async throws {
         let project = try await project()
         try project.repo.write(".env", "SECRET=1\n")
@@ -273,11 +273,12 @@ struct WorktreeManagerTests {
         #expect(project.repo.read(".env", in: path) == "SECRET=1\n")
         #expect(project.repo.read(".env.local", in: path) == "LOCAL=1\n")
         #expect(project.repo.read(".claude/settings.local.json", in: path) == "{}\n")
-        #expect(project.repo.read("CLAUDE.local.md", in: path) == "notes\n")
+        // A preset now: synced only when git ignores it.
+        #expect(!project.repo.exists("CLAUDE.local.md", in: path))
         #expect(project.repo.read(".env.example", in: path) == "TRACKED=1\n")
         #expect(!project.repo.exists("other.txt", in: path))
         #expect(created.failedCopies.isEmpty)
-        #expect(created.copied.files == 4)
+        #expect(created.copied.files == 3)
     }
 
     @Test("A CLAUDE.local.md git ignores comes as the workspace's agent file, not as a copy")
@@ -346,6 +347,7 @@ struct WorktreeManagerTests {
         try project.repo.write("vendor/lib/.git/HEAD", "ref: refs/heads/main\n")
         try project.repo.write("vendor/lib/code.txt", "code\n")
         project.preferences.copyPaths = [".claude/", "vendor/lib/"]
+        project.preferences.syncPaths = []
 
         let created = try await create(in: project)
         let path = created.workspace.path
@@ -354,6 +356,46 @@ struct WorktreeManagerTests {
         #expect(!project.repo.exists("vendor/lib", in: path))
         let skipped = created.failedCopies.filter { $0.reason == WorkspaceCopier.nestedRepositoryReason }.map(\.path)
         #expect(skipped.sorted() == [".claude/worktrees/agent-a1", "vendor/lib"])
+    }
+
+    @Test("Copied lines inside a synced folder git ignores are left to the sync, except what it never carries")
+    func copiedInsideSynced() async throws {
+        var project = try await project()
+        try project.repo.write(".gitignore", "docs/private/\n.claude/\n")
+        try await project.repo.commitAll("ignore")
+        try project.repo.write("docs/private/plan.md", "plan\n")
+        try project.repo.write("docs/private/drafts/one.md", "one\n")
+        try project.repo.write(".claude/settings.local.json", "{}\n")
+        try project.repo.write(".claude/skills/build/SKILL.md", "skill\n")
+        project.preferences.copyPaths = ["docs/private/drafts/", ".claude/skills/", ".claude/settings.local.json"]
+        project.preferences.syncPaths = ["docs/private"]
+
+        let created = try await create(in: project)
+        let path = created.workspace.path
+        #expect(created.copied.files == 1)
+        #expect(project.repo.read(".claude/settings.local.json", in: path) == "{}\n")
+        #expect(project.repo.read("docs/private/drafts/one.md", in: path) == "one\n")
+        #expect(project.repo.read(".claude/skills/build/SKILL.md", in: path) == "skill\n")
+        let record = try #require(await AgentFilesSync(git: TempRepository.client).record(of: path))
+        #expect(record.roots == ["docs/private", ".claude"])
+    }
+
+    @Test("A preset switched to copied is cloned and not synced; a removed one gets neither")
+    func presetModes() async throws {
+        var project = try await project()
+        try project.repo.write(".gitignore", "CLAUDE.md\n.claude/\n")
+        try await project.repo.commitAll("ignore")
+        try project.repo.write("CLAUDE.md", "rules\n")
+        try project.repo.write(".claude/skills/build/SKILL.md", "skill\n")
+        project.preferences.copyPaths = [".claude/"]
+        project.preferences.syncPaths = []
+        project.preferences.removedPresets = ["CLAUDE.md"]
+
+        let created = try await create(in: project)
+        let path = created.workspace.path
+        #expect(project.repo.read(".claude/skills/build/SKILL.md", in: path) == "skill\n")
+        #expect(!project.repo.exists("CLAUDE.md", in: path))
+        #expect(await AgentFilesSync(git: TempRepository.client).record(of: path) == nil)
     }
 
     @Test("The repository's .worktreeinclude decides what is copied")

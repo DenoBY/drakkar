@@ -6,12 +6,14 @@ import Foundation
 ///
 /// `worktree-create` replaces Claude Code's own `git worktree add`: it adds the copy under
 /// `DRAKKAR_AGENT_WORKTREES` on `drakkar/<name>` from the workspace HEAD and leaves a marker with
-/// `createdBy: subagent` in its gitdir, so the inventory shows it under its workspace. It links the
-/// agent roots of the checkout it is made from whose link git ignores in the copy (``AgentFileLinks``),
-/// so the subagent's edits of them land there. A new copy, not a reused one, then gets the project's copy list
-/// from that checkout: the script posts its path to Drakkar's `POST /copy` (``LocalHookServer``) with the
-/// token on a curl config, never in the argument list, and waits up to `HookServerTiming.copyDeadline`;
-/// without Drakkar it goes without them. Without the variable, or when that fails, it falls back to
+/// `createdBy: subagent` in its gitdir, so the inventory shows it under its workspace. It then posts the
+/// copy's path, and whether it reused it, to Drakkar's `POST /copy` (``LocalHookServer``) with the token on
+/// a curl config, never in the argument list, and waits up to `HookServerTiming.copyDeadline`: Drakkar
+/// links the project's synced files of the checkout it is made from (``AgentFileLinks``), so the
+/// subagent's edits of them land there, and gives a new copy the copied files. When Drakkar does not
+/// answer that it did (no Drakkar, busy, an unknown pane), the script links the agent's own files
+/// itself, as Drakkar would without settings; only past curl's own deadline it does not, as Drakkar may
+/// still be at it. Without the variable for the copy's folder, or when that fails, it falls back to
 /// Claude Code's place `<main>/.claude/worktrees/<name>` on `worktree-<name>`. Claude Code takes the last
 /// line of stdout as the path, and a failed hook fails the whole `Agent` call, so the script prints only
 /// the path and fails only when no copy could be made anywhere. `worktree-remove` (ExitWorktree only;
@@ -226,17 +228,21 @@ package enum WorktreeHooks {
           } >"$gitdir/drakkar.json.tmp" && mv -f "$gitdir/drakkar.json.tmp" "$gitdir/drakkar.json"
         }
 
-        # Asks Drakkar to copy the project's copy list into the new copy at $path from $top. Never fails and
-        # prints nothing: without Drakkar, or when it is busy, the copy goes without those files.
+        # Asks Drakkar to link the project's synced files into the copy at $path from $top and, unless the
+        # copy is reused, to copy its copy list. Prints nothing; fails when Drakkar did not do it, except past
+        # curl's own deadline: Drakkar may still be linking.
         copy_workspace_files() {
-          [ -n "${\#(ClaudeEnvironment.hookURL)-}" ] || return 0
-          printf '{"copy":%s}' "$(json "$path")" | curl -s -f --connect-timeout 1 -m \#(copyTimeout) -X POST \
-            -H 'Content-Type: application/json' -K /dev/fd/3 --data-binary @- \
-            "${\#(ClaudeEnvironment.hookURL)%/*}\#(Route.copy.rawValue)" >/dev/null 2>&1 3<<DRAKKAR_HEADERS
+          [ -n "${\#(ClaudeEnvironment.hookURL)-}" ] || return 1
+          if [ -n "$reuse" ]; then reused=true; else reused=false; fi
+          printf '{"copy":%s,"reused":%s}' "$(json "$path")" "$reused" \
+            | curl -s -f --connect-timeout 1 -m \#(copyTimeout) -X POST \
+              -H 'Content-Type: application/json' -K /dev/fd/3 --data-binary @- \
+              "${\#(ClaudeEnvironment.hookURL)%/*}\#(Route.copy.rawValue)" >/dev/null 2>&1 3<<DRAKKAR_HEADERS
         header = "\#(HookSettings.tokenHeader): ${\#(ClaudeEnvironment.token)-}"
         header = "\#(HookSettings.agentHeader): $pane"
         DRAKKAR_HEADERS
-          return 0
+          status=$?
+          [ "$status" -eq 0 ] || [ "$status" -eq 28 ]
         }
 
         \#(AgentFileLinks.shellFunction)
@@ -261,10 +267,9 @@ package enum WorktreeHooks {
           add || fail "git worktree add failed"
         fi
         mark || printf 'drakkar worktree-create: marker not written\n' >&2
-        # The links first: the copy list never writes through them, so .claude/settings.local.json stays the
-        # parent's, as the rest of .claude.
-        link_agent_files "$top" "$path" >&2
-        [ -n "$reuse" ] || copy_workspace_files
+        if ! copy_workspace_files; then
+          link_agent_files "$top" "$path" \#(presets) >/dev/null
+        fi
         printf '%s\n' "$path"
 
         """#
@@ -347,6 +352,9 @@ package enum WorktreeHooks {
         agent_files_in() (
           cd "$1" 2>/dev/null || exit 0
           shift
+          # One root a line: a root may hold a space.
+          IFS='
+        '
           for root in $roots; do
             [ -e "$root" ] || [ -L "$root" ] || continue
             found=$(/usr/bin/find "$root" \( \#(neverCompared) \) -prune -o "$@" -print) || exit 1
@@ -362,7 +370,8 @@ package enum WorktreeHooks {
           roots=
           n=0
           while root=$(/usr/bin/plutil -extract "roots.$n" raw -o - "$record" 2>/dev/null); do
-            roots="$roots $root"
+            roots="$roots$root
+        "
             n=$((n + 1))
           done
           for kind in '-type l' '! -type d ! -type l'; do
@@ -394,6 +403,12 @@ package enum WorktreeHooks {
         exit 0
 
         """#
+
+    /// The agent's own files the script links without Drakkar, quoted for the shell.
+    private static var presets: String {
+        AgentFileSet.claude.roots.map { "'" + $0.replacingOccurrences(of: "'", with: #"'\''"#) + "'" }
+            .joined(separator: " ")
+    }
 
     /// `find` operands that match the agent files never compared: the never-carried paths and names.
     private static var neverCompared: String {

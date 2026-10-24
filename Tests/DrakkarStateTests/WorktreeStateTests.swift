@@ -355,22 +355,22 @@ struct AgentCopyStateTests {
             )
             return ProjectStore.whyStaying([StayingCopy(name: "agent-a19", reason: reason)], parentBranch: "main")
         }
-        #expect(why(0, 0, agentFiles: 2) == "agent-a19: 2 agent files not carried to main.")
-        #expect(why(0, 0, agentFiles: 1) == "agent-a19: 1 agent file not carried to main.")
+        #expect(why(0, 0, agentFiles: 2) == "agent-a19: 2 synced files not carried to main.")
+        #expect(why(0, 0, agentFiles: 1) == "agent-a19: 1 synced file not carried to main.")
         #expect(
-            why(5, 1, uncommitted: 1, agentFiles: 2) == "agent-a19: 1 uncommitted file and 2 agent files not carried."
+            why(5, 1, uncommitted: 1, agentFiles: 2) == "agent-a19: 1 uncommitted file and 2 synced files not carried."
         )
         #expect(
-            why(0, 0, commits: 2, agentFiles: 1) == "agent-a19: 2 commits not in main and 1 agent file not carried."
+            why(0, 0, commits: 2, agentFiles: 1) == "agent-a19: 2 commits not in main and 1 synced file not carried."
         )
-        #expect(why(5, 1, agentFiles: 2) == "agent-a19: +5 −1 not in main and 2 agent files not carried.")
+        #expect(why(5, 1, agentFiles: 2) == "agent-a19: +5 −1 not in main and 2 synced files not carried.")
         #expect(why(5, 1, uncommitted: 1, agentFiles: 0) == "agent-a19: 1 uncommitted file.")
         #expect(why(0, 0, commits: 2, agentFiles: 0) == "agent-a19: 2 commits not in main.")
         #expect(why(0, 0, agentFiles: 0) == "agent-a19: +0 −0 not in main.")
-        #expect(why(0, 0, agentFiles: nil) == "agent-a19: its agent files could not be read.")
+        #expect(why(0, 0, agentFiles: nil) == "agent-a19: its synced files could not be read.")
         #expect(
             why(0, 0, uncommitted: 2, agentFiles: nil)
-                == "agent-a19: 2 uncommitted files; its agent files could not be read."
+                == "agent-a19: 2 uncommitted files; its synced files could not be read."
         )
     }
 

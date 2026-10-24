@@ -2,8 +2,9 @@ import DrakkarCore
 import Foundation
 import os
 
-/// Gives a new workspace its own copy of the agent files (``AgentFileSet``) that git ignores, from its
-/// base, and records them as the snapshot ``AgentFilesSync`` carries edits against.
+/// Gives a new workspace its own copy of the synced files that git ignores (the project's synced roots,
+/// ``WorkspaceCopyList/syncedRoots``), from its base, and records them as the snapshot ``AgentFilesSync``
+/// carries edits against.
 ///
 /// `git worktree add` checks out tracked files only, so a project that keeps `CLAUDE.md` and `.claude/`
 /// out of git gave its workspaces no instructions or skills. ``GitWorktreeManager`` runs this POSIX `sh`
@@ -14,7 +15,7 @@ import os
 enum AgentFileCopies {
     private static let log = Logger(subsystem: "dev.drakkar", category: "worktree")
 
-    /// `provide_agent_files <base> <new copy>`: never fails, says nothing on stdout.
+    /// `provide_agent_files <base> <new copy> <root>...`: never fails, says nothing on stdout.
     ///
     /// The base is the checkout the copy is made from: the main checkout, or a workspace whose own agent
     /// files have a record. A workspace without one (made with links by an earlier Drakkar, or by hand)
@@ -27,7 +28,9 @@ enum AgentFileCopies {
     /// entry of the base's it lacks, except the set's never-carried ones (Claude Code's `worktrees`, the
     /// per-workspace `settings.local.json` the copy step copies). A folder with tracked files (a branch
     /// keeps part of it in git) gets nothing, so what an agent adds there stays visible to git; a
-    /// workspace inside the base's folder root gets no folder root: that would loop.
+    /// workspace inside the base's folder root gets no folder root: that would loop. A root inside a
+    /// folder, such as `docs/private`, gets the folders above it, unless one of them is a link in the
+    /// workspace: a write there would land outside it.
     ///
     /// The snapshot holds what the workspace starts with of each entry the base has, the copy step's
     /// version where it made one, in `<gitdir>/drakkar-agent-files/` beside Drakkar's marker, with
@@ -38,6 +41,7 @@ enum AgentFileCopies {
         provide_agent_files() {
           af_base=$(cd "$1" 2>/dev/null && pwd -P) || return 0
           af_copy=$(cd "$2" 2>/dev/null && pwd -P) || return 0
+          shift 2
           af_common=$(git -C "$af_copy" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 0
           af_main=$(cd "$(dirname "$af_common")" 2>/dev/null && pwd -P) || return 0
           af_gitdir=$(git -C "$af_copy" rev-parse --absolute-git-dir 2>/dev/null) || return 0
@@ -53,7 +57,7 @@ enum AgentFileCopies {
           fi
           # A base without agent files gives the copy nothing: no folder, no record, nothing to sync.
           af_any=
-          for af_root in \#(roots); do
+          for af_root in "$@"; do
             if [ -e "$af_base/$af_root" ] || [ -L "$af_base/$af_root" ]; then af_any=1; fi
           done
           [ -n "$af_any" ] || return 0
@@ -62,15 +66,17 @@ enum AgentFileCopies {
           rm -rf "$af_new"
           af_snapshot=$af_new/\#(AgentFilesRecord.snapshotFolder)
           mkdir -p "$af_snapshot" || return 0
-          af_roots=
-          for af_root in \#(roots); do
+          af_list=
+          for af_root in "$@"; do
+            agent_files_plain "$af_root" || continue
             if [ -d "$af_base/$af_root" ]; then
-              provide_agent_folder "$af_root" && af_roots="$af_roots $af_root"
+              provide_agent_folder "$af_root" || continue
             else
-              provide_agent_file "$af_root" && af_roots="$af_roots $af_root"
+              provide_agent_file "$af_root" || continue
             fi
+            af_list="$af_list${af_list:+, }$(agent_files_json "$af_root")"
           done
-          if [ -z "$af_sync" ] || [ -z "$af_roots" ] || [ -z "$af_took" ]; then
+          if [ -z "$af_sync" ] || [ -z "$af_list" ] || [ -z "$af_took" ]; then
             rm -rf "$af_new"
             return 0
           fi
@@ -80,10 +86,6 @@ enum AgentFileCopies {
           if [ -n "$af_tip" ] && [ -n "$af_head" ]; then
             af_fork=$(git -C "$af_copy" merge-base "$af_tip" "$af_head" 2>/dev/null) || af_fork=
           fi
-          af_list=
-          for af_root in $af_roots; do
-            af_list="$af_list${af_list:+, }$(agent_files_json "$af_root")"
-          done
           {
             printf '{\n'
             printf '  "agent" : "\#(files.agent)",\n'
@@ -95,6 +97,21 @@ enum AgentFileCopies {
             printf '}\n'
           } >"$af_new/\#(AgentFilesRecord.fileName)" && mv "$af_new" "$af_store" || rm -rf "$af_new"
           return 0
+        }
+
+        # True when no folder above the root $1 is a link in the copy: a write there would land outside it.
+        agent_files_plain() {
+          af_rest=$1
+          af_at=$af_copy
+          while :; do
+            case $af_rest in
+              */*) ;;
+              *) return 0 ;;
+            esac
+            af_at=$af_at/${af_rest%%/*}
+            af_rest=${af_rest#*/}
+            [ ! -L "$af_at" ] || return 1
+          done
         }
 
         agent_files_json() {
@@ -125,9 +142,9 @@ enum AgentFileCopies {
           [ -z "$(git -C "$af_copy" ls-files -- ":(literal)$1")" ] || return 1
           if [ -e "$af_base/$1" ] || [ -L "$af_base/$1" ]; then
             if [ ! -e "$af_copy/$1" ] && [ ! -L "$af_copy/$1" ]; then
-              agent_files_copy "$af_base/$1" "$af_copy/$1"
+              mkdir -p "$(dirname "$af_copy/$1")" && agent_files_copy "$af_base/$1" "$af_copy/$1"
             fi
-            agent_files_copy "$af_copy/$1" "$af_snapshot/$1"
+            mkdir -p "$(dirname "$af_snapshot/$1")" && agent_files_copy "$af_copy/$1" "$af_snapshot/$1"
             if [ -e "$af_snapshot/$1" ] || [ -L "$af_snapshot/$1" ]; then af_took=1; fi
           fi
           return 0
@@ -147,13 +164,13 @@ enum AgentFileCopies {
             [ -d "$af_folder" ] && [ -z "$(git -C "$af_copy" ls-files -- ":(literal)$1")" ] || return 1
             git -C "$af_copy" check-ignore -q -- "$1" || return 1
           else
-            mkdir "$af_folder" || return 1
+            mkdir -p "$(dirname "$af_folder")" && mkdir "$af_folder" || return 1
             if ! git -C "$af_copy" check-ignore -q -- "$1"; then
               rmdir "$af_folder"
               return 1
             fi
           fi
-          mkdir "$af_snapshot/$1" || return 1
+          mkdir -p "$af_snapshot/$1" || return 1
           for af_entry in "$af_source"/* "$af_source"/.[!.]* "$af_source"/..?*; do
             af_name=${af_entry##*/}
             [ -e "$af_entry" ] || [ -L "$af_entry" ] || continue
@@ -171,10 +188,8 @@ enum AgentFileCopies {
         }
         """#
 
-    /// The agent whose files the copies get: only Claude in this version.
+    /// The agent whose record the copies get, and whose files are never copied: only Claude in this version.
     private static let files = AgentFileSet.claude
-
-    private static var roots: String { files.roots.joined(separator: " ") }
 
     /// `case` patterns of the entries a folder root's copy leaves out.
     private static var neverCopied: String {
@@ -186,17 +201,22 @@ enum AgentFileCopies {
     /// - Parameters:
     ///   - base: The checkout it was made from: the main checkout or the parent workspace.
     ///   - copy: The new worktree.
+    ///   - roots: The paths to sync, normalized (``WorkspaceCopyList/syncedRoots``); passed as arguments,
+    ///     never written into the script.
     ///   - runner: Runs `/bin/sh`.
     @concurrent
-    static func provide(from base: URL, into copy: URL, runner: any ProcessRunner) async {
-        let script = shellFunction + "\nprovide_agent_files \"$1\" \"$2\"\n"
+    static func provide(from base: URL, into copy: URL, roots: [String], runner: any ProcessRunner) async {
+        // A glob or a step out of the checkout is no path to sync.
+        let roots = roots.map(WorkspaceCopyList.normalizedPath).filter(WorkspaceCopyList.namesOnePath)
+        guard !roots.isEmpty else { return }
+        let script = shellFunction + "\nprovide_agent_files \"$@\"\n"
         do {
             let result = try await runner.run(
                 ProcessRequest(
                     executable: "/bin/sh",
                     arguments: [
                         "-c", script, "sh", base.path(percentEncoded: false), copy.path(percentEncoded: false),
-                    ],
+                    ] + roots,
                     environment: ["GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0"],
                     timeout: .seconds(120)
                 )

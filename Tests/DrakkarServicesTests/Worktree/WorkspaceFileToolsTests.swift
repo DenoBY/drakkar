@@ -64,20 +64,21 @@ struct WorkspaceFileToolsTests {
         try await WorktreeMarkerStore(git: TempRepository.client).write(marker, in: copy)
     }
 
-    @Test("The agent roots on disk that git ignores are named; an unignored or missing one is not")
-    func ignoredAgentRoots() async throws {
+    @Test("The paths git ignores are named, nested ones too; a tracked, unignored or folder-only missing one is not")
+    func ignoredPaths() async throws {
         let repo = try await TempRepository()
-        try repo.write(".gitignore", "CLAUDE.md\n.claude/\n")
+        try repo.write(".gitignore", "CLAUDE.md\n.claude/\ndocs/private/\n")
+        try repo.write("docs/readme.md", "readme\n")
         try await repo.commitAll("init")
-        #expect(await tools.ignoredAgentRoots(in: repo.url) == [])
+        let asked = ["CLAUDE.md", ".claude", "CLAUDE.local.md", "docs/private", "docs/readme.md"]
+        // A folder-only rule matches no folder that is not there yet.
+        #expect(await tools.ignoredPaths(asked, in: repo.url) == ["CLAUDE.md"])
 
-        try repo.write("CLAUDE.md", "rules\n")
         try repo.write(".claude/skills/build/SKILL.md", "skill\n")
+        try repo.write("docs/private/notes.md", "notes\n")
         try repo.write("CLAUDE.local.md", "mine\n")
-        #expect(await tools.ignoredAgentRoots(in: repo.url) == ["CLAUDE.md", ".claude"])
-
-        try repo.write(".gitignore", "CLAUDE.md\n.claude/\nCLAUDE.local.md\n")
-        #expect(await tools.ignoredAgentRoots(in: repo.url) == ["CLAUDE.md", ".claude", "CLAUDE.local.md"])
+        #expect(await tools.ignoredPaths(asked, in: repo.url) == ["CLAUDE.md", ".claude", "docs/private"])
+        #expect(await tools.ignoredPaths([], in: repo.url) == [])
     }
 
     @Test("Ignored folders the copy list misses are named as on disk, sized without following links")

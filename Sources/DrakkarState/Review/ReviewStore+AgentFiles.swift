@@ -1,7 +1,7 @@
 import DrakkarCore
 import Foundation
 
-/// The AGENT FILES section of a review target: its changed agent files, the conflicts among them and
+/// The SYNCED FILES section of a review target: its changed agent files, the conflicts among them and
 /// the files a side could not read.
 package struct ReviewAgentFiles: Sendable, Hashable {
     /// The changed files in the order the tree lists them; a conflicted one has the kind `.conflicted`,
@@ -112,7 +112,7 @@ extension ReviewStore {
         agentDiffs = read?.diffs ?? [:]
     }
 
-    /// Carry agent files: copies the target's agent-file edits into its base now, for a squash or rebase
+    /// Carry synced files: copies the target's agent-file edits into its base now, for a squash or rebase
     /// Drakkar cannot see; a file the base changed in the same lines stays a conflict.
     package func carryAgentFiles() async {
         guard let project, let target, !target.isMain else { return }

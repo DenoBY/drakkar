@@ -994,7 +994,7 @@ struct AgentFilesSyncTests {
         let file = gitdir.appending(path: "\(AgentFilesRecord.folderName)/\(AgentFilesRecord.fileName)")
         try Data("not a record".utf8).write(to: file)
         let reading = await project.sync.summary(of: workspace.path)
-        #expect(reading == .failed(reason: "its agent files record could not be read"))
+        #expect(reading == .failed(reason: "its synced files record could not be read"))
         try FileManager.default.removeItem(at: file)
         #expect(await project.sync.summary(of: workspace.path) == .notSynced)
     }
@@ -1019,7 +1019,7 @@ struct AgentFilesSyncTests {
         let gitdir = try #require(AgentFilesSync.linkedGitdir(of: copy))
         let file = gitdir.appending(path: "\(AgentFilesRecord.folderName)/\(AgentFilesRecord.fileName)")
         try Data("not a record".utf8).write(to: file)
-        let unread = AgentFilesError.failed("its agent files record could not be read")
+        let unread = AgentFilesError.failed("its synced files record could not be read")
         let conflict = AgentFileConflict(path: Self.skill, direction: .toBase, reason: .bothChanged)
         await #expect(throws: unread) { try await project.sync.carry(.toBase, copy: copy, base: base) }
         await #expect(throws: unread) {

@@ -7,21 +7,32 @@ import Observation
 struct WorkspaceCopyRow: Identifiable, Hashable {
     /// What brings the line's files into a new folder.
     enum Kind: String, Hashable {
-        /// The copy list: the line has ×.
-        case copy
-        /// An agent root git ignores: the agent files bring it, the line has no ×.
-        case agentFile
-        /// `.drakkar/`, which git does not see: Drakkar brings it, the line has no ×.
+        /// A line of the copy list, copied or synced: it has a mode and ×.
+        case line
+        /// `.drakkar/`, which git does not see: Drakkar brings it, the line has no mode and no ×.
         case scripts
     }
 
-    /// The pattern as the list keeps it; for an agent file, its root.
+    /// The line as the list keeps it; for a preset synced without a line, its path.
     var pattern: String
-    /// What the line shows: a folder root ends with `/`.
+    /// What the line shows: a folder ends with `/`.
     var title: String
     var kind: Kind
+    var mode: CopyMode = .copied
+    /// The preset the line names, such as `.claude`: a tag with its agent in place of what it finds.
+    var preset: SyncPreset?
+    /// What the line finds: `folder`, `2 files`, `not found`; empty for a preset or a file.
+    var meta = ""
+    /// True when the line may be synced: one path git ignores.
+    var canSync = false
 
     var id: String { "\(kind.rawValue):\(pattern)" }
+
+    /// Where the line keeps its place while the sheet is open: the same for both modes of a line.
+    var orderKey: String { kind == .scripts ? WorkspaceSettingsForm.drakkarFolderTitle : Self.key(pattern) }
+
+    /// The place key of `pattern`, as ``orderKey`` compares it.
+    static func key(_ pattern: String) -> String { WorkspaceCopyList.normalizedPath(pattern) }
 }
 
 /// What the Workspace settings sheet edits: the project's setup, teardown and copy list.
@@ -31,15 +42,18 @@ struct WorkspaceCopyRow: Identifiable, Hashable {
 /// Project writes the file (``saveToRepository()``), Project → This Mac moves it back and deletes it
 /// (``moveToThisMac()``). Commands an agent saved, or moved from a file nobody approved, wait for Allow
 /// (``allowCommands()``) apart from the user's own; editing one makes it the user's. The copy list
-/// shows what a new folder gets: the agent roots git ignores first, then `.drakkar/` while Drakkar keeps
-/// it out of git and brings it itself, then the default rules that find something, then the rest.
+/// shows what a new folder gets, each line copied or synced (``copyRows``).
 @Observable
 final class WorkspaceSettingsForm {
     @ObservationIgnored weak var project: ProjectStore?
     private var draft: WorkspaceSettingsDraft
-    private(set) var matches: [String: CopyMatch] = [:]
-    /// The agent roots of the project git ignores, in the agents' order.
-    private(set) var agentRoots: [String] = []
+    /// What the main checkout says about the lines and the presets, as last read.
+    private(set) var disk = CopyListDisk()
+    /// Where each line stays while the sheet is open, by ``WorkspaceCopyRow/orderKey``: taken when the list
+    /// is read, so a line whose mode changes keeps its place; lines added since go last.
+    private var order: [String]?
+    /// Counts reads of the facts: only the latest one is kept.
+    @ObservationIgnored private var factsReads = 0
     /// What `.drakkar/` holds and whether git tracks it, as last read.
     private(set) var drakkarFolder = DrakkarFolderFiles()
     private(set) var sharing: WorkspaceFileSharing = .committed
@@ -69,8 +83,6 @@ final class WorkspaceSettingsForm {
         set { draft.teardown = newValue }
     }
 
-    var copy: [String] { draft.copy }
-
     /// True when the settings come from `.drakkar/workspace.json` and are read-only here.
     var isFromRepository: Bool { draft.isFromRepository }
 
@@ -87,26 +99,20 @@ final class WorkspaceSettingsForm {
     /// True while setup or teardown is edited: Done makes the edited one the user's own, and Allow waits.
     var areCommandsEdited: Bool { draft.areCommandsEdited }
 
-    /// The lines of the copy list: agent files first, then `.drakkar/` while Drakkar carries it, then the
-    /// default rules that find something, then the rest in the list's order.
-    ///
-    /// A pattern that names an ignored agent root is not copied (the agent files bring it), so only
-    /// the agent file's line shows it; one that names `.drakkar/` is never in the list.
+    /// The lines of the copy list as shown (``copyRows(lines:removedPresets:disk:carriesDrakkarFolder:order:)``).
     var copyRows: [WorkspaceCopyRow] {
-        let ignored = Set(agentRoots)
-        let agentFiles = agentRoots.map { root in
-            WorkspaceCopyRow(pattern: root, title: matches[root] == .folder ? root + "/" : root, kind: .agentFile)
-        }
-        let scripts =
-            carriesDrakkarFolder
-            ? [WorkspaceCopyRow(pattern: Self.drakkarFolderTitle, title: Self.drakkarFolderTitle, kind: .scripts)]
-            : []
-        let copied = copy.filter {
-            !Self.namesAgentFile($0, ignored: ignored) && !WorkspaceConfig.namesDrakkarFolder($0)
-        }
-        let defaults = copied.filter { WorkspaceConfig.defaultCopy.contains($0) && finds($0) }
-        let added = copied.filter { !WorkspaceConfig.defaultCopy.contains($0) }
-        return agentFiles + scripts + (defaults + added).map { WorkspaceCopyRow(pattern: $0, title: $0, kind: .copy) }
+        Self.copyRows(
+            lines: draft.rows,
+            removedPresets: draft.removedPresets,
+            disk: disk,
+            carriesDrakkarFolder: carriesDrakkarFolder,
+            order: order
+        )
+    }
+
+    /// The presets Add file or folder suggests, as synced lines.
+    var suggestions: [WorkspaceCopyRow] {
+        Self.suggestions(disk: disk, list: draft.list)
     }
 
     /// True while Drakkar keeps `.drakkar/` out of git and brings it into every copy: its files are
@@ -118,17 +124,6 @@ final class WorkspaceSettingsForm {
     /// True when `folder` has scripts git does not track and Drakkar keeps it out of git.
     static func carries(_ folder: DrakkarFolderFiles, isFromRepository: Bool, sharing: WorkspaceFileSharing) -> Bool {
         folder.isCarried(inProjectFile: isFromRepository, keptLocal: sharing == .keptLocal)
-    }
-
-    private func finds(_ pattern: String) -> Bool {
-        switch matches[pattern] {
-        case .files, .file, .folder, .unknown: true
-        case .notFound, nil: false
-        }
-    }
-
-    private static func namesAgentFile(_ pattern: String, ignored: Set<String>) -> Bool {
-        AgentFileSet.all.contains { files in files.agentRoot(ofPattern: pattern).map(ignored.contains) == true }
     }
 
     /// True once the user let the project's language servers run: the card offers Revoke.
@@ -208,18 +203,26 @@ final class WorkspaceSettingsForm {
         if isFromRepository { sharing = await project.workspaceFileSharing() }
         // On this Mac the folder is kept out of git before the card says so.
         drakkarFolder = await project.keepDrakkarFolderOutOfGit()
-        agentRoots = await project.ignoredAgentRoots()
-        await refreshMatches()
+        order = nil
+        guard await refreshFacts() else { return }
+        order = copyRows.map(\.orderKey)
     }
 
-    private func refreshMatches() async {
-        guard let project else { return }
-        let patterns = copy
-        let roots = agentRoots
-        let found = await project.copyMatches(patterns + roots)
-        // Re-check after await: the list may have changed while the folder was read.
-        guard patterns == copy, roots == agentRoots else { return }
-        matches = found
+    /// Reads what the lines and the presets find and whether they may be synced.
+    ///
+    /// - Returns: False when a later read took over.
+    @discardableResult
+    private func refreshFacts() async -> Bool {
+        guard let project else { return false }
+        factsReads += 1
+        let read = factsReads
+        let paths = draft.rows.map(\.path)
+        let facts = await project.copyListFacts(for: paths)
+        let found = await project.copyMatches(paths + SyncPreset.all.map(\.path))
+        // Re-check after await: a later read, for lines added meanwhile, has the last word.
+        guard read == factsReads else { return false }
+        disk = CopyListDisk(facts: facts, matches: found)
+        return true
     }
 
     /// Committed or Kept local, for `.drakkar/workspace.json`; Kept local is not offered while git
@@ -236,29 +239,31 @@ final class WorkspaceSettingsForm {
         }
     }
 
-    func removeCopy(_ pattern: String) {
-        draft.copy.removeAll { $0 == pattern }
+    /// Gives a line of the copy list the mode `mode`; synced only for a line that may be synced.
+    func setMode(_ mode: CopyMode, of row: WorkspaceCopyRow) {
+        guard canEditCopy else { return }
+        Self.setMode(mode, of: row, in: &draft)
     }
 
-    /// Adds files or folders the user picked in the project; a folder is written `name/`.
-    ///
-    /// An agent file git ignores is left out: the agent files already bring it into every copy. So is
-    /// `.drakkar/`, which Drakkar brings itself.
+    /// × of a line: a preset is remembered as removed, so it is not synced on its own.
+    func removeCopy(_ row: WorkspaceCopyRow) {
+        guard canEditCopy, row.kind == .line else { return }
+        draft.removeRow(row.pattern)
+        // Added back, it goes last.
+        order?.removeAll { $0 == row.orderKey }
+    }
+
+    /// Adds a preset Add file or folder suggested as a synced line, at the end.
+    func addSuggestion(_ row: WorkspaceCopyRow) {
+        guard canEditCopy else { return }
+        Self.addSuggestion(row, to: &draft)
+    }
+
+    /// Adds files or folders the user picked in the project as copied lines (``addPicked(_:root:to:)``).
     func addCopy(_ urls: [URL]) {
-        guard let root = project?.project.root else { return }
-        let base = root.standardizedFileURL.path(percentEncoded: false)
-        let ignored = Set(agentRoots)
-        for url in urls {
-            let path = url.standardizedFileURL.path(percentEncoded: false)
-            guard path.hasPrefix(base) else { continue }
-            var relative = String(path.dropFirst(base.count)).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-            guard !relative.isEmpty else { continue }
-            if url.hasDirectoryPath { relative += "/" }
-            guard !Self.namesAgentFile(relative, ignored: ignored), !WorkspaceConfig.namesDrakkarFolder(relative)
-            else { continue }
-            if !copy.contains(relative) { draft.copy.append(relative) }
-        }
-        Task { await refreshMatches() }
+        guard canEditCopy, let root = project?.project.root else { return }
+        Self.addPicked(urls, root: root, to: &draft)
+        Task { await refreshFacts() }
     }
 
     /// Shows the settings again after the repository's file changed on disk; edits the file takes
@@ -285,7 +290,8 @@ final class WorkspaceSettingsForm {
         guard !isOverridden else { return false }
         guard !isFromRepository, let project else { return true }
         guard draft.isEdited else { return true }
-        guard project.saveWorkspaceSettings(setup: setup, teardown: teardown, copy: copy, shown: draft.snapshot) else {
+        guard project.saveWorkspaceSettings(setup: setup, teardown: teardown, list: draft.list, shown: draft.snapshot)
+        else {
             // The file appeared before its change on disk reached the card.
             draft.diskChanged(to: project.workspaceSettings())
             return false
@@ -388,15 +394,5 @@ final class WorkspaceSettingsForm {
         guard let project, let pending = snapshot.pending, !isOverridden, !areCommandsEdited else { return }
         // A refusal means they changed since they were shown; the card reloads with the change.
         Task { await project.allowWorkspaceCommands(shown: pending.commands) }
-    }
-
-    /// What the copy list shows after a pattern: `2 files`, `not found`, `folder · cloned`.
-    func matchText(_ pattern: String) -> String {
-        switch matches[pattern] {
-        case .files(let count): count == 1 ? "1 file" : "\(count) files"
-        case .folder: "folder · cloned"
-        case .notFound: "not found"
-        case .file, .unknown, nil: ""
-        }
     }
 }

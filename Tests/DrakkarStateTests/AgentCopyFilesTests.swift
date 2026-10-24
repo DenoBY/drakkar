@@ -24,21 +24,28 @@ struct AgentCopyFilesTests {
 
     /// Opens a repository whose `.worktreeinclude` names `vendor/` and `.claude/settings.local.json`,
     /// both ignored by git, with a setup that leaves a trace, and makes a workspace of it.
-    private func fixture() async throws -> Fixture {
+    private func fixture(syncing notes: Bool = false) async throws -> Fixture {
         let server = LocalHookServer(token: "t0k")
         let disk = try await DiskWorkspaces(hookServer: server)
         await disk.app.start(launchDirectory: nil)
         let endpoint = try await server.start()
         let repo = disk.repo()
-        try disk.write(".gitignore", "vendor/\n.claude/settings.local.json\n", in: repo)
-        try disk.write(WorkspaceConfig.worktreeIncludePath, "vendor/\n.claude/settings.local.json\n", in: repo)
+        try disk.write(".gitignore", "vendor/\n.claude/settings.local.json\nnotes\n", in: repo)
+        if !notes {
+            try disk.write(WorkspaceConfig.worktreeIncludePath, "vendor/\n.claude/settings.local.json\n", in: repo)
+        }
         try await disk.commitAll("ignores", in: repo)
         try disk.write("vendor/lib/a.php", "lib\n", in: repo)
         try disk.write(".claude/settings.local.json", "{\"local\": true}\n", in: repo)
+        try disk.write("notes/todo.md", "todo\n", in: repo)
         let setupRuns = disk.base.appending(path: "setup-runs.txt")
         let project = await disk.open(repo)
         project.updatePreferences { entry in
             entry.setupCommand = "pwd -P >> '\(setupRuns.path(percentEncoded: false))'"
+            if notes {
+                entry.copyPaths = ["vendor/"]
+                entry.syncPaths = ["notes"]
+            }
         }
         let workspace = try await disk.newWorkspace(in: project)
         let tab = project.addTab(in: workspace.path, kind: .shell, start: nil)
@@ -100,6 +107,30 @@ struct AgentCopyFilesTests {
         #expect(marker?.createdBy == .subagent)
         #expect(marker?.ports == nil)
         #expect(try await fixture.disk.git("status", "--porcelain", in: copy).isEmpty)
+        await fixture.server.stop()
+    }
+
+    @Test("A synced line reaches a workspace as its own copy and its subagent's copy as a link to the workspace's")
+    func syncedLine() async throws {
+        let fixture = try await fixture(syncing: true)
+        let notes = fixture.workspace.path.appending(path: "notes")
+        #expect(read("notes/todo.md", in: fixture.workspace.path) == "todo\n")
+        #expect((try? FileManager.default.destinationOfSymbolicLink(atPath: notes.path(percentEncoded: false))) == nil)
+        let record = await AgentFilesSync(git: fixture.disk.client).record(of: fixture.workspace.path)
+        #expect(record?.roots == ["notes"])
+        let agentID = try #require(fixture.tab.orderedPanes.first).agentID
+
+        let copy = try await runCreateHook(fixture, agentID: agentID, name: "agent-c1234567")
+        let link = try FileManager.default.destinationOfSymbolicLink(
+            atPath: copy.appending(path: "notes").path(percentEncoded: false)
+        )
+        #expect(DiskWorkspaces.realPath(URL(filePath: link)) == DiskWorkspaces.realPath(notes))
+        #expect(read("vendor/lib/a.php", in: copy) == "lib\n")
+        #expect(try await fixture.disk.git("status", "--porcelain", in: copy).isEmpty)
+
+        // A pane Drakkar does not know: the hook links only the agent's own files, none here.
+        let stranger = try await runCreateHook(fixture, agentID: "not-a-pane", name: "agent-d7654321")
+        #expect(!fixture.disk.exists(stranger.appending(path: "notes")))
         await fixture.server.stop()
     }
 

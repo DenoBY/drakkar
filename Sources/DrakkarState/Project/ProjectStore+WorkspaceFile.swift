@@ -106,7 +106,13 @@ extension ProjectStore {
     package func saveWorkspaceFile(sharing: WorkspaceFileSharing? = nil) async -> Bool {
         let settings = workspaceSettings()
         guard settings.source == .drakkar else { return false }
-        let config = WorkspaceConfig(setup: settings.setup, teardown: settings.teardown, copy: settings.copy)
+        let config = WorkspaceConfig(
+            setup: settings.setup,
+            teardown: settings.teardown,
+            copy: settings.copy,
+            sync: settings.sync,
+            removedPresets: settings.removedPresets.isEmpty ? nil : settings.removedPresets
+        )
         do {
             try await WorkspaceFiles.createConfig(config, in: project.root)
         } catch WorkspaceFilesError.configExists {
@@ -137,7 +143,7 @@ extension ProjectStore {
 
     /// Moves the settings of `.drakkar/workspace.json` to this Mac and deletes the file.
     ///
-    /// The file's copy list becomes Drakkar's. Its commands become the project's own when the user
+    /// The file's copy list, both modes and the presets removed, becomes Drakkar's. Its commands become the project's own when the user
     /// approved them as they are, still checked against `.drakkar/`'s scripts. Otherwise each command
     /// stays the user's only when it is the user's own text kept on this Mac, checked as it was; any
     /// other waits for Allow, never runs as the user's. The file is deleted only while it holds the
@@ -174,7 +180,12 @@ extension ProjectStore {
             return text == nil || text == WorkspaceConfig.normalizedCommand(kept)
         }
         updatePreferences { entry in
-            if let copy = config.copy { entry.copyPaths = copy == WorkspaceConfig.defaultCopy ? nil : copy }
+            if config.copy != nil || config.sync != nil {
+                let copy = config.copy ?? []
+                entry.copyPaths = copy == WorkspaceConfig.defaultCopy ? nil : copy
+                entry.syncPaths = config.sync
+                entry.removedPresets = config.removedPresets ?? []
+            }
             entry.setupCommand = nil
             entry.teardownCommand = nil
             entry.pendingCommands = nil
@@ -206,6 +217,8 @@ extension ProjectStore {
         } catch {
             updatePreferences { entry in
                 entry.copyPaths = before.copyPaths
+                entry.syncPaths = before.syncPaths
+                entry.removedPresets = before.removedPresets
                 entry.setupCommand = before.setupCommand
                 entry.teardownCommand = before.teardownCommand
                 entry.pendingCommands = before.pendingCommands
@@ -223,13 +236,31 @@ extension ProjectStore {
         return true
     }
 
-    /// The agent roots of the project git ignores, such as `CLAUDE.md` and `.claude`, in the agents' order.
+    /// Reads which of `paths`, lines of the copy list, may be synced, and which presets the main checkout
+    /// has and git ignores, for the copy list of Workspace settings.
     ///
-    /// The agent files bring these into every workspace and agent copy, so the copy list of Workspace
-    /// settings shows them apart and leaves them out.
-    package func ignoredAgentRoots() async -> [String] {
-        let ignored = await services.workspaceFiles.ignoredAgentRoots(in: project.root)
-        return AgentFileSet.all.flatMap(\.roots).filter(ignored.contains)
+    /// - Parameter paths: Lines of the copy list, as the list keeps them.
+    /// - Returns: The facts; when git cannot tell what it ignores, no line may be synced and no preset is
+    ///   ignored.
+    package func copyListFacts(for paths: [String]) async -> CopyListFacts {
+        let root = project.root
+        let lines = paths.filter(WorkspaceCopyList.namesOnePath)
+        let presets = SyncPreset.all.map(\.path)
+        let ignored = await services.workspaceFiles.ignoredPaths(
+            lines.map(WorkspaceCopyList.normalizedPath) + presets,
+            in: root
+        )
+        let found = await WorkspaceFiles.preview(presets, in: root)
+        return CopyListFacts(
+            syncable: Set(lines.filter { ignored.contains(WorkspaceCopyList.normalizedPath($0)) }),
+            presets: SyncPreset.all.map { preset in
+                PresetFacts(
+                    preset: preset,
+                    exists: found[preset.path].map { $0 != .notFound } ?? false,
+                    isIgnored: ignored.contains(preset.path)
+                )
+            }
+        )
     }
 
     /// What each copy pattern finds in the main checkout, for the list of Workspace settings.

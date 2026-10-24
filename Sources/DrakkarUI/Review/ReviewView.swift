@@ -139,7 +139,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
 
     private static let modes: [DiffMode] = [.wholeFile, .changes, .final]
 
-    /// Carry agent files in AGENT FILES and Update project in the strip over a file not carried.
+    /// Carry synced files in SYNCED FILES and Update project in the strip over a file not carried.
     private func wireAgentFiles() {
         agentConflictBar.isHidden = true
         agentConflictBar.onUpdate = { [weak store] in
@@ -275,7 +275,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         let signature = [
             target.gitRevision, target.additions, target.deletions, target.changedFiles,
             target.isMain ? project.uncommittedCount : target.uncommittedCount ?? -1, target.isMerged ? 1 : 0,
-            // A carry or a check of the agent files changes what AGENT FILES lists.
+            // A carry or a check of the agent files changes what SYNCED FILES lists.
             target.syncsAgentFiles ? 1 : 0, target.agentFileConflicts.count,
         ]
         if reloadSignature.isEmpty {

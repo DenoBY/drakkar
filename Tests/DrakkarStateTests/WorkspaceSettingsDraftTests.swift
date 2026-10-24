@@ -83,11 +83,45 @@ struct WorkspaceSettingsDraftTests {
     @Test("An edit of the copy list leaves the commands unedited, so Allow stays possible")
     func copyEditKeepsCommands() {
         var draft = WorkspaceSettingsDraft(Self.drakkar())
-        draft.copy.append("vendor/")
+        draft.addRow("vendor/", mode: .copied)
         #expect(draft.isEdited)
         #expect(!draft.areCommandsEdited)
         draft.teardown = "make down"
         #expect(draft.areCommandsEdited)
+    }
+
+    @Test("A preset synced without a line becomes one when its mode changes; removed, it is remembered until added")
+    func presetLines() {
+        var draft = WorkspaceSettingsDraft(Self.drakkar())
+        #expect(draft.row(".claude/") == CopyRow(path: ".claude", mode: .synced))
+        #expect(draft.row("vendor/") == nil)
+
+        draft.setMode(.copied, of: ".claude")
+        #expect(draft.rows == [CopyRow(path: ".env", mode: .copied), CopyRow(path: ".claude", mode: .copied)])
+        #expect(draft.list.syncedRoots == ["CLAUDE.md", "CLAUDE.local.md"])
+        #expect(draft.isEdited)
+
+        draft.removeRow("CLAUDE.md")
+        draft.removeRow(".claude")
+        #expect(draft.removedPresets == ["CLAUDE.md", ".claude"])
+        #expect(draft.list.syncedRoots == ["CLAUDE.local.md"])
+        #expect(draft.row("CLAUDE.md") == nil)
+
+        draft.addRow("CLAUDE.md", mode: .synced)
+        #expect(draft.removedPresets == [".claude"])
+        #expect(draft.list.syncedRoots == ["CLAUDE.md", "CLAUDE.local.md"])
+    }
+
+    @Test("A copied folder switched to synced is one path; back to copied it keeps it")
+    func switchesMode() {
+        var draft = WorkspaceSettingsDraft(Self.drakkar())
+        draft.addRow("docs/notes/", mode: .copied)
+        draft.setMode(.synced, of: "docs/notes/")
+        #expect(draft.list.synced == ["docs/notes"])
+        #expect(draft.copy == [".env"])
+        draft.setMode(.copied, of: "docs/notes")
+        #expect(draft.copy == [".env", "docs/notes"])
+        #expect(draft.list.synced.isEmpty)
     }
 
     @Test("Saved in Drakkar changed elsewhere keeps the fields typed and takes the others")

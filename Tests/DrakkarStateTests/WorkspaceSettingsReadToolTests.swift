@@ -63,7 +63,7 @@ struct WorkspaceSettingsReadToolTests {
 
     // MARK: - workspace_settings
 
-    @Test("On this Mac: the commands, the copy list as applied, what Drakkar brings itself and the guide")
+    @Test("On this Mac: the commands, the copy list with its modes and presets, what Drakkar brings itself, the guide")
     func thisMac() async throws {
         let fixture = try await fixture { disk in
             try disk.write(".gitignore", "CLAUDE.md\n", in: disk.repo())
@@ -71,15 +71,30 @@ struct WorkspaceSettingsReadToolTests {
             try disk.write("CLAUDE.md", "rules\n", in: disk.repo())
         }
         setUp(fixture, setup: "echo ok", teardown: "echo bye", copy: [".env", "CLAUDE.md", "vendor/"])
+        fixture.project.updatePreferences { entry in
+            entry.syncPaths = ["CLAUDE.md", "notes"]
+            entry.removedPresets = ["CLAUDE.local.md"]
+        }
         let answer = try await fixture.read()
         let settings = try #require(answer["settings"])
         #expect(settings["stored_in"]?.stringValue?.hasPrefix("This Mac") == true)
         #expect(settings["setup"] == "echo ok" && settings["teardown"] == "echo bye")
-        #expect(settings["copy"] == [".env", "vendor/"])
+        #expect(
+            settings["copy"] == [
+                ["path": "CLAUDE.md", "mode": "synced"],
+                [
+                    "path": "notes", "mode": "synced",
+                    "note": "git does not ignore it here, so new workspaces do not sync it",
+                ],
+                ["path": ".env", "mode": "copied"], ["path": "vendor/", "mode": "copied"],
+            ]
+        )
+        let presets = settings["presets"]?.arrayValue ?? []
+        #expect(presets.map { $0["path"] } == [".claude", "CLAUDE.local.md"])
+        #expect(presets.first?["state"]?.stringValue?.hasPrefix("synced without an entry") == true)
+        #expect(presets.last?["state"]?.stringValue?.hasPrefix("removed by the user") == true)
         #expect(settings["copy_read_from"] == "this Mac")
-        #expect(settings["copy_left_out"]?.stringValue?.hasPrefix("CLAUDE.md: Drakkar brings these itself") == true)
-        let brought = settings["brought_by_drakkar"]?.arrayValue?.compactMap(\.stringValue) ?? []
-        #expect(brought.contains { $0.hasPrefix("CLAUDE.md: an agent file git ignores") }, "\(brought)")
+        #expect(settings["brought_by_drakkar"] == [])
         #expect(settings["commands"] == "the user's own: they run without asking")
         #expect(settings["waiting_for_allow"] == nil)
         #expect(answer["workspaces"] == [])

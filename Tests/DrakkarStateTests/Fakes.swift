@@ -624,7 +624,7 @@ final class FakeSleepGuard: SleepGuard, Sendable {
 struct FakeWorkspaceFiles: WorkspaceFileTools {
     var entries: [NotCopiedEntry] = []
 
-    func ignoredAgentRoots(in project: URL) async -> Set<String> { [] }
+    func ignoredPaths(_ paths: [String], in project: URL) async -> Set<String> { [] }
 
     func notCopied(in project: URL, copy: [String]) async -> [NotCopiedEntry] { entries }
 

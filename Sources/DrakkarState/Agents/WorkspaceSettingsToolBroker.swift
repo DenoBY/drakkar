@@ -10,8 +10,9 @@ import Foundation
 /// to ``ProjectPreferences/pendingCommands``, each on its own, while one the agent left out or sent as
 /// the user's text stays the user's; in `.drakkar/workspace.json` they run only once approved,
 /// as the file's always do; either way they wait for Allow in Workspace settings. The copy list applies
-/// at once, without the agent roots git ignores, which the agent files bring, and without `.drakkar/`,
-/// which Drakkar keeps out of git or not and brings itself; the answer's note says which. Each save is remembered
+/// at once, its copied and synced lines alike; a preset the agent does not name keeps its mode. A synced
+/// line git does not ignore is not saved, nor is `.drakkar/`, which Drakkar keeps out of git or not and
+/// brings itself; the answer names them. Each save is remembered
 /// for Undo and shown as a notice, unless Workspace settings of the project are open and show it.
 ///
 /// `workspace_settings` reads the settings, the last runs and the guide and changes nothing;
@@ -75,12 +76,17 @@ final class WorkspaceSettingsToolBroker {
     {
         var arguments = arguments
         var dropped: [String] = []
+        var notSynced: [String] = []
         if case .set(let patterns) = arguments.copy {
-            let ignored = await app.services.workspaceFiles.ignoredAgentRoots(in: caller.root)
-            dropped = patterns.filter {
-                Self.isAgentFile($0, ignored: ignored) || WorkspaceConfig.namesDrakkarFolder($0)
-            }
-            arguments.copy = .set(patterns.filter { !dropped.contains($0) })
+            dropped = (patterns + arguments.synced).filter(WorkspaceConfig.namesDrakkarFolder)
+            let candidates = arguments.synced.filter { !WorkspaceConfig.namesDrakkarFolder($0) }
+            let ignored = await app.services.workspaceFiles.ignoredPaths(
+                candidates.filter(WorkspaceCopyList.namesOnePath),
+                in: caller.root
+            )
+            notSynced = candidates.filter { !WorkspaceCopyList.namesOnePath($0) || !ignored.contains($0) }
+            arguments.copy = .set(patterns.filter { !WorkspaceConfig.namesDrakkarFolder($0) })
+            arguments.synced = candidates.filter { !notSynced.contains($0) }
         }
         let saved: Saved
         let folderNote: String?
@@ -102,6 +108,13 @@ final class WorkspaceSettingsToolBroker {
         let note = [saved.note, folderNote].compactMap(\.self).joined(separator: " ")
         var json: [String: LSPAny] = ["note": .string(note)]
         if !dropped.isEmpty { json["dropped"] = .array(dropped.map(LSPAny.string)) }
+        if !notSynced.isEmpty {
+            json["not_synced"] = .array(
+                notSynced.map { path in
+                    .object(["path": .string(path), "reason": .string(Self.notSyncedReason(path))])
+                }
+            )
+        }
         if let undo = saved.undo {
             caller.project.workspaceConfigRevision += 1
             let change = app.rememberWorkspaceSettings(undo, in: caller.root)
@@ -112,7 +125,7 @@ final class WorkspaceSettingsToolBroker {
 
     /// Saves in the preferences: each command the agent changed waits in
     /// ``ProjectPreferences/pendingCommands``, beside the user's own, which stay as they are; the copy
-    /// list replaces the user's.
+    /// list replaces the user's, presets it does not name aside.
     private func saveOnThisMac(_ arguments: WorkspaceSettingsArguments, app: AppStore, for caller: Caller) -> Saved {
         let before = app.preferences(for: caller.root)
         var after = before
@@ -135,8 +148,15 @@ final class WorkspaceSettingsToolBroker {
                 ? after.pendingCommands?.without([command])
                 : .waiting(command, as: text, by: .agent(caller.agent), besides: after.pendingCommands)
         }
-        if case .set(let copy) = arguments.copy {
-            after.copyPaths = copy == WorkspaceConfig.defaultCopy ? nil : copy
+        if case .set(let copied) = arguments.copy {
+            let list = WorkspaceCopyList(
+                stored: before.copyPaths ?? WorkspaceConfig.defaultCopy,
+                sync: before.syncPaths,
+                removedPresets: before.removedPresets
+            ).replacingLines(copied: copied, synced: arguments.synced)
+            after.copyPaths = list.copied == WorkspaceConfig.defaultCopy ? nil : list.copied
+            after.syncPaths = list.synced
+            after.removedPresets = list.removedPresets
         }
         caller.project.updatePreferences { $0 = after }
         let previous = WorkspaceSettingsFields(before)
@@ -161,15 +181,30 @@ final class WorkspaceSettingsToolBroker {
         // A command the file already has, newline aside, stays as written: its approval still holds.
         let setup = Self.change(arguments.setup, of: config.setup)
         let teardown = Self.change(arguments.teardown, of: config.teardown)
-        var copy = arguments.copy
-        if case .set(let patterns) = copy, patterns == config.copy { copy = .unchanged }
-        if setup == .unchanged, teardown == .unchanged, copy == .unchanged {
+        var copy = WorkspaceConfigChange<[String]>.unchanged
+        var sync = WorkspaceConfigChange<[String]>.unchanged
+        var removed = WorkspaceConfigChange<[String]>.unchanged
+        if case .set(let copied) = arguments.copy {
+            let list = WorkspaceCopyList(
+                stored: config.copy ?? [],
+                sync: config.sync,
+                removedPresets: config.removedPresets
+            ).replacingLines(copied: copied, synced: arguments.synced)
+            if list.copied != config.copy { copy = .set(list.copied) }
+            if list.synced != config.sync { sync = .set(list.synced) }
+            if list.removedPresets != (config.removedPresets ?? []) {
+                removed = list.removedPresets.isEmpty ? .clear : .set(list.removedPresets)
+            }
+        }
+        if setup == .unchanged, teardown == .unchanged, copy == .unchanged, sync == .unchanged, removed == .unchanged {
             return Saved(undo: nil, note: Self.unchanged)
         }
         let written = try await WorkspaceFiles.replaceConfig(
             setup: setup,
             teardown: teardown,
             copy: copy,
+            sync: sync,
+            removedPresets: removed,
             in: caller.root,
             expecting: bytes
         )
@@ -225,9 +260,12 @@ final class WorkspaceSettingsToolBroker {
         )
     }
 
-    /// True when `pattern` names an agent root git ignores: the agent files bring it into every copy.
-    static func isAgentFile(_ pattern: String, ignored: Set<String>) -> Bool {
-        AgentFileSet.all.contains { files in files.agentRoot(ofPattern: pattern).map(ignored.contains) == true }
+    /// Why the synced line `path` was not saved.
+    private static func notSyncedReason(_ path: String) -> String {
+        guard WorkspaceCopyList.namesOnePath(path) else {
+            return "Only one path can be synced, not a pattern; send it as a string to copy it."
+        }
+        return "Add \(path) to .gitignore to sync it."
     }
 
     /// The command `change` leaves of `current`, both normalized.

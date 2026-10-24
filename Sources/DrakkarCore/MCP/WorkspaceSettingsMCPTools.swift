@@ -23,7 +23,7 @@ package enum WorkspaceSettingsMCPTools {
                 name: saveWorkspaceSettings,
                 description: "Save this project's Drakkar workspace settings: the setup command run in each new "
                     + "workspace, the teardown command run a couple of minutes after a workspace is deleted, and the "
-                    + "list of untracked files and folders copied into new workspaces and agent copies. Use only when "
+                    + "list of untracked files and folders new workspaces and agent copies get. Use only when "
                     + "the user asks you, the agent, to set up workspaces for this project, or Drakkar's workspace "
                     + "setup request does. Saves where the project keeps its workspace settings: on this Mac or in "
                     + ".drakkar/workspace.json. The copy list applies at once; setup and teardown wait for the "
@@ -47,13 +47,28 @@ package enum WorkspaceSettingsMCPTools {
                         ],
                         "copy": [
                             "type": "array",
-                            "items": ["type": "string"],
+                            "items": [
+                                "anyOf": [
+                                    ["type": "string"],
+                                    [
+                                        "type": "object",
+                                        "properties": [
+                                            "path": ["type": "string"],
+                                            "mode": ["type": "string", "enum": ["copied", "synced"]],
+                                        ],
+                                        "required": ["path", "mode"],
+                                        "additionalProperties": false,
+                                    ],
+                                ]
+                            ],
                             "description": .string(
-                                "The whole copy list, replacing the current one: gitignore patterns relative to "
-                                    + "the project root, such as `.env*` or `vendor/`. CLAUDE.md, .claude/ and "
-                                    + "CLAUDE.local.md that git ignores are left out: Drakkar brings them itself. "
-                                    + "So is .drakkar/. .claude/settings.local.json is not among them: only the copy list brings it, "
-                                    + "so keep it in the list."
+                                "The whole copy list, replacing its copied and synced entries: paths relative to "
+                                    + "the project root. A string is copied and may be a gitignore pattern, such as "
+                                    + "`.env*` or `vendor/`; an object gives the mode: {\"path\": \"notes/\", "
+                                    + "\"mode\": \"synced\"} (or \"copied\"). CLAUDE.md, .claude and "
+                                    + "CLAUDE.local.md you leave out keep their mode. A synced entry Drakkar cannot "
+                                    + "sync is not saved, and the answer names it. .drakkar/ is left out: Drakkar "
+                                    + "brings it itself."
                             ),
                         ],
                     ],
@@ -63,8 +78,9 @@ package enum WorkspaceSettingsMCPTools {
             MCPTool(
                 name: workspaceSettings,
                 description: "Read-only: this project's Drakkar workspace settings as Drakkar applies them (where "
-                    + "they are stored, setup, teardown, the copy list, what Drakkar brings into workspaces itself, "
-                    + "commands waiting for the user's Allow), the last setup and teardown run of each workspace "
+                    + "they are stored, setup, teardown, the copy list with each entry's mode, CLAUDE.md, .claude and "
+                    + "CLAUDE.local.md synced without an entry or removed, what Drakkar brings into workspaces itself, commands waiting for "
+                    + "the user's Allow), the last setup and teardown run of each workspace "
                     + "(outcome, duration, the end of the output) and the guide to a good setup. Use when the user "
                     + "asks you, the agent, to check, review or diagnose the workspace setup. It changes nothing: "
                     + "tell the user what you would change before you fix it with save_workspace_settings or by "
@@ -103,17 +119,22 @@ package struct WorkspaceSettingsArguments: Sendable, Hashable {
     package var setup: WorkspaceConfigChange<String>
     /// The teardown command, normalized as Drakkar keeps commands.
     package var teardown: WorkspaceConfigChange<String>
-    /// The new copy list, trimmed, without repeats; never `.clear`.
+    /// The new copied lines, trimmed, without repeats; never `.clear`.
     package var copy: WorkspaceConfigChange<[String]>
+    /// The new synced lines, normalized, without repeats: sent with `copy` as `{"path", "mode":
+    /// "synced"}`; empty when `copy` is `.unchanged`.
+    package var synced: [String]
 
     package init(
         setup: WorkspaceConfigChange<String> = .unchanged,
         teardown: WorkspaceConfigChange<String> = .unchanged,
-        copy: WorkspaceConfigChange<[String]> = .unchanged
+        copy: WorkspaceConfigChange<[String]> = .unchanged,
+        synced: [String] = []
     ) {
         self.setup = setup
         self.teardown = teardown
         self.copy = copy
+        self.synced = synced
     }
 
     /// What is wrong with the arguments, in one sentence for the agent.
@@ -137,10 +158,12 @@ package struct WorkspaceSettingsArguments: Sendable, Hashable {
             return .failure(ParseError("`\(unknown)` is not a workspace setting: pass setup, teardown or copy."))
         }
         do {
+            let list = try copyList(arguments["copy"])
             let parsed = WorkspaceSettingsArguments(
                 setup: try command("setup", in: arguments),
                 teardown: try command("teardown", in: arguments),
-                copy: try copyList(arguments["copy"])
+                copy: list.map { .set($0.copied) } ?? .unchanged,
+                synced: list?.synced ?? []
             )
             if parsed == WorkspaceSettingsArguments() {
                 return .failure(ParseError("Pass at least one of setup, teardown or copy."))
@@ -159,19 +182,40 @@ package struct WorkspaceSettingsArguments: Sendable, Hashable {
         return WorkspaceConfig.normalizedCommand(text).map { .set($0) } ?? .clear
     }
 
-    private static func copyList(_ value: LSPAny?) throws(ParseError) -> WorkspaceConfigChange<[String]> {
-        guard let value, !value.isNull else { return .unchanged }
+    /// The copied and synced lines of `copy`; `nil` when it is left out.
+    private static func copyList(_ value: LSPAny?) throws(ParseError) -> (copied: [String], synced: [String])? {
+        guard let value, !value.isNull else { return nil }
         guard let items = value.arrayValue else {
             throw ParseError("`copy` must be an array of patterns, such as [\".env*\", \"vendor/\"].")
         }
-        var patterns: [String] = []
+        var copied: [String] = []
+        var synced: [String] = []
         for (index, item) in items.enumerated() {
-            guard let text = item.stringValue else { throw ParseError("copy[\(index)] must be a string.") }
+            let (text, mode) = try entry(item, place: "copy[\(index)]")
             let pattern = text.trimmingCharacters(in: .whitespacesAndNewlines)
             try check(pattern, place: "copy[\(index)]")
-            if !patterns.contains(pattern) { patterns.append(pattern) }
+            switch mode {
+            case .copied:
+                if !copied.contains(pattern) { copied.append(pattern) }
+            case .synced:
+                let path = WorkspaceCopyList.normalizedPath(pattern)
+                if !synced.contains(path) { synced.append(path) }
+            }
         }
-        return .set(patterns)
+        return (copied, synced)
+    }
+
+    /// The path and mode of one entry of `copy`: a string is copied.
+    private static func entry(_ item: LSPAny, place: String) throws(ParseError) -> (String, CopyMode) {
+        if let text = item.stringValue { return (text, .copied) }
+        let shape = "\(place) must be a string or {\"path\": \"…\", \"mode\": \"copied\" or \"synced\"}."
+        guard let object = item.objectValue, Set(object.keys).isSubset(of: ["path", "mode"]),
+            let path = object["path"]?.stringValue
+        else { throw ParseError(shape) }
+        guard let mode = object["mode"]?.stringValue.flatMap(CopyMode.init(rawValue:)) else {
+            throw ParseError(shape)
+        }
+        return (path, mode)
     }
 
     private static func check(_ pattern: String, place: String) throws(ParseError) {

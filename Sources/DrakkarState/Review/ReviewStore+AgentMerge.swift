@@ -65,7 +65,7 @@ extension ConflictFile {
     /// `src/a.swift (2 conflicts)`, `CLAUDE.md (agent file)`: how the conflict notice and the agent's
     /// answer list it.
     var label: String {
-        if isAgentFile { return "\(path) (agent file)" }
+        if isAgentFile { return "\(path) (synced file)" }
         guard let conflicts else { return path }
         return "\(path) (" + ReviewNaming.plural(conflicts, "conflict", "conflicts") + ")"
     }
@@ -346,7 +346,7 @@ extension ReviewStore {
         let agentFiles = conflict.files.filter(\.isAgentFile).map(\.path)
         // With code conflicts too nothing changes: the agent merges the target in first, then asks again.
         if !agentFiles.isEmpty, !conflict.files.contains(where: { !$0.isAgentFile }) {
-            report.markers = await joinIntoWorkspace(agentFiles, of: conflict.workspace)
+            report.markers = await joinIntoWorkspace(agentFiles, of: conflict.workspace) ?? []
         }
         notice = .failure(
             title: "Not merged: \(conflict.workspace.name) can’t merge cleanly into \(conflict.target)",
@@ -369,9 +369,9 @@ extension ReviewStore {
             await project.uncarriedAgentFiles(of: workspace).keepsCopy || !workspace.agentFileConflicts.isEmpty
         {
             guard let carry = await project.carryAgentFiles(of: workspace, .toBase) else {
-                var reason = "Its agent files were not carried."
+                var reason = "Its synced files were not carried."
                 if case .failure(_, let detail)? = project.notice {
-                    reason = "Its agent files were not carried: \(detail)"
+                    reason = "Its synced files were not carried: \(detail)"
                 }
                 report.outcome = .refused(reason)
                 return report
@@ -505,20 +505,19 @@ extension ReviewStore {
         let open = workspace.agentFileConflicts.filter { $0.direction == .toBase }
         guard !open.isEmpty else { return }
         report.notCarried = open
-        report.markers = await joinIntoWorkspace(
-            open.filter { $0.reason == .bothChanged }.map(\.path),
-            of: workspace
-        )
+        report.markers =
+            await joinIntoWorkspace(open.filter { $0.reason == .bothChanged }.map(\.path), of: workspace) ?? []
     }
 
     /// Brings the target's lines of the text files among `paths` into the workspace between conflict
     /// markers, as Update project does.
     ///
-    /// - Returns: The files that got them.
-    private func joinIntoWorkspace(_ paths: [String], of workspace: WorkspaceModel) async -> [String] {
-        guard let project else { return [] }
+    /// - Returns: The files that got them; `nil` when the join did not run, with the project's notice of
+    ///   why when it failed.
+    func joinIntoWorkspace(_ paths: [String], of workspace: WorkspaceModel) async -> [String]? {
+        guard let project else { return nil }
         let joinable = await project.joinableAgentFiles(paths, of: workspace)
-        guard let open = await project.joinAgentFilesIntoCopy(joinable, of: workspace) else { return [] }
+        guard let open = await project.joinAgentFilesIntoCopy(joinable, of: workspace) else { return nil }
         let left = Set(open.map(\.path))
         return joinable.filter { !left.contains($0) }
     }

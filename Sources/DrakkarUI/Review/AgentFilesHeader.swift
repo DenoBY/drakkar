@@ -2,11 +2,11 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// The row of AGENT FILES in Review's sidebar: chevron, `AGENT FILES 5`, a red dot with the number of files
-/// not carried or not read while the section is closed, and Carry agent files on the right, `Carry` when the
+/// The row of SYNCED FILES in Review's sidebar: chevron, `SYNCED FILES 5`, a red dot with the number of files
+/// not carried or not read while the section is closed, and Carry synced files on the right, `Carry` when the
 /// row is narrow.
 ///
-/// When the agent files could not be compared at all, the row is `AGENT FILES` and a red dot with
+/// When the agent files could not be compared at all, the row is `SYNCED FILES` and a red dot with
 /// `could not be read` where Carry goes: no chevron, no count, nothing to open.
 ///
 /// A click on the row opens or closes the section and puts the keyboard here, between CHANGED FILES above
@@ -14,7 +14,7 @@ import DrakkarState
 package final class AgentFilesHeader: Surface {
     /// The row was clicked, or → or Return asked to open it: the owner opens or closes the section.
     var onFold: ((Bool) -> Void)?
-    /// Carry agent files.
+    /// Carry synced files.
     var onCarry: (() -> Void)?
     /// ↑ or ↓ leaves the row: the owner moves the keyboard into the section past that edge.
     var onLeave: ((TreeEdge) -> Void)?
@@ -35,7 +35,7 @@ package final class AgentFilesHeader: Surface {
     private var fileCount = 0
     private var notCarried = 0
     private let chevron = IconView(.chevronRight, size: ReviewMetrics.chevron, color: Theme.Color.textMuted)
-    private let title = TextLabel("AGENT FILES", style: DesignTokens.Text.labelCaps, color: Theme.Color.textMuted)
+    private let title = TextLabel("SYNCED FILES", style: DesignTokens.Text.labelCaps, color: Theme.Color.textMuted)
     private let count = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let conflictDot = Surface(background: Theme.Color.statusError, cornerRadius: ReviewMetrics.conflictDot / 2)
     private let conflictCount = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.statusError)
@@ -47,7 +47,7 @@ package final class AgentFilesHeader: Surface {
     )
     /// The width of the link with its whole title, measured once.
     private let carryWidth: CGFloat
-    private static let carryTitle = "Carry agent files"
+    private static let carryTitle = "Carry synced files"
     private static let shortCarryTitle = "Carry"
 
     init() {
@@ -60,7 +60,7 @@ package final class AgentFilesHeader: Surface {
         failure.isHidden = true
         showsPointingHand = true
         setAccessibilityRole(.button)
-        setAccessibilityLabel("Agent files")
+        setAccessibilityLabel("Synced files")
         show(count: 0, conflicts: 0, isOpen: false)
     }
 
@@ -90,7 +90,7 @@ package final class AgentFilesHeader: Surface {
         conflictDot.isHidden = marked.isEmpty
         conflictCount.isHidden = marked.isEmpty
         chevron.icon = isOpen ? .chevronDown : .chevronRight
-        setAccessibilityLabel("Agent files")
+        setAccessibilityLabel("Synced files")
         setAccessibilityValue(isOpen ? "open" : "closed")
         updateFold()
         needsLayout = true
@@ -106,7 +106,7 @@ package final class AgentFilesHeader: Surface {
         [count, conflictCount, carry].forEach { $0.isHidden = true }
         conflictDot.isHidden = false
         failure.isHidden = false
-        setAccessibilityLabel("Agent files could not be read")
+        setAccessibilityLabel("Synced files could not be read")
         setAccessibilityValue(nil)
         updateFold()
         needsLayout = true
@@ -154,7 +154,7 @@ package final class AgentFilesHeader: Surface {
         place(carry, x: right - width, height: height, width: width)
     }
 
-    /// `AGENT FILES` right under CHANGED FILES with no chevron's room, the red dot and `could not be read`
+    /// `SYNCED FILES` right under CHANGED FILES with no chevron's room, the red dot and `could not be read`
     /// at the right edge.
     private func layoutFailed() {
         let height = bounds.height

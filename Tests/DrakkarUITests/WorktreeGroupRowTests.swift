@@ -38,9 +38,9 @@ struct WorktreeGroupRowTests {
     func agentFilesOnly() {
         let view = CopyStateView()
         view.show(.agentFiles(2))
-        #expect(view.spokenWord == "2 agent files")
+        #expect(view.spokenWord == "2 synced files")
         view.show(.agentFiles(1))
-        #expect(view.spokenWord == "1 agent file")
+        #expect(view.spokenWord == "1 synced file")
         view.show(.state(.unmerged(additions: 5, deletions: 1)))
         #expect(view.spokenWord == "+5 −1  unmerged")
         view.show(.state(.unmerged(additions: 0, deletions: 0)))
@@ -107,14 +107,14 @@ struct CleanCopiesStayingTests {
 
     @Test("A copy kept by agent files reads 2 agent files; after code, · 2 agent files; without them as before")
     func agentFiles() {
-        #expect(words(0, 0, agentFiles: 2) == "2 agent files")
-        #expect(words(0, 0, agentFiles: 1) == "1 agent file")
-        #expect(words(5, 1, agentFiles: 2) == "+5 −1 · 2 agent files")
-        #expect(words(0, 0, uncommitted: 3, agentFiles: 1) == "3 files · 1 agent file")
+        #expect(words(0, 0, agentFiles: 2) == "2 synced files")
+        #expect(words(0, 0, agentFiles: 1) == "1 synced file")
+        #expect(words(5, 1, agentFiles: 2) == "+5 −1 · 2 synced files")
+        #expect(words(0, 0, uncommitted: 3, agentFiles: 1) == "3 files · 1 synced file")
         #expect(words(5, 1, agentFiles: 0) == "+5 −1")
         #expect(words(0, 0, commits: 1, agentFiles: 0) == "1 commit")
         #expect(words(0, 0, agentFiles: 0) == "")
-        #expect(words(0, 0, agentFiles: nil) == "agent files could not be read")
-        #expect(words(5, 1, agentFiles: nil) == "+5 −1 · agent files could not be read")
+        #expect(words(0, 0, agentFiles: nil) == "synced files could not be read")
+        #expect(words(5, 1, agentFiles: nil) == "+5 −1 · synced files could not be read")
     }
 }

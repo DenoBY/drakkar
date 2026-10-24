@@ -365,7 +365,7 @@ private final class Presenter {
                 detail: Self.mergedDetail(commits: commits, files: files, deleted: deleted, later: later, stash: stash),
                 links: (undoLink.map { [$0] } ?? []) + [gitLog],
                 // The agent files the merge carried; none, no line.
-                footnote: agentFiles > 0 ? "Agent files updated: \(agentFiles)" : nil
+                footnote: agentFiles > 0 ? "Synced files updated: \(agentFiles)" : nil
             )
             if undo != nil {
                 view.pausesOnHover = true
@@ -407,7 +407,7 @@ private final class Presenter {
         }
     }
 
-    /// `Merged; ws-2 kept` with what was not carried, and Open in Review: AGENT FILES of the workspace
+    /// `Merged; ws-2 kept` with what was not carried, and Open in Review: SYNCED FILES of the workspace
     /// lists those files and carries them.
     private static func keptAgentFilesNotice(
         title: String,

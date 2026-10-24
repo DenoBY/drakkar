@@ -62,3 +62,24 @@ package final class MenuClickView: NSView {
         open?(window, event.locationInWindow)
     }
 }
+
+/// The AppKit view under a SwiftUI control (``MenuAnchor``), for a ``PopupMenu`` to open under it.
+@MainActor
+final class MenuAnchorBox {
+    weak var view: NSView?
+}
+
+/// Lays an empty AppKit view under a SwiftUI control and keeps it in `box`.
+struct MenuAnchor: NSViewRepresentable {
+    var box: MenuAnchorBox
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        box.view = view
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        box.view = view
+    }
+}

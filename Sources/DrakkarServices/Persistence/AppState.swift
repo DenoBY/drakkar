@@ -130,6 +130,11 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
     package var teardownCommand: String?
     /// Patterns of untracked files copied into a new workspace, `nil` for the defaults.
     package var copyPaths: [String]?
+    /// Paths synced into new workspaces (``CopyMode/synced``); `nil` for settings kept before lines had
+    /// modes, read as ``WorkspaceCopyList/init(stored:sync:removedPresets:)`` says.
+    package var syncPaths: [String]?
+    /// Presets the user removed from the copy list (``SyncPreset``), never synced again on their own.
+    package var removedPresets: [String]
     /// A setup or teardown the user did not type, or both, waiting for Allow; while there each stands in
     /// for ``setupCommand`` or ``teardownCommand`` and the pair runs only once approved.
     package var pendingCommands: PendingWorkspaceCommands?
@@ -180,7 +185,8 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
     // The hash-only `approvedCommandHashes` and `skippedCommandHashes` of earlier builds are not read:
     // a hash cannot show which text was approved, so those commands are asked about again.
     private enum CodingKeys: String, CodingKey {
-        case root, setupCommand, teardownCommand, copyPaths, approvedCommands, skippedCommands
+        case root, setupCommand, teardownCommand, copyPaths, syncPaths, removedPresets, approvedCommands
+        case skippedCommands
         case workspaceNames, favouriteSessions, favouritesOnly, lastBranchType, hideSharedDatabaseWarning, flow
         case languageServersAllowed, favouriteBranches, unstarredBranches
         case pendingCommands, commandsCheckScripts, workspaceSetupAnswered, drakkarFolderKeptLocal
@@ -191,6 +197,8 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
         setupCommand: String? = nil,
         teardownCommand: String? = nil,
         copyPaths: [String]? = nil,
+        syncPaths: [String]? = nil,
+        removedPresets: [String] = [],
         pendingCommands: PendingWorkspaceCommands? = nil,
         commandsCheckScripts: Bool = false,
         workspaceSetupAnswered: Bool = false,
@@ -211,6 +219,8 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
         self.setupCommand = setupCommand
         self.teardownCommand = teardownCommand
         self.copyPaths = copyPaths
+        self.syncPaths = syncPaths
+        self.removedPresets = removedPresets
         self.pendingCommands = pendingCommands
         self.commandsCheckScripts = commandsCheckScripts
         self.workspaceSetupAnswered = workspaceSetupAnswered
@@ -235,6 +245,8 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
         // Workspace settings are easy to enter again: a bad value drops one, not the project's entry.
         teardownCommand = try? container.decodeIfPresent(String.self, forKey: .teardownCommand)
         copyPaths = try? container.decodeIfPresent([String].self, forKey: .copyPaths)
+        syncPaths = try? container.decodeIfPresent([String].self, forKey: .syncPaths)
+        removedPresets = (try? container.decodeIfPresent([String].self, forKey: .removedPresets)) ?? []
         // Unreadable, the commands waiting for Allow are gone and the user's own run: nothing runs
         // that the user did not type or allow.
         pendingCommands = try? container.decodeIfPresent(PendingWorkspaceCommands.self, forKey: .pendingCommands)
@@ -267,7 +279,8 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
 
     /// True when there is nothing to keep.
     package var isEmpty: Bool {
-        setupCommand == nil && teardownCommand == nil && copyPaths == nil && pendingCommands == nil
+        setupCommand == nil && teardownCommand == nil && copyPaths == nil && syncPaths == nil
+            && removedPresets.isEmpty && pendingCommands == nil
             && !commandsCheckScripts && !workspaceSetupAnswered && approvedCommands.isEmpty
             && skippedCommands.isEmpty && workspaceNames.isEmpty && favouriteSessions.isEmpty && !favouritesOnly
             && lastBranchType == nil && !hideSharedDatabaseWarning && flow == nil && !languageServersAllowed

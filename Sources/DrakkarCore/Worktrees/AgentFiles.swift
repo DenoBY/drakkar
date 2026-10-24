@@ -6,7 +6,7 @@ import Foundation
 package struct AgentFileSet: Sendable, Hashable {
     /// The agent the files belong to, such as `claude`.
     package var agent: String
-    /// Top-level files and folders, relative to the checkout: `CLAUDE.md`, `.claude`, `CLAUDE.local.md`.
+    /// Files and folders relative to the checkout, such as `CLAUDE.md`, `.claude`, `CLAUDE.local.md`.
     package var roots: [String]
     /// Paths inside the roots that stay where they are: never copied, compared or carried.
     package var neverCarried: [String]
@@ -45,11 +45,18 @@ package struct AgentFileSet: Sendable, Hashable {
     /// Bytes looked at for a NUL, as git does, to tell a binary file.
     package static let binaryProbe = 8000
 
-    /// True when `path`, relative to the checkout, is one the set carries.
+    /// The set with other roots, such as those a copy's record names: what is never carried stays.
+    package func with(roots: [String]) -> AgentFileSet {
+        var set = self
+        set.roots = roots
+        return set
+    }
+
+    /// True when `path`, relative to the checkout, is one the set carries: a root or inside one.
     package func carries(_ path: String) -> Bool {
         let components = path.split(separator: "/", omittingEmptySubsequences: false)
-        guard let first = components.first, roots.contains(String(first)) else { return false }
         guard components.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." }) else { return false }
+        guard roots.contains(where: { path == $0 || path.hasPrefix($0 + "/") }) else { return false }
         if let name = components.last, ignoredNames.contains(String(name)) { return false }
         return !neverCarried.contains { path == $0 || path.hasPrefix($0 + "/") }
     }

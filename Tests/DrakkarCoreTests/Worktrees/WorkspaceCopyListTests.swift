@@ -1,0 +1,115 @@
+import DrakkarCore
+import Foundation
+import Testing
+
+@Suite("Copy list with modes")
+struct WorkspaceCopyListTests {
+    @Test("Without a synced list, presets named in copy are synced lines, the defaults inside them stay copied")
+    func legacyList() {
+        let list = WorkspaceCopyList(
+            stored: [".env*", "CLAUDE.local.md", "/.claude/", "vendor/"],
+            sync: nil,
+            removedPresets: nil
+        )
+        #expect(list.copied == [".env*", "vendor/", ".claude/settings.local.json"])
+        #expect(list.synced == ["CLAUDE.local.md", ".claude"])
+        #expect(list.removedPresets.isEmpty)
+        #expect(list.syncedRoots == ["CLAUDE.local.md", ".claude", "CLAUDE.md"])
+    }
+
+    @Test("A project never set up syncs every preset and copies the defaults")
+    func defaults() {
+        let list = WorkspaceCopyList(stored: WorkspaceConfig.defaultCopy, sync: nil, removedPresets: nil)
+        #expect(list.copied == [".env*", ".claude/settings.local.json"])
+        #expect(list.synced.isEmpty)
+        #expect(list.implicitPresets.map(\.path) == ["CLAUDE.md", ".claude", "CLAUDE.local.md"])
+        #expect(list.implicitPresets.allSatisfy { $0.agent == "claude" })
+    }
+
+    @Test("With a synced list a preset in copy is copied, a removed one is not synced, the rest are")
+    func newList() {
+        let list = WorkspaceCopyList(
+            stored: [".env*", ".claude/"],
+            sync: ["/docs/private/", "notes"],
+            removedPresets: ["CLAUDE.local.md"]
+        )
+        #expect(list.copied == [".env*", ".claude/"])
+        #expect(list.synced == ["docs/private", "notes"])
+        #expect(list.syncedRoots == ["docs/private", "notes", "CLAUDE.md"])
+        #expect(
+            list.rows == [
+                CopyRow(path: "docs/private", mode: .synced), CopyRow(path: "notes", mode: .synced),
+                CopyRow(path: ".env*", mode: .copied), CopyRow(path: ".claude/", mode: .copied),
+            ]
+        )
+    }
+
+    @Test("A removed preset that is also a line, or no preset at all, is not kept as removed")
+    func removedOnlyPresets() {
+        let list = WorkspaceCopyList(
+            copied: ["CLAUDE.md"],
+            synced: [],
+            removedPresets: ["CLAUDE.md", "notes", ".claude/"]
+        )
+        #expect(list.removedPresets == [".claude"])
+        let both = WorkspaceCopyList(copied: [".claude/", ".env"], synced: [".claude"])
+        #expect(both.copied == [".env"] && both.synced == [".claude"])
+    }
+
+    @Test("An agent's list replaces the lines; a preset it does not name keeps its line or removal")
+    func replacingLines() {
+        let before = WorkspaceCopyList(copied: [".env", ".claude/"], synced: ["notes"], removedPresets: ["CLAUDE.md"])
+        let after = before.replacingLines(copied: ["vendor/"], synced: ["docs"])
+        #expect(after.copied == ["vendor/", ".claude/"])
+        #expect(after.synced == ["docs"])
+        #expect(after.removedPresets == ["CLAUDE.md"])
+
+        let named = before.replacingLines(copied: [], synced: ["CLAUDE.md", ".claude"])
+        #expect(named.copied.isEmpty)
+        #expect(named.synced == ["CLAUDE.md", ".claude"])
+        #expect(named.removedPresets.isEmpty)
+    }
+
+    @Test("Only one path can be synced: no glob, no negation, no step out")
+    func onePath() {
+        for line in ["notes", "/docs/private/", ".claude", "my notes.md"] {
+            #expect(WorkspaceCopyList.namesOnePath(line), "\(line)")
+        }
+        for line in ["*.md", "notes/**", "!notes", "a/../b", "", "/", "docs[12]"] {
+            #expect(!WorkspaceCopyList.namesOnePath(line), "\(line)")
+        }
+        #expect(WorkspaceCopyList.path("docs/private/plan.md", isIn: "docs/private"))
+        #expect(!WorkspaceCopyList.path("docs/privateer", isIn: "docs/private"))
+        #expect(SyncPreset.named("/.claude/")?.path == ".claude")
+        #expect(SyncPreset.named(".claude/skills") == nil)
+    }
+
+    @Test("Claude's set carries a nested root of a record; what it never carries stays out")
+    func nestedRoots() {
+        let set = AgentFileSet.claude.with(roots: ["docs/private", ".claude"])
+        #expect(set.carries("docs/private"))
+        #expect(set.carries("docs/private/plan.md"))
+        #expect(!set.carries("docs/readme.md"))
+        #expect(!set.carries("docs/privateer/x"))
+        #expect(!set.carries("CLAUDE.md"))
+        #expect(!set.carries(".claude/settings.local.json"))
+        #expect(!set.carries("docs/private/.DS_Store"))
+    }
+
+    @Test("The file's sync and removedPresets decode and encode; a file without them reads as before modes")
+    func configKeys() throws {
+        let json = #"{"copy": [".env"], "sync": ["notes"], "removedPresets": ["CLAUDE.md"]}"#
+        let config = try WorkspaceConfig.decode(Data(json.utf8))
+        #expect(config == WorkspaceConfig(copy: [".env"], sync: ["notes"], removedPresets: ["CLAUDE.md"]))
+        let encoded = try JSONEncoder().encode(config)
+        #expect(try WorkspaceConfig.decode(encoded) == config)
+
+        let legacy = try WorkspaceConfig.decode(Data(#"{"copy": ["CLAUDE.local.md"]}"#.utf8))
+        #expect(legacy.sync == nil && legacy.removedPresets == nil)
+        let object = try JSONSerialization.jsonObject(with: try JSONEncoder().encode(legacy)) as? [String: Any]
+        #expect(object?.keys.sorted() == ["copy"])
+        let wrong = try WorkspaceConfig.decode(Data(#"{"copy": [".env"], "sync": "notes"}"#.utf8))
+        #expect(wrong.copy == [".env"] && wrong.sync == nil)
+        #expect(!WorkspaceConfig.defaultCopy.contains("CLAUDE.local.md"))
+    }
+}

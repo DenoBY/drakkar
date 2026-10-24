@@ -506,7 +506,7 @@ final class DeleteDialog {
     }
 
     /// `⚠ 3 uncommitted files in ws-4: app/Auth.php, …   Review`, unsent notes first, agent-file edits
-    /// last: `⚠ 2 agent files in agent-7c02 not carried to ws-4: CLAUDE.md, .claude/skills/…   Review`.
+    /// last: `⚠ 2 synced files in agent-7c02 not carried to ws-4: CLAUDE.md, .claude/skills/…   Review`.
     private func lostRows() -> [NSView] {
         var rows: [NSView] = []
         let font = DesignTokens.Text.body.nsFont

@@ -4,7 +4,7 @@ import DrakkarCore
 /// Interface icons: SVG paths on a 24-point grid, drawn as strokes.
 package enum Icon: Sendable, CaseIterable {
     case sidebar, splitRight, splitDown, plus, minus, chevronDown, chevronRight, terminal, search, more
-    case folder, file, branch, star, commit, sessions, workspaces, review, close, merge, push, pullRequest
+    case folder, folderOpen, file, branch, star, commit, sessions, workspaces, review, close, merge, push, pullRequest
     case currentBranch, currentBranchFavourite
     case pencil, reveal, copy, trash, update, tag, at, newFile, link, code, note, check, rollback
     case locate, expandAll, collapseAll, moveToNewTab, moveToTab, swap, markdownEditor, preview
@@ -24,6 +24,7 @@ package enum Icon: Sendable, CaseIterable {
         case .search: "M18 11a7 7 0 1 1-14 0 7 7 0 0 1 14 0zm2 9-3.5-3.5"
         case .more: "M5 12h.01M12 12h.01M19 12h.01"
         case .folder: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"
+        case .folderOpen: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v1M3 7v10a2 2 0 0 0 2 2h12l4-8H8l-3 8"
         case .file: "M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5"
         case .branch: "M6 3v12M21 6a3 3 0 1 1-6 0 3 3 0 0 1 6 0M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0M18 9a9 9 0 0 1-9 9"
         // A price tag turned 45°, its hole at the top right: the top and right edges sit on pixel

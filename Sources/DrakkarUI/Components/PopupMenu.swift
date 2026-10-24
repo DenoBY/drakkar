@@ -26,6 +26,9 @@ private enum MenuMetrics {
     static let groupFont: Double = 13
     /// Icon in a header row.
     static let headerIcon: CGFloat = 12
+    /// The tag on the right of a row: `height: 18px; padding: 0 6px`.
+    static let tagHeight: CGFloat = 18
+    static let tagPadding: CGFloat = 6
     /// The key hint line at the bottom: 24 tall, 5 below the rows, reaching the menu's edges;
     /// `padding: 0 14px; gap: 14px`.
     static let hintsHeight: CGFloat = 24
@@ -68,6 +71,8 @@ package struct MenuItem {
     /// Note on the right in mono, coloured: `origin/main`, `in workspace ring-buffer`.
     package var note: String?
     package var noteColor: RGBA = Theme.Color.textMuted
+    /// A grey tag on the right, before the note: `claude` of a synced file Claude Code reads.
+    package var tag: String?
     /// A ✓ column after the note: `true` shows the check, `false` keeps its room so notes line up.
     package var tick: Bool?
     /// `›` at the far right: the row leads to more choices.
@@ -1062,6 +1067,7 @@ final class MenuRowView: Surface {
     private let titleDot: StatusDotView?
     private let detail: TextLabel?
     private let note: TextLabel?
+    private let tagView: MenuTagView?
     private let more: TextLabel?
     private let tick: TextLabel?
     /// The tooltip over the star.
@@ -1135,6 +1141,7 @@ final class MenuRowView: Surface {
                 color: item.key != nil ? quiet : disabled ?? item.noteColor
             )
         }
+        tagView = item.tag.map { MenuTagView($0, color: disabled ?? Theme.Color.textMuted) }
         more =
             item.showsMore
             ? TextLabel("›", style: DesignTokens.Text.body, color: disabled ?? Theme.Color.textMuted) : nil
@@ -1143,7 +1150,8 @@ final class MenuRowView: Surface {
         }
         super.init(cornerRadius: DesignTokens.Radius.sm)
         toolTip = item.hint
-        [disclosure, iconView, title, titleDot, detail, note, more, tick].compactMap(\.self).forEach(addSubview)
+        [disclosure, iconView, title, titleDot, detail, note, tagView, more, tick].compactMap(\.self)
+            .forEach(addSubview)
         background = isLit ? Theme.Color.surfaceSelected : nil
         showsPointingHand = item.isEnabled
         showStar()
@@ -1225,6 +1233,16 @@ final class MenuRowView: Surface {
         if let note {
             let width = min(note.fittingWidth, max(0, right - x - MenuMetrics.titleReserve))
             place(note, x: right - width, height: height, width: width)
+            right -= width + DesignTokens.Space.s8
+        }
+        if let tagView {
+            let width = tagView.fittingSize.width
+            tagView.frame = NSRect(
+                x: right - width,
+                y: ((height - MenuMetrics.tagHeight) / 2).rounded(),
+                width: width,
+                height: MenuMetrics.tagHeight
+            )
             right -= width + DesignTokens.Space.s8
         }
         layoutTitle(from: x, to: right, height: height)
@@ -1325,6 +1343,31 @@ extension MenuRowView: NSViewToolTipOwner {
         userData data: UnsafeMutableRawPointer?
     ) -> String {
         starTip
+    }
+}
+
+/// The grey tag of a menu row (``MenuItem/tag``).
+private final class MenuTagView: Surface {
+    private let label: TextLabel
+
+    init(_ text: String, color: RGBA) {
+        label = TextLabel(text, style: DesignTokens.Text.caption, color: color)
+        super.init(background: Theme.Color.borderDivider, cornerRadius: DesignTokens.Radius.xs)
+        addSubview(label)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    override var fittingSize: NSSize {
+        NSSize(width: label.fittingWidth + MenuMetrics.tagPadding * 2, height: MenuMetrics.tagHeight)
+    }
+
+    override func layout() {
+        super.layout()
+        place(label, x: MenuMetrics.tagPadding, height: bounds.height, width: label.fittingWidth)
     }
 }
 

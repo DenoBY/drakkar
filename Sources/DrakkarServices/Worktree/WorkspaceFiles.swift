@@ -194,7 +194,8 @@ package enum WorkspaceFiles {
         }
     }
 
-    /// Changes the setup, teardown and copy list of `.drakkar/workspace.json`, keeping every other key.
+    /// Changes the setup, teardown and copy list, both modes, of `.drakkar/workspace.json`, keeping every
+    /// other key.
     ///
     /// The file is replaced atomically, and only while it still holds the bytes the caller read: an edit
     /// made since wins. Drakkar's changes of the file run one at a time, so of two that read the same
@@ -204,6 +205,8 @@ package enum WorkspaceFiles {
     ///   - setup: What to do with the `setup` key.
     ///   - teardown: What to do with the `teardown` key.
     ///   - copy: What to do with the `copy` key.
+    ///   - sync: What to do with the `sync` key.
+    ///   - removedPresets: What to do with the `removedPresets` key.
     ///   - project: The repository root.
     ///   - expected: The file's bytes as the caller read them, `nil` when there was no file.
     /// - Returns: The bytes written, what an Undo expects to find.
@@ -215,6 +218,8 @@ package enum WorkspaceFiles {
         setup: WorkspaceConfigChange<String>,
         teardown: WorkspaceConfigChange<String>,
         copy: WorkspaceConfigChange<[String]>,
+        sync: WorkspaceConfigChange<[String]> = .unchanged,
+        removedPresets: WorkspaceConfigChange<[String]> = .unchanged,
         in project: URL,
         expecting expected: Data?
     ) async throws -> Data {
@@ -234,6 +239,8 @@ package enum WorkspaceFiles {
             apply(setup, to: "setup", of: &object)
             apply(teardown, to: "teardown", of: &object)
             apply(copy, to: "copy", of: &object)
+            apply(sync, to: "sync", of: &object)
+            apply(removedPresets, to: "removedPresets", of: &object)
             var written = try JSONSerialization.data(
                 withJSONObject: object,
                 options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]

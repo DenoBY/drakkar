@@ -1,0 +1,195 @@
+import DrakkarCore
+import DrakkarState
+import Foundation
+
+/// The lines of the copy list in Workspace settings and what they say.
+extension WorkspaceSettingsForm {
+    /// The lines of the copy list as shown: the synced first (the presets the project keeps out of git
+    /// without a line of their own, then the synced lines), `.drakkar/` while Drakkar carries it, then the
+    /// copied (the default rules that find something, then the rest), each in the list's order.
+    ///
+    /// A preset shows only while the project has it; a line that names `.drakkar/` never shows. With
+    /// `order`, the lines keep the places it gives them, and the ones it lacks go last.
+    ///
+    /// - Parameters:
+    ///   - lines: The lines of the list, in the order they were read or added.
+    ///   - removedPresets: The presets the user removed.
+    ///   - disk: What the main checkout says about the lines and the presets.
+    ///   - carriesDrakkarFolder: True while Drakkar brings `.drakkar/` itself.
+    ///   - order: The places of the lines, by ``WorkspaceCopyRow/orderKey``; `nil` for the order above.
+    /// - Returns: The rows top to bottom.
+    static func copyRows(
+        lines: [CopyRow],
+        removedPresets: [String],
+        disk: CopyListDisk,
+        carriesDrakkarFolder: Bool,
+        order: [String]?
+    ) -> [WorkspaceCopyRow] {
+        let list = WorkspaceCopyList(rows: lines, removedPresets: removedPresets)
+        let facts = disk.facts
+        let shown = lines.filter { line in
+            if WorkspaceConfig.namesDrakkarFolder(line.path) { return false }
+            if let preset = SyncPreset.named(line.path) { return facts.preset(preset.path)?.exists == true }
+            return !WorkspaceConfig.defaultCopy.contains(line.path) || finds(disk.match(line.path))
+        }
+        func row(_ line: CopyRow) -> WorkspaceCopyRow { line.row(disk) }
+        let implicit = facts.shownPresets(of: list).map { CopyRow(path: $0.path, mode: .synced) }
+        let synced = implicit + shown.filter { $0.mode == .synced }
+        let copied = shown.filter { $0.mode == .copied }
+        let defaults = copied.filter { WorkspaceConfig.defaultCopy.contains($0.path) }
+        let added = copied.filter { !WorkspaceConfig.defaultCopy.contains($0.path) }
+        let scripts =
+            carriesDrakkarFolder
+            ? [WorkspaceCopyRow(pattern: drakkarFolderTitle, title: drakkarFolderTitle, kind: .scripts)] : []
+        let rows = synced.map(row) + scripts + (defaults + added).map(row)
+        guard let order else { return rows }
+        let places = Dictionary(order.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
+        return rows.enumerated()
+            .sorted { lhs, rhs in
+                let left = places[lhs.element.orderKey] ?? order.count
+                let right = places[rhs.element.orderKey] ?? order.count
+                return left == right ? lhs.offset < rhs.offset : left < right
+            }
+            .map(\.element)
+    }
+
+    /// The presets Add file or folder suggests (``CopyListFacts/suggestedPresets(for:)``), as the synced
+    /// lines they become.
+    static func suggestions(disk: CopyListDisk, list: WorkspaceCopyList) -> [WorkspaceCopyRow] {
+        disk.facts.suggestedPresets(for: list).map { CopyRow(path: $0.path, mode: .synced).row(disk) }
+    }
+
+    // MARK: - Edits
+
+    /// Gives `row` the mode `mode` in `draft`; synced only for a line that may be synced.
+    static func setMode(_ mode: CopyMode, of row: WorkspaceCopyRow, in draft: inout WorkspaceSettingsDraft) {
+        guard row.kind == .line, row.mode != mode, mode == .copied || row.canSync else { return }
+        // Copied again, a folder keeps its `/`.
+        draft.setMode(mode, of: mode == .copied ? row.title : row.pattern)
+    }
+
+    /// Adds the preset of a suggestion to `draft` as a synced line, at the end.
+    static func addSuggestion(_ row: WorkspaceCopyRow, to draft: inout WorkspaceSettingsDraft) {
+        guard let preset = row.preset else { return }
+        draft.addRow(preset.path, mode: .synced)
+    }
+
+    /// Adds files or folders picked under `root` to `draft` as copied lines; a folder is written `name/`.
+    ///
+    /// A path the list already shows is left out, a preset synced without a line among them; so is
+    /// `.drakkar/`, which Drakkar brings itself, and anything outside `root`.
+    static func addPicked(_ urls: [URL], root: URL, to draft: inout WorkspaceSettingsDraft) {
+        let base = root.standardizedFileURL.path(percentEncoded: false)
+        for url in urls {
+            let path = url.standardizedFileURL.path(percentEncoded: false)
+            guard path.hasPrefix(base) else { continue }
+            var relative = String(path.dropFirst(base.count)).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            guard !relative.isEmpty else { continue }
+            if url.hasDirectoryPath { relative += "/" }
+            guard draft.row(relative) == nil, !WorkspaceConfig.namesDrakkarFolder(relative) else { continue }
+            draft.addRow(relative, mode: .copied)
+        }
+    }
+
+    private static func finds(_ match: CopyMatch?) -> Bool {
+        switch match {
+        case .files, .file, .folder, .unknown: true
+        case .notFound, nil: false
+        }
+    }
+
+    // MARK: - Texts
+
+    /// What the copy list shows after a line: `2 files`, `1 file`, `folder`, `not found`.
+    static func matchText(_ match: CopyMatch?) -> String {
+        switch match {
+        case .files(let count): count == 1 ? "1 file" : "\(count) files"
+        case .folder: "folder"
+        case .notFound: "not found"
+        case .file, .unknown, nil: ""
+        }
+    }
+
+    /// What a mode means, on hover over it.
+    static func modeHint(_ mode: CopyMode) -> String {
+        switch mode {
+        case .copied: "Copied when a workspace or agent copy is made; edits stay there"
+        case .synced: "A workspace brings edits back on Merge; agent copies share its files"
+        }
+    }
+
+    /// Why synced is greyed out for the line `title`: git does not ignore it, or it is a pattern.
+    static func cannotSyncHint(_ title: String) -> String {
+        "Add \(title) to .gitignore to sync it"
+    }
+
+    /// The tooltip of × on `row`.
+    static func removeHint(_ row: WorkspaceCopyRow) -> String {
+        row.preset == nil
+            ? "Stop copying \(row.title)"
+            : "Stop syncing \(row.title): new workspaces won't get it unless it's in git"
+    }
+
+    /// The tooltip of a preset's tag: who reads the file.
+    static func tagHint(_ preset: SyncPreset) -> String {
+        preset.agent == AgentKind.claude.rawValue ? "Claude Code reads it" : "\(preset.agent) reads it"
+    }
+
+    /// The tooltip of a suggested preset in the menu of Add file or folder.
+    static let suggestionHint = "Adds it as synced"
+    /// The last row of the menu of Add file or folder: the system's open panel.
+    static let chooseFilesTitle = "Choose file or folder…"
+    /// The tooltip of Add file or folder.
+    static let addHint = "Pick an untracked file or folder of the project"
+
+    /// The note under the copy list.
+    static func copyNote(fromRepository: Bool) -> String {
+        "Copied once; synced brings edits back on Merge, and agent copies share their workspace's. "
+            + "Folders are cloned on APFS: no extra space, a big one takes a few seconds. "
+            + (fromRepository
+                ? "The list comes from the repository: \(WorkspaceConfig.relativePath) or .worktreeinclude."
+                : "Also reads .worktreeinclude if there is one.")
+    }
+}
+
+/// What the main checkout says about the copy list: which lines may be synced, the presets, what each
+/// line finds.
+struct CopyListDisk: Hashable {
+    var facts = CopyListFacts()
+    /// What each pattern finds, by the pattern as asked.
+    var matches: [String: CopyMatch] = [:]
+
+    /// What `pattern` finds, asked as written, normalized or as a folder: a line keeps its match when its
+    /// mode drops or brings back the `/`.
+    func match(_ pattern: String) -> CopyMatch? {
+        let path = WorkspaceCopyList.normalizedPath(pattern)
+        return matches[pattern] ?? matches[path] ?? matches[path + "/"]
+    }
+
+    /// True when the line `pattern` may be synced: one path git ignores, a preset by its own facts.
+    func canSync(_ pattern: String) -> Bool {
+        if let preset = SyncPreset.named(pattern) { return facts.preset(preset.path)?.isIgnored == true }
+        let path = WorkspaceCopyList.normalizedPath(pattern)
+        return WorkspaceCopyList.namesOnePath(pattern)
+            && facts.syncable.contains { WorkspaceCopyList.normalizedPath($0) == path }
+    }
+}
+
+extension CopyRow {
+    /// The row that shows the line.
+    fileprivate func row(_ disk: CopyListDisk) -> WorkspaceCopyRow {
+        let preset = SyncPreset.named(path)
+        let match = disk.match(path)
+        let normalized = WorkspaceCopyList.normalizedPath(path)
+        let title = mode == .synced || preset != nil ? (match == .folder ? normalized + "/" : normalized) : path
+        return WorkspaceCopyRow(
+            pattern: path,
+            title: title,
+            kind: .line,
+            mode: mode,
+            preset: preset,
+            meta: preset == nil ? WorkspaceSettingsForm.matchText(match) : "",
+            canSync: disk.canSync(path)
+        )
+    }
+}

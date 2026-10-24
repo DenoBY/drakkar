@@ -121,7 +121,7 @@ struct LinkedAgentCopyFilesTests {
         )
         #expect(facts.lostAgentFiles.map(\.paths) == [[Self.skill], [Self.skill]])
         let names = facts.lostAgentFiles.map(\.summary)
-        #expect(names.contains("1 agent file in agent-l3 not carried to \(primary.name) in frontend"), "\(names)")
+        #expect(names.contains("1 synced file in agent-l3 not carried to \(primary.name) in frontend"), "\(names)")
         #expect(!facts.defaultChoice.confirmedLosingWork)
 
         await review.runLinkedDelete(.deleteBoth, choice: facts.defaultChoice)
@@ -153,7 +153,7 @@ struct LinkedAgentCopyFilesTests {
         #expect(facts.lostAgentFiles.map { PathKey.normalized($0.worktree) } == [PathKey.normalized(other.path)])
         #expect(
             facts.lostAgentFiles.map(\.summary) == [
-                "1 agent file in agent-l4 not carried to \(primary.name) in frontend"
+                "1 synced file in agent-l4 not carried to \(primary.name) in frontend"
             ]
         )
         await review.runLinkedDelete(.deleteBoth, choice: facts.defaultChoice)

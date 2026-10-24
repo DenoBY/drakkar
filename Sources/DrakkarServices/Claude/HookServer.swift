@@ -35,22 +35,29 @@ package struct FlowCheckRequest: Sendable, Hashable {
 /// Runs the check of a flow line and returns the hook's JSON output, `nil` for an empty reply.
 package typealias FlowCheckProvider = @Sendable (FlowCheckRequest) async -> Data?
 
-/// An agent's copy Drakkar's `worktree-create` hook just made, posted to `/copy` for the project's
-/// copy list.
+/// An agent's copy Drakkar's `worktree-create` hook just made or reused, posted to `/copy` for the
+/// project's synced and copied files.
 package struct AgentCopyRequest: Sendable, Hashable {
     /// The pane from `X-Drakkar-Agent`, `nil` when the request named none.
     package var agentID: String?
-    /// The new copy, an absolute path from the body; nothing has checked yet that it is one.
+    /// The copy, an absolute path from the body; nothing has checked yet that it is one.
     package var copy: URL
+    /// True when the hook reused a copy it made before: it gets the links, not the copied files again.
+    package var reused: Bool
 
-    package init(agentID: String?, copy: URL) {
+    package init(agentID: String?, copy: URL, reused: Bool = false) {
         self.agentID = agentID
         self.copy = copy
+        self.reused = reused
     }
 }
 
-/// Copies the project's copy list into an agent's copy; the hook waits until it returns.
-package typealias AgentCopyFilesProvider = @Sendable (AgentCopyRequest) async -> Void
+/// Links the project's synced files into an agent's copy and copies its copy list; the hook waits until
+/// it returns.
+///
+/// Returns false when it did nothing for the copy, such as for a pane Drakkar does not know: the hook then
+/// links the agent's own files itself.
+package typealias AgentCopyFilesProvider = @Sendable (AgentCopyRequest) async -> Bool
 
 /// Receives Claude Code hook events from the agents Drakkar started.
 package protocol HookServer: Sendable {
@@ -110,8 +117,8 @@ package protocol HookServer: Sendable {
     /// Sets who runs the checks of flow lines posted to `/flow`; until then the reply is empty.
     func provideFlowChecks(_ provider: @escaping FlowCheckProvider) async
 
-    /// Sets who copies the copy list into the agents' copies posted to `/copy`; until then the reply is
-    /// empty and the copy goes without them.
+    /// Sets who gives the agents' copies posted to `/copy` their synced and copied files; until then the
+    /// reply is 503 and the hook links the agent's own files itself.
     func provideAgentCopyFiles(_ provider: @escaping AgentCopyFilesProvider) async
 }
 
@@ -156,10 +163,11 @@ package enum HookServerError: Error, Sendable, Hashable {
 /// and once its head is read it moves to a pool of its own: busy checks never take the slots status
 /// hooks need.
 ///
-/// `POST /copy` with `{"copy": "<absolute path>"}` comes from `worktree-create` (``WorktreeHooks``):
-/// the reply, empty, waits until the project's copy list is in the new agent copy
-/// (`AgentCopyFilesProvider`), up to `HookServerTiming.copyDeadline`. Copying a large folder takes a
-/// while, so it shares the flow checks' pool, and it is not a hook event either.
+/// `POST /copy` with `{"copy": "<absolute path>", "reused": false}` comes from `worktree-create`
+/// (``WorktreeHooks``): the reply, empty, waits until the agent copy has the project's synced and copied
+/// files (`AgentCopyFilesProvider`), up to `HookServerTiming.copyDeadline`; 404 says Drakkar did nothing
+/// for it. Copying a large folder takes a while, so it shares the flow checks' pool, and it is not a hook
+/// event either.
 package actor LocalHookServer: HookServer {
     private static let log = Logger(subsystem: "dev.drakkar", category: "hooks")
 
@@ -533,8 +541,11 @@ struct RequestHandler: Sendable {
             return flowCheck(request, agentID: agent)
         }
         if route == .copy {
-            guard let copy = Self.agentCopy(in: request.body) else { return .status(.badRequest) }
-            return .copy(AgentCopyRequest(agentID: agent, copy: copy), deadline: timing.copyDeadline)
+            guard let body = Self.agentCopy(in: request.body) else { return .status(.badRequest) }
+            return .copy(
+                AgentCopyRequest(agentID: agent, copy: body.copy, reused: body.reused),
+                deadline: timing.copyDeadline
+            )
         }
         if route == .statusLine {
             guard let status = try? ClaudeStatusLine(json: request.body) else { return .status(.badRequest) }
@@ -586,16 +597,18 @@ struct RequestHandler: Sendable {
         )
     }
 
-    /// The copy a `/copy` body names: `{"copy": "<absolute path>"}`; `nil` for anything else.
-    static func agentCopy(in body: Data) -> URL? {
-        guard let path = try? JSONDecoder().decode(AgentCopyBody.self, from: body).copy,
-            path.hasPrefix("/"), !path.contains("\0")
+    /// The copy a `/copy` body names, and whether it was reused: `{"copy": "<absolute path>", "reused":
+    /// true}`, `reused` false when left out; `nil` for anything else.
+    static func agentCopy(in body: Data) -> (copy: URL, reused: Bool)? {
+        guard let decoded = try? JSONDecoder().decode(AgentCopyBody.self, from: body),
+            decoded.copy.hasPrefix("/"), !decoded.copy.contains("\0")
         else { return nil }
-        return URL(filePath: path, directoryHint: .isDirectory)
+        return (URL(filePath: decoded.copy, directoryHint: .isDirectory), decoded.reused ?? false)
     }
 
     private struct AgentCopyBody: Decodable {
         let copy: String
+        let reused: Bool?
     }
 
     /// The reply to a `SessionStart` or `SubagentStart` in the pane `agentID`: the context as the
@@ -678,10 +691,11 @@ final class AgentCopySource: Sendable {
         self.provider.withLock { $0 = provider }
     }
 
-    /// Copies the copy list into `request.copy`; does nothing until a provider is set.
-    func copy(_ request: AgentCopyRequest) async {
-        guard let provider = provider.withLock({ $0 }) else { return }
-        await provider(request)
+    /// Gives `request.copy` the synced and copied files and returns the reply: 404 when the provider did
+    /// nothing for it, 503 until a provider is set; either way the hook links the agent's files itself.
+    func copy(_ request: AgentCopyRequest) async -> Data {
+        guard let provider = provider.withLock({ $0 }) else { return HTTPStatus.serviceUnavailable.response }
+        return await provider(request) ? HTTPStatus.ok.response : HTTPStatus.notFound.response
     }
 }
 
@@ -909,7 +923,6 @@ private final class HookConnection: Sendable {
             let source = handler.agentCopies
             answerLong(within: deadline, on: queue) {
                 await source.copy(request)
-                return HTTPStatus.ok.response
             }
         }
     }

@@ -25,7 +25,10 @@ import Foundation
 /// with This Mac pressed: Move settings back to this Mac?), setupquestion (⌘N in a project never set up
 /// with an ignored `vendor/`: Set up workspaces for drakkar?), notices-wssetup (claude's
 /// `create_workspaces` in that project, then its `save_workspace_settings`: both notices), runsetup,
-/// setupskipped, setupfailed, shareddb-dialog and shareddb-strip (a `.env` that names a database, no setup),
+/// setupskipped, setupfailed, synced (Workspace settings of a project that keeps `CLAUDE.md` and `.claude/` out
+/// of git, with a copied `Vendor/`), synced-docs (the same with `docs/` synced), synced-notignored (the same
+/// with `notes/`, which git does not ignore, copied), synced-add (both presets removed, the menu of Add file
+/// or folder open), synced-project (the list in `.drakkar/workspace.json`, read-only), shareddb-dialog and shareddb-strip (a `.env` that names a database, no setup),
 /// rowmenu (docs-update's tab closed, its row clicked: sessions to continue) and rowmenu-main (the
 /// main checkout's tabs closed, its row clicked: no sessions), context (status line updates: ring-buffer's
 /// claude at 81% of its context, fix-reattach's at 58%, docs-update's at 7%), notstarted (fix-reattach's
@@ -663,6 +666,7 @@ final class WindowHarness {
             try? manager.removeItem(at: agentFile)
             try? manager.removeItem(at: vendor)
         }
+        prepareSyncedFiles()
         let json: String? =
             switch state {
             case "wssettings-repo": #"{"setup": "uv sync\ncp .env.example .env"}"#
@@ -671,6 +675,8 @@ final class WindowHarness {
                     + #""teardown": "docker compose -p drakkar-$DRAKKAR_WORKSPACE_INDEX down"}"#
             case "wssettings-project", "wssettings-moveback":
                 Self.json(["setup": Self.backendSetup, "teardown": Self.backendTeardown, "copy": Self.backendCopy])
+            case "synced-project":
+                Self.syncedFilesStates[state].flatMap { Self.json(["copy": $0.copied, "sync": $0.synced]) }
             default: nil
             }
         guard let json else { return }
@@ -758,8 +764,62 @@ final class WindowHarness {
                 from: drakkar
             )
         default:
-            return false
+            return await showSyncedFiles(drakkar)
         }
+        return true
+    }
+
+    // MARK: - Synced files
+
+    /// The copy list of a synced-files state.
+    private struct SyncedFilesState {
+        var copied: [String]
+        var synced: [String] = []
+        var removed: [String] = []
+        /// Opens the menu of Add file or folder.
+        var opensAdd = false
+    }
+
+    private static let syncedFilesStates: [String: SyncedFilesState] = [
+        "synced": SyncedFilesState(copied: ["Vendor/"]),
+        "synced-docs": SyncedFilesState(copied: ["Vendor/"], synced: ["docs"]),
+        "synced-notignored": SyncedFilesState(copied: ["Vendor/", "notes/"]),
+        "synced-add": SyncedFilesState(copied: [], removed: ["CLAUDE.md", ".claude"], opensAdd: true),
+        "synced-project": SyncedFilesState(copied: ["Vendor/"], synced: ["docs"]),
+    ]
+
+    /// The demo project's `CLAUDE.md`, `.claude/`, `Vendor/`, `docs/` and `notes/` in the synced-files
+    /// states, none of them in the others.
+    private func prepareSyncedFiles() {
+        let manager = FileManager.default
+        let isSynced = Self.syncedFilesStates[state] != nil
+        for name in ["CLAUDE.md", ".claude", "docs", "notes"] {
+            try? manager.removeItem(at: path("drakkar/\(name)"))
+        }
+        guard isSynced else { return }
+        for folder in [".claude/skills", "Vendor/lib", "docs", "notes"] {
+            try? manager.createDirectory(at: path("drakkar/\(folder)"), withIntermediateDirectories: true)
+        }
+        for file in ["CLAUDE.md", ".claude/skills/SKILL.md", "Vendor/lib/a.php", "docs/plan.md", "notes/todo.md"] {
+            manager.createFile(atPath: path("drakkar/\(file)").path(percentEncoded: false), contents: Data("x\n".utf8))
+        }
+    }
+
+    /// Workspace settings in a synced-files state; false for other states.
+    private func showSyncedFiles(_ drakkar: ProjectStore) async -> Bool {
+        guard let copy = Self.syncedFilesStates[state] else { return false }
+        if state != "synced-project" {
+            drakkar.saveWorkspaceSettings(
+                setup: nil,
+                teardown: nil,
+                list: WorkspaceCopyList(copied: copy.copied, synced: copy.synced, removedPresets: copy.removed),
+                shown: drakkar.workspaceSettings()
+            )
+        }
+        guard let controller = coordinator.frontController ?? anyController() else { return true }
+        controller.showWorkspaceSettings(for: drakkar)
+        await settle()
+        if copy.opensAdd { await pressAccessible("Add file or folder", in: controller.window) }
         return true
     }
 
@@ -1246,12 +1306,15 @@ private actor DemoHookServer: HookServer {
     }
 }
 
-/// What the demo project's git would say about its files: the agent roots on disk are ignored, and an
-/// ignored `vendor/` of 133 MB is not copied unless the copy list names it.
+/// What the demo project's git would say about its files: the agent roots, `vendor/` and `docs/` on disk are
+/// ignored, and an ignored `vendor/` of 133 MB is not copied unless the copy list names it.
 private struct DemoWorkspaceFiles: WorkspaceFileTools {
-    func ignoredAgentRoots(in project: URL) async -> Set<String> {
-        Set(AgentFileSet.claude.roots.filter { Self.exists($0, in: project) })
+    func ignoredPaths(_ paths: [String], in project: URL) async -> Set<String> {
+        Set(paths.filter { (SyncPreset.named($0) != nil || Self.ignored.contains($0)) && Self.exists($0, in: project) })
     }
+
+    /// Ignored besides the agent roots; `notes` is not.
+    private static let ignored: Set<String> = ["vendor", "Vendor", "docs"]
 
     func notCopied(in project: URL, copy: [String]) async -> [NotCopiedEntry] {
         guard Self.exists("vendor", in: project), !copy.contains(where: { $0.hasPrefix("vendor") }) else { return [] }

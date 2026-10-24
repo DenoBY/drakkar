@@ -41,8 +41,12 @@ package struct ProjectWorkspaceSettings: Sendable, Hashable {
     package var teardown: String?
     /// Patterns in gitignore syntax of the untracked files copied into a new workspace.
     package var copy: [String]
+    /// Paths synced into new workspaces, normalized (``WorkspaceCopyList/synced``).
+    package var sync: [String]
+    /// Presets the user removed from the copy list.
+    package var removedPresets: [String]
     package var commandSource: CommandSource
-    /// True when `copy` comes from `.drakkar/workspace.json` or `.worktreeinclude`.
+    /// True when the copy list, both modes, comes from `.drakkar/workspace.json` or `.worktreeinclude`.
     package var copyFromRepository: Bool
 
     private static let log = Logger(subsystem: "dev.drakkar", category: "worktree")
@@ -51,22 +55,37 @@ package struct ProjectWorkspaceSettings: Sendable, Hashable {
         setup: String? = nil,
         teardown: String? = nil,
         copy: [String] = WorkspaceConfig.defaultCopy,
+        sync: [String] = [],
+        removedPresets: [String] = [],
         commandSource: CommandSource = .preferences,
         copyFromRepository: Bool = false
     ) {
         self.setup = setup
         self.teardown = teardown
         self.copy = copy
+        self.sync = sync
+        self.removedPresets = removedPresets
         self.commandSource = commandSource
         self.copyFromRepository = copyFromRepository
     }
 
+    /// The copy list with its modes.
+    package var copyList: WorkspaceCopyList {
+        WorkspaceCopyList(copied: copy, synced: sync, removedPresets: removedPresets)
+    }
+
+    /// The paths new workspaces and agent copies sync: the synced lines and the presets synced without
+    /// a line (``WorkspaceCopyList/syncedRoots``).
+    package var syncedRoots: [String] { copyList.syncedRoots }
+
     /// Reads the settings of a project.
     ///
     /// With `.drakkar/workspace.json` present its commands are the project's, even when it leaves one
-    /// out; else each command waiting for Allow in place of the user's, else Drakkar's own. The copy list is the file's `copy`,
-    /// else `.worktreeinclude`, else the preferences' list, else `WorkspaceConfig.defaultCopy`, without
-    /// the patterns that name `.drakkar/`, which Drakkar brings itself.
+    /// out; else each command waiting for Allow in place of the user's, else Drakkar's own. The copy list
+    /// is the file's `copy` and `sync`, else `.worktreeinclude` (copied lines only), else the preferences'
+    /// lists, else `WorkspaceConfig.defaultCopy`, without the patterns that name `.drakkar/`, which
+    /// Drakkar brings itself. A list kept without `sync` is read as before lines had modes
+    /// (``WorkspaceCopyList/init(stored:sync:removedPresets:)``).
     ///
     /// - Parameters:
     ///   - project: Root of the main checkout.
@@ -77,13 +96,32 @@ package struct ProjectWorkspaceSettings: Sendable, Hashable {
         let include = FileManager.default
             .contents(atPath: project.appending(path: WorkspaceConfig.worktreeIncludePath).path(percentEncoded: false))
             .map { WorkspaceConfig.worktreeInclude($0.lossyUTF8) }
-        let repositoryCopy = config?.copy ?? include
+        let list: WorkspaceCopyList
+        let fromRepository: Bool
+        if let config, config.copy != nil || config.sync != nil {
+            list = WorkspaceCopyList(
+                stored: config.copy ?? [],
+                sync: config.sync,
+                removedPresets: config.removedPresets
+            )
+            fromRepository = true
+        } else if let include {
+            list = WorkspaceCopyList(stored: include, sync: nil, removedPresets: nil)
+            fromRepository = true
+        } else {
+            list = WorkspaceCopyList(
+                stored: preferences.copyPaths ?? WorkspaceConfig.defaultCopy,
+                sync: preferences.syncPaths,
+                removedPresets: preferences.removedPresets
+            )
+            fromRepository = false
+        }
         // `.drakkar/` comes along by itself: a pattern naming it would copy the folder Drakkar mirrors.
         var settings = ProjectWorkspaceSettings(
-            copy: WorkspaceConfig.withoutDrakkarFolder(
-                repositoryCopy ?? preferences.copyPaths ?? WorkspaceConfig.defaultCopy
-            ),
-            copyFromRepository: repositoryCopy != nil
+            copy: WorkspaceConfig.withoutDrakkarFolder(list.copied),
+            sync: WorkspaceConfig.withoutDrakkarFolder(list.synced),
+            removedPresets: list.removedPresets,
+            copyFromRepository: fromRepository
         )
         if let config {
             settings.setup = nonEmpty(config.setup)
@@ -128,7 +166,8 @@ package struct ProjectWorkspaceSettings: Sendable, Hashable {
     ///   - preferences: What the user set in Drakkar for the project.
     /// - Returns: True when set up.
     package static func isSetUp(project: URL, preferences: ProjectPreferences) -> Bool {
-        if preferences.workspaceSetupAnswered || preferences.copyPaths != nil || preferences.pendingCommands != nil
+        if preferences.workspaceSetupAnswered || preferences.copyPaths != nil || preferences.syncPaths != nil
+            || !preferences.removedPresets.isEmpty || preferences.pendingCommands != nil
             || !preferences.approvedCommands.isEmpty || nonEmpty(preferences.setupCommand) != nil
             || nonEmpty(preferences.teardownCommand) != nil
         {

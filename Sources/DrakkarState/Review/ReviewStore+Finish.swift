@@ -213,16 +213,18 @@ extension ReviewStore {
         return try await project.services.git.status(in: target.folder).excluding(nested: nested).changes.count
     }
 
-    /// Refuses a merge of `revision` that adds a symbolic link at an agent root `target` does not have.
+    /// Refuses a merge of `revision` that adds a symbolic link at a synced root `target` does not have:
+    /// a preset or a synced line of the project.
     ///
-    /// The target keeps its agent files out of git, and git replaces ignored files without asking: the
+    /// The target keeps its synced files out of git, and git replaces ignored files without asking: the
     /// link an agent's copy got for them, once committed, would take their place and they would be lost.
     func agentLinkRefusal(merging revision: String, into target: String, in folder: URL) async throws
         -> MergeRefusal?
     {
         guard let project else { throw CancellationError() }
         let git = project.services.git
-        let roots = AgentFileSet.all.flatMap(\.roots)
+        var roots = SyncPreset.all.map(\.path)
+        roots += project.workspaceSettings().sync.filter { !roots.contains($0) }
         let added = try await git.symbolicLinks(roots, at: revision, in: folder)
         guard !added.isEmpty else { return nil }
         let kept = try await git.symbolicLinks(roots, at: target, in: folder)
@@ -783,8 +785,8 @@ extension ReviewStore {
     private func keepsBeforeDelete(_ workspace: WorkspaceModel, asker: MergeAsker) async -> String? {
         if let conflicts = await project?.syncAgentFiles(of: workspace), !conflicts.isEmpty {
             let files = conflicts.map(\.path).joined(separator: ", ")
-            // AGENT FILES in its Review shows the conflict and settles it.
-            return "agent file conflict: \(files). Settle it in Review."
+            // SYNCED FILES in its Review shows the conflict and settles it.
+            return "synced file conflict: \(files). Settle it in Review."
         }
         switch asker {
         case .dialog: return nil
@@ -900,26 +902,47 @@ extension ReviewStore {
         }
     }
 
-    /// Asks the workspace's claude to bring the main branch in and resolve the conflicts, then shows its tab.
-    package func askAgentToResolve() {
-        guard case .conflict(let facts) = dialog, let project else { return }
-        let prompt = ReviewNaming.resolvePrompt(
-            branch: facts.branch,
-            target: facts.target,
-            paths: facts.files.map(\.path)
-        )
-        guard let pane = runningAgent(of: facts.workspace), let tab = project.tab(of: pane) else {
-            notice = .failure(
-                title: "claude is not running",
-                detail: "Start claude in \(facts.workspace.name), then ask again."
-            )
+    /// Asks the workspace's claude to bring the target in and resolve the conflicts, then shows its tab.
+    ///
+    /// Synced files get the target's lines between conflict markers first, as `merge_workspace` gives
+    /// them, so claude settles them in the files; when that fails nothing is sent and the project's notice
+    /// says why.
+    package func askAgentToResolve() async {
+        guard case .conflict(let facts) = dialog, let project, !isRunning else { return }
+        guard let pane = runningAgent(of: facts.workspace), project.tab(of: pane) != nil else {
+            tellAgentNotRunning(in: facts.workspace)
             return
         }
         closeDialog()
+        var marked: [String] = []
+        let synced = facts.files.filter(\.isAgentFile).map(\.path)
+        if !synced.isEmpty {
+            isRunning = true
+            let written = await joinIntoWorkspace(synced, of: facts.workspace)
+            isRunning = false
+            guard let written else { return }
+            marked = written
+        }
+        // Re-check after await: claude may have exited or its tab closed meanwhile.
+        guard pane.exit == nil, let tab = project.tab(of: pane) else {
+            tellAgentNotRunning(in: facts.workspace)
+            return
+        }
+        let prompt = ReviewNaming.resolvePrompt(
+            branch: facts.branch,
+            target: facts.target,
+            files: facts.files,
+            marked: marked,
+            in: facts.workspace.path
+        )
         project.activate(tab)
         if center?.sendToAgent?(project, pane, prompt) != true {
             notice = .failure(title: "Not sent", detail: "The terminal of \(facts.workspace.name) is not ready yet.")
         }
+    }
+
+    private func tellAgentNotRunning(in workspace: WorkspaceModel) {
+        notice = .failure(title: "claude is not running", detail: "Start claude in \(workspace.name), then ask again.")
     }
 
     // MARK: - Push and pull request

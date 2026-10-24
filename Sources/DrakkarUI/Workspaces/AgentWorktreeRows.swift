@@ -37,12 +37,12 @@ enum CopyStateDisplay: Equatable {
     case state(AgentCopyState)
     /// `+24 −3 working`: an agent works in a copy that holds lines its parent lacks.
     case workingWithChanges(additions: Int, deletions: Int)
-    /// `2 agent files` in place of `unmerged`: agent-file edits not carried are all the copy holds.
+    /// `2 synced files` in place of `unmerged`: agent-file edits not carried are all the copy holds.
     case agentFiles(Int)
     case missing
 
     /// `working` while its subagent runs, whatever the copy holds, with its counts; once it stopped
-    /// the usual state: `unmerged` (`2 agent files` when they are all it holds), `clean` when nothing is
+    /// the usual state: `unmerged` (`2 synced files` when they are all it holds), `clean` when nothing is
     /// left.
     init(_ copy: WorkspaceModel, in project: ProjectStore) {
         guard copy.availability != .missing else {
@@ -68,7 +68,7 @@ enum CopyStateDisplay: Equatable {
 }
 
 /// A copy's state at the end of its row, in the sidebar's status column: `● working`, `+24 −3 · unmerged`,
-/// `2 agent files`, `○ abandoned`, `no agent running`, `○ merged`, `○ clean`, `○ missing`.
+/// `2 synced files`, `○ abandoned`, `no agent running`, `○ merged`, `○ clean`, `○ missing`.
 ///
 /// The dot starts the column and the word follows it; a state without a dot keeps the dot's place
 /// empty, so every word starts in one column. `+N −M` stands before the column.
@@ -133,7 +133,7 @@ final class CopyStateView: FlippedView {
             word.stringValue = "unmerged"
         case .agentFiles(let count):
             dot.isHidden = true
-            word.stringValue = count == 1 ? "1 agent file" : "\(count) agent files"
+            word.stringValue = count == 1 ? "1 synced file" : "\(count) synced files"
         case .state(.noAgentRunning):
             dot.isHidden = true
             word.stringValue = "no agent running"

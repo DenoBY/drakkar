@@ -456,7 +456,12 @@ struct WorktreeHooksTests {
         for root in AgentFileSet.claude.roots where isLink(path + "/" + root) {
             try FileManager.default.removeItem(atPath: path + "/" + root)
         }
-        await AgentFileCopies.provide(from: setup.repo, into: URL(filePath: path), runner: setup.runner)
+        await AgentFileCopies.provide(
+            from: setup.repo,
+            into: URL(filePath: path),
+            roots: AgentFileSet.claude.roots,
+            runner: setup.runner
+        )
         #expect(await AgentFilesSync(git: CLIGitClient(runner: setup.runner)).record(of: URL(filePath: path)) != nil)
         return path
     }
@@ -665,7 +670,12 @@ struct WorktreeHooksTests {
         try await Self.ignoreClaudeFiles(in: setup)
         let workspace = setup.temp.url.appending(path: "ws-1", directoryHint: .isDirectory)
         try await setup.git("worktree", "add", "--quiet", "-b", "feature/x", workspace.path(percentEncoded: false))
-        await AgentFileCopies.provide(from: setup.repo, into: workspace, runner: setup.runner)
+        await AgentFileCopies.provide(
+            from: setup.repo,
+            into: workspace,
+            roots: AgentFileSet.claude.roots,
+            runner: setup.runner
+        )
         try setup.temp.write("skill\nin the workspace\n", to: "ws-1/.claude/skills/build/SKILL.md")
 
         let folder = setup.temp.url.appending(path: "agents/ws-1", directoryHint: .isDirectory)
@@ -695,7 +705,7 @@ struct WorktreeHooksTests {
 
     // MARK: - Copy list
 
-    @Test("A new copy gets its links before the copy list, which never writes through them; a reused one is not asked")
+    @Test("Drakkar links a new copy's synced files, then copies the list, never through them; a reused copy gets links")
     func asksForCopyList() async throws {
         let setup = try await Setup()
         try await Self.ignoreClaudeFiles(in: setup)
@@ -703,20 +713,20 @@ struct WorktreeHooksTests {
         let server = LocalHookServer(token: "t0k")
         let endpoint = try await server.start()
         let asked = Mutex<[AgentCopyRequest]>([])
-        let linksFirst = Mutex(false)
         let tools = LocalWorkspaceFileTools(runner: setup.runner)
         let repo = setup.repo
         await server.provideAgentCopyFiles { request in
             asked.withLock { $0.append(request) }
-            let copy = request.copy.path(percentEncoded: false)
-            linksFirst.withLock { $0 = Self.isLink(copy + "/.claude") }
             _ = try? await tools.copyIntoAgentCopy(
                 AgentCopyFiles(
                     copy: request.copy,
                     project: repo,
-                    patterns: [".claude/settings.local.json", "vendor.txt"]
+                    patterns: [".claude/settings.local.json", "vendor.txt"],
+                    synced: AgentFileSet.claude.roots,
+                    reused: request.reused
                 )
             )
+            return true
         }
         let folder = setup.temp.url.appending(path: "agents/main", directoryHint: .isDirectory)
         let made = try await setup.create(name: "agent-p1", agentWorktrees: folder, pane: "pane-1", hook: endpoint)
@@ -725,16 +735,95 @@ struct WorktreeHooksTests {
         #expect(made.stdoutText == path + "\n")
         #expect(asked.withLock { $0.map(\.agentID) } == ["pane-1"])
         #expect(asked.withLock { $0.map { plainPath($0.copy) } } == [path])
-        #expect(linksFirst.withLock { $0 })
+        #expect(asked.withLock { $0.map(\.reused) } == [false])
 
         let copy = URL(filePath: path, directoryHint: .isDirectory)
+        #expect(Self.target(path + "/.claude") == plainPath(setup.repo) + "/.claude")
         #expect(Self.read("vendor.txt", in: copy) == "lib\n")
+        // Through the link: the parent's own, never a copy written over it.
         #expect(Self.read(".claude/settings.local.json", in: copy) == "{}\n")
         Self.expectMainIntact(setup)
 
+        try FileManager.default.removeItem(atPath: path + "/vendor.txt")
         let again = try await setup.create(name: "agent-p1", agentWorktrees: folder, pane: "pane-1", hook: endpoint)
         #expect(Self.lastLine(again) == path)
-        #expect(asked.withLock { $0.count } == 1)
+        #expect(asked.withLock { $0.map(\.reused) } == [false, true])
+        #expect(Self.read("vendor.txt", in: copy) == nil)
+        await server.stop()
+    }
+
+    @Test("When Drakkar did nothing for the copy, the hook links the agent's own files itself")
+    func linksWhenDrakkarDidNot() async throws {
+        let setup = try await Setup()
+        try await Self.ignoreClaudeFiles(in: setup)
+        let server = LocalHookServer(token: "t0k")
+        let endpoint = try await server.start()
+        await server.provideAgentCopyFiles { _ in false }
+        let folder = setup.temp.url.appending(path: "agents/main", directoryHint: .isDirectory)
+        let made = try await setup.create(name: "agent-f1", agentWorktrees: folder, pane: "pane-1", hook: endpoint)
+        #expect(made.succeeded, "\(made.stderrText)")
+        let path = Self.lastLine(made)
+        #expect(made.stdoutText == path + "\n")
+        #expect(Self.target(path + "/.claude") == plainPath(setup.repo) + "/.claude")
+        #expect(Self.target(path + "/CLAUDE.md") == plainPath(setup.repo) + "/CLAUDE.md")
+        await server.stop()
+    }
+
+    @Test("Past curl's own deadline the hook links nothing: Drakkar may still be linking")
+    func noLinksPastDeadline() async throws {
+        let setup = try await Setup()
+        try await Self.ignoreClaudeFiles(in: setup)
+        // The script as written, with a deadline a test can wait out.
+        let script = setup.scripts.create.path(percentEncoded: false)
+        let text = try String(contentsOfFile: script, encoding: .utf8)
+        let deadline = "-m \(WorktreeHooks.copyTimeout) "
+        #expect(text.contains(deadline))
+        let short = text.replacingOccurrences(of: deadline, with: "-m 1 ")
+        try short.write(toFile: script, atomically: true, encoding: .utf8)
+        let server = LocalHookServer(token: "t0k")
+        let endpoint = try await server.start()
+        await server.provideAgentCopyFiles { _ in
+            try? await Task.sleep(for: .seconds(3))
+            return true
+        }
+        let folder = setup.temp.url.appending(path: "agents/main", directoryHint: .isDirectory)
+        let made = try await setup.create(name: "agent-t1", agentWorktrees: folder, pane: "pane-1", hook: endpoint)
+        #expect(made.succeeded, "\(made.stderrText)")
+        let path = Self.lastLine(made)
+        #expect(made.stdoutText == path + "\n")
+        #expect(!Self.isLink(path + "/.claude") && !Self.isLink(path + "/CLAUDE.md"))
+        await server.stop()
+    }
+
+    @Test("Drakkar links a synced folder inside a tracked one; a root whose link git would see is cloned instead")
+    func linksSyncedRoots() async throws {
+        let setup = try await Setup()
+        try setup.temp.write("docs/private\nnotes/\n", to: "my repo/.gitignore")
+        try setup.temp.write("readme\n", to: "my repo/docs/readme.md")
+        try await setup.git("add", "--all")
+        try await setup.git("commit", "--quiet", "-m", "ignore")
+        try setup.temp.write("secret\n", to: "my repo/docs/private/plan.md")
+        try setup.temp.write("todo\n", to: "my repo/notes/todo.md")
+        let server = LocalHookServer(token: "t0k")
+        let endpoint = try await server.start()
+        let tools = LocalWorkspaceFileTools(runner: setup.runner)
+        let repo = setup.repo
+        await server.provideAgentCopyFiles { request in
+            _ = try? await tools.copyIntoAgentCopy(
+                AgentCopyFiles(copy: request.copy, project: repo, patterns: [], synced: ["docs/private", "notes"])
+            )
+            return true
+        }
+        let folder = setup.temp.url.appending(path: "agents/main", directoryHint: .isDirectory)
+        let made = try await setup.create(name: "agent-n1", agentWorktrees: folder, pane: "pane-1", hook: endpoint)
+        #expect(made.succeeded, "\(made.stderrText)")
+        let path = Self.lastLine(made)
+        let copy = URL(filePath: path, directoryHint: .isDirectory)
+        #expect(Self.target(path + "/docs/private") == plainPath(setup.repo) + "/docs/private")
+        #expect(Self.read("docs/private/plan.md", in: copy) == "secret\n")
+        #expect(!Self.isLink(path + "/notes"))
+        #expect(Self.read("notes/todo.md", in: copy) == "todo\n")
+        #expect(try await setup.git("status", "--porcelain", in: copy) == "")
         await server.stop()
     }
 

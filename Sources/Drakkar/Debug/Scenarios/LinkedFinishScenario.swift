@@ -208,7 +208,7 @@ enum LinkedFinishScenario {
         } expect: {
             let dialog = try s.ui.requireDialog("Delete workspace", in: window)
             _ = try s.ui.label("LOST WITH IT", in: window, inside: dialog)
-            _ = try s.ui.label("1 agent file in backend not carried to main: \(skill)", in: window, inside: dialog)
+            _ = try s.ui.label("1 synced file in backend not carried to main: \(skill)", in: window, inside: dialog)
             let copyRows = UIProbe.subtree(dialog).compactMap { ($0 as? NSTextField)?.stringValue }
                 .filter { $0.contains(" in \(copyName) not carried") }
             try s.check(copyRows.isEmpty, "no agent files of \(copyName): it has none", got: "\(copyRows)")
