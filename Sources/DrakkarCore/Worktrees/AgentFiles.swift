@@ -1,8 +1,8 @@
 import Foundation
 
 /// The files an agent reads its instructions, skills and settings from, which a project may keep out
-/// of git: each workspace and agent copy gets its own copy of them, and Drakkar carries their edits
-/// between a copy and its base when one's branch is merged into the other.
+/// of git: each workspace gets its own copy of them, and Drakkar carries their edits between it and its
+/// base when one's branch is merged into the other; an agent copy links to its parent's.
 package struct AgentFileSet: Sendable, Hashable {
     /// The agent the files belong to, such as `claude`.
     package var agent: String
@@ -24,7 +24,8 @@ package struct AgentFileSet: Sendable, Hashable {
     /// `settings.local.json` and the runtime state Claude Code keeps there.
     ///
     /// That state is what Claude Code 2.1.302 adds to `info/exclude` under `# claude-code-runtime`
-    /// (its worktrees, `/loop`'s scheduled tasks, checkpoints…): it is the copy's own, never an edit.
+    /// (its worktrees, `/loop`'s scheduled tasks, checkpoints…): a workspace's own, never an edit; an
+    /// agent copy, linked, shares its parent's.
     package static let claude = AgentFileSet(
         agent: "claude",
         roots: ["CLAUDE.md", ".claude", "CLAUDE.local.md"],

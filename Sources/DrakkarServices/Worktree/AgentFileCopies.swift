@@ -2,16 +2,15 @@ import DrakkarCore
 import Foundation
 import os
 
-/// Gives a new workspace or agent copy its own copy of the agent files (``AgentFileSet``) that git
-/// ignores, from its base, and records them as the snapshot ``AgentFilesSync`` carries edits against.
+/// Gives a new workspace its own copy of the agent files (``AgentFileSet``) that git ignores, from its
+/// base, and records them as the snapshot ``AgentFilesSync`` carries edits against.
 ///
 /// `git worktree add` checks out tracked files only, so a project that keeps `CLAUDE.md` and `.claude/`
-/// out of git gave its copies no instructions or skills. One POSIX `sh` function does it for both ways a
-/// copy is made: ``GitWorktreeManager`` runs it for a workspace, and `worktree-create`
-/// (``WorktreeHooks``) carries it for an agent copy, which Claude Code makes without Drakkar.
+/// out of git gave its workspaces no instructions or skills. ``GitWorktreeManager`` runs this POSIX `sh`
+/// function for each new workspace; an agent copy gets links instead (``AgentFileLinks``).
 ///
-/// Everything it writes is a copy (a clone where the disk can), so an agent in the copy edits only the
-/// copy's files; the main checkout's change only when ``AgentFilesSync`` carries a merged copy's edits.
+/// Everything it writes is a copy (a clone where the disk can), so an agent in the workspace edits only
+/// its files; the main checkout's change only when ``AgentFilesSync`` carries a merged workspace's edits.
 enum AgentFileCopies {
     private static let log = Logger(subsystem: "dev.drakkar", category: "worktree")
 
@@ -21,19 +20,20 @@ enum AgentFileCopies {
     /// files have a record. A workspace without one (made with links by an earlier Drakkar, or by hand)
     /// gives way to the main checkout, and the copy gets no record: it is never synced.
     ///
-    /// A file root such as `CLAUDE.md` is taken when git ignores it in both and the copy does not track
-    /// it; it is copied when the base has it and the copy has nothing by that name. A folder root such as
-    /// `.claude` is never one link or copy: git's `.claude/` pattern matches only folders. The copy gets a
-    /// real folder, kept only when git ignores it there too, and in it a copy of each entry of the
-    /// base's it lacks, except the set's never-carried ones (Claude Code's `worktrees`, the per-workspace
-    /// `settings.local.json` the copy step copies). A folder with tracked files (a branch keeps part of
-    /// it in git) gets nothing, so what an agent adds there stays visible to git; a copy inside the
-    /// base's folder root (Claude Code's own place) gets no folder root: that would loop.
+    /// A file root such as `CLAUDE.md` is taken when git ignores it in both and the workspace does not
+    /// track it; it is copied when the base has it and the workspace has nothing by that name. A folder
+    /// root such as `.claude` gets a real folder, not one copy: git's `.claude/` pattern matches only
+    /// folders. The folder is kept only when git ignores it in the workspace too, and gets a copy of each
+    /// entry of the base's it lacks, except the set's never-carried ones (Claude Code's `worktrees`, the
+    /// per-workspace `settings.local.json` the copy step copies). A folder with tracked files (a branch
+    /// keeps part of it in git) gets nothing, so what an agent adds there stays visible to git; a
+    /// workspace inside the base's folder root gets no folder root: that would loop.
     ///
-    /// The snapshot holds what the copy starts with of each entry the base has, the copy step's version
-    /// where it made one, in `<gitdir>/drakkar-agent-files/` beside Drakkar's marker, with `state.json`
-    /// (``AgentFilesRecord``): the copy's HEAD, where it forked from the base's HEAD. A copy that already
-    /// has the folder (one reused) is left as it is.
+    /// The snapshot holds what the workspace starts with of each entry the base has, the copy step's
+    /// version where it made one, in `<gitdir>/drakkar-agent-files/` beside Drakkar's marker, with
+    /// `state.json` (``AgentFilesRecord``): its HEAD, where it forked from the base's HEAD. A worktree
+    /// that already has the folder is left as it is. Agent copies an earlier Drakkar made this way keep
+    /// their snapshot and are synced as before.
     static let shellFunction = #"""
         provide_agent_files() {
           af_base=$(cd "$1" 2>/dev/null && pwd -P) || return 0

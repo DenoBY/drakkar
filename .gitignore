@@ -16,7 +16,7 @@ xcuserdata/
 
 # Local instructions and skills for Claude, not part of the repo
 CLAUDE.md
-.claude/
+.claude
 
 # Packaged app
 build/

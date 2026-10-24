@@ -5,8 +5,9 @@ import Testing
 
 @testable import DrakkarState
 
-/// Agents' copies in every repository of a linked workspace, made by the real `worktree-create` script:
-/// Delete lists their agent-file edits as it does in a workspace of one repository.
+/// Agents' copies in every repository of a linked workspace, made by the real `worktree-create` script
+/// with their own agent files, as an earlier Drakkar made them: Delete lists their agent-file edits as it
+/// does in a workspace of one repository.
 @Suite("Agent files of a linked workspace's copies", .serialized)
 @MainActor
 struct LinkedAgentCopyFilesTests {
@@ -53,7 +54,8 @@ struct LinkedAgentCopyFilesTests {
     }
 
     /// Runs the hook as Claude Code does for an agent in `workspace` of `project`, then gives the copy
-    /// its own branch, so the automatic removal leaves it, and an edit of the skill.
+    /// its own agent files as an earlier Drakkar did, its own branch, so the automatic removal leaves it,
+    /// and an edit of the skill.
     private func editedCopy(_ name: String, in workspace: WorkspaceModel, of project: ProjectStore, _ fixture: Fixture)
         async throws -> WorkspaceModel
     {
@@ -76,6 +78,7 @@ struct LinkedAgentCopyFilesTests {
         )
         #expect(result.succeeded, "\(result.stderrText)")
         let folder = URL(filePath: result.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines))
+        try await fixture.disk.copyAgentFilesAsBefore(into: folder, from: workspace.path)
         try await fixture.disk.git("switch", "--quiet", "-c", "mine-\(name)", in: folder)
         try fixture.disk.write(Self.skill, "one\ntwo\n", in: folder)
         await project.refreshGit()
