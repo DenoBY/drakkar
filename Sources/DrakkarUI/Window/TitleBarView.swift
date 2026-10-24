@@ -872,7 +872,7 @@ enum BranchMenu {
             item.iconColor = Theme.Color.statusRemote
             item.star = MenuStar(
                 isOn: { [weak project] in project?.isFavourite(ref) ?? false },
-                isFilled: ref.isCurrent,
+                isCurrent: ref.isCurrent,
                 toggle: { [weak project] in project?.toggleFavourite(ref) }
             )
             if let workspace = inWorkspace[ref.name], ref.kind == .local {
