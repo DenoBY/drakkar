@@ -1,0 +1,64 @@
+extension SyntaxQueries {
+    static let csharp = #"""
+        "this" @self
+
+        [
+          "abstract" "as" "async" "await" "base" "break" "case" "catch" "checked" "class" "const" "continue"
+          "default" "delegate" "do" "else" "enum" "event" "explicit" "extern" "finally" "fixed" "for" "foreach"
+          "get" "goto" "if" "implicit" "in" "init" "interface" "internal" "is" "lock" "namespace" "new" "operator"
+          "out" "override" "params" "partial" "private" "protected" "public" "readonly" "record" "ref" "required"
+          "return" "sealed" "set" "sizeof" "stackalloc" "static" "struct" "switch" "throw" "try" "typeof"
+          "unchecked" "unsafe" "using" "var" "virtual" "volatile" "when" "where" "while" "with" "yield"
+          "#if" "#elif" "#else" "#endif" "#region" "#endregion" "#define" "#undef" "#pragma" "#nullable"
+        ] @keyword
+        [(boolean_literal) (null_literal) (predefined_type) (implicit_type)] @keyword
+
+        (method_declaration name: (identifier) @function)
+        (local_function_statement name: (identifier) @function)
+        (constructor_declaration name: (identifier) @function)
+
+        [(integer_literal) (real_literal)] @number
+        (comment) @comment
+        [
+          (string_literal) (verbatim_string_literal) (raw_string_literal) (interpolated_string_expression)
+          (character_literal)
+        ] @string
+        (interpolation) @plain
+        """#
+
+    static let shell = #"""
+        [
+          "if" "then" "else" "elif" "fi" "for" "while" "until" "do" "done" "case" "esac" "in" "function" "select"
+          "local" "export" "readonly" "declare" "typeset" "unset"
+        ] @keyword
+        (command_name (word) @keyword
+          (#any-of? @keyword "return" "break" "continue" "set" "shift" "exit" "source" "alias" "time" "true"
+            "false"))
+
+        (function_definition name: (word) @function)
+
+        (number) @number
+        (comment) @comment
+        [(string) (raw_string) (ansi_c_string) (heredoc_body) (heredoc_start) (heredoc_end)] @string
+        (string [(simple_expansion) (expansion) (command_substitution) (arithmetic_expansion)] @plain)
+        (heredoc_body [(simple_expansion) (expansion) (command_substitution) (arithmetic_expansion)] @plain)
+        """#
+
+    static let lua = #"""
+        ((identifier) @self (#eq? @self "self"))
+
+        [
+          "and" "do" "else" "elseif" "end" "for" "function" "goto" "if" "in" "local" "not" "or" "repeat"
+          "return" "then" "until" "while"
+        ] @keyword
+        [(nil) (true) (false) (break_statement)] @keyword
+
+        (function_declaration name: (identifier) @function)
+        (function_declaration name: (dot_index_expression field: (identifier) @function))
+        (function_declaration name: (method_index_expression method: (identifier) @function))
+
+        (number) @number
+        (comment) @comment
+        (string) @string
+        """#
+}

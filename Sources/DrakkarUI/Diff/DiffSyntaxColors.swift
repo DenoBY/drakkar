@@ -3,9 +3,9 @@ import DrakkarCore
 /// Syntax colours of every line a diff can show, from Core's highlighter in the language of
 /// the file's path.
 ///
-/// Core's lexer reads whole texts so block comments and multi-line strings colour right: the
-/// new file is lexed as one text and so is the old one rebuilt from it; when the full text is
-/// unknown, or does not fit the diff, lines are lexed with the rest of their hunk's side.
+/// Core's highlighter parses whole texts so block comments and multi-line strings colour right: the
+/// new file is highlighted as one text and so is the old one rebuilt from it; when the full text is
+/// unknown, or does not fit the diff, lines are highlighted with the rest of their hunk's side.
 /// Building it is linear in the file and runs off the main actor; drawing only looks tokens up.
 package nonisolated struct DiffSyntaxColors: Sendable {
     /// Tokens of each line, ranges relative to the line.
@@ -18,7 +18,7 @@ package nonisolated struct DiffSyntaxColors: Sendable {
         self.tokensByLine = tokensByLine
     }
 
-    /// Lexes a document off the caller's actor.
+    /// Highlights a document off the caller's actor.
     ///
     /// - Parameter document: The diff and, when known, the full new text.
     /// - Returns: Colours of its lines; empty when the path has no known language.
@@ -27,39 +27,40 @@ package nonisolated struct DiffSyntaxColors: Sendable {
         DiffSyntaxColors(document: document)
     }
 
-    /// Lexes a document on the current thread.
+    /// Highlights a document on the current thread.
     package init(document: DiffDocument) {
         guard let language = SyntaxLanguage.forPath(document.diff.change.path) else {
             self.init(tokensByLine: [:])
             return
         }
         var tokens: [DiffLineID: [SyntaxToken]] = [:]
-        var isOldLexed = false
+        var isOldHighlighted = false
         if let lines = document.newFileLines {
-            let perLine = Self.lex(lines, language: language)
+            let perLine = Self.highlight(lines, language: language)
             for (offset, lineTokens) in perLine.enumerated() where !lineTokens.isEmpty {
                 tokens[.new(offset + 1)] = lineTokens
             }
-            // The old file lexed whole: a removed line inside a comment opened above its hunk is a comment
-            // too, as the new side shows it. A cancelled lexing (another document came) stops between
-            // texts; its colours are never shown. An old file too long to lex whole falls back to its
+            // The old file highlighted whole: a removed line inside a comment opened above its hunk is a comment
+            // too, as the new side shows it. A cancelled highlighting (another document came) stops between
+            // texts; its colours are never shown. An old file too long to highlight whole falls back to its
             // hunks, which still colour the removed lines.
-            if !Task.isCancelled, let old = Self.oldLines(lines, hunks: document.diff.hunks), Self.fitsLexer(old) {
+            if !Task.isCancelled, let old = Self.oldLines(lines, hunks: document.diff.hunks), Self.fitsHighlighter(old)
+            {
                 let diffLines = document.diff.hunks.flatMap(\.lines)
                 let removed = Set(diffLines.filter { $0.kind == .removed }.compactMap(\.oldNumber))
-                for (offset, lineTokens) in Self.lex(old, language: language).enumerated()
+                for (offset, lineTokens) in Self.highlight(old, language: language).enumerated()
                 where removed.contains(offset + 1) {
                     tokens[.old(offset + 1)] = lineTokens
                 }
-                isOldLexed = true
+                isOldHighlighted = true
             }
         }
         let sides: [DiffLine.Kind] = document.newFileLines == nil ? [.removed, .added] : [.removed]
-        for hunk in document.diff.hunks where !isOldLexed {
+        for hunk in document.diff.hunks where !isOldHighlighted {
             guard !Task.isCancelled else { break }
             for side in sides {
                 let sideLines = hunk.lines.filter { $0.kind == .context || $0.kind == side }
-                let perLine = Self.lex(sideLines.map(\.text), language: language)
+                let perLine = Self.highlight(sideLines.map(\.text), language: language)
                 // Context lines are new-file lines too: without the full text the new side colours them.
                 for (line, lineTokens) in zip(sideLines, perLine) where line.kind == side || side == .added {
                     let id: DiffLineID = side == .removed ? .old(line.oldNumber ?? 0) : .new(line.newNumber ?? 0)
@@ -102,8 +103,8 @@ package nonisolated struct DiffSyntaxColors: Sendable {
         return old + newLines[next...]
     }
 
-    /// True when `lines` joined are short enough for the lexer to colour.
-    private static func fitsLexer(_ lines: [String]) -> Bool {
+    /// True when `lines` joined are short enough for the highlighter to colour.
+    private static func fitsHighlighter(_ lines: [String]) -> Bool {
         var length = max(lines.count - 1, 0)
         for line in lines {
             length += line.utf16.count
@@ -112,7 +113,7 @@ package nonisolated struct DiffSyntaxColors: Sendable {
         return true
     }
 
-    private static func lex(_ lines: [String], language: SyntaxLanguage) -> [[SyntaxToken]] {
+    private static func highlight(_ lines: [String], language: SyntaxLanguage) -> [[SyntaxToken]] {
         perLine(SyntaxHighlighter.tokens(in: lines.joined(separator: "\n"), language: language), lines)
     }
 

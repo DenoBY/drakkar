@@ -64,6 +64,7 @@ private final class SteppedSession: LanguageServerSession, Sendable {
         character: String?,
         isRetrigger: Bool
     ) async throws -> SignatureHint? { nil }
+    func semanticTokens(path: String) async throws -> SemanticTokensResult? { nil }
     func stop() async {}
 }
 

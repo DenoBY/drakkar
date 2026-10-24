@@ -84,6 +84,17 @@ extension UIProbe {
         return found
     }
 
+    /// The syntax role the editor colours the first `piece` of its text with; `nil` for plain text, or
+    /// a failure when the text has no such piece.
+    func syntaxRole(of piece: String, in editor: NSTextView) throws(ScenarioCheckFailure) -> SyntaxRole? {
+        let range = (editor.string as NSString).range(of: piece)
+        guard range.location != NSNotFound, let storage = editor.textStorage else {
+            throw ScenarioCheckFailure(expected: "“\(piece)” in the editor", actual: editor.string)
+        }
+        let color = storage.attribute(.foregroundColor, at: range.location, effectiveRange: nil) as? NSColor
+        return SyntaxRole.allCases.first { $0.color.nsColor == color }
+    }
+
     /// True for the editor's code view, as opposed to a field's editor.
     static func isCodeView(_ view: NSView) -> Bool {
         String(describing: type(of: view)) == "CodeTextView"

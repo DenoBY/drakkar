@@ -43,6 +43,13 @@ package protocol LanguageServerSession: Sendable {
         isRetrigger: Bool
     ) async throws -> SignatureHint?
 
+    /// Asks for the semantic tokens of a whole synchronized document, decoded into coloured spans.
+    ///
+    /// - Returns: The spans and the text they colour, the one last synchronized before the request;
+    ///   `nil` when the server does not colour documents, the document is not open on it, or the
+    ///   text changed while the server worked, so the answer could be for either text.
+    func semanticTokens(path: String) async throws -> SemanticTokensResult?
+
     /// Shuts the server down without waiting for it to exit.
     func stop() async
 }
@@ -121,9 +128,11 @@ package actor LanguageServer: LanguageServerSession {
             throw error
         }
         let settings = spec.settings
-        let root = key.root
+        let key = key
+        let report = report
         let connection = RPCConnection(transport: process) { method, params in
-            Self.answer(method, params: params, settings: settings, root: root)
+            if method == "workspace/semanticTokens/refresh" { report(.semanticTokensChanged(key)) }
+            return Self.answer(method, params: params, settings: settings, root: key.root)
         }
         self.process = process
         self.connection = connection
@@ -255,6 +264,24 @@ package actor LanguageServer: LanguageServerSession {
         return DefinitionResult.locations(from: try await request("textDocument/definition", params))
     }
 
+    package func semanticTokens(path: String) async throws -> SemanticTokensResult? {
+        let uri = DocumentURI(path: path)
+        guard let legend = serverCapabilities.semanticTokensLegend, let text = documents[uri]?.text else { return nil }
+        let result = try await request("textDocument/semanticTokens/full", SemanticTokensParams(uri: uri))
+        // Re-check after await: a `didChange` sent meanwhile may have reached the server before the
+        // request, and the answer would colour a text this one cannot tell; the next request after
+        // that change brings colours of its own.
+        guard documents[uri]?.text == text, let data = result["data"]?.arrayValue else { return nil }
+        // Decoded here, off the main actor: a long file has tens of thousands of tokens.
+        let tokens = SemanticTokens.tokens(
+            data: data.compactMap(\.intValue),
+            legend: legend,
+            text: text,
+            encoding: serverCapabilities.positionEncoding
+        )
+        return SemanticTokensResult(tokens: tokens, text: text)
+    }
+
     package func signatureHelp(
         path: String,
         at position: BufferPosition,
@@ -342,6 +369,8 @@ package actor LanguageServer: LanguageServerSession {
                     return section.isEmpty ? base : base.value(atPath: section) ?? [:]
                 }
             )
+        case "workspace/semanticTokens/refresh":
+            return .null
         case "workspace/workspaceFolders":
             let name = (root as NSString).lastPathComponent
             return [["uri": .string(DocumentURI(path: root).rawValue), "name": .string(name)]]

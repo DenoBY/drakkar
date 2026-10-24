@@ -71,7 +71,7 @@ func removedLineInComment() {
     #expect(colors.tokens(for: .old(4)).first?.role == .comment)
 }
 
-@Test("Removed lines are coloured with their hunk when the old file is too long to lex whole")
+@Test("Removed lines are coloured with their hunk when the old file is too long to highlight whole")
 func removedLineOfLongOldFile() {
     let text = [
         "diff --git a/a.swift b/a.swift",
@@ -95,8 +95,8 @@ func withoutFullText() {
     #expect(tokens.first?.role == .string)
 }
 
-@Test("A cancelled lexing stops between texts")
-func cancelledLexing() async {
+@Test("A cancelled highlighting stops between texts")
+func cancelledHighlighting() async {
     let colors = await Task { () -> DiffSyntaxColors in
         withUnsafeCurrentTask { $0?.cancel() }
         return DiffSyntaxColors(document: document(withText: false))
@@ -110,8 +110,8 @@ func unknownLanguage() {
     #expect(DiffSyntaxColors(document: document(path: "notes.unknownext")).tokens(for: .new(1)).isEmpty)
 }
 
-@Test("Setting a document leaves lexing to a background task; rows are plain until it ends")
-func lexesInBackground() async {
+@Test("Setting a document leaves highlighting to a background task; rows are plain until it ends")
+func highlightsInBackground() async {
     let view = DiffView()
     view.document = document()
     #expect(view.syntaxColors.tokens(for: .new(1)).isEmpty)
@@ -119,7 +119,7 @@ func lexesInBackground() async {
     #expect(!view.syntaxColors.tokens(for: .new(1)).isEmpty)
 }
 
-@Test("Colours lexed for an earlier document are ignored")
+@Test("Colours highlighted for an earlier document are ignored")
 func staleColoursIgnored() async {
     let view = DiffView()
     view.document = document()

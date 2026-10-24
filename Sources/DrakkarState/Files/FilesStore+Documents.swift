@@ -98,6 +98,7 @@ extension FilesStore {
         // only a running server was told, which the typing path below would not respect.
         guard text != document.buffer else { return }
         moveDiagnostics(of: document, to: text)
+        document.moveSemanticTokens(to: text)
         document.buffer = text
         countConflicts(in: document)
         let dirty = text != document.savedText
