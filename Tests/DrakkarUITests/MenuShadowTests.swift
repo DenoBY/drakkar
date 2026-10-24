@@ -63,6 +63,7 @@ struct MenuShadowTests {
     private func render(from view: NSView) throws -> NSBitmapImageRep {
         var root = try #require(view.layer)
         while let up = root.superlayer { root = up }
+        let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
         let context = try #require(
             CGContext(
                 data: nil,
@@ -70,7 +71,7 @@ struct MenuShadowTests {
                 height: Int(root.bounds.height),
                 bitsPerComponent: 8,
                 bytesPerRow: 0,
-                space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                space: space,
                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
             )
         )
