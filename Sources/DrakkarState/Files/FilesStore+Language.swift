@@ -54,6 +54,8 @@ extension FilesStore {
     // MARK: - Lifecycle of a file on the server
 
     func openLanguageServer(for document: EditorDocument) async {
+        document.serverStarts += 1
+        defer { document.serverStarts -= 1 }
         let path = Self.serverPath(of: document)
         let firstLine = String(document.buffer.prefix { $0 != "\n" })
         let servers = servers
@@ -145,10 +147,12 @@ extension FilesStore {
     ///
     /// The pool stops the least recently used server when it starts a fifth, and a stopped server
     /// stays bound to its tabs until they ask again: the file is then opened on a new server. A
-    /// crash is followed by a restart of its own after a pause (``serverCrashed(_:reason:)``), which
-    /// no request cuts short; a server that failed to start starts again only on
-    /// `restartingFailed`, from the user's own action (showing the tab, Go to definition):
-    /// restarting it on typing would respawn a failing server on every key.
+    /// crash is followed by a restart of its own after a pause
+    /// (``serverCrashed(_:serial:reason:)``), which no request cuts short; a server that failed to
+    /// start starts again only on `restartingFailed`, from the user's own action (showing the tab,
+    /// Go to definition): restarting it on typing would respawn a failing server on every key.
+    /// While the tab's server starts, a request gets none: a second start would set the status
+    /// back to starting.
     func liveServer(of document: EditorDocument, restartingFailed: Bool = false) async -> DocumentServer? {
         // Only the user's click on the status starts a server that crashed too often.
         if case .crashedRepeatedly = document.languageStatus { return nil }
@@ -156,7 +160,7 @@ extension FilesStore {
         let failed: Bool
         if case .failed = document.languageStatus { failed = true } else { failed = false }
         guard let server = document.server else {
-            guard restartingFailed, failed else { return nil }
+            guard restartingFailed, failed, document.serverStarts == 0 else { return nil }
             await openLanguageServer(for: document)
             return document.server
         }
@@ -165,10 +169,12 @@ extension FilesStore {
             return server
         }
         guard !failed || restartingFailed else { return nil }
-        // Re-check after await: another request may have bound a new server already.
+        // Re-check after await: another request may have bound a new server already, or a start
+        // may be under way.
         guard document.server?.id == server.id, tabs.contains(where: { $0 === document }) else {
             return document.server
         }
+        guard document.serverStarts == 0 else { return nil }
         await openLanguageServer(for: document)
         return document.server
     }
@@ -288,7 +294,7 @@ extension FilesStore {
     func languageServersRevoked() async {
         serverRestarts.values.forEach { $0.cancel() }
         serverRestarts = [:]
-        crashedSessions = [:]
+        countedCrashes = [:]
         // Crashes before Revoke do not count toward the limit after the next Start.
         serverCrashes = ServerCrashes()
         for document in tabs {
@@ -306,7 +312,7 @@ extension FilesStore {
         languageEventsTask?.cancel()
         serverRestarts.values.forEach { $0.cancel() }
         serverRestarts = [:]
-        crashedSessions = [:]
+        countedCrashes = [:]
         await languageServers?.stopAll()
     }
 
@@ -473,8 +479,8 @@ extension FilesStore {
 
     private func handle(_ event: LanguageServerEvent) {
         switch event {
-        case .state(let key, .failed(let reason)):
-            serverCrashed(key, reason: reason)
+        case .failed(let key, let serial, let reason):
+            serverCrashed(key, serial: serial, reason: reason)
         case .state(let key, let state):
             for document in tabs where document.server?.key == key {
                 guard let name = document.server?.name else { continue }
@@ -501,14 +507,15 @@ extension FilesStore {
     /// Starts a crashed server again after a pause, quietly: its tabs say starting meanwhile.
     ///
     /// The fifth crash within three minutes ends the attempts, and the tabs say so until the user
-    /// starts it.
-    private func serverCrashed(_ key: LanguageServerKey, reason: String) {
+    /// starts it. A crash counts when it is of the tabs' server or of a newer one still starting
+    /// in its place; the late report of a server a request has replaced already does not.
+    private func serverCrashed(_ key: LanguageServerKey, serial: Int, reason: String) {
         let documents = tabs.filter { $0.server?.key == key }
-        guard let server = documents.first?.server else { return }
-        let name = server.name
-        let session = server.session as AnyObject
-        guard crashedSessions[key] !== session else { return }
-        crashedSessions[key] = session
+        guard let name = documents.first?.server?.name,
+            let newest = documents.compactMap({ $0.server?.session.serial }).max(), serial >= newest,
+            serial > countedCrashes[key, default: 0]
+        else { return }
+        countedCrashes[key] = serial
         guard let pause = serverCrashes.record(key, at: .now, firstPause: filesServices.serverRestartPause) else {
             serverRestarts.removeValue(forKey: key)?.cancel()
             let line = Self.lastLine(of: reason)
@@ -524,6 +531,8 @@ extension FilesStore {
             self.serverRestarts[key] = nil
             // Re-check after the pause: tabs may have closed, or a request started the server already.
             for document in self.tabs where document.server?.key == key {
+                // A crash during this restart has the next one waiting: the other tabs wait for it.
+                guard self.serverRestarts[key] == nil else { return }
                 switch document.languageStatus {
                 case .starting, .failed: await self.openLanguageServer(for: document)
                 default: continue
