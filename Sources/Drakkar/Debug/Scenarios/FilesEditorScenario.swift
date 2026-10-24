@@ -190,9 +190,20 @@ enum FilesEditorScenario {
             try requireFieldFocused(in: window, s: s)
         }
 
+        let findPlaceholder = "Type to search in \(mode.name(of: mode.active?.copy ?? mode.copyPath))"
+        var placeholder: NSTextField?
+        try await s.step("Look at the empty results area") {
+        } expect: {
+            placeholder = try s.ui.label(findPlaceholder, in: window)
+            _ = try s.ui.label("Aa match case · W words · .* regex", in: window)
+        }
+        await s.shot("find-in-files-empty", of: window)
+
         try await s.step("Click the empty results area of the Find in files panel") {
-            let panel = try s.found(s.ui.findInFiles(in: window), "the Find in files panel")
-            try s.user.click(at: try UIProbe.emptySpot(of: panel), in: window)
+            // Above the placeholder: the area itself, not its text.
+            let area = try s.found(placeholder?.superview, "the empty results area")
+            let point = area.convert(NSPoint(x: area.bounds.midX, y: area.bounds.height / 5), to: nil)
+            try s.user.click(at: point, in: window)
         } expect: {
             _ = try s.found(s.ui.findInFiles(in: window), "the Find in files panel, still open")
             try requireFieldFocused(in: window, s: s)
@@ -206,6 +217,7 @@ enum FilesEditorScenario {
             try s.check(names.count == 3, "three matches", got: names.joined(separator: " | "))
             try s.check(names.contains(hitName), "the match “\(hitName)”", got: names.joined(separator: " | "))
             _ = try s.ui.label("3 matches in 2 files", in: window)
+            try s.check(s.ui.labels(findPlaceholder, in: window).isEmpty, "the placeholder gone", got: "still shown")
             try requireFieldFocused(in: window, s: s)
         }
         await s.shot("find-in-files", of: window)

@@ -164,18 +164,24 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, OverlayMenu 
         if includeIgnored.isOn != searchesIgnored { includeIgnored.isOn = searchesIgnored }
         selected = min(selected, max(0, hits.count - 1))
         results.show(hits, selected: selected, query: search.query)
-        let hasHits = !hits.isEmpty
+        let typed = search.query
+        // An emptied field shows the placeholder at once, not the last hits until the search clears them.
+        let hasHits = !hits.isEmpty && !typed.text.isEmpty
         resultsScroll.isHidden = !hasHits
         resultsLine.isHidden = !hasHits
         preview.isHidden = !hasHits
-        let typed = search.query
         // The results trail the typed query by the pause before a search and the search itself.
         // Until they are its own, the empty state names the text it searched, and nothing is said
         // about the typed text yet.
         let isCurrent = search.searchedQuery == typed
         let searched = search.searchedQuery ?? TextQuery()
-        empty.isHidden = hasHits || typed.text.isEmpty || searched.text.isEmpty
-        if !empty.isHidden { showEmpty(copy: copy, query: searched) }
+        if typed.text.isEmpty {
+            empty.isHidden = false
+            empty.show(lead: "Type to search in \(copy)", query: "", tail: "", note: Self.optionsNote)
+        } else {
+            empty.isHidden = hasHits || searched.text.isEmpty
+            if !empty.isHidden { showEmpty(copy: copy, query: searched) }
+        }
         let count: String
         if typed.text.isEmpty {
             count = ""
@@ -201,6 +207,9 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, OverlayMenu 
         updatePreview()
         needsLayout = true
     }
+
+    /// The placeholder's note: the query options and their toggles in the header.
+    static let optionsNote = "Aa match case · W words · .* regex"
 
     private func showEmpty(copy: String, query: TextQuery) {
         let folder: String? = if case .folder(let path) = search.scope { path } else { nil }
