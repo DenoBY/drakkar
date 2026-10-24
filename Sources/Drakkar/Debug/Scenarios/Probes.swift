@@ -217,6 +217,9 @@ struct UIProbe {
     /// Scrolls `view` into sight in each scroll view around it, the innermost first, as a user scrolls to
     /// what they are after, then fails unless all of it is shown (``requireWhole(_:_:)``).
     static func revealWhole(_ view: NSView, _ what: String) throws(ScenarioCheckFailure) {
+        // A view the app just rebuilt has no frame until the next layout pass, which comes before any
+        // scroll a user could make: it runs here, or the view would seem not shown.
+        view.window?.contentView?.layoutSubtreeIfNeeded()
         scrollIntoSight(view)
         try requireWhole(view, what)
     }
