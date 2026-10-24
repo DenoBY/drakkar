@@ -105,6 +105,9 @@ package final class AppStore {
     package internal(set) var gitTreeWidth: Double?
     /// Width the user dragged the Git log's details column to, the same in every window; `nil` for the default.
     package internal(set) var gitDetailsWidth: Double?
+    /// Sizes the user dragged resizable dialogs to, by dialog, the same in every project; a dialog not
+    /// listed opens at its default size.
+    package internal(set) var dialogSizes: [String: DialogSize] = [:]
     /// Linked workspaces: one task across several repositories.
     package internal(set) var links: [WorkspaceLink] = []
     /// What the last check of each link found, by link id; a link not checked yet counts as linked.
@@ -434,6 +437,17 @@ package final class AppStore {
     package func resizeGitDetails(to width: Double?) {
         guard gitDetailsWidth != width else { return }
         gitDetailsWidth = width
+        scheduleSave()
+    }
+
+    /// Keeps the size a resizable dialog was dragged to, for every project and the next launch.
+    ///
+    /// - Parameters:
+    ///   - dialog: The dialog's key, the same each time it opens, such as `commit`.
+    ///   - size: Size in points, already within limits; `nil` goes back to the default.
+    package func resizeDialog(_ dialog: String, to size: DialogSize?) {
+        guard dialogSizes[dialog] != size else { return }
+        dialogSizes[dialog] = size
         scheduleSave()
     }
 
@@ -1037,7 +1051,8 @@ package final class AppStore {
                 sidebarWidth: sidebarWidth,
                 gitLogHeight: gitLogHeight,
                 gitTreeWidth: gitTreeWidth,
-                gitDetailsWidth: gitDetailsWidth
+                gitDetailsWidth: gitDetailsWidth,
+                dialogs: dialogSizes
             ),
             links: links
         )
@@ -1094,6 +1109,7 @@ package final class AppStore {
         gitLogHeight = state.panels.gitLogHeight
         gitTreeWidth = state.panels.gitTreeWidth
         gitDetailsWidth = state.panels.gitDetailsWidth
+        dialogSizes = state.panels.dialogs
         links = state.links
         // Tabs of a project removed from Welcome wait for Open folder only while its folder is
         // there; a listed project keeps them even then, its disk may just not be mounted yet.

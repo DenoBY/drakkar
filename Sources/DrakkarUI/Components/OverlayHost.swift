@@ -27,6 +27,9 @@ package final class OverlayHost: FlippedView {
     package var noticeLift: CGFloat = 0 {
         didSet { if noticeLift != oldValue { layoutNotices(animated: true) } }
     }
+    /// Where resizable dialogs shown here keep the sizes they were dragged to; without it a size lasts
+    /// only while its dialog is open.
+    package weak var dialogSizes: (any DialogSizeMemory)?
 
     /// The host of `window`, created on first use.
     package static func of(_ window: NSWindow) -> OverlayHost? {

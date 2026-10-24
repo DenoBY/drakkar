@@ -16,6 +16,14 @@ enum DialogMetrics {
     static let hintRowGap: CGFloat = 6
     static let hintRowHeight = CGFloat(DesignTokens.Text.monoSmall.lineHeight)
     static let hintRowBottom: CGFloat = 12
+    /// The resize zone along an edge of a resizable card: 6 outside it and 2 over its border, so that a
+    /// scroller at the edge inside stays within reach.
+    static let resizeEdge: CGFloat = 8
+    static let resizeOutside: CGFloat = 6
+    /// The resize zone at a corner: a square, 6 of it outside the card.
+    static let resizeCorner: CGFloat = 14
+    /// The widest the leading pane of a split (files, commits) grows to as a resized dialog widens.
+    static let leadingPaneMaxWidth: CGFloat = 480
 }
 
 private enum DialogKey {
@@ -36,11 +44,21 @@ package protocol DialogBody: NSView {
     /// Height the body keeps at `width` however short the dialog's share of the window; only for a body
     /// that ``fitsShorterHeight``.
     func shortestHeight(forWidth width: CGFloat) -> CGFloat
+    /// False while the body has nothing to give extra height to in a resized dialog, such as a closed
+    /// list: the card keeps its default height then.
+    var stretchesHeight: Bool { get }
 }
 
 extension DialogBody {
     package var fitsShorterHeight: Bool { false }
     package func shortestHeight(forWidth width: CGFloat) -> CGFloat { height(forWidth: width) }
+    package var stretchesHeight: Bool { true }
+
+    /// Height the body is given beyond what it asks for, in a dialog the user made taller; its list or
+    /// text area takes it.
+    package var spareHeight: CGFloat {
+        max(0, bounds.height - height(forWidth: bounds.width))
+    }
 }
 
 /// A dialog centred over the window on a scrim: title row, body, footer with a key hint and buttons.
@@ -50,6 +68,11 @@ extension DialogBody {
 /// grows the card only to half the window, or to its shortest height when that is taller, and scrolls whole
 /// only when the window is too short for that. A focused field of the body, and a view passed to
 /// ``reveal(_:)``, are scrolled into sight.
+///
+/// A dialog with a ``DialogSizeKey`` is resizable: any edge or corner drags it, both sides at once so it
+/// stays centred, from its default size up to the window less the margins; a double click there goes back to
+/// the default. The size is kept in the host's ``OverlayHost/dialogSizes`` when a drag ends, and the dialog
+/// opens at it next time unless its default is bigger then.
 ///
 /// Esc cancels; Return (or ⌘Return when ``requiresCommandForDefault``) runs the default action.
 package final class DialogView: Surface {
@@ -73,6 +96,11 @@ package final class DialogView: Surface {
     private let leadingButtons: [ChromeButton]
     private let dialogWidth: CGFloat
     private weak var host: OverlayHost?
+    private let sizeKey: DialogSizeKey?
+    private var resizeZones: [DialogResizeZone] = []
+    /// The size the user dragged the card to, or the one kept from last time; `nil` for the default.
+    private var chosenSize: NSSize?
+    private var dragStartSize: NSSize?
 
     /// Creates a dialog.
     ///
@@ -85,6 +113,7 @@ package final class DialogView: Surface {
     ///   - buttons: Footer buttons at the right, left to right.
     ///   - leadingButtons: Footer buttons at the left, left to right, such as `Nothing to set up`; with
     ///     them the key hint moves to a row of its own under the buttons.
+    ///   - sizeKey: Makes the dialog resizable, its size kept under this key; `nil` keeps it fixed.
     package init(
         title: String,
         accessory: NSView? = nil,
@@ -92,7 +121,8 @@ package final class DialogView: Surface {
         body: any DialogBody,
         hint: String,
         buttons: [ChromeButton],
-        leadingButtons: [ChromeButton] = []
+        leadingButtons: [ChromeButton] = [],
+        sizeKey: DialogSizeKey? = nil
     ) {
         titleLabel = TextLabel(title, style: DesignTokens.Text.title, color: Theme.Color.textPrimary)
         titleAccessory = accessory
@@ -100,6 +130,7 @@ package final class DialogView: Surface {
         self.hint = TextLabel(hint, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
         self.buttons = buttons
         self.leadingButtons = leadingButtons
+        self.sizeKey = sizeKey
         dialogWidth = width
         super.init(
             background: Theme.Color.surfaceChrome,
@@ -121,6 +152,7 @@ package final class DialogView: Surface {
         addSubview(footerLine)
         addSubview(self.hint)
         (leadingButtons + buttons).forEach(addSubview)
+        if sizeKey != nil { addResizeZones() }
     }
 
     @available(*, unavailable)
@@ -132,6 +164,9 @@ package final class DialogView: Surface {
     package func show(in window: NSWindow, focus: NSView? = nil) {
         guard let host = OverlayHost.of(window) else { return }
         self.host = host
+        if let sizeKey, let kept = host.dialogSizes?.dialogSizes[sizeKey.rawValue] {
+            chosenSize = NSSize(width: kept.width, height: kept.height)
+        }
         frame = frameIn(host)
         // Without a mask AppKit does not tell the card about resizes; it places itself in `resize`.
         autoresizingMask = [.minXMargin, .maxXMargin, .minYMargin, .maxYMargin]
@@ -196,11 +231,115 @@ package final class DialogView: Surface {
         needsLayout = true
     }
 
-    // The card stays centred and narrows with the window as it is resized.
+    // The card stays centred and narrows with the window as it is resized; the size the user chose stays
+    // for when the window grows again.
     override package func resize(withOldSuperviewSize oldSize: NSSize) {
         guard let host else { return super.resize(withOldSuperviewSize: oldSize) }
         frame = frameIn(host)
         needsLayout = true
+    }
+
+    // MARK: - Resizing
+
+    private func addResizeZones() {
+        let edges: [DialogResizeZone.Edges] = [
+            .top, .bottom, .left, .right, [.top, .left], [.top, .right], [.bottom, .left], [.bottom, .right],
+        ]
+        for edge in edges {
+            let zone = DialogResizeZone(edge)
+            zone.onBegin = { [weak self] in self?.dragStartSize = self?.frame.size }
+            zone.onDrag = { [weak self] offset in self?.drag(edge, by: offset) }
+            zone.onEnd = { [weak self] in self?.keepSize() }
+            zone.onReset = { [weak self] in self?.resetSize() }
+            addSubview(zone)
+            resizeZones.append(zone)
+        }
+    }
+
+    /// Sizes the card for a drag of `edges` by `offset` from where it started: twice the offset, as the
+    /// opposite side moves too.
+    ///
+    /// A side the drag does not move keeps the length chosen before, not the one shown: a window too small
+    /// for it, or a body with nothing to stretch, must not cost the user the size they kept.
+    private func drag(_ edges: DialogResizeZone.Edges, by offset: NSSize) {
+        guard let host, let start = dragStartSize else { return }
+        let movesWidth = edges.contains(.left) || edges.contains(.right)
+        let movesHeight = (edges.contains(.top) || edges.contains(.bottom)) && body.stretchesHeight
+        var wanted = chosenSize ?? frame.size
+        if movesWidth { wanted.width = start.width + offset.width * 2 * (edges.contains(.right) ? 1 : -1) }
+        if movesHeight { wanted.height = start.height + offset.height * 2 * (edges.contains(.bottom) ? 1 : -1) }
+        chosenSize = NSSize(width: wanted.width.rounded(), height: wanted.height.rounded())
+        frame = frameIn(host)
+        // A moved side keeps only the length the card shows: dragged past the window or below the default,
+        // it would otherwise keep a size the card never had and jump to it when the window grows.
+        chosenSize = NSSize(
+            width: movesWidth ? frame.width : wanted.width.rounded(),
+            height: movesHeight ? frame.height : wanted.height.rounded()
+        )
+        needsLayout = true
+    }
+
+    /// Keeps the size chosen by the drag; one no bigger than the default is kept as none.
+    private func keepSize() {
+        guard let host, let sizeKey, let chosen = chosenSize else { return }
+        let natural = frameIn(host, chosen: nil).size
+        let kept =
+            chosen.width <= natural.width && chosen.height <= natural.height
+            ? nil : DialogSize(width: Double(chosen.width), height: Double(chosen.height))
+        host.dialogSizes?.resizeDialog(sizeKey.rawValue, to: kept)
+    }
+
+    /// Goes back to the default size and forgets the kept one.
+    private func resetSize() {
+        guard let host, let sizeKey else { return }
+        chosenSize = nil
+        frame = frameIn(host)
+        needsLayout = true
+        host.dialogSizes?.resizeDialog(sizeKey.rawValue, to: nil)
+    }
+
+    /// Places the zones over the edges and corners, reaching past the card.
+    private func layoutResizeZones() {
+        guard !resizeZones.isEmpty else { return }
+        let outside = DialogMetrics.resizeOutside
+        let edge = DialogMetrics.resizeEdge
+        let corner = DialogMetrics.resizeCorner
+        let inside = corner - outside
+        let width = bounds.width
+        let height = bounds.height
+        for zone in resizeZones {
+            let edges = zone.edges
+            let x: CGFloat
+            let zoneWidth: CGFloat
+            if edges.contains(.left) || edges.contains(.right) {
+                let isCorner = edges.contains(.top) || edges.contains(.bottom)
+                zoneWidth = isCorner ? corner : edge
+                x = edges.contains(.left) ? -outside : width + outside - zoneWidth
+            } else {
+                x = inside
+                zoneWidth = max(0, width - inside * 2)
+            }
+            let y: CGFloat
+            let zoneHeight: CGFloat
+            if edges.contains(.top) || edges.contains(.bottom) {
+                let isCorner = edges.contains(.left) || edges.contains(.right)
+                zoneHeight = isCorner ? corner : edge
+                y = edges.contains(.top) ? -outside : height + outside - zoneHeight
+            } else {
+                y = inside
+                zoneHeight = max(0, height - inside * 2)
+            }
+            zone.frame = NSRect(x: x, y: y, width: zoneWidth, height: zoneHeight)
+        }
+    }
+
+    // The zones reach past the card, where AppKit would not look for a subview.
+    override package func hitTest(_ point: NSPoint) -> NSView? {
+        if !resizeZones.isEmpty, !isHidden {
+            let local = convert(point, from: superview)
+            if let zone = resizeZones.first(where: { $0.frame.contains(local) }) { return zone }
+        }
+        return super.hitTest(point)
     }
 
     private var footerHeight: CGFloat {
@@ -210,14 +349,26 @@ package final class DialogView: Surface {
     }
 
     private func frameIn(_ host: OverlayHost) -> NSRect {
-        let width = min(dialogWidth, host.bounds.width - DialogMetrics.windowMargin)
+        frameIn(host, chosen: chosenSize)
+    }
+
+    /// The card's frame centred in `host`: its default size, or `chosen` where that is bigger.
+    private func frameIn(_ host: OverlayHost, chosen: NSSize?) -> NSRect {
+        let limit = NSSize(
+            width: host.bounds.width - DialogMetrics.windowMargin,
+            height: host.bounds.height - DialogMetrics.windowMargin
+        )
+        let width = DialogSizing.side(natural: dialogWidth, chosen: chosen?.width, limit: limit.width)
         let bodyWidth = width - DialogMetrics.border * 2
         let chrome = Metrics.dialogTitleHeight + footerHeight
-        var tallest = host.bounds.height - DialogMetrics.windowMargin
+        var tallest = limit.height
         if body.fitsShorterHeight {
             tallest = min(tallest, max(chrome + body.shortestHeight(forWidth: bodyWidth), host.bounds.height / 2))
         }
-        let height = max(chrome, min(chrome + body.height(forWidth: bodyWidth), tallest))
+        let natural = max(chrome, min(chrome + body.height(forWidth: bodyWidth), tallest))
+        let height =
+            body.stretchesHeight
+            ? DialogSizing.side(natural: natural, chosen: chosen?.height, limit: max(natural, limit.height)) : natural
         return NSRect(
             x: ((host.bounds.width - width) / 2).rounded(),
             y: ((host.bounds.height - height) / 2).rounded(),
@@ -242,6 +393,7 @@ package final class DialogView: Surface {
             )
         }
         layoutBody()
+        layoutResizeZones()
 
         let footerTop = bounds.height - footerHeight
         let buttonTop = footerTop + DialogMetrics.footerPadding

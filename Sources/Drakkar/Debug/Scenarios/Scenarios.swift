@@ -33,6 +33,7 @@ enum Scenarios {
         ("edit-scope", EditScopeScenario.scenario),
         ("push-many", PushManyScenario.scenario),
         ("commit", CommitScenario.scenario),
+        ("dialog-resize", DialogResizeScenario.scenario),
         ("merge-many", MergeManyScenario.scenario),
         ("merge-tool-conflict", MergeToolConflictScenario.scenario),
         ("quit-busy", QuitBusyScenario.scenario),
