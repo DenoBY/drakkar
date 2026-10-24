@@ -53,16 +53,22 @@ struct FlowCheckServerTests {
     @Test("A check slower than the request timeout still gets its decision back; no hook event comes out")
     func slowCheck() async throws {
         // Long enough for a loaded machine to send the request in full: a shorter one cut the connection
-        // before the request was read (NSURLErrorDomain -1005).
-        let requestTimeout = Duration.seconds(2)
-        let server = LocalHookServer(token: "t0k", timing: HookServerTiming(requestTimeout: requestTimeout))
+        // before the request was read (NSURLErrorDomain -1005). The margin keeps the check's own deadline
+        // out of the way.
+        let server = LocalHookServer(
+            token: "t0k",
+            timing: HookServerTiming(requestTimeout: .seconds(5), flowCheckMargin: .seconds(40))
+        )
         let endpoint = try await server.start()
+        let port = try #require(endpoint.url.port)
         let seen = Mutex<[FlowCheckRequest]>([])
         let decision = decision
         await server.provideFlowChecks { request in
             seen.withLock { $0.append(request) }
-            // The connection opened before the request was read, so its request timeout is past by then.
-            try? await Task.sleep(for: requestTimeout + .milliseconds(500))
+            // An idle connection opened now times out after the check's: once the server cuts it, the
+            // check's request timeout is past, however late a loaded machine runs the timers.
+            guard let idle = try? RawClient(port: port), (try? await idle.open()) != nil else { return nil }
+            _ = await idle.readToEnd()
             return decision
         }
         let url = endpoint.flowURL(line: "tests", check: "c0ffee", limit: .seconds(1))

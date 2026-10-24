@@ -99,7 +99,8 @@ struct ProcessRunnerTests {
 
     @Test("The script's file is gone after a timeout and after the caller stops reading")
     func scriptFileAfterStop() async throws {
-        var request = ProcessRequest(executable: "/bin/sh", timeout: .milliseconds(500))
+        // The deadline only has to come after the shell has printed the path.
+        var request = ProcessRequest(executable: "/bin/sh", timeout: .seconds(5))
         request.script = #"echo "$0"; sleep 60"#
         var path = ""
         await #expect(throws: ProcessError.timedOut(executable: "/bin/sh")) {
@@ -159,10 +160,12 @@ struct ProcessRunnerTests {
     func stopsProcessGroup() async throws {
         let file = FileManager.default.temporaryDirectory.appending(path: "drakkar-child-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: file) }
-        // A child that ignores SIGTERM outlives the shell; only SIGKILL to the group reaches it.
+        // A child that ignores SIGTERM outlives the shell; only SIGKILL to the group reaches it. The
+        // deadline only has to come after the shell has started the child and written its pid, which
+        // took a loaded machine longer than half a second.
         var request = shell(
             "(trap '' TERM; sleep 30) & echo $! > '\(file.path(percentEncoded: false))'; wait",
-            timeout: .milliseconds(500),
+            timeout: .seconds(5),
             grace: .milliseconds(300)
         )
         request.stopsProcessGroup = true
@@ -172,11 +175,7 @@ struct ProcessRunnerTests {
             encoding: .utf8
         )
         let child = try #require(text.flatMap { Int32($0.trimmingCharacters(in: .whitespacesAndNewlines)) })
-        var gone = false
-        for _ in 0..<300 where !gone {
-            gone = kill(child, 0) != 0
-            if !gone { try await Task.sleep(for: .milliseconds(10)) }
-        }
+        let gone = await exits(child, within: .seconds(20))
         if !gone { kill(child, SIGKILL) }
         #expect(gone)
     }
