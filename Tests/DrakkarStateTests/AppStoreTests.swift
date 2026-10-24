@@ -486,6 +486,25 @@ struct ProjectStoreTests {
         again.store.resizeSidebar(to: nil)
         #expect(again.store.snapshot().panels == PanelSizes(gitLogHeight: 200))
     }
+
+    @Test("Dragged dialog sizes are saved by dialog, restored, and forgotten on reset")
+    func dialogSizes() async throws {
+        let harness = Harness()
+        await harness.store.start(launchDirectory: nil)
+        let commit = DialogSize(width: 1240, height: 760)
+        harness.store.resizeDialog("commit", to: commit)
+        harness.store.resizeDialog("push", to: DialogSize(width: 900, height: 500))
+        let state = harness.store.snapshot()
+        #expect(state.panels.dialogs.count == 2)
+
+        let again = Harness()
+        again.appState.saved.withLock { $0 = state }
+        await again.store.start(launchDirectory: nil)
+        #expect(again.store.dialogSizes["commit"] == commit)
+
+        again.store.resizeDialog("push", to: nil)
+        #expect(again.store.snapshot().panels.dialogs == ["commit": commit])
+    }
 }
 
 @MainActor

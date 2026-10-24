@@ -32,7 +32,7 @@ final class RollbackDialog {
         )
         deleteAddedRow = FittedRow(deleteAdded)
         var items: [StackBody.Item] = [
-            .init(view: tree, gapBefore: 0),
+            .init(view: tree, gapBefore: 0, stretches: true),
             .init(view: summary, gapBefore: DesignTokens.Space.s10),
             .init(view: deleteAddedRow, gapBefore: DesignTokens.Space.s10, height: ReviewMetrics.rollbackCheckRow),
             .init(view: warning, gapBefore: DesignTokens.Space.s10),
@@ -68,7 +68,8 @@ final class RollbackDialog {
             width: ReviewMetrics.dialogWidth,
             body: StackBody(items),
             hint: "Space check · ⌘↵ rollback · Esc close",
-            buttons: [close, run]
+            buttons: [close, run],
+            sizeKey: .rollback
         )
         run.onPress = { [weak self] in self?.rollback() }
         view.onDefault = { [weak self] in self?.rollback() }

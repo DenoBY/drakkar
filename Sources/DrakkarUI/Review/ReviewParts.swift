@@ -418,7 +418,8 @@ final class DottedLink: NSView {
 /// A dialog body of views stacked top to bottom with their own gaps before each.
 ///
 /// A view that is a ``DialogBody`` with a list of its own gives up height first when the dialog has less
-/// than the stack needs, down to its shortest; the rest of the stack stays as it is.
+/// than the stack needs, down to its shortest; the rest of the stack stays as it is. When the user makes
+/// the dialog taller than the stack needs, the item that ``Item/stretches`` takes the extra.
 final class StackBody: FlippedView, DialogBody {
     /// A view of the stack and the gap above it.
     struct Item {
@@ -428,6 +429,8 @@ final class StackBody: FlippedView, DialogBody {
         var indent: CGFloat = 0
         /// Fixed height; `nil` measures the view.
         var height: CGFloat?
+        /// Takes the extra height of a dialog made taller than the stack: its list or text area.
+        var stretches = false
     }
 
     private var items: [Item] = []
@@ -481,6 +484,7 @@ final class StackBody: FlippedView, DialogBody {
             excess -= heights[index] - given
             heights[index] = given
         }
+        if excess < 0, let index = items.firstIndex(where: \.stretches) { heights[index] -= excess }
         var y = insets.top
         for (index, item) in items.enumerated() {
             if index > 0 { y += item.gapBefore }

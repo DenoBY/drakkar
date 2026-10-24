@@ -30,7 +30,8 @@ final class PullRequestDialog {
             width: ReviewMetrics.pullRequestWidth,
             body: form,
             hint: "uses gh" + (facts.repository.map { " · \($0)" } ?? ""),
-            buttons: [DialogParts.cancel { store.closeDialog() }, create]
+            buttons: [DialogParts.cancel { store.closeDialog() }, create],
+            sizeKey: .pullRequest
         )
         create.onPress = { [weak self] in self?.submit() }
         view.onDefault = { [weak self] in self?.submit() }
@@ -356,7 +357,8 @@ private final class PullRequestForm: FlippedView, DialogBody {
             width: ReviewMetrics.formLabelWidth,
             height: DesignTokens.Text.small.lineHeight
         )
-        let descriptionHeight = ReviewMetrics.descriptionHeight
+        // The description takes the room of a taller window.
+        let descriptionHeight = ReviewMetrics.descriptionHeight + spareHeight
         descriptionBox.frame = NSRect(x: fieldX, y: y, width: fieldWidth, height: descriptionHeight)
         descriptionScroll.frame = NSRect(
             x: DesignTokens.Space.s10,

@@ -66,7 +66,8 @@ enum RunSetupDialog {
         let batch = DialogBox(padding: RunSetupMetrics.batchInsets)
         let accessory = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textBody)
         fill(intro: intro, batch: batch, accessory: accessory, approval: approval, project: project)
-        var parts: [NSView] = [batch, intro, LabeledCode(label: "Setup", code: approval.command)]
+        let setup = LabeledCode(label: "Setup", code: approval.command)
+        var parts: [NSView] = [batch, intro, setup]
         // The teardown Run approves, not one read later: the file may have changed since.
         if let teardown = approval.commands.teardown, !teardown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         {
@@ -97,9 +98,10 @@ enum RunSetupDialog {
             title: "Run this setup?",
             accessory: accessory,
             width: RunSetupMetrics.width,
-            body: SetupDialogBody(parts),
+            body: SetupDialogBody(parts, stretching: setup),
             hint: "↵ run · Esc skip",
-            buttons: [skip, run]
+            buttons: [skip, run],
+            sizeKey: .runSetup
         )
         let hash = approval.hash
         let approve = { [weak project] in
@@ -173,13 +175,15 @@ enum RunSetupDialog {
         let accessory = TextLabel(workspace, style: DesignTokens.Text.monoSmall, color: Theme.Color.textBody)
         accessory.font = DesignTokens.Text.monoSmall.resized(to: DesignTokens.Text.small.size)
         let lineCount = output.split(separator: "\n").count
+        let outputView = OutputView(text)
         let dialog = DialogView(
             title: title,
             accessory: accessory,
             width: RunSetupMetrics.outputWidth,
-            body: SetupDialogBody([OutputView(text)]),
+            body: SetupDialogBody([outputView], stretching: outputView),
             hint: lineCount == 1 ? "↵ close · last line" : "↵ close · last \(lineCount) lines",
-            buttons: [close]
+            buttons: [close],
+            sizeKey: .setupOutput
         )
         let dismiss: () -> Void = { [weak dialog] in dialog?.close() }
         close.onPress = dismiss
@@ -220,9 +224,12 @@ enum RunSetupDialog {
 /// Parts stacked with the dialog's insets, `gap: 12px`.
 private final class SetupDialogBody: FlippedView, DialogBody {
     private let parts: [NSView]
+    /// The part that takes the extra height of a dialog made taller: the output or the setup command.
+    private let stretching: NSView?
 
-    init(_ parts: [NSView]) {
+    init(_ parts: [NSView], stretching: NSView? = nil) {
         self.parts = parts
+        self.stretching = stretching
         super.init(frame: .zero)
         parts.forEach(addSubview)
     }
@@ -248,8 +255,9 @@ private final class SetupDialogBody: FlippedView, DialogBody {
         let insets = RunSetupMetrics.bodyInsets
         let inner = bounds.width - insets.left - insets.right
         var y = insets.top
+        let spare = spareHeight
         for part in shown {
-            let height = Self.height(of: part, width: inner)
+            let height = Self.height(of: part, width: inner) + (part === stretching ? spare : 0)
             part.frame = NSRect(x: insets.left, y: y, width: inner, height: height)
             y += height + RunSetupMetrics.gap
         }

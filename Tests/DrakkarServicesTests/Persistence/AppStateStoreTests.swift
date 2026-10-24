@@ -272,6 +272,52 @@ struct AppStateStoreTests {
         #expect(loaded.panels == PanelSizes(sidebarWidth: 340, gitLogHeight: 220))
     }
 
+    @Test("Dragged dialog sizes survive a save and load")
+    func dialogSizes() async throws {
+        let folder = try TempFolder()
+        let app = AppSupportFolder(url: folder.url)
+        var state = Self.state
+        let sizes = ["commit": DialogSize(width: 1240, height: 760), "push": DialogSize(width: 900, height: 500)]
+        state.panels = PanelSizes(sidebarWidth: 340, dialogs: sizes)
+        try await FileAppStateStore(folder: app).save(state)
+        let loaded = try #require(try await FileAppStateStore(folder: app).load())
+        #expect(loaded.panels == PanelSizes(sidebarWidth: 340, dialogs: sizes))
+    }
+
+    @Test("A file saved before dialogs could be resized loads with every dialog at its default size")
+    func noDialogSizes() async throws {
+        let folder = try TempFolder()
+        let file = try folder.write(
+            #"{"version": 3, "projects": [], "groups": [], "windows": [], "panels": {"sidebarWidth": 340}}"#,
+            to: "state.json"
+        )
+        let loaded = try #require(try await FileAppStateStore(file: file).load())
+        #expect(loaded.panels.dialogs.isEmpty)
+        #expect(loaded.panels.sidebarWidth == 340)
+    }
+
+    @Test("A dialog size that cannot be read costs only that dialog")
+    func unreadableDialogSize() async throws {
+        let folder = try TempFolder()
+        let file = try folder.write(
+            #"""
+            {"version": 3, "projects": [], "groups": [], "windows": [],
+             "panels": {"gitLogHeight": 200,
+                        "dialogs": {"commit": {"width": 1240, "height": 760}, "push": {"width": "wide"}}}}
+            """#,
+            to: "state.json"
+        )
+        let loaded = try #require(try await FileAppStateStore(file: file).load())
+        #expect(loaded.panels.dialogs == ["commit": DialogSize(width: 1240, height: 760)])
+        #expect(loaded.panels.gitLogHeight == 200)
+
+        let broken = try folder.write(
+            #"{"version": 3, "projects": [], "groups": [], "windows": [], "panels": {"dialogs": [1, 2]}}"#,
+            to: "broken.json"
+        )
+        #expect(try await FileAppStateStore(file: broken).load()?.panels == PanelSizes())
+    }
+
     @Test("The width of the old Review tab's CHANGED FILES column is ignored when read")
     func panelsWithReviewFiles() async throws {
         let folder = try TempFolder()

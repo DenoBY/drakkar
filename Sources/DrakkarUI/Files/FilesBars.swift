@@ -381,7 +381,7 @@ package final class SaveFailedBanner: Surface {
     private let tryAgain = ChromeButton("Try again", style: .secondary)
 
     init() {
-        super.init(background: Theme.Color.statusError.opacity(FilesMetrics.failedBannerOpacity))
+        super.init(background: Theme.Color.statusErrorFill)
         dividers = [.bottom]
         dividerColor = Theme.Color.statusError
         tryAgain.keyHint = "⌘S"
