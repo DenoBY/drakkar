@@ -63,6 +63,8 @@ extension DesignTokens {
         package static let promptBorder = RGBA(hex: 0xBE9117)
         /// Fill of a permission prompt box.
         package static let promptFill = RGBA(hex: 0xBE9117, alpha: 0.07)
+        /// Fill of the Save failed banner.
+        package static let statusErrorFill = RGBA(hex: 0xE5776F, alpha: 0.08)
         /// Added line background.
         package static let diffAddFill = RGBA(hex: 0x629755, alpha: 0.16)
         /// Changed words inside an added line.

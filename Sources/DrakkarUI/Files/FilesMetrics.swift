@@ -55,9 +55,8 @@ enum FilesMetrics {
     /// Banner while the agent's version waits or a save failed: `min-height: 40px`.
     static let bannerHeight: CGFloat = 40
     static let bannerButtonHeight: CGFloat = 26
-    /// The failed-save banner: a 14-point icon on the error colour at 8 %.
+    /// The failed-save banner's icon: 14 points.
     static let bannerIcon: CGFloat = 14
-    static let failedBannerOpacity = 0.08
     /// The comparison toolbar's separator: 18 high.
     static let separatorHeight: CGFloat = 18
     /// Delete… confirmation: `width: 440px`.
