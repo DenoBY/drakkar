@@ -11,7 +11,8 @@ import Foundation
 /// A new edit not carried waits for "Delete this work too" in Delete; a Merge with Delete of a workspace
 /// whose agent files cannot be read keeps it, and its notice opens it in Review. A file merged in a
 /// terminal with conflict markers still in stays out of main until they are settled. Merge of a branch that
-/// adds `.claude` as a link, where main keeps its own out of git, is refused and leaves main's files.
+/// adds `.claude` as a link, where main keeps its own out of git, is refused and leaves main's files. Delete
+/// of a workspace whose agent files were made from another base lists its skill edit as lost.
 enum AgentFilesScenario {
     static let file = "CLAUDE.md"
     static let original = "# Shop\n\n## Tests\n- Run the tests before you say done.\n"
@@ -36,7 +37,8 @@ enum AgentFilesScenario {
             + "conflict markers merged in a terminal stay out of main until settled; an agent file claude cannot read "
             + "is marked can’t read and counted in red, and Merge carries the rest without touching main's copy; "
             + "a workspace whose agent files record is spoilt says could not be read and does not open; "
-            + "Merge of a branch that adds .claude as a link says why and stays disabled, main's .claude kept"
+            + "Merge of a branch that adds .claude as a link says why and stays disabled, main's .claude kept; "
+            + "Delete of a workspace whose agent files record names another base lists its skill edit as lost"
     ) { s in
         let repo = try await s.prepare("Make shop that keeps \(file) out of git, with a \(file)") {
             let repo = try await s.disk.makeGitRepository("shop")
@@ -110,6 +112,7 @@ enum AgentFilesScenario {
         try await unreadableStaysOut(repo: repo, window: window, project: project, s: s)
         try await recordUnread(window: window, project: project, s: s)
         try await linkRefused(repo: repo, window: window, project: project, s: s)
+        try await elsewhereLost(repo: repo, window: window, project: project, s: s)
     }
 
     static let ignore = ".gitignore"
@@ -506,6 +509,65 @@ enum AgentFilesScenario {
             try s.check(link == nil, "main's .claude a folder of its own, not a link", got: link ?? "")
             try ScenarioCheckFailure.requireEqual(try s.disk.read(skill, in: repo), "Build it.\n", "main's skill")
             try s.check(s.disk.exists(repo.appending(path: reviewer)), "main's reviewer kept", got: "gone")
+        }
+    }
+
+    /// Delete of a workspace whose agent files were made from another base than main: its skill edit goes
+    /// nowhere else, so LOST WITH IT lists it.
+    private static func elsewhereLost(repo: URL, window: NSWindow, project: ProjectStore, s: ScenarioContext)
+        async throws
+    {
+        try await s.step("Press ⌘1 (Workspaces)") {
+            try s.user.press("1", .command, in: window)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
+        }
+        let known = Set(project.workspaces.map(\.path))
+        var workspace: WorkspaceModel?
+        try await s.step("Press ⌘N (claude in a new workspace)", within: .seconds(30)) {
+            try s.user.press("n", .command, in: window)
+        } expect: {
+            let fresh = project.workspaces.first { !known.contains($0.path) && s.disk.exists($0.path) }
+            let made = try s.found(fresh, "a new workspace", got: "none")
+            try s.check(made.syncsAgentFiles, "its own agent files, synced", got: "not synced yet")
+            let row = try s.ui.workspaceRow(made.name, in: window)
+            try s.check(UIProbe.isOnScreen(row), "the \(made.name) row laid out", got: "not yet")
+            workspace = made
+        }
+        let made = try s.found(workspace, "the new workspace")
+        try await s.prepare("claude in \(made.name) edits the skill; its agent files record names another base") {
+            try s.disk.write("Build it twice.\n", to: skill, in: made.path)
+            let other = repo.deletingLastPathComponent().appending(path: "other-parent", directoryHint: .isDirectory)
+            try s.disk.write("Build it.\n", to: skill, in: other)
+            let gitdir = try await s.disk.git(["rev-parse", "--absolute-git-dir"], in: made.path)
+            let file = URL(filePath: gitdir.trimmingCharacters(in: .whitespacesAndNewlines))
+                .appending(path: "\(AgentFilesRecord.folderName)/\(AgentFilesRecord.fileName)")
+            var record = try JSONDecoder().decode(AgentFilesRecord.self, from: Data(contentsOf: file))
+            record.base = other.path(percentEncoded: false)
+            try JSONEncoder().encode(record).write(to: file)
+        }
+
+        try await s.step("Right-click \(made.name)") {
+            try s.user.rightClick(try s.ui.workspaceRow(made.name, in: window))
+        } expect: {
+            _ = try s.ui.menuItem("Delete workspace…", in: window)
+        }
+        try await s.step("Click Delete workspace…", within: .seconds(30)) {
+            try s.user.press(try s.ui.menuItem("Delete workspace…", in: window))
+        } expect: {
+            let dialog = try s.ui.requireDialog("Delete workspace", in: window)
+            _ = try s.ui.label("LOST WITH IT", in: window, inside: dialog)
+            _ = try s.ui.label("1 agent file not carried to main: \(skill)", in: window, inside: dialog)
+            let run = try s.ui.button("Delete workspace", in: window, inside: dialog)
+            try s.check(!run.isEnabled, "Delete workspace off until the tick", got: "enabled")
+        }
+        await s.shot("delete-elsewhere", of: window)
+        try await s.step("Click Cancel") {
+            let dialog = try s.ui.requireDialog("Delete workspace", in: window)
+            try s.user.press(try s.ui.button("Cancel", in: window, inside: dialog))
+        } expect: {
+            try s.check(s.ui.dialog("Delete workspace", in: window) == nil, "the dialog closed", got: "still open")
+            try s.check(s.disk.exists(made.path), "the workspace kept", got: "deleted")
         }
     }
 

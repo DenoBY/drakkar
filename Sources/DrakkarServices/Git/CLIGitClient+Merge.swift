@@ -132,13 +132,18 @@ extension CLIGitClient {
     private func stashUncommitted(before branch: String, in repository: URL) async throws -> String? {
         let previous = try await stashTop(in: repository)
         try await git(
-            ["stash", "push", "--include-untracked", "--quiet", "--message", "Drakkar: before merging \(branch)"],
+            ["stash", "push", "--include-untracked", "--quiet", "--message", MergeStash.message + branch],
             in: repository
         )
         // `stash push` exits 0 without a new entry when every change is one it skips
         // (a dirty submodule, a nested repository); refs/stash is then the user's own stash.
         let current = try await stashTop(in: repository)
         return current != previous ? current : nil
+    }
+
+    package func mergeStashes(in repository: URL) async throws -> [MergeStash] {
+        guard try await stashTop(in: repository) != nil else { return [] }
+        return GitParser.mergeStashes(try await git(GitParser.stashArguments, in: repository).stdoutText)
     }
 
     /// Returns the commit of `stash@{0}`, `nil` when the stash is empty.
@@ -175,8 +180,10 @@ extension CLIGitClient {
                 try await git(["commit", "--quiet", "--file=-"], in: repository, input: Data(message.utf8))
             }
         case .rebase(let worktree):
+            // No `--autostash`: git refuses a worktree with uncommitted changes rather than set them aside,
+            // where a conflict putting them back would leave them.
             try await undoing(["rebase", "--abort"], in: worktree) {
-                try await git(["rebase", "--autostash", "--quiet", target], in: worktree)
+                try await git(["rebase", "--quiet", target], in: worktree)
             }
             try await git(["merge", "--ff-only", "--quiet", branch], in: repository)
         }

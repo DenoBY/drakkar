@@ -161,6 +161,20 @@ struct GitMergeTests {
         #expect(repo.read("feature.txt") == nil)
     }
 
+    @Test("Rebase leaves a worktree with uncommitted changes as it is: git refuses, nothing goes to the stash")
+    func rebaseKeepsUncommitted() async throws {
+        let (repo, worktree) = try await workspace(changing: "shared.txt", to: "line\nfeature\n")
+        try repo.write("main-only.txt", "main\n")
+        try await repo.commitAll("main moved")
+        try repo.write("shared.txt", "line\nfeature\ndraft\n", in: worktree)
+        await #expect(throws: GitError.self) {
+            try await git.merge("worktree-ws-1", strategy: .rebase(branchWorktree: worktree), in: repo.url)
+        }
+        #expect(try await repo.git("stash", "list").isEmpty)
+        #expect(repo.read("shared.txt", in: worktree) == "line\nfeature\ndraft\n")
+        #expect(repo.read("main-only.txt", in: worktree) == nil)
+    }
+
     @Test("Merging needs a branch checked out")
     func detached() async throws {
         let (repo, _) = try await workspace()

@@ -295,12 +295,7 @@ extension ReviewStore {
     func merge(_ facts: MergeFacts, way: MergeWay, deleteAfter: Bool, asker: MergeAsker) async -> MergeEnd {
         guard let project else { return .stopped(nil) }
         let workspace = facts.workspace
-        if let stopped = await isAsShown(facts, asker: asker) { return stopped }
-        if facts.into.isParent, let stopped = await parentIsClean(facts, asker: asker) { return stopped }
-        if let stopped = await addsNoAgentLink(facts, way: way, asker: asker) { return stopped }
-        if workspace.syncsAgentFiles, let stopped = await agentFilesMergeCleanly(facts, asker: asker) {
-            return stopped
-        }
+        if let stopped = await checkBeforeMerge(facts, way: way, asker: asker) { return stopped }
         let outcome: MergeOutcome
         do {
             outcome = try await project.services.git.merge(
@@ -343,6 +338,19 @@ extension ReviewStore {
                 await finishMerged(facts, way: way, deleteAfter: deleteAfter, uncommitted: uncommitted, asker: asker)
             )
         }
+    }
+
+    /// Reads again right before git what a merge goes by; returns how it stopped when anything refuses it.
+    private func checkBeforeMerge(_ facts: MergeFacts, way: MergeWay, asker: MergeAsker) async -> MergeEnd? {
+        if let stopped = await isAsShown(facts, asker: asker) { return stopped }
+        if facts.into.isParent, let stopped = await parentIsClean(facts, asker: asker) { return stopped }
+        if let stopped = await addsNoAgentLink(facts, way: way, asker: asker) { return stopped }
+        if facts.workspace.syncsAgentFiles, let stopped = await agentFilesMergeCleanly(facts, asker: asker) {
+            return stopped
+        }
+        // Last before git: an agent that started working meanwhile would see its branch rewritten.
+        if way == .rebase, let stopped = await workspaceRebasesSafely(facts, asker: asker) { return stopped }
+        return nil
     }
 
     /// Checks the workspace's agent files before anything is merged: ones both it and the target changed
@@ -581,6 +589,39 @@ extension ReviewStore {
         }
         notice = .failure(title: "Nothing merged", detail: refusal.reason)
         return .stopped(refusal.reason)
+    }
+
+    /// Reads the workspace again right before a rebase, which replays its branch in its own folder.
+    ///
+    /// Returns a stop with a notice while its agent works, as undoing a rebase that stopped would reset
+    /// what the agent wrote meanwhile, or while it holds uncommitted changes, which git refuses to rebase
+    /// over. The dialog stays as it was: a merge commit or a squash may still go.
+    private func workspaceRebasesSafely(_ facts: MergeFacts, asker: MergeAsker) async -> MergeEnd? {
+        guard let project else { return .stopped(nil) }
+        let workspace = facts.workspace
+        var refusal: String?
+        if hasWorkingAgent(in: workspace, besides: asker.caller) {
+            refusal = "Its agent is working — a rebase rewrites the branch under it. Try again when it stops."
+        } else {
+            let status: StatusSnapshot
+            do {
+                status = try await project.services.git.status(in: workspace.path)
+            } catch {
+                let detail = ProjectStore.message(of: error)
+                notice = .failure(title: "Nothing merged", detail: detail)
+                return .stopped(detail)
+            }
+            // Re-check after await: the dialog may have been closed or the workspace deleted meanwhile.
+            guard isStillAsked(asker), isCurrent(workspace) else { return .stopped(nil) }
+            let nested = project.inventory.map { project.nested(in: $0, of: workspace.path) } ?? []
+            // Untracked files stay where they are: git stops the rebase rather than overwrite one.
+            if status.excluding(nested: nested).changes.contains(where: { $0.kind != .untracked }) {
+                refusal = "Workspace has uncommitted changes — commit them first to rebase."
+            }
+        }
+        guard let refusal else { return nil }
+        notice = .failure(title: "Nothing merged", detail: refusal)
+        return .stopped(refusal)
     }
 
     /// Reads again right before the merge whether what it merges adds a link at an agent root; returns a

@@ -473,8 +473,7 @@ extension ReviewStore {
     ///
     /// Merged edits are carried to their base first, as the removal itself does, the copies inside first
     /// so that theirs reach the workspace before it is read: only those left go with the folders. Files
-    /// made from another base than the one it merges into now count as not synced, as before Delete
-    /// asked for them: no carry can take them, so asking would keep the worktree for good.
+    /// made from another base than the one it merges into now count too: no carry takes them anywhere.
     ///
     /// - Parameters:
     ///   - snapshot: The worktrees one repository's part of the removal takes.
@@ -493,8 +492,8 @@ extension ReviewStore {
             guard let copy = store.copies.first(where: { PathKey.normalized($0.path) == key }),
                 let base = store.agentFilesBaseName(of: copy)
             else { continue }
+            // Edits made from a base it no longer merges into go nowhere else: they count too.
             await store.syncAgentFiles(of: copy)
-            guard !copy.agentFilesElsewhere else { continue }
             let edits = await store.uncarriedAgentFiles(of: copy)
             guard edits.keepsCopy else { continue }
             // The other repository's own member is named by its folder, the repository; its copies' base by
