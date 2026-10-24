@@ -418,7 +418,7 @@ extension FilesStore {
     }
 
     func updateChanges(_ document: EditorDocument) async {
-        guard let base = document.changeBase else {
+        guard let base = document.changeBase, base != .ignored else {
             document.changes = nil
             return
         }
@@ -432,9 +432,8 @@ extension FilesStore {
     /// The file at the revision the copy is compared with: HEAD for the main copy, the fork
     /// point from the main branch for a workspace, as ``DiffTarget`` has it.
     private func changeBase(of document: EditorDocument, in project: ProjectStore) async -> ChangeBase? {
-        if listings[document.copy]?.marks[document.path] == .untracked || isIgnored(document.path, in: document.copy) {
-            return .untracked
-        }
+        if listings[document.copy]?.marks[document.path] == .untracked { return .untracked }
+        if isIgnored(document.path, in: document.copy) { return .ignored }
         let isMain = document.copy == project.main.path
         let against = isMain ? "uncommitted" : "vs \(project.mainName)"
         let git = services.git

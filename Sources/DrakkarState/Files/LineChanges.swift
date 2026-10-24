@@ -5,8 +5,10 @@ import Foundation
 /// The gutter bars come from diffing the buffer against it in memory, so they follow typing
 /// without a save or a git run per keystroke.
 nonisolated enum ChangeBase: Sendable, Hashable {
-    /// Git does not know or ignores the file: every line is new and no bars are drawn.
+    /// Git does not know the file: every line is new and no bars are drawn.
     case untracked
+    /// Git ignores the file: there is nothing to compare with, so no count and no bars.
+    case ignored
     /// The file at the compared revision; empty when the revision does not hold it.
     case text(lines: [String], against: String)
 }

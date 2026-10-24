@@ -85,6 +85,27 @@ struct LineChangesTests {
         #expect(document.changes?.additions == 2)
     }
 
+    @Test("An ignored file compares with nothing: no count and no bars, even when HEAD lacks it")
+    func ignoredFileHasNoChanges() async {
+        let harness = Harness()
+        let files = FakeProjectFiles()
+        harness.settings.current.withLock { $0.autosave = false }
+        let project = await harness.open()
+        let store = FilesStore(
+            project: project,
+            services: FilesServices(files: files, languageServers: { _ in NoLanguageServers() })
+        )
+        files.put(project.main.path.appending(path: "vendor/a.php"), "one\ntwo\n")
+        files.ignored.withLock { $0 = ["vendor/"] }
+        await store.refresh(project.main.path)
+
+        let ignored = store.open("vendor/a.php", in: project.main.path)
+        #expect(await eventually { ignored.changeBase == .ignored })
+        store.edited(ignored, text: "one\ntwo\nthree\n")
+        try? await Task.sleep(for: .milliseconds(100))
+        #expect(ignored.changes == nil)
+    }
+
     @Test("A refresh of the tree reads a tab's base again only when the commit moves; a rewrite lists no files")
     func refreshKeepsBase() async throws {
         let harness = Harness()
