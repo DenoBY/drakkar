@@ -84,7 +84,9 @@ struct WorkspaceCopyListTests {
         #expect(SyncPreset.named(".claude/skills") == nil)
     }
 
-    @Test("A preset names who reads it and shows a folder with its slash; Claude's presets stand as .claude/ and CLAUDE.md")
+    @Test(
+        "A preset names who reads it and shows a folder with its slash; Claude's presets stand as .claude/ and CLAUDE.md"
+    )
     func presetTexts() throws {
         let folder = try #require(SyncPreset.named(".claude"))
         #expect(folder.reader == "Claude Code")

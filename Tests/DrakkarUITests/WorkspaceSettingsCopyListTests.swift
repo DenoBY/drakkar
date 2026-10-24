@@ -12,9 +12,21 @@ struct WorkspaceSettingsCopyListTests {
     private static let presets = CopyListFacts(
         syncable: ["Vendor/", "docs"],
         presets: [
-            PresetFacts(preset: SyncPreset(path: "CLAUDE.md", agent: "claude", reader: "Claude Code", isFolder: false), exists: true, isIgnored: true),
-            PresetFacts(preset: SyncPreset(path: ".claude", agent: "claude", reader: "Claude Code", isFolder: true), exists: true, isIgnored: true),
-            PresetFacts(preset: SyncPreset(path: "CLAUDE.local.md", agent: "claude", reader: "Claude Code", isFolder: false), exists: false, isIgnored: false),
+            PresetFacts(
+                preset: SyncPreset(path: "CLAUDE.md", agent: "claude", reader: "Claude Code", isFolder: false),
+                exists: true,
+                isIgnored: true
+            ),
+            PresetFacts(
+                preset: SyncPreset(path: ".claude", agent: "claude", reader: "Claude Code", isFolder: true),
+                exists: true,
+                isIgnored: true
+            ),
+            PresetFacts(
+                preset: SyncPreset(path: "CLAUDE.local.md", agent: "claude", reader: "Claude Code", isFolder: false),
+                exists: false,
+                isIgnored: false
+            ),
         ]
     )
     private static let matches: [String: CopyMatch] = [
@@ -194,7 +206,11 @@ struct WorkspaceSettingsCopyListTests {
             WorkspaceSettingsForm.modeHint(.synced)
                 == "A workspace brings edits back on Merge; agent copies share its files"
         )
-        #expect(WorkspaceSettingsForm.tagHint(SyncPreset(path: "CLAUDE.md", agent: "claude", reader: "Claude Code", isFolder: false)) == "Claude Code reads it")
+        #expect(
+            WorkspaceSettingsForm.tagHint(
+                SyncPreset(path: "CLAUDE.md", agent: "claude", reader: "Claude Code", isFolder: false)
+            ) == "Claude Code reads it"
+        )
         let rows = Self.rows([Self.copied("Vendor/")])
         #expect(
             WorkspaceSettingsForm.removeHint(rows[1])
