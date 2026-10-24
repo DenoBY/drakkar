@@ -6,7 +6,8 @@ import Foundation
 
 /// Merge of a big workspace, 50 commits over 40 files, from the smallest window and one that fills the screen.
 ///
-/// Merge into main… fits with Merge whole, and still does once Show all lists every commit. In the big
+/// Review's header keeps Whole file / Changes / Final whole and fits its left before it, all of it whole in
+/// the big window. Merge into main… fits with Merge whole, and still does once Show all lists every commit. In the big
 /// window Show all grows the dialog only to half the window and the commits scroll in their own list while
 /// the switches stay put. Then main changes 25 of the files too: Can't merge cleanly fits with Ask claude to
 /// resolve whole, which hands the task to the workspace's claude in its tab and leaves main as it was.
@@ -23,6 +24,7 @@ enum MergeManyScenario {
             "Sources/DrakkarUI/Review/ReviewParts.swift",
             "Sources/DrakkarUI/Review/ReviewCoordinator.swift",
             "Sources/DrakkarUI/Review/ReviewView.swift",
+            "Sources/DrakkarUI/Review/ReviewHeaderFit.swift",
             "Sources/DrakkarUI/Review/ReviewSidebar.swift",
             "Sources/DrakkarUI/Review/MergeMessageEditor.swift",
             "Sources/DrakkarState/Review/ReviewStore.swift",
@@ -32,7 +34,8 @@ enum MergeManyScenario {
             "Sources/DrakkarUI/Components/Dialog.swift",
         ).adding(Scenarios.newWorkspace),
         summary:
-            "A workspace with \(commits) commits over \(files) files in a 760×420 window: Merge into main… fits "
+            "A workspace with \(commits) commits over \(files) files in a 760×420 window: the review header "
+            + "fits before Whole file / Changes / Final, Merge into main… fits "
             + "with Merge whole, Show all keeps it so; in a window that fills the screen Show all grows Merge "
             + "only to half the window and just the commits scroll; with \(conflicts) files in conflict Can’t "
             + "merge cleanly fits, Ask claude to resolve sends the task to the workspace's claude in its tab, "
@@ -78,6 +81,11 @@ enum MergeManyScenario {
             _ = try s.ui.diffView(in: window)
         }
         await s.shot("review", of: window)
+
+        try await s.step("Look at the header: its left gives way to Whole file / Changes / Final on the right") {
+        } expect: {
+            _ = try requireHeaderFits(in: window, s: s)
+        }
 
         try await s.step("Look at the footer: the notes label gives way to the actions on the right") {
         } expect: {
@@ -154,6 +162,28 @@ enum MergeManyScenario {
 
         try await cancelMerge(in: window, s: s)
         try await s.useWholeScreen(window)
+
+        try await s.step("Look at the header in the window that fills the screen: all of it whole") {
+        } expect: {
+            let compare = try requireHeaderFits(in: window, s: s)
+            try s.check(
+                compare.frame.width >= compare.fittingSize.width - 0.5,
+                "Uncommitted | vs main at its full width \(compare.fittingSize.width)",
+                got: "\(compare.frame.width)"
+            )
+            let ahead = try s.found(
+                s.ui.views(in: window).compactMap { $0 as? TextLabel }
+                    .first { $0.stringValue.hasSuffix("ahead of main") && UIProbe.isOnScreen($0) },
+                "“N commits ahead of main” in the header"
+            )
+            let link = try s.found(ahead.superview, "the link of “\(ahead.stringValue)”")
+            try s.check(
+                link.frame.width >= ahead.fittingWidth - 0.5,
+                "“\(ahead.stringValue)” whole",
+                got: "\(link.frame.width) of its \(ahead.fittingWidth)"
+            )
+        }
+        await s.shot("review-whole-screen", of: window)
 
         var folded: CGFloat = 0
         try await s.step("Click Merge into main… in the window that fills the screen") {
@@ -286,6 +316,43 @@ enum MergeManyScenario {
             "the ⋯ of the notes",
             got: s.ui.buttonSummary(in: window)
         )
+    }
+
+    /// Fails unless Review's header shows Whole file / Changes / Final and Uncommitted | vs main whole, and
+    /// each of its parts ends before the next, the view switch last; returns the compare switch.
+    private static func requireHeaderFits(in window: NSWindow, s: ScenarioContext) throws -> ReviewCompareSwitch {
+        let modes = try s.found(
+            s.ui.views(in: window).compactMap { $0 as? ReviewModeSwitch }.first(where: UIProbe.isOnScreen),
+            "Whole file / Changes / Final in the header"
+        )
+        try UIProbe.requireWhole(modes, "Whole file / Changes / Final")
+        let header = try s.found(modes.superview, "the review header")
+        let compare = try s.found(
+            header.subviews.compactMap { $0 as? ReviewCompareSwitch }.first,
+            "Uncommitted | vs main in the header"
+        )
+        try UIProbe.requireWhole(compare, "Uncommitted | vs main")
+        for view in header.subviews where !view.isHidden {
+            try s.check(
+                UIProbe.isOnScreen(view),
+                "\(UIProbe.name(of: view)) of the header inside it, or hidden",
+                got: "at \(NSStringFromRect(view.frame)) in \(NSStringFromRect(header.bounds))"
+            )
+        }
+        let shown = header.subviews.filter { !$0.isHidden }.sorted { $0.frame.minX < $1.frame.minX }
+        for (left, right) in zip(shown, shown.dropFirst()) {
+            try s.check(
+                left.frame.maxX <= right.frame.minX + 0.5,
+                "\(UIProbe.name(of: left)) ending before \(UIProbe.name(of: right))",
+                got: "its right edge at \(left.frame.maxX), the next one starting at \(right.frame.minX)"
+            )
+        }
+        try s.check(
+            shown.last === modes,
+            "Whole file / Changes / Final last in the header",
+            got: shown.last.map(UIProbe.name(of:)) ?? "nothing"
+        )
+        return compare
     }
 
     /// Fails unless everything on the left of Review's footer ends before Delete workspace…, whole.
