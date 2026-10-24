@@ -10,7 +10,8 @@ import Foundation
 ///
 /// A new edit not carried waits for "Delete this work too" in Delete; a Merge with Delete of a workspace
 /// whose agent files cannot be read keeps it, and its notice opens it in Review. A file merged in a
-/// terminal with conflict markers still in stays out of main until they are settled.
+/// terminal with conflict markers still in stays out of main until they are settled. Merge of a branch that
+/// adds `.claude` as a link, where main keeps its own out of git, is refused and leaves main's files.
 enum AgentFilesScenario {
     static let file = "CLAUDE.md"
     static let original = "# Shop\n\n## Tests\n- Run the tests before you say done.\n"
@@ -24,6 +25,7 @@ enum AgentFilesScenario {
             "Sources/DrakkarState/Review/",
             "Sources/DrakkarState/Agents/ProjectStore+AgentFiles.swift",
             "Sources/DrakkarState/Agents/ProjectStore+ParentHold.swift",
+            "Sources/DrakkarCore/Git/GitParser+Tree.swift",
             "Sources/DrakkarUI/Components/NoticeView.swift",
         ).adding(Scenarios.tabs, Scenarios.newWorkspace, Scenarios.deleteWorkspace),
         summary:
@@ -33,7 +35,8 @@ enum AgentFilesScenario {
             + "Delete of a new edit needs the tick; Merge with Delete keeps a workspace whose agent files cannot be read; "
             + "conflict markers merged in a terminal stay out of main until settled; an agent file claude cannot read "
             + "is marked can’t read and counted in red, and Merge carries the rest without touching main's copy; "
-            + "a workspace whose agent files record is spoilt says could not be read and does not open"
+            + "a workspace whose agent files record is spoilt says could not be read and does not open; "
+            + "Merge of a branch that adds .claude as a link says why and stays disabled, main's .claude kept"
     ) { s in
         let repo = try await s.prepare("Make shop that keeps \(file) out of git, with a \(file)") {
             let repo = try await s.disk.makeGitRepository("shop")
@@ -106,6 +109,7 @@ enum AgentFilesScenario {
         try await markersStayOut(repo: repo, window: window, project: project, s: s)
         try await unreadableStaysOut(repo: repo, window: window, project: project, s: s)
         try await recordUnread(window: window, project: project, s: s)
+        try await linkRefused(repo: repo, window: window, project: project, s: s)
     }
 
     static let ignore = ".gitignore"
@@ -435,6 +439,75 @@ enum AgentFilesScenario {
     }
 
     static let editedAgain = "# Shop\n\n## Tests\n- Run the tests twice.\n"
+
+    /// A workspace whose branch adds `.claude` as a link, where main keeps its own `.claude/` out of git:
+    /// Merge into main… says why it would lose main's files and does not run.
+    private static func linkRefused(repo: URL, window: NSWindow, project: ProjectStore, s: ScenarioContext)
+        async throws
+    {
+        try await s.step("Press ⌘1 (Workspaces)") {
+            try s.user.press("1", .command, in: window)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
+        }
+        let known = Set(project.workspaces.map(\.path))
+        var workspace: WorkspaceModel?
+        try await s.step("Press ⌘N (claude in a new workspace)", within: .seconds(30)) {
+            try s.user.press("n", .command, in: window)
+        } expect: {
+            let fresh = project.workspaces.first { !known.contains($0.path) && s.disk.exists($0.path) }
+            let made = try s.found(fresh, "a new workspace", got: "none")
+            try s.check(made.syncsAgentFiles, "its own agent files, synced", got: "not synced yet")
+            workspace = made
+        }
+        let made = try s.found(workspace, "the new workspace")
+        let main = try await s.disk.currentBranch(of: repo)
+        try await s.prepare("claude in \(made.name) puts a link to main's .claude in place of its own and commits it") {
+            let link = made.path.appending(path: ".claude", directoryHint: .notDirectory)
+            try FileManager.default.removeItem(at: link)
+            try FileManager.default.createSymbolicLink(
+                at: link,
+                withDestinationURL: repo.appending(path: ".claude", directoryHint: .isDirectory)
+            )
+            _ = try await s.disk.git(["add", "--force", ".claude"], in: made.path)
+            _ = try await s.disk.git(["commit", "-q", "-m", "Link the agent files"], in: made.path)
+        }
+
+        try await s.step("Press ⌘3 (Review of the workspace)", within: .seconds(30)) {
+            try s.user.press("3", .command, in: window)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(project.mode, .review, "the mode")
+            // On once Review has read the commit the workspace is ahead with.
+            let merge = try s.ui.button("Merge into main…", in: window)
+            try s.check(merge.isEnabled, "Merge into main… enabled", got: "disabled")
+        }
+
+        let refusal =
+            "The branch adds .claude as a link — merging it would replace \(main)'s own .claude and lose its files. "
+            + "Remove the link from the branch first."
+        try await s.step("Click Merge into main…", within: .seconds(30)) {
+            try s.user.press(try s.ui.button("Merge into main…", in: window))
+        } expect: {
+            let dialog = try s.ui.requireDialog("Merge into", in: window)
+            _ = try s.ui.label(refusal, in: window, inside: dialog)
+            let merge = try s.ui.button("Merge", in: window, inside: dialog)
+            try s.check(!merge.isEnabled, "Merge disabled", got: "enabled")
+        }
+        await s.shot("merge-link-refused", of: window)
+
+        try await s.step("Click Cancel") {
+            let dialog = try s.ui.requireDialog("Merge into", in: window)
+            try s.user.press(try s.ui.button("Cancel", in: window, inside: dialog))
+        } expect: {
+            try s.check(s.ui.dialog("Merge into", in: window) == nil, "Merge into closed", got: "still open")
+            let link = try? FileManager.default.destinationOfSymbolicLink(
+                atPath: repo.appending(path: ".claude", directoryHint: .notDirectory).path(percentEncoded: false)
+            )
+            try s.check(link == nil, "main's .claude a folder of its own, not a link", got: link ?? "")
+            try ScenarioCheckFailure.requireEqual(try s.disk.read(skill, in: repo), "Build it.\n", "main's skill")
+            try s.check(s.disk.exists(repo.appending(path: reviewer)), "main's reviewer kept", got: "gone")
+        }
+    }
 
     /// Delete of the workspace after its agent edited `CLAUDE.md` again: the edit is not carried, so LOST
     /// WITH IT lists it and Delete waits for "Delete this work too".
