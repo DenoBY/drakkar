@@ -8,6 +8,7 @@ import os
 /// terminal with it has focus, other apps cannot read the keystrokes. The system state is global
 /// and counted, so every enable is balanced by one disable, and it is given up while the app is
 /// inactive: other apps must get their keyboard back.
+@MainActor
 package final class SecureInput {
     /// Whether secure input is on in the system.
     package private(set) var enabled = false
@@ -30,6 +31,9 @@ package final class SecureInput {
         self.setSystem = setSystem
     }
 
+    // `@MainActor` on the class is spelled out, not left to the module default: Swift 6.3 with
+    // `-enable-testing` in release loses that default when a test target reads the class and then
+    // rejects this deinit. Drop it once such a build passes without.
     isolated deinit {
         if enabled { _ = setSystem(false) }
     }
