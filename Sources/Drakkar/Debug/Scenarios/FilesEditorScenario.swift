@@ -7,7 +7,8 @@ import Foundation
 /// The Files mode: the tree is the folder on disk with ignored entries hidden until the eye shows them and
 /// no empty folders; a file opened from the tree, edited and
 /// saved with ⌘S; ⌘P opens a file by part of its name; ⇧⌘F finds a line, a click picks the match and
-/// Return opens the file on that line.
+/// Return opens the file on that line; code nested in code — a template string in JSX — is coloured by
+/// what it is.
 enum FilesEditorScenario {
     static let notes = "notes.txt"
     static let cart = "src/cart.py"
@@ -19,6 +20,14 @@ enum FilesEditorScenario {
         notes: notesText,
         cart: "from src.checkout import SHIPPING_FEE\n\n\ndef total(items):\n    return sum(items) + SHIPPING_FEE\n",
         checkout: "\"\"\"Checkout.\"\"\"\n\nSHIPPING_FEE = 5\n",
+        banner: "const banner = (name) => <h1 title=\"hi\">{`Hello ${name.toUpperCase()}`}</h1>;\n",
+    ]
+    /// JSX with a template string whose substitution is code again.
+    static let banner = "src/banner.jsx"
+    /// Pieces of the banner and the colour each must have; `nil` is plain.
+    static let bannerRoles: [(piece: String, role: SyntaxRole?)] = [
+        ("const", .keyword), ("banner", .function), ("h1", .keyword), ("title", .parameter), ("\"hi\"", .string),
+        ("`Hello", .string), ("${name", nil), ("name.toUpperCase", nil), ("`}", .string),
     ]
     /// Ignored by `.gitignore`: on disk, hidden in the tree until the eye is pressed.
     static let ignored: [String: String] = [".env": "TOKEN=secret\n", "build/out.log": "built\n"]
@@ -38,6 +47,7 @@ enum FilesEditorScenario {
             "Sources/DrakkarUI/Components/ChangeMapScale.swift",
             "Sources/DrakkarUI/Components/MouseReceiver.swift",
             "Sources/DrakkarState/TreeNavigation.swift",
+            "Sources/DrakkarCore/Highlight/",
         ),
         summary: "Files: the tree is the disk, the eye shows ignored; edit and ⌘S; ⌘P opens by name; ⇧⌘F opens a match"
     ) { s in
@@ -209,6 +219,34 @@ enum FilesEditorScenario {
             try ScenarioCheckFailure.requireEqual(active.caret.line, 2, "the caret's line, zero-based")
         }
         await s.shot("opened-at-line", of: window)
+
+        try await s.step("Press ⌘P (Open File…) for the banner") {
+            try s.user.press("p", .command, in: window)
+        } expect: {
+            _ = try s.found(s.ui.quickOpen(in: window), "the Open file panel")
+        }
+
+        try await s.step("Type “banner”") {
+            s.user.type("banner", in: window)
+        } expect: {
+            _ = try s.ui.label("1 file in 1 copy", in: window)
+        }
+
+        try await s.step("Press Return") {
+            s.user.type("\n", in: window)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(mode.active?.path, banner, "the open file")
+            let editor = try s.ui.editorText(in: window)
+            for (piece, role) in bannerRoles {
+                let found = try s.ui.syntaxRole(of: piece, in: editor)
+                try s.check(
+                    found == role,
+                    "“\(piece)” \(role.map { "\($0)" } ?? "plain")",
+                    got: "\(found.map { "\($0)" } ?? "plain")"
+                )
+            }
+        }
+        await s.shot("nested-highlight", of: window)
     }
 
     /// Fails unless a panel's field, not the editor, has the keyboard.
