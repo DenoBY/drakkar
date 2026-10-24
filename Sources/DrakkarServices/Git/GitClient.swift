@@ -310,9 +310,14 @@ package protocol GitClient: Sendable {
     func worktreeTree(in repository: URL) async throws -> String
     /// Returns the ones of the top-level `paths` that `revision` holds as symbolic links.
     func symbolicLinks(_ paths: [String], at revision: String, in repository: URL) async throws -> Set<String>
+    /// Returns the stash entries merges into the main checkout left, newest first.
+    func mergeStashes(in repository: URL) async throws -> [MergeStash]
 }
 
 extension GitClient {
+    /// None: clients without a stash, such as test fakes, never left one.
+    package func mergeStashes(in repository: URL) async throws -> [MergeStash] { [] }
+
     /// No links: clients without a tree listing, such as test fakes, see plain files.
     package func symbolicLinks(_ paths: [String], at revision: String, in repository: URL) async throws
         -> Set<String>

@@ -131,7 +131,7 @@ struct WorktreeTrashTests {
         #expect(record.deleteBranch == .force)
         #expect(try await fixture.branchExists(branch))
 
-        let failures = await fixture.manager.purge(result.trashed, teardown: .run).failures
+        let failures = await fixture.manager.purge(result.trashed, teardown: .run(limit: .seconds(600))).failures
         #expect(failures.isEmpty)
         #expect(!Self.exists(record.trashedFolder) && !Self.exists(record.recordFile))
         #expect(!Self.exists(record.gitdir))
@@ -150,7 +150,7 @@ struct WorktreeTrashTests {
         let later = try await fixture.repo.commitAll("later")
         try await fixture.repo.git("update-ref", "refs/heads/\(branch)", later)
 
-        let failures = await fixture.manager.purge(result.trashed, teardown: .run).failures
+        let failures = await fixture.manager.purge(result.trashed, teardown: .run(limit: .seconds(600))).failures
         #expect(failures.first?.reason.contains("new commits") == true)
         #expect(try await fixture.branchExists(branch))
     }
@@ -236,7 +236,7 @@ struct WorktreeTrashTests {
         let stored = WorktreeTrash.records(in: URL(filePath: record.trashFolder, directoryHint: .isDirectory))
         #expect(stored.first?.teardown == record.teardown)
 
-        let purged = await fixture.manager.purge(result.trashed, teardown: .run)
+        let purged = await fixture.manager.purge(result.trashed, teardown: .run(limit: .seconds(600)))
         #expect(purged.failures.isEmpty)
         #expect(purged.teardowns.map(\.run.result) == [.succeeded])
         #expect(fixture.teardownRan() == "\(name) \(name) \(name.replacingOccurrences(of: "-", with: "_"))")
@@ -268,7 +268,7 @@ struct WorktreeTrashTests {
             .teardown(workspace.path), .remove(workspace.path, force: .none), .deleteBranch(branch, force: true),
         ])
 
-        let purged = await fixture.manager.purge(result.trashed, teardown: .run)
+        let purged = await fixture.manager.purge(result.trashed, teardown: .run(limit: .seconds(600)))
         let failure = try #require(purged.failures.first)
         #expect(failure.record.failedTeardown?.result == .failed(status: 3))
         #expect(purged.teardowns.first?.run == failure.record.failedTeardown)
@@ -279,13 +279,41 @@ struct WorktreeTrashTests {
         #expect(try await fixture.inventoryPaths() == ["repo"])
 
         // Run again fails the same way and stays.
-        let again = await fixture.manager.purge(listed, teardown: .run)
+        let again = await fixture.manager.purge(listed, teardown: .run(limit: .seconds(600)))
         #expect(again.failures.count == 1 && Self.exists(failure.record.trashedFolder))
 
         let erased = await fixture.manager.purge(listed, teardown: .skip)
         #expect(erased.failures.isEmpty && erased.teardowns.isEmpty)
         #expect(!Self.exists(failure.record.trashEntry) && !Self.exists(failure.record.recordFile))
         #expect(try await !fixture.branchExists(branch))
+    }
+
+    @Test("A teardown that does not end is stopped with its children at the limit and kept as failed")
+    func endlessTeardownStops() async throws {
+        var fixture = try await Fixture()
+        let pidFile = fixture.repo.url.deletingLastPathComponent().appending(path: "teardown.pid")
+        // A child that outlives the shell's SIGTERM unless its whole group goes.
+        fixture.preferences.teardownCommand =
+            "sleep 600 & echo $! > '\(pidFile.path(percentEncoded: false))'; trap '' TERM; wait"
+        let workspace = try await fixture.create()
+        let result = await fixture.remove([.teardown(workspace.path), .remove(workspace.path, force: .none)])
+
+        let purging = Task { await fixture.manager.purge(result.trashed, teardown: .run(limit: .seconds(1))) }
+        // Waits well past the limit, then stops it: a purge that never ends fails the test instead of hanging it.
+        let watchdog = Task {
+            try? await Task.sleep(for: .seconds(30))
+            purging.cancel()
+        }
+        let done = await purging.value
+        let stoppedByWatchdog = purging.isCancelled
+        watchdog.cancel()
+        #expect(!stoppedByWatchdog, "the purge waited for the teardown until the test stopped it")
+        let failure = try #require(done.failures.first)
+        #expect(failure.record.failedTeardown?.result == .cancelled)
+        #expect(Self.exists(failure.record.trashedFolder))
+        let written = try String(contentsOf: pidFile, encoding: .utf8)
+        let pid = try #require(Int32(written.trimmingCharacters(in: .whitespacesAndNewlines)))
+        #expect(kill(pid, 0) != 0)
     }
 
     @Test("A folder erased instead of trashed runs its teardown right before")
@@ -313,14 +341,14 @@ struct WorktreeTrashTests {
         record.teardown?.command = "touch '\(planted.path(percentEncoded: false))'"
         try WorktreeTrash.save(record)
 
-        let purged = await fixture.manager.purge([record], teardown: .run)
+        let purged = await fixture.manager.purge([record], teardown: .run(limit: .seconds(600)))
         #expect(purged.teardowns.isEmpty)
         #expect(purged.failures.first?.reason.contains("not one Drakkar readied") == true)
         #expect(!Self.exists(planted) && fixture.teardownRan() == nil)
         #expect(Self.exists(record.trashedFolder) && Self.exists(record.recordFile))
         // Another Drakkar's data folder knows nothing of it either.
         let other = GitWorktreeManager(git: TempRepository.client, runner: TempRepository.runner, shell: "/bin/sh")
-        #expect(await other.purge(result.trashed, teardown: .run).teardowns.isEmpty)
+        #expect(await other.purge(result.trashed, teardown: .run(limit: .seconds(600))).teardowns.isEmpty)
         #expect(fixture.teardownRan() == nil)
     }
 
@@ -337,7 +365,7 @@ struct WorktreeTrashTests {
         try FileManager.default.removeItem(at: record.trashedFolder)
         try FileManager.default.createSymbolicLink(at: record.trashedFolder, withDestinationURL: elsewhere)
 
-        let purged = await fixture.manager.purge(result.trashed, teardown: .run)
+        let purged = await fixture.manager.purge(result.trashed, teardown: .run(limit: .seconds(600)))
         let failure = try #require(purged.failures.first)
         #expect(failure.record.failedTeardown?.result == .couldNotStart(reason: "the folder is no longer in the trash"))
         #expect(fixture.teardownRan() == nil)
@@ -381,20 +409,20 @@ struct WorktreeTrashTests {
             )
         }
 
-        let first = await fixture.manager.purge(result.trashed, teardown: .run)
+        let first = await fixture.manager.purge(result.trashed, teardown: .run(limit: .seconds(600)))
         #expect(first.failures.count == 1 && first.teardowns.count == 1)
         #expect(WorktreeTrash.reread(record)?.teardown == nil)
         try FileManager.default.setAttributes(
             [.posixPermissions: 0o700],
             ofItemAtPath: locked.path(percentEncoded: false)
         )
-        let second = await fixture.manager.purge(result.trashed, teardown: .run)
+        let second = await fixture.manager.purge(result.trashed, teardown: .run(limit: .seconds(600)))
         #expect(second.failures.isEmpty && second.teardowns.isEmpty)
         #expect(fixture.teardownRan() == "ran\n")
         #expect(!Self.exists(record.trashEntry) && !Self.exists(record.recordFile))
 
         // Once it is gone, another purge of the same record does nothing and leaves no record behind.
-        let again = await fixture.manager.purge(result.trashed, teardown: .run)
+        let again = await fixture.manager.purge(result.trashed, teardown: .run(limit: .seconds(600)))
         #expect(again.failures.isEmpty && again.teardowns.isEmpty)
         #expect(!Self.exists(record.recordFile))
     }
@@ -407,7 +435,7 @@ struct WorktreeTrashTests {
         let result = await fixture.remove([.teardown(workspace.path), .remove(workspace.path, force: .none)])
         let record = try #require(result.trashed.first)
         let lock = try #require(WorktreeTrash.lock(record))
-        let purged = await fixture.manager.purge(result.trashed, teardown: .run)
+        let purged = await fixture.manager.purge(result.trashed, teardown: .run(limit: .seconds(600)))
         WorktreeTrash.release(lock)
         #expect(purged.teardowns.isEmpty && purged.failures.count == 1)
         #expect(fixture.teardownRan() == nil && Self.exists(record.trashedFolder))
@@ -462,7 +490,7 @@ struct WorktreeTrashTests {
 
         #expect(await fixture.manager.restore([entries[0]]).isEmpty)
         #expect(Self.exists(entries[0].original.appending(path: "README.md")))
-        let purged = await fixture.manager.purge([entries[1]], teardown: .run)
+        let purged = await fixture.manager.purge([entries[1]], teardown: .run(limit: .seconds(600)))
         #expect(purged.failures.isEmpty && purged.teardowns.isEmpty)
         #expect(!Self.exists(entries[1].trashedFolder) && !Self.exists(entries[1].gitdir))
         #expect(WorktreeTrash.records(in: trash).isEmpty)

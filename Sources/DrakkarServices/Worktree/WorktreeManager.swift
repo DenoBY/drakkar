@@ -177,6 +177,8 @@ package enum SetupOutcome: Sendable, Hashable {
     case finished(ProcessResult)
     /// The creating task was cancelled and the command was stopped.
     case cancelled
+    /// The command ran longer than it may and was stopped with its process group.
+    case timedOut
     /// The shell could not be started.
     case couldNotStart(reason: String)
     /// A file of the workspace's `.drakkar/` was changed there and is not committed: the command would
@@ -392,8 +394,9 @@ package struct PurgeResult: Sendable, Hashable {
 
 /// What a purge does with the teardown Delete readied for a trashed worktree.
 package enum TeardownAtPurge: Sendable, Hashable {
-    /// Runs it first; when it fails, the worktree stays in the trash, marked with the run.
-    case run
+    /// Runs it first, stopping it with its whole process group once it runs longer than `limit`; when it
+    /// fails or is stopped so, the worktree stays in the trash, marked with the run.
+    case run(limit: Duration)
     /// Erases the worktree without running it.
     case skip
 }

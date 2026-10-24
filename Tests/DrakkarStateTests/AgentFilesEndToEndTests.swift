@@ -556,25 +556,23 @@ struct AgentFilesEndToEndTests {
         try JSONEncoder().encode(record).write(to: file)
     }
 
-    @Test("Edits of agent files made from a base it no longer merges into keep nothing: Delete and Merge go as before")
-    func agentFilesElsewhereKeepNothing() async throws {
+    @Test("Agent-file edits made from a base it no longer merges into go nowhere: Delete lists them, Merge keeps it")
+    func agentFilesElsewhereKept() async throws {
         let fixture = try await fixture()
         let (disk, project, workspace) = (fixture.disk, fixture.project, fixture.workspace)
         try disk.write(Self.skill, "elsewhere\n", in: workspace.path)
         try await moveRecordElsewhere(fixture)
         let review = disk.center.store(for: project)
         await review.beginDelete(workspace)
-        #expect(try review.deleteDialog().lostAgentFiles.isEmpty)
+        #expect(try review.deleteDialog().lostAgentFiles.map(\.paths) == [[Self.skill]])
         #expect(workspace.agentFilesElsewhere)
         review.closeDialog()
 
         try await commitWork(fixture)
         await review.beginMerge(workspace)
         await review.runMerge(.mergeCommit, deleteAfter: true)
-        #expect(
-            !disk.exists(workspace.path),
-            "\(String(describing: review.notice)) \(String(describing: review.dialog))"
-        )
+        #expect(disk.exists(workspace.path), "\(String(describing: review.notice))")
+        #expect(disk.exists(disk.repo().appending(path: "work.txt")))
         #expect(read(Self.skill, in: disk.repo()) == "one\ntwo\nthree\nfour\n")
     }
 

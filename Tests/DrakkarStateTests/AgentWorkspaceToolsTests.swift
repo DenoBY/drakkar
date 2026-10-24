@@ -445,6 +445,32 @@ struct AgentWorkspaceToolsTests {
         #expect(renamedToo.text.contains("Login-Redirect on branch \(renamed.branch ?? "")"))
     }
 
+    @Test("merge_workspace refuses a child whose parent is on a detached HEAD instead of merging it into main")
+    func mergeRefusedWhileParentDetached() async throws {
+        let fixture = try await parentOnDisk()
+        let (disk, project) = (fixture.disk, fixture.project)
+        let child = try await child(fixture)
+        try disk.write("form.txt", "form\n", in: child.path)
+        try await disk.commitAll("form", in: child.path)
+        try await disk.git("checkout", "--quiet", "--detach", in: fixture.parent.path)
+        await project.refreshGit()
+        #expect(project.mergeParent(of: child) === fixture.parent)
+        #expect(!project.mergeTarget(of: child).isParent)
+
+        let pane = try #require(project.tabs(for: child).first?.agentPane)
+        try stopAgent(of: child, in: fixture)
+        for agent in [pane.agentID, fixture.agent] {
+            let result = await call(fixture, DrakkarMCPTools.mergeWorkspace, ["workspace": "form"], agent: agent)
+            #expect(result.isError)
+            #expect(
+                result.text
+                    == "Not merged: form's parent workspace has no branch checked out, so the merge would go into "
+                    + "main instead. Try again once the parent is back on its branch."
+            )
+        }
+        #expect(!disk.exists(disk.repo().appending(path: "form.txt")))
+    }
+
     // MARK: - Merged children
 
     @Test("A merged, clean child whose agent stopped is removed with Undo, its agent kept; Undo brings it back")

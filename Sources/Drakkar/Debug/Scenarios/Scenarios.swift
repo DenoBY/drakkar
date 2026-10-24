@@ -41,6 +41,8 @@ enum Scenarios {
         ("teardown-at-purge", TeardownAtPurgeScenario.scenario),
         ("setup-skip", SetupSkipScenario.scenario),
         ("new-workspace-links", NewWorkspaceLinksScenario.scenario),
+        ("merged-child-agent-files", MergedChildScenario.scenario),
+        ("merge-safety", MergeSafetyScenario.scenario),
     ])
 
     /// Code every scenario goes through: a change here runs them all on `--changed`.

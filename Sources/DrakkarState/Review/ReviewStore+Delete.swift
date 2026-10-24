@@ -473,8 +473,7 @@ extension ReviewStore {
     ///
     /// Merged edits are carried to their base first, as the removal itself does, the copies inside first
     /// so that theirs reach the workspace before it is read: only those left go with the folders. Files
-    /// made from another base than the one it merges into now count as not synced, as before Delete
-    /// asked for them: no carry can take them, so asking would keep the worktree for good.
+    /// made from another base than the one it merges into now count too: no carry takes them anywhere.
     ///
     /// - Parameters:
     ///   - snapshot: The worktrees one repository's part of the removal takes.
@@ -493,8 +492,8 @@ extension ReviewStore {
             guard let copy = store.copies.first(where: { PathKey.normalized($0.path) == key }),
                 let base = store.agentFilesBaseName(of: copy)
             else { continue }
+            // Edits made from a base it no longer merges into go nowhere else: they count too.
             await store.syncAgentFiles(of: copy)
-            guard !copy.agentFilesElsewhere else { continue }
             let edits = await store.uncarriedAgentFiles(of: copy)
             guard edits.keepsCopy else { continue }
             // The other repository's own member is named by its folder, the repository; its copies' base by
@@ -768,7 +767,7 @@ extension ReviewStore {
                 .split(separator: "\n")
                 .last { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
             return "Teardown exited with code \(result.status); \(anyway)" + (output.map { " \($0)" } ?? "")
-        case .cancelled:
+        case .cancelled, .timedOut:
             return "Teardown was stopped; \(anyway)"
         case .couldNotStart(let reason):
             return "Teardown did not start (\(reason)); \(anyway)"
@@ -789,7 +788,7 @@ extension ReviewStore {
     private static func isRefusal(_ outcome: SetupOutcome) -> Bool {
         switch outcome {
         case .keptChanges, .needsApproval, .couldNotStart: true
-        case .finished, .cancelled: false
+        case .finished, .cancelled, .timedOut: false
         }
     }
 
@@ -808,7 +807,7 @@ extension ReviewStore {
             "Teardown is not approved, so it won’t run."
         case .couldNotStart(let reason):
             "Teardown won’t run: \(reason)."
-        case .finished, .cancelled:
+        case .finished, .cancelled, .timedOut:
             teardownMessage(outcome)
         }
     }

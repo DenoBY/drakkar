@@ -294,7 +294,7 @@ extension ProjectStore {
             problems.append("its setup did not start: \(reason)")
         case .keptChanges(let file):
             problems.append("its setup did not run: \(file) was changed there")
-        case .finished, .cancelled, nil:
+        case .finished, .cancelled, .timedOut, nil:
             break
         }
         return problems.isEmpty ? nil : problems.joined(separator: "; ")

@@ -103,8 +103,6 @@ extension ProjectStore {
         guard halves.allSatisfy({ $0.isClean && $0.isOwnBranch && $0.store.onlyIdleAgents(in: $0.workspace) }) else {
             return
         }
-        // Their merged agent files go to the parents before the folders do; the removal reads everything again.
-        for half in halves { await half.store.syncAgentFiles(of: half.workspace) }
         await removeMerged(child, halves: halves, link: link)
     }
 
@@ -197,8 +195,9 @@ extension ProjectStore {
     /// at the purge while it still points at the merged tip and the parent's branch still holds it; a
     /// notice offers Undo.
     ///
-    /// Everything is read again first; when a half got commits or changes, its agent started working,
-    /// a shell or the user's Merge or Delete holds it, or anything holds its folder, nothing is removed.
+    /// Everything is read again first; when a half got commits or changes, holds agent-file edits not
+    /// carried to its parent, its agent started working, a shell or the user's Merge or Delete holds it,
+    /// or anything holds its folder, nothing is removed.
     /// From the last check on, the child counts as finishing, so a Merge or Delete of it waits.
     private func removeMerged(_ child: WorkspaceModel, halves: [MergedHalf], link: WorkspaceLink?) async {
         guard let app, !removingMergedChildren.contains(PathKey.normalized(child.path)) else { return }
@@ -210,6 +209,9 @@ extension ProjectStore {
             guard let steps = await half.store.removalSteps(of: half) else { return }
             plans.append((half, steps))
         }
+        // Their merged agent files go to the parents before the folders do; git holds none of them, so
+        // edits a carry did not take keep the child.
+        for half in halves where await half.store.agentFilesKeep(half.workspace) { return }
         // Re-check after await: the agents may have started working, the link or the parents changed, the
         // user started a Merge or Delete of it in Review, or the project closed.
         guard !Task.isCancelled, plans.allSatisfy({ $0.0.mayStillGo }), app.link(of: child)?.id == link?.id

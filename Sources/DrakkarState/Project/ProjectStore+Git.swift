@@ -358,6 +358,7 @@ extension ProjectStore {
         case .pushRejected: "The remote has commits this branch doesn’t have; nothing was pushed."
         case .gitNotFound: "git is not installed"
         case .noCommits: "The repository has no commits yet"
+        case .stagedChanges: "Changes were staged there meanwhile; nothing merged. Commit or unstage them first."
         case .mergeInProgress, .rebaseInProgress, .updateConflicted, .operationChanged, .unresolvedConflicts:
             operationMessage(of: error)
         }

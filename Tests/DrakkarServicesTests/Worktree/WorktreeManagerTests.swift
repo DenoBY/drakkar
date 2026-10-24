@@ -656,7 +656,7 @@ struct WorktreeManagerTests {
         // An agent's `git add -A` leaves it out.
         #expect(project.repo.read(".git/info/exclude")?.contains("/.drakkar.kept*/") == true)
 
-        let purged = await manager.purge(result.trashed, teardown: .run)
+        let purged = await manager.purge(result.trashed, teardown: .run(limit: .seconds(600)))
         #expect(purged.failures.isEmpty)
         #expect((try? String(contentsOf: mark, encoding: .utf8)) == "new\n")
     }
@@ -924,7 +924,7 @@ struct WorktreeManagerTests {
         )
         #expect(result.completed)
         #expect(!FileManager.default.fileExists(atPath: path.path(percentEncoded: false)))
-        #expect(await manager.purge(result.trashed, teardown: .run).failures.isEmpty)
+        #expect(await manager.purge(result.trashed, teardown: .run(limit: .seconds(600))).failures.isEmpty)
         #expect((try? String(contentsOf: mark, encoding: .utf8)) == "new\n")
     }
 
