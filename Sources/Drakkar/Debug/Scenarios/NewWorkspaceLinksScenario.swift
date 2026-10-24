@@ -98,7 +98,12 @@ enum NewWorkspaceLinksScenario {
                 $0.accessibilityLabel() == "Branch type" && ($0.accessibilityValue() as? String) == type
             },
             "the Branch type select reading “\(type)”",
-            got: "selects: \(selects.map { "\($0.accessibilityLabel() ?? ""): \($0.accessibilityValue() ?? "")" }.joined(separator: " | "))"
+            got: "selects: \(selects.map(describe).joined(separator: " | "))"
         )
+    }
+
+    /// A select as the failure shows it: `Branch type: feature`.
+    private static func describe(_ select: NSView) -> String {
+        "\(select.accessibilityLabel() ?? ""): \(select.accessibilityValue() ?? "")"
     }
 }
