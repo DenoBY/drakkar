@@ -8,6 +8,7 @@ import os
 ///
 /// A copy is the project's own checkout or a workspace worktree. The tree shows one copy at a
 /// time and follows the active editor tab; a tab is one file in one copy.
+@MainActor
 @Observable
 package final class FilesStore {
     /// What the tree knows about one copy.
@@ -120,6 +121,9 @@ package final class FilesStore {
         project.files = self
     }
 
+    // `@MainActor` on the class is spelled out, not left to the module default: Swift 6.3 with
+    // `-enable-testing` in release loses that default when a test target reads the class and then
+    // rejects this deinit. Drop it once such a build passes without.
     isolated deinit {
         watchTasks.values.forEach { $0.cancel() }
         languageEventsTask?.cancel()

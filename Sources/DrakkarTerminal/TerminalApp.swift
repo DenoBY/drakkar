@@ -16,6 +16,7 @@ package enum TerminalError: Error, Equatable {
 ///
 /// Create it once in the composition root and pass it to the views that need it.
 /// It must outlive its views: each view keeps a strong reference.
+@MainActor
 package final class TerminalApp {
     let handle: ghostty_app_t
     /// Secure Keyboard Entry for the terminals' password prompts.
@@ -66,6 +67,9 @@ package final class TerminalApp {
         observeSystem()
     }
 
+    // `@MainActor` on the class is spelled out, not left to the module default: Swift 6.3 with
+    // `-enable-testing` in release loses that default when a test target reads the class and then
+    // rejects this deinit. Drop it once such a build passes without.
     isolated deinit {
         ghostty_app_free(handle)
     }

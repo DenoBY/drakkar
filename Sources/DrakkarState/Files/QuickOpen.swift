@@ -191,6 +191,7 @@ extension QuickOpenCandidate {
 ///
 /// Each keystroke cancels the ranking of the one before; only the newest query's results are
 /// shown, so a slow earlier ranking never replaces a later one.
+@MainActor
 @Observable
 package final class QuickOpenSearch {
     /// Best matches of the newest query ranked, best first.
@@ -211,6 +212,9 @@ package final class QuickOpenSearch {
     /// Creates an empty search.
     package init() {}
 
+    // `@MainActor` on the class is spelled out, not left to the module default: Swift 6.3 with
+    // `-enable-testing` in release loses that default when a test target reads the class and then
+    // rejects this deinit. Drop it once such a build passes without.
     isolated deinit {
         task?.cancel()
         candidates?.cancel()

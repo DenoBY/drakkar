@@ -8,6 +8,7 @@ import os
 ///
 /// Views read it and call its methods; it calls git and worktree services and asks the
 /// ``AppStore`` to start agents.
+@MainActor
 @Observable
 package final class ProjectStore: Identifiable {
     package var id: URL { project.root }
@@ -200,6 +201,9 @@ package final class ProjectStore: Identifiable {
         )
     }
 
+    // `@MainActor` on the class is spelled out, not left to the module default: Swift 6.3 with
+    // `-enable-testing` in release loses that default when a test target reads the class and then
+    // rejects this deinit. Drop it once such a build passes without.
     isolated deinit {
         stopWatching()
     }

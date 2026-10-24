@@ -9,6 +9,7 @@ import os
 /// Sessions come from ``SessionStore`` for the project root and its workspaces; whether they run
 /// comes from the project's panes and Claude Code's registry of processes. The store follows the
 /// files on disk only between ``resume()`` and ``pause()``, while the mode is on screen.
+@MainActor
 @Observable
 package final class SessionsStore {
     /// Every session of the project's folders, newest first.
@@ -61,6 +62,9 @@ package final class SessionsStore {
         }
     }
 
+    // `@MainActor` on the class is spelled out, not left to the module default: Swift 6.3 with
+    // `-enable-testing` in release loses that default when a test target reads the class and then
+    // rejects this deinit. Drop it once such a build passes without.
     isolated deinit {
         summariesTask?.cancel()
         liveTask?.cancel()
@@ -357,6 +361,7 @@ package final class SessionsStore {
 }
 
 /// One session read on the Session screen; a live one grows as Claude Code writes.
+@MainActor
 @Observable
 package final class SessionViewer {
     package private(set) var summary: SessionSummary
@@ -380,6 +385,9 @@ package final class SessionViewer {
         self.sessions = sessions
     }
 
+    // `@MainActor` on the class is spelled out, not left to the module default: Swift 6.3 with
+    // `-enable-testing` in release loses that default when a test target reads the class and then
+    // rejects this deinit. Drop it once such a build passes without.
     isolated deinit {
         task?.cancel()
     }
