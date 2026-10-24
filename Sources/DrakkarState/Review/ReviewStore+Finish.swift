@@ -183,7 +183,7 @@ extension ReviewStore {
         guard let branch = facts.branch ?? workspace.branch else { return nil }
         let uncommittedInTarget = try await uncommittedCount(in: into)
         let linkRefusal = try await agentLinkRefusal(merging: branch, into: base, in: workspace.path)
-        let message = ChildMergeMessage(branch: branch, target: base, lastSubject: facts.commits.first?.subject)
+        let message = ChildMergeMessage(branch: branch, target: base, commits: facts.commits)
         let task = project.workspaceMarker(of: workspace)?.task
         return MergeFacts(
             workspace: workspace,

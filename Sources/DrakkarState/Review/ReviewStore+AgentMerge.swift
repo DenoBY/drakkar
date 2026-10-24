@@ -117,7 +117,8 @@ struct AgentMerge {
 
 extension ReviewStore {
     /// Merges `workspace` for an agent's `merge_workspace` as Merge in Review does with its defaults: a
-    /// merge commit with the prefilled message, the same checks before, the agent files carried after.
+    /// merge commit with the prefilled message or the agent's title, the same checks before, the agent
+    /// files carried after.
     ///
     /// No dialog opens: the user sees the same notices as after a Merge in Review. Where Review would
     /// ask, the safe side is taken: a workspace with uncommitted changes or a working agent is not
@@ -130,9 +131,12 @@ extension ReviewStore {
     /// - Parameters:
     ///   - workspace: The workspace to merge.
     ///   - deleteAfter: Deletes it and its branch afterwards when nothing would be lost.
+    ///   - title: What the branch did, in place of the message's default subject; `nil` keeps it.
     ///   - caller: The id of the calling agent's pane.
     /// - Returns: What happened, for the agent's answer.
-    func mergeForAgent(_ workspace: WorkspaceModel, deleteAfter: Bool, caller: String) async -> AgentMerge {
+    func mergeForAgent(_ workspace: WorkspaceModel, deleteAfter: Bool, title: String?, caller: String) async
+        -> AgentMerge
+    {
         let into = mergeTarget(of: workspace)
         var report = AgentMerge(
             outcome: .refused(""),
@@ -163,7 +167,7 @@ extension ReviewStore {
             isRunning = false
             project.finishingByUser.remove(key)
         }
-        return await mergeClaimed(workspace, deleteAfter: deleteAfter, caller: caller, report: report)
+        return await mergeClaimed(workspace, deleteAfter: deleteAfter, title: title, caller: caller, report: report)
     }
 
     /// Returns why `merge_workspace` leaves a child alone while its parent is on a detached HEAD, `nil`
@@ -231,9 +235,13 @@ extension ReviewStore {
     }
 
     /// Reads, checks and merges the workspace once it is claimed for the merge.
-    private func mergeClaimed(_ workspace: WorkspaceModel, deleteAfter: Bool, caller: String, report: AgentMerge)
-        async -> AgentMerge
-    {
+    private func mergeClaimed(
+        _ workspace: WorkspaceModel,
+        deleteAfter: Bool,
+        title: String?,
+        caller: String,
+        report: AgentMerge
+    ) async -> AgentMerge {
         var report = report
         let facts: MergeFacts
         let uncommitted: [String]
@@ -254,6 +262,9 @@ extension ReviewStore {
         // Nothing listed is agreed to be lost: a Delete afterwards keeps a workspace with uncommitted files.
         var agreed = facts
         agreed.uncommittedInWorkspace = []
+        if let title {
+            agreed.message = ChildMergeMessage(branch: facts.branch, target: facts.target, subject: title).text
+        }
         // The caller's own workspace goes after its turn: deleting it now would end the call.
         let own = deleteAfter && isOwn(workspace, caller: caller)
         report =

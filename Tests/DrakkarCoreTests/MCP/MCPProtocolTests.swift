@@ -114,7 +114,7 @@ struct MCPProtocolTests {
         #expect(free.inputSchema.value(atPath: "properties.tasks.items.properties.type.enum") == nil)
     }
 
-    @Test("merge_workspace says it is only for a merge the user asks for, and takes a workspace and delete")
+    @Test("merge_workspace says it is only for a merge the user asks for, and takes a workspace, delete and title")
     func mergeSchema() throws {
         let tool = try #require(
             DrakkarMCPTools.definitions(branchTypes: []).first { $0.name == DrakkarMCPTools.mergeWorkspace }
@@ -122,6 +122,7 @@ struct MCPProtocolTests {
         #expect(tool.description.contains("Use ONLY when the user asks you to merge; never on your own initiative."))
         #expect(tool.inputSchema.value(atPath: "properties.workspace.type") == "string")
         #expect(tool.inputSchema.value(atPath: "properties.delete.type") == "boolean")
+        #expect(tool.inputSchema.value(atPath: "properties.title.type") == "string")
         #expect(tool.inputSchema["required"] == nil)
     }
 
