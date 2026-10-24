@@ -3,10 +3,31 @@ import Foundation
 /// How a line of the copy list reaches a new workspace or agent copy.
 package enum CopyMode: String, Sendable, Hashable, Codable, CaseIterable {
     /// Cloned once when the copy is made; edits stay in the copy.
-    case copied
+    case copy
     /// A workspace gets its own copy and brings its edits back on Merge; an agent copy shares its
     /// parent's through a link, or gets a clone where git would see the link.
-    case synced
+    case sync
+
+    /// Reads a mode by its name, or by the name it had before: `copied` for ``copy``, `synced` for ``sync``.
+    package init?(name: String) {
+        switch name {
+        case "copy", "copied": self = .copy
+        case "sync", "synced": self = .sync
+        default: return nil
+        }
+    }
+
+    /// Decodes a mode by either name (``init(name:)``); it is encoded by the new one.
+    ///
+    /// - Throws: `DecodingError` when the value is not a mode's name.
+    package init(from decoder: any Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let name = try container.decode(String.self)
+        guard let mode = CopyMode(name: name) else {
+            throw DecodingError.dataCorruptedError(in: container, debugDescription: "Not a copy mode: \(name)")
+        }
+        self = mode
+    }
 }
 
 /// An agent file a project may keep out of git, such as `.claude`: synced without a line of its own until
@@ -103,8 +124,8 @@ package struct WorkspaceCopyList: Sendable, Hashable {
     /// Makes the list from lines in the given order.
     package init(rows: [CopyRow], removedPresets: [String] = []) {
         self.init(
-            copied: rows.filter { $0.mode == .copied }.map(\.path),
-            synced: rows.filter { $0.mode == .synced }.map(\.path),
+            copied: rows.filter { $0.mode == .copy }.map(\.path),
+            synced: rows.filter { $0.mode == .sync }.map(\.path),
             removedPresets: removedPresets
         )
     }
@@ -136,7 +157,7 @@ package struct WorkspaceCopyList: Sendable, Hashable {
 
     /// The lines, the synced first, each in the list's order.
     package var rows: [CopyRow] {
-        synced.map { CopyRow(path: $0, mode: .synced) } + copied.map { CopyRow(path: $0, mode: .copied) }
+        synced.map { CopyRow(path: $0, mode: .sync) } + copied.map { CopyRow(path: $0, mode: .copy) }
     }
 
     /// The presets synced without a line: neither a line of either mode nor removed.

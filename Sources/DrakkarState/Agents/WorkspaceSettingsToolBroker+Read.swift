@@ -119,7 +119,7 @@ extension WorkspaceSettingsToolBroker {
     /// One line of the copy list: its path and mode, and why a synced one is not synced.
     private static func entry(of row: CopyRow, lines: CopyListFacts) -> LSPAny {
         var object: [String: LSPAny] = ["path": .string(row.path), "mode": .string(row.mode.rawValue)]
-        if row.mode == .synced, !lines.canSync(row.path) {
+        if row.mode == .sync, !lines.canSync(row.path) {
             object["note"] = "git does not ignore it here, so new workspaces do not sync it"
         }
         return .object(object)

@@ -33,9 +33,9 @@ extension WorkspaceSettingsForm {
             return !WorkspaceConfig.defaultCopy.contains(line.path) || finds(disk.match(line.path))
         }
         func row(_ line: CopyRow) -> WorkspaceCopyRow { line.row(disk) }
-        let implicit = facts.shownPresets(of: list).map { CopyRow(path: $0.path, mode: .synced) }
-        let synced = implicit + shown.filter { $0.mode == .synced }
-        let copied = shown.filter { $0.mode == .copied }
+        let implicit = facts.shownPresets(of: list).map { CopyRow(path: $0.path, mode: .sync) }
+        let synced = implicit + shown.filter { $0.mode == .sync }
+        let copied = shown.filter { $0.mode == .copy }
         let defaults = copied.filter { WorkspaceConfig.defaultCopy.contains($0.path) }
         let added = copied.filter { !WorkspaceConfig.defaultCopy.contains($0.path) }
         let scripts =
@@ -56,22 +56,22 @@ extension WorkspaceSettingsForm {
     /// The presets Add file or folder suggests (``CopyListFacts/suggestedPresets(for:)``), as the synced
     /// lines they become.
     static func suggestions(disk: CopyListDisk, list: WorkspaceCopyList) -> [WorkspaceCopyRow] {
-        disk.facts.suggestedPresets(for: list).map { CopyRow(path: $0.path, mode: .synced).row(disk) }
+        disk.facts.suggestedPresets(for: list).map { CopyRow(path: $0.path, mode: .sync).row(disk) }
     }
 
     // MARK: - Edits
 
     /// Gives `row` the mode `mode` in `draft`; synced only for a line that may be synced.
     static func setMode(_ mode: CopyMode, of row: WorkspaceCopyRow, in draft: inout WorkspaceSettingsDraft) {
-        guard row.kind == .line, row.mode != mode, mode == .copied || row.canSync else { return }
+        guard row.kind == .line, row.mode != mode, mode == .copy || row.canSync else { return }
         // Copied again, a folder keeps its `/`.
-        draft.setMode(mode, of: mode == .copied ? row.title : row.pattern)
+        draft.setMode(mode, of: mode == .copy ? row.title : row.pattern)
     }
 
     /// Adds the preset of a suggestion to `draft` as a synced line, at the end.
     static func addSuggestion(_ row: WorkspaceCopyRow, to draft: inout WorkspaceSettingsDraft) {
         guard let preset = row.preset else { return }
-        draft.addRow(preset.path, mode: .synced)
+        draft.addRow(preset.path, mode: .sync)
     }
 
     /// Adds files or folders picked under `root` to `draft` as copied lines; a folder is written `name/`.
@@ -87,7 +87,7 @@ extension WorkspaceSettingsForm {
             guard !relative.isEmpty else { continue }
             if url.hasDirectoryPath { relative += "/" }
             guard draft.row(relative) == nil, !WorkspaceConfig.namesDrakkarFolder(relative) else { continue }
-            draft.addRow(relative, mode: .copied)
+            draft.addRow(relative, mode: .copy)
         }
     }
 
@@ -113,12 +113,12 @@ extension WorkspaceSettingsForm {
     /// What a mode means, on hover over it.
     static func modeHint(_ mode: CopyMode) -> String {
         switch mode {
-        case .copied: "Copied when a workspace or agent copy is made; edits stay there"
-        case .synced: "A workspace brings edits back on Merge; agent copies share its files"
+        case .copy: "Copied when a workspace or agent copy is made; edits stay there"
+        case .sync: "A workspace brings edits back on Merge; agent copies share its files"
         }
     }
 
-    /// Why synced is greyed out for the line `title`: git does not ignore it, or it is a pattern.
+    /// Why sync is greyed out for the line `title`: git does not ignore it, or it is a pattern.
     static func cannotSyncHint(_ title: String) -> String {
         "Add \(title) to .gitignore to sync it"
     }
@@ -136,7 +136,7 @@ extension WorkspaceSettingsForm {
     }
 
     /// The tooltip of a suggested preset in the menu of Add file or folder.
-    static let suggestionHint = "Adds it as synced"
+    static let suggestionHint = "Adds it as sync"
     /// The last row of the menu of Add file or folder: the system's open panel.
     static let chooseFilesTitle = "Choose file or folder…"
     /// The tooltip of Add file or folder.
@@ -144,7 +144,7 @@ extension WorkspaceSettingsForm {
 
     /// The note under the copy list.
     static func copyNote(fromRepository: Bool) -> String {
-        "Copied once; synced brings edits back on Merge, and agent copies share their workspace's. "
+        "Copy: made once, edits stay. Sync: edits come back on Merge; agent copies use the original. "
             + "Folders are cloned on APFS: no extra space, a big one takes a few seconds. "
             + (fromRepository
                 ? "The list comes from the repository: \(WorkspaceConfig.relativePath) or .worktreeinclude."
@@ -181,7 +181,7 @@ extension CopyRow {
         let preset = SyncPreset.named(path)
         let match = disk.match(path)
         let normalized = WorkspaceCopyList.normalizedPath(path)
-        let title = mode == .synced || preset != nil ? (match == .folder ? normalized + "/" : normalized) : path
+        let title = mode == .sync || preset != nil ? (match == .folder ? normalized + "/" : normalized) : path
         return WorkspaceCopyRow(
             pattern: path,
             title: title,

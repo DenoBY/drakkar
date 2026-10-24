@@ -24,7 +24,7 @@ enum WorkspaceSettingsMetrics {
     static let copyRowHeight: CGFloat = 28
     static let copyRowInsets = EdgeInsets(top: 0, leading: 10, bottom: 0, trailing: 8)
     static let copyClose: CGFloat = 11
-    /// `copied | synced` of a copy line: segments 18 tall, `padding: 0 7px`.
+    /// `copy | sync` of a copy line: segments 18 tall, `padding: 0 7px`.
     static let modeHeight: CGFloat = 18
     static let modePadding: CGFloat = 7
     /// The segments sit this far inside the control's border.
@@ -522,12 +522,12 @@ struct WorkspaceSettingsView: View {
         .frame(height: WorkspaceSettingsMetrics.copyRowHeight)
     }
 
-    /// `copied | synced` of a line; synced is greyed out, with why on hover, for a line it cannot be.
+    /// `copy | sync` of a line; sync is greyed out, with why on hover, for a line it cannot be.
     private func modeSegments(_ row: WorkspaceCopyRow) -> some View {
         HStack(spacing: DesignTokens.Space.s2) {
             ForEach(CopyMode.allCases, id: \.self) { mode in
                 let isOn = row.mode == mode
-                let isEnabled = mode == .copied || row.canSync
+                let isEnabled = mode == .copy || row.canSync
                 let color =
                     isEnabled ? (isOn ? Theme.Color.textPrimary : Theme.Color.textMuted) : Theme.Color.textDisabled
                 Button {
@@ -544,7 +544,7 @@ struct WorkspaceSettingsView: View {
                         )
                         .contentShape(Rectangle())
                 }
-                // Not `.disabled`: a greyed-out synced still says on hover why it is.
+                // Not `.disabled`: a greyed-out sync still says on hover why it is.
                 .settingsButtonStyle(enabled: isEnabled && !isOn)
                 .help(
                     isEnabled ? WorkspaceSettingsForm.modeHint(mode) : WorkspaceSettingsForm.cannotSyncHint(row.title)

@@ -40,15 +40,15 @@ extension WorkspaceSettingsScenario {
             for preset in [".claude/", "CLAUDE.md"] {
                 let row = try copyRow(preset, in: window, s: s)
                 try ScenarioCheckFailure.requireEqual(row.tag, "claude", "the tag of \(preset)")
-                try requireMode(.synced, of: row, preset)
+                try requireMode(.sync, of: row, preset)
             }
-            try requireMode(.copied, of: try copyRow("docs/", in: window, s: s), "docs/")
+            try requireMode(.copy, of: try copyRow("docs/", in: window, s: s), "docs/")
         }
 
-        try await s.step("Click synced on docs/") {
-            try s.user.press(try copyRow("docs/", in: window, s: s).synced)
+        try await s.step("Click sync on docs/") {
+            try s.user.press(try copyRow("docs/", in: window, s: s).sync)
         } expect: {
-            try requireMode(.synced, of: try copyRow("docs/", in: window, s: s), "docs/")
+            try requireMode(.sync, of: try copyRow("docs/", in: window, s: s), "docs/")
         }
         await s.shot("synced-rows", of: window)
 
@@ -77,8 +77,8 @@ extension WorkspaceSettingsScenario {
         }
 
         try await openSheet(window: window, s: s) {
-            try requireMode(.synced, of: try copyRow("docs/", in: window, s: s), "docs/")
-            try requireMode(.synced, of: try copyRow("CLAUDE.md", in: window, s: s), "CLAUDE.md")
+            try requireMode(.sync, of: try copyRow("docs/", in: window, s: s), "docs/")
+            try requireMode(.sync, of: try copyRow("CLAUDE.md", in: window, s: s), "CLAUDE.md")
         }
     }
 
@@ -102,7 +102,7 @@ extension WorkspaceSettingsScenario {
 
         try await openSheet(window: window, s: s) {
             try s.check(!s.ui.showsText("CLAUDE.md", in: window), "no CLAUDE.md row", got: "back on its own")
-            try requireMode(.synced, of: try copyRow(".claude/", in: window, s: s), ".claude/")
+            try requireMode(.sync, of: try copyRow(".claude/", in: window, s: s), ".claude/")
         }
 
         try await s.step("Click Add file or folder") {
@@ -122,7 +122,7 @@ extension WorkspaceSettingsScenario {
             try s.check((try? s.ui.menuItem("CLAUDE.md", in: window)) == nil, "the menu closed", got: "open")
             let row = try copyRow("CLAUDE.md", in: window, s: s)
             try ScenarioCheckFailure.requireEqual(row.tag, "claude", "the tag of CLAUDE.md")
-            try requireMode(.synced, of: row, "CLAUDE.md")
+            try requireMode(.sync, of: row, "CLAUDE.md")
         }
 
         try await s.step("Click Done") {
@@ -222,13 +222,13 @@ extension WorkspaceSettingsScenario {
     struct CopyRowControls {
         /// The text after the path, such as the `claude` of a preset.
         var tag: String?
-        var copied: AccessibleElement
-        var synced: AccessibleElement
+        var copy: AccessibleElement
+        var sync: AccessibleElement
         /// ×, which takes the line out.
         var remove: AccessibleElement
     }
 
-    /// The line of the copy list whose path reads `title`: the buttons after it are `copied`, `synced`, ×.
+    /// The line of the copy list whose path reads `title`: the buttons after it are `copy`, `sync`, ×.
     static func copyRow(_ title: String, in window: NSWindow, s: ScenarioContext) throws -> CopyRowControls {
         let elements = s.ui.accessibleElements(in: window)
         guard let index = elements.firstIndex(where: { $0.role == .staticText && $0.name == title }) else {
@@ -236,19 +236,19 @@ extension WorkspaceSettingsScenario {
         }
         let after = elements[(index + 1)...]
         let buttons = Array(after.filter { $0.role == .button }.prefix(3))
-        guard buttons.count == 3, buttons[0].reads("copied"), buttons[1].reads("synced") else {
+        guard buttons.count == 3, buttons[0].reads("copy"), buttons[1].reads("sync") else {
             throw ScenarioCheckFailure(
-                expected: "copied, synced and × after \(title)",
+                expected: "copy, sync and × after \(title)",
                 actual: buttons.map(\.description).joined(separator: " | ")
             )
         }
         let tag = after.first.flatMap { $0.role == .staticText ? $0.name : nil }
-        return CopyRowControls(tag: tag, copied: buttons[0], synced: buttons[1], remove: buttons[2])
+        return CopyRowControls(tag: tag, copy: buttons[0], sync: buttons[1], remove: buttons[2])
     }
 
     /// Fails unless the segment `mode` of `row` is the chosen one.
     static func requireMode(_ mode: CopyMode, of row: CopyRowControls, _ title: String) throws {
-        let chosen = [row.copied, row.synced].filter(\.isSelected).map(\.name)
+        let chosen = [row.copy, row.sync].filter(\.isSelected).map(\.name)
         try ScenarioCheckFailure.requireEqual(chosen, [mode.rawValue], "the mode of \(title)")
     }
 

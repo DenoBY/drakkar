@@ -207,8 +207,8 @@ struct WorkspaceSettingsToolTests {
         let fixture = try await fixture(root: root)
         let result = await fixture.save([
             "copy": [
-                ".claude/settings.local.json", ["path": "notes/", "mode": "synced"],
-                ["path": "src", "mode": "synced"], ["path": "vendor/", "mode": "copied"], ".drakkar/",
+                ".claude/settings.local.json", ["path": "notes/", "mode": "sync"],
+                ["path": "src", "mode": "sync"], ["path": "vendor/", "mode": "copy"], ".drakkar/",
             ]
         ])
         #expect(!result.isError, "\(result.text)")
@@ -240,7 +240,7 @@ struct WorkspaceSettingsToolTests {
         #expect(saved.syncPaths == ["CLAUDE.local.md"])
         #expect(saved.removedPresets == ["CLAUDE.md"])
 
-        _ = await fixture.save(["copy": ["vendor/", ["path": ".claude", "mode": "synced"], "CLAUDE.md"]])
+        _ = await fixture.save(["copy": ["vendor/", ["path": ".claude", "mode": "sync"], "CLAUDE.md"]])
         saved = fixture.preferences
         #expect(saved.copyPaths == ["vendor/", "CLAUDE.md"])
         #expect(saved.syncPaths == [".claude", "CLAUDE.local.md"])
@@ -265,7 +265,7 @@ struct WorkspaceSettingsToolTests {
         try write(".gitignore", "notes/\n", in: root)
         try write("notes/todo.md", "todo\n", in: root)
         let fixture = try await fixture(root: root)
-        let result = await fixture.save(["copy": [".env", ["path": "notes", "mode": "synced"]]])
+        let result = await fixture.save(["copy": [".env", ["path": "notes", "mode": "sync"]]])
         #expect(!result.isError, "\(result.text)")
         let file = root.appending(path: WorkspaceConfig.relativePath)
         let written = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any]

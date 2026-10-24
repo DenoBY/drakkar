@@ -30,7 +30,7 @@ struct SyncedFilesSettingsTests {
         #expect(shown.copyList.syncedRoots == ["CLAUDE.local.md", "CLAUDE.md", ".claude"])
 
         var draft = WorkspaceSettingsDraft(shown)
-        #expect(draft.row("CLAUDE.local.md")?.mode == .synced)
+        #expect(draft.row("CLAUDE.local.md")?.mode == .sync)
         #expect(!draft.isEdited)
         draft.setup = "make"
         #expect(project.saveWorkspaceSettings(setup: draft.setup, teardown: nil, list: draft.list, shown: shown))

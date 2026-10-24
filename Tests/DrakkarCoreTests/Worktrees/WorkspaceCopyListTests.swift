@@ -4,6 +4,21 @@ import Testing
 
 @Suite("Copy list with modes")
 struct WorkspaceCopyListTests {
+    @Test("A mode reads by its name or the old one, copied or synced, and is written by its name")
+    func modeNames() throws {
+        let decoded = try JSONDecoder().decode(
+            [CopyMode].self,
+            from: Data(#"["copy","sync","copied","synced"]"#.utf8)
+        )
+        #expect(decoded == [.copy, .sync, .copy, .sync])
+        let encoded = try JSONEncoder().encode([CopyMode.copy, .sync])
+        #expect(String(bytes: encoded, encoding: .utf8) == #"["copy","sync"]"#)
+        #expect(CopyMode(name: "synced") == .sync && CopyMode(name: "linked") == nil)
+        #expect(throws: DecodingError.self) {
+            try JSONDecoder().decode([CopyMode].self, from: Data(#"["linked"]"#.utf8))
+        }
+    }
+
     @Test("Without a synced list, presets named in copy are synced lines, the defaults inside them stay copied")
     func legacyList() {
         let list = WorkspaceCopyList(
@@ -38,8 +53,8 @@ struct WorkspaceCopyListTests {
         #expect(list.syncedRoots == ["docs/private", "notes", "CLAUDE.md"])
         #expect(
             list.rows == [
-                CopyRow(path: "docs/private", mode: .synced), CopyRow(path: "notes", mode: .synced),
-                CopyRow(path: ".env*", mode: .copied), CopyRow(path: ".claude/", mode: .copied),
+                CopyRow(path: "docs/private", mode: .sync), CopyRow(path: "notes", mode: .sync),
+                CopyRow(path: ".env*", mode: .copy), CopyRow(path: ".claude/", mode: .copy),
             ]
         )
     }

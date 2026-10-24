@@ -9,14 +9,14 @@ package enum WorkspaceSetupGuide {
         "Set up Drakkar workspaces for this project. Save them with Drakkar's "
         + "\(WorkspaceSettingsMCPTools.saveWorkspaceSettings) tool, not by writing a file: \"setup\" (make a "
         + "fresh worktree ready to run), \"teardown\" (clean up after a workspace is deleted) and \"copy\" "
-        + "(untracked files new workspaces get from the main checkout, each copied or synced).\n"
+        + "(untracked files new workspaces get from the main checkout, each in the mode copy or sync).\n"
 
     /// The rules of a good setup, by section: copy, services and data, ports, teardown, rules, the answer.
     package static let rules =
         "Copy\n"
-        + "- Each entry of \"copy\" has a mode. Copied (a plain string, the default) is cloned when a workspace "
+        + "- Each entry of \"copy\" has a mode. Copy (a plain string, the default) is cloned when a workspace "
         + "or agent copy is made, and edits stay in the copy: dependencies such as vendor/ and node_modules/, "
-        + "env files. Synced ({\"path\": \"notes/\", \"mode\": \"synced\"}) is for files git ignores whose "
+        + "env files. Sync ({\"path\": \"notes/\", \"mode\": \"sync\"}) is for files git ignores whose "
         + "edits should come back to the parent when the workspace is merged, such as notes or docs kept out "
         + "of git; agent copies share the parent's through a link. Only one path git ignores can be synced, "
         + "not a pattern.\n"
@@ -28,7 +28,7 @@ package enum WorkspaceSetupGuide {
         + "current settings lack them: they hold the working configuration and local keys that the example "
         + "lacks or has out of date. Setup then rewrites only the workspace's own values in them (database, "
         + "ports, URLs, prefixes); it starts from the example only when the main checkout has no .env.\n"
-        + "- Keep .claude/settings.local.json in \"copy\", copied: each workspace keeps its own, and a synced "
+        + "- Keep .claude/settings.local.json in \"copy\" in the mode copy: each workspace keeps its own, and a synced "
         + ".claude/ never brings it.\n"
         + "- Put helper scripts in .drakkar/ and leave it out of \"copy\": Drakkar decides whether git sees it "
         + "and brings it into every workspace and agent copy. Never edit .git/info/exclude.\n"
