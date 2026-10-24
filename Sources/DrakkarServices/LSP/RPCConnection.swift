@@ -57,7 +57,6 @@ actor RPCConnection {
         "window/workDoneProgress/create": .null,
         "client/registerCapability": .null,
         "client/unregisterCapability": .null,
-        "workspace/semanticTokens/refresh": .null,
         "workspace/codeLens/refresh": .null,
         "workspace/diagnostic/refresh": .null,
         "workspace/inlayHint/refresh": .null,

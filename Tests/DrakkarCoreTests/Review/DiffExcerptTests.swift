@@ -85,7 +85,9 @@ struct DiffExcerptTests {
     @Test("A fence grows past backticks in the code; an unknown language is tagged by its extension")
     func fences() {
         let excerpt = DiffExcerpt(path: "notes/README.md", rows: [.init(kind: .context, text: "```swift", line: 1)])
-        #expect(excerpt.block(asDiff: false, newFileLines: nil) == "````md\n```swift\n````")
+        #expect(excerpt.block(asDiff: false, newFileLines: nil) == "````markdown\n```swift\n````")
+        let unknown = DiffExcerpt(path: "conf/app.ini", rows: [.init(kind: .context, text: "a = 1", line: 1)])
+        #expect(unknown.block(asDiff: false, newFileLines: nil) == "```ini\na = 1\n```")
     }
 
     @Test("A fence grows past backticks behind a diff marker or indentation, which could close it too")
@@ -93,7 +95,7 @@ struct DiffExcerptTests {
         let context = DiffExcerpt(path: "notes/README.md", rows: [.init(kind: .context, text: "```", line: 1)])
         #expect(context.block(asDiff: true, newFileLines: nil) == "````diff\n ```\n````")
         let indented = DiffExcerpt(path: "notes/README.md", rows: [.init(kind: .added, text: "  ```", line: 1)])
-        #expect(indented.block(asDiff: false, newFileLines: nil) == "````md\n  ```\n````")
+        #expect(indented.block(asDiff: false, newFileLines: nil) == "````markdown\n  ```\n````")
     }
 }
 

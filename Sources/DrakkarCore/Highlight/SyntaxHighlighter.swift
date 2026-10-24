@@ -1,444 +1,382 @@
 import Foundation
+import SwiftTreeSitter
 
-/// What a piece of code is, as far as colouring goes; plain text has no role.
+/// Colours code by parsing it with the tree-sitter grammar of a ``SyntaxLanguage``.
 ///
-/// The roles are exactly the `syntax-*` tokens of the design system.
-package enum SyntaxRole: Sendable, Hashable, CaseIterable {
-    /// Keywords, built-in types and constants (`def`, `None`, `str`).
-    case keyword
-    /// A function name where it is defined.
-    case function
-    case string
-    case number
-    /// `self`, `this`, `$this`.
-    case selfReference
-    /// A named argument in a call: `version=` in Python.
-    case parameter
-    /// Dunder names such as `__init__`, PHP magic methods.
-    case magic
-    case comment
-
-    /// The design-system colour of the role.
-    package var color: RGBA {
-        switch self {
-        case .keyword: DesignTokens.Color.syntaxKeyword
-        case .function: DesignTokens.Color.syntaxFunction
-        case .string: DesignTokens.Color.syntaxString
-        case .number: DesignTokens.Color.syntaxNumber
-        case .selfReference: DesignTokens.Color.syntaxSelf
-        case .parameter: DesignTokens.Color.syntaxParam
-        case .magic: DesignTokens.Color.syntaxMagic
-        case .comment: DesignTokens.Color.syntaxComment
-        }
-    }
-}
-
-/// A coloured span of a text.
-package struct SyntaxToken: Sendable, Hashable {
-    /// UTF-16 range in the whole text, as `NSString` and `NSTextStorage` count.
-    package var range: Range<Int>
-    package var role: SyntaxRole
-
-    package init(range: Range<Int>, role: SyntaxRole) {
-        self.range = range
-        self.role = role
-    }
-}
-
-/// A one-pass lexer that colours code by the rules of a `SyntaxLanguage`.
-///
-/// It reads the whole text, not line by line: block comments and multi-line strings need the
-/// context of earlier lines. It is linear in the text, so re-running it after an edit is cheap.
+/// Embedded languages — code in Markdown fences, `<script>` in HTML, HTML around PHP — are parsed
+/// with their own grammars and coloured over the host.
 package enum SyntaxHighlighter {
     /// Texts longer than this (UTF-16 units) stay plain: they are generated or minified, not read.
     package static let maximumLength = 2_000_000
 
     /// Returns the coloured spans of `text` in order; plain text between them has no token.
     package static func tokens(in text: String, language: SyntaxLanguage) -> [SyntaxToken] {
-        // Counted before the copy: a text left plain is not copied at all.
-        guard text.utf16.count <= maximumLength else { return [] }
-        var scanner = Scanner(units: Array(text.utf16), language: language)
-        scanner.run()
-        return scanner.tokens
+        let string = text as NSString
+        guard string.length <= maximumLength else { return [] }
+        let source = SourceText(string)
+        let parser = Parser()
+        guard let tree = SyntaxLayer.parse(source, language: language, ranges: nil, parser: parser) else { return [] }
+        var canvas = RoleCanvas(window: 0..<source.length)
+        SyntaxLayer.paint(tree, language: language, source: source, canvas: &canvas, depth: 0)
+        return canvas.tokens()
     }
 }
 
-private struct Scanner {
+/// A text as tree-sitter reads it: UTF-16 units, offsets in bytes twice the unit index.
+struct SourceText {
+    let string: NSString
     let units: [UInt16]
-    let language: SyntaxLanguage
-    var tokens: [SyntaxToken] = []
-    var index = 0
-    /// One entry per open parenthesis: whether it holds a function's parameter list (a definition)
-    /// rather than call arguments.
-    var parentheses: [Bool] = []
-    /// Paren depth at which a function name is expected after `def`, `func` or `fn`.
-    var functionNameDepth: Int?
-    /// The next `(` opens the parameters of a function just named.
-    var nextParenIsDefinition = false
-    /// Open `<` between a function keyword and the function name.
-    var genericDepth = 0
-    /// Last unit that was not whitespace or a comment, for named-argument detection.
-    var lastSignificant: UInt16 = 0
 
-    init(units: [UInt16], language: SyntaxLanguage) {
+    init(_ string: NSString) {
+        self.string = string
+        var units = [UInt16](repeating: 0, count: string.length)
+        units.withUnsafeMutableBufferPointer { buffer in
+            if let base = buffer.baseAddress {
+                string.getCharacters(base, range: NSRange(location: 0, length: buffer.count))
+            }
+        }
         self.units = units
-        self.language = language
     }
 
-    mutating func run() {
-        while index < units.count {
-            let unit = units[index]
-            if Ascii.isSpace(unit) {
-                index += 1
-                continue
+    var length: Int { units.count }
+
+    /// Feeds the parser chunks of the text from a byte offset.
+    func read(byteOffset: Int) -> Data? {
+        let start = byteOffset / 2
+        guard start < units.count else { return nil }
+        let end = min(units.count, start + 32_768)
+        return units[start..<end].withUnsafeBytes { Data($0) }
+    }
+
+    func text(in range: NSRange) -> String? {
+        guard range.location >= 0, NSMaxRange(range) <= units.count else { return nil }
+        return string.substring(with: range)
+    }
+
+    /// The offset where the line holding `offset` starts.
+    func lineStart(at offset: Int) -> Int {
+        var start = min(offset, units.count)
+        while start > 0, units[start - 1] != 0x0A { start -= 1 }
+        return start
+    }
+
+    /// The offset after the line break that ends the line holding `offset`, or the end of the text.
+    func lineEnd(at offset: Int) -> Int {
+        var end = max(0, offset)
+        while end < units.count, units[end] != 0x0A { end += 1 }
+        return min(units.count, end + 1)
+    }
+
+    /// The tree-sitter position of a unit offset: zero-based row and the column in bytes.
+    ///
+    /// Counts from `anchor`, a known position at or before `offset`, so that a position near a node
+    /// whose point the tree knows costs a short scan, not one from the start of the text.
+    func point(at offset: Int, after anchor: (offset: Int, point: Point) = (0, .zero)) -> Point {
+        let end = min(offset, units.count)
+        let (rows, lineStart) = units.withUnsafeBufferPointer { buffer in
+            var rows = 0
+            var lineStart: Int?
+            for index in anchor.offset..<max(anchor.offset, end) where buffer[index] == 0x0A {
+                rows += 1
+                lineStart = index + 1
             }
-            if scanComment() || scanString(from: index) || scanCharacterLiteral() || scanNumber() {
-                continue
+            return (rows, lineStart)
+        }
+        guard let lineStart else {
+            return Point(row: Int(anchor.point.row), column: Int(anchor.point.column) + (end - anchor.offset) * 2)
+        }
+        return Point(row: Int(anchor.point.row) + rows, column: (end - lineStart) * 2)
+    }
+
+    /// The length of the common prefix of two strings and of their common suffix after it, read a
+    /// chunk at a time: a keystroke in a long text costs no copy of it.
+    static func commonEnds(_ old: NSString, _ new: NSString) -> (prefix: Int, suffix: Int) {
+        let limit = min(old.length, new.length)
+        let chunk = 1_024
+        var left = [UInt16](repeating: 0, count: chunk)
+        var right = [UInt16](repeating: 0, count: chunk)
+        // How many units match from the start of the chunks (from their end with `fromEnd`); `nil`
+        // when all `count` do.
+        func matching(_ count: Int, _ oldStart: Int, _ newStart: Int, fromEnd: Bool) -> Int? {
+            old.getCharacters(&left, range: NSRange(location: oldStart, length: count))
+            new.getCharacters(&right, range: NSRange(location: newStart, length: count))
+            if memcmp(left, right, count * 2) == 0 { return nil }
+            var same = 0
+            while same < count {
+                let index = fromEnd ? count - 1 - same : same
+                if left[index] != right[index] { break }
+                same += 1
             }
-            if Ascii.isIdentifierStart(unit) || language.identifierPrefixes.contains(unit), scanWord() {
-                continue
+            return same
+        }
+        var prefix = 0
+        while prefix < limit {
+            let count = min(chunk, limit - prefix)
+            if let index = matching(count, prefix, prefix, fromEnd: false) {
+                prefix += index
+                break
             }
-            punctuation(unit)
-            index += 1
+            prefix += count
+        }
+        var suffix = 0
+        while suffix < limit - prefix {
+            let count = min(chunk, limit - prefix - suffix)
+            let oldStart = old.length - suffix - count
+            let newStart = new.length - suffix - count
+            if let index = matching(count, oldStart, newStart, fromEnd: true) {
+                suffix += index
+                break
+            }
+            suffix += count
+        }
+        return (prefix, suffix)
+    }
+
+    /// The length of the common prefix of two texts and of their common suffix after it.
+    static func commonEnds(_ old: SourceText, _ new: SourceText) -> (prefix: Int, suffix: Int) {
+        let limit = min(old.length, new.length)
+        return old.units.withUnsafeBufferPointer { lhs in
+            new.units.withUnsafeBufferPointer { rhs in
+                guard let left = lhs.baseAddress, let right = rhs.baseAddress else { return (0, 0) }
+                // Whole chunks by memcmp first: a keystroke leaves all but a few units equal.
+                let chunk = 1_024
+                var prefix = 0
+                while prefix + chunk <= limit, memcmp(left + prefix, right + prefix, chunk * 2) == 0 { prefix += chunk }
+                while prefix < limit, lhs[prefix] == rhs[prefix] { prefix += 1 }
+                var suffix = 0
+                let room = limit - prefix
+                while suffix + chunk <= room,
+                    memcmp(left + lhs.count - suffix - chunk, right + rhs.count - suffix - chunk, chunk * 2) == 0
+                {
+                    suffix += chunk
+                }
+                while suffix < room, lhs[lhs.count - 1 - suffix] == rhs[rhs.count - 1 - suffix] { suffix += 1 }
+                return (prefix, suffix)
+            }
+        }
+    }
+}
+
+/// Roles of each UTF-16 unit of a window of the text, painted capture by capture.
+struct RoleCanvas {
+    let window: Range<Int>
+    /// 0 is plain, otherwise the index of the role in `SyntaxRole.allCases` plus one.
+    private var units: [UInt8]
+
+    init(window: Range<Int>) {
+        self.window = window
+        units = [UInt8](repeating: 0, count: window.count)
+    }
+
+    mutating func paint(_ range: Range<Int>, _ role: SyntaxRole?) {
+        let lower = max(range.lowerBound, window.lowerBound)
+        let upper = min(range.upperBound, window.upperBound)
+        guard lower < upper else { return }
+        let code = role.map { RoleCanvas.code(of: $0) } ?? 0
+        for index in (lower - window.lowerBound)..<(upper - window.lowerBound) { units[index] = code }
+    }
+
+    /// Runs of one role, in order; plain runs give no token.
+    func tokens() -> [SyntaxToken] {
+        var tokens: [SyntaxToken] = []
+        var start = 0
+        while start < units.count {
+            let code = units[start]
+            var end = start + 1
+            while end < units.count, units[end] == code { end += 1 }
+            if code != 0 {
+                let range = (start + window.lowerBound)..<(end + window.lowerBound)
+                tokens.append(SyntaxToken(range: range, role: SyntaxRole.allCases[Int(code) - 1]))
+            }
+            start = end
+        }
+        return tokens
+    }
+
+    private static func code(of role: SyntaxRole) -> UInt8 {
+        UInt8(SyntaxRole.allCases.firstIndex(of: role) ?? 0) + 1
+    }
+}
+
+/// Parsing and colouring of one language over the text or over the ranges another language left to it.
+enum SyntaxLayer {
+    /// How deep embedded languages nest: HTML in PHP, then JavaScript in that HTML, and one more.
+    static let maximumDepth = 3
+
+    /// Parses `source` with `language`; `ranges` limit it to the parts an injection gave it.
+    static func parse(_ source: SourceText, language: SyntaxLanguage, ranges: [TSRange]?, parser: Parser)
+        -> MutableTree?
+    {
+        guard (try? parser.setLanguage(language.grammar.language)) != nil else { return nil }
+        // A parser that never had ranges reads the whole text; only injections hand some in.
+        if let ranges { parser.includedRanges = ranges }
+        return parser.parse(tree: nil as Tree?) { offset, _ in source.read(byteOffset: offset) }
+    }
+
+    /// Paints the captures of `tree` that touch the canvas window, then the languages it embeds over
+    /// them: what an embedded language leaves plain keeps the colour of the host, as a heading keeps
+    /// its colour around a code span.
+    static func paint(
+        _ tree: MutableTree,
+        language: SyntaxLanguage,
+        source: SourceText,
+        canvas: inout RoleCanvas,
+        depth: Int
+    ) {
+        guard let queries = language.grammar.queries, let root = tree.rootNode else { return }
+        paintHighlights(queries, root: root, tree: tree, source: source, canvas: &canvas)
+        guard depth < maximumDepth else { return }
+        let parser = Parser()
+        for injection in injections(queries, root: root, tree: tree, source: source, window: canvas.window) {
+            guard let child = parse(source, language: injection.language, ranges: injection.ranges, parser: parser)
+            else { continue }
+            paint(child, language: injection.language, source: source, canvas: &canvas, depth: depth + 1)
         }
     }
 
-    // MARK: - Comments and strings
-
-    mutating func scanComment() -> Bool {
-        for (open, close) in language.blockComments where matches(open, at: index) {
-            let end = blockCommentEnd(open: open, close: close)
-            emit(index..<end, .comment)
-            index = end
-            return true
+    /// Returns `window` grown to the whole embedded code it touches.
+    ///
+    /// An edit inside a fence can recolour the rest of the fence, which the host's tree does not see
+    /// change. A combined injection grows it to the whole text.
+    static func expand(_ window: Range<Int>, tree: MutableTree, language: SyntaxLanguage, source: SourceText)
+        -> Range<Int>
+    {
+        guard let queries = language.grammar.queries, queries.injections != nil, let root = tree.rootNode else {
+            return window
         }
-        for prefix in language.lineComments where matches(prefix, at: index) {
-            // In shell and YAML `#` starts a comment only after a space: `$#` and `a#b` are code.
-            if prefix == [Ascii.hash], language.hashCommentNeedsSpace, index > 0, !Ascii.isSpace(units[index - 1]) {
-                continue
+        if queries.combinesInjections { return 0..<source.length }
+        var lower = window.lowerBound
+        var upper = window.upperBound
+        for injection in injections(queries, root: root, tree: tree, source: source, window: window) {
+            for range in injection.ranges {
+                lower = min(lower, Int(range.bytes.lowerBound / 2))
+                upper = max(upper, Int(range.bytes.upperBound / 2))
             }
-            if prefix == [Ascii.hash], language.hashBracketIsAttribute, matches([Ascii.openBracket], at: index + 1) {
-                continue
-            }
-            var end = index
-            while end < units.count, units[end] != Ascii.newline { end += 1 }
-            emit(index..<end, .comment)
-            index = end
-            return true
         }
-        return false
+        return lower..<upper
     }
 
-    func blockCommentEnd(open: [UInt16], close: [UInt16]) -> Int {
-        var depth = 1
-        var position = index + open.count
-        while position < units.count {
-            if language.nestedBlockComments, matches(open, at: position) {
-                depth += 1
-                position += open.count
-            } else if matches(close, at: position) {
-                depth -= 1
-                position += close.count
-                if depth == 0 { return position }
+    private static func paintHighlights(
+        _ queries: GrammarQueries,
+        root: Node,
+        tree: MutableTree,
+        source: SourceText,
+        canvas: inout RoleCanvas
+    ) {
+        let cursor = queries.highlights.execute(node: root, in: tree)
+        cursor.setRange(NSRange(location: canvas.window.lowerBound, length: canvas.window.count))
+        let context = Predicate.Context(textProvider: { range, _ in source.text(in: range) })
+        var paints: [Paint] = []
+        while let match = cursor.next() {
+            guard match.predicates.isEmpty || match.allowed(in: context) else { continue }
+            for capture in match.captures where capture.index < queries.paints.count {
+                guard let role = queries.paints[capture.index] else { continue }
+                let range = capture.node.range
+                paints.append(Paint(range: range.location..<NSMaxRange(range), role: role, pattern: match.patternIndex))
+            }
+        }
+        // Inner nodes over outer ones; of captures of one node the first pattern wins, as in
+        // tree-sitter's own highlighter.
+        paints.sort { lhs, rhs in
+            lhs.range.count != rhs.range.count ? lhs.range.count > rhs.range.count : lhs.pattern > rhs.pattern
+        }
+        for paint in paints { canvas.paint(paint.range, paint.role) }
+    }
+
+    /// One capture to paint: `nil` paints plain.
+    private struct Paint {
+        let range: Range<Int>
+        let role: SyntaxRole?
+        let pattern: Int
+    }
+
+    /// Code of another language inside this one, with the ranges it covers.
+    struct Injection {
+        let language: SyntaxLanguage
+        let ranges: [TSRange]
+    }
+
+    /// Returns the injections that touch `window`.
+    ///
+    /// A combined injection — all PHP `text` as one HTML document — is collected over the whole tree,
+    /// so that its parse sees the same document whatever the window.
+    static func injections(
+        _ queries: GrammarQueries,
+        root: Node,
+        tree: MutableTree,
+        source: SourceText,
+        window: Range<Int>
+    ) -> [Injection] {
+        guard let query = queries.injections else { return [] }
+        let cursor = query.execute(node: root, in: tree)
+        // Without a combined pattern only matches in the window count: a long Markdown file has one
+        // per paragraph.
+        if !queries.combinesInjections {
+            cursor.setRange(NSRange(location: window.lowerBound, length: window.count))
+        }
+        let context = Predicate.Context(textProvider: { range, _ in source.text(in: range) })
+        var single: [Injection] = []
+        var combined: [String: (language: SyntaxLanguage, ranges: [TSRange])] = [:]
+        var combinedOrder: [String] = []
+        while let match = cursor.next() {
+            guard match.predicates.isEmpty || match.allowed(in: context) else { continue }
+            let named = match.captures(named: "injection.language").first.flatMap { source.text(in: $0.node.range) }
+            guard let name = match.metadata["injection.language"] ?? named,
+                let language = SyntaxLanguage.forInjection(name.trimmingCharacters(in: .whitespaces))
+            else { continue }
+            let includeChildren = match.metadata["injection.include-children"] != nil
+            let ranges = match.captures(named: "injection.content").flatMap { capture in
+                contentRanges(capture.node, includeChildren: includeChildren)
+            }
+            guard !ranges.isEmpty else { continue }
+            if match.metadata["injection.combined"] != nil {
+                let key = "\(match.patternIndex):\(language.name)"
+                if combined[key] == nil {
+                    combined[key] = (language, [])
+                    combinedOrder.append(key)
+                }
+                combined[key]?.ranges.append(contentsOf: ranges)
             } else {
-                position += 1
-            }
-        }
-        return units.count
-    }
-
-    /// Scans a string starting at `start`; the token begins at `index`, which is earlier when a
-    /// prefix such as Python's `f` or `rb` was already read.
-    mutating func scanString(from start: Int) -> Bool {
-        guard let rule = language.strings.first(where: { matches($0.open, at: start) }) else { return false }
-        var position = start + rule.open.count
-        var end = units.count
-        while position < units.count {
-            let unit = units[position]
-            if let interpolation = rule.interpolation, matches(interpolation, at: position) {
-                position = interpolationEnd(from: position + interpolation.count)
-                continue
-            }
-            if rule.escapes, unit == Ascii.backslash {
-                position += 2
-                continue
-            }
-            if matches(rule.close, at: position) {
-                end = position + rule.close.count
-                break
-            }
-            if unit == Ascii.newline, !rule.multiline {
-                end = position
-                break
-            }
-            position += 1
-        }
-        end = min(end, units.count)
-        emit(index..<end, .string)
-        index = end
-        lastSignificant = Ascii.quote
-        return true
-    }
-
-    /// The position after the `)` that closes an interpolation whose code starts at `start`, skipping
-    /// nested parentheses and strings; a line break ends it early, as it ends the string around it.
-    func interpolationEnd(from start: Int) -> Int {
-        var depth = 1
-        var position = start
-        var quoted = false
-        while position < units.count, units[position] != Ascii.newline {
-            let unit = units[position]
-            if quoted {
-                if unit == Ascii.backslash {
-                    position += 1
-                } else if unit == Ascii.quote {
-                    quoted = false
+                let touches = ranges.contains { range in
+                    Int(range.bytes.lowerBound / 2) < window.upperBound
+                        && Int(range.bytes.upperBound / 2) > window.lowerBound
                 }
-            } else if unit == Ascii.quote {
-                quoted = true
-            } else if unit == Ascii.openParen {
-                depth += 1
-            } else if unit == Ascii.closeParen {
-                depth -= 1
-                if depth == 0 { return position + 1 }
-            }
-            position += 1
-        }
-        return min(position, units.count)
-    }
-
-    /// Rust's `'a'` is a character, `'a` alone a lifetime that stays plain.
-    mutating func scanCharacterLiteral() -> Bool {
-        guard language.singleQuoteCharacters, units[index] == Ascii.apostrophe else { return false }
-        var position = index + 1
-        if position < units.count, units[position] == Ascii.backslash {
-            position += 2
-            while position < units.count, position - index < 12, units[position] != Ascii.apostrophe,
-                units[position] != Ascii.newline
-            {
-                position += 1
-            }
-        } else if position < units.count, UTF16.isLeadSurrogate(units[position]) {
-            position += 2
-        } else {
-            position += 1
-        }
-        if position < units.count, units[position] == Ascii.apostrophe {
-            emit(index..<(position + 1), .string)
-            index = position + 1
-            return true
-        }
-        // A lifetime: skip the apostrophe and the name so the name is not read as a keyword.
-        index += 1
-        while index < units.count, Ascii.isIdentifierPart(units[index]) { index += 1 }
-        return true
-    }
-
-    mutating func scanNumber() -> Bool {
-        let unit = units[index]
-        let startsWithDot = unit == Ascii.dot && index + 1 < units.count && Ascii.isDigit(units[index + 1])
-        guard Ascii.isDigit(unit) || startsWithDot else { return false }
-        if index > 0, Ascii.isIdentifierPart(units[index - 1]) || units[index - 1] == Ascii.dot { return false }
-        var position = index
-        let next = position + 1 < units.count ? units[position + 1] | 0x20 : 0
-        if unit == Ascii.zero, next == UInt16(ascii: "x") || next == UInt16(ascii: "b") || next == UInt16(ascii: "o") {
-            position = skip(from: position + 2) { Ascii.isHexDigit($0) || $0 == Ascii.underscore }
-        } else {
-            position = decimalEnd(from: position)
-        }
-        // Type suffixes: `10u32`, `1.0f`, `100L`, `1n`.
-        while position < units.count, Ascii.isIdentifierPart(units[position]) { position += 1 }
-        emit(index..<position, .number)
-        index = position
-        lastSignificant = Ascii.zero
-        return true
-    }
-
-    /// End of a decimal literal: digits, a fraction and an exponent.
-    func decimalEnd(from start: Int) -> Int {
-        let isDigitPart = { (unit: UInt16) in Ascii.isDigit(unit) || unit == Ascii.underscore }
-        var position = skip(from: start, while: isDigitPart)
-        // `1..10` is a range in Swift, Rust and Kotlin: a dot counts only before a digit.
-        if position + 1 < units.count, units[position] == Ascii.dot, Ascii.isDigit(units[position + 1]) {
-            position = skip(from: position + 1, while: isDigitPart)
-        }
-        guard position < units.count, units[position] | 0x20 == UInt16(ascii: "e") else { return position }
-        var exponent = position + 1
-        if exponent < units.count, units[exponent] == UInt16(ascii: "+") || units[exponent] == UInt16(ascii: "-") {
-            exponent += 1
-        }
-        guard exponent < units.count, Ascii.isDigit(units[exponent]) else { return position }
-        return skip(from: exponent, while: Ascii.isDigit)
-    }
-
-    func skip(from start: Int, while predicate: (UInt16) -> Bool) -> Int {
-        var position = start
-        while position < units.count, predicate(units[position]) { position += 1 }
-        return position
-    }
-
-    // MARK: - Words
-
-    mutating func scanWord() -> Bool {
-        let start = index
-        var end = index + 1
-        while end < units.count, Ascii.isIdentifierPart(units[end]) { end += 1 }
-        // A lone `$` or `@` is an operator, not a word.
-        if end == start + 1, language.identifierPrefixes.contains(units[start]) { return false }
-        let word = String(decoding: units[start..<end], as: UTF16.self)
-        if language.stringPrefixes.contains(word.lowercased()), scanString(from: end) {
-            return true
-        }
-        index = end
-        let role = classify(word, start: start, end: end)
-        if let role { emit(start..<end, role) }
-        lastSignificant = Ascii.letter
-        return true
-    }
-
-    mutating func classify(_ word: String, start: Int, end: Int) -> SyntaxRole? {
-        let next = nextSignificant(after: end)
-        if let depth = functionNameDepth, depth == parentheses.count, genericDepth == 0 {
-            // `fun String.foo()` in Kotlin, `def self.foo` in Ruby: the name comes after the dot.
-            if next != Ascii.dot {
-                functionNameDepth = nil
-                if !language.keywords.contains(word) {
-                    nextParenIsDefinition = true
-                    return isMagic(word) ? .magic : .function
-                }
+                if touches { single.append(Injection(language: language, ranges: ranges)) }
             }
         }
-        if language.selfWords.contains(word) { return .selfReference }
-        if isMagic(word) { return .magic }
-        let keyword = language.caseInsensitiveKeywords ? word.lowercased() : word
-        if language.keywords.contains(keyword) {
-            if language.functionKeywords.contains(keyword) {
-                functionNameDepth = parentheses.count
-                genericDepth = 0
-            }
-            return .keyword
-        }
-        if let first = word.utf16.first, language.attributePrefixes.contains(first) { return .keyword }
-        if language.namedArguments, parentheses.last == false, isNamedArgument(next: next, end: end) {
-            return .parameter
-        }
-        return nil
-    }
-
-    func isMagic(_ word: String) -> Bool {
-        switch language.magic {
-        case .none: false
-        case .dunder: word.count > 4 && word.hasPrefix("__") && word.hasSuffix("__")
-        case .doubleUnderscorePrefix: word.count > 2 && word.hasPrefix("__")
-        }
-    }
-
-    /// `name=value` right after `(` or `,` of a call; `==` is a comparison, not an argument.
-    func isNamedArgument(next: UInt16, end: Int) -> Bool {
-        guard next == Ascii.equals, lastSignificant == Ascii.openParen || lastSignificant == Ascii.comma else {
-            return false
-        }
-        var position = end
-        while position < units.count, Ascii.isSpace(units[position]) { position += 1 }
-        return position + 1 >= units.count || units[position + 1] != Ascii.equals
-    }
-
-    func nextSignificant(after position: Int) -> UInt16 {
-        var position = position
-        while position < units.count, Ascii.isSpace(units[position]), units[position] != Ascii.newline {
-            position += 1
-        }
-        return position < units.count ? units[position] : 0
-    }
-
-    // MARK: - Punctuation
-
-    mutating func punctuation(_ unit: UInt16) {
-        let expectingName = functionNameDepth == parentheses.count
-        switch unit {
-        case Ascii.openParen:
-            // Go puts the receiver before the name: `func (s *Server) Start()`.
-            let isReceiver = expectingName && genericDepth == 0 && language.receiverBeforeFunctionName
-            if expectingName, !isReceiver, genericDepth == 0 { functionNameDepth = nil }
-            parentheses.append(nextParenIsDefinition || isReceiver)
-            nextParenIsDefinition = false
-        case Ascii.closeParen:
-            _ = parentheses.popLast()
-        case Ascii.less where expectingName:
-            genericDepth += 1
-        case Ascii.greater where expectingName:
-            genericDepth = max(0, genericDepth - 1)
-        default:
-            // Generic parameters and pointers may sit between `fn` and the name or the name and
-            // `(`: `fun <T> name(`, `fn parse<T: Clone>(`, `function* gen(`.
-            if !Ascii.keepsPendingName.contains(unit) {
-                if expectingName { functionNameDepth = nil }
-                nextParenIsDefinition = false
+        let joined = combinedOrder.compactMap { key in
+            combined[key].map {
+                Injection(language: $0.language, ranges: $0.ranges.sorted { $0.bytes.lowerBound < $1.bytes.lowerBound })
             }
         }
-        lastSignificant = unit
+        return joined + single
     }
 
-    // MARK: - Helpers
-
-    func matches(_ pattern: [UInt16], at position: Int) -> Bool {
-        guard !pattern.isEmpty, position + pattern.count <= units.count else { return false }
-        for offset in pattern.indices where units[position + offset] != pattern[offset] {
-            return false
+    /// Returns the text of `node` without its named children, unless the injection takes them too.
+    ///
+    /// Named children belong to the host language: the `> ` of a fence in a quote. Anonymous children
+    /// stay: the Markdown grammar splits fence content into punctuation tokens.
+    private static func contentRanges(_ node: Node, includeChildren: Bool) -> [TSRange] {
+        guard !includeChildren, node.namedChildCount > 0 else { return [node.tsRange] }
+        var ranges: [TSRange] = []
+        var start = (byte: node.byteRange.lowerBound, point: node.pointRange.lowerBound)
+        for index in 0..<node.namedChildCount {
+            guard let child = node.namedChild(at: index) else { continue }
+            if child.byteRange.lowerBound > start.byte {
+                ranges.append(
+                    TSRange(
+                        points: start.point..<child.pointRange.lowerBound,
+                        bytes: start.byte..<child.byteRange.lowerBound
+                    )
+                )
+            }
+            start = (child.byteRange.upperBound, child.pointRange.upperBound)
         }
-        return true
-    }
-
-    mutating func emit(_ range: Range<Int>, _ role: SyntaxRole) {
-        guard !range.isEmpty else { return }
-        tokens.append(SyntaxToken(range: range, role: role))
-    }
-}
-
-private enum Ascii {
-    static let newline = UInt16(ascii: "\n")
-    static let backslash = UInt16(ascii: "\\")
-    static let quote = UInt16(ascii: "\"")
-    static let apostrophe = UInt16(ascii: "'")
-    static let dot = UInt16(ascii: ".")
-    static let comma = UInt16(ascii: ",")
-    static let equals = UInt16(ascii: "=")
-    static let openParen = UInt16(ascii: "(")
-    static let closeParen = UInt16(ascii: ")")
-    static let openBracket = UInt16(ascii: "[")
-    static let less = UInt16(ascii: "<")
-    static let greater = UInt16(ascii: ">")
-    static let underscore = UInt16(ascii: "_")
-    static let zero = UInt16(ascii: "0")
-    static let letter = UInt16(ascii: "a")
-    static let hash = UInt16(ascii: "#")
-    static let keepsPendingName: Set<UInt16> = [
-        less, greater, comma, dot, UInt16(ascii: "*"), UInt16(ascii: "&"), UInt16(ascii: ":"),
-    ]
-
-    static func isSpace(_ unit: UInt16) -> Bool {
-        unit == 0x20 || unit == 0x09 || unit == 0x0A || unit == 0x0D || unit == 0x0C || unit == 0x0B
-    }
-
-    static func isDigit(_ unit: UInt16) -> Bool { unit >= 0x30 && unit <= 0x39 }
-
-    static func isHexDigit(_ unit: UInt16) -> Bool {
-        isDigit(unit) || (unit | 0x20 >= 0x61 && unit | 0x20 <= 0x66)
-    }
-
-    /// Letters, `_`, and anything outside ASCII, so identifiers in other scripts stay one word.
-    static func isIdentifierStart(_ unit: UInt16) -> Bool {
-        (unit | 0x20 >= 0x61 && unit | 0x20 <= 0x7A) || unit == underscore || unit >= 0x80
-    }
-
-    static func isIdentifierPart(_ unit: UInt16) -> Bool {
-        isIdentifierStart(unit) || isDigit(unit)
-    }
-}
-
-extension UInt16 {
-    /// The UTF-16 code unit of an ASCII character, like `UInt8(ascii:)`.
-    init(ascii scalar: Unicode.Scalar) {
-        self = UInt16(truncatingIfNeeded: scalar.value)
+        if node.byteRange.upperBound > start.byte {
+            ranges.append(
+                TSRange(points: start.point..<node.pointRange.upperBound, bytes: start.byte..<node.byteRange.upperBound)
+            )
+        }
+        return ranges
     }
 }

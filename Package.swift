@@ -18,6 +18,52 @@ let ghosttyKitPath =
         && FileManager.default.fileExists(atPath: "\(Context.packageDirectory)/\(mainCheckoutGhosttyKit)")
     ? mainCheckoutGhosttyKit : ghosttyKit
 
+// Syntax highlighting: tree-sitter, its Swift wrapper and the grammars live in
+// ThirdParty/tree-sitter as sources (versions in its VERSIONS file), so a build
+// clones none of them; Scripts/vendor_grammar.sh refreshes a grammar.
+let treeSitter = "ThirdParty/tree-sitter/"
+/// Each grammar's module, the repository folder it was copied to and the folder of its src/ there.
+let grammars: [(module: String, repository: String, folder: String)] = [
+    ("TreeSitterBash", "tree-sitter-bash", "."),
+    ("TreeSitterC", "tree-sitter-c", "."),
+    ("TreeSitterCSharp", "tree-sitter-c-sharp", "."),
+    ("TreeSitterCPP", "tree-sitter-cpp", "."),
+    ("TreeSitterCSS", "tree-sitter-css", "."),
+    ("TreeSitterGo", "tree-sitter-go", "."),
+    ("TreeSitterHTML", "tree-sitter-html", "."),
+    ("TreeSitterJava", "tree-sitter-java", "."),
+    ("TreeSitterJavaScript", "tree-sitter-javascript", "."),
+    ("TreeSitterJSON", "tree-sitter-json", "."),
+    ("TreeSitterKotlin", "tree-sitter-kotlin", "."),
+    ("TreeSitterLua", "tree-sitter-lua", "."),
+    ("TreeSitterMarkdown", "tree-sitter-markdown", "tree-sitter-markdown"),
+    ("TreeSitterMarkdownInline", "tree-sitter-markdown", "tree-sitter-markdown-inline"),
+    ("TreeSitterPHP", "tree-sitter-php", "php"),
+    ("TreeSitterPython", "tree-sitter-python", "."),
+    ("TreeSitterRuby", "tree-sitter-ruby", "."),
+    ("TreeSitterRust", "tree-sitter-rust", "."),
+    ("TreeSitterSql", "tree-sitter-sql", "."),
+    ("TreeSitterSwift", "tree-sitter-swift", "."),
+    ("TreeSitterTOML", "tree-sitter-toml", "."),
+    ("TreeSitterTSX", "tree-sitter-typescript", "tsx"),
+    ("TreeSitterTypeScript", "tree-sitter-typescript", "typescript"),
+    ("TreeSitterYAML", "tree-sitter-yaml", "."),
+]
+
+let grammarTargets: [Target] = grammars.map { grammar in
+    let folder = grammar.folder == "." ? "" : grammar.folder + "/"
+    let scanner = "\(Context.packageDirectory)/\(treeSitter)\(grammar.repository)/\(folder)src/scanner.c"
+    return .target(
+        name: grammar.module,
+        path: treeSitter + grammar.repository,
+        sources: [folder + "src/parser.c"]
+            + (FileManager.default.fileExists(atPath: scanner) ? [folder + "src/scanner.c"] : []),
+        publicHeadersPath: folder + "include",
+        // Generated code: its warnings are upstream's.
+        cSettings: [.headerSearchPath(folder + "src"), .unsafeFlags(["-w"])]
+    )
+}
+
 let package = Package(
     name: "Drakkar",
     platforms: [.macOS(.v26)],
@@ -31,8 +77,32 @@ let package = Package(
     targets: [
         .target(
             name: "DrakkarCore",
-            dependencies: [.product(name: "Markdown", package: "swift-markdown")],
+            dependencies: [
+                .product(name: "Markdown", package: "swift-markdown"),
+                "SwiftTreeSitter",
+            ] + grammars.map { .target(name: $0.module) },
             swiftSettings: strict
+        ),
+        .target(
+            name: "TreeSitter",
+            path: treeSitter + "tree-sitter/lib",
+            exclude: [
+                "src/unicode/ICU_SHA", "src/unicode/README.md", "src/unicode/LICENSE", "src/wasm/stdlib-symbols.txt",
+                "src/lib.c",
+            ],
+            sources: ["src"],
+            publicHeadersPath: "include",
+            cSettings: [
+                .headerSearchPath("src"), .define("_POSIX_C_SOURCE", to: "200112L"), .define("_DEFAULT_SOURCE"),
+                .define("_DARWIN_C_SOURCE"),
+            ]
+        ),
+        // Upstream's code in its own language mode: it predates Swift 6 strict concurrency.
+        .target(
+            name: "SwiftTreeSitter",
+            dependencies: ["TreeSitter"],
+            path: treeSitter + "swift-tree-sitter/SwiftTreeSitter",
+            swiftSettings: [.swiftLanguageMode(.v5), .enableExperimentalFeature("StrictConcurrency")]
         ),
         .target(name: "DrakkarServices", dependencies: ["DrakkarCore"], swiftSettings: strict),
         .target(name: "DrakkarState", dependencies: ["DrakkarCore", "DrakkarServices"], swiftSettings: mainActor),
@@ -60,7 +130,7 @@ let package = Package(
             dependencies: ["DrakkarCore", "DrakkarServices", "DrakkarState", "DrakkarTerminal", "DrakkarUI"],
             swiftSettings: mainActor
         ),
-        .testTarget(name: "DrakkarCoreTests", dependencies: ["DrakkarCore"], swiftSettings: strict),
+        .testTarget(name: "DrakkarCoreTests", dependencies: ["DrakkarCore", "SwiftTreeSitter"], swiftSettings: strict),
         .testTarget(name: "DrakkarServicesTests", dependencies: ["DrakkarServices"], swiftSettings: strict),
         .testTarget(name: "DrakkarStateTests", dependencies: ["DrakkarState"], swiftSettings: mainActor),
         .testTarget(
@@ -69,6 +139,6 @@ let package = Package(
             swiftSettings: mainActor
         ),
         .testTarget(name: "DrakkarUITests", dependencies: ["DrakkarCore", "DrakkarUI"], swiftSettings: mainActor),
-    ],
+    ] + grammarTargets,
     swiftLanguageModes: [.v6]
 )

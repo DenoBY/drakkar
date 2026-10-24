@@ -67,6 +67,18 @@ struct MarkdownHTMLTests {
         #expect(page.html.contains("<code>let y</code>"))
     }
 
+    @Test("Fenced code is parsed by its grammar: a template substitution and JSX inside are code")
+    func fencedCodeNested() {
+        let page = render("```jsx\nconst el = <b id=\"a\">{`n ${1}`}</b>\n```\n")
+        #expect(
+            page.html.contains(
+                "<span class=\"sx-keyword\">b</span> <span class=\"sx-param\">id</span>="
+                    + "<span class=\"sx-string\">&quot;a&quot;</span>&gt;{<span class=\"sx-string\">`n </span>${"
+                    + "<span class=\"sx-number\">1</span>}<span class=\"sx-string\">`</span>}"
+            )
+        )
+    }
+
     @Test("Task items show read-only boxes; the first paragraph stays on the marker's line")
     func tasks() {
         let page = render("- [x] done\n- [ ] todo\n")

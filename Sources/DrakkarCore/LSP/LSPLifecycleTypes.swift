@@ -76,6 +76,23 @@ package struct InitializeParams: Sendable, Hashable, Codable {
                     "itemDefaults": ["commitCharacters", "editRange", "insertTextFormat", "insertTextMode", "data"]
                 ],
             ],
+            // The standard names; the editor colours the tokens it has a role for, tree-sitter the rest.
+            "semanticTokens": [
+                "requests": ["full": true],
+                "tokenTypes": [
+                    "namespace", "type", "class", "enum", "interface", "struct", "typeParameter", "parameter",
+                    "variable", "property", "enumMember", "event", "function", "method", "macro", "keyword",
+                    "modifier", "comment", "string", "number", "regexp", "operator", "decorator",
+                ],
+                "tokenModifiers": [
+                    "declaration", "definition", "readonly", "static", "deprecated", "abstract", "async",
+                    "modification", "documentation", "defaultLibrary",
+                ],
+                "formats": ["relative"],
+                "overlappingTokenSupport": false,
+                "multilineTokenSupport": false,
+                "augmentsSyntaxTokens": true,
+            ],
             "signatureHelp": [
                 "contextSupport": true,
                 "signatureInformation": [
@@ -111,6 +128,8 @@ package struct ServerCapabilities: Sendable, Hashable, Decodable {
     package var signatureRetriggerCharacters: [String] = []
     package var hasDefinition = false
     package var hasWorkspaceSymbol = false
+    /// Names of the semantic token types and modifiers, when the server colours whole documents.
+    package var semanticTokensLegend: SemanticTokensLegend?
 
     package init() {}
 
@@ -143,6 +162,14 @@ package struct ServerCapabilities: Sendable, Hashable, Decodable {
         }
         hasDefinition = Self.isProvided(json["definitionProvider"])
         hasWorkspaceSymbol = Self.isProvided(json["workspaceSymbolProvider"])
+        if let provider = json["semanticTokensProvider"], Self.isProvided(provider["full"]),
+            let legend = provider["legend"]
+        {
+            semanticTokensLegend = SemanticTokensLegend(
+                tokenTypes: (legend["tokenTypes"]?.arrayValue ?? []).compactMap(\.stringValue),
+                tokenModifiers: (legend["tokenModifiers"]?.arrayValue ?? []).compactMap(\.stringValue)
+            )
+        }
     }
 
     private static func characters(_ value: LSPAny?) -> [String] {
@@ -184,6 +211,28 @@ package struct TextDocumentIdentifier: Sendable, Hashable, Codable {
 
     package init(uri: DocumentURI) {
         self.uri = uri
+    }
+}
+
+/// Parameters of `textDocument/semanticTokens/full`.
+package struct SemanticTokensParams: Sendable, Hashable, Codable {
+    package var textDocument: TextDocumentIdentifier
+
+    package init(uri: DocumentURI) {
+        textDocument = TextDocumentIdentifier(uri: uri)
+    }
+}
+
+/// The colours a server gave a document, with the text they colour.
+package struct SemanticTokensResult: Sendable, Hashable {
+    /// Spans with a role, in UTF-16 offsets of `text`.
+    package var tokens: [SyntaxToken]
+    /// The document as the server had it when it answered.
+    package var text: String
+
+    package init(tokens: [SyntaxToken], text: String) {
+        self.tokens = tokens
+        self.text = text
     }
 }
 

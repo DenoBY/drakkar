@@ -27,7 +27,7 @@ custom_rules:
   core_imports:
     included: "Sources/DrakkarCore/.*\\.swift"
     regex: "^\\s*import\\s+(AppKit|Cocoa|SwiftUI|GhosttyKit|DrakkarServices|DrakkarState|DrakkarTerminal|DrakkarUI)\\b"
-    message: "ARCH-2: DrakkarCore imports only Foundation"
+    message: "ARCH-2: DrakkarCore imports no UI, terminal or outer layer"
     severity: error
   services_imports:
     included: "Sources/DrakkarServices/.*\\.swift"

@@ -13,6 +13,7 @@ enum FakeLanguageServer {
         versions = {}
         order = 'ok'
         config = None
+        refreshed = False
 
 
         def read():
@@ -68,6 +69,8 @@ enum FakeLanguageServer {
                     'completionProvider': {'triggerCharacters': ['.'], 'resolveProvider': True},
                     'signatureHelpProvider': {'triggerCharacters': ['(']},
                     'definitionProvider': True,
+                    'semanticTokensProvider': {'full': True, 'legend': {
+                        'tokenTypes': ['function', 'keyword'], 'tokenModifiers': ['declaration']}},
                 }}})
             elif method == 'initialized':
                 if os.environ.get('FAKE_STOP_READING'):
@@ -122,6 +125,21 @@ enum FakeLanguageServer {
                 send({'id': ident, 'result': item})
             elif method == 'textDocument/definition':
                 send({'id': ident, 'result': [{'uri': params['textDocument']['uri'], 'range': span(1, 4, 9)}]})
+            elif method == 'textDocument/semanticTokens/full':
+                uri = params['textDocument']['uri']
+                if docs.get(uri, '').startswith('slow'):
+                    # Says it started, so a test can change the text while it works.
+                    send({'method': 'textDocument/publishDiagnostics', 'params': {
+                        'uri': uri, 'diagnostics': [{'range': span(0, 0, 1), 'message': 'colouring'}]}})
+                    time.sleep(0.5)
+                # The first word of the first two lines: a declared function, then a keyword.
+                lines = docs.get(uri, '').split('\n')
+                send({'id': ident, 'result': {'data': [
+                    0, 0, len(lines[0].split(' ')[0]), 0, 1, 1, 0, len(lines[1].split(' ')[0]), 1, 0]}})
+                if not refreshed:
+                    # As a server that finished indexing: the colours it gave may be out of date.
+                    refreshed = True
+                    send({'id': 'refresh', 'method': 'workspace/semanticTokens/refresh'})
             elif method == 'textDocument/signatureHelp':
                 send({'id': ident, 'result': {'signatures': [
                     {'label': 'f(a, b)', 'parameters': [{'label': 'a'}, {'label': 'b'}]}], 'activeParameter': 1}})

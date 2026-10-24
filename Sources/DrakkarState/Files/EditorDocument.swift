@@ -57,6 +57,10 @@ package final class EditorDocument: Identifiable {
     /// Lines changed against the base the copy is compared with.
     package internal(set) var changes: FileChangeSummary?
     package internal(set) var diagnostics: [EditorDiagnostic] = []
+    /// Colours from the language server's semantic tokens, in UTF-16 offsets of the text the editor shows.
+    ///
+    /// The editor lays them over tree-sitter's. Empty without a server that colours documents.
+    package internal(set) var semanticTokens: [SyntaxToken] = []
     package internal(set) var languageStatus: LanguageStatus = .none
     /// The caret, zero-based, for the status bar.
     package internal(set) var caret = BufferPosition(line: 0, column: 0)
@@ -82,6 +86,8 @@ package final class EditorDocument: Identifiable {
     @ObservationIgnored var serverStarts = 0
     /// The pending `didChange`, sent after a short pause in typing.
     @ObservationIgnored var syncTask: Task<Void, Never>?
+    /// Requests for ``semanticTokens``; only the newest answer counts.
+    @ObservationIgnored var semanticTokenReads = LatestWins()
     /// What ``changes`` compares the buffer with; `nil` outside git or when git could not say.
     @ObservationIgnored var changeBase: ChangeBase?
     @ObservationIgnored var changeBaseReads = LatestWins()
@@ -125,8 +131,16 @@ package final class EditorDocument: Identifiable {
     /// Puts `text` in the editor; only the user's own Take and Apply are `undoable`.
     func replace(with text: String, undoable: Bool = false) {
         replacementCount += 1
+        moveSemanticTokens(to: text)
         buffer = text
         replacement = TextReplacement(id: replacementCount, text: text, isUndoable: undoable)
+    }
+
+    /// Moves the semantic colours with a change of the text, until the server colours the new one.
+    func moveSemanticTokens(to text: String) {
+        guard !semanticTokens.isEmpty else { return }
+        let moved = SemanticTokens.moved(semanticTokens, from: buffer, to: text)
+        if moved != semanticTokens { semanticTokens = moved }
     }
 
     func show(_ place: TextReveal.Place) {
