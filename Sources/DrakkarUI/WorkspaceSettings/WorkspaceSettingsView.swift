@@ -605,7 +605,8 @@ struct WorkspaceSettingsView: View {
 
     // MARK: - Language servers
 
-    /// `Language servers: allowed · Revoke` over the footer, only once the user answered Start.
+    /// `Language servers: allowed · Revoke` over the footer, only once the user answered Start; the body
+    /// has no bottom inset, so its divider keeps the footer's gap from the last note.
     private var languageServersRow: some View {
         VStack(spacing: 0) {
             Theme.Color.borderDivider.color.frame(height: 1)
@@ -623,6 +624,7 @@ struct WorkspaceSettingsView: View {
             .padding(.horizontal, DesignTokens.Space.s16)
             .frame(height: WorkspaceSettingsMetrics.languageServersHeight)
         }
+        .padding(.top, WorkspaceSettingsMetrics.footerPadding)
     }
 
     // MARK: - Footer
