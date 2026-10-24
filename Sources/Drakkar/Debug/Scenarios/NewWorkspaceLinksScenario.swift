@@ -94,9 +94,11 @@ enum NewWorkspaceLinksScenario {
         let type = BranchName.defaultTypes[0]
         let selects = UIProbe.subtree(dialog).filter { $0.accessibilityRole() == .popUpButton }
         return try s.found(
-            selects.first { ($0.accessibilityValue() as? String) == type },
-            "the type select reading “\(type)”",
-            got: "selects: \(selects.map { "\($0.accessibilityValue() ?? "")" }.joined(separator: " | "))"
+            selects.first {
+                $0.accessibilityLabel() == "Branch type" && ($0.accessibilityValue() as? String) == type
+            },
+            "the Branch type select reading “\(type)”",
+            got: "selects: \(selects.map { "\($0.accessibilityLabel() ?? ""): \($0.accessibilityValue() ?? "")" }.joined(separator: " | "))"
         )
     }
 }

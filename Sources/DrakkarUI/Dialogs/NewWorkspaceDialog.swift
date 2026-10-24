@@ -206,6 +206,8 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
         }
         baseButton.onPress = { [weak self] in self?.showBaseMenu() }
         typeButton.onPress = { [weak self] in self?.showTypeMenu() }
+        baseButton.setAccessibilityLabel("Based on")
+        typeButton.setAccessibilityLabel("Branch type")
         alsoInRow.onChange = { [weak self] in self?.alsoInDidChange() }
         useFree.onPress = { [weak self] in
             guard let self, let suggestion = self.checked?.suggestion else { return }

@@ -7,7 +7,7 @@ import Foundation
 /// The Sessions mode: the project's Claude Code sessions, written as Claude Code writes them, listed under ⌘2.
 ///
 /// A row pressed is selected and its View opens the session; ‹ Sessions goes back to the list, the text filter
-/// narrows it, and the transcript reads as the session went.
+/// narrows it, Return opens the one left, and the transcript reads as the session went.
 enum SessionsScenario {
     struct Session {
         let id: String
@@ -42,7 +42,7 @@ enum SessionsScenario {
         ),
         summary:
             "Sessions: two Claude Code sessions listed under ⌘2; a row pressed and View open its transcript, "
-            + "‹ Sessions goes back; the filter narrows the list, View opens the one left"
+            + "‹ Sessions goes back; the filter narrows the list, Return opens the one left"
     ) { s in
         let repo = try await s.prepare("Make shop and two Claude Code sessions of it in ~/.claude/projects") {
             let repo = try await s.disk.makeRepository("shop")
@@ -104,8 +104,8 @@ enum SessionsScenario {
         }
         await s.shot("filtered", of: window)
 
-        try await s.step("Click View on the row left") {
-            try s.user.press(try s.ui.sessionButton("View", in: window))
+        try await s.step("Press Return to open the session left") {
+            s.user.type("\n", in: window)
         } expect: {
             // The session's title heads its screen: the first prompt, as Claude Code names a session.
             _ = try s.ui.label(cart.prompt, in: window)
