@@ -1116,6 +1116,98 @@ struct SubagentCopiesTests {
         #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: died)) })
     }
 
+    @Test("The copies of a pane's session go once its end is noted, though the pane still lists the session as live")
+    func endedPaneFreesCopiesWhileListed() async throws {
+        let fixture = try await fixture()
+        // Made for a subagent Drakkar has not heard of, and by `claude -w` of the session.
+        let unheard = try await makeCopy(fixture, name: "agent-a40")
+        let entered = try await makeCopy(fixture, name: "listed")
+        await fixture.project.refreshGit()
+        #expect(await settled(fixture))
+        #expect(fixture.disk.exists(URL(filePath: unheard)))
+        #expect(fixture.disk.exists(URL(filePath: entered)))
+        // Its caller has not closed the pane or marked it exited yet, and does not here.
+        let pane = try #require(fixture.tab.orderedPanes.first)
+        fixture.disk.app.endSubagentSessions(of: [pane])
+        #expect(fixture.disk.app.liveClaudeSessions.contains(Self.session))
+        #expect(
+            await eventuallyOnDisk {
+                !fixture.disk.exists(URL(filePath: unheard)) && !fixture.disk.exists(URL(filePath: entered))
+            }
+        )
+    }
+
+    @Test("A claude -w copy goes at the SessionEnd of Drakkar's own claude, before its pane reports the exit")
+    func sessionEndOfOwnClaudeFreesCopy() async throws {
+        let fixture = try await fixture()
+        let tab = fixture.project.newTab(.claude)
+        let pane = try #require(tab.agentPane)
+        #expect(await eventuallyOnDisk { pane.command != nil })
+        let session = try #require(pane.sessionID)
+        fixture.disk.app.handle(HookEvent(name: .sessionStart, sessionID: session, agentID: pane.agentID))
+        let entered = try await makeCopy(fixture, name: "own", session: session, tab: tab)
+        await fixture.project.refreshGit()
+        #expect(await settled(fixture))
+        #expect(fixture.disk.exists(URL(filePath: entered)))
+        fixture.disk.app.handle(
+            HookEvent(name: .sessionEnd, sessionID: session, agentID: pane.agentID, reason: "prompt_input_exit")
+        )
+        #expect(pane.exit == nil)
+        #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: entered)) })
+    }
+
+    @Test("A claude -w copy kept at its claude's exit stays once Restart resumes its session, before SessionStart")
+    func restartedSessionKeepsCopy() async throws {
+        let fixture = try await fixture()
+        let tab = fixture.project.newTab(.claude)
+        let pane = try #require(tab.agentPane)
+        #expect(await eventuallyOnDisk { pane.command != nil })
+        let session = try #require(pane.sessionID)
+        fixture.disk.app.handle(HookEvent(name: .sessionStart, sessionID: session, agentID: pane.agentID))
+        fixture.disk.app.handle(HookEvent(name: .userPromptSubmit, sessionID: session, agentID: pane.agentID))
+        let entered = try await makeCopy(fixture, name: "again", session: session, tab: tab)
+        await fixture.project.refreshGit()
+        // Uncommitted work keeps it when its claude dies.
+        let notes = URL(filePath: entered).appending(path: "notes.txt")
+        try fixture.disk.write("notes.txt", "wip\n", in: URL(filePath: entered))
+        fixture.project.paneExited(pane, code: 1)
+        #expect(await settled(fixture))
+        #expect(fixture.disk.exists(URL(filePath: entered)))
+
+        fixture.project.restart(pane)
+        #expect(pane.sessionID == session)
+        try FileManager.default.removeItem(at: notes)
+        fixture.project.scheduleSubagentCopyChecks(of: fixture.project.subagentCopies().map(\.copy))
+        #expect(await settled(fixture))
+        #expect(fixture.disk.exists(URL(filePath: entered)))
+    }
+
+    @Test("A session another pane took up after /clear is not over when the pane that ran it first ends")
+    func takenUpSessionOutlivesFirstPane() {
+        let marker = DrakkarWorktreeMarker(
+            id: UUID(),
+            projectRoot: "/tmp/shop",
+            name: "feat",
+            branch: "drakkar/feat",
+            base: "abc",
+            createdBy: .subagent,
+            agentName: "feat",
+            sessionID: Self.session,
+            paneID: "pane-1"
+        )
+        let path = URL(filePath: "/tmp/shop-agents/feat", directoryHint: .isDirectory)
+        var activity = SubagentActivity()
+        let next = "5d1c0b6e-1f2a-4b3c-9d4e-000000000005"
+        activity.record(HookEvent(name: .sessionStart, sessionID: Self.session, agentID: "pane-1"))
+        activity.record(HookEvent(name: .sessionEnd, sessionID: Self.session, agentID: "pane-1", reason: "clear"))
+        activity.record(HookEvent(name: .sessionStart, sessionID: next, agentID: "pane-1", source: "clear"))
+        // Resumed in a second pane, before its SessionStart, and then the first pane's claude dies.
+        activity.resume(Self.session, inPane: "pane-2")
+        activity.endPane("pane-1", session: next)
+        #expect(activity.endedSessions == [next])
+        #expect(activity.mayWork(in: marker, at: path, liveSessions: [Self.session]))
+    }
+
     @Test(
         "A sub-subagent's copy stays its workspace's when the copy it was made in is gone, and goes once merged there"
     )
