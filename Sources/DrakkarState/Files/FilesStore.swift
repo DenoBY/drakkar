@@ -412,13 +412,12 @@ package final class FilesStore {
             let commits = changeBaseCommits(of: document)
             if let commits, commits == document.changeBaseCommits, document.changeBase != nil { continue }
             await refreshChanges(document)
-            document.changeBaseCommits = commits
         }
     }
 
     /// What a tab's change base was read at: the copy's commit, the main checkout's for a workspace,
     /// and whether git knows the file; `nil` while a commit is unknown.
-    private func changeBaseCommits(of document: EditorDocument) -> ChangeBaseCommits? {
+    func changeBaseCommits(of document: EditorDocument) -> ChangeBaseCommits? {
         guard let project, let listing = listings[document.copy], let head = listing.head else { return nil }
         let isMain = document.copy == project.main.path
         let mainHead = isMain ? nil : listings[project.main.path]?.head

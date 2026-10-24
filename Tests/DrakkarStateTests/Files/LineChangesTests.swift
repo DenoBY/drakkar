@@ -100,8 +100,10 @@ struct LineChangesTests {
         await store.refresh(copy)
         let document = store.open("a.py", in: copy)
         try #require(await eventually { document.changes?.against == "uncommitted" })
-        await store.refresh(copy)
         let reads = harness.git.repository.withLock { $0.blobReads }
+        // The base read at open counts for the tree: its next refresh, on the same commit, reads none.
+        await store.refresh(copy)
+        #expect(harness.git.repository.withLock { $0.blobReads } == reads)
         let lists = files.lists.withLock { $0 }
 
         await store.refresh(copy, names: false)
