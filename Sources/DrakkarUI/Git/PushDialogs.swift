@@ -85,6 +85,8 @@ enum PushDialogs {
             // The note of a push that skips the upstream and the commits appear once loaded: the body grows.
             dialog?.bodyDidResize()
         }
+        // The body rendered before it had this: a store read already shows in the title and on Push at once.
+        body.onRender?()
         return (dialog, body.commitList)
     }
 

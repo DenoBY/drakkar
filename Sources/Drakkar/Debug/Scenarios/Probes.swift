@@ -400,3 +400,44 @@ struct FileStamp: Equatable, CustomStringConvertible {
 
     var description: String { "\(size) bytes, modified \(modified.ISO8601Format())" }
 }
+
+/// The sizes the dialogs of a window change to once they are on screen, as the user sees them grow or shrink.
+///
+/// A dialog that opens at its full size adds none. A resize of the window changes them too: watch one step.
+final class DialogResizes: NSObject {
+    /// `from → to` of each change, in order.
+    private(set) var changes: [String] = []
+    /// The size each dialog had last, from the one it was given before it was shown.
+    private var sizes: [ObjectIdentifier: NSSize] = [:]
+    private weak var window: NSWindow?
+
+    init(in window: NSWindow) {
+        self.window = window
+        super.init()
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(frameChanged),
+            name: NSView.frameDidChangeNotification,
+            object: nil
+        )
+    }
+
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+    }
+
+    /// Stops watching: later changes, such as those of a resized window, are left out.
+    func stop() {
+        window = nil
+    }
+
+    // Views post it on the main thread, where they are resized.
+    @objc private func frameChanged(_ note: Notification) {
+        guard let dialog = note.object as? DialogView else { return }
+        let id = ObjectIdentifier(dialog)
+        let size = dialog.frame.size
+        defer { sizes[id] = size }
+        guard dialog.window === window, let last = sizes[id], last != size else { return }
+        changes.append("\(NSStringFromSize(last)) → \(NSStringFromSize(size))")
+    }
+}

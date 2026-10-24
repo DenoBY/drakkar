@@ -8,7 +8,8 @@ import Foundation
 /// then Push rejected.
 ///
 /// The long branch is cut in the middle in the dialog's title and in the title bar, whole in their tooltips.
-/// In the big window the dialog grows to half the window's height and the commits scroll. In the smallest
+/// In the big window the dialog opens at half the window's height with the commits in it, never growing to it
+/// from an empty list, and the commits scroll. In the smallest
 /// the dialog fits with Push whole, the last commit is reached by scrolling, ↓ moves the selection and keeps
 /// it in sight, and Push sends them to the remote. Then a teammate pushes 30 commits first: Push rejected
 /// fits and offers its actions, and its body scrolls to every one of their commits and to how Update and push
@@ -24,11 +25,13 @@ enum PushManyScenario {
             "Sources/DrakkarUI/Git/GitFeature.swift",
             "Sources/DrakkarUI/Git/GitViews.swift",
             "Sources/DrakkarState/Git/PushStore.swift",
+            "Sources/DrakkarState/App/DialogOpening.swift",
             "Sources/DrakkarUI/Components/Dialog.swift",
         ),
         summary:
-            "⇧⌘K with \(outgoing) commits on a long branch: in a window that fills the screen the dialog takes at "
-            + "most half its height and the commits scroll; in a 760×420 window the dialog fits, Push is whole, "
+            "⇧⌘K with \(outgoing) commits on a long branch: in a window that fills the screen the dialog opens at "
+            + "most half its height, not growing as the commits come, and they scroll; in a 760×420 window the "
+            + "dialog fits, Push is whole, "
             + "the last commit is reached by scrolling, ↓ moves the selection into sight, Push sends them; "
             + "after a teammate's \(theirs) commits Push rejected fits with its actions and scrolls to all of them"
     ) { s in
@@ -47,11 +50,18 @@ enum PushManyScenario {
         let window = try await s.openProject(repo)
         try await s.useWholeScreen(window)
 
+        let resizes = DialogResizes(in: window)
         try await s.step("Press ⇧⌘K (Push…) in the window that fills the screen") {
             try s.user.press("K", .command, in: window)
         } expect: {
             let dialog = try s.ui.requireDialog("Push", in: window)
             _ = try s.ui.button("Push \(outgoing) commits", in: window, inside: dialog)
+            // The commits fill it before it shows: it does not grow from the height of an empty list.
+            try s.check(
+                resizes.changes.isEmpty,
+                "the dialog open at its full size",
+                got: "resized \(resizes.changes.joined(separator: ", "))"
+            )
             let half = try s.found(dialog.superview, "the dialog's host").bounds.height / 2
             try s.check(
                 dialog.frame.height <= half,
@@ -66,6 +76,7 @@ enum PushManyScenario {
                 got: "in sight"
             )
         }
+        resizes.stop()
         await s.shot("push-whole-screen", of: window)
 
         try await s.step("Press Esc") {

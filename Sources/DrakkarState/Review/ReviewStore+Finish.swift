@@ -1219,6 +1219,10 @@ extension ReviewStore {
             // Re-check after await: the workspace may have been deleted meanwhile.
             guard isCurrent(workspace) else { return }
             github = .checking
+            // Shown once gh answers, if it does soon: a red line coming after the dialog opened would grow it.
+            let checking = Task { await checkGitHub(in: workspace.path) }
+            await DialogOpening.wait(for: checking)
+            guard isCurrent(workspace) else { return }
             show(
                 .pullRequest(
                     PullRequestFacts(
@@ -1236,7 +1240,7 @@ extension ReviewStore {
                     )
                 )
             )
-            await checkGitHub(in: workspace.path)
+            await checking.value
         } catch {
             notice = .failure(title: "No pull request", detail: ProjectStore.message(of: error))
         }
