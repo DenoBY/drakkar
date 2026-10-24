@@ -381,7 +381,7 @@ struct WorkspaceSettingsView: View {
     private var copyList: some View {
         let rows = form.copyRows
         return VStack(alignment: .leading, spacing: DesignTokens.Space.s6) {
-            Text("Copy into workspaces and agent copies")
+            Text("Files for workspaces and agent copies")
                 .font(fonts.small)
                 .foregroundStyle(Theme.Color.textMuted.color)
             VStack(spacing: 0) {
