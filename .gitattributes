@@ -1,0 +1,3 @@
+# Generated tree-sitter parsers, tens of MB each: no text diffs, not counted as the repo's code.
+ThirdParty/tree-sitter/** linguist-vendored
+ThirdParty/tree-sitter/**/parser.c -diff linguist-generated

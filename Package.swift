@@ -18,43 +18,51 @@ let ghosttyKitPath =
         && FileManager.default.fileExists(atPath: "\(Context.packageDirectory)/\(mainCheckoutGhosttyKit)")
     ? mainCheckoutGhosttyKit : ghosttyKit
 
-// Syntax highlighting: tree-sitter grammars, each a package with one library product.
-// SwiftTreeSitter brings the tree-sitter runtime 0.25 (grammar ABI 13–15), pinned in
-// Package.resolved; it has no release on that runtime yet, so it is pinned by revision. SQL
-// commits its generated parser only on its gh-pages branch. CSS, JavaScript, Lua, Python and YAML
-// stay on their last release whose manifest names scanner.c outright: later ones look for it with
-// a relative fileExists, which runs outside the package and leaves the scanner unbuilt.
-let grammars: [(url: String, version: String, product: String)] = [
-    ("https://github.com/tree-sitter/tree-sitter-bash.git", "0.25.1", "TreeSitterBash"),
-    ("https://github.com/tree-sitter/tree-sitter-c.git", "0.24.2", "TreeSitterC"),
-    ("https://github.com/tree-sitter/tree-sitter-c-sharp.git", "0.23.5", "TreeSitterCSharp"),
-    ("https://github.com/tree-sitter/tree-sitter-cpp.git", "0.23.4", "TreeSitterCPP"),
-    ("https://github.com/tree-sitter/tree-sitter-css.git", "0.23.2", "TreeSitterCSS"),
-    ("https://github.com/tree-sitter/tree-sitter-go.git", "0.25.0", "TreeSitterGo"),
-    ("https://github.com/tree-sitter/tree-sitter-html.git", "0.23.2", "TreeSitterHTML"),
-    ("https://github.com/tree-sitter/tree-sitter-java.git", "0.23.5", "TreeSitterJava"),
-    ("https://github.com/tree-sitter/tree-sitter-javascript.git", "0.23.1", "TreeSitterJavaScript"),
-    ("https://github.com/tree-sitter/tree-sitter-json.git", "0.24.8", "TreeSitterJSON"),
-    ("https://github.com/fwcd/tree-sitter-kotlin.git", "0.3.8", "TreeSitterKotlin"),
-    ("https://github.com/tree-sitter-grammars/tree-sitter-lua.git", "0.3.0", "TreeSitterLua"),
-    ("https://github.com/tree-sitter-grammars/tree-sitter-markdown.git", "0.5.4", "TreeSitterMarkdown"),
-    ("https://github.com/tree-sitter/tree-sitter-php.git", "0.25.1", "TreeSitterPHP"),
-    ("https://github.com/tree-sitter/tree-sitter-python.git", "0.23.6", "TreeSitterPython"),
-    ("https://github.com/tree-sitter/tree-sitter-ruby.git", "0.23.1", "TreeSitterRuby"),
-    ("https://github.com/tree-sitter/tree-sitter-rust.git", "0.24.2", "TreeSitterRust"),
-    ("https://github.com/alex-pinkus/tree-sitter-swift.git", "0.7.4-with-generated-files", "TreeSitterSwift"),
-    ("https://github.com/tree-sitter-grammars/tree-sitter-toml.git", "0.7.0", "TreeSitterTOML"),
-    ("https://github.com/tree-sitter/tree-sitter-typescript.git", "0.23.2", "TreeSitterTypeScript"),
-    ("https://github.com/tree-sitter-grammars/tree-sitter-yaml.git", "0.7.0", "TreeSitterYAML"),
+// Syntax highlighting: tree-sitter, its Swift wrapper and the grammars live in
+// ThirdParty/tree-sitter as sources (versions in its VERSIONS file), so a build
+// clones none of them; Scripts/vendor_grammar.sh refreshes a grammar.
+let treeSitter = "ThirdParty/tree-sitter/"
+/// Each grammar's module, the repository folder it was copied to and the folder of its src/ there.
+let grammars: [(module: String, repository: String, folder: String)] = [
+    ("TreeSitterBash", "tree-sitter-bash", "."),
+    ("TreeSitterC", "tree-sitter-c", "."),
+    ("TreeSitterCSharp", "tree-sitter-c-sharp", "."),
+    ("TreeSitterCPP", "tree-sitter-cpp", "."),
+    ("TreeSitterCSS", "tree-sitter-css", "."),
+    ("TreeSitterGo", "tree-sitter-go", "."),
+    ("TreeSitterHTML", "tree-sitter-html", "."),
+    ("TreeSitterJava", "tree-sitter-java", "."),
+    ("TreeSitterJavaScript", "tree-sitter-javascript", "."),
+    ("TreeSitterJSON", "tree-sitter-json", "."),
+    ("TreeSitterKotlin", "tree-sitter-kotlin", "."),
+    ("TreeSitterLua", "tree-sitter-lua", "."),
+    ("TreeSitterMarkdown", "tree-sitter-markdown", "tree-sitter-markdown"),
+    ("TreeSitterMarkdownInline", "tree-sitter-markdown", "tree-sitter-markdown-inline"),
+    ("TreeSitterPHP", "tree-sitter-php", "php"),
+    ("TreeSitterPython", "tree-sitter-python", "."),
+    ("TreeSitterRuby", "tree-sitter-ruby", "."),
+    ("TreeSitterRust", "tree-sitter-rust", "."),
+    ("TreeSitterSql", "tree-sitter-sql", "."),
+    ("TreeSitterSwift", "tree-sitter-swift", "."),
+    ("TreeSitterTOML", "tree-sitter-toml", "."),
+    ("TreeSitterTSX", "tree-sitter-typescript", "tsx"),
+    ("TreeSitterTypeScript", "tree-sitter-typescript", "typescript"),
+    ("TreeSitterYAML", "tree-sitter-yaml", "."),
 ]
 
-func packageName(_ url: String) -> String {
-    String(url.split(separator: "/").last ?? "").replacingOccurrences(of: ".git", with: "")
+let grammarTargets: [Target] = grammars.map { grammar in
+    let folder = grammar.folder == "." ? "" : grammar.folder + "/"
+    let scanner = "\(Context.packageDirectory)/\(treeSitter)\(grammar.repository)/\(folder)src/scanner.c"
+    return .target(
+        name: grammar.module,
+        path: treeSitter + grammar.repository,
+        sources: [folder + "src/parser.c"]
+            + (FileManager.default.fileExists(atPath: scanner) ? [folder + "src/scanner.c"] : []),
+        publicHeadersPath: folder + "include",
+        // Generated code: its warnings are upstream's.
+        cSettings: [.headerSearchPath(folder + "src"), .unsafeFlags(["-w"])]
+    )
 }
-
-let grammarProducts: [Target.Dependency] =
-    grammars.map { .product(name: $0.product, package: packageName($0.url)) }
-    + [.product(name: "TreeSitterSql", package: "tree-sitter-sql")]
 
 let package = Package(
     name: "Drakkar",
@@ -64,24 +72,37 @@ let package = Package(
     ],
     dependencies: [
         // Markdown preview: CommonMark + GFM parser with source positions (Apple's, over cmark-gfm).
-        .package(url: "https://github.com/swiftlang/swift-markdown.git", exact: "0.9.0"),
-        .package(
-            url: "https://github.com/tree-sitter/swift-tree-sitter.git",
-            revision: "cbe31cb3601aa29c1f64b6e4328733511126d6d5"
-        ),
-        .package(
-            url: "https://github.com/DerekStride/tree-sitter-sql.git",
-            revision: "e038788e5d4daba82dea35676bf49a216629e141"
-        ),
-    ] + grammars.map { .package(url: $0.url, exact: Version(stringLiteral: $0.version)) },
+        .package(url: "https://github.com/swiftlang/swift-markdown.git", exact: "0.9.0")
+    ],
     targets: [
         .target(
             name: "DrakkarCore",
             dependencies: [
                 .product(name: "Markdown", package: "swift-markdown"),
-                .product(name: "SwiftTreeSitter", package: "swift-tree-sitter"),
-            ] + grammarProducts,
+                "SwiftTreeSitter",
+            ] + grammars.map { .target(name: $0.module) },
             swiftSettings: strict
+        ),
+        .target(
+            name: "TreeSitter",
+            path: treeSitter + "tree-sitter/lib",
+            exclude: [
+                "src/unicode/ICU_SHA", "src/unicode/README.md", "src/unicode/LICENSE", "src/wasm/stdlib-symbols.txt",
+                "src/lib.c",
+            ],
+            sources: ["src"],
+            publicHeadersPath: "include",
+            cSettings: [
+                .headerSearchPath("src"), .define("_POSIX_C_SOURCE", to: "200112L"), .define("_DEFAULT_SOURCE"),
+                .define("_DARWIN_C_SOURCE"),
+            ]
+        ),
+        // Upstream's code in its own language mode: it predates Swift 6 strict concurrency.
+        .target(
+            name: "SwiftTreeSitter",
+            dependencies: ["TreeSitter"],
+            path: treeSitter + "swift-tree-sitter/SwiftTreeSitter",
+            swiftSettings: [.swiftLanguageMode(.v5), .enableExperimentalFeature("StrictConcurrency")]
         ),
         .target(name: "DrakkarServices", dependencies: ["DrakkarCore"], swiftSettings: strict),
         .target(name: "DrakkarState", dependencies: ["DrakkarCore", "DrakkarServices"], swiftSettings: mainActor),
@@ -118,6 +139,6 @@ let package = Package(
             swiftSettings: mainActor
         ),
         .testTarget(name: "DrakkarUITests", dependencies: ["DrakkarCore", "DrakkarUI"], swiftSettings: mainActor),
-    ],
+    ] + grammarTargets,
     swiftLanguageModes: [.v6]
 )
