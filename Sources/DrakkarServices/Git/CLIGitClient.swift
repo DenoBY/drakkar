@@ -537,6 +537,14 @@ package struct CLIGitClient: GitClient {
     /// The longest `ls-tree` record read before the listing counts as not one: a path git writes is far shorter.
     static let treeRecordLimit = 1 << 20
 
+    package func symbolicLinks(_ paths: [String], at revision: String, in repository: URL) async throws
+        -> Set<String>
+    {
+        guard !paths.isEmpty else { return [] }
+        let listed = try await git(["ls-tree", "-z", "--full-tree", revision] + Self.pathspec(paths), in: repository)
+        return GitParser.symbolicLinks(listed.stdoutText)
+    }
+
     package func treeSize(in repository: URL, stoppingPast limit: GitTreeSize) async throws -> GitTreeSize {
         let arguments = GitParser.treeSizeArguments
         let request = gitRequest(arguments, in: repository, timeout: Self.networkTimeout)

@@ -144,6 +144,8 @@ package final class ProjectStore: Identifiable {
     /// Subagents' copies to check for removal, by normalized path; one task checks them in turn.
     @ObservationIgnored var pendingSubagentChecks: Set<String> = []
     @ObservationIgnored var subagentCheckTask: Task<Void, Never>?
+    /// True once the project closed: it checks no more copies.
+    @ObservationIgnored private(set) var isClosed = false
     /// Copies whose agent files to check for a merge either way, by normalized path; one task checks them in turn.
     @ObservationIgnored var pendingAgentFileChecks: Set<String> = []
     @ObservationIgnored var agentFileCheckTask: Task<Void, Never>?
@@ -434,9 +436,17 @@ package final class ProjectStore: Identifiable {
         await refreshRepository()
         startWatching()
         // Subagents of an earlier run are gone: their clean copies have nothing left to give.
-        let earlier = subagentCopies().map(\.copy)
-        app?.subagentActivity.noteEarlierCopies(earlier.map(\.path))
-        scheduleSubagentCopyChecks(of: earlier)
+        let copies = subagentCopies().map(\.copy)
+        if let app {
+            let launch = app.subagentActivity.launchedAt
+            let earlier = copies.filter { copy in
+                let made = inventory?.madeAt.first { PathKey.normalized($0.key) == PathKey.normalized(copy.path) }
+                // Without a date it may be this run's: kept rather than taken for over.
+                return made.map { $0.value < launch } ?? false
+            }
+            app.subagentActivity.noteEarlierCopies(earlier.map(\.path))
+        }
+        scheduleSubagentCopyChecks(of: copies)
     }
 
     func stopWatching() {
@@ -464,11 +474,12 @@ package final class ProjectStore: Identifiable {
 
     /// Stops every pane: the project is closing.
     func close() {
+        isClosed = true
+        app?.agentsStopped(tabs.flatMap(\.orderedPanes))
         stopWatching()
         // Closed while it loaded: the layout went back to Welcome and must not open here.
         layoutToRestore = nil
         unplacedLayouts = []
-        app?.agentsStopped(tabs.flatMap(\.orderedPanes))
         // Their notifications and notices would open nothing: the tabs come back with new ids.
         for tab in tabs { app?.tabClosed(tab) }
         tabs.removeAll()

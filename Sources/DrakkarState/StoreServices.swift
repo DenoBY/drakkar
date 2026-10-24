@@ -56,6 +56,9 @@ package struct StoreServices: Sendable {
     package var asksFirstWorkspaceSetup: Bool
     /// The last setup and teardown run of each workspace, for `workspace_settings`.
     package var workspaceRuns: any WorkspaceRunRecording
+    /// This Drakkar's support folder, which agents' copies name in their marker; `nil` takes every copy
+    /// for this Drakkar's.
+    package var supportFolder: URL?
 
     package init(
         git: any GitClient,
@@ -85,7 +88,8 @@ package struct StoreServices: Sendable {
         agentFiles: (any AgentFilesSyncing)? = nil,
         workspaceFiles: (any WorkspaceFileTools)? = nil,
         asksFirstWorkspaceSetup: Bool = false,
-        workspaceRuns: any WorkspaceRunRecording = WorkspaceRunLog(file: nil)
+        workspaceRuns: any WorkspaceRunRecording = WorkspaceRunLog(file: nil),
+        supportFolder: URL? = nil
     ) {
         self.git = git
         fetcher = RepositoryFetcher(git: git)
@@ -116,6 +120,7 @@ package struct StoreServices: Sendable {
         self.workspaceFiles = workspaceFiles ?? LocalWorkspaceFileTools(runner: SystemProcessRunner())
         self.asksFirstWorkspaceSetup = asksFirstWorkspaceSetup
         self.workspaceRuns = workspaceRuns
+        self.supportFolder = supportFolder
     }
 
     /// Drops the entry `<common dir>/worktrees/<id>/` with `WorktreeAdmin`, which first checks that it

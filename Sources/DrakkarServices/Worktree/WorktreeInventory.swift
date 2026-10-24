@@ -13,11 +13,19 @@ package struct Inventory: Sendable, Hashable {
     package var nestedByCopy: [URL: [String]]
     /// The gitdir (`.git/worktrees/<id>/`) of each linked worktree, keyed by its path.
     package var gitdirs: [URL: URL]
+    /// When each linked worktree was added, by the creation date of its gitdir, keyed by its path.
+    package var madeAt: [URL: Date]
 
-    package init(entries: [ClassifiedWorktree], nestedByCopy: [URL: [String]] = [:], gitdirs: [URL: URL] = [:]) {
+    package init(
+        entries: [ClassifiedWorktree],
+        nestedByCopy: [URL: [String]] = [:],
+        gitdirs: [URL: URL] = [:],
+        madeAt: [URL: Date] = [:]
+    ) {
         self.entries = entries
         self.nestedByCopy = nestedByCopy
         self.gitdirs = gitdirs
+        self.madeAt = madeAt
     }
 }
 
@@ -80,6 +88,7 @@ package actor GitWorktreeInventory: WorktreeInventory {
         }
         listed = [main] + kept
         var facts: [URL: GitdirFacts] = [:]
+        var madeAt: [URL: Date] = [:]
         let markerNames = Set(AgentWorktreeConventions.all.flatMap(\.gitdirMarkers))
         for entry in listed.dropFirst() {
             guard let gitdir = gitdirs[entry.path] else {
@@ -89,6 +98,7 @@ package actor GitWorktreeInventory: WorktreeInventory {
                 markerFiles: markerNames.filter { Self.exists(gitdir.appending(path: $0)) },
                 marker: WorktreeMarkerStore.read(gitdir: gitdir)
             )
+            madeAt[entry.path] = try? gitdir.resourceValues(forKeys: [.creationDateKey]).creationDate
         }
         let context = ClassifierContext(
             mainRoot: main.path,
@@ -98,7 +108,12 @@ package actor GitWorktreeInventory: WorktreeInventory {
         )
         var entries = WorktreeClassifier.classify(entries: listed, gitdirFacts: facts, context: context)
         resolveClaudeParents(&entries, gitdirs: gitdirs)
-        return Inventory(entries: entries, nestedByCopy: Self.nested(listed.map(\.path)), gitdirs: gitdirs)
+        return Inventory(
+            entries: entries,
+            nestedByCopy: Self.nested(listed.map(\.path)),
+            gitdirs: gitdirs,
+            madeAt: madeAt
+        )
     }
 
     // MARK: - Claude parents

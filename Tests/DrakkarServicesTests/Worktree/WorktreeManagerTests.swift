@@ -90,6 +90,17 @@ struct WorktreeManagerTests {
         )
     }
 
+    @Test("Next free name skips an agents' folder an earlier workspace left with copies in it, not an empty one")
+    func nextFreeNameSkipsAgentsFolders() async throws {
+        let project = try await project()
+        let agents = project.layout.workspacesFolder(project: project.url)
+            .appending(path: WorktreeLocation.agentsFolder)
+        let files = FileManager.default
+        try files.createDirectory(at: agents.appending(path: "ws-1/agent-a1"), withIntermediateDirectories: true)
+        try files.createDirectory(at: agents.appending(path: "ws-2"), withIntermediateDirectories: true)
+        #expect(try await manager.nextFreeName(in: project.url, layout: project.layout) == "ws-2")
+    }
+
     @Test(
         "An agent's child keeps its parent, parent branch, task and agent in its marker, then the agent's new session"
     )

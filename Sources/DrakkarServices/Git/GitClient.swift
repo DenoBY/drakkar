@@ -308,9 +308,16 @@ package protocol GitClient: Sendable {
     /// `index.lock` and `.git/objects` are untouched.
     /// Two calls give the same id exactly when no file changed in between.
     func worktreeTree(in repository: URL) async throws -> String
+    /// Returns the ones of the top-level `paths` that `revision` holds as symbolic links.
+    func symbolicLinks(_ paths: [String], at revision: String, in repository: URL) async throws -> Set<String>
 }
 
 extension GitClient {
+    /// No links: clients without a tree listing, such as test fakes, see plain files.
+    package func symbolicLinks(_ paths: [String], at revision: String, in repository: URL) async throws
+        -> Set<String>
+    { [] }
+
     /// No reflog: clients without one, such as test fakes, never show a commit made in a copy.
     package func headReflog(depth: Int, in repository: URL) async throws -> [ReflogEntry] { [] }
 

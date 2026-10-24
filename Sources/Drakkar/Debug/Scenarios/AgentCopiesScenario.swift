@@ -10,8 +10,10 @@ import Foundation
 ///
 /// A copy links main's agent files git ignores: its subagent's edits of them are main's at once, and the
 /// copy goes when its subagent stops. A copy whose `Agent` call was declined works until the main agent's
-/// Stop shows its subagent never started, then goes empty. A copy whose branch git merges into main from
-/// a terminal reads `clean` once the app sees main move.
+/// Stop shows its subagent never started, then goes empty. A `claude -w` copy, with no subagent, works
+/// while its claude lives and goes, clean, when the user closes that claude's tab, which sends no
+/// `SessionEnd`. A copy whose branch git merges into main from a terminal reads `clean` once the app sees
+/// main move.
 ///
 /// A copy made from a workspace gets the project's copy list from that workspace, without setup, with
 /// the workspace's `.drakkar/` that git does not see, and its `.claude/settings.local.json`, with no
@@ -50,7 +52,8 @@ enum AgentCopiesScenario {
             "A subagent's copy shows as ⑂ 1 agent worktree under YOUR BRANCH, working while its subagent runs; "
             + "its finish rings nothing; Delete… asks and moves it to the trash; "
             + "a copy's edits of agent files land in main through its links and the copy goes at its stop; "
-            + "a declined call's empty copy stops working and goes at the main agent's Stop; a copy whose branch git "
+            + "a declined call's empty copy stops working and goes at the main agent's Stop; a claude -w copy works "
+            + "while its claude lives and goes when ⌘W closes that claude's tab; a copy whose branch git "
             + "merges into main from a terminal reads clean, not unmerged; a copy made by the real "
             + "worktree-create hook from a workspace's claude gets vendor/ and .claude/settings.local.json of "
             + ".worktreeinclude and the .drakkar/ scripts git does not see from that workspace, without setup, and "
@@ -208,6 +211,7 @@ enum AgentCopiesScenario {
 
         try await agentFilesThroughLinks(repo: repo, window: window, project: project, pane: pane, s: s)
         try await declinedCall(repo: repo, window: window, project: project, pane: pane, s: s)
+        try await closedWithItsTab(repo: repo, window: window, project: project, other: pane, s: s)
         try await mergedFromTerminal(repo: repo, window: window, project: project, pane: pane, s: s)
         try await filesFromWorkspace(repo: repo, window: window, project: project, s: s)
     }
@@ -317,6 +321,62 @@ enum AgentCopiesScenario {
         try await s.step("Look at the sidebar once the turn ended", within: .seconds(30)) {
         } expect: {
             try s.check(!s.disk.exists(copy), "the empty copy gone", got: "it is still there")
+            try s.check(
+                (try? s.ui.sidebarButton("1 agent worktree", in: window)) == nil,
+                "no ⑂ row in the sidebar",
+                got: "the row"
+            )
+        }
+    }
+
+    // MARK: - claude -w copy
+
+    static let ownCopyName = "login-redirect"
+    static let ownSession = "8e4b1c2d-6f3a-4d5e-9b7c-1a2b3c4d5e6f"
+
+    /// A `claude -w` copy goes, clean, when the user closes its claude's tab.
+    ///
+    /// It has no subagent: its own session works in it, while that claude lives. Closing the tab sends no
+    /// `SessionEnd`.
+    private static func closedWithItsTab(
+        repo: URL,
+        window: NSWindow,
+        project: ProjectStore,
+        other: PaneModel,
+        s: ScenarioContext
+    ) async throws {
+        var opened: (tab: TabModel, pane: PaneModel)?
+        try await s.step("Choose File › New Claude Tab") {
+            try s.user.choose("File", "New Claude Tab", in: window)
+        } expect: {
+            let pane = try s.runningClaude(in: project)
+            try s.check(pane !== other, "a new claude in front", got: "the earlier one")
+            opened = (try s.found(project.activeTab, "the new tab"), pane)
+        }
+        let (tab, pane) = try s.found(opened, "the new claude tab")
+
+        let copy = try await s.prepare("That claude starts and runs claude -w \(ownCopyName): worktree-create") {
+            s.app.store.handle(HookEvent(name: .sessionStart, sessionID: ownSession, agentID: pane.agentID))
+            let copy = try await makeHookCopy(ownCopyName, of: repo, agentID: pane.agentID, session: ownSession, s: s)
+            await project.refreshGit()
+            return copy
+        }
+
+        try await s.step("Look at \(ownCopyName) under ⑂ 1 agent worktree while its claude lives") {
+            let group = try s.ui.sidebarButton("1 agent worktree", in: window)
+            if !group.isAccessibilityExpanded() { try s.user.press(group) }
+        } expect: {
+            _ = try s.ui.label("working", in: window, inside: try s.ui.sidebarButton(ownCopyName, in: window))
+            try s.check(s.disk.exists(copy), "the copy kept", got: "removed")
+        }
+        await s.shot("claude-w-working", of: window)
+
+        try await s.step("Press ⌘W (close the claude's tab)", within: .seconds(30)) {
+            try s.user.press("w", .command, in: window)
+        } expect: {
+            try s.check(project.dialog == nil, "no question: claude waits", got: "\(project.dialog as Any)")
+            try s.check(!project.openTabs.contains { $0 === tab }, "the tab closed", got: "still open")
+            try s.check(!s.disk.exists(copy), "the clean copy gone with its claude", got: "it is still there")
             try s.check(
                 (try? s.ui.sidebarButton("1 agent worktree", in: window)) == nil,
                 "no ⑂ row in the sidebar",

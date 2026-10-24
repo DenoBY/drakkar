@@ -70,8 +70,8 @@ package enum WorktreeHooks {
     /// The name only names the folder and branch, so it never fails the hook: every character outside
     /// `[A-Za-z0-9._-]` becomes `-`, runs of `-` or `.` collapse, leading and trailing `-`/`.` go, `.lock` at the end becomes `-lock`, and it is cut to 80; nothing left gives `wt-<time>`.
     /// The marker keeps the original as `agentName`. A copy made earlier for the same original name is
-    /// reused, as Claude Code does for `claude -w <name>`; any other folder or branch in the way gets
-    /// `-2`, `-3`….
+    /// reused, as Claude Code does for `claude -w <name>`, and its marker then names the session, pane and
+    /// Drakkar that asked again; any other folder or branch in the way gets `-2`, `-3`….
     static let createScript = #"""
         #!/bin/sh
         # Drakkar's WorktreeCreate hook, written on every launch. Claude Code reads the copy's path from
@@ -108,6 +108,8 @@ package enum WorktreeHooks {
         case $session in
           *[!A-Za-z0-9-]*) session= ;;
         esac
+        # The Drakkar that wrote this script: its support folder holds the hooks folder.
+        instance=$(cd "$(dirname "$0")/.." 2>/dev/null && pwd -P) || instance=
         pane=${\#(ClaudeEnvironment.agentID)-}
         case $pane in
           *[!A-Za-z0-9-]*) pane= ;;
@@ -125,6 +127,13 @@ package enum WorktreeHooks {
         common=$(git -C "$top" rev-parse --path-format=absolute --git-common-dir) || fail "no git directory"
         main=$(dirname "$common")
         parent_branch=$(git -C "$top" symbolic-ref --short --quiet HEAD) || parent_branch=
+        # A copy made in another agent's copy belongs to the workspace that one belongs to: it may go first.
+        root=
+        top_marker=$(git -C "$top" rev-parse --absolute-git-dir 2>/dev/null)/drakkar.json
+        if [ "$(/usr/bin/plutil -extract createdBy raw -o - "$top_marker" 2>/dev/null)" = subagent ]; then
+          root=$(/usr/bin/plutil -extract root raw -o - "$top_marker" 2>/dev/null) \
+            || root=$(/usr/bin/plutil -extract parent raw -o - "$top_marker" 2>/dev/null) || root=
+        fi
 
         # The original name the copy at $1 was made for, from its marker.
         owner() {
@@ -166,11 +175,25 @@ package enum WorktreeHooks {
           git -C "$top" worktree add -b "$branch" "$path" HEAD >&2
         }
 
-        # Leaves Drakkar's marker in the gitdir of the copy at $path, unless it has one: a reused copy keeps
-        # the pane and session of the claude that first asked for it.
+        # Leaves Drakkar's marker in the gitdir of the copy at $path. A reused copy keeps its marker but
+        # belongs to the claude, and the Drakkar, that ask for it now: session, pane and instance are rewritten.
         mark() {
           gitdir=$(git -C "$path" rev-parse --absolute-git-dir) || return 1
-          [ ! -e "$gitdir/drakkar.json" ] || return 0
+          if [ -e "$gitdir/drakkar.json" ]; then
+            [ -n "$reuse" ] || return 0
+            cp "$gitdir/drakkar.json" "$gitdir/drakkar.json.tmp" || return 1
+            if [ -n "$session" ]; then
+              /usr/bin/plutil -replace sessionID -string "$session" "$gitdir/drakkar.json.tmp" || return 1
+            fi
+            if [ -n "$pane" ]; then
+              /usr/bin/plutil -replace paneID -string "$pane" "$gitdir/drakkar.json.tmp" || return 1
+            fi
+            if [ -n "$instance" ]; then
+              /usr/bin/plutil -replace instance -string "$instance" "$gitdir/drakkar.json.tmp" || return 1
+            fi
+            mv -f "$gitdir/drakkar.json.tmp" "$gitdir/drakkar.json"
+            return
+          fi
           start=$(git -C "$path" rev-parse --verify --quiet HEAD) || return 1
           id=$(/usr/bin/uuidgen) || return 1
           {
@@ -180,6 +203,9 @@ package enum WorktreeHooks {
             printf '  "branch" : %s,\n' "$(json "$branch")"
             printf '  "createdBy" : "subagent",\n'
             printf '  "id" : %s,\n' "$(json "$id")"
+            if [ -n "$instance" ]; then
+              printf '  "instance" : %s,\n' "$(json "$instance")"
+            fi
             printf '  "name" : %s,\n' "$(json "$final")"
             if [ -n "$pane" ]; then
               printf '  "paneID" : %s,\n' "$(json "$pane")"
@@ -189,6 +215,9 @@ package enum WorktreeHooks {
               printf '  "parentBranch" : %s,\n' "$(json "$parent_branch")"
             fi
             printf '  "projectRoot" : %s,\n' "$(json "$main")"
+            if [ -n "$root" ]; then
+              printf '  "root" : %s,\n' "$(json "$root")"
+            fi
             if [ -n "$session" ]; then
               printf '  "sessionID" : %s,\n' "$(json "$session")"
             fi

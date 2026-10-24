@@ -488,7 +488,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             flowPlugins: FlowPluginWriter(folder: folder),
             flowImports: FlowPluginImporter(folder: folder, git: git, claudeHome: environment.claudeHome.root),
             asksFirstWorkspaceSetup: true,
-            workspaceRuns: WorkspaceRunLog(folder: folder)
+            workspaceRuns: WorkspaceRunLog(folder: folder),
+            supportFolder: folder.url
         )
     }
 

@@ -42,3 +42,20 @@ extension GitParser {
         return size
     }
 }
+
+extension GitParser {
+    /// Parses `git ls-tree -z`: the paths of the `<mode> <type> <object>\t<path>` records whose mode is a
+    /// symbolic link's, `120000`; a record it does not understand is skipped.
+    ///
+    /// - Parameter output: The text git printed.
+    /// - Returns: The paths of the links.
+    package static func symbolicLinks(_ output: String) -> Set<String> {
+        Set(
+            nulFields(output).compactMap { record in
+                guard record.hasPrefix("120000 "), let tab = record.firstIndex(of: "\t") else { return nil }
+                let path = record[record.index(after: tab)...]
+                return path.isEmpty ? nil : String(path)
+            }
+        )
+    }
+}
