@@ -50,6 +50,17 @@ enum FakeLanguageServer {
             return text[:start] + change['text'] + text[end:]
 
 
+        def change(params):
+            global order
+            uri = params['textDocument']['uri']
+            version = params['textDocument']['version']
+            if version != versions.get(uri, 0) + 1:
+                order = 'broken at %d after %d' % (version, versions.get(uri, 0))
+            versions[uri] = version
+            for edit in params['contentChanges']:
+                docs[uri] = apply(docs[uri], edit)
+
+
         def span(line, start, end):
             return {'start': {'line': line, 'character': start}, 'end': {'line': line, 'character': end}}
 
@@ -98,13 +109,7 @@ enum FakeLanguageServer {
                     'uri': document['uri'], 'version': document['version'],
                     'diagnostics': [{'range': span(0, 0, 3), 'severity': 2, 'message': 'opened'}]}})
             elif method == 'textDocument/didChange':
-                uri = params['textDocument']['uri']
-                version = params['textDocument']['version']
-                if version != versions.get(uri, 0) + 1:
-                    order = 'broken at %d after %d' % (version, versions.get(uri, 0))
-                versions[uri] = version
-                for change in params['contentChanges']:
-                    docs[uri] = apply(docs[uri], change)
+                change(params)
             elif method == 'textDocument/didSave':
                 send({'method': 'textDocument/publishDiagnostics', 'params': {
                     'uri': params['textDocument']['uri'], 'diagnostics': []}})
@@ -131,7 +136,14 @@ enum FakeLanguageServer {
                     # Says it started, so a test can change the text while it works.
                     send({'method': 'textDocument/publishDiagnostics', 'params': {
                         'uri': uri, 'diagnostics': [{'range': span(0, 0, 1), 'message': 'colouring'}]}})
-                    time.sleep(0.5)
+                    # Answers only once the text changed, so the answer comes late however slow the test runs.
+                    while True:
+                        late = read()
+                        if late is None:
+                            break
+                        if late.get('method') == 'textDocument/didChange':
+                            change(late.get('params') or {})
+                            break
                 # The first word of the first two lines: a declared function, then a keyword.
                 lines = docs.get(uri, '').split('\n')
                 send({'id': ident, 'result': {'data': [
