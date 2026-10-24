@@ -725,7 +725,8 @@ package struct GitWorktreeManager: WorktreeManager {
         let files = FileManager.default
         let names = (try? files.contentsOfDirectory(atPath: agents.path(percentEncoded: false))) ?? []
         return names.filter { name in
-            let entries = try? files.contentsOfDirectory(atPath: agents.appending(path: name).path(percentEncoded: false))
+            let folder = agents.appending(path: name).path(percentEncoded: false)
+            let entries = try? files.contentsOfDirectory(atPath: folder)
             return entries?.contains { $0 != ".DS_Store" } ?? false
         }
     }

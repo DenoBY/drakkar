@@ -1001,7 +1001,8 @@ struct SubagentCopiesTests {
         send(fixture, .subagentStart, subagent: "a22")
         let outer = try await makeCopy(fixture, name: "agent-a22")
         send(fixture, .subagentStart, subagent: "a23")
-        let inner = try await makeCopy(fixture, name: "agent-a23", in: URL(filePath: outer, directoryHint: .isDirectory))
+        let outerFolder = URL(filePath: outer, directoryHint: .isDirectory)
+        let inner = try await makeCopy(fixture, name: "agent-a23", in: outerFolder)
         await fixture.project.refreshGit()
         send(fixture, .subagentStop, subagent: "a22")
         #expect(await settled(fixture))
@@ -1115,7 +1116,9 @@ struct SubagentCopiesTests {
         #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: died)) })
     }
 
-    @Test("A sub-subagent's copy stays its workspace's when the copy it was made in is gone, and goes once merged there")
+    @Test(
+        "A sub-subagent's copy stays its workspace's when the copy it was made in is gone, and goes once merged there"
+    )
     func nestedCopyKeepsItsWorkspace() async throws {
         let fixture = try await fixture()
         let (disk, project) = (fixture.disk, fixture.project)
@@ -1140,7 +1143,9 @@ struct SubagentCopiesTests {
         #expect(await eventuallyOnDisk { !disk.exists(URL(filePath: inner)) })
     }
 
-    @Test("A claude in a tab of an agent's copy edits that copy, its workspace and their copies, and its copies go there")
+    @Test(
+        "A claude in a tab of an agent's copy edits that copy, its workspace and their copies, and its copies go there"
+    )
     func copyTabScope() async throws {
         let fixture = try await fixture()
         let (disk, project) = (fixture.disk, fixture.project)
@@ -1157,7 +1162,8 @@ struct SubagentCopiesTests {
         let scope = try #require(disk.app.editScope(ofAgent: pane.agentID))
         let keys = { (urls: [URL]) in Set(urls.map(PathKey.normalized)) }
         #expect(keys(scope.folders) == keys([model.path, workspace.path]))
-        #expect(keys(scope.extraFolders).contains(PathKey.normalized(URL(filePath: agents, directoryHint: .isDirectory))))
+        let agentsKey = PathKey.normalized(URL(filePath: agents, directoryHint: .isDirectory))
+        #expect(keys(scope.extraFolders).contains(agentsKey))
         #expect(keys(scope.readOnly).contains(PathKey.normalized(project.main.path)))
     }
 

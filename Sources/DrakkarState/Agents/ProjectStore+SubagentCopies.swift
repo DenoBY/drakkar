@@ -171,8 +171,9 @@ struct SubagentActivity: Equatable {
         if let pane = event.agentID { paneSessions[pane, default: []].insert(session) }
     }
 
-    /// Notes that the `claude` of the pane `pane`, last in `session`, ended without `SessionEnd`: the
-    /// pane closed or its process died. Every session it ran is over.
+    /// Notes that the `claude` of the pane `pane`, last in `session`, ended without `SessionEnd`.
+    ///
+    /// The pane closed or its process died. Every session it ran is over.
     mutating func endPane(_ pane: String, session: String?) {
         var sessions = paneSessions.removeValue(forKey: pane) ?? []
         if let session { sessions.insert(session) }
@@ -479,14 +480,16 @@ extension ProjectStore {
     /// Only a copy on its own branch, the marker's, goes, and only that branch is deleted: one the
     /// agent checked out there may be the user's.
     private func removeIfClean(_ copy: WorkspaceModel) async {
-        guard let app, copy.availability == .present, tabs(for: copy).isEmpty, let marker = subagentMarker(of: copy),
-            copy.branch == marker.branch, !isOtherDrakkars(marker), let entry = inventoryEntry(of: copy), !holdsCopies(copy),
+        guard let app, copy.availability == .present, tabs(for: copy).isEmpty,
+            let marker = subagentMarker(of: copy), copy.branch == marker.branch, !isOtherDrakkars(marker),
+            let entry = inventoryEntry(of: copy), !holdsCopies(copy),
             !app.subagentActivity.mayWork(in: marker, at: copy.path, liveSessions: app.liveClaudeSessions)
         else { return }
         let git = services.git
         // The copy it was made in may be gone: then it goes by the workspace it is shown under.
         let declared = marker.parent.map { URL(filePath: $0, directoryHint: .isDirectory) }
-        let parent = declared.flatMap { isListed($0) ? $0 : nil }
+        let parent =
+            declared.flatMap { isListed($0) ? $0 : nil }
             ?? agentWorktrees.first { $0.value.contains { $0 === copy } }?.key
         let parentRef = parent.map(countBase(of:)) ?? main.branch ?? "HEAD"
         let head: String
@@ -520,7 +523,8 @@ extension ProjectStore {
             // or it may be gone. `worktree remove` without `--force` still refuses new changes, and
             // `deleteBranch` keeps a branch that got new commits.
             guard !Task.isCancelled, busy.isEmpty, agentWorktrees.values.joined().contains(where: { $0 === copy }),
-                tabs(for: copy).isEmpty, !holdsCopies(copy), subagentMarker(of: copy) == marker, copy.branch == marker.branch,
+                tabs(for: copy).isEmpty, !holdsCopies(copy), subagentMarker(of: copy) == marker,
+                copy.branch == marker.branch,
                 status.branch == marker.branch,
                 !app.subagentActivity.mayWork(in: marker, at: copy.path, liveSessions: app.liveClaudeSessions)
             else { return }
@@ -539,7 +543,9 @@ extension ProjectStore {
     /// comes back to its copy once that one is done.
     private func holdsCopies(_ copy: WorkspaceModel) -> Bool {
         let key = PathKey.normalized(copy.path)
-        return subagentCopies().contains { $0.marker.parent.map { PathKey.normalized(URL(filePath: $0, directoryHint: .isDirectory)) } == key }
+        return subagentCopies().contains { entry in
+            entry.marker.parent.map { PathKey.normalized(URL(filePath: $0, directoryHint: .isDirectory)) } == key
+        }
     }
 
     /// Deletes the branch the hook made for a removed copy while its parent's branch still holds it.

@@ -310,7 +310,9 @@ extension ProjectStore {
         )
         if let root = entry.marker?.root.map({ PathKey.normalized(URL(filePath: $0, directoryHint: .isDirectory)) }) {
             if mainKeys.contains(root) { return main.path }
-            if let workspace = workspaces.first(where: { PathKey.normalized($0.path) == root }) { return workspace.path }
+            if let workspace = workspaces.first(where: { PathKey.normalized($0.path) == root }) {
+                return workspace.path
+            }
         }
         var parent = entry.parent
         // Bounded: the parents come from paths and markers, a loop must not hang the refresh.
