@@ -81,7 +81,7 @@ struct PopupPlacementTests {
                 item.showsMore = true
                 item.star = MenuStar(
                     isOn: { [unowned self] in self.starred.contains(name) },
-                    isFilled: false,
+                    isCurrent: false,
                     toggle: {}
                 )
                 item.submenu = { [unowned self] in self.actions(of: name) }

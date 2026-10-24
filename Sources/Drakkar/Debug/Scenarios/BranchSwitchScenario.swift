@@ -6,7 +6,8 @@ import Foundation
 
 /// The branch menu of the title bar: New branch… makes `feature/x` without switching; a click on the
 /// branch opens its `›` submenu on the branch menu's right while the branch menu stays open, and Checkout
-/// there closes both and switches at once, with no window; the same way leads back to main.
+/// there closes both and switches at once, with no window; the same way leads back to main, which then
+/// leaves the favourites.
 enum BranchSwitchScenario {
     static let branch = "feature/x"
 
@@ -28,7 +29,7 @@ enum BranchSwitchScenario {
             "Sources/DrakkarState/Git/UpstreamText.swift",
             "Sources/DrakkarState/Project/ProjectStore+BranchFavourites.swift",
         ),
-        summary: "Branch menu: New branch… feature/x, Checkout feature/x from its › submenu, then back to main"
+        summary: "Branch menu: New branch… feature/x, Checkout feature/x from its › submenu, back to main, unstar main"
     ) { s in
         let repo = try await s.prepare("Make the repository shop on main") {
             try await s.disk.makeGitRepository("shop")
@@ -82,6 +83,54 @@ enum BranchSwitchScenario {
         try await checkOut(branch, row: "x", favourite: true, repo: repo, window: window, s: s)
         await s.shot("on-feature-x", of: window)
         try await checkOut("main", row: "main", repo: repo, window: window, s: s)
+        try await unstarMain(repo: repo, window: window, s: s)
+    }
+
+    /// Takes main, the current branch, out of the favourites from its `›` submenu: the branch menu stays
+    /// open, and Local unfolds with main tagged as the current branch and `feature/x` starred.
+    private static func unstarMain(repo: URL, window: NSWindow, s: ScenarioContext) async throws {
+        try await s.step("Click the branch in the title bar") {
+            try s.user.press(try s.ui.titleBranch(in: window).button)
+        } expect: {
+            _ = try s.ui.menuItem("main", in: window)
+        }
+        try await s.step("Click main in the branch menu") {
+            try s.user.press(try s.ui.menuItem("main", in: window))
+        } expect: {
+            // The current branch has nothing to check out.
+            let checkout = try s.ui.menuItem("Checkout", in: window)
+            try s.check(!checkout.isAccessibilityEnabled(), "Checkout disabled", got: "enabled")
+            _ = try s.ui.menuItem("Remove from favourites", in: window)
+        }
+        try await s.step("Click Remove from favourites") {
+            try s.user.press(try s.ui.menuItem("Remove from favourites", in: window))
+        } expect: {
+            let menus = openMenus(in: window, s: s)
+            try s.check(menus == 1, "the branch menu alone", got: "\(menus) menus")
+            let unstarred = try s.ui.project(at: repo).branchFavourites.unstarred
+            try s.check(
+                unstarred.contains { $0.hasSuffix("/main") },
+                "main out of the favourites",
+                got: unstarred.sorted().joined(separator: ", ")
+            )
+        }
+        try await s.step("Click Local in the branch menu") {
+            try s.user.press(try s.ui.menuItem("Local", in: window))
+        } expect: {
+            // The open menu keeps its order while stars change: both still lead Local, as favourites did on opening.
+            let titles = s.ui.menuItems(in: window).compactMap { $0.accessibilityLabel() }
+            let local = try s.found(
+                titles.firstIndex(of: "Local"),
+                "Local in the menu",
+                got: titles.joined(separator: " | ")
+            )
+            try ScenarioCheckFailure.requireEqual(
+                Array(titles[local...]),
+                ["Local", "main", branch],
+                "the rows of Local"
+            )
+        }
+        await s.shot("branch-menu-main-unstarred", of: window)
     }
 
     /// Checks out `branch` as the user does it: the branch menu, the branch's row (`row`, its name in its

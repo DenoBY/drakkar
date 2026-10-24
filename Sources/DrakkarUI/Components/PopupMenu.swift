@@ -158,18 +158,43 @@ package struct MenuItem {
 
 /// The star of a menu row (``MenuItem/star``).
 package struct MenuStar {
+    /// What the icon column of a row with a star shows.
+    enum Mark: Equatable {
+        /// The item's own icon.
+        case icon
+        /// An outline star under the pointer, offering to star the row.
+        case offer
+        /// A filled star: the row is on.
+        case starred
+        /// An outline tag: the current branch.
+        case current
+        /// A filled tag: the current branch, starred.
+        case currentStarred
+    }
+
     /// Whether the star is on; asked again whenever a star of the menu was clicked, as one branch
     /// can show in Recent and in Local.
     package var isOn: () -> Bool
-    /// Filled while on, as the star of the current branch.
-    package var isFilled: Bool
+    /// Whether the row is the current branch, marked with a tag in place of the item's icon.
+    package var isCurrent: Bool
     /// Puts the star on or takes it off.
     package var toggle: () -> Void
 
-    package init(isOn: @escaping () -> Bool, isFilled: Bool, toggle: @escaping () -> Void) {
+    package init(isOn: @escaping () -> Bool, isCurrent: Bool, toggle: @escaping () -> Void) {
         self.isOn = isOn
-        self.isFilled = isFilled
+        self.isCurrent = isCurrent
         self.toggle = toggle
+    }
+
+    /// The mark of a row whose star is `isOn`, while `offers` says the pointer or the keyboard is on it.
+    static func mark(isOn: Bool, isCurrent: Bool, offers: Bool) -> Mark {
+        switch (isOn, isCurrent) {
+        case (true, true): .currentStarred
+        case (true, false): .starred
+        case (false, _) where offers: .offer
+        case (false, true): .current
+        case (false, false): .icon
+        }
     }
 }
 
@@ -1124,23 +1149,30 @@ final class MenuRowView: Surface {
         showStar()
     }
 
-    /// The star in the icon column: on, or offered under the pointer; otherwise the item's icon.
+    /// The icon column of a row with a star: its star or current-branch tag, or the star offered under
+    /// the pointer; otherwise the item's icon.
     func showStar() {
         guard let star = item.star, let icon = iconView as? IconView else { return }
         let isOn = star.isOn()
-        let disabled = item.isEnabled ? nil : Theme.Color.textDisabled
-        if isOn {
-            icon.icon = .star
-            icon.color = disabled ?? Theme.Color.accentText
-            icon.fill = star.isFilled ? disabled ?? Theme.Color.accentText : nil
-        } else if isHighlighted, item.isEnabled {
+        let accent = item.isEnabled ? Theme.Color.accentText : Theme.Color.textDisabled
+        icon.fill = nil
+        switch MenuStar.mark(isOn: isOn, isCurrent: star.isCurrent, offers: isHighlighted && item.isEnabled) {
+        case .icon:
+            icon.icon = item.icon ?? .star
+            icon.color = item.isEnabled ? item.iconColor : Theme.Color.textDisabled
+        case .offer:
             icon.icon = .star
             icon.color = Theme.Color.textBody
-            icon.fill = nil
-        } else {
-            icon.icon = item.icon ?? .star
-            icon.color = disabled ?? item.iconColor
-            icon.fill = nil
+        case .starred:
+            icon.icon = .star
+            icon.color = accent
+            icon.fill = accent
+        case .current:
+            icon.icon = .currentBranch
+            icon.color = accent
+        case .currentStarred:
+            icon.icon = .currentBranchFavourite
+            icon.color = accent
         }
         starTip = isOn ? "Remove from favourites" : "Add to favourites"
     }
