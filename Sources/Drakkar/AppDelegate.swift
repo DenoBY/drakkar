@@ -444,6 +444,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let folder = environment.folder
         // The claude a shell pane falls back to is looked for in this launch's home.
         let home = environment.home
+        // A scenario's claude typed in a shell is its stand-in, whatever claude is on PATH.
+        let shellClaude = environment.fakeClaude
         let runner = SystemProcessRunner()
         let git = CLIGitClient(runner: runner)
         let watcher = SystemFileWatcher()
@@ -472,7 +474,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             fileWatcher: watcher,
             files: SystemFileProbe(),
             writeHookSettings: { endpoint in
-                try HookFiles.write(for: endpoint, in: folder, shim: integration, home: home)
+                try HookFiles.write(for: endpoint, in: folder, shim: integration, home: home, claude: shellClaude)
             },
             playAlert: playAlert,
             // Without its .zshenv, a zsh pointed at the folder would skip the user's rc files.

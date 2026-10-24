@@ -94,8 +94,10 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate {
     private var renameBox: FieldBox?
     private let renameNote = TextLabel("", style: DesignTokens.Text.caption, color: Theme.Color.textBody)
     private(set) var contentHeight: CGFloat = 0
+    /// The rows to VoiceOver, kept while the entries stay the same; `nil` until asked for.
+    private var rowElements: [(id: String, element: DrawnRowElement)]?
 
-    private enum Entry {
+    private enum Entry: Equatable {
         case heading(SessionDay, count: Int, top: CGFloat)
         case row(SessionRow, top: CGFloat)
     }
@@ -130,7 +132,15 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate {
             }
         }
         contentHeight = y + Dims.listBottom
+        if entries != self.entries {
+            // Elements of the old rows would name and press other rows now: VoiceOver reads the list again.
+            rowElements = nil
+            NSAccessibility.post(element: self, notification: .layoutChanged)
+        }
         self.entries = entries
+        if let rowElements {
+            for (id, element) in rowElements { element.setAccessibilitySelected(id == selectedID) }
+        }
         self.selectedID = selectedID
         self.renamingID = renamingID
         self.query = query
@@ -754,5 +764,61 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate {
 
     override func keyDown(with event: NSEvent) {
         if onKey?(event) != true { super.keyDown(with: event) }
+    }
+
+    // MARK: - Accessibility
+
+    override func isAccessibilityElement() -> Bool { true }
+
+    override func accessibilityRole() -> NSAccessibility.Role? { .list }
+
+    override func accessibilityLabel() -> String? { "Sessions" }
+
+    /// A ``DrawnRowElement`` a row, named by its title, then the selected row's buttons.
+    override func accessibilityChildren() -> [Any]? {
+        let rows: [DrawnRowElement]
+        if let rowElements {
+            rows = rowElements.map(\.element)
+        } else {
+            let made = entries.compactMap { entry -> (id: String, element: DrawnRowElement)? in
+                guard case .row(let row, let top) = entry else { return nil }
+                let id = row.id
+                let element = DrawnRowElement(
+                    label: row.summary.title,
+                    frame: rowRect(top: top),
+                    parent: self,
+                    isSelected: id == selectedID
+                ) { [weak self] in self?.pick(id) ?? false }
+                return (id, element)
+            }
+            rowElements = made
+            rows = made.map(\.element)
+        }
+        return rows + (super.accessibilityChildren() ?? [])
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        guard let rowElements else { return }
+        let tops = Dictionary(
+            entries.compactMap { entry -> (String, CGFloat)? in
+                guard case .row(let row, let top) = entry else { return nil }
+                return (row.id, top)
+            },
+            uniquingKeysWith: { first, _ in first }
+        )
+        for (id, element) in rowElements {
+            if let top = tops[id] { element.setAccessibilityFrameInParentSpace(rowRect(top: top)) }
+        }
+    }
+
+    /// Selects the row `id` as a click does; false when the list no longer shows it.
+    private func pick(_ id: String) -> Bool {
+        for case .row(let row, _) in entries where row.id == id {
+            window?.makeFirstResponder(self)
+            actions.select(row)
+            return true
+        }
+        return false
     }
 }

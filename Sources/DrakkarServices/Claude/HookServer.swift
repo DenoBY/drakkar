@@ -733,26 +733,36 @@ final class ConnectionSlots: Sendable {
 /// The slot one connection holds: in the general pool until a `/flow` or `/copy` head moves it to the
 /// long requests' pool.
 final class HeldSlot: Sendable {
-    private let pool: Mutex<ConnectionSlots>
+    private struct Held {
+        var pool: ConnectionSlots
+        var released = false
+    }
+
+    private let held: Mutex<Held>
 
     /// Holds a slot already acquired in `pool`.
     init(_ pool: ConnectionSlots) {
-        self.pool = Mutex(pool)
+        held = Mutex(Held(pool: pool))
     }
 
     /// Takes a slot in `other` and gives back the one held; `false` when `other` is full, and the
     /// held slot stays.
     func move(to other: ConnectionSlots) -> Bool {
-        pool.withLock { pool in
-            guard other.acquire() else { return false }
-            pool.release()
-            pool = other
+        held.withLock { held in
+            guard !held.released, other.acquire() else { return false }
+            held.pool.release()
+            held.pool = other
             return true
         }
     }
 
+    /// Gives the slot back; a slot given back already stays so.
     func release() {
-        pool.withLock { $0.release() }
+        held.withLock { held in
+            guard !held.released else { return }
+            held.released = true
+            held.pool.release()
+        }
     }
 }
 
@@ -922,6 +932,9 @@ private final class HookConnection: Sendable {
     }
 
     private func respond(_ response: Data) {
+        // Answered, the connection serves no one: its slot is free before the caller can open the
+        // next one, not once the cancel reaches the hooks' queue, which a loaded machine runs late.
+        slot.release()
         connection.send(
             content: response,
             isComplete: true,

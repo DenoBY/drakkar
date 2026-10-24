@@ -5,8 +5,8 @@ import Foundation
 
 /// ⌘W on a shell pane that runs a program, answered both ways.
 ///
-/// Close the pane? asks; Cancel keeps the pane and the program,
-/// Close removes the pane and ends the program.
+/// The shell lives under the scenario's root, and a claude typed there is the stand-in. Close the pane?
+/// asks; Cancel keeps the pane and the program, Close removes the pane and ends the program.
 enum SplitCloseScenario {
     static let scenario = Scenario(
         block: .workspaces,
@@ -16,9 +16,12 @@ enum SplitCloseScenario {
             "Sources/DrakkarUI/Dialogs/RunningPrograms.swift",
             "Sources/DrakkarUI/Components/Dialog.swift",
             "Sources/DrakkarUI/Components/PopupMenu.swift",
+            "Sources/DrakkarServices/Claude/ShellIntegration.swift",
+            "Sources/DrakkarServices/Claude/HookFiles.swift",
         ).adding(Scenarios.tabs),
         summary:
-            "Split a claude tab with a shell running sleep 300; ⌘W asks Close the pane?, Cancel keeps it, Close ends it"
+            "Split a claude tab with a shell; claude typed there is the stand-in; with sleep 300 running ⌘W asks "
+            + "Close the pane?, Cancel keeps it, Close ends it"
     ) { s in
         let repo = try await s.prepare("Make the repository shop on main") {
             try await s.disk.makeRepository("shop")
@@ -82,6 +85,22 @@ enum SplitCloseScenario {
                 )
             }
             try s.check(screen.contains("shell-in-42"), "HOME and HISTFILE under the root", got: s.tail(screen))
+            try s.check(
+                s.app.pool.foregroundOfFocusedPane(in: project) == .prompt,
+                "the shell back at its prompt",
+                got: "still running"
+            )
+        }
+
+        try await s.step("Type claude in the shell, reading from /dev/null so it ends at once") {
+            s.user.type("claude </dev/null\n", in: window)
+        } expect: {
+            let screen = try s.ui.screen(of: shellPane)
+            try s.check(
+                screen.contains(FakeClaude.banner),
+                "the stand-in's “\(FakeClaude.banner)”",
+                got: s.tail(screen)
+            )
             try s.check(
                 s.app.pool.foregroundOfFocusedPane(in: project) == .prompt,
                 "the shell back at its prompt",

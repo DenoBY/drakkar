@@ -67,7 +67,8 @@ package struct SystemProcessRunner: ProcessRunner {
                 process: process,
                 pipes: [stdout.fileHandleForReading, stderr.fileHandleForReading],
                 continuation: continuation,
-                name: request.executable
+                name: request.executable,
+                script: script
             )
             stdout.fileHandleForReading.readabilityHandler = { handle in run.read(handle, as: ProcessEvent.stdout) }
             stderr.fileHandleForReading.readabilityHandler = { handle in run.read(handle, as: ProcessEvent.stderr) }
@@ -76,12 +77,13 @@ package struct SystemProcessRunner: ProcessRunner {
                 run.exited(process.terminationStatus, drainFor: drain)
             }
             continuation.onTermination = { termination in
+                // A run that ended removed its script already; a shell still running after a cancel
+                // keeps reading the script from its open descriptor.
                 if case .cancelled = termination {
                     run.terminate(grace: request.terminationGrace)
-                }
-                // A shell still running after a cancel keeps reading the script from its open descriptor.
-                if let script {
-                    ScriptFile.remove(script)
+                    if let script {
+                        ScriptFile.remove(script)
+                    }
                 }
             }
 
@@ -181,6 +183,9 @@ private final class RunningProcess: Sendable {
     private let pipes: [FileHandle]
     private let continuation: AsyncThrowingStream<ProcessEvent, any Error>.Continuation
     private let name: String
+    /// The request's script file, removed before the run ends: the caller may look for it as soon as
+    /// the stream is over.
+    private let script: URL?
     private let state: Mutex<State>
 
     /// The longest a run waits after the exit for pipes that keep bringing data: a grandchild
@@ -191,12 +196,14 @@ private final class RunningProcess: Sendable {
         process: Process,
         pipes: [FileHandle],
         continuation: AsyncThrowingStream<ProcessEvent, any Error>.Continuation,
-        name: String
+        name: String,
+        script: URL?
     ) {
         self.process = process
         self.pipes = pipes
         self.continuation = continuation
         self.name = name
+        self.script = script
         self.state = Mutex(State(openPipes: Set(pipes.map(\.fileDescriptor))))
     }
 
@@ -268,6 +275,7 @@ private final class RunningProcess: Sendable {
             pipe.readabilityHandler = nil
         }
         state.withLock { $0.finished = true }
+        if let script { ScriptFile.remove(script) }
         continuation.finish(
             throwing: ProcessError.launchFailed(executable: name, reason: error.localizedDescription)
         )
@@ -316,6 +324,7 @@ private final class RunningProcess: Sendable {
         guard let outcome else { return }
         // Breaks the process → handler → self cycle.
         process.terminationHandler = nil
+        if let script { ScriptFile.remove(script) }
         if outcome.timedOut {
             continuation.finish(throwing: ProcessError.timedOut(executable: name))
         } else {

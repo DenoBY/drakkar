@@ -294,9 +294,10 @@ struct LanguageServerLifecycleTests {
         let pool = LanguageServerPool(repositoryRoot: sandbox.root, locator: sandbox.locator)
         let events = pool.events
         let session = try await pool.session(forFile: sandbox.root + "/main.fake", firstLine: "")
-        try await waitFor(events) { event in
-            if case .state(_, .failed) = event { () } else { nil }
+        let failed = try await waitFor(events) { event in
+            if case .failed(_, let serial, _) = event { serial } else { nil }
         }
+        #expect(failed == session.serial)
         let pid = try #require(Int32(String(contentsOf: pidFile, encoding: .utf8)))
         let deadline = ContinuousClock.now + .seconds(10)
         while kill(pid, 0) == 0, ContinuousClock.now < deadline {

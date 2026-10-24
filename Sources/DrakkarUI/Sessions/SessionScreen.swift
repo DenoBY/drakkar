@@ -581,4 +581,9 @@ private final class BackLink: NSControl {
     override func accessibilityRole() -> NSAccessibility.Role? { .button }
 
     override func accessibilityLabel() -> String? { "Back to sessions (Esc)" }
+
+    override func accessibilityPerformPress() -> Bool {
+        onPress?()
+        return true
+    }
 }

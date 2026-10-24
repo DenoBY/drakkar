@@ -37,6 +37,7 @@ package final class MoveToProjectBody: FlippedView, DialogBody {
         super.init(frame: .zero)
         intro.attributedStringValue = Self.introText
         select.onPress = { [weak self] in self?.showMenu() }
+        select.setAccessibilityLabel("Scripts sharing")
         [intro, list, select, note].forEach(addSubview)
         update()
     }

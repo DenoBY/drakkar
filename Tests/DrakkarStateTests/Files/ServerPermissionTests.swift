@@ -31,7 +31,7 @@ private final class CountingServers: LanguageServerProvider, Sendable {
     func session(forFile path: String, firstLine: String) async throws -> any LanguageServerSession {
         sessions.withLock { sessions in
             if let last = sessions.last, last.alive.withLock({ $0 }) { return last }
-            let session = FakeSession(key: Self.key)
+            let session = FakeSession(key: Self.key, serial: sessions.count + 1)
             sessions.append(session)
             return session
         }

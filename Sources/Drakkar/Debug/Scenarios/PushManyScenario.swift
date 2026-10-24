@@ -11,7 +11,8 @@ import Foundation
 /// In the big window the dialog grows to half the window's height and the commits scroll. In the smallest
 /// the dialog fits with Push whole, the last commit is reached by scrolling, ↓ moves the selection and keeps
 /// it in sight, and Push sends them to the remote. Then a teammate pushes 30 commits first: Push rejected
-/// fits and offers its actions.
+/// fits and offers its actions, and its body scrolls to every one of their commits and to how Update and push
+/// goes while the footer stays whole.
 enum PushManyScenario {
     static let outgoing = 60
     static let theirs = 30
@@ -29,7 +30,7 @@ enum PushManyScenario {
             "⇧⌘K with \(outgoing) commits on a long branch: in a window that fills the screen the dialog takes at "
             + "most half its height and the commits scroll; in a 760×420 window the dialog fits, Push is whole, "
             + "the last commit is reached by scrolling, ↓ moves the selection into sight, Push sends them; "
-            + "after a teammate's \(theirs) commits Push rejected fits with its actions"
+            + "after a teammate's \(theirs) commits Push rejected fits with its actions and scrolls to all of them"
     ) { s in
         let branch = DiskProbe.longBranchName("push")
         let (repo, remote) = try await s.prepare(
@@ -139,7 +140,7 @@ enum PushManyScenario {
             let copy = try await s.disk.clone(remote, as: "teammate")
             try await s.disk.git(["checkout", "-q", branch], in: copy)
             try await s.disk.commitMany(theirs, in: copy) { index in
-                ("Teammate's change \(index)", ["theirs/change-\(index).txt": "change \(index)\n"])
+                (theirSubject(index), ["theirs/change-\(index).txt": "change \(index)\n"])
             }
             try await s.disk.git(["push", "-q", "origin", "HEAD"], in: copy)
             try await s.disk.commitMany(3, in: repo) { index in
@@ -171,6 +172,23 @@ enum PushManyScenario {
         }
         await s.shot("push-rejected", of: window)
 
+        try await s.step("Scroll Push rejected through the teammate's \(theirs) commits to how Update and push goes") {
+            let dialog = try s.ui.requireDialog("Push rejected", in: window)
+            for index in [1, theirs] {
+                try UIProbe.revealWhole(try theirCommit(index, in: dialog, s: s), "“\(theirSubject(index))”")
+            }
+            try UIProbe.revealWhole(try updateHow(in: dialog, s: s), "how Update and push goes")
+        } expect: {
+            // requireDialog checks the footer is still whole with the body scrolled to its end.
+            let dialog = try s.ui.requireDialog("Push rejected", in: window)
+            let listed = (1...theirs).filter { index in
+                UIProbe.subtree(dialog).contains { ($0 as? NSTextField)?.stringValue == theirSubject(index) }
+            }
+            try ScenarioCheckFailure.requireEqual(listed.count, theirs, "the teammate's commits listed")
+            try UIProbe.requireWhole(try updateHow(in: dialog, s: s), "how Update and push goes")
+        }
+        await s.shot("push-rejected-scrolled", of: window)
+
         try await s.step("Click Cancel") {
             let dialog = try s.ui.requireDialog("Push rejected", in: window)
             try s.user.press(try s.ui.button("Cancel", in: window, inside: dialog))
@@ -191,6 +209,29 @@ enum PushManyScenario {
         try s.found(
             UIProbe.subtree(dialog).compactMap { $0 as? NSTextField }.first { $0.stringValue == subject(index) },
             "the row “\(subject(index))”"
+        )
+    }
+
+    /// The subject of the teammate's commit `index`, from 1, the oldest.
+    static func theirSubject(_ index: Int) -> String {
+        "Teammate's change \(index)"
+    }
+
+    /// The subject of the teammate's commit `index` in Push rejected, whether scrolled into sight or not.
+    private static func theirCommit(_ index: Int, in dialog: DialogView, s: ScenarioContext) throws -> NSTextField {
+        try s.found(
+            UIProbe.subtree(dialog).compactMap { $0 as? NSTextField }.first { $0.stringValue == theirSubject(index) },
+            "the row “\(theirSubject(index))”"
+        )
+    }
+
+    /// The hint of Push rejected under its update mode, last in the body: `Update and push merges …`.
+    private static func updateHow(in dialog: DialogView, s: ScenarioContext) throws -> NSTextField {
+        try s.found(
+            UIProbe.subtree(dialog).compactMap { $0 as? NSTextField }.first {
+                $0.stringValue.hasPrefix("Update and push ")
+            },
+            "how Update and push goes"
         )
     }
 

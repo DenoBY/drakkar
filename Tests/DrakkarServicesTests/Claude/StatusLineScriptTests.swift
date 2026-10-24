@@ -63,6 +63,11 @@ struct StatusLineScriptTests {
         }
 
         /// Runs the proxy; `hookURL` defaults to the running server.
+        ///
+        /// Without a timeout of its own: every wait in the proxy is bounded by curl's `-m 2`, and with
+        /// Drakkar gone the connection is refused at once, so a deadline here would only time how fast
+        /// the machine starts the proxy's programs, past 10 s in a full test run. A proxy that never
+        /// ends fails the suite's time limit.
         func run(hookURL: String? = nil, extra: [String: String] = [:]) async throws -> String {
             var url = hookURL
             if url == nil { url = try await server.start().url.absoluteString }
@@ -80,8 +85,7 @@ struct StatusLineScriptTests {
                 ProcessRequest(
                     executable: script.path(percentEncoded: false),
                     environment: environment,
-                    input: Data(input.utf8),
-                    timeout: .seconds(10)
+                    input: Data(input.utf8)
                 )
             )
             #expect(result.succeeded)

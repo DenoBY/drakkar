@@ -122,6 +122,11 @@ final class ScenarioContext {
         recorder.pass(index)
     }
 
+    /// Adds `text` to the report's notes: something the run could not check on this machine, not a failure.
+    func note(_ text: String) {
+        recorder.note(text)
+    }
+
     /// Asks `Scripts/scenarios.sh` for a picture of `window` and waits for it; one that does not come
     /// is a note in the report, not a failure.
     ///

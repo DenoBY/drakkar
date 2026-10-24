@@ -48,6 +48,8 @@ final class AlsoInRow: FlippedView {
         hint.alignment = .right
         projectButton.onPress = { [weak self] in self?.showProjectMenu() }
         baseButton.onPress = { [weak self] in self?.showBaseMenu() }
+        projectButton.setAccessibilityLabel("Also in")
+        baseButton.setAccessibilityLabel("Also in based on")
         projectButton.toolTip =
             isAvailable
             ? "The same workspace in another open project: one branch, folders side by side"

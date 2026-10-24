@@ -8,6 +8,9 @@ import os
 package protocol LanguageServerSession: Sendable {
     /// Which language and root the server handles.
     var key: LanguageServerKey { get }
+    /// Grows with every start in the pool, so a newer server under the same key has a higher one;
+    /// failure events name it.
+    var serial: Int { get }
     /// What the server can do; valid after start.
     func capabilities() async -> ServerCapabilities
     /// Where the server is in its life.
@@ -60,6 +63,7 @@ package actor LanguageServer: LanguageServerSession {
     static let probeQuery = "drakkarProbe"
 
     package nonisolated let key: LanguageServerKey
+    package nonisolated let serial: Int
     private let spec: LanguageServerSpec
     private let report: @Sendable (LanguageServerEvent) -> Void
     private var process: LanguageServerProcess?
@@ -79,10 +83,17 @@ package actor LanguageServer: LanguageServerSession {
     /// - Parameters:
     ///   - spec: The registry entry with placeholders expanded.
     ///   - root: The project root.
+    ///   - serial: Grows with every start in the pool, so a newer server under the key has a higher one.
     ///   - report: Receives state changes and diagnostics; called on the actor, must be quick.
-    package init(spec: LanguageServerSpec, root: String, report: @escaping @Sendable (LanguageServerEvent) -> Void) {
+    package init(
+        spec: LanguageServerSpec,
+        root: String,
+        serial: Int,
+        report: @escaping @Sendable (LanguageServerEvent) -> Void
+    ) {
         self.spec = spec
         self.key = LanguageServerKey(language: spec.language, root: root)
+        self.serial = serial
         self.report = report
     }
 
@@ -452,6 +463,10 @@ package actor LanguageServer: LanguageServerSession {
         // the exit, with different reasons, and the editor counts each failure as a crash.
         if case .failed = currentState, case .failed = state { return }
         currentState = state
-        report(.state(key, state))
+        if case .failed(let reason) = state {
+            report(.failed(key, serial: serial, reason: reason))
+        } else {
+            report(.state(key, state))
+        }
     }
 }

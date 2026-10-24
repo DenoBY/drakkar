@@ -78,6 +78,8 @@ package final class EditorDocument: Identifiable {
     @ObservationIgnored var revealCount = 0
     /// The language server serving the file, once it started.
     @ObservationIgnored var server: DocumentServer?
+    /// Starts of the file's server in flight; a request meanwhile starts no second one.
+    @ObservationIgnored var serverStarts = 0
     /// The pending `didChange`, sent after a short pause in typing.
     @ObservationIgnored var syncTask: Task<Void, Never>?
     /// What ``changes`` compares the buffer with; `nil` outside git or when git could not say.
