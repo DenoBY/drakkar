@@ -32,6 +32,11 @@ package struct DrakkarWorktreeMarker: Sendable, Hashable, Codable {
     package var parentID: UUID?
     /// The branch of ``parent`` when this one was made; Merge goes back into it.
     package var parentBranch: String?
+    /// Absolute path of the workspace or main checkout an agent's copy made inside another agent's copy
+    /// belongs to; `nil` when ``parent`` is that already.
+    ///
+    /// The copy it was made in may be removed first.
+    package var root: String?
     /// Shared by the worktrees of one linked workspace across repositories.
     package var linkID: UUID?
     /// What the workspace was made to do, as its creator wrote it.
@@ -51,6 +56,11 @@ package struct DrakkarWorktreeMarker: Sendable, Hashable, Codable {
     ///
     /// Unlike ``sessionID`` it outlives `/clear`. Markers written before the field have none.
     package var paneID: String?
+    /// The Drakkar whose `worktree-create` hook made an agent's copy, by the path of its support folder.
+    ///
+    /// Another Drakkar on the same repository does not hear that copy's agent, so it leaves the copy
+    /// alone. Markers written before the field have none.
+    package var instance: String?
     /// The first port of the workspace's block; markers written before ports have none.
     package var portBase: Int?
     /// How many ports the block holds.
@@ -71,12 +81,14 @@ package struct DrakkarWorktreeMarker: Sendable, Hashable, Codable {
         parent: String? = nil,
         parentID: UUID? = nil,
         parentBranch: String? = nil,
+        root: String? = nil,
         linkID: UUID? = nil,
         task: String? = nil,
         createdBy: WorkspaceCreator = .user,
         agentName: String? = nil,
         sessionID: String? = nil,
         paneID: String? = nil,
+        instance: String? = nil,
         ports: PortBlock? = nil
     ) {
         self.version = version
@@ -88,12 +100,14 @@ package struct DrakkarWorktreeMarker: Sendable, Hashable, Codable {
         self.parent = parent
         self.parentID = parentID
         self.parentBranch = parentBranch
+        self.root = root
         self.linkID = linkID
         self.task = task
         self.createdBy = createdBy
         self.agentName = agentName
         self.sessionID = sessionID
         self.paneID = paneID
+        self.instance = instance
         portBase = ports?.base
         portCount = ports?.count
     }
@@ -109,12 +123,14 @@ package struct DrakkarWorktreeMarker: Sendable, Hashable, Codable {
         parent = try container.decodeIfPresent(String.self, forKey: .parent)
         parentID = try container.decodeIfPresent(UUID.self, forKey: .parentID)
         parentBranch = try container.decodeIfPresent(String.self, forKey: .parentBranch)
+        root = try container.decodeIfPresent(String.self, forKey: .root)
         linkID = try container.decodeIfPresent(UUID.self, forKey: .linkID)
         task = try container.decodeIfPresent(String.self, forKey: .task)
         createdBy = try container.decodeIfPresent(WorkspaceCreator.self, forKey: .createdBy) ?? .user
         agentName = try container.decodeIfPresent(String.self, forKey: .agentName)
         sessionID = try container.decodeIfPresent(String.self, forKey: .sessionID)
         paneID = try container.decodeIfPresent(String.self, forKey: .paneID)
+        instance = try container.decodeIfPresent(String.self, forKey: .instance)
         portBase = try container.decodeIfPresent(Int.self, forKey: .portBase)
         portCount = try container.decodeIfPresent(Int.self, forKey: .portCount)
     }

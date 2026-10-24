@@ -47,7 +47,8 @@ struct SubagentCopiesTests {
         cwd: String? = nil,
         source: String? = nil,
         reason: String? = nil,
-        background: Set<String>? = nil
+        background: Set<String>? = nil,
+        tasks: [String: BackgroundTaskKind]? = nil
     ) {
         fixture.disk.app.handle(
             HookEvent(
@@ -62,7 +63,8 @@ struct SubagentCopiesTests {
                 toolWorktreePath: worktreePath.map { URL(filePath: $0, directoryHint: .isDirectory) },
                 toolAgentID: tool == nil ? nil : subagent,
                 toolStatus: status,
-                backgroundAgents: background
+                backgroundAgents: background,
+                backgroundTasks: tasks
             )
         )
     }
@@ -971,6 +973,293 @@ struct SubagentCopiesTests {
                 timeout: .seconds(30)
             )
         )
+    }
+
+    // MARK: - Lifecycle
+
+    @Test("A background subagent's SubagentStop that still lists it is a pause: its copy stays until it really stops")
+    func pausedSubagentKeepsCopy() async throws {
+        let fixture = try await fixture()
+        send(fixture, .subagentStart, subagent: "a20")
+        let path = try await makeCopy(fixture, name: "agent-a20")
+        await fixture.project.refreshGit()
+        let model = try #require(copy(fixture, at: path))
+        // It waits for its own background subagent a21: Claude Code stops it and starts it again later.
+        send(fixture, .subagentStop, subagent: "a20", background: ["a20", "a21"])
+        #expect(fixture.project.copyState(of: model) == .working)
+        #expect(await settled(fixture))
+        #expect(fixture.disk.exists(URL(filePath: path)))
+
+        send(fixture, .subagentStart, subagent: "a20")
+        send(fixture, .subagentStop, subagent: "a20", background: [])
+        #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: path)) })
+    }
+
+    @Test("A copy stays while a copy made inside it lives, and goes once that one is gone")
+    func nestedCopyKeepsOuter() async throws {
+        let fixture = try await fixture()
+        send(fixture, .subagentStart, subagent: "a22")
+        let outer = try await makeCopy(fixture, name: "agent-a22")
+        send(fixture, .subagentStart, subagent: "a23")
+        let inner = try await makeCopy(fixture, name: "agent-a23", in: URL(filePath: outer, directoryHint: .isDirectory))
+        await fixture.project.refreshGit()
+        send(fixture, .subagentStop, subagent: "a22")
+        #expect(await settled(fixture))
+        #expect(fixture.disk.exists(URL(filePath: outer)))
+
+        send(fixture, .subagentStop, subagent: "a23")
+        #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: inner)) })
+        #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: outer)) })
+    }
+
+    @Test("The main agent's Stop that no longer lists a running subagent ends it, and frees its copy")
+    func stopListEndsSubagent() async throws {
+        let fixture = try await fixture()
+        send(fixture, .subagentStart, subagent: "a24")
+        let path = try await makeCopy(fixture, name: "agent-a24")
+        await fixture.project.refreshGit()
+        // Its SubagentStop got lost, or it was stopped from /tasks.
+        send(fixture, .stop, background: ["a24"])
+        #expect(await settled(fixture))
+        #expect(fixture.disk.exists(URL(filePath: path)))
+        send(fixture, .stop, background: [])
+        #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: path)) })
+    }
+
+    @Test("A Stop of another session, or one while a workflow runs, ends no subagent it never listed")
+    func stopListSparesOthers() {
+        let other = "0b7a9f1e-0000-4bee-8000-000000000001"
+        let start = { (id: String, session: String) in
+            HookEvent(name: .subagentStart, sessionID: session, agentID: "pane-1", subagentID: id)
+        }
+        var activity = SubagentActivity()
+        activity.record(start("a25", Self.session))
+        activity.record(start("a26", other))
+        activity.record(
+            HookEvent(name: .stop, sessionID: other, agentID: "pane-1", backgroundAgents: [], backgroundTasks: [:])
+        )
+        #expect(activity.running == ["a25"])
+
+        // A workflow's agents may be missing from the list while they run.
+        activity.record(start("a27", Self.session))
+        activity.record(
+            HookEvent(
+                name: .stop,
+                sessionID: Self.session,
+                agentID: "pane-1",
+                backgroundAgents: ["a25"],
+                backgroundTasks: [:]
+            )
+        )
+        #expect(activity.running == ["a25"])
+        activity.record(start("a28", Self.session))
+        activity.record(
+            HookEvent(
+                name: .stop,
+                sessionID: Self.session,
+                agentID: "pane-1",
+                backgroundAgents: [],
+                backgroundTasks: ["w1": .workflow]
+            )
+        )
+        #expect(activity.running == ["a28"])
+    }
+
+    @Test("A subagent still running when its claude really ends frees its copy")
+    func sessionEndEndsSubagent() async throws {
+        let fixture = try await fixture()
+        send(fixture, .subagentStart, subagent: "a29")
+        let path = try await makeCopy(fixture, name: "agent-a29")
+        await fixture.project.refreshGit()
+        send(fixture, .sessionEnd, reason: "other")
+        #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: path)) })
+    }
+
+    @Test("A copy of an earlier run whose subagent this run never heard of does not work for its resumed session")
+    func earlierCopyNotWorkingForResumedSession() async throws {
+        let fixture = try await fixture()
+        send(fixture, .subagentStart, subagent: "a30")
+        let path = try await makeCopy(fixture, name: "agent-a30")
+        try fixture.disk.write("notes.txt", "wip\n", in: URL(filePath: path))
+        await fixture.disk.relaunch()
+        let reopened = try #require(fixture.disk.app.projects.first)
+        #expect(await eventuallyOnDisk { reopened.refreshTask == nil && !reopened.subagentCopies().isEmpty })
+        // The restored tab resumes the session that asked for the copy.
+        let pane = try #require(reopened.tabs.first?.orderedPanes.first)
+        fixture.disk.app.handle(HookEvent(name: .sessionStart, sessionID: Self.session, agentID: pane.agentID))
+        #expect(fixture.disk.app.liveClaudeSessions.contains(Self.session))
+        let model = try #require(reopened.subagentCopies().first?.copy)
+        #expect(reopened.copyState(of: model) != .working)
+    }
+
+    @Test("A claude -w copy goes when the pane of its claude closes or its claude dies, with no SessionEnd")
+    func closedPaneEndsSession() async throws {
+        let fixture = try await fixture()
+        let closed = try await makeCopy(fixture, name: "closed")
+        await fixture.project.refreshGit()
+        #expect(await settled(fixture))
+        #expect(fixture.disk.exists(URL(filePath: closed)))
+        fixture.project.removeTab(fixture.tab)
+        #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: closed)) })
+
+        let tab = fixture.project.addTab(in: fixture.project.main.path, kind: .shell, start: nil)
+        let pane = try #require(tab.orderedPanes.first)
+        let session = "6c2b8e1d-0000-4a5b-9c8d-000000000004"
+        fixture.disk.app.handle(HookEvent(name: .sessionStart, sessionID: session, agentID: pane.agentID))
+        let died = try await makeCopy(fixture, name: "died", session: session, tab: tab)
+        await fixture.project.refreshGit()
+        #expect(await settled(fixture))
+        #expect(fixture.disk.exists(URL(filePath: died)))
+        // The claude typed in the shell was killed: the shell's command finished.
+        fixture.project.commandFinished(in: pane)
+        #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: died)) })
+    }
+
+    @Test("A sub-subagent's copy stays its workspace's when the copy it was made in is gone, and goes once merged there")
+    func nestedCopyKeepsItsWorkspace() async throws {
+        let fixture = try await fixture()
+        let (disk, project) = (fixture.disk, fixture.project)
+        let workspace = try await disk.newWorkspace(in: project, type: "feature", name: "nested")
+        let tab = project.addTab(in: workspace.path, kind: .shell, start: nil)
+        send(fixture, .subagentStart, subagent: "a31")
+        let outer = try await makeCopy(fixture, name: "agent-a31", in: workspace.path, tab: tab)
+        send(fixture, .subagentStart, subagent: "a32")
+        let inner = try await makeCopy(fixture, name: "agent-a32", in: URL(filePath: outer), tab: tab)
+        try disk.write("inner.txt", "inner\n", in: URL(filePath: inner))
+        try await disk.commitAll("Add inner.txt", in: URL(filePath: inner))
+        try await disk.git("worktree", "remove", "--force", outer, in: disk.repo())
+        await project.refreshGit()
+        let model = try #require(copy(fixture, at: inner))
+        #expect(model.parentPath.map(PathKey.normalized) == PathKey.normalized(workspace.path))
+
+        send(fixture, .subagentStop, subagent: "a32")
+        #expect(await settled(fixture))
+        #expect(disk.exists(URL(filePath: inner)))
+        try await disk.git("merge", "--quiet", "--no-edit", "drakkar/agent-a32", in: workspace.path)
+        await project.refreshGit()
+        #expect(await eventuallyOnDisk { !disk.exists(URL(filePath: inner)) })
+    }
+
+    @Test("A claude in a tab of an agent's copy edits that copy, its workspace and their copies, and its copies go there")
+    func copyTabScope() async throws {
+        let fixture = try await fixture()
+        let (disk, project) = (fixture.disk, fixture.project)
+        let workspace = try await disk.newWorkspace(in: project, type: "feature", name: "scoped")
+        let workspaceTab = project.addTab(in: workspace.path, kind: .shell, start: nil)
+        let agents = try #require(project.workspaceEnvironment(of: workspaceTab)[WorkspaceEnvironment.agentWorktrees])
+        let path = try await makeCopy(fixture, name: "agent-a33", in: workspace.path, tab: workspaceTab)
+        await project.refreshGit()
+        let model = try #require(copy(fixture, at: path))
+        let tab = project.addTab(in: model.path, kind: .shell, start: nil)
+        let pane = try #require(tab.orderedPanes.first)
+
+        #expect(project.workspaceEnvironment(of: tab)[WorkspaceEnvironment.agentWorktrees] == agents)
+        let scope = try #require(disk.app.editScope(ofAgent: pane.agentID))
+        let keys = { (urls: [URL]) in Set(urls.map(PathKey.normalized)) }
+        #expect(keys(scope.folders) == keys([model.path, workspace.path]))
+        #expect(keys(scope.extraFolders).contains(PathKey.normalized(URL(filePath: agents, directoryHint: .isDirectory))))
+        #expect(keys(scope.readOnly).contains(PathKey.normalized(project.main.path)))
+    }
+
+    @Test("Another Drakkar's clean copy stays: neither its stop nor opening the project nor Clean up removes it")
+    func otherDrakkarsCopyStays() async throws {
+        let fixture = try await fixture()
+        let other = try WorktreeHooks.write(
+            in: AppSupportFolder(url: fixture.disk.base.appending(path: "other-support", directoryHint: .isDirectory))
+        )
+        let foreign = Fixture(
+            disk: fixture.disk,
+            project: fixture.project,
+            tab: fixture.tab,
+            agent: fixture.agent,
+            scripts: other
+        )
+        let path = try await makeCopy(foreign, name: "agent-a34", session: "0b7a9f1e-dead-4bee-8000-000000000005")
+        await fixture.project.refreshGit()
+        send(fixture, .subagentStop, subagent: "a34")
+        #expect(await settled(fixture))
+        #expect(fixture.disk.exists(URL(filePath: path)))
+        let plan = await fixture.project.planCleanup(under: fixture.project.main.path)
+        #expect(plan?.going.isEmpty ?? true)
+
+        await fixture.disk.relaunch()
+        let reopened = try #require(fixture.disk.app.projects.first)
+        #expect(await eventuallyOnDisk { reopened.refreshTask == nil && reopened.subagentCheckTask == nil })
+        #expect(fixture.disk.exists(URL(filePath: path)))
+    }
+
+    @Test("A copy without commits goes with its branch after its parent switched to a branch without its base")
+    func branchGoesAfterParentSwitched() async throws {
+        let fixture = try await fixture()
+        let disk = fixture.disk
+        try disk.write("second.txt", "second\n", in: disk.repo())
+        try await disk.commitAll("Add second.txt", in: disk.repo())
+        send(fixture, .subagentStart, subagent: "a35")
+        let path = try await makeCopy(fixture, name: "agent-a35")
+        try await disk.git("checkout", "--quiet", "-b", "older", "HEAD~1", in: disk.repo())
+        await fixture.project.refreshGit()
+        send(fixture, .subagentStop, subagent: "a35")
+        #expect(await eventuallyOnDisk { !disk.exists(URL(filePath: path)) })
+        #expect(await settled(fixture))
+        #expect(try await !branchExists(fixture, "drakkar/agent-a35"))
+    }
+
+    @Test("Merge refuses a branch that adds .claude as a link, which would replace the target's ignored .claude/")
+    func mergeRefusesAgentRootLink() async throws {
+        let fixture = try await fixture()
+        let (disk, project) = (fixture.disk, fixture.project)
+        try await ignoreAgentFiles(fixture)
+        let workspace = try await disk.newWorkspace(in: project, type: "feature", name: "linked-root")
+        // An agent's copy committed its link and the workspace merged that branch from the terminal.
+        try FileManager.default.removeItem(at: workspace.path.appending(path: ".claude"))
+        try FileManager.default.createSymbolicLink(
+            at: workspace.path.appending(path: ".claude"),
+            withDestinationURL: disk.repo().appending(path: ".claude")
+        )
+        try await disk.git("add", "--force", ".claude", in: workspace.path)
+        try await disk.git("commit", "--quiet", "-m", "Add the link", in: workspace.path)
+        await project.refreshGit()
+        let review = disk.center.store(for: project)
+
+        await review.beginMerge(workspace)
+        guard case .merge(let facts)? = review.dialog else {
+            Issue.record("expected the Merge dialog, got \(String(describing: review.dialog))")
+            return
+        }
+        #expect(facts.refusal?.reason.contains(".claude") == true)
+        await review.runMerge(.mergeCommit, deleteAfter: false)
+        #expect(read(Self.skill, in: disk.repo()) == "one\n")
+        let main = try FileManager.default.attributesOfItem(atPath: disk.repo().appending(path: ".claude").path)
+        #expect(main[.type] as? FileAttributeType == .typeDirectory)
+    }
+
+    @Test("claude -w of a name used before reuses its copy, which then belongs to the new session, pane and Drakkar")
+    func reusedCopyFollowsNewSession() async throws {
+        let fixture = try await fixture()
+        let other = try WorktreeHooks.write(
+            in: AppSupportFolder(url: fixture.disk.base.appending(path: "other-support", directoryHint: .isDirectory))
+        )
+        let foreign = Fixture(
+            disk: fixture.disk,
+            project: fixture.project,
+            tab: fixture.tab,
+            agent: fixture.agent,
+            scripts: other
+        )
+        let first = try await makeCopy(foreign, name: "again")
+        let tab = fixture.project.addTab(in: fixture.project.main.path, kind: .shell, start: nil)
+        let pane = try #require(tab.orderedPanes.first)
+        let session = "9a8b7c6d-0000-4e5f-8a9b-000000000006"
+        var environment = fixture.project.workspaceEnvironment(of: tab)
+        environment[ClaudeEnvironment.agentID] = pane.agentID
+        let second = try await makeCopy(fixture, name: "again", session: session, environment: environment)
+        #expect(PathKey.normalized(URL(filePath: first)) == PathKey.normalized(URL(filePath: second)))
+        await fixture.project.refreshGit()
+        let model = try #require(copy(fixture, at: second))
+        let marker = try #require(fixture.project.subagentMarker(of: model))
+        #expect(marker.sessionID == session)
+        #expect(marker.paneID == pane.agentID)
+        #expect(!fixture.project.isOtherDrakkars(marker))
     }
 
     @Test("Opening the project sweeps the clean copies an earlier run left")

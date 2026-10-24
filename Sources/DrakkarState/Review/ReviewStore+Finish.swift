@@ -182,6 +182,7 @@ extension ReviewStore {
         )
         guard let branch = facts.branch ?? workspace.branch else { return nil }
         let uncommittedInTarget = try await uncommittedCount(in: into)
+        let linkRefusal = try await agentLinkRefusal(merging: branch, into: base, in: workspace.path)
         let message = ChildMergeMessage(branch: branch, target: base, lastSubject: facts.commits.first?.subject)
         let task = project.workspaceMarker(of: workspace)?.task
         return MergeFacts(
@@ -194,7 +195,7 @@ extension ReviewStore {
             additions: stats.reduce(0) { $0 + ($1.additions ?? 0) },
             deletions: stats.reduce(0) { $0 + ($1.deletions ?? 0) },
             uncommittedInTarget: uncommittedInTarget,
-            refusal: Self.refusal(into: into, uncommitted: uncommittedInTarget),
+            refusal: linkRefusal ?? Self.refusal(into: into, uncommitted: uncommittedInTarget),
             message: message.text,
             squashMessage: defaultSquashMessage(of: workspace, commits: facts.commits, branch: branch, task: task),
             task: task,
@@ -210,6 +211,24 @@ extension ReviewStore {
         guard target.isParent else { return project.uncommittedCount }
         let nested = project.inventory.map { project.nested(in: $0, of: target.folder) } ?? []
         return try await project.services.git.status(in: target.folder).excluding(nested: nested).changes.count
+    }
+
+    /// Refuses a merge of `revision` that adds a symbolic link at an agent root `target` does not have.
+    ///
+    /// The target keeps its agent files out of git, and git replaces ignored files without asking: the
+    /// link an agent's copy got for them, once committed, would take their place and they would be lost.
+    func agentLinkRefusal(merging revision: String, into target: String, in folder: URL) async throws
+        -> MergeRefusal?
+    {
+        guard let project else { throw CancellationError() }
+        let git = project.services.git
+        let roots = AgentFileSet.all.flatMap(\.roots)
+        let added = try await git.symbolicLinks(roots, at: revision, in: folder)
+        guard !added.isEmpty else { return nil }
+        let kept = try await git.symbolicLinks(roots, at: target, in: folder)
+        return roots.first { added.contains($0) && !kept.contains($0) }.map {
+            .addsAgentFileLink(path: $0, target: target)
+        }
     }
 
     /// A parent workspace with uncommitted changes refuses the merge: its agent may be writing there,
@@ -278,6 +297,7 @@ extension ReviewStore {
         let workspace = facts.workspace
         if let stopped = await isAsShown(facts, asker: asker) { return stopped }
         if facts.into.isParent, let stopped = await parentIsClean(facts, asker: asker) { return stopped }
+        if let stopped = await addsNoAgentLink(facts, way: way, asker: asker) { return stopped }
         if workspace.syncsAgentFiles, let stopped = await agentFilesMergeCleanly(facts, asker: asker) {
             return stopped
         }
@@ -556,6 +576,33 @@ extension ReviewStore {
         if case .dialog = asker {
             var refused = facts
             refused.uncommittedInTarget = uncommitted
+            refused.refusal = refusal
+            dialog = .merge(refused)
+        }
+        notice = .failure(title: "Nothing merged", detail: refusal.reason)
+        return .stopped(refusal.reason)
+    }
+
+    /// Reads again right before the merge whether what it merges adds a link at an agent root; returns a
+    /// stop, with the refusal in the dialog and a notice, when it does.
+    private func addsNoAgentLink(_ facts: MergeFacts, way: MergeWay, asker: MergeAsker) async -> MergeEnd? {
+        let refusal: MergeRefusal?
+        do {
+            refusal = try await agentLinkRefusal(
+                merging: mergedRevision(way, facts: facts),
+                into: facts.target,
+                in: facts.workspace.path
+            )
+        } catch {
+            let detail = ProjectStore.message(of: error)
+            notice = .failure(title: "Nothing merged", detail: detail)
+            return .stopped(detail)
+        }
+        // Re-check after await: the dialog may have been closed meanwhile.
+        guard isStillAsked(asker) else { return .stopped(nil) }
+        guard let refusal else { return nil }
+        if case .dialog = asker {
+            var refused = facts
             refused.refusal = refusal
             dialog = .merge(refused)
         }

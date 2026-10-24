@@ -644,6 +644,7 @@ package final class AppStore {
         for pane in panes where pane.kind == .claude && pane.exit == nil {
             if let pid = pane.processID { stoppedAgentPIDs.insert(pid) }
         }
+        endSubagentSessions(of: panes.filter { $0.exit == nil })
     }
 
     /// Applies a hook event to the pane whose agent sent it.

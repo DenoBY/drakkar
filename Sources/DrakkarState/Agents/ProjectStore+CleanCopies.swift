@@ -199,6 +199,7 @@ extension ProjectStore {
     /// Reads whether `copy` is clean against `parentBranch` and free.
     private func verdict(on copy: WorkspaceModel, parentBranch: String) async -> CleanupVerdict {
         if let note = lockNote(of: copy) { return .locked(note) }
+        if subagentMarker(of: copy).map(isOtherDrakkars) == true { return .locked("another Drakkar's") }
         if isInUse(copy) { return .inUse }
         guard looksClean(copy) else { return .work(commits: 0) }
         let inside = inventory.map { nested(in: $0, of: copy.path) } ?? []

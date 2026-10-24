@@ -33,13 +33,20 @@ struct SubagentActivity: Equatable {
     /// Sessions each pane's `claude` ran since it started, by the pane's agent id: `/clear` and
     /// `/resume` move it to a new session in the same process.
     private(set) var paneSessions: [String: Set<String>] = [:]
-    /// Copies already there when their project opened, by normalized path: no `claude` of this run
-    /// made them, so an unheard-of session there is over.
+    /// When Drakkar started: a copy made before was made by a `claude` of an earlier run.
+    let launchedAt = Date()
+    /// Copies made before Drakkar started, by normalized path: no `claude` of this run made them, so an
+    /// unheard-of agent there is over, even when its session was resumed.
     private(set) var earlierCopies: Set<String> = []
     /// Workflow agents by the normalized path of the copy they started in.
     private(set) var workflowAgents: [String: String] = [:]
     /// The `claude` that runs each running subagent, by `agent_id`; dropped when that `claude` ends.
     private(set) var runners: [String: SubagentRunner] = [:]
+    /// The session of each subagent that started or reported, by `agent_id`.
+    private(set) var agentSessions: [String: String] = [:]
+    /// Subagents some `background_tasks` list named in flight, by `agent_id`: a later list of their
+    /// session without them means they are over.
+    private(set) var listed: Set<String> = []
 
     /// Takes what one hook event says.
     mutating func record(_ event: HookEvent) {
@@ -50,21 +57,44 @@ struct SubagentActivity: Equatable {
                 stopped.remove(id)
                 unstarted.remove(id)
                 runners[id] = SubagentRunner(session: event.sessionID, pane: event.agentID)
+                agentSessions[id] = event.sessionID
                 claimWorkflowCopy(at: event.cwd, for: id)
             }
         case .subagentStop:
-            if let id = event.subagentID { stop(id) }
+            listed.formUnion(event.backgroundAgents ?? [])
+            // A subagent that waits for its own background subagent stops and starts again once that one
+            // is done; the list still has it as in flight meanwhile.
+            if let id = event.subagentID, event.backgroundAgents?.contains(id) != true { stop(id) }
         case .sessionStart, .sessionEnd:
             recordSession(event)
         case .postToolUse where event.toolAgentID != nil:
             recordAgentCall(event)
-        case .stop where event.subagentID == nil, .userPromptSubmit where event.subagentID == nil:
-            // The main agent's turn is over, or Esc ended it and a new one starts: no subagent it waited
-            // on still runs.
+        case .stop where event.subagentID == nil, .stopFailure where event.subagentID == nil:
+            endTurn(event)
+        case .userPromptSubmit where event.subagentID == nil:
+            // Esc ended the main agent's turn and a new one starts: no subagent it waited on still runs.
             runners = runners.filter { $0.value.inBackground || $0.value.session != event.sessionID }
         default:
             noteActivity(event)
         }
+    }
+
+    /// Takes the end of the main agent's turn: no subagent it waited on still runs, and one of the
+    /// session its list leaves out is over, though no `SubagentStop` said so (Esc, `/tasks`, a lost one).
+    ///
+    /// A workflow's agents may be missing from the list while they run, so while a workflow runs only
+    /// subagents a list or a launch showed in the background count; a workflow agent never does.
+    private mutating func endTurn(_ event: HookEvent) {
+        runners = runners.filter { $0.value.inBackground || $0.value.session != event.sessionID }
+        guard let inFlight = event.backgroundAgents else { return }
+        listed.formUnion(inFlight)
+        let workflowRuns = event.backgroundTasks?.values.contains(.workflow) ?? true
+        let workflow = Set(workflowAgents.values)
+        let over = running.filter { id in
+            agentSessions[id] == event.sessionID && !inFlight.contains(id) && !workflow.contains(id)
+                && (!workflowRuns || listed.contains(id) || launched.contains(id))
+        }
+        over.forEach { stop($0) }
     }
 
     /// Takes an event a subagent fired as a sign that it runs.
@@ -74,6 +104,7 @@ struct SubagentActivity: Equatable {
         running.insert(id)
         unstarted.remove(id)
         if runners[id] == nil { runners[id] = SubagentRunner(session: event.sessionID, pane: event.agentID) }
+        if agentSessions[id] == nil { agentSessions[id] = event.sessionID }
     }
 
     /// Takes the `PostToolUse` of an `Agent` call.
@@ -134,11 +165,28 @@ struct SubagentActivity: Equatable {
             {
                 endedSessions.formUnion(sessions)
             }
-            // Its subagents ended with it, though no `SubagentStop` says so.
-            runners = runners.filter { !endedSessions.contains($0.value.session) }
+            stopAgents(ofEnded: endedSessions)
             return
         }
         if let pane = event.agentID { paneSessions[pane, default: []].insert(session) }
+    }
+
+    /// Notes that the `claude` of the pane `pane`, last in `session`, ended without `SessionEnd`: the
+    /// pane closed or its process died. Every session it ran is over.
+    mutating func endPane(_ pane: String, session: String?) {
+        var sessions = paneSessions.removeValue(forKey: pane) ?? []
+        if let session { sessions.insert(session) }
+        guard !sessions.isEmpty else { return }
+        endedSessions.formUnion(sessions)
+        stopAgents(ofEnded: sessions)
+    }
+
+    /// Stops the subagents of `sessions`, which ended: they ended with their `claude`, though no
+    /// `SubagentStop` says so.
+    private mutating func stopAgents(ofEnded sessions: Set<String>) {
+        runners = runners.filter { !sessions.contains($0.value.session) }
+        let over = running.filter { agentSessions[$0].map(sessions.contains) ?? false }
+        over.forEach { stop($0) }
     }
 
     /// Ties a workflow agent's copy at `cwd` to the subagent `id` that started there, unless one did first.
@@ -158,7 +206,7 @@ struct SubagentActivity: Equatable {
         return workflowAgents[PathKey.normalized(path)]
     }
 
-    /// Notes the copies at `paths` as made before their project opened.
+    /// Notes the copies at `paths` as made before Drakkar started.
     mutating func noteEarlierCopies(_ paths: [URL]) {
         earlierCopies.formUnion(paths.map(PathKey.normalized))
     }
@@ -166,7 +214,8 @@ struct SubagentActivity: Equatable {
     /// Returns whether the agent that asked for the copy at `path` with `marker` may still work in it.
     ///
     /// A subagent's copy is free once its subagent stopped, never started in the turn that asked for it,
-    /// or its session no pane runs. A `claude -w`
+    /// or its session no pane runs; one made before Drakkar started, once this run has not heard of its
+    /// agent, live session or not. A `claude -w`
     /// or EnterWorktree copy has only its session to go by, and a session can run before its
     /// `SessionStart` reaches the pane or go on after `/clear` under another id; such a copy made this
     /// run is free only once its session's `claude` ended.
@@ -183,10 +232,14 @@ struct SubagentActivity: Equatable {
             if stopped.contains(agent) || unstarted.contains(agent) { return false }
         }
         guard let session = marker.sessionID else { return false }
+        let ofAgent = agent != nil || SubagentCopy.isWorkflowName(marker.agentName)
+        let earlier = earlierCopies.contains(PathKey.normalized(path))
+        // A resumed session does not bring back the agents of an earlier run; one it launches again
+        // is heard of first.
+        if ofAgent, earlier, !(agent.map { launched.contains($0) || listed.contains($0) } ?? false) { return false }
         if liveSessions.contains(session) { return true }
         if endedSessions.contains(session) { return false }
-        if agent != nil || SubagentCopy.isWorkflowName(marker.agentName) { return false }
-        return !earlierCopies.contains(PathKey.normalized(path))
+        return !ofAgent && !earlier
     }
 
     /// The `claude` that runs the agent the copy at `path` with `marker` was made for, while that agent
@@ -246,9 +299,9 @@ extension AppStore {
         return sessions
     }
 
-    /// Follows subagents through one hook event and checks the copies it may have freed: the
-    /// subagent's own after `SubagentStop`, the one an `Agent` call names in its `PostToolUse`, every
-    /// one after `SessionEnd`, those of subagents a later Stop shows never started.
+    /// Follows subagents through one hook event and checks the copies it may have freed: those of the
+    /// subagents it stopped, the one an `Agent` call names in its `PostToolUse`, every one after
+    /// `SessionEnd`, those of subagents a later Stop shows never started.
     ///
     /// A copy an `Agent` call or a `SubagentStop` in it names that no project lists yet is found by the
     /// refresh this asks for, whose counts check it.
@@ -257,12 +310,10 @@ extension AppStore {
         subagentActivity.record(event)
         if subagentActivity != before { subagentRuns += 1 }
         freeUnstartedCopies(after: event)
+        let activity = subagentActivity
+        let ended = activity.stopped.subtracting(before.stopped)
         let matches: (WorkspaceModel, DrakkarWorktreeMarker) -> Bool
         switch event.name {
-        case .subagentStop:
-            guard let id = event.subagentID else { return }
-            let activity = subagentActivity
-            matches = { copy, marker in activity.agentID(of: marker, at: copy.path) == id }
         case .postToolUse where event.toolName == "Agent" || event.toolName == "Task":
             guard let path = event.toolWorktreePath else { return }
             let key = PathKey.normalized(path)
@@ -270,7 +321,8 @@ extension AppStore {
         case .sessionEnd:
             matches = { _, _ in true }
         default:
-            return
+            guard !ended.isEmpty else { return }
+            matches = { copy, marker in activity.agentID(of: marker, at: copy.path).map(ended.contains) ?? false }
         }
         var found = false
         for project in projects {
@@ -290,6 +342,23 @@ extension AppStore {
 }
 
 extension AppStore {
+    /// Ends the sessions of the `claude` processes in `panes`, which close or exit without
+    /// `SessionEnd`, and checks the copies they may have freed once the panes no longer run them.
+    func endSubagentSessions(of panes: [PaneModel]) {
+        let before = subagentActivity
+        for pane in panes where pane.kind == .claude {
+            subagentActivity.endPane(pane.agentID, session: pane.sessionID)
+        }
+        guard subagentActivity != before else { return }
+        subagentRuns += 1
+        // The caller closes the panes or marks them exited after this: until then they count as live.
+        Task { [weak self] in
+            for project in self?.projects ?? [] {
+                project.scheduleSubagentCopyChecks(of: project.subagentCopies().map(\.copy))
+            }
+        }
+    }
+
     /// Frees the copies of subagents a main agent's Stop shows never started
     /// (``SubagentActivity/unstartedAgent(of:endingTurn:)``); an empty one goes.
     ///
@@ -341,12 +410,23 @@ extension ProjectStore {
         return runsAgent(copy) ? .working : state
     }
 
+    /// True when another Drakkar's hook made the copy with `marker`: this one does not hear its agent.
+    func isOtherDrakkars(_ marker: DrakkarWorktreeMarker) -> Bool {
+        guard let instance = marker.instance, let own = services.supportFolder else { return false }
+        return PathKey.normalized(URL(filePath: instance, directoryHint: .isDirectory)) != PathKey.normalized(own)
+    }
+
     /// The marker of a subagent's copy as last read; `nil` for any other copy.
     func subagentMarker(of copy: WorkspaceModel) -> DrakkarWorktreeMarker? {
         guard case .agent = copy.kind, let entry = inventoryEntry(of: copy),
             let marker = entry.marker, marker.createdBy == .subagent
         else { return nil }
         return marker
+    }
+
+    private func isListed(_ path: URL) -> Bool {
+        let key = PathKey.normalized(path)
+        return inventory?.entries.contains { PathKey.normalized($0.worktree.path) == key } ?? false
     }
 
     private func inventoryEntry(of copy: WorkspaceModel) -> ClassifiedWorktree? {
@@ -359,14 +439,14 @@ extension ProjectStore {
     ///
     /// A clean copy whose commits are all in its parent's branch, or whose changes are there after a
     /// squash or a cherry-pick (``hold(of:in:)``), loses nothing: it goes without the trash and Undo,
-    /// with `git worktree remove` without `--force` (SEC-5's exception to GIT-3), and its branch with `-D`
+    /// with `git worktree remove` without `--force`, and its branch with `-D`
     /// only while the parent's branch still holds it. A copy with work stays an `unmerged` row until its
     /// branch is merged, and one with agent-file edits until they are carried.
     func scheduleSubagentCopyChecks(of copies: [WorkspaceModel]) {
-        guard let app else { return }
+        guard let app, !isClosed else { return }
         let live = app.liveClaudeSessions
         let keys = copies.compactMap { copy -> String? in
-            guard let marker = subagentMarker(of: copy),
+            guard let marker = subagentMarker(of: copy), !isOtherDrakkars(marker),
                 !app.subagentActivity.mayWork(in: marker, at: copy.path, liveSessions: live)
             else { return nil }
             return PathKey.normalized(copy.path)
@@ -400,11 +480,14 @@ extension ProjectStore {
     /// agent checked out there may be the user's.
     private func removeIfClean(_ copy: WorkspaceModel) async {
         guard let app, copy.availability == .present, tabs(for: copy).isEmpty, let marker = subagentMarker(of: copy),
-            copy.branch == marker.branch, let entry = inventoryEntry(of: copy),
+            copy.branch == marker.branch, !isOtherDrakkars(marker), let entry = inventoryEntry(of: copy), !holdsCopies(copy),
             !app.subagentActivity.mayWork(in: marker, at: copy.path, liveSessions: app.liveClaudeSessions)
         else { return }
         let git = services.git
-        let parent = marker.parent.map { URL(filePath: $0, directoryHint: .isDirectory) }
+        // The copy it was made in may be gone: then it goes by the workspace it is shown under.
+        let declared = marker.parent.map { URL(filePath: $0, directoryHint: .isDirectory) }
+        let parent = declared.flatMap { isListed($0) ? $0 : nil }
+            ?? agentWorktrees.first { $0.value.contains { $0 === copy } }?.key
         let parentRef = parent.map(countBase(of:)) ?? main.branch ?? "HEAD"
         let head: String
         do {
@@ -437,7 +520,7 @@ extension ProjectStore {
             // or it may be gone. `worktree remove` without `--force` still refuses new changes, and
             // `deleteBranch` keeps a branch that got new commits.
             guard !Task.isCancelled, busy.isEmpty, agentWorktrees.values.joined().contains(where: { $0 === copy }),
-                tabs(for: copy).isEmpty, subagentMarker(of: copy) == marker, copy.branch == marker.branch,
+                tabs(for: copy).isEmpty, !holdsCopies(copy), subagentMarker(of: copy) == marker, copy.branch == marker.branch,
                 status.branch == marker.branch,
                 !app.subagentActivity.mayWork(in: marker, at: copy.path, liveSessions: app.liveClaudeSessions)
             else { return }
@@ -452,11 +535,19 @@ extension ProjectStore {
         scheduleRefresh()
     }
 
+    /// True while a copy made from `copy` is listed: a subagent's own subagent made it, and the subagent
+    /// comes back to its copy once that one is done.
+    private func holdsCopies(_ copy: WorkspaceModel) -> Bool {
+        let key = PathKey.normalized(copy.path)
+        return subagentCopies().contains { $0.marker.parent.map { PathKey.normalized(URL(filePath: $0, directoryHint: .isDirectory)) } == key }
+    }
+
     /// Deletes the branch the hook made for a removed copy while its parent's branch still holds it.
     ///
     /// `-D`, so a squashed or cherry-picked branch goes too, but only while the branch is still at the
-    /// commit the copy had and ``hold(of:in:)`` still says so; otherwise it stays. No other branch is
-    /// ever deleted.
+    /// commit the copy had and ``hold(of:in:)`` still says so, or that commit is the base it was made
+    /// from: it adds nothing, even after the parent switched to a branch without it. Otherwise it stays.
+    /// No other branch is ever deleted.
     private func deleteBranch(of marker: DrakkarWorktreeMarker, removedAt head: String, parentRef: String) async {
         let git = services.git
         let root = project.root
@@ -468,7 +559,8 @@ extension ProjectStore {
                 Self.log.info("Kept the branch of a removed subagent's copy: it got new commits")
                 return
             }
-            guard try await hold(of: tip, in: parentRef).holdsAll else {
+            let held = try await tip == marker.base ? true : hold(of: tip, in: parentRef).holdsAll
+            guard held else {
                 Self.log.info("Kept the branch of a removed subagent's copy: its parent's branch lacks its commits")
                 return
             }

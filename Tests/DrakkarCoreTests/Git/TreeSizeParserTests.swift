@@ -13,4 +13,16 @@ struct TreeSizeParserTests {
         #expect(GitParser.treeSize("") == GitTreeSize(files: 0, bytes: 0))
         #expect(GitParser.treeSize("garbage\0") == GitTreeSize(files: 1, bytes: 0))
     }
+
+    @Test("ls-tree -z: only links count, not a folder, a file or a record of another shape")
+    func symbolicLinks() {
+        let output =
+            "120000 blob 3b18e512dba79e4c8300dd08aeb37f8e728b8dad\t.claude\0"
+            + "040000 tree 1f0a3b18e512dba79e4c8300dd08aeb37f8e728b\tdocs\0"
+            + "100644 blob 9e4c8300dd08aeb37f8e728b8dad3b18e512dba7\tCLAUDE.md\0"
+            + "120000 blob 9e4c8300dd08aeb37f8e728b8dad3b18e512dba7\tCLAUDE.local.md\0"
+            + "garbage\0120000 no tab\0"
+        #expect(GitParser.symbolicLinks(output) == [".claude", "CLAUDE.local.md"])
+        #expect(GitParser.symbolicLinks("").isEmpty)
+    }
 }

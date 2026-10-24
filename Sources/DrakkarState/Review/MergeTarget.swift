@@ -23,11 +23,17 @@ package nonisolated enum MergeRefusal: Sendable, Hashable {
     /// The parent workspace holds uncommitted changes. Its agent may be working there, so they are not
     /// put aside as the main checkout's are.
     case parentHasUncommittedChanges
+    /// The branch adds a symbolic link at an agent root, such as `.claude`, that the target does not
+    /// have: git would put it in place of the target's own ignored files there, which would be lost.
+    case addsAgentFileLink(path: String, target: String)
 
     /// The reason shown in the Merge dialog and its notice.
     package var reason: String {
         switch self {
         case .parentHasUncommittedChanges: "Parent has uncommitted changes — commit first"
+        case .addsAgentFileLink(let path, let target):
+            "The branch adds \(path) as a link — merging it would replace \(target)'s own \(path) and lose "
+                + "its files. Remove the link from the branch first"
         }
     }
 }

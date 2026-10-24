@@ -591,6 +591,7 @@ extension ProjectStore {
         guard pane.kind == .claude, pane.command != nil, pane.exit == nil else { return }
         // Its turn ended with the process: a deletion waiting for its Stop waits no more.
         review?.dropDeferredDelete(of: pane.agentID)
+        app?.endSubagentSessions(of: [pane])
         let before = pane.displayStatus
         pane.exit = PaneExit(code: code, date: Date())
         pane.lastActivity = pane.exit?.date
@@ -634,6 +635,7 @@ extension ProjectStore {
     /// goodbye (killed, crashed), so the pane is a shell again.
     package func commandFinished(in pane: PaneModel) {
         guard pane.isInShell, pane.retirement == nil else { return }
+        app?.endSubagentSessions(of: [pane])
         pane.leaveShell()
         app?.scheduleSave()
     }

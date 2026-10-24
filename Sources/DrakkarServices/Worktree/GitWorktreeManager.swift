@@ -696,6 +696,8 @@ package struct GitWorktreeManager: WorktreeManager {
             // Subagents' copies live in `<root>/<repo key>/agents` even before the folder exists.
             used.insert(WorktreeLocation.agentsFolder)
             folders.append(layout.workspacesFolder(project: project))
+            // A new workspace would take the copies an earlier one of the name left in its agents' folder.
+            used.formUnion(Self.agentsFoldersWithCopies(in: layout.workspacesFolder(project: project)))
             // One number per task: `DRAKKAR_WORKSPACE_INDEX` keeps ports apart across linked workspaces too.
             folders.append(root.appending(path: WorktreeLocation.linksFolder, directoryHint: .isDirectory))
         }
@@ -715,6 +717,17 @@ package struct GitWorktreeManager: WorktreeManager {
             }
         }
         return used
+    }
+
+    /// The names of the folders under `<workspaces>/agents` that hold anything but Finder's files.
+    private static func agentsFoldersWithCopies(in workspaces: URL) -> [String] {
+        let agents = workspaces.appending(path: WorktreeLocation.agentsFolder, directoryHint: .isDirectory)
+        let files = FileManager.default
+        let names = (try? files.contentsOfDirectory(atPath: agents.path(percentEncoded: false))) ?? []
+        return names.filter { name in
+            let entries = try? files.contentsOfDirectory(atPath: agents.appending(path: name).path(percentEncoded: false))
+            return entries?.contains { $0 != ".DS_Store" } ?? false
+        }
     }
 
     /// Adds `/<folder>/` to `info/exclude`: in-repository worktrees would otherwise show up as

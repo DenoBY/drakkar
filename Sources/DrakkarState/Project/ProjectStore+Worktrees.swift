@@ -298,7 +298,8 @@ extension ProjectStore {
 
     /// Returns the path of the copy an agent's copy is shown under: the main checkout or a workspace.
     ///
-    /// A copy nested in another agent's copy goes up to that copy's parent.
+    /// A copy nested in another agent's copy goes up to that copy's parent, or straight to the root its
+    /// marker names: the copy it was made in may be gone.
     private func displayParent(
         of entry: ClassifiedWorktree,
         in inventory: Inventory,
@@ -307,6 +308,10 @@ extension ProjectStore {
         let mainKeys = Set(
             [project.root, inventory.entries.first?.worktree.path].compactMap(\.self).map(PathKey.normalized)
         )
+        if let root = entry.marker?.root.map({ PathKey.normalized(URL(filePath: $0, directoryHint: .isDirectory)) }) {
+            if mainKeys.contains(root) { return main.path }
+            if let workspace = workspaces.first(where: { PathKey.normalized($0.path) == root }) { return workspace.path }
+        }
         var parent = entry.parent
         // Bounded: the parents come from paths and markers, a loop must not hang the refresh.
         for _ in 0..<inventory.entries.count {
@@ -730,13 +735,25 @@ extension ProjectStore {
     /// In a workspace, its name, its `ws-N` number and its block of ports, which keep databases and
     /// servers of workspaces apart; in a linked workspace, also the paths of the other repositories'
     /// worktrees. In a workspace and the main checkout, also where the `worktree-create` hook puts its
-    /// subagents' copies.
+    /// subagents' copies; in an agent's copy, only that, as its workspace has it.
     func workspaceEnvironment(of tab: TabModel) -> [String: String] {
+        guard let owner = copyOwner(of: tab.workspacePath) else { return environment(at: tab.workspacePath) }
+        return environment(at: owner).filter { $0.key == WorkspaceEnvironment.agentWorktrees }
+    }
+
+    /// The main checkout or workspace the agent's copy at `folder` is shown under; `nil` for a folder
+    /// that is no agent's copy.
+    func copyOwner(of folder: URL) -> URL? {
+        let key = PathKey.normalized(folder)
+        return agentWorktrees.first { $0.value.contains { PathKey.normalized($0.path) == key } }?.key
+    }
+
+    private func environment(at folder: URL) -> [String: String] {
         var own: [String: String] = [:]
         let agentsName: String?
-        if tab.workspacePath == main.path {
+        if folder == main.path {
             agentsName = WorktreeLocation.mainAgentsName
-        } else if let workspace = workspaces.first(where: { $0.path == tab.workspacePath }) {
+        } else if let workspace = workspaces.first(where: { $0.path == folder }) {
             if let link = app?.link(of: workspace) {
                 own = link.environment(at: workspace.path)
             } else if workspace.isWorkspace {
