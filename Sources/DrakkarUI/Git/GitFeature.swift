@@ -243,7 +243,7 @@ package final class GitFeature {
     ///   - project: The project pushed from.
     ///   - copy: The copy whose branch is pushed; the main checkout when `nil`.
     ///   - force: Pushes with `--force-with-lease`, after an amend of a pushed commit.
-    /// - Returns: The window's model once it is shown and loading, `nil` when it was not shown.
+    /// - Returns: The window's model once it is shown, loaded or still loading, `nil` when it was not shown.
     @discardableResult
     package func showPush(_ project: ProjectStore, copy: WorkspaceModel? = nil, force: Bool = false) async -> PushStore?
     {
@@ -256,6 +256,8 @@ package final class GitFeature {
             force: force,
             updateMode: state.updateMode
         )
+        // Made once the commits are read: shown before, it would grow as they came in.
+        await DialogOpening.wait(for: Task { await store.load() })
         weak var shown: DialogView?
         let close = { [weak self, weak project] in
             shown?.close()
@@ -281,7 +283,6 @@ package final class GitFeature {
         )
         shown = dialog
         guard present(dialog, for: project, focus: focus) else { return nil }
-        Task { await store.load() }
         return store
     }
 
@@ -312,12 +313,14 @@ package final class GitFeature {
         focusDialog(dialog, focus: nil, in: window)
     }
 
-    /// Opens Update project; resolves to its model once it is shown and fetching.
+    /// Opens Update project; resolves to its model once it is shown, fetched or still fetching.
     @discardableResult
     package func showUpdate(_ project: ProjectStore) async -> UpdateStore? {
         let state = state(of: project)
         guard project.repository.isGit, !state.isPresenting else { return nil }
         let store = UpdateStore(project: project, details: services.details, mode: state.updateMode)
+        // Made once a quick fetch is done: shown before, it would grow by the note on uncommitted changes.
+        await DialogOpening.wait(for: Task { await store.load() })
         weak var shown: DialogView?
         let close = { [weak self, weak project] in
             shown?.close()
@@ -338,7 +341,6 @@ package final class GitFeature {
         )
         shown = dialog
         guard present(dialog, for: project) else { return nil }
-        Task { await store.load() }
         return store
     }
 

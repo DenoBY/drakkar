@@ -42,6 +42,8 @@ enum UpdateDialog {
             update.toolTip = store.operation == nil ? nil : OperationText.updateHint
             dialog?.bodyDidResize()
         }
+        // The body rendered before it had this: a store read already shows on Update at once.
+        body.onRender?()
         return dialog
     }
 }
