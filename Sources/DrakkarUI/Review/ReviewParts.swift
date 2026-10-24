@@ -210,13 +210,24 @@ package final class ReviewCompareSwitch: Surface {
         return NSSize(width: width, height: ReviewMetrics.compareHeight + inset * 2)
     }
 
+    /// The narrowest the switch gets in a narrow header: both sides stay, their words down to `…`.
+    package var minimumWidth: CGFloat {
+        let inset = ReviewMetrics.modePadding + 1
+        return uncommitted.minimumWidth + DesignTokens.Space.s2 + base.minimumWidth + inset * 2
+    }
+
+    /// Narrower than it wants to be, the base gives up room first, then Uncommitted.
     override package func layout() {
         super.layout()
         let inset = ReviewMetrics.modePadding + 1
         let height = ReviewMetrics.compareHeight
-        uncommitted.frame = NSRect(x: inset, y: inset, width: uncommitted.fittingWidth, height: height)
+        let room = bounds.width - inset * 2 - DesignTokens.Space.s2
+        let excess = max(0, uncommitted.fittingWidth + base.fittingWidth - room)
+        let baseWidth = max(base.minimumWidth, base.fittingWidth - excess)
+        let uncommittedWidth = max(uncommitted.minimumWidth, min(uncommitted.fittingWidth, room - baseWidth))
+        uncommitted.frame = NSRect(x: inset, y: inset, width: uncommittedWidth, height: height)
         let baseX = uncommitted.frame.maxX + DesignTokens.Space.s2
-        base.frame = NSRect(x: baseX, y: inset, width: base.fittingWidth, height: height)
+        base.frame = NSRect(x: baseX, y: inset, width: baseWidth, height: height)
     }
 
     /// A side of the switch: its words, and for "vs" the base in mono and a chevron.
@@ -267,26 +278,49 @@ package final class ReviewCompareSwitch: Surface {
         }
 
         var fittingWidth: CGFloat {
-            let left = ReviewMetrics.modeSegmentPadding
-            guard let base else { return left * 2 + title.fittingWidth }
-            return left + title.fittingWidth + base.fittingWidth + noteWidth + DesignTokens.Space.s6
-                + ReviewMetrics.compareChevron + ReviewMetrics.compareBaseRight
+            chrome + (base.map { $0.fittingWidth + noteWidth } ?? title.fittingWidth)
         }
 
+        /// Uncommitted down to `…`; the "vs" side keeps `vs` and the chevron, the base down to `…`.
+        var minimumWidth: CGFloat {
+            chrome + Self.ellipsisWidth(of: base ?? title)
+        }
+
+        /// Everything but the words that shorten: the paddings, and for "vs" its title and chevron.
+        private var chrome: CGFloat {
+            let left = ReviewMetrics.modeSegmentPadding
+            guard base != nil else { return left * 2 }
+            return left + title.fittingWidth + DesignTokens.Space.s6 + ReviewMetrics.compareChevron
+                + ReviewMetrics.compareBaseRight
+        }
+
+        private static func ellipsisWidth(of label: TextLabel) -> CGFloat {
+            let attributes: [NSAttributedString.Key: Any] = label.font.map { [.font: $0] } ?? [:]
+            return ceil(NSAttributedString(string: "…", attributes: attributes).size().width) + 4
+        }
+
+        /// Narrower than it wants to be, the note goes and the words shorten with `…`.
         override func layout() {
             super.layout()
+            let room = max(0, bounds.width - chrome)
             var x = ReviewMetrics.modeSegmentPadding
+            guard let base, let chevron else {
+                place(title, x: x, height: bounds.height, width: min(title.fittingWidth, room))
+                return
+            }
             place(title, x: x, height: bounds.height, width: title.fittingWidth)
             x += title.fittingWidth
-            guard let base, let chevron else { return }
-            place(base, x: x, height: bounds.height, width: base.fittingWidth)
-            x += base.fittingWidth
-            if !note.isHidden {
+            let baseWidth = min(base.fittingWidth, room)
+            place(base, x: x, height: bounds.height, width: baseWidth)
+            x += baseWidth
+            let showsNote = !note.isHidden && room >= base.fittingWidth + noteWidth
+            if showsNote {
                 place(note, x: x + DesignTokens.Space.s6, height: bounds.height, width: note.fittingWidth)
-                x += noteWidth
+            } else {
+                note.frame = .zero
             }
-            x += DesignTokens.Space.s6
-            place(chevron, x: x, height: bounds.height)
+            let chevronX = bounds.width - ReviewMetrics.compareBaseRight - ReviewMetrics.compareChevron
+            place(chevron, x: chevronX, height: bounds.height)
         }
 
         override func mouseDown(with event: NSEvent) {
@@ -371,7 +405,8 @@ final class DottedLink: NSView {
         let line = NSBezierPath()
         let y = bounds.height - 0.5
         line.move(to: NSPoint(x: 0, y: y))
-        line.line(to: NSPoint(x: label.fittingWidth - DesignTokens.Space.s4, y: y))
+        // Under the text only, a shortened one too.
+        line.line(to: NSPoint(x: min(label.fittingWidth, bounds.width) - DesignTokens.Space.s4, y: y))
         line.setLineDash(ReviewMetrics.linkDash, count: ReviewMetrics.linkDash.count, phase: 0)
         line.lineWidth = 1
         label.color.nsColor.setStroke()

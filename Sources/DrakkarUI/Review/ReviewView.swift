@@ -856,6 +856,8 @@ private final class ReviewHeader: Surface {
     private let pullRequest = PullRequestChip()
     private let stats = TextLabel("", font: ReviewType.mono12, color: Theme.Color.textMuted)
     private var pullRequestURL: URL?
+    /// The parts left of the view switch that `show` asks for; `layout` hides what does not fit.
+    private var shown: Set<ObjectIdentifier> = []
 
     init() {
         super.init(background: Theme.Color.surfaceChrome)
@@ -933,6 +935,7 @@ private final class ReviewHeader: Surface {
             pullRequest.isHidden = true
             pullRequestURL = nil
         }
+        shown = Set(leftViews.filter { !$0.isHidden }.map(ObjectIdentifier.init))
         needsLayout = true
     }
 
@@ -970,41 +973,12 @@ private final class ReviewHeader: Surface {
         status.label.color = primaryStatus == .needsYou ? Theme.Color.statusWaiting : Theme.Color.textBody
     }
 
+    /// The view switch stays whole on the right; the parts on its left end before it, giving up room as
+    /// ``ReviewHeaderFit`` plans.
     override func layout() {
         super.layout()
         let gap = ReviewMetrics.headerGap
         let height = bounds.height
-        var x = DesignTokens.Space.s16
-        if !dot.isHidden {
-            place(dot, x: x, height: height)
-            x += Metrics.dotLarge + DesignTokens.Space.s8
-        }
-        place(name, x: x, height: height, width: name.fittingWidth)
-        x += name.fittingWidth + gap
-        if !linkChip.isHidden {
-            x -= gap - LinkChipMetrics.nameGap
-            let chipWidth = linkChip.fittingWidth
-            linkChip.frame = NSRect(
-                x: x,
-                y: (height - LinkChipMetrics.height) / 2,
-                width: chipWidth,
-                height: LinkChipMetrics.height
-            )
-            x += chipWidth + gap
-        }
-        if !parent.isHidden {
-            x -= gap - DesignTokens.Space.s6
-            place(parent, x: x, height: height, width: parent.fittingWidth)
-            x += parent.fittingWidth + gap
-        }
-        for view in [compare, pullRequest] as [NSView] where !view.isHidden {
-            place(view, x: x, height: height)
-            x += view.fittingSize.width + gap
-        }
-        if !stats.isHidden {
-            place(stats, x: x, height: height, width: stats.fittingWidth)
-            x += stats.fittingWidth + gap
-        }
         let modesSize = modes.fittingSize
         let modesX = bounds.width - DesignTokens.Space.s16 - modesSize.width
         modes.frame = NSRect(
@@ -1013,16 +987,75 @@ private final class ReviewHeader: Surface {
             width: modesSize.width,
             height: modesSize.height
         )
-        for link in [commits, alsoIn, status] where !link.isHidden {
-            let size = link.fittingSize
-            link.frame = NSRect(
-                x: x,
-                y: (height - size.height) / 2 + 1,
-                width: min(size.width, max(0, modesX - gap - x)),
-                height: size.height
-            )
-            x += size.width + gap
+        var x = DesignTokens.Space.s16
+        // Without a file shown there is no view switch: the left side has the whole header.
+        let end = modes.isHidden ? bounds.width - DesignTokens.Space.s16 : modesX - gap
+        let parts = leftParts()
+        let widths = ReviewHeaderFit.plan(budget: end - x, parts: parts.map(\.1))
+        var placedAny = false
+        for ((view, part), width) in zip(parts, widths) {
+            view.isHidden = width == nil
+            if view === name { dot.isHidden = width == nil || !shown.contains(ObjectIdentifier(dot)) }
+            guard var width else { continue }
+            if placedAny { x += part.gap }
+            placedAny = true
+            if view === name, !dot.isHidden {
+                place(dot, x: x, height: height)
+                x += Self.dotLead
+                width -= Self.dotLead
+            }
+            if view === linkChip {
+                view.frame = NSRect(
+                    x: x,
+                    y: (height - LinkChipMetrics.height) / 2,
+                    width: width,
+                    height: LinkChipMetrics.height
+                )
+            } else if view is DottedLink {
+                let linkHeight = view.fittingSize.height
+                view.frame = NSRect(x: x, y: (height - linkHeight) / 2 + 1, width: width, height: linkHeight)
+            } else {
+                place(view, x: x, height: height, width: width)
+            }
+            x += width
         }
+        // A shortened name is whole in its tooltip.
+        name.toolTip = name.frame.width < name.fittingWidth ? name.stringValue : nil
+        parent.toolTip = parent.frame.width < parent.fittingWidth ? parent.stringValue : nil
+    }
+
+    /// The dot before the name and the space after it.
+    private static let dotLead = Metrics.dotLarge + DesignTokens.Space.s8
+
+    /// Everything left of the view switch from the left, the dot and the name first.
+    private var leftViews: [NSView] {
+        [dot, name, linkChip, parent, compare, pullRequest, stats, commits, alsoIn, status]
+    }
+
+    /// The shown parts left of the view switch, as wide as they want to be, and how each gives up room:
+    /// the links first from the end, then the counts and the PR chip, the parent and the link chip, the
+    /// name with its dot, which the target chip of the sidebar repeats; the compare switch, a control,
+    /// shortens its words last.
+    private func leftParts() -> [(NSView, ReviewHeaderFit.Part)] {
+        typealias Part = ReviewHeaderFit.Part
+        let gap = ReviewMetrics.headerGap
+        let text = ReviewHeaderFit.Give.shortensThenGoes(to: ReviewHeaderFit.textMinimum)
+        let lead = shown.contains(ObjectIdentifier(dot)) ? Self.dotLead : 0
+        let all: [(NSView, Part)] = [
+            (name, Part(width: lead + name.fittingWidth, gap: 0, gives: text, rank: 3)),
+            (linkChip, Part(width: linkChip.fittingWidth, gap: LinkChipMetrics.nameGap, gives: .goes, rank: 2)),
+            (parent, Part(width: parent.fittingWidth, gap: DesignTokens.Space.s6, gives: text, rank: 2)),
+            (
+                compare,
+                Part(width: compare.fittingSize.width, gap: gap, gives: .shortens(to: compare.minimumWidth), rank: 4)
+            ),
+            (pullRequest, Part(width: pullRequest.fittingSize.width, gap: gap, gives: .goes, rank: 1)),
+            (stats, Part(width: stats.fittingWidth, gap: gap, gives: .goes, rank: 1)),
+            (commits, Part(width: commits.fittingSize.width, gap: gap, gives: text, rank: 0)),
+            (alsoIn, Part(width: alsoIn.fittingSize.width, gap: gap, gives: text, rank: 0)),
+            (status, Part(width: status.fittingSize.width, gap: gap, gives: text, rank: 0)),
+        ]
+        return all.filter { $0.0 === name || shown.contains(ObjectIdentifier($0.0)) }
     }
 }
 
