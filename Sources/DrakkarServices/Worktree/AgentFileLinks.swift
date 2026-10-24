@@ -9,8 +9,8 @@ import DrakkarCore
 /// the links only.
 ///
 /// A link git sees would be committed by a `git add -A` in the copy, and merging that commit replaces the
-/// parent's ignored folder with the link, losing what it held. So a root gets a link only when the
-/// project's own ignore rules hide the link itself (`.claude` or `/.claude`, not the folder-only
+/// parent's ignored folder with the link, losing what it held. So a root gets a link only when git's
+/// ignore rules in the copy hide the link itself (`.claude` or `/.claude`, not the folder-only
 /// `.claude/`); Drakkar writes no `info/exclude` line for it. Without a link the copy has no such root, as
 /// in plain Claude Code.
 enum AgentFileLinks {

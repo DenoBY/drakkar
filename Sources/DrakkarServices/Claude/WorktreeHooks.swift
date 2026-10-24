@@ -7,8 +7,8 @@ import Foundation
 /// `worktree-create` replaces Claude Code's own `git worktree add`: it adds the copy under
 /// `DRAKKAR_AGENT_WORKTREES` on `drakkar/<name>` from the workspace HEAD and leaves a marker with
 /// `createdBy: subagent` in its gitdir, so the inventory shows it under its workspace. It links the
-/// ignored `CLAUDE.md` and `.claude/` of the checkout it is made from (``AgentFileLinks``), so the
-/// subagent's edits of them land there. A new copy, not a reused one, then gets the project's copy list
+/// agent roots of the checkout it is made from whose link git ignores in the copy (``AgentFileLinks``),
+/// so the subagent's edits of them land there. A new copy, not a reused one, then gets the project's copy list
 /// from that checkout: the script posts its path to Drakkar's `POST /copy` (``LocalHookServer``) with the
 /// token on a curl config, never in the argument list, and waits up to `HookServerTiming.copyDeadline`;
 /// without Drakkar it goes without them. Without the variable, or when that fails, it falls back to

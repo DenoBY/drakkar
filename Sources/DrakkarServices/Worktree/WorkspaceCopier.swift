@@ -88,7 +88,7 @@ struct WorkspaceCopier: Sendable {
 
     /// Leaves out the paths under an agent root git ignores: ``AgentFileCopies`` gives a workspace its
     /// own copy of those, and brings its edits back on merge, which a copy made here would not; an agent
-    /// copy links to its parent's (``AgentFileLinks``).
+    /// copy links to its parent's (``AgentFileLinks``) or, where git would see the link, has none.
     ///
     /// A root's folder left out whole still brings the paths inside it the agent files never carry,
     /// such as `.claude/settings.local.json`: they are a workspace's own and only this copy makes them.
