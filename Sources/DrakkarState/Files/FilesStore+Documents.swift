@@ -392,10 +392,14 @@ extension FilesStore {
     func refreshChanges(_ document: EditorDocument) async {
         guard let project, project.repository.isGit else { return }
         let read = document.changeBaseReads.start()
+        // Taken with every read, the one at open too: a tree refresh that comes after it has
+        // nothing to read again, whichever of the two ran first.
+        let commits = changeBaseCommits(of: document)
         let base = await changeBase(of: document, in: project)
         // A newer read started while git ran; its base wins.
         guard document.changeBaseReads.isNewest(read) else { return }
         document.changeBase = base
+        document.changeBaseCommits = commits
         document.changesTask?.cancel()
         await updateChanges(document)
     }
