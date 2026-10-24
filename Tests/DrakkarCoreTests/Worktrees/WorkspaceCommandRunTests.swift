@@ -49,6 +49,6 @@ struct WorkspaceCommandRunTests {
     func guide() {
         #expect(WorkspaceSetupGuide.request.hasSuffix("\n\n" + WorkspaceSetupGuide.rules))
         #expect(WorkspaceSetupGuide.request.hasPrefix("Set up Drakkar workspaces for this project."))
-        #expect(WorkspaceSetupGuide.rules.hasPrefix("Copy\n- Put dependency folders"))
+        #expect(WorkspaceSetupGuide.rules.hasPrefix("Copy\n- Each entry of \"copy\" has a mode."))
     }
 }

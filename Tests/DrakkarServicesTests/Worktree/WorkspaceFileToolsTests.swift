@@ -64,20 +64,21 @@ struct WorkspaceFileToolsTests {
         try await WorktreeMarkerStore(git: TempRepository.client).write(marker, in: copy)
     }
 
-    @Test("The agent roots on disk that git ignores are named; an unignored or missing one is not")
-    func ignoredAgentRoots() async throws {
+    @Test("The paths git ignores are named, nested ones too; a tracked, unignored or folder-only missing one is not")
+    func ignoredPaths() async throws {
         let repo = try await TempRepository()
-        try repo.write(".gitignore", "CLAUDE.md\n.claude/\n")
+        try repo.write(".gitignore", "CLAUDE.md\n.claude/\ndocs/private/\n")
+        try repo.write("docs/readme.md", "readme\n")
         try await repo.commitAll("init")
-        #expect(await tools.ignoredAgentRoots(in: repo.url) == [])
+        let asked = ["CLAUDE.md", ".claude", "CLAUDE.local.md", "docs/private", "docs/readme.md"]
+        // A folder-only rule matches no folder that is not there yet.
+        #expect(await tools.ignoredPaths(asked, in: repo.url) == ["CLAUDE.md"])
 
-        try repo.write("CLAUDE.md", "rules\n")
         try repo.write(".claude/skills/build/SKILL.md", "skill\n")
+        try repo.write("docs/private/notes.md", "notes\n")
         try repo.write("CLAUDE.local.md", "mine\n")
-        #expect(await tools.ignoredAgentRoots(in: repo.url) == ["CLAUDE.md", ".claude"])
-
-        try repo.write(".gitignore", "CLAUDE.md\n.claude/\nCLAUDE.local.md\n")
-        #expect(await tools.ignoredAgentRoots(in: repo.url) == ["CLAUDE.md", ".claude", "CLAUDE.local.md"])
+        #expect(await tools.ignoredPaths(asked, in: repo.url) == ["CLAUDE.md", ".claude", "docs/private"])
+        #expect(await tools.ignoredPaths([], in: repo.url) == [])
     }
 
     @Test("Ignored folders the copy list misses are named as on disk, sized without following links")
@@ -260,5 +261,55 @@ struct WorkspaceFileToolsTests {
         for folder in [unmarked, workspace, copy, forged, plain] {
             #expect(!repo.exists(".env", in: folder))
         }
+    }
+
+    @Test("When the synced files cannot be linked, the copy gets nothing and says so: the hook links them")
+    func linksFailed() async throws {
+        let repo = try await project()
+        try repo.write(".gitignore", "vendor/\nnode_modules/\n.env\nCLAUDE.md\n.claude\n")
+        try await repo.commitAll("ignore")
+        try repo.write("CLAUDE.md", "rules\n")
+        try repo.write(".claude/settings.local.json", "{}\n")
+        let copy = try await worktree("agent-1", of: repo)
+        try await markCopy(copy, parent: repo.url, of: repo)
+        let tools = LocalWorkspaceFileTools(runner: NoShellRunner(TempRepository.runner))
+
+        for reused in [false, true] {
+            await #expect(throws: WorktreeError.syncedFilesNotLinked(copy)) {
+                try await tools.copyIntoAgentCopy(
+                    AgentCopyFiles(
+                        copy: copy,
+                        project: repo.url,
+                        patterns: [".env", ".claude/settings.local.json"],
+                        synced: AgentFileSet.claude.roots,
+                        reused: reused
+                    )
+                )
+            }
+        }
+        // Room left for the hook's links: nothing at the roots, nothing copied.
+        for path in ["CLAUDE.md", ".claude", ".env"] {
+            #expect(!repo.exists(path, in: copy), "\(path)")
+        }
+    }
+}
+
+/// Runs every program but `/bin/sh`, which never starts.
+final class NoShellRunner: ProcessRunner {
+    private let inner: any ProcessRunner
+
+    init(_ inner: any ProcessRunner) {
+        self.inner = inner
+    }
+
+    func run(_ request: ProcessRequest) async throws -> ProcessResult {
+        guard request.executable != "/bin/sh" else {
+            throw ProcessError.launchFailed(executable: request.executable, reason: "not started")
+        }
+        return try await inner.run(request)
+    }
+
+    func stream(_ request: ProcessRequest) -> AsyncThrowingStream<ProcessEvent, any Error> {
+        inner.stream(request)
     }
 }

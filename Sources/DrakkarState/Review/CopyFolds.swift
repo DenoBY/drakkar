@@ -1,4 +1,4 @@
-/// Whether a folding group of each working copy is open, while Drakkar runs: UNVERSIONED, AGENT FILES.
+/// Whether a folding group of each working copy is open, while Drakkar runs: UNVERSIONED, SYNCED FILES.
 ///
 /// Review and the Commit window each keep their own, one per group. Nothing is saved: a group left open
 /// would bring back the wall of files on the next launch, which the group is there to fold away.

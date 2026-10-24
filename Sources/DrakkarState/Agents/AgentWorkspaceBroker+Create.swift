@@ -83,7 +83,7 @@ extension AgentWorkspaceBroker {
         app?.showNotSetUp(project, agent: agent, made: made, notCopied: notCopied)
         let missing = notCopied.isEmpty ? "" : "; not copied: \(NotCopiedEntry.list(notCopied))"
         return "Workspaces of \(project.project.name) aren't set up: "
-            + "they get only the branch and agent files\(missing). "
+            + "they get only the branch and synced files\(missing). "
             + "The user sets them up in Drakkar's Workspace settings, or asks you to with save_workspace_settings."
     }
 

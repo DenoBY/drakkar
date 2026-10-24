@@ -39,7 +39,7 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
     var onUnversionedFold: ((Bool) -> Void)?
     /// ↑ on the first row or ↓ on the last: the owner may move the keyboard to the row past that edge.
     var onPastEdge: ((TreeEdge) -> Void)?
-    /// Whether a folder row shows how many changed files are in it; AGENT FILES does not.
+    /// Whether a folder row shows how many changed files are in it; SYNCED FILES does not.
     var countsFolderFiles = true
     /// Keys (``ReviewTreeRow/key``) of the closed folders.
     private var collapsed: Set<String> = []

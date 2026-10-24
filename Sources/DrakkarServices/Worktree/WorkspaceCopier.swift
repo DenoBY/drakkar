@@ -27,13 +27,14 @@ struct WorkspaceCopier: Sendable {
     /// A folder holding a `.git` entry (a nested repository, an agent's worktree) is never copied,
     /// even inside a matched folder such as `.claude/`: it is listed in the failures with
     /// ``nestedRepositoryReason``. A path the workspace already has, or has under a link (such as an agent
-    /// copy's link to its parent's `.claude`), is left alone. What the agent files bring
-    /// (``withoutAgentFiles(_:in:)``) is left to them.
+    /// copy's link to its parent's `.claude`), is left alone. What the synced roots bring
+    /// (``withoutSynced(_:roots:in:)``) is left to them.
     ///
     /// - Parameters:
     ///   - patterns: Patterns relative to the project root.
     ///   - project: Root of the main checkout.
     ///   - workspace: The new worktree.
+    ///   - synced: The roots synced into it (``WorkspaceCopyList/syncedRoots``), normalized.
     ///   - progress: Called at most every 100 ms and once at the end.
     /// - Returns: What was copied and what failed; cancellation stops the copy early.
     @concurrent
@@ -41,6 +42,7 @@ struct WorkspaceCopier: Sendable {
         _ patterns: [String],
         from project: URL,
         to workspace: URL,
+        synced: [String] = [],
         progress: (@Sendable (CopyProgress) -> Void)?
     ) async -> Result {
         guard !patterns.isEmpty else {
@@ -54,7 +56,7 @@ struct WorkspaceCopier: Sendable {
             return Result(failures: [FailedCopy(path: patterns.joined(separator: ", "), reason: reason)])
         }
         let tally = CopyTally(root: project, report: progress)
-        for path in await withoutAgentFiles(paths, in: project) {
+        for path in await withoutSynced(paths, roots: synced, in: project) {
             if Task.isCancelled {
                 break
             }
@@ -86,35 +88,38 @@ struct WorkspaceCopier: Sendable {
         return Self.wholeEntries(GitParser.paths(result.stdoutText))
     }
 
-    /// Leaves out the paths under an agent root git ignores: ``AgentFileCopies`` gives a workspace its
+    /// Leaves out the paths inside a synced root git ignores: ``AgentFileCopies`` gives a workspace its
     /// own copy of those, and brings its edits back on merge, which a copy made here would not; an agent
-    /// copy links to its parent's (``AgentFileLinks``) or, where git would see the link, has none.
+    /// copy links to its parent's (``AgentFileLinks``).
     ///
-    /// A root's folder left out whole still brings the paths inside it the agent files never carry,
-    /// such as `.claude/settings.local.json`: they are a workspace's own and only this copy makes them.
-    /// In an agent copy their path goes through the link, so the copy skips them and the copy reads the
-    /// parent's. When git cannot tell what it ignores, every path stays.
+    /// The paths a sync never carries (``AgentFileSet/neverCarried``), such as `.claude/settings.local.json`,
+    /// stay, and a folder left out whole still brings those inside it: they are a workspace's own and only
+    /// this copy makes them. In an agent copy their path goes through the link, so the copy skips them and
+    /// the copy reads the parent's. When git cannot tell what it ignores, every path stays.
     ///
     /// - Parameters:
     ///   - paths: Untracked paths of the main checkout; a folder ends with `/`.
+    ///   - roots: The synced roots, normalized.
     ///   - project: Root of the main checkout.
     /// - Returns: The paths to copy, in order.
-    private func withoutAgentFiles(_ paths: [String], in project: URL) async -> [String] {
-        let owners = paths.map { path in
-            AgentFileSet.all.lazy.compactMap { files in files.agentRoot(ofPattern: path).map { (files, $0) } }.first
+    private func withoutSynced(_ paths: [String], roots: [String], in project: URL) async -> [String] {
+        let neverCarried = AgentFileSet.all.flatMap(\.neverCarried)
+        let owners = paths.map { path -> String? in
+            guard !neverCarried.contains(where: { WorkspaceCopyList.path(path, isIn: $0) }) else { return nil }
+            return roots.first { WorkspaceCopyList.path(path, isIn: $0) }
         }
-        let roots = Set(owners.compactMap { $0?.1 })
-        guard !roots.isEmpty, let ignored = try? await ignored(roots.sorted(), in: project) else {
+        let owning = Set(owners.compactMap(\.self))
+        guard !owning.isEmpty, let ignored = try? await ignored(owning.sorted(), in: project) else {
             return paths
         }
         var kept: [String] = []
         for (path, owner) in zip(paths, owners) {
-            guard let (files, root) = owner, ignored.contains(root) else {
+            guard let owner, ignored.contains(owner) else {
                 kept.append(path)
                 continue
             }
             guard path.hasSuffix("/") else { continue }
-            kept += files.neverCarried.filter { inside in
+            kept += neverCarried.filter { inside in
                 var info = stat()
                 return inside.hasPrefix(path)
                     && lstat(project.appending(path: inside).path(percentEncoded: false), &info) == 0

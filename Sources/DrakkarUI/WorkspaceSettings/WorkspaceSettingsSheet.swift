@@ -67,7 +67,7 @@ final class WorkspaceSettingsSheet {
         // A copy of the content that does not scroll tells the height it wants; reading the form here
         // makes the loop run again when a line or a pattern is added.
         _ = (
-            form.setup, form.teardown, form.copy, form.snapshot, form.matches, form.agentRoots,
+            form.setup, form.teardown, form.copyRows, form.suggestions, form.snapshot,
             form.languageServersAllowed, form.drakkarFolder, form.sharing, form.failedTeardowns
         )
         let ideal = NSHostingView(rootView: view(scrolls: false)).fittingSize.height.rounded(.up)

@@ -40,11 +40,19 @@ struct SetupAssistantPromptTests {
         #expect(prompt.contains("Setup may still run the install to catch up with the lock file."))
     }
 
-    @Test("The request keeps .claude/settings.local.json in copy: Drakkar's agent files leave it out")
+    @Test("The request keeps .claude/settings.local.json copied: a synced .claude/ never brings it")
     func settingsLocalInCopy() {
-        #expect(prompt.contains("Keep .claude/settings.local.json in \"copy\""))
-        #expect(prompt.contains("Drakkar brings CLAUDE.md and .claude/ itself, but not this file."))
+        #expect(prompt.contains("Keep .claude/settings.local.json in \"copy\", copied"))
+        #expect(prompt.contains("a synced .claude/ never brings it."))
         #expect(AgentFileSet.claude.neverCarried.contains(".claude/settings.local.json"))
+    }
+
+    @Test("The request says how to choose copied or synced, that only git-ignored paths sync, and leaves presets")
+    func modes() {
+        #expect(prompt.contains("Each entry of \"copy\" has a mode. Copied (a plain string, the default)"))
+        #expect(prompt.contains(#"Synced ({"path": "notes/", "mode": "synced"})"#))
+        #expect(prompt.contains("Only one path git ignores can be synced, not a pattern."))
+        #expect(prompt.contains("CLAUDE.md, .claude/ and CLAUDE.local.md are synced already: leave them unless"))
     }
 
     @Test("The request ends with the settings the project has now, as JSON")
@@ -57,6 +65,12 @@ struct SetupAssistantPromptTests {
         #expect(object["setup"] as? String == "npm ci")
         #expect(object["teardown"] is NSNull)
         #expect(object["copy"] as? [String] == [".env*", "vendor/"])
+
+        var synced = Self.settings(setup: nil, copy: [".env*"])
+        synced.sync = ["notes"]
+        let withSync = SetupAssistant.prompt(current: synced)
+        let expected = #"{"copy":[".env*",{"mode":"synced","path":"notes"}],"setup":null,"teardown":null}"#
+        #expect(withSync.hasSuffix(expected))
     }
 
     @Test("The request shares the main checkout's services and gives each workspace its own data stores")

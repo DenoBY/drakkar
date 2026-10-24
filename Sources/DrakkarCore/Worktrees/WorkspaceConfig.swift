@@ -9,22 +9,37 @@ package struct WorkspaceConfig: Sendable, Hashable, Codable {
     package var teardown: String?
     /// Paths and globs relative to the repository root, copied from the main checkout.
     package var copy: [String]?
+    /// Paths relative to the repository root synced into workspaces (``CopyMode/synced``); `nil` in a
+    /// file written before lines had modes (``WorkspaceCopyList/init(stored:sync:removedPresets:)``).
+    package var sync: [String]?
+    /// Presets the user removed from the copy list (``SyncPreset``).
+    package var removedPresets: [String]?
 
     /// The settings file, relative to the repository root.
     package static let relativePath = ".drakkar/workspace.json"
     /// Claude Code's list of ignored files to copy into worktrees, relative to the repository root.
     package static let worktreeIncludePath = ".worktreeinclude"
     /// What is copied when the project names nothing: local env and agent settings that git ignores.
-    package static let defaultCopy = [".env*", ".claude/settings.local.json", "CLAUDE.local.md"]
+    ///
+    /// `.claude/settings.local.json` is a workspace's own: a synced `.claude` never carries it.
+    package static let defaultCopy = [".env*", ".claude/settings.local.json"]
 
-    package init(setup: String? = nil, teardown: String? = nil, copy: [String]? = nil) {
+    package init(
+        setup: String? = nil,
+        teardown: String? = nil,
+        copy: [String]? = nil,
+        sync: [String]? = nil,
+        removedPresets: [String]? = nil
+    ) {
         self.setup = setup
         self.teardown = teardown
         self.copy = copy
+        self.sync = sync
+        self.removedPresets = removedPresets
     }
 
     enum CodingKeys: String, CodingKey {
-        case setup, teardown, copy
+        case setup, teardown, copy, sync, removedPresets
     }
 
     /// Decodes the file leniently: unknown keys are ignored and a value of the wrong type counts as missing.
@@ -36,6 +51,8 @@ package struct WorkspaceConfig: Sendable, Hashable, Codable {
         setup = try? values.decodeIfPresent(String.self, forKey: .setup)
         teardown = try? values.decodeIfPresent(String.self, forKey: .teardown)
         copy = try? values.decodeIfPresent([String].self, forKey: .copy)
+        sync = try? values.decodeIfPresent([String].self, forKey: .sync)
+        removedPresets = try? values.decodeIfPresent([String].self, forKey: .removedPresets)
     }
 
     /// Decodes `.drakkar/workspace.json`.

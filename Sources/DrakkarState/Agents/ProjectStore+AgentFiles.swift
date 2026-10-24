@@ -178,7 +178,7 @@ extension ProjectStore {
             copy.update(agentFileEdits: edits)
             return carry.conflicts
         } catch {
-            notice = .failure(title: "Agent files of \(copy.name) not updated", detail: Self.explanation(of: error))
+            notice = .failure(title: "Synced files of \(copy.name) not updated", detail: Self.explanation(of: error))
             return nil
         }
     }
@@ -383,7 +383,7 @@ extension ProjectStore {
             scheduleSubagentCopyChecks(of: [copy])
             return carry
         } catch {
-            notice = .failure(title: "Agent files of \(copy.name) not carried", detail: Self.explanation(of: error))
+            notice = .failure(title: "Synced files of \(copy.name) not carried", detail: Self.explanation(of: error))
             return nil
         }
     }
@@ -403,10 +403,10 @@ extension ProjectStore {
 
     static func explanation(of error: AgentFilesError) -> String {
         switch error {
-        case .notSynced: "It has no agent files of its own: it was made before they were copied."
+        case .notSynced: "It has no synced files of its own: it was made before they were copied."
         case .elsewhere(let base): "They belong to \(base), which is not where it merges now."
-        case .tooManyFiles: "There are too many agent files to compare."
-        case .busy: "Another Drakkar is carrying agent files in this repository. Try again."
+        case .tooManyFiles: "There are too many synced files to compare."
+        case .busy: "Another Drakkar is carrying synced files in this repository. Try again."
         case .noConflict: "The conflict was settled already."
         case .failed(let reason): reason
         }

@@ -213,7 +213,7 @@ struct AgentWorkspaceToolsTests {
         #expect(!first.isError)
         let note = try #require(first.text.split(separator: "\n").last.map(String.init))
         let notSetUp =
-            "Workspaces of repo aren't set up: they get only the branch and agent files; not copied: vendor ("
+            "Workspaces of repo aren't set up: they get only the branch and synced files; not copied: vendor ("
         #expect(note.hasPrefix(notSetUp))
         let name = try #require(try json(first).arrayValue?.first?["workspace"]?.stringValue)
         await created(fixture)
@@ -367,6 +367,12 @@ struct AgentWorkspaceToolsTests {
         let instructions = try #require(await fixture.broker.instructions(forAgent: fixture.agent))
         #expect(instructions.contains("in workspace login-redirect of project repo on branch feature/login-redirect"))
         #expect(instructions.contains("Its parent is the main checkout (main) on branch main; merges go there."))
+        #expect(
+            instructions.contains(
+                "Drakkar carries the synced files (such as .claude/ and CLAUDE.md) back into the parent when the "
+                    + "workspace is merged: do not copy them over by hand or ask the user to."
+            )
+        )
         #expect(!fixture.project.withoutFolders(instructions).contains("ws-"), "\(instructions)")
         #expect(
             instructions.contains(

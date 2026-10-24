@@ -165,7 +165,7 @@ package struct AgentFilesSync: AgentFilesSyncing {
             guard let record = Self.readRecord(in: store) else {
                 // One a newer Drakkar wrote, or a broken one, may stand for edits: unread, not none.
                 guard !Self.hasRecordFile(in: store) else {
-                    return .failed(reason: "its agent files record could not be read")
+                    return .failed(reason: "its synced files record could not be read")
                 }
                 return .notSynced
             }
@@ -214,7 +214,7 @@ package struct AgentFilesSync: AgentFilesSyncing {
             let store = try await storeFolder(of: copy)
             guard let record = Self.readRecord(in: store) else {
                 // One a newer Drakkar wrote, or a broken one, may stand for edits: unread, not none.
-                guard !Self.hasRecordFile(in: store) else { throw .failed("its agent files record could not be read") }
+                guard !Self.hasRecordFile(in: store) else { throw .failed("its synced files record could not be read") }
                 return nil
             }
             let set = Self.fileSet(of: record)
@@ -725,7 +725,7 @@ package struct AgentFilesSync: AgentFilesSyncing {
 
     private static func describe(_ failure: AgentFileTree.Failure) -> String {
         switch failure {
-        case .tooManyFiles: "more than \(AgentFileTree.fileLimit) agent files"
+        case .tooManyFiles: "more than \(AgentFileTree.fileLimit) synced files"
         case .io(let message): message
         default: String(describing: failure)
         }
@@ -755,7 +755,7 @@ package struct AgentFilesSync: AgentFilesSyncing {
     static func recordToCarry(in store: URL) throws(AgentFilesError) -> AgentFilesRecord {
         if let record = readRecord(in: store) { return record }
         // One a newer Drakkar wrote, or a broken one, may stand for edits: unread, not none.
-        guard !hasRecordFile(in: store) else { throw .failed("its agent files record could not be read") }
+        guard !hasRecordFile(in: store) else { throw .failed("its synced files record could not be read") }
         throw .notSynced
     }
 
@@ -775,8 +775,10 @@ package struct AgentFilesSync: AgentFilesSyncing {
         }
     }
 
+    /// The files a copy syncs: the roots its record took, whatever the project's list says now, with what
+    /// its agent never carries.
     static func fileSet(of record: AgentFilesRecord) -> AgentFileSet {
-        AgentFileSet.all.first { $0.agent == record.agent } ?? .claude
+        (AgentFileSet.all.first { $0.agent == record.agent } ?? .claude).with(roots: record.roots)
     }
 
     /// True when `recorded` and `folder` are one folder, links resolved.

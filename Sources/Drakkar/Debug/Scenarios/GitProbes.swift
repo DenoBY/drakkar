@@ -238,10 +238,10 @@ extension UIProbe {
         return row
     }
 
-    /// The AGENT FILES row of Review's sidebar; its VoiceOver value says whether it is open.
+    /// The SYNCED FILES row of Review's sidebar; its VoiceOver value says whether it is open.
     func agentFilesRow(in window: NSWindow) throws(ScenarioCheckFailure) -> AgentFilesHeader {
         guard let row = views(in: window).compactMap({ $0 as? AgentFilesHeader }).first else {
-            throw ScenarioCheckFailure(expected: "the AGENT FILES row", actual: summary(of: window))
+            throw ScenarioCheckFailure(expected: "the SYNCED FILES row", actual: summary(of: window))
         }
         return row
     }

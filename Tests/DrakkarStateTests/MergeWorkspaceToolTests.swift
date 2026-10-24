@@ -581,7 +581,7 @@ struct MergeWorkspaceToolTests {
 
         let first = await merge(fixture, ["workspace": .string(fixture.name)])
         #expect(first.isError)
-        #expect(first.text.contains("Conflicts: \(Self.skill) (agent file)."), "\(first.text)")
+        #expect(first.text.contains("Conflicts: \(Self.skill) (synced file)."), "\(first.text)")
         let marked = WorkspaceEnvironment.path(of: path.appending(path: Self.skill))
         #expect(first.text.contains("between conflict markers: \(marked)."))
         #expect(first.text.hasSuffix("then call merge_workspace again to merge."))
@@ -600,7 +600,7 @@ struct MergeWorkspaceToolTests {
         try disk.write(Self.skill, "one\nboth\nthree\nfour\n", in: path)
         let settled = await merge(fixture, ["workspace": .string(fixture.name)])
         #expect(!settled.isError, "\(settled.text)")
-        #expect(settled.text.contains("Carried 1 agent file into main."))
+        #expect(settled.text.contains("Carried 1 synced file into main."))
         #expect(read("work.txt", in: fixture.repo) == "work\n")
         #expect(read(Self.skill, in: fixture.repo) == "one\nboth\nthree\nfour\n")
     }
@@ -616,7 +616,7 @@ struct MergeWorkspaceToolTests {
         await refresh(fixture.project)
         let result = await merge(fixture, ["workspace": .string(fixture.name)])
         #expect(!result.isError, "\(result.text)")
-        #expect(result.text.contains("Carried 1 agent file into main."))
+        #expect(result.text.contains("Carried 1 synced file into main."))
         #expect(read(Self.skill, in: fixture.repo) == quoted)
     }
 
@@ -640,7 +640,9 @@ struct MergeWorkspaceToolTests {
         #expect(!first.isError, "\(first.text)")
         #expect(first.text.hasPrefix("\(fixture.workspace.name) is already merged into main."))
         #expect(
-            first.text.contains("Agent files not carried into main: SKILL.md not carried: main changed the same lines.")
+            first.text.contains(
+                "Synced files not carried into main: SKILL.md not carried: main changed the same lines."
+            )
         )
         #expect(first.text.hasSuffix("then call merge_workspace again to carry them."))
         #expect(disk.exists(path))
@@ -649,7 +651,7 @@ struct MergeWorkspaceToolTests {
         try disk.write(Self.skill, "one\nboth\nthree\nfour\n", in: path)
         let second = await merge(fixture, ["workspace": .string(fixture.name), "delete": true])
         #expect(!second.isError, "\(second.text)")
-        #expect(second.text.contains("Carried 1 agent file into main."))
+        #expect(second.text.contains("Carried 1 synced file into main."))
         #expect(second.text.contains("Deleted \(fixture.workspace.name) with its branch."))
         #expect(read(Self.skill, in: fixture.repo) == "one\nboth\nthree\nfour\n")
         #expect(try await head(fixture.repo, disk) == mainHead)

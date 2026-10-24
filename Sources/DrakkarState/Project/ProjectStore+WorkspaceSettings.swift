@@ -15,9 +15,13 @@ package struct WorkspaceSettingsSnapshot: Sendable, Hashable {
     package var source: WorkspaceSettingsSource
     package var setup: String?
     package var teardown: String?
-    /// Patterns in gitignore syntax of the untracked files copied into a new workspace.
+    /// Patterns in gitignore syntax of the untracked files copied into a new workspace: the copied lines.
     package var copy: [String]
-    /// True when `copy` comes from the repository (`.drakkar/workspace.json` or `.worktreeinclude`).
+    /// The synced lines, normalized paths in order (``WorkspaceCopyList/synced``).
+    package var sync: [String] = []
+    /// Presets the user removed: neither lines nor synced on their own.
+    package var removedPresets: [String] = []
+    /// True when the copy list comes from the repository (`.drakkar/workspace.json` or `.worktreeinclude`).
     package var copyFromRepository: Bool
     /// The repository's commands as written in its file; `nil` for Drakkar's own.
     package var repositoryCommands: WorkspaceCommands?
@@ -36,6 +40,12 @@ package struct WorkspaceSettingsSnapshot: Sendable, Hashable {
 
     /// An id of the repository's commands for display; `nil` for Drakkar's own.
     package var commandHash: String? { repositoryCommands?.hash }
+
+    /// The copy list with its modes; its presets synced without a line are
+    /// ``WorkspaceCopyList/implicitPresets``.
+    package var copyList: WorkspaceCopyList {
+        WorkspaceCopyList(copied: copy, synced: sync, removedPresets: removedPresets)
+    }
 }
 
 /// A setup or teardown saved by someone other than the user, or both, waiting for the user's Allow.
@@ -114,6 +124,8 @@ extension ProjectStore {
             setup: settings.setup,
             teardown: settings.teardown,
             copy: settings.copy,
+            sync: settings.sync,
+            removedPresets: settings.removedPresets,
             copyFromRepository: settings.copyFromRepository,
             repositoryCommands: nil,
             isApproved: approvable.map(preferences.approvedCommands.contains) ?? true,
@@ -161,7 +173,7 @@ extension ProjectStore {
     /// - Parameters:
     ///   - setup: Run in each new workspace; blank clears it.
     ///   - teardown: Run before a workspace is removed; blank clears it.
-    ///   - copy: Patterns of the untracked files copied; the default list is kept as "not changed".
+    ///   - list: The copy list with its modes and the presets removed (``WorkspaceSettingsDraft/list``).
     ///   - shown: The settings the card read and showed the fields from.
     /// - Returns: False, nothing saved, when the repository's file supplies the commands: the card
     ///   holding the edits says so (``WorkspaceSettingsDraft/isOverridden``).
@@ -169,7 +181,37 @@ extension ProjectStore {
     package func saveWorkspaceSettings(
         setup: String?,
         teardown: String?,
+        list: WorkspaceCopyList,
+        shown: WorkspaceSettingsSnapshot
+    ) -> Bool {
+        saveWorkspaceSettings(
+            setup: setup,
+            teardown: teardown,
+            copy: list.copied,
+            sync: list.synced,
+            removedPresets: list.removedPresets,
+            shown: shown
+        )
+    }
+
+    /// Done in Workspace settings with the copy list as its lines of each mode
+    /// (``saveWorkspaceSettings(setup:teardown:list:shown:)``).
+    ///
+    /// - Parameters:
+    ///   - setup: Run in each new workspace; blank clears it.
+    ///   - teardown: Run before a workspace is removed; blank clears it.
+    ///   - copy: Patterns of the untracked files copied; the default list is kept as "not changed".
+    ///   - sync: The synced lines; `nil` keeps the synced lines and removed presets as they are.
+    ///   - removedPresets: The presets removed, with `sync`.
+    ///   - shown: The settings the card read and showed the fields from.
+    /// - Returns: False, nothing saved, when the repository's file supplies the commands.
+    @discardableResult
+    package func saveWorkspaceSettings(
+        setup: String?,
+        teardown: String?,
         copy: [String],
+        sync: [String]? = nil,
+        removedPresets: [String] = [],
         shown: WorkspaceSettingsSnapshot
     ) -> Bool {
         let current = workspaceSettings()
@@ -207,6 +249,11 @@ extension ProjectStore {
             if typed.contains(.setup) { entry.setupCommand = setup }
             if typed.contains(.teardown) { entry.teardownCommand = teardown }
             entry.copyPaths = copy == WorkspaceConfig.defaultCopy ? nil : copy
+            if let sync {
+                let list = WorkspaceCopyList(copied: copy, synced: sync, removedPresets: removedPresets)
+                entry.syncPaths = list.synced
+                entry.removedPresets = list.removedPresets
+            }
         }
         if typed.contains(.setup) { setupCommand = setup }
         workspaceConfigRevision += 1

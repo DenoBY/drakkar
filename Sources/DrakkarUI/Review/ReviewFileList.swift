@@ -3,11 +3,11 @@ import DrakkarCore
 import DrakkarState
 
 /// CHANGED FILES in the sidebar of the Review mode: the header and a ``ChangedFilesTree`` of the changed
-/// files with note counts and line counts; under it AGENT FILES, the agent files a workspace changed,
+/// files with note counts and line counts; under it SYNCED FILES, the agent files a workspace changed,
 /// while it has any or could not compare them: one row, closed until opened, and open a tree like
 /// CHANGED FILES of at most half the height, so CHANGED FILES keeps the rest.
 ///
-/// The arrows go on from the last row of CHANGED FILES to the AGENT FILES row and its files.
+/// The arrows go on from the last row of CHANGED FILES to the SYNCED FILES row and its files.
 /// A file shows in the diff as the keyboard reaches it; →, Return and Tab on a file hand the keyboard to
 /// the diff. A right-click on a row or on the header opens its menu; ⌥⌘Z rolls back the current row.
 package final class ReviewFileList: Surface {
@@ -25,12 +25,12 @@ package final class ReviewFileList: Surface {
     }
     /// Whether the file ``onSelect`` reports was clicked rather than reached by the keyboard.
     var selectedByClick: Bool { (picker ?? tree).selectedByClick }
-    /// Carry agent files in the row of AGENT FILES.
+    /// Carry synced files in the row of SYNCED FILES.
     var onCarryAgentFiles: (() -> Void)? {
         get { agentHeader.onCarry }
         set { agentHeader.onCarry = newValue }
     }
-    /// AGENT FILES was opened or closed.
+    /// SYNCED FILES was opened or closed.
     var onAgentFilesFold: ((Bool) -> Void)?
     /// The menu of a file, a folder or the header (`.all`).
     var menuEntries: ((ReviewScope) -> [MenuEntry])? {
@@ -88,7 +88,7 @@ package final class ReviewFileList: Surface {
     private let agentTree = ChangedFilesTree()
     /// What the list shows: changed files, agent files, or both.
     private var shows = (files: true, agentFiles: false)
-    /// True while AGENT FILES lists its files.
+    /// True while SYNCED FILES lists its files.
     private var agentFilesOpen = false
 
     init() {
@@ -119,7 +119,7 @@ package final class ReviewFileList: Surface {
         }
     }
 
-    /// The fold of AGENT FILES and the arrows across the two sections.
+    /// The fold of SYNCED FILES and the arrows across the two sections.
     private func wireAgentFiles() {
         agentHeader.onFold = { [weak self] isOpen in
             guard let self else { return }
@@ -142,7 +142,7 @@ package final class ReviewFileList: Surface {
         }
     }
 
-    /// Shows AGENT FILES open or closed at once; the owner is told and shows the same back.
+    /// Shows SYNCED FILES open or closed at once; the owner is told and shows the same back.
     private func setAgentFilesOpen(_ isOpen: Bool) {
         guard agentFilesOpen != isOpen else { return }
         agentFilesOpen = isOpen
@@ -191,7 +191,7 @@ package final class ReviewFileList: Surface {
         }
     }
 
-    /// Shows AGENT FILES under the changed files: the agent files the target changed, `conflicts` among
+    /// Shows SYNCED FILES under the changed files: the agent files the target changed, `conflicts` among
     /// them not carried and `unreadable` ones a side could not read; no files hide the section, as for the
     /// main checkout, unless the comparison itself `failed`.
     ///
@@ -311,7 +311,7 @@ package final class ReviewFileList: Surface {
         layoutAgentFiles(top: shows.files ? top : headerTop, room: shows.files ? room : room + top - headerTop)
     }
 
-    /// CHANGED FILES as tall as its rows, the AGENT FILES row under it and, open, its tree, the section at
+    /// CHANGED FILES as tall as its rows, the SYNCED FILES row under it and, open, its tree, the section at
     /// most half the list's height beside CHANGED FILES; CHANGED FILES scrolls in what the section leaves.
     private func layoutAgentFiles(top: CGFloat, room: CGFloat) {
         typealias Dims = ReviewMetrics
@@ -330,7 +330,7 @@ package final class ReviewFileList: Surface {
         let headerTop = top + filesHeight + sectionTop
         agentHeader.frame = NSRect(x: padding, y: headerTop, width: inner, height: Dims.fileRowHeight)
         let rowsTop = headerTop + Dims.fileRowHeight + rowsGap
-        // A panel too low for the section cuts its rows, never the row of AGENT FILES.
+        // A panel too low for the section cuts its rows, never the row of SYNCED FILES.
         let rowsHeight = max(0, min(agentRows, top + room - rowsTop))
         agentScrollView.frame = NSRect(x: padding, y: rowsTop, width: inner, height: rowsHeight)
         agentTree.resize(width: agentScrollView.contentSize.width)

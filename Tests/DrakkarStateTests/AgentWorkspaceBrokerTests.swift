@@ -93,7 +93,9 @@ struct AgentWorkspaceBrokerTests {
         let main = project.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first
         let mainAgent = try #require(main?.agentID)
         #expect(store.editScope(ofAgent: mainAgent) == nil)
-        #expect(await broker.instructions(forAgent: mainAgent)?.contains("Edit only") == false)
+        let mainInstructions = try #require(await broker.instructions(forAgent: mainAgent))
+        #expect(!mainInstructions.contains("Edit only"))
+        #expect(!mainInstructions.contains("synced files"))
         #expect(store.editScope(ofAgent: "stranger") == nil)
     }
 

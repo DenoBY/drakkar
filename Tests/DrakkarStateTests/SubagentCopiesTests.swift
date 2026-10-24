@@ -743,7 +743,7 @@ struct SubagentCopiesTests {
             Issue.record("expected the notice, got \(String(describing: project.notice))")
             return
         }
-        #expect(detail == "agent-a19: 1 agent file not carried to main.")
+        #expect(detail == "agent-a19: 1 synced file not carried to main.")
         #expect(project.cleanCopyCount(under: project.main.path) == 0)
 
         await project.carryAgentFiles(of: model, .toBase)
@@ -787,10 +787,10 @@ struct SubagentCopiesTests {
             return
         }
         #expect(title == "agent-a20 not deleted: it changed")
-        #expect(detail == "New agent-file edits in agent-a20: \(Self.skill)")
+        #expect(detail == "New synced-file edits in agent-a20: \(Self.skill)")
 
         let facts = try review.deleteDialog()
-        #expect(facts.lostAgentFiles.map(\.summary) == ["1 agent file not carried to main"])
+        #expect(facts.lostAgentFiles.map(\.summary) == ["1 synced file not carried to main"])
         #expect(facts.lostAgentFiles.map(\.paths) == [[Self.skill]])
         #expect(facts.outcome == .ready)
         #expect(!facts.defaultChoice.confirmedLosingWork)
@@ -823,7 +823,7 @@ struct SubagentCopiesTests {
 
         await review.beginDelete(model)
         let facts = try review.deleteDialog()
-        #expect(facts.lostAgentFiles.map(\.summary) == ["2 agent files not carried to main"])
+        #expect(facts.lostAgentFiles.map(\.summary) == ["2 synced files not carried to main"])
         #expect(facts.lostAgentFiles.map(\.paths) == [[Self.skill, Self.newSkill]])
         guard case .needsConfirmation(let summary) = facts.outcome else {
             Issue.record("expected the uncommitted file to need a confirmation")
@@ -889,7 +889,7 @@ struct SubagentCopiesTests {
 
         await review.beginDelete(workspace)
         let facts = try review.deleteDialog()
-        #expect(facts.lostAgentFiles.map(\.summary) == ["1 agent file in agent-a26 not carried to \(workspace.name)"])
+        #expect(facts.lostAgentFiles.map(\.summary) == ["1 synced file in agent-a26 not carried to \(workspace.name)"])
         #expect(facts.lostAgentFiles.map(\.paths) == [["CLAUDE.md"]])
         await review.runDelete(choice: facts.defaultChoice)
         #expect(disk.exists(workspace.path))
@@ -956,7 +956,7 @@ struct SubagentCopiesTests {
 
         await review.beginDelete(model)
         let facts = try review.deleteDialog()
-        #expect(facts.lostAgentFiles.map(\.summary) == ["Agent files could not be read"])
+        #expect(facts.lostAgentFiles.map(\.summary) == ["Synced files could not be read"])
         #expect(facts.lostAgentFiles.map(\.paths) == [[]])
         await review.runDelete(choice: facts.defaultChoice)
         #expect(fixture.disk.exists(model.path))

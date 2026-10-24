@@ -184,7 +184,12 @@ struct AgentFileCopiesTests {
         let workspace = repo.sibling("by hand")
         try await repo.git("worktree", "add", "--quiet", "-b", "by-hand", workspace.path(percentEncoded: false))
         try repo.write(".claude/skills/own.md", "mine\n", in: workspace)
-        await AgentFileCopies.provide(from: repo.url, into: workspace, runner: TempRepository.runner)
+        await AgentFileCopies.provide(
+            from: repo.url,
+            into: workspace,
+            roots: AgentFileSet.claude.roots,
+            runner: TempRepository.runner
+        )
         #expect(repo.read(".claude/skills/own.md", in: workspace) == "mine\n")
         #expect(!repo.exists(".claude/skills/build", in: workspace))
         #expect(repo.read("CLAUDE.md", in: workspace) == Self.instructions)
@@ -270,6 +275,65 @@ struct AgentFileCopiesTests {
         #expect(await sync.summary(of: workspace) == .notSynced)
         try await TempRepository.client.removeWorktree(at: workspace, force: .dirty, in: repo.url)
         Self.expectMainIntact(repo)
+    }
+
+    @Test("Synced lines of the project, nested and with spaces, are copied with their folders and synced")
+    func customRoots() async throws {
+        let repo = try await TempRepository()
+        try repo.write(".gitignore", "docs/private notes/\nmy notes.md\n")
+        try repo.write("docs/readme.md", "readme\n")
+        try await repo.commitAll("init")
+        try repo.write("docs/private notes/plan.md", "plan\n")
+        try repo.write("my notes.md", "notes\n")
+        let layout = try await layout(of: repo)
+        var preferences = ProjectPreferences(root: repo.url)
+        preferences.syncPaths = ["docs/private notes", "my notes.md"]
+        let path = try await manager.create(
+            WorkspaceOptions(),
+            in: repo.url,
+            layout: layout,
+            preferences: preferences,
+            progress: nil
+        ).workspace.path
+
+        #expect(repo.read("docs/private notes/plan.md", in: path) == "plan\n")
+        #expect(repo.read("my notes.md", in: path) == "notes\n")
+        let snapshot = try await Self.snapshot(of: path)
+        let snapshotted = snapshot.appending(path: "docs/private notes/plan.md").path(percentEncoded: false)
+        #expect(FileManager.default.fileExists(atPath: snapshotted))
+        let sync = AgentFilesSync(git: TempRepository.client)
+        let record = try #require(await sync.record(of: path))
+        #expect(record.roots == ["docs/private notes", "my notes.md"])
+        #expect(try await TempRepository.client.status(in: path).changes.isEmpty)
+
+        try repo.write("docs/private notes/plan.md", "plan\nmore\n", in: path)
+        try repo.write("my notes.md", "notes\nmore\n", in: path)
+        let changes = try await sync.copyChanges(of: path)
+        #expect(changes?.map(\.path) == ["docs/private notes/plan.md", "my notes.md"])
+        #expect(repo.read("my notes.md") == "notes\n")
+    }
+
+    @Test("A synced root under a folder that is a link in the workspace is not given: it would land outside")
+    func rootThroughLinkSkipped() async throws {
+        let repo = try await TempRepository()
+        try repo.write(".gitignore", "private/\n")
+        try await repo.commitAll("init")
+        try repo.write("docs/private/plan.md", "plan\n")
+        let outside = repo.sibling("outside")
+        try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+        let workspace = repo.sibling("by hand")
+        try await repo.git("worktree", "add", "--quiet", "-b", "by-hand", workspace.path(percentEncoded: false))
+        try FileManager.default.createSymbolicLink(
+            atPath: workspace.path(percentEncoded: false) + "/docs",
+            withDestinationPath: outside.path(percentEncoded: false)
+        )
+        await AgentFileCopies.provide(
+            from: repo.url,
+            into: workspace,
+            roots: ["docs/private"],
+            runner: TempRepository.runner
+        )
+        #expect(!FileManager.default.fileExists(atPath: outside.appending(path: "private").path(percentEncoded: false)))
     }
 
     @Test("Uncommitted work in a workspace shows as before, and only it")

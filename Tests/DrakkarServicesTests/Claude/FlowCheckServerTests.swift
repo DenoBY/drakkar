@@ -119,7 +119,10 @@ struct FlowCheckServerTests {
         let server = LocalHookServer(token: "t0k", maxConnections: 4, maxLongRequests: 1)
         let endpoint = try await server.start()
         let gate = Gate()
-        await server.provideAgentCopyFiles { _ in await gate.wait() }
+        await server.provideAgentCopyFiles { _ in
+            await gate.wait()
+            return true
+        }
         let copyURL = endpoint.url.deletingLastPathComponent().appending(path: "copy")
         let copy = Task { try await post(copyURL, token: "t0k", body: Data(#"{"copy":"/tmp/agent-a1"}"#.utf8)) }
         #expect(await waitUntil { server.openLongRequests == 1 })

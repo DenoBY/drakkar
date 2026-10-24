@@ -45,6 +45,21 @@ package enum AgentFileWording {
         }
     }
 
+    /// The sentence that hands an agent the synced files Drakkar wrote conflict markers into.
+    ///
+    /// They hold `target`'s lines, at `paths` as the agent reads them; `then` ends it with what comes next.
+    nonisolated static func settleMarkers(target: String, paths: [String], then: String) -> String {
+        "Drakkar wrote \(target)'s lines into these synced files between conflict markers: "
+            + paths.joined(separator: ", ") + ". Settle every marker there, keeping the intent of both sides "
+            + "(synced files are not in git: do not commit them), then " + then
+    }
+
+    /// The sentence that leaves to the user the synced files at `paths`, which cannot get conflict markers.
+    nonisolated static func notJoinable(_ paths: [String]) -> String {
+        paths.joined(separator: ", ") + " cannot be joined line by line; the user settles "
+            + (paths.count == 1 ? "it" : "them") + " in Drakkar's Review, under SYNCED FILES."
+    }
+
     /// True when Update project can bring the base's lines into the copy's file: both sides changed
     /// lines of a text file.
     package static func joinsIntoCopy(_ conflict: AgentFileConflict) -> Bool {

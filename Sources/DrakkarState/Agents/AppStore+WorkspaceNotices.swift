@@ -60,6 +60,8 @@ struct WorkspaceSettingsFields: Sendable, Hashable {
     var teardownCommand: String?
     var pendingCommands: PendingWorkspaceCommands?
     var copyPaths: [String]?
+    var syncPaths: [String]?
+    var removedPresets: [String]
     var commandsCheckScripts: Bool
 
     init(_ preferences: ProjectPreferences) {
@@ -67,6 +69,8 @@ struct WorkspaceSettingsFields: Sendable, Hashable {
         teardownCommand = preferences.teardownCommand
         pendingCommands = preferences.pendingCommands
         copyPaths = preferences.copyPaths
+        syncPaths = preferences.syncPaths
+        removedPresets = preferences.removedPresets
         commandsCheckScripts = preferences.commandsCheckScripts
     }
 
@@ -76,6 +80,8 @@ struct WorkspaceSettingsFields: Sendable, Hashable {
         preferences.teardownCommand = teardownCommand
         preferences.pendingCommands = pendingCommands
         preferences.copyPaths = copyPaths
+        preferences.syncPaths = syncPaths
+        preferences.removedPresets = removedPresets
         preferences.commandsCheckScripts = commandsCheckScripts
     }
 }

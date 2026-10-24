@@ -70,7 +70,7 @@ enum AgentFileTree {
     /// - Throws: `Failure.tooManyFiles` past ``fileLimit``.
     static func read(_ folder: URL, roots: [String], set: AgentFileSet) throws(Failure) -> Scan {
         var scan = Scan()
-        for root in roots where set.roots.contains(root) {
+        for root in roots {
             try walk(root, in: folder, set: set, into: &scan)
         }
         return scan

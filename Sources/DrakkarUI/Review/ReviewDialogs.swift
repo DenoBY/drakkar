@@ -81,8 +81,7 @@ enum ReviewDialogs {
         let followUp =
             facts.withUncommittedChanges
             ? "Commit or discard them in \(facts.target) first, then Merge into \(facts.target) goes through."
-            : "✻ claude brings \(facts.target) into \(name) inside its workspace and resolves the conflicts there. "
-                + "You check them in Review, then Merge into \(facts.target) goes through cleanly."
+            : resolveNote(facts)
         let body = StackBody([
             .init(
                 view: TextLabel(lead, style: DesignTokens.Text.body, color: Theme.Color.textBody).wraps(),
@@ -114,7 +113,7 @@ enum ReviewDialogs {
                 store.closeDialog()
                 links.commit(facts.folder)
             } else {
-                store.askAgentToResolve()
+                Task { await store.askAgentToResolve() }
             }
         }
         primary.onPress = run
@@ -125,9 +124,28 @@ enum ReviewDialogs {
     }
 }
 
-/// `agent file` beside an agent file in the conflict dialog: it is not git's, Drakkar carries it.
+/// What Ask claude to resolve does: claude merges the target in for code; synced files, which no merge
+/// reaches, get the target's lines between conflict markers for it to settle.
+private func resolveNote(_ facts: ConflictFacts) -> String {
+    let (target, name) = (facts.target, facts.workspace.name)
+    let code = facts.files.contains { !$0.isAgentFile }
+    var note: [String] = []
+    if code {
+        note.append("✻ claude brings \(target) into \(name) inside its workspace and resolves the conflicts there.")
+    }
+    if facts.files.contains(where: \.isAgentFile) {
+        let settler = code ? "it" : "✻ claude"
+        note.append(
+            "Drakkar writes \(target)'s lines into the synced files between conflict markers for \(settler) to settle."
+        )
+    }
+    note.append("You check them in Review, then Merge into \(target) goes through cleanly.")
+    return note.joined(separator: " ")
+}
+
+/// `synced file` beside a synced file in the conflict dialog: it is not git's, Drakkar carries it.
 private final class AgentFileTag: Surface {
-    private let label = TextLabel("agent file", style: DesignTokens.Text.caption, color: Theme.Color.textMuted)
+    private let label = TextLabel("synced file", style: DesignTokens.Text.caption, color: Theme.Color.textMuted)
 
     init() {
         super.init(border: Theme.Color.borderControl, cornerRadius: DesignTokens.Radius.xs)

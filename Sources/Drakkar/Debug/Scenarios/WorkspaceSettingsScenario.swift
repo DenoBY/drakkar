@@ -5,12 +5,16 @@ import DrakkarState
 import DrakkarUI
 import Foundation
 
-/// Workspace settings from the first New workspace on: the question names the ignored `vendor/`, Set
-/// up… makes the workspace after
-/// Done with `vendor/` in it, Stored in Project writes `.drakkar/workspace.json` and This Mac moves it
-/// back, a setup claude saves through Drakkar's tool waits for Allow (then claude reads it with
-/// `workspace_settings` and runs it again with `run_workspace_setup`), and a script in `.drakkar/` stays out of
-/// git on this Mac, asks Committed or Kept local on the way to the project and is kept out again on the way back.
+/// Workspace settings from the first New workspace on, then the synced lines.
+///
+/// The question names the ignored `vendor/`, Set up… makes the workspace after Done with `vendor/` in it,
+/// Stored in Project writes `.drakkar/workspace.json` and This Mac moves it back, a setup claude saves
+/// through Drakkar's tool waits for Allow (then claude reads it with `workspace_settings` and runs it again
+/// with `run_workspace_setup`), and a script in `.drakkar/` stays out of git on this Mac, asks Committed or
+/// Kept local on the way to the project and is kept out again on the way back.
+/// Then the synced lines (`WorkspaceSettingsScenario+Synced.swift`): the presets git ignores show synced
+/// with `claude`, `docs/` switched to synced is kept, a removed preset comes back from SUGGESTED, and a
+/// workspace's edit in `docs/` is carried into main on Merge.
 ///
 /// The agent's save goes as claude sends it: `tools/call` of `save_workspace_settings` to the app's MCP
 /// server, with the token and pane id of the workspace's claude pane.
@@ -34,6 +38,11 @@ enum WorkspaceSettingsScenario {
             "Sources/DrakkarState/Agents/WorkspaceSettingsToolBroker+Run.swift",
             "Sources/DrakkarState/Agents/AppStore+WorkspaceNotices.swift",
             "Sources/DrakkarState/Agents/DrakkarTools.swift",
+            "Sources/DrakkarState/Project/CopyListFacts.swift",
+            "Sources/DrakkarCore/Worktrees/WorkspaceCopyList.swift",
+            "Sources/DrakkarServices/Worktree/ProjectWorkspaceSettings.swift",
+            "Sources/DrakkarServices/Worktree/WorkspaceFileTools.swift",
+            "Sources/Drakkar/Debug/Scenarios/WorkspaceSettingsScenario+Synced.swift",
         ).adding(Scenarios.tabs, Scenarios.newWorkspace),
         summary:
             "⌘N asks Set up workspaces for shop? with Not copied yet: vendor; Set up… and Done make the workspace "
@@ -41,7 +50,10 @@ enum WorkspaceSettingsScenario {
             + "save_workspace_settings shows a notice, Show has Waiting for Allow, Allow makes it the setup; "
             + "claude reads workspace_settings and reruns it with run_workspace_setup; "
             + ".drakkar/serve.sh is a grey scripts row kept out of git, Project asks Move settings to the project?, "
-            + "This Mac keeps it out again"
+            + "This Mac keeps it out again; CLAUDE.md and .claude/ git ignores show synced with claude, docs/ "
+            + "switched to synced stays so in state.json, × on CLAUDE.md and Done remember it removed, SUGGESTED "
+            + "in Add file or folder brings it back synced; a workspace's docs/ edit is carried to main on Merge "
+            + "with Synced files updated: 1"
     ) { s in
         let repo = try await s.prepare("Make shop that ignores vendor/, with a vendor/ of its own") {
             let repo = try await s.disk.makeGitRepository("shop")
@@ -113,6 +125,9 @@ enum WorkspaceSettingsScenario {
         try await moveToProjectAndBack(project: project, repo: repo, window: window, s: s)
         try await allowAgentSetup(project: project, workspace: workspace, window: window, s: s)
         try await drakkarFolderScripts(project: project, repo: repo, window: window, s: s)
+        try await syncedRows(project: project, repo: repo, window: window, s: s)
+        try await syncedPresets(window: window, s: s)
+        try await syncedMerge(project: project, repo: repo, window: window, s: s)
     }
 
     /// Stored in Project writes `.drakkar/workspace.json`; This Mac asks "Move settings back to this Mac?",
@@ -396,7 +411,7 @@ enum WorkspaceSettingsScenario {
     }
 
     /// Fails unless the Workspace settings sheet is open and shows `text`.
-    private static func requireSheet(_ text: String, in window: NSWindow, s: ScenarioContext) throws {
+    static func requireSheet(_ text: String, in window: NSWindow, s: ScenarioContext) throws {
         try s.check(s.ui.showsText("Workspace settings", in: window), "Workspace settings open", got: "closed")
         try s.check(s.ui.showsText(text, in: window), "“\(text)” on the sheet", got: s.ui.buttonSummary(in: window))
     }

@@ -227,7 +227,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         view.show(in: window)
     }
 
-    /// Shows what a carry of a copy's agent files did: `Agent files updated: N` with the way and the
+    /// Shows what a carry of a copy's agent files did: `Synced files updated: N` with the way and the
     /// files; a file not carried makes the dot yellow, a red line names
     /// it and Show in Review opens the copy's Review on it.
     private func showAgentFilesCarry(_ project: ProjectStore?) {
@@ -246,7 +246,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         let alert = conflicts.map { AgentFileWording.notCarriedLine($0, base: shown.baseName) }
         let view = NoticeView(
             mark: .dot(conflicts.isEmpty ? .done : .waiting),
-            title: "Agent files updated: \(shown.carry.carried.count)",
+            title: "Synced files updated: \(shown.carry.carried.count)",
             detail: AgentFileWording.carried(shown),
             links: review.map { [$0] } ?? [],
             alert: alert.isEmpty ? nil : alert.joined(separator: "\n")

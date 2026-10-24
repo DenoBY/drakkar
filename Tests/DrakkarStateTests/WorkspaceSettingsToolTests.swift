@@ -196,18 +196,87 @@ struct WorkspaceSettingsToolTests {
         #expect(fixture.app.workspaceNotices.isEmpty)
     }
 
-    @Test("Agent roots git ignores are left out of the copy list and named in the answer")
-    func agentFilesDropped() async throws {
+    @Test("A string is copied, an object gives the mode; a synced entry git does not ignore is named, not saved")
+    func modes() async throws {
         let root = try projectFolder()
         try await git(["init", "-q"], in: root)
-        try write(".gitignore", "CLAUDE.md\n.claude/\nvendor/\n", in: root)
+        try write(".gitignore", "CLAUDE.md\n.claude/\nnotes/\n", in: root)
         try write("CLAUDE.md", "rules\n", in: root)
         try write(".claude/settings.json", "{}\n", in: root)
+        try write("notes/todo.md", "todo\n", in: root)
         let fixture = try await fixture(root: root)
-        let result = await fixture.save(["copy": ["CLAUDE.md", ".claude/", ".claude/settings.local.json", "vendor/"]])
+        let result = await fixture.save([
+            "copy": [
+                ".claude/settings.local.json", ["path": "notes/", "mode": "synced"],
+                ["path": "src", "mode": "synced"], ["path": "vendor/", "mode": "copied"], ".drakkar/",
+            ]
+        ])
         #expect(!result.isError, "\(result.text)")
-        #expect(try json(result)["dropped"]?.arrayValue?.compactMap(\.stringValue) == ["CLAUDE.md", ".claude/"])
-        #expect(fixture.preferences.copyPaths == [".claude/settings.local.json", "vendor/"])
+        let answer = try json(result)
+        #expect(answer["dropped"] == [".drakkar/"])
+        #expect(answer["not_synced"] == [["path": "src", "reason": "Add src to .gitignore to sync it."]])
+        let saved = fixture.preferences
+        #expect(saved.copyPaths == [".claude/settings.local.json", "vendor/"])
+        #expect(saved.syncPaths == ["notes"])
+        let roots = fixture.project.workspaceSettings().copyList.syncedRoots
+        #expect(roots == ["notes", "CLAUDE.md", ".claude", "CLAUDE.local.md"])
+    }
+
+    @Test("Presets the agent leaves out keep their mode or removal; one it names takes the mode it gives")
+    func presetsKeepMode() async throws {
+        let root = try projectFolder()
+        try await git(["init", "-q"], in: root)
+        try write(".gitignore", "CLAUDE.md\n.claude/\nCLAUDE.local.md\n", in: root)
+        try write(".claude/settings.json", "{}\n", in: root)
+        let fixture = try await fixture(root: root)
+        fixture.project.updatePreferences { entry in
+            entry.copyPaths = [".claude/"]
+            entry.syncPaths = ["CLAUDE.local.md"]
+            entry.removedPresets = ["CLAUDE.md"]
+        }
+        _ = await fixture.save(["copy": ["vendor/"]])
+        var saved = fixture.preferences
+        #expect(saved.copyPaths == ["vendor/", ".claude/"])
+        #expect(saved.syncPaths == ["CLAUDE.local.md"])
+        #expect(saved.removedPresets == ["CLAUDE.md"])
+
+        _ = await fixture.save(["copy": ["vendor/", ["path": ".claude", "mode": "synced"], "CLAUDE.md"]])
+        saved = fixture.preferences
+        #expect(saved.copyPaths == ["vendor/", "CLAUDE.md"])
+        #expect(saved.syncPaths == [".claude", "CLAUDE.local.md"])
+        #expect(saved.removedPresets.isEmpty)
+    }
+
+    @Test("A list kept before modes keeps CLAUDE.local.md synced when the agent leaves it out")
+    func legacyListKeepsPresets() async throws {
+        let fixture = try await fixture(root: try projectFolder())
+        fixture.project.updatePreferences { $0.copyPaths = [".env*", "CLAUDE.local.md"] }
+        _ = await fixture.save(["copy": [".env*", "vendor/"]])
+        let saved = fixture.preferences
+        #expect(saved.copyPaths == [".env*", "vendor/"])
+        #expect(saved.syncPaths == ["CLAUDE.local.md"])
+    }
+
+    @Test("In the project's file the modes go to sync and removedPresets; Undo puts the bytes back")
+    func projectFileModes() async throws {
+        let original = "{\n  \"copy\": [\".env\", \"CLAUDE.md\"]\n}\n"
+        let root = try projectFolder(config: original)
+        try await git(["init", "-q"], in: root)
+        try write(".gitignore", "notes/\n", in: root)
+        try write("notes/todo.md", "todo\n", in: root)
+        let fixture = try await fixture(root: root)
+        let result = await fixture.save(["copy": [".env", ["path": "notes", "mode": "synced"]]])
+        #expect(!result.isError, "\(result.text)")
+        let file = root.appending(path: WorkspaceConfig.relativePath)
+        let written = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any]
+        #expect(written?["copy"] as? [String] == [".env"])
+        #expect(written?["sync"] as? [String] == ["notes", "CLAUDE.md"])
+        #expect(written?["removedPresets"] == nil)
+        let settings = fixture.project.workspaceSettings()
+        #expect(settings.copy == [".env"] && settings.sync == ["notes", "CLAUDE.md"])
+
+        await fixture.app.undoWorkspaceSettings(try #require(fixture.app.workspaceNotices.first))
+        #expect(try Data(contentsOf: file) == Data(original.utf8))
     }
 
     @Test("An unknown pane and bad arguments give errors; nothing changes")

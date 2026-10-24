@@ -58,7 +58,29 @@ struct WorkspaceSettingsArgumentsTests {
         #expect(failure(["setup": 1]) == "`setup` must be a string, \"\" for none.")
         #expect(failure(["teardown": ["make clean"]]) == "`teardown` must be a string, \"\" for none.")
         #expect(failure(["copy": ".env*"])?.hasPrefix("`copy` must be an array") == true)
-        #expect(failure(["copy": [".env", 2]]) == "copy[1] must be a string.")
+        #expect(
+            failure(["copy": [".env", 2]])
+                == "copy[1] must be a string or {\"path\": \"…\", \"mode\": \"copied\" or \"synced\"}."
+        )
+        let unknownMode = failure(["copy": [["path": "notes", "mode": "linked"]]])
+        #expect(unknownMode?.hasPrefix("copy[0] must be a string or") == true)
+        #expect(failure(["copy": [["path": "notes"]]])?.hasPrefix("copy[0] must be a string or") == true)
+        #expect(
+            failure(["copy": [["path": "notes", "mode": "synced", "extra": 1]]])?.hasPrefix("copy[0] must be") == true
+        )
+    }
+
+    @Test("An entry is a string, copied, or an object with its mode; synced paths are normalized without repeats")
+    func copyModes() throws {
+        let arguments = try parsed([
+            "copy": [
+                ".env*", ["path": "vendor/", "mode": "copied"], ["path": "notes/", "mode": "synced"],
+                ["path": "notes", "mode": "synced"],
+            ]
+        ])
+        #expect(arguments.copy == .set([".env*", "vendor/"]))
+        #expect(arguments.synced == ["notes"])
+        #expect(failure(["copy": [["path": "../notes", "mode": "synced"]]])?.contains("`..`") == true)
     }
 
     @Test("The tool is listed with a closed schema and known to the protocol")
@@ -70,11 +92,13 @@ struct WorkspaceSettingsArgumentsTests {
         #expect(tool.inputSchema["additionalProperties"] == false)
         #expect(tool.inputSchema.value(atPath: "properties.setup.type") == "string")
         #expect(tool.inputSchema.value(atPath: "properties.teardown.type") == "string")
-        #expect(tool.inputSchema.value(atPath: "properties.copy.items.type") == "string")
+        let entries = tool.inputSchema.value(atPath: "properties.copy.items.anyOf")?.arrayValue ?? []
+        #expect(entries.first?["type"] == "string")
+        #expect(entries.last?.value(atPath: "properties.mode.enum") == ["copied", "synced"])
         #expect(tool.description.contains("you, the agent"))
         let copyDescription = try #require(tool.inputSchema.value(atPath: "properties.copy.description")?.stringValue)
-        #expect(copyDescription.contains(".claude/settings.local.json is not among them"))
-        #expect(copyDescription.contains("keep it in the list"))
+        #expect(copyDescription.contains("A string is copied"))
+        #expect(copyDescription.contains(#"{"path": "notes/", "mode": "synced"}"#))
 
         let body = Data(
             #"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"save_workspace_settings","arguments":{"copy":[]}}}"#
@@ -107,9 +131,11 @@ struct WorkspaceSettingsArgumentsTests {
         #expect(MCPProtocol.step(for: body) == .callTool(id: .number(2), name: "workspace_settings", arguments: [:]))
     }
 
-    @Test("The copy description says .drakkar/ is left out as the agent roots are")
+    @Test("The copy description says .drakkar/ is left out and presets left out keep their mode")
     func copyLeavesDrakkarOut() throws {
         let tool = try #require(WorkspaceSettingsMCPTools.definitions().first)
-        #expect(String(describing: tool.inputSchema).contains("Drakkar brings them itself. So is .drakkar/."))
+        let text = String(describing: tool.inputSchema)
+        #expect(text.contains(".drakkar/ is left out: Drakkar brings it itself."))
+        #expect(text.contains("CLAUDE.md, .claude and CLAUDE.local.md you leave out keep their mode."))
     }
 }

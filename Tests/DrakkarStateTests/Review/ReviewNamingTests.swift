@@ -33,6 +33,61 @@ struct ReviewNamingTests {
         #expect(ReviewNaming.conflictCount(in: "clean\n") == 0)
     }
 
+    private static let folder = URL(filePath: "/ws/fix")
+
+    @Test("Asking claude to resolve code conflicts has it merge the target in and commit")
+    func resolveCode() {
+        let files = [ConflictFile(path: "a.swift", conflicts: 2), ConflictFile(path: "src/b.swift", conflicts: nil)]
+        #expect(
+            ReviewNaming.resolvePrompt(branch: "fix", target: "main", files: files, marked: [], in: Self.folder)
+                == "Merging fix into main stops on conflicts in a.swift, src/b.swift. Merge main into this branch "
+                + "here, resolve the conflicts keeping the intent of both sides, run the tests, and commit the merge."
+        )
+    }
+
+    @Test("Asking claude to resolve synced files alone has it settle their markers, with no merge or commit")
+    func resolveSynced() {
+        let files = [ConflictFile(path: "CLAUDE.md", conflicts: 1, isAgentFile: true)]
+        #expect(
+            ReviewNaming.resolvePrompt(
+                branch: "fix",
+                target: "main",
+                files: files,
+                marked: ["CLAUDE.md"],
+                in: Self.folder
+            )
+                == "Merging fix into main stops on conflicts in the synced files CLAUDE.md. Drakkar wrote main's "
+                + "lines into these synced files between conflict markers: /ws/fix/CLAUDE.md. Settle every marker "
+                + "there, keeping the intent of both sides (synced files are not in git: do not commit them), then "
+                + "the user merges again from Drakkar's Review."
+        )
+    }
+
+    @Test("Asking claude to resolve code and synced files names each group apart; an unmarked one is the user's")
+    func resolveBoth() {
+        let files = [
+            ConflictFile(path: "a.swift", conflicts: 1),
+            ConflictFile(path: "CLAUDE.md", conflicts: 1, isAgentFile: true),
+            ConflictFile(path: ".claude/logo.png", conflicts: nil, isAgentFile: true),
+        ]
+        #expect(
+            ReviewNaming.resolvePrompt(
+                branch: "fix",
+                target: "main",
+                files: files,
+                marked: ["CLAUDE.md"],
+                in: Self.folder
+            )
+                == "Merging fix into main stops on conflicts in a.swift and in the synced files CLAUDE.md, "
+                + ".claude/logo.png. Merge main into this branch here, resolve the conflicts keeping the intent of "
+                + "both sides, run the tests, and commit the merge. Drakkar wrote main's lines into these synced "
+                + "files between conflict markers: /ws/fix/CLAUDE.md. Settle every marker there, keeping the intent "
+                + "of both sides (synced files are not in git: do not commit them), then the user merges again from "
+                + "Drakkar's Review. .claude/logo.png cannot be joined line by line; the user settles it in "
+                + "Drakkar's Review, under SYNCED FILES."
+        )
+    }
+
     @Test("A squash commit takes the session title and lists the commits oldest first")
     func squash() {
         let commits = [commit("2", "test: reattach"), commit("1", "fix: reattach")]

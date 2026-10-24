@@ -6,16 +6,29 @@ import Foundation
 package struct AgentFileSet: Sendable, Hashable {
     /// The agent the files belong to, such as `claude`.
     package var agent: String
-    /// Top-level files and folders, relative to the checkout: `CLAUDE.md`, `.claude`, `CLAUDE.local.md`.
+    /// The program that reads the files, as people know it, such as `Claude Code`.
+    package var reader: String
+    /// Files and folders relative to the checkout, such as `CLAUDE.md`, `.claude`, `CLAUDE.local.md`.
     package var roots: [String]
+    /// The roots that are folders, such as `.claude`.
+    package var folders: Set<String>
     /// Paths inside the roots that stay where they are: never copied, compared or carried.
     package var neverCarried: [String]
     /// File names never compared or carried at any depth, such as Finder's `.DS_Store`.
     package var ignoredNames: Set<String>
 
-    package init(agent: String, roots: [String], neverCarried: [String], ignoredNames: Set<String> = [".DS_Store"]) {
+    package init(
+        agent: String,
+        reader: String,
+        roots: [String],
+        folders: Set<String> = [],
+        neverCarried: [String],
+        ignoredNames: Set<String> = [".DS_Store"]
+    ) {
         self.agent = agent
+        self.reader = reader
         self.roots = roots
+        self.folders = folders
         self.neverCarried = neverCarried
         self.ignoredNames = ignoredNames
     }
@@ -28,7 +41,9 @@ package struct AgentFileSet: Sendable, Hashable {
     /// agent copy, linked, shares its parent's.
     package static let claude = AgentFileSet(
         agent: "claude",
+        reader: "Claude Code",
         roots: ["CLAUDE.md", ".claude", "CLAUDE.local.md"],
+        folders: [".claude"],
         neverCarried: [
             ".claude/worktrees", ".claude/settings.local.json", ".claude/scheduled_tasks.lock",
             ".claude/scheduled_tasks.json", ".claude/routines/.state", ".claude/checkpoints", ".claude/mailbox",
@@ -45,11 +60,18 @@ package struct AgentFileSet: Sendable, Hashable {
     /// Bytes looked at for a NUL, as git does, to tell a binary file.
     package static let binaryProbe = 8000
 
-    /// True when `path`, relative to the checkout, is one the set carries.
+    /// The set with other roots, such as those a copy's record names: what is never carried stays.
+    package func with(roots: [String]) -> AgentFileSet {
+        var set = self
+        set.roots = roots
+        return set
+    }
+
+    /// True when `path`, relative to the checkout, is one the set carries: a root or inside one.
     package func carries(_ path: String) -> Bool {
         let components = path.split(separator: "/", omittingEmptySubsequences: false)
-        guard let first = components.first, roots.contains(String(first)) else { return false }
         guard components.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." }) else { return false }
+        guard roots.contains(where: { path == $0 || path.hasPrefix($0 + "/") }) else { return false }
         if let name = components.last, ignoredNames.contains(String(name)) { return false }
         return !neverCarried.contains { path == $0 || path.hasPrefix($0 + "/") }
     }

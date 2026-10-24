@@ -9,13 +9,20 @@ extension WorkspaceSettingsToolBroker {
         let project = caller.project
         let folder = await project.drakkarFolder()
         let sharing = await project.workspaceFileSharing()
-        let ignored = await app.services.workspaceFiles.ignoredAgentRoots(in: caller.root)
-        // Read after the awaits: the settings may have changed meanwhile.
-        let settings = project.workspaceSettings()
+        var synced = project.workspaceSettings().sync
+        var lines = await project.copyListFacts(for: synced)
+        // Re-read after the await: the settings may have changed meanwhile, and the facts must be of their
+        // synced lines.
+        var settings = project.workspaceSettings()
+        while settings.sync != synced {
+            synced = settings.sync
+            lines = await project.copyListFacts(for: synced)
+            settings = project.workspaceSettings()
+        }
         let preferences = app.preferences(for: caller.root)
         var json: [String: LSPAny] = [
             "settings": .object(
-                Self.facts(of: settings, preferences: preferences, folder: folder, sharing: sharing, ignored: ignored)
+                Self.facts(of: settings, preferences: preferences, folder: folder, sharing: sharing, lines: lines)
                     .merging(["commands": .string(Self.commandsState(of: settings, in: project))]) { $1 }
             ),
             "workspaces": .array(
@@ -63,36 +70,29 @@ extension WorkspaceSettingsToolBroker {
         return object
     }
 
-    /// Where the settings are kept, the commands, the copy list as applied and what Drakkar brings itself.
+    /// Where the settings are kept, the commands, the copy list with its modes and what Drakkar brings itself.
     private static func facts(
         of settings: WorkspaceSettingsSnapshot,
         preferences: ProjectPreferences,
         folder: DrakkarFolderFiles,
         sharing: WorkspaceFileSharing,
-        ignored: Set<String>
+        lines: CopyListFacts
     ) -> [String: LSPAny] {
         let inFile = settings.source == .repoFile
-        let applied = settings.copy.filter {
-            !isAgentFile($0, ignored: ignored) && !WorkspaceConfig.namesDrakkarFolder($0)
-        }
+        let list = settings.copyList
         var object: [String: LSPAny] = [
             "stored_in": .string(storedIn(inFile: inFile, sharing: sharing)),
             "setup": settings.setup.map(LSPAny.string) ?? .null,
             "teardown": settings.teardown.map(LSPAny.string) ?? .null,
-            "copy": .array(applied.map(LSPAny.string)),
+            "copy": .array(list.rows.map { entry(of: $0, lines: lines) }),
             "copy_read_from": .string(
                 inFile
                     ? WorkspaceConfig.relativePath
                     : settings.copyFromRepository ? WorkspaceConfig.worktreeIncludePath : "this Mac"
             ),
-            "brought_by_drakkar": .array(brought(folder: folder, inFile: inFile, sharing: sharing, ignored: ignored)),
+            "presets": .array(presets(of: list)),
+            "brought_by_drakkar": .array(brought(folder: folder, inFile: inFile, sharing: sharing)),
         ]
-        let leftOut = settings.copy.filter { !applied.contains($0) }
-        if !leftOut.isEmpty {
-            object["copy_left_out"] = .string(
-                leftOut.joined(separator: ", ") + ": Drakkar brings these itself, so the copy list does not copy them"
-            )
-        }
         if let pending = settings.pending {
             let waiting = preferences.pendingCommands?.waiting ?? []
             let names = PendingWorkspaceCommands.Command.allCases.filter {
@@ -116,16 +116,38 @@ extension WorkspaceSettingsToolBroker {
         }
     }
 
-    /// What reaches every workspace without the copy list: the agent files git ignores and `.drakkar/`.
-    private static func brought(
-        folder: DrakkarFolderFiles,
-        inFile: Bool,
-        sharing: WorkspaceFileSharing,
-        ignored: Set<String>
-    ) -> [LSPAny] {
-        var lines = AgentFileSet.all.flatMap(\.roots).filter(ignored.contains).map { root in
-            LSPAny.string("\(root): an agent file git ignores, copied into every workspace and agent copy")
+    /// One line of the copy list: its path and mode, and why a synced one is not synced.
+    private static func entry(of row: CopyRow, lines: CopyListFacts) -> LSPAny {
+        var object: [String: LSPAny] = ["path": .string(row.path), "mode": .string(row.mode.rawValue)]
+        if row.mode == .synced, !lines.canSync(row.path) {
+            object["note"] = "git does not ignore it here, so new workspaces do not sync it"
         }
+        return .object(object)
+    }
+
+    /// The presets synced without an entry, and those the user removed; a listed one is in "copy".
+    private static func presets(of list: WorkspaceCopyList) -> [LSPAny] {
+        let implicit = Set(list.implicitPresets.map(\.path))
+        return SyncPreset.all.compactMap { preset in
+            let state: String
+            if implicit.contains(preset.path) {
+                state = "synced without an entry, when the project has it and git ignores it"
+            } else if list.removedPresets.contains(preset.path) {
+                state = "removed by the user: neither synced nor copied"
+            } else {
+                return nil
+            }
+            return .object([
+                "path": .string(preset.path),
+                "agent": .string(preset.agent),
+                "state": .string(state),
+            ])
+        }
+    }
+
+    /// What reaches every workspace without the copy list: `.drakkar/`.
+    private static func brought(folder: DrakkarFolderFiles, inFile: Bool, sharing: WorkspaceFileSharing) -> [LSPAny] {
+        var lines: [LSPAny] = []
         let scripts = folder.scripts.joined(separator: ", ")
         if folder.isCarried(inProjectFile: inFile, keptLocal: sharing == .keptLocal) {
             lines.append(.string(".drakkar/ (\(scripts)): kept out of git, copied into every workspace and agent copy"))

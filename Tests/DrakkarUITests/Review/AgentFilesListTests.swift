@@ -31,11 +31,14 @@ private func allViews(in view: NSView) -> [NSView] {
 }
 
 @MainActor
-@Suite("AGENT FILES in Review")
+@Suite("SYNCED FILES in Review")
 struct AgentFilesListTests {
     private let skill = ReviewFile(path: ".claude/skills/review/SKILL.md", kind: .added, additions: 12, deletions: 0)
     private let claude = ReviewFile(path: "CLAUDE.md", kind: .conflicted, additions: 3, deletions: 1)
     private let step = ReviewMetrics.fileRowHeight + ReviewMetrics.fileRowGap
+
+    /// A panel wide enough for the whole link beside a red count: at the default 280 it reads Carry.
+    private static let wideWithCounts: CGFloat = 320
 
     private func list(
         files: [ReviewFile],
@@ -63,7 +66,7 @@ struct AgentFilesListTests {
         return list
     }
 
-    /// The scroll views of CHANGED FILES and of AGENT FILES.
+    /// The scroll views of CHANGED FILES and of SYNCED FILES.
     private func scrolls(of list: ReviewFileList) -> (files: NSScrollView, agent: NSScrollView)? {
         let found = list.subviews.compactMap { $0 as? NSScrollView }
         guard found.count == 2 else { return nil }
@@ -85,19 +88,19 @@ struct AgentFilesListTests {
     func noAgentFiles() {
         let texts = visibleTexts(in: list(files: laravelChanges(), agentFiles: []))
         #expect(texts.contains("CHANGED FILES"))
-        #expect(!texts.contains("AGENT FILES"))
-        #expect(!texts.contains("Carry agent files"))
+        #expect(!texts.contains("SYNCED FILES"))
+        #expect(!texts.contains("Carry synced files"))
     }
 
-    @Test("Closed, AGENT FILES is one row under CHANGED FILES: its count and Carry agent files, no files")
+    @Test("Closed, SYNCED FILES is one row under CHANGED FILES: its count and Carry synced files, no files")
     func closedRow() throws {
         let list = list(files: Array(laravelChanges().prefix(3)), agentFiles: [claude, skill])
         let texts = visibleTexts(in: list)
         let changed = try #require(texts.firstIndex(of: "CHANGED FILES"))
-        let agent = try #require(texts.firstIndex(of: "AGENT FILES"))
+        let agent = try #require(texts.firstIndex(of: "SYNCED FILES"))
         #expect(changed < agent)
         #expect(texts[agent + 1] == "2")
-        #expect(texts.contains("Carry agent files"))
+        #expect(texts.contains("Carry synced files"))
         #expect(!texts.contains("SKILL.md"))
         #expect(try #require(header(of: list)).accessibilityValue() as? String == "closed")
     }
@@ -112,7 +115,7 @@ struct AgentFilesListTests {
         #expect(row.frame.maxY == list.bounds.height - ReviewMetrics.filesPadding)
     }
 
-    @Test("Open, AGENT FILES grows to half the list and scrolls the rest; CHANGED FILES keeps what is left")
+    @Test("Open, SYNCED FILES grows to half the list and scrolls the rest; CHANGED FILES keeps what is left")
     func openCap() throws {
         let list = list(files: laravelChanges(), agentFiles: manyAgentFiles(30), isOpen: true)
         let found = try #require(scrolls(of: list))
@@ -133,7 +136,7 @@ struct AgentFilesListTests {
         #expect(found.agent.frame.height == 3 * step)
     }
 
-    @Test("Alone in the list, open AGENT FILES takes the whole height, not half")
+    @Test("Alone in the list, open SYNCED FILES takes the whole height, not half")
     func openAlone() throws {
         let list = list(files: [], agentFiles: manyAgentFiles(30), isOpen: true)
         let found = try #require(scrolls(of: list))
@@ -151,7 +154,7 @@ struct AgentFilesListTests {
         #expect(texts[name + 1] == "+12")
     }
 
-    @Test("An AGENT FILES folder row has no file count; a CHANGED FILES folder row keeps its count")
+    @Test("A SYNCED FILES folder row has no file count; a CHANGED FILES folder row keeps its count")
     func folderCounts() throws {
         let kernel = ReviewFile(path: "app/Http/Kernel.php", kind: .modified, additions: 1, deletions: 0)
         let texts = visibleTexts(in: list(files: [kernel], agentFiles: [skill], isOpen: true))
@@ -192,11 +195,12 @@ struct AgentFilesListTests {
                 files: laravelChanges(),
                 agentFiles: [agent, claude, skill],
                 conflicts: ["CLAUDE.md"],
-                unreadable: [agent.path]
+                unreadable: [agent.path],
+                width: Self.wideWithCounts
             )
         )
-        let row = try #require(texts.firstIndex(of: "AGENT FILES"))
-        #expect(Array(texts[row...].prefix(4)) == ["AGENT FILES", "3", "2", "Carry agent files"])
+        let row = try #require(texts.firstIndex(of: "SYNCED FILES"))
+        #expect(Array(texts[row...].prefix(4)) == ["SYNCED FILES", "3", "2", "Carry synced files"])
     }
 
     @Test("When the comparison failed, the row says could not be read: no chevron, count or Carry, no fold")
@@ -205,15 +209,15 @@ struct AgentFilesListTests {
         var folds: [Bool] = []
         list.onAgentFilesFold = { folds.append($0) }
         let texts = visibleTexts(in: list)
-        let agent = try #require(texts.firstIndex(of: "AGENT FILES"))
-        #expect(Array(texts[agent...]) == ["AGENT FILES", "could not be read"])
+        let agent = try #require(texts.firstIndex(of: "SYNCED FILES"))
+        #expect(Array(texts[agent...]) == ["SYNCED FILES", "could not be read"])
         let row = try #require(header(of: list))
         let chevron = try #require(row.subviews.first { $0 is IconView })
         #expect(chevron.isHidden)
         #expect(!row.showsPointingHand)
         #expect(!row.accessibilityPerformPress())
         #expect(folds.isEmpty)
-        #expect(row.accessibilityLabel() == "Agent files could not be read")
+        #expect(row.accessibilityLabel() == "Synced files could not be read")
         let labels = row.subviews.compactMap { $0 as? NSTextField }
         let label = try #require(labels.first { $0.stringValue == "could not be read" })
         #expect(label.frame.maxX == row.bounds.width - ReviewMetrics.fileRowPadding)
@@ -235,10 +239,10 @@ struct AgentFilesListTests {
         list.showAgentFiles([claude, skill], conflicts: [], selected: nil, notes: [:], isOpen: false)
         list.layoutSubtreeIfNeeded()
         let texts = visibleTexts(in: list)
-        let agent = try #require(texts.firstIndex(of: "AGENT FILES"))
-        #expect(Array(texts[agent...].prefix(3)) == ["AGENT FILES", "2", "Carry agent files"])
+        let agent = try #require(texts.firstIndex(of: "SYNCED FILES"))
+        #expect(Array(texts[agent...].prefix(3)) == ["SYNCED FILES", "2", "Carry synced files"])
         let row = try #require(header(of: list))
-        #expect(row.accessibilityLabel() == "Agent files")
+        #expect(row.accessibilityLabel() == "Synced files")
         let chevron = try #require(row.subviews.first { $0 is IconView })
         #expect(!chevron.isHidden)
     }
@@ -246,26 +250,36 @@ struct AgentFilesListTests {
     @Test("Closed with files not carried, a red count follows the count; open, the rows say it instead")
     func closedConflicts() throws {
         let closed = visibleTexts(
-            in: list(files: laravelChanges(), agentFiles: [claude, skill], conflicts: ["CLAUDE.md"])
+            in: list(
+                files: laravelChanges(),
+                agentFiles: [claude, skill],
+                conflicts: ["CLAUDE.md"],
+                width: Self.wideWithCounts
+            )
         )
-        let agent = try #require(closed.firstIndex(of: "AGENT FILES"))
-        #expect(Array(closed[agent...].prefix(4)) == ["AGENT FILES", "2", "1", "Carry agent files"])
+        let agent = try #require(closed.firstIndex(of: "SYNCED FILES"))
+        #expect(Array(closed[agent...].prefix(4)) == ["SYNCED FILES", "2", "1", "Carry synced files"])
         let open = visibleTexts(
             in: list(files: laravelChanges(), agentFiles: [claude, skill], conflicts: ["CLAUDE.md"], isOpen: true)
         )
-        let openAgent = try #require(open.firstIndex(of: "AGENT FILES"))
-        #expect(Array(open[openAgent...].prefix(3)) == ["AGENT FILES", "2", "Carry agent files"])
+        let openAgent = try #require(open.firstIndex(of: "SYNCED FILES"))
+        #expect(Array(open[openAgent...].prefix(3)) == ["SYNCED FILES", "2", "Carry synced files"])
     }
 
     @Test("A narrow panel shortens the link to Carry")
     func narrowCarry() {
         let wide = visibleTexts(
-            in: list(files: laravelChanges(), agentFiles: [claude, skill], conflicts: ["CLAUDE.md"])
+            in: list(
+                files: laravelChanges(),
+                agentFiles: [claude, skill],
+                conflicts: ["CLAUDE.md"],
+                width: Self.wideWithCounts
+            )
         )
-        #expect(wide.contains("Carry agent files"))
+        #expect(wide.contains("Carry synced files"))
         let narrow = visibleTexts(in: list(files: laravelChanges(), agentFiles: [claude, skill], width: 220))
         #expect(narrow.contains("Carry"))
-        #expect(!narrow.contains("Carry agent files"))
+        #expect(!narrow.contains("Carry synced files"))
     }
 
     @Test("With only agent files changed, CHANGED FILES and its No changed files line step aside")
@@ -273,7 +287,7 @@ struct AgentFilesListTests {
         let texts = visibleTexts(in: list(files: [], agentFiles: [skill], isOpen: true))
         #expect(!texts.contains("CHANGED FILES"))
         #expect(!texts.contains("No changed files"))
-        #expect(texts.first == "AGENT FILES")
+        #expect(texts.first == "SYNCED FILES")
     }
 
     @Test("With only agent files changed the section stays open: no chevron, and the row does not fold")
@@ -312,11 +326,11 @@ struct AgentFilesListTests {
             title: "Merged fix into main",
             detail: "3 commits",
             links: [],
-            footnote: "Agent files updated: 2"
+            footnote: "Synced files updated: 2"
         )
         let alert = NoticeView(
             mark: .dot(.waiting),
-            title: "Agent files updated: 1",
+            title: "Synced files updated: 1",
             detail: "fix → main · SKILL.md",
             links: [NoticeLink("Show in Review") {}],
             alert: "CLAUDE.md not carried: main changed the same lines"
@@ -329,7 +343,7 @@ struct AgentFilesListTests {
 }
 
 @MainActor
-@Suite("Arrows across CHANGED FILES and AGENT FILES")
+@Suite("Arrows across CHANGED FILES and SYNCED FILES")
 struct AgentFilesKeyboardTests {
     private let window: NSWindow = {
         let window = NSWindow(
@@ -379,7 +393,7 @@ struct AgentFilesKeyboardTests {
         return list
     }
 
-    @Test("↓ on the last changed file reaches the AGENT FILES row; → opens it, ↓ goes through its folder to a file")
+    @Test("↓ on the last changed file reaches the SYNCED FILES row; → opens it, ↓ goes through its folder to a file")
     func downIntoAgentFiles() throws {
         let list = list(selected: "main.swift")
         var picked: [String] = []
@@ -401,7 +415,7 @@ struct AgentFilesKeyboardTests {
         #expect(picked == [skill.path])
     }
 
-    @Test("↑ on the AGENT FILES row goes back to the last changed file")
+    @Test("↑ on the SYNCED FILES row goes back to the last changed file")
     func upIntoChangedFiles() throws {
         let list = list(selected: "app.swift")
         var picked: [String] = []

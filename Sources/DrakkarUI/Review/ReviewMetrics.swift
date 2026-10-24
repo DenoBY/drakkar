@@ -44,15 +44,15 @@ enum ReviewMetrics {
     static let filesCountGap: CGFloat = 8
     /// "No changed files" under the header: `padding: 4px 8px`, 18-point lines.
     static let noFilesHeight: CGFloat = 26
-    /// AGENT FILES under the changed files: `height: 14px` above its header.
+    /// SYNCED FILES under the changed files: `height: 14px` above its header.
     static let agentFilesGap: CGFloat = 14
-    /// The red dot of the files not carried in a closed AGENT FILES: `width: 6px`.
+    /// The red dot of the files not carried in a closed SYNCED FILES: `width: 6px`.
     static let conflictDot: CGFloat = 6
     /// The yellow strip over a conflicted agent file's diff: `min-height: 40px; padding: 4px 16px`.
     static let agentConflictBarHeight: CGFloat = 40
     static let agentConflictBarPadding: CGFloat = 16
     static let agentConflictBarGap: CGFloat = 10
-    /// `agent file` in "Can't merge cleanly": `height: 18px`.
+    /// `synced file` in "Can't merge cleanly": `height: 18px`.
     static let agentFileTagHeight: CGFloat = 18
     /// The pencil of a file with a note draft, 11 points.
     static let draftIcon: CGFloat = 11

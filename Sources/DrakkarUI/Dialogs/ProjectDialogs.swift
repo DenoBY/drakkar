@@ -289,7 +289,7 @@ enum ProjectDialogs {
         openSettings: @escaping (_ onDone: @escaping () -> Void) -> Void
     ) -> DialogView {
         let lead = TextLabel(
-            "New workspaces get only your branch and agent files.",
+            "New workspaces get only your branch and synced files.",
             style: DesignTokens.Text.body,
             color: Theme.Color.textBody
         )

@@ -71,7 +71,7 @@ package enum DrakkarMCPTools {
             MCPTool(
                 name: workspaceInfo,
                 description: "Information about the current workspace: name, branch, base branch, linked "
-                    + "repositories and agent files Drakkar could not read, with why; side \"snapshot\" is "
+                    + "repositories and synced files Drakkar could not read, with why; side \"snapshot\" is "
                     + "Drakkar's own copy, not for the agent to fix.",
                 inputSchema: emptySchema
             ),
@@ -84,7 +84,7 @@ package enum DrakkarMCPTools {
         name: mergeWorkspace,
         description: "Merge a Drakkar workspace's branch into the branch it merges into (its parent "
             + "workspace's, else the main checkout's), as Merge in Drakkar's Review does: a merge commit, "
-            + "checked for conflicts first, carrying the workspace's agent files (CLAUDE.md, .claude). Use "
+            + "checked for conflicts first, carrying the workspace's synced files (CLAUDE.md, .claude). Use "
             + "ONLY when the user asks you to merge; never on your own initiative. An agent in a workspace may "
             + "merge only its own workspace and its child workspaces; the agent in the main checkout may merge any "
             + "workspace of the project. A workspace with uncommitted changes or a working agent is not merged. On "

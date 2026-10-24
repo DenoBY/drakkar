@@ -110,7 +110,7 @@ enum WorkspaceScenario {
         } expect: {
             // shop was never set up: the first New workspace asks first.
             let dialog = try s.ui.requireDialog(question, in: window)
-            _ = try s.ui.label("New workspaces get only your branch and agent files.", in: window, inside: dialog)
+            _ = try s.ui.label("New workspaces get only your branch and synced files.", in: window, inside: dialog)
             _ = try s.ui.button("Nothing to set up", in: window, inside: dialog)
             _ = try s.ui.button("Set up…", in: window, inside: dialog)
             try s.check(project.workspaces.isEmpty, "no workspace made before the answer", got: "one made")

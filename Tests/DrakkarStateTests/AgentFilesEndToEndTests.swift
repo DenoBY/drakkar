@@ -147,6 +147,40 @@ struct AgentFilesEndToEndTests {
         #expect(read(Self.skill, in: disk.repo()) == "one\nmain's\nthree\nfour\n")
     }
 
+    @Test("Ask claude to resolve writes main's lines into the synced file between markers, then sends the prompt")
+    func askToResolveMarksFirst() async throws {
+        let fixture = try await fixture()
+        let (disk, project, workspace) = (fixture.disk, fixture.project, fixture.workspace)
+        let path = workspace.path
+        try disk.write(Self.skill, "one\nmain's\nthree\nfour\n", in: disk.repo())
+        try disk.write(Self.skill, "one\nworkspace's\nthree\nfour\n", in: path)
+        try await commitWork(fixture)
+        let agent = try #require(project.addTab(in: path, kind: .claude, start: .new(sessionID: UUID())).agentPane)
+        #expect(await eventuallyOnDisk { agent.command != nil })
+        let review = disk.center.store(for: project)
+        await review.beginMerge(workspace)
+        await review.runMerge(.mergeCommit, deleteAfter: false)
+        #expect(read(Self.skill, in: path) == "one\nworkspace's\nthree\nfour\n")
+        var sent: [(prompt: String, file: String?)] = []
+        disk.center.sendToAgent = { _, pane, prompt in
+            #expect(pane === agent)
+            sent.append((prompt, self.read(Self.skill, in: path)))
+            return true
+        }
+
+        await review.askAgentToResolve()
+        let first = try #require(sent.first)
+        #expect(sent.count == 1)
+        let file = try #require(first.file)
+        #expect(file.contains("<<<<<<<") && file.contains("main's") && file.contains("workspace's"))
+        let marked = WorkspaceEnvironment.path(of: path.appending(path: Self.skill))
+        #expect(first.prompt.contains("in the synced files \(Self.skill). Drakkar wrote main's lines"))
+        #expect(first.prompt.contains("between conflict markers: \(marked)."))
+        #expect(!first.prompt.contains("commit the merge"))
+        #expect(review.dialog == nil)
+        #expect(read(Self.skill, in: disk.repo()) == "one\nmain's\nthree\nfour\n")
+    }
+
     // MARK: - Review
 
     /// Shows `workspace` in Review and waits for its changes, agent files among them.
@@ -167,7 +201,7 @@ struct AgentFilesEndToEndTests {
         #expect(review.agentFiles.files.first?.additions == 1)
         #expect(review.agentFiles.baseName == fixture.project.mainName)
         #expect(review.files.isEmpty)
-        // Nothing else changed: AGENT FILES is open and the agent file is the one shown.
+        // Nothing else changed: SYNCED FILES is open and the agent file is the one shown.
         #expect(review.isAgentFilesOpen)
         #expect(review.selection?.file.path == Self.skill)
         #expect(review.selection?.diff.hunks.flatMap(\.lines).filter { $0.kind == .added }.map(\.text) == ["five"])
@@ -178,7 +212,7 @@ struct AgentFilesEndToEndTests {
         #expect(review.agentFiles.files.isEmpty)
     }
 
-    @Test("Beside code changes AGENT FILES starts closed, a pick opens it, and the copy keeps it open or closed")
+    @Test("Beside code changes SYNCED FILES starts closed, a pick opens it, and the copy keeps it open or closed")
     func agentFilesFold() async throws {
         let fixture = try await fixture()
         let (project, workspace) = (fixture.project, fixture.workspace)
@@ -234,11 +268,11 @@ struct AgentFilesEndToEndTests {
         try await spoilRecord(of: fixture.workspace, in: fixture)
         let review = await review(fixture.workspace, in: fixture)
         #expect(review.agentFiles.files.isEmpty)
-        #expect(review.agentFiles.failure == "its agent files record could not be read")
+        #expect(review.agentFiles.failure == "its synced files record could not be read")
         #expect(review.agentFiles != ReviewAgentFiles())
     }
 
-    @Test("A failed comparison goes with its workspace: main shows no AGENT FILES")
+    @Test("A failed comparison goes with its workspace: main shows no SYNCED FILES")
     func failedComparisonGoesOnMain() async throws {
         let fixture = try await fixture()
         try await spoilRecord(of: fixture.workspace, in: fixture)
@@ -250,7 +284,7 @@ struct AgentFilesEndToEndTests {
         #expect(review.agentFiles == ReviewAgentFiles())
     }
 
-    @Test("A workspace without synced agent files shows no AGENT FILES")
+    @Test("A workspace without synced agent files shows no SYNCED FILES")
     func notSyncedHasNoSection() async throws {
         let disk = try await DiskWorkspaces()
         await disk.app.start(launchDirectory: nil)
@@ -329,8 +363,8 @@ struct AgentFilesEndToEndTests {
         #expect(
             project.notice
                 == .failure(
-                    title: "Agent files of \(workspace.name) not carried",
-                    detail: "its agent files record could not be read"
+                    title: "Synced files of \(workspace.name) not carried",
+                    detail: "its synced files record could not be read"
                 )
         )
     }
@@ -350,7 +384,7 @@ struct AgentFilesEndToEndTests {
 
         let info = try await workspaceInfo(of: workspace, in: disk, project: project)
         #expect(
-            info["agent_files_unreadable"] == [
+            info["synced_files_unreadable"] == [
                 [
                     "side": "workspace",
                     "path": .string(WorkspaceEnvironment.path(of: workspace.path.appending(path: agent))),
@@ -363,9 +397,9 @@ struct AgentFilesEndToEndTests {
                 ],
             ]
         )
-        #expect(info["agent_files"] == nil)
+        #expect(info["synced_files"] == nil)
         let main = try await workspaceInfo(of: project.main, in: disk, project: project)
-        #expect(main["agent_files_unreadable"] == nil && main["agent_files"] == nil)
+        #expect(main["synced_files_unreadable"] == nil && main["synced_files"] == nil)
     }
 
     @Test("workspace_info says why agent files that could not be compared were not read")
@@ -376,8 +410,8 @@ struct AgentFilesEndToEndTests {
         try await spoilRecord(of: fixture.workspace, in: fixture)
 
         let info = try await workspaceInfo(of: fixture.workspace, in: fixture.disk, project: fixture.project)
-        #expect(info["agent_files"] == "could not be read — its agent files record could not be read")
-        #expect(info["agent_files_unreadable"] == nil)
+        #expect(info["synced_files"] == "could not be read — its synced files record could not be read")
+        #expect(info["synced_files_unreadable"] == nil)
     }
 
     @Test("workspace_info says nothing of agent files that were all read or are gone from sync")
@@ -388,13 +422,13 @@ struct AgentFilesEndToEndTests {
         await refresh(project)
         #expect(workspace.syncsAgentFiles)
         let read = try await workspaceInfo(of: workspace, in: disk, project: project)
-        #expect(read["agent_files_unreadable"] == nil && read["agent_files"] == nil)
+        #expect(read["synced_files_unreadable"] == nil && read["synced_files"] == nil)
 
         let gitdir = try await disk.git("rev-parse", "--absolute-git-dir", in: workspace.path)
         try FileManager.default.removeItem(at: URL(filePath: gitdir).appending(path: AgentFilesRecord.folderName))
         #expect(await project.agentFilesSummary(of: workspace) == .notSynced)
         let gone = try await workspaceInfo(of: workspace, in: disk, project: project)
-        #expect(gone["agent_files_unreadable"] == nil && gone["agent_files"] == nil)
+        #expect(gone["synced_files_unreadable"] == nil && gone["synced_files"] == nil)
     }
 
     @Test("workspace_info says nothing of agent files in a workspace that does not sync them")
@@ -406,7 +440,7 @@ struct AgentFilesEndToEndTests {
         #expect(!workspace.syncsAgentFiles)
         let info = try await workspaceInfo(of: workspace, in: disk, project: project)
         #expect(info["workspace"] != nil)
-        #expect(info["agent_files_unreadable"] == nil && info["agent_files"] == nil)
+        #expect(info["synced_files_unreadable"] == nil && info["synced_files"] == nil)
     }
 
     @Test("Merge counts the agent files it carried in its notice, with no notice of their own")
@@ -516,7 +550,7 @@ struct AgentFilesEndToEndTests {
         let review = disk.center.store(for: project)
         await review.beginDelete(workspace)
         let facts = try review.deleteDialog()
-        #expect(facts.lostAgentFiles.map(\.summary) == ["1 agent file not carried to main"])
+        #expect(facts.lostAgentFiles.map(\.summary) == ["1 synced file not carried to main"])
         #expect(facts.lostAgentFiles.map(\.paths) == [[Self.skill]])
         await review.runDelete(choice: facts.defaultChoice)
         #expect(disk.exists(path))
@@ -613,7 +647,7 @@ struct AgentFilesEndToEndTests {
             review.notice
                 == .keptAgentFiles(
                     title: "Merged; \(workspace.name) kept",
-                    detail: "Agent files could not be read.",
+                    detail: "Synced files could not be read.",
                     workspace: workspace.path,
                     file: nil
                 )
