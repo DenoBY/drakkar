@@ -8,8 +8,8 @@ import os
 package protocol LanguageServerSession: Sendable {
     /// Which language and root the server handles.
     var key: LanguageServerKey { get }
-    /// The place of the server among the ones started under its key, newer ones higher; failure
-    /// events name it.
+    /// Grows with every start in the pool, so a newer server under the same key has a higher one;
+    /// failure events name it.
     var serial: Int { get }
     /// What the server can do; valid after start.
     func capabilities() async -> ServerCapabilities
@@ -83,7 +83,7 @@ package actor LanguageServer: LanguageServerSession {
     /// - Parameters:
     ///   - spec: The registry entry with placeholders expanded.
     ///   - root: The project root.
-    ///   - serial: The place of the server among the ones started under its key, newer ones higher.
+    ///   - serial: Grows with every start in the pool, so a newer server under the key has a higher one.
     ///   - report: Receives state changes and diagnostics; called on the actor, must be quick.
     package init(
         spec: LanguageServerSpec,

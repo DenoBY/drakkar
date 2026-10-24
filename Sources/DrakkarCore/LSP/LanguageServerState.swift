@@ -32,8 +32,8 @@ package enum LanguageServerEvent: Sendable, Hashable {
     case state(LanguageServerKey, LanguageServerState)
     /// The server exited or never finished starting; the reason includes the end of its stderr.
     ///
-    /// `serial` names the server among the ones started under the key, in the order they started:
-    /// the report can come after a newer server took the place of this one, or while the newer
+    /// `serial` names the server: it grows with every start, so a newer server under the key has a
+    /// higher one. The report can come after a newer server took the place of this one, or while the newer
     /// one is still starting.
     case failed(LanguageServerKey, serial: Int, reason: String)
     /// The full current diagnostics of one document, with the text of the document their
