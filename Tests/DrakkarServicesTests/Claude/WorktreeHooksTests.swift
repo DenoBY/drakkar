@@ -415,8 +415,9 @@ struct WorktreeHooksTests {
 
     // MARK: - CLAUDE.md and .claude
 
-    /// Keeps `CLAUDE.md` and `.claude/` out of git, as Drakkar's own repository does, with both on disk.
-    private static func ignoreClaudeFiles(in setup: Setup, patterns: String = "CLAUDE.md\n.claude/\n") async throws {
+    /// Keeps `CLAUDE.md` and `.claude` out of git, as Drakkar's own repository does, with both on disk: without
+    /// the folder-only slash, so the pattern hides a link too.
+    private static func ignoreClaudeFiles(in setup: Setup, patterns: String = "CLAUDE.md\n.claude\n") async throws {
         try setup.temp.write(patterns, to: "my repo/.gitignore")
         try await setup.git("add", ".gitignore")
         try await setup.git("commit", "--quiet", "-m", "ignore")
@@ -444,11 +445,9 @@ struct WorktreeHooksTests {
         target(path) != nil
     }
 
-    /// The lines of the repository's `info/exclude` that are `line`.
-    private static func excludeLines(_ line: String, in setup: Setup) -> Int {
-        let exclude = setup.repo.appending(path: ".git/info/exclude")
-        let text = (try? String(contentsOf: exclude, encoding: .utf8)) ?? ""
-        return text.split(separator: "\n").filter { $0 == line }.count
+    /// The repository's `info/exclude` as it is on disk.
+    private static func exclude(in setup: Setup) -> Data? {
+        FileManager.default.contents(atPath: setup.repo.path(percentEncoded: false) + "/.git/info/exclude")
     }
 
     /// An agent copy as an earlier Drakkar made it: its own copy of the agent files, with a snapshot.
@@ -465,7 +464,7 @@ struct WorktreeHooksTests {
     @Test("An agent copy links the parent's ignored files, has no record, stays clean and prints only its path")
     func linksClaudeFiles() async throws {
         let setup = try await Setup()
-        try await Self.ignoreClaudeFiles(in: setup, patterns: "CLAUDE.md\n.claude/\nCLAUDE.local.md\n")
+        try await Self.ignoreClaudeFiles(in: setup, patterns: "CLAUDE.md\n.claude\nCLAUDE.local.md\n")
         try setup.temp.write("Local rules\n", to: "my repo/CLAUDE.local.md")
         let folder = setup.temp.url.appending(path: "agents/main", directoryHint: .isDirectory)
         let made = try await setup.create(name: "agent-l1", agentWorktrees: folder)
@@ -493,37 +492,36 @@ struct WorktreeHooksTests {
         #expect(Self.isLink(plainPath(copy) + "/.claude"))
     }
 
-    @Test("A symlink is no folder for .claude/: info/exclude gets /.claude once; a pattern that matches it adds none")
-    func excludesFolderLink() async throws {
+    @Test(
+        "A root gets a link only where .gitignore hides the link itself: .claude and /.claude do, .claude/ does not",
+        arguments: [(".claude\n", true), ("/.claude\n", true), (".claude/\n", false), ("/.claude/\n", false)]
+    )
+    func linksOnlyHiddenRoots(_ pattern: String, _ linked: Bool) async throws {
         let setup = try await Setup()
-        try await Self.ignoreClaudeFiles(in: setup)
+        try await Self.ignoreClaudeFiles(in: setup, patterns: "CLAUDE.md\n" + pattern)
+        let before = Self.exclude(in: setup)
         let folder = setup.temp.url.appending(path: "agents/main", directoryHint: .isDirectory)
-        for name in ["agent-x1", "agent-x2"] {
-            let copy = URL(filePath: Self.lastLine(try await setup.create(name: name, agentWorktrees: folder)))
-            #expect(Self.isLink(plainPath(copy) + "/.claude"))
-            #expect(try await setup.git("status", "--porcelain", in: copy) == "")
-        }
-        #expect(Self.excludeLines("/.claude", in: setup) == 1)
-        #expect(Self.excludeLines("/CLAUDE.md", in: setup) == 0)
-
-        let other = try await Setup()
-        try await Self.ignoreClaudeFiles(in: other, patterns: "CLAUDE.md\n/.claude\n")
-        let made = try await other.create(name: "agent-x3", agentWorktrees: other.temp.url.appending(path: "agents"))
-        #expect(Self.isLink(Self.lastLine(made) + "/.claude"))
-        #expect(try await other.git("status", "--porcelain", in: URL(filePath: Self.lastLine(made))) == "")
-        #expect(Self.excludeLines("/.claude", in: other) == 0)
+        let made = try await setup.create(name: "agent-x1", agentWorktrees: folder)
+        #expect(made.succeeded, "\(made.stderrText)")
+        let copy = Self.lastLine(made)
+        #expect(Self.isLink(copy + "/.claude") == linked)
+        #expect(linked || !setup.exists(copy + "/.claude"))
+        #expect(Self.isLink(copy + "/CLAUDE.md"))
+        #expect(try await setup.git("status", "--porcelain", in: URL(filePath: copy)) == "")
+        #expect(Self.exclude(in: setup) == before)
     }
 
-    @Test("No link where the parent has no such root, tracks it, or git does not ignore it there")
-    func linksOnlyIgnoredRoots() async throws {
+    @Test("No link for a root git does not ignore, one the parent tracks, or one it lacks")
+    func noLinkForVisibleRoots() async throws {
         let setup = try await Setup()
         try setup.temp.write("CLAUDE.md\n", to: "my repo/.gitignore")
         try setup.temp.write("committed\n", to: "my repo/CLAUDE.local.md")
         try await setup.git("add", ".gitignore", "CLAUDE.local.md")
         try await setup.git("commit", "--quiet", "-m", "ignore")
         try setup.temp.write("edited\n", to: "my repo/CLAUDE.local.md")
-        // Not ignored: the parent shows it as new, and so would a link.
+        // Untracked and not ignored: the parent shows it as new, and so would a link.
         try setup.temp.write("skill\n", to: "my repo/.claude/skills/build/SKILL.md")
+        let before = Self.exclude(in: setup)
         let folder = setup.temp.url.appending(path: "agents/main", directoryHint: .isDirectory)
         let made = try await setup.create(name: "agent-n1", agentWorktrees: folder)
         #expect(made.succeeded, "\(made.stderrText)")
@@ -533,7 +531,25 @@ struct WorktreeHooksTests {
         #expect(!Self.isLink(copy + "/CLAUDE.local.md"))
         #expect((try? String(contentsOfFile: copy + "/CLAUDE.local.md", encoding: .utf8)) == "committed\n")
         #expect(try await setup.git("status", "--porcelain", in: URL(filePath: copy)) == "")
-        #expect(Self.excludeLines("/.claude", in: setup) == 0)
+        #expect(Self.exclude(in: setup) == before)
+    }
+
+    @Test(
+        "A copy's commit of everything and its merge leave the parent's ignored .claude folder whole",
+        arguments: [".claude\n", ".claude/\n"]
+    )
+    func commitAllKeepsParentFolder(_ pattern: String) async throws {
+        let setup = try await Setup()
+        try await Self.ignoreClaudeFiles(in: setup, patterns: "CLAUDE.md\n" + pattern)
+        let folder = setup.temp.url.appending(path: "agents/main", directoryHint: .isDirectory)
+        let copy = URL(filePath: Self.lastLine(try await setup.create(name: "agent-m1", agentWorktrees: folder)))
+        try setup.temp.write("two\n", to: "agents/main/agent-m1/file.txt")
+        try await setup.git("add", "-A", in: copy)
+        try await setup.git("commit", "--quiet", "-m", "work", in: copy)
+        #expect(try await setup.git("show", "--name-only", "--format=", "HEAD", in: copy) == "file.txt")
+        try await setup.git("merge", "--quiet", "--no-ff", "--no-edit", "drakkar/agent-m1")
+        #expect(!Self.isLink(plainPath(setup.repo) + "/.claude"))
+        Self.expectMainIntact(setup)
     }
 
     @Test("Remove takes a linked copy away with its links and leaves the parent's files")
@@ -628,7 +644,7 @@ struct WorktreeHooksTests {
     @Test("A reused copy with its own agent files and a snapshot gets no link, even for a root the parent added")
     func reusedCopyKeepsOwnFiles() async throws {
         let setup = try await Setup()
-        try await Self.ignoreClaudeFiles(in: setup, patterns: "CLAUDE.md\n.claude/\nCLAUDE.local.md\n")
+        try await Self.ignoreClaudeFiles(in: setup, patterns: "CLAUDE.md\n.claude\nCLAUDE.local.md\n")
         let folder = setup.temp.url.appending(path: "agents/main", directoryHint: .isDirectory)
         let path = try await Self.copiedAsBefore("agent-o1", in: setup, folder: folder)
         try setup.temp.write("Local rules\n", to: "my repo/CLAUDE.local.md")

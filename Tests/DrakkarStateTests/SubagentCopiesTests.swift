@@ -612,10 +612,11 @@ struct SubagentCopiesTests {
     private static let skill = ".claude/skills/build/SKILL.md"
     private static let newSkill = ".claude/skills/test/SKILL.md"
 
-    /// Keeps `.claude/` out of git with a skill on disk, as Drakkar does.
+    /// Keeps `.claude` out of git with a skill on disk, as Drakkar does: without the folder-only slash, so
+    /// the pattern hides an agent copy's link too.
     private func ignoreAgentFiles(_ fixture: Fixture) async throws {
         let repo = fixture.disk.repo()
-        try fixture.disk.write(".gitignore", ".claude/\n", in: repo)
+        try fixture.disk.write(".gitignore", ".claude\n", in: repo)
         try await fixture.disk.commitAll("ignore", in: repo)
         try fixture.disk.write(Self.skill, "one\n", in: repo)
     }
@@ -635,6 +636,7 @@ struct SubagentCopiesTests {
         try fixture.disk.write(Self.skill, "one\ntwo\n", in: folder)
         try fixture.disk.write(Self.newSkill, "new\n", in: folder)
         #expect(read(Self.skill, in: fixture.disk.repo()) == "one\ntwo\n")
+        #expect(try await fixture.disk.git("status", "--porcelain", in: folder) == "")
         await project.refreshGit()
         let model = try #require(copy(fixture, at: path))
         #expect(!model.syncsAgentFiles)

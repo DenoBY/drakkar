@@ -45,8 +45,8 @@ enum LinkedFinishScenario {
             let remote = try await s.disk.addOrigin("app-origin.git", to: app)
             let backend = try await s.disk.makeGitRepository("backend")
             // Before the workspace: its backend worktree gets its own copy of the skill, which its agents'
-            // copies link to.
-            try await s.disk.commit("Ignore agent files", writing: [".gitignore": ".claude/\n"], in: backend)
+            // copies link to; without the folder-only slash, so the pattern hides that link from git too.
+            try await s.disk.commit("Ignore agent files", writing: [".gitignore": ".claude\n"], in: backend)
             try s.disk.write("Build it.\n", to: skill, in: backend)
             return (app, backend, remote)
         }

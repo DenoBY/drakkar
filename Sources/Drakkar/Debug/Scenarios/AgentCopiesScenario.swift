@@ -14,7 +14,8 @@ import Foundation
 /// a terminal reads `clean` once the app sees main move.
 ///
 /// A copy made from a workspace gets the project's copy list from that workspace, without setup, with
-/// the workspace's `.drakkar/` that git does not see, and links to the workspace's agent files: the real
+/// the workspace's `.drakkar/` that git does not see, and its `.claude/settings.local.json`, with no
+/// `.claude` link git would see under a folder-only `.claude/` pattern: the real
 /// `worktree-create` hook runs as Claude Code runs it for a subagent with `isolation: worktree`, the input
 /// on stdin and the environment of the workspace's claude pane, and asks the app's hook server at `/copy`.
 ///
@@ -51,8 +52,9 @@ enum AgentCopiesScenario {
             + "a copy's edits of agent files land in main through its links and the copy goes at its stop; "
             + "a declined call's empty copy stops working and goes at the main agent's Stop; a copy whose branch git "
             + "merges into main from a terminal reads clean, not unmerged; a copy made by the real "
-            + "worktree-create hook from a workspace's claude gets vendor/ of .worktreeinclude and the .drakkar/ "
-            + "scripts git does not see from that workspace, without setup, and links .claude to the workspace's"
+            + "worktree-create hook from a workspace's claude gets vendor/ and .claude/settings.local.json of "
+            + ".worktreeinclude and the .drakkar/ scripts git does not see from that workspace, without setup, and "
+            + "no .claude link under a folder-only .claude/ pattern"
     ) { s in
         let (repo, copy) = try await s.prepare(
             "Make shop with a .drakkar/ script and a subagent's copy with a commit of its own"
@@ -228,7 +230,8 @@ enum AgentCopiesScenario {
         let copy = try await s.prepare(
             "shop keeps CLAUDE.md and .claude out of git; subagent a19 edits both in its copy"
         ) {
-            try await s.disk.commit("Ignore agent files", writing: [".gitignore": "CLAUDE.md\n.claude/\n"], in: repo)
+            // Without the folder-only slash: the pattern hides the copy's .claude link from git too.
+            try await s.disk.commit("Ignore agent files", writing: [".gitignore": "CLAUDE.md\n.claude\n"], in: repo)
             try FileManager.default.createDirectory(
                 at: repo.appending(path: skill).deletingLastPathComponent(),
                 withIntermediateDirectories: true
@@ -392,6 +395,7 @@ enum AgentCopiesScenario {
             try await s.disk.commit(
                 "Copy dependencies into workspaces",
                 // Agent files stay ignored: a workspace gets them, and git must not see them in the copy.
+                // `.claude/` matches folders only, so the copy gets no .claude link, which git would see.
                 writing: [
                     ".gitignore": "CLAUDE.md\n.claude/\n" + include, WorkspaceConfig.worktreeIncludePath: include,
                 ],
@@ -449,16 +453,11 @@ enum AgentCopiesScenario {
             let link = try? FileManager.default.destinationOfSymbolicLink(
                 atPath: copy.appending(path: ".claude", directoryHint: .notDirectory).path(percentEncoded: false)
             )
-            let workspaceFiles = workspace.path.appending(path: ".claude", directoryHint: .isDirectory)
-            try s.check(
-                link.map { same(URL(filePath: $0, directoryHint: .isDirectory), workspaceFiles) } == true,
-                "the copy's .claude a link to the workspace's",
-                got: link ?? "no link"
-            )
+            try s.check(link == nil, "a .claude folder of the copy's own, not a link", got: link ?? "")
             try ScenarioCheckFailure.requireEqual(
                 try s.disk.read(".claude/settings.local.json", in: copy),
                 settings,
-                "the workspace's .claude/settings.local.json through the copy's link"
+                "the copy's .claude/settings.local.json"
             )
             try ScenarioCheckFailure.requireEqual(
                 try s.disk.read(".drakkar/serve.sh", in: copy),
