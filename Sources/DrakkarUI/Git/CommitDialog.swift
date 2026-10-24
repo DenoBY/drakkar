@@ -18,6 +18,8 @@ private enum CommitMetrics {
     static let messageTop: CGFloat = 12
     static let messageHeight: CGFloat = 100
     static let firstCommitMessageHeight: CGFloat = 72
+    /// A taller window gives the message a quarter of the extra height, up to this.
+    static let messageMaxHeight: CGFloat = 180
     static let messageInset = NSSize(width: 10, height: 8)
     static let messageLineHeight: CGFloat = 20
     /// Text sits a point higher in its 20-point line than centring puts it.
@@ -31,6 +33,40 @@ private enum CommitMetrics {
     static let noteDotTop: CGFloat = 5
     static let noteLine: CGFloat = 18
     static let errorTop: CGFloat = 6
+}
+
+/// How the Commit window shares its room between the files, the diff and the message, at its default size
+/// or one the user dragged it to.
+package struct CommitLayout: Equatable {
+    /// Height of the files and the diff side by side, without the divider under them.
+    package var splitHeight: CGFloat
+    /// Height of the message box.
+    package var messageHeight: CGFloat
+    /// Width of the file tree, with its divider; the diff takes the rest.
+    package var listWidth: CGFloat
+
+    /// The shares for a body `width` wide and `spare` points taller than it asks for.
+    ///
+    /// The message gets a quarter of the spare height, up to 180 points tall, the files and the diff the
+    /// rest; the tree keeps its share of the default width, at most ``DialogSizing/leadingPaneMaxWidth``.
+    ///
+    /// - Parameters:
+    ///   - width: The body's width.
+    ///   - spare: Height beyond the body's own, 0 at the default size.
+    ///   - isFirstCommit: The first-commit variant, narrower and shorter by default.
+    package init(width: CGFloat, spare: CGFloat, isFirstCommit: Bool) {
+        let split = isFirstCommit ? CommitMetrics.firstCommitSplitHeight : CommitMetrics.splitHeight
+        let message = isFirstCommit ? CommitMetrics.firstCommitMessageHeight : CommitMetrics.messageHeight
+        let spare = max(0, spare)
+        let messageExtra = min((spare / 4).rounded(), max(0, CommitMetrics.messageMaxHeight - message))
+        splitHeight = split + spare - messageExtra
+        messageHeight = message + messageExtra
+        listWidth = DialogSizing.leadingPane(
+            CommitMetrics.listWidth,
+            defaultWidth: isFirstCommit ? CommitMetrics.firstCommitWidth : CommitMetrics.width,
+            bodyWidth: width
+        )
+    }
 }
 
 /// The Commit window ⌘K: a tree of files with checkboxes, the selected file's diff, the message and Amend.
@@ -63,7 +99,8 @@ enum CommitDialog {
             width: store.isFirstCommit ? CommitMetrics.firstCommitWidth : CommitMetrics.width,
             body: body,
             hint: hint,
-            buttons: canPush ? [cancel, push, commit] : [cancel, commit]
+            buttons: canPush ? [cancel, push, commit] : [cancel, commit],
+            sizeKey: .commit
         )
         dialog.requiresCommandForDefault = true
         if !store.isFirstCommit, !store.project.workspaces.isEmpty {
@@ -475,9 +512,12 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
         super.layout()
         let width = bounds.width
         let barHeight = barHeight(forWidth: width)
+        let shares = CommitLayout(width: width, spare: spareHeight, isFirstCommit: store.isFirstCommit)
+        let splitHeight = shares.splitHeight
+        let messageHeight = shares.messageHeight
+        let listWidth = shares.listWidth
         operationBar.frame = NSRect(x: 0, y: 0, width: width, height: barHeight)
         split.frame = NSRect(x: 0, y: barHeight, width: width, height: splitHeight + 1)
-        let listWidth = CommitMetrics.listWidth
         listScroll.frame = NSRect(x: 0, y: 0, width: listWidth - 1, height: splitHeight)
         listEdgeView?.frame = NSRect(x: listWidth - 1, y: 0, width: 1, height: splitHeight)
         list.frame = NSRect(x: 0, y: 0, width: listWidth - 1, height: max(splitHeight, list.fittingHeight))

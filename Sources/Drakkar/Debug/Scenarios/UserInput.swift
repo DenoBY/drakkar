@@ -164,6 +164,64 @@ struct UserInput {
         }
     }
 
+    /// Drags from `point` of `window` by `offset`, right and down positive, and lets go, as a mouse does on
+    /// an edge that resizes something.
+    ///
+    /// The press goes to the view the window finds at `point`, straight to it: a left press through the window
+    /// of an app that is not active would only bring the window forward.
+    ///
+    /// - Throws: ``ScenarioCheckFailure`` when nothing in the window is at `point`.
+    func drag(at point: NSPoint, by offset: NSSize, in window: NSWindow) throws(ScenarioCheckFailure) {
+        let view = try viewAt(point, in: window)
+        let end = NSPoint(x: point.x + offset.width, y: point.y - offset.height)
+        view.mouseDown(with: try mouseEvent(.leftMouseDown, at: point, in: window))
+        view.mouseDragged(with: try mouseEvent(.leftMouseDragged, at: end, in: window))
+        view.mouseUp(with: try mouseEvent(.leftMouseUp, at: end, in: window))
+    }
+
+    /// Double-clicks `point` of `window`, delivered as ``drag(at:by:in:)`` delivers its press.
+    ///
+    /// - Throws: ``ScenarioCheckFailure`` when nothing in the window is at `point`.
+    func doubleClick(at point: NSPoint, in window: NSWindow) throws(ScenarioCheckFailure) {
+        let view = try viewAt(point, in: window)
+        view.mouseDown(with: try mouseEvent(.leftMouseDown, at: point, in: window, clicks: 1))
+        view.mouseUp(with: try mouseEvent(.leftMouseUp, at: point, in: window, clicks: 1))
+        view.mouseDown(with: try mouseEvent(.leftMouseDown, at: point, in: window, clicks: 2))
+        view.mouseUp(with: try mouseEvent(.leftMouseUp, at: point, in: window, clicks: 2))
+    }
+
+    /// The view `window` finds at `point`, in window coordinates, as it does for a click.
+    func viewAt(_ point: NSPoint, in window: NSWindow) throws(ScenarioCheckFailure) -> NSView {
+        guard let content = window.contentView, let frame = content.superview,
+            let view = content.hitTest(frame.convert(point, from: nil))
+        else {
+            throw ScenarioCheckFailure(expected: "a view at \(NSStringFromPoint(point))", actual: "none")
+        }
+        return view
+    }
+
+    private func mouseEvent(
+        _ type: NSEvent.EventType,
+        at location: NSPoint,
+        in window: NSWindow,
+        clicks: Int = 1
+    ) throws(ScenarioCheckFailure) -> NSEvent {
+        guard
+            let event = NSEvent.mouseEvent(
+                with: type,
+                location: location,
+                modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber,
+                context: nil,
+                eventNumber: 0,
+                clickCount: clicks,
+                pressure: 1
+            )
+        else { throw ScenarioCheckFailure(expected: "a \(type) event", actual: "none") }
+        return event
+    }
+
     /// Presses a button or a menu item as VoiceOver does.
     ///
     /// A left click through the window would do the same while the app is active; while it is not, AppKit

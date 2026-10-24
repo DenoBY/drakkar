@@ -21,7 +21,7 @@ package struct AppState: Sendable, Hashable, Codable {
     package var projectPreferences: [ProjectPreferences]
     /// Tabs of projects that are not open in a window; they come back when the project opens.
     package var closedProjects: [ProjectLayout]
-    /// Sizes the user dragged the sidebar and the Git log to, shared by every window.
+    /// Sizes the user dragged the sidebar, the Git log and the resizable dialogs to, shared by every window.
     package var panels: PanelSizes
     /// Linked workspaces: one task across several repositories.
     package var links: [WorkspaceLink]
@@ -65,7 +65,7 @@ package struct AppState: Sendable, Hashable, Codable {
     }
 }
 
-/// Sizes the user dragged the window's panels to; `nil` keeps the default size.
+/// Sizes the user dragged the window's panels and dialogs to; `nil` keeps the default size.
 package struct PanelSizes: Sendable, Hashable, Codable {
     /// Width of the sidebar in points, one width in every mode so it does not jump.
     package var sidebarWidth: Double?
@@ -75,22 +75,26 @@ package struct PanelSizes: Sendable, Hashable, Codable {
     package var gitTreeWidth: Double?
     /// Width of the commit details column of the Git log panel in points.
     package var gitDetailsWidth: Double?
+    /// Sizes of the resizable dialogs by dialog, such as `commit`; a dialog not listed opens at its default size.
+    package var dialogs: [String: DialogSize]
 
     // `reviewFilesWidth` of the Review tab's column is gone with the tab and ignored when read.
     private enum CodingKeys: String, CodingKey {
-        case sidebarWidth, gitLogHeight, gitTreeWidth, gitDetailsWidth
+        case sidebarWidth, gitLogHeight, gitTreeWidth, gitDetailsWidth, dialogs
     }
 
     package init(
         sidebarWidth: Double? = nil,
         gitLogHeight: Double? = nil,
         gitTreeWidth: Double? = nil,
-        gitDetailsWidth: Double? = nil
+        gitDetailsWidth: Double? = nil,
+        dialogs: [String: DialogSize] = [:]
     ) {
         self.sidebarWidth = sidebarWidth
         self.gitLogHeight = gitLogHeight
         self.gitTreeWidth = gitTreeWidth
         self.gitDetailsWidth = gitDetailsWidth
+        self.dialogs = dialogs
     }
 
     package init(from decoder: any Decoder) throws {
@@ -100,6 +104,17 @@ package struct PanelSizes: Sendable, Hashable, Codable {
         gitLogHeight = try? container.decodeIfPresent(Double.self, forKey: .gitLogHeight)
         gitTreeWidth = try? container.decodeIfPresent(Double.self, forKey: .gitTreeWidth)
         gitDetailsWidth = try? container.decodeIfPresent(Double.self, forKey: .gitDetailsWidth)
+        let dialogs = try? container.decodeIfPresent([String: ReadableSize].self, forKey: .dialogs)
+        self.dialogs = (dialogs ?? nil)?.compactMapValues(\.size) ?? [:]
+    }
+
+    /// A dialog's size, or `nil` when this Drakkar cannot read it: one bad size costs only its dialog.
+    private struct ReadableSize: Decodable {
+        let size: DialogSize?
+
+        init(from decoder: any Decoder) throws {
+            size = try? DialogSize(from: decoder)
+        }
     }
 }
 

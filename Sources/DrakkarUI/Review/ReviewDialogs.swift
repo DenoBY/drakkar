@@ -88,7 +88,7 @@ enum ReviewDialogs {
                 view: TextLabel(lead, style: DesignTokens.Text.body, color: Theme.Color.textBody).wraps(),
                 gapBefore: 0
             ),
-            .init(view: box, gapBefore: DesignTokens.Space.s12),
+            .init(view: box, gapBefore: DesignTokens.Space.s12, stretches: true),
             .init(view: DialogParts.note(followUp), gapBefore: DesignTokens.Space.s12),
         ])
         let accessory = TextLabel(
@@ -106,7 +106,8 @@ enum ReviewDialogs {
             width: ReviewMetrics.conflictWidth,
             body: body,
             hint: facts.withUncommittedChanges ? "⌘↵ commit · Esc close" : "⌘↵ ask claude · Esc close",
-            buttons: [DialogParts.cancel { store.closeDialog() }, primary]
+            buttons: [DialogParts.cancel { store.closeDialog() }, primary],
+            sizeKey: .mergeConflicts
         )
         let run = {
             if facts.withUncommittedChanges {

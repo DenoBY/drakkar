@@ -39,7 +39,8 @@ enum NewBranchDialog {
             width: NewBranchMetrics.width,
             body: body,
             hint: "↵ create · Esc close",
-            buttons: [cancel, create]
+            buttons: [cancel, create],
+            sizeKey: .newBranch
         )
         dialog.onCancel = onCancel
         dialog.onDefault = onCreate
@@ -166,6 +167,9 @@ private final class NewBranchBody: FlippedView, DialogBody, NSTextFieldDelegate 
         width - DesignTokens.Space.s16 * 2 - NewBranchMetrics.labelWidth - NewBranchMetrics.columnGap
     }
 
+    // A closed list leaves nothing to stretch: the form keeps its height.
+    var stretchesHeight: Bool { isListOpen }
+
     func height(forWidth width: CGFloat) -> CGFloat {
         let inner = fieldWidth(width)
         var height = NewBranchMetrics.top + DesignTokens.Size.field + NewBranchMetrics.messageGap
@@ -194,6 +198,8 @@ private final class NewBranchBody: FlippedView, DialogBody, NSTextFieldDelegate 
         y += fieldHeight
         if isListOpen {
             y += NewBranchMetrics.listGap
+            // The list takes the room of a taller window.
+            let listHeight = listHeight + spareHeight
             list.frame = NSRect(x: x, y: y, width: width, height: listHeight)
             let padding = NewBranchMetrics.listPadding
             listScroll.frame = list.bounds.insetBy(dx: padding, dy: padding)

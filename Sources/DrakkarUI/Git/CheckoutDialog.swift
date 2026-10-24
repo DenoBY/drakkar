@@ -44,7 +44,8 @@ enum CheckoutDialog {
             width: CheckoutMetrics.width,
             body: body,
             hint: "↑↓ select · ↵ checkout · Esc close",
-            buttons: [cancel, checkout]
+            buttons: [cancel, checkout],
+            sizeKey: .checkout
         )
         dialog.onCancel = onCancel
         dialog.onDefault = onCheckout
@@ -209,7 +210,9 @@ private final class CheckoutBody: FlippedView, DialogBody, NSTextFieldDelegate {
         )
         field.needsLayout = true
         let listTop = CheckoutMetrics.fieldTop + DesignTokens.Size.field + CheckoutMetrics.fieldBottom
-        let listHeight = CheckoutMetrics.listHeight - CheckoutMetrics.listBottom
+        // The matches take the room of a taller window.
+        let listArea = CheckoutMetrics.listHeight + spareHeight
+        let listHeight = listArea - CheckoutMetrics.listBottom
         scroll.frame = NSRect(
             x: CheckoutMetrics.listSide,
             y: listTop,
@@ -229,7 +232,7 @@ private final class CheckoutBody: FlippedView, DialogBody, NSTextFieldDelegate {
             }
         }
         content.frame = NSRect(x: 0, y: 0, width: rowWidth, height: max(y, listHeight))
-        let noteTop = listTop + CheckoutMetrics.listHeight
+        let noteTop = listTop + listArea
         let barHeight = noteHeight(width)
         noteBar.frame = NSRect(x: 0, y: noteTop, width: width, height: barHeight)
         note.frame = NSRect(

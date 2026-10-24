@@ -49,7 +49,8 @@ enum PushDialogs {
             width: PushMetrics.width,
             body: body,
             hint: "⌘↵ push · ↑↓ commit · Esc close",
-            buttons: [cancel, run]
+            buttons: [cancel, run],
+            sizeKey: .push
         )
         dialog.requiresCommandForDefault = true
         dialog.onCancel = onCancel
@@ -106,7 +107,8 @@ enum PushDialogs {
             width: PushMetrics.rejectedWidth,
             body: body,
             hint: "⌘↵ update and push · Esc cancel",
-            buttons: [cancel, updateOnly, updateAndPush]
+            buttons: [cancel, updateOnly, updateAndPush],
+            sizeKey: .pushRejected
         )
         dialog.requiresCommandForDefault = true
         dialog.onCancel = onCancel
@@ -298,9 +300,14 @@ private final class PushBody: FlippedView, DialogBody {
         let top = layoutRedirect()
         let height = max(0, bounds.height - top - 1)
         split.frame = NSRect(x: 0, y: top, width: bounds.width, height: height + 1)
-        commits.frame = NSRect(x: 0, y: 0, width: PushMetrics.listWidth, height: height)
+        let listWidth = DialogSizing.leadingPane(
+            PushMetrics.listWidth,
+            defaultWidth: PushMetrics.width,
+            bodyWidth: bounds.width
+        )
+        commits.frame = NSRect(x: 0, y: 0, width: listWidth, height: height)
         let padding = PushMetrics.listPadding
-        let inner = PushMetrics.listWidth - padding * 2 - 1
+        let inner = listWidth - padding * 2 - 1
         commits.place(
             commitsHeader,
             x: padding + DesignTokens.Space.s8,
@@ -308,7 +315,7 @@ private final class PushBody: FlippedView, DialogBody {
             height: PushMetrics.listHeader,
             width: inner
         )
-        commitScroll.frame = NSRect(x: 0, y: listTop, width: PushMetrics.listWidth - 1, height: height - listTop)
+        commitScroll.frame = NSRect(x: 0, y: listTop, width: listWidth - 1, height: height - listTop)
         // A scroller that takes room (a mouse attached) narrows the rows instead of covering them.
         let clipWidth = commitScroll.contentSize.width
         let rowWidth = clipWidth - padding * 2
@@ -331,8 +338,8 @@ private final class PushBody: FlippedView, DialogBody {
             height: max(commitScroll.contentSize.height, y + messageHeight + padding)
         )
         revealSelection()
-        let filesWidth = bounds.width - PushMetrics.listWidth
-        files.frame = NSRect(x: PushMetrics.listWidth, y: 0, width: filesWidth, height: height)
+        let filesWidth = bounds.width - listWidth
+        files.frame = NSRect(x: listWidth, y: 0, width: filesWidth, height: height)
         let headerHeight = PushMetrics.filesHeader
         filesHeader.frame = NSRect(x: 0, y: 0, width: filesWidth, height: headerHeight)
         var x = DesignTokens.Space.s12
@@ -561,7 +568,10 @@ private final class RejectedBody: FlippedView, DialogBody {
         let x = DesignTokens.Space.s16
         let inner = bounds.width - x * 2
         var y = PushMetrics.bodyTop
-        for (view, height) in parts(width: bounds.width) {
+        let spare = spareHeight
+        for (view, needed) in parts(width: bounds.width) {
+            // The incoming commits take the room of a taller window.
+            let height = view === box ? needed + spare : needed
             if view === hint { y -= PushMetrics.hintLift }
             if view === modes {
                 place(updateBy, x: x, top: y, height: height, width: updateBy.fittingWidth)
