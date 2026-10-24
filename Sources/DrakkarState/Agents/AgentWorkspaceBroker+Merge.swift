@@ -43,10 +43,26 @@ extension AgentWorkspaceBroker {
         guard let review = app?.reviews?.presentedStore(for: project) ?? project.review else {
             return .error("Drakkar's Review is not ready yet. Try again in a few seconds.")
         }
+        return await merge(workspace, in: review, arguments: arguments, agentID: agentID)
+    }
+
+    /// Merges the workspace found and allowed for `merge_workspace` as its other arguments ask.
+    private func merge(
+        _ workspace: WorkspaceModel,
+        in review: ReviewStore,
+        arguments: [String: LSPAny],
+        agentID: String
+    ) async -> MCPToolResult {
         let deleteAfter = arguments["delete"]?.boolValue ?? false
+        let title: String?
+        switch ChildMergeMessage.title(from: arguments["title"]) {
+        case .success(let read): title = read
+        case .failure(let problem): return .error(problem.message)
+        }
         let merge = await review.mergeForAgent(
             workspace,
             deleteAfter: deleteAfter,
+            title: title,
             caller: agentID
         )
         let isError: Bool =

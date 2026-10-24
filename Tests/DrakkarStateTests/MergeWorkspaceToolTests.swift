@@ -101,6 +101,34 @@ struct MergeWorkspaceToolTests {
         #expect(target == "main")
     }
 
+    @Test("The merge commit is titled with the branch's first commit, not a later fix; a blank title keeps it")
+    func titledWithFirstCommit() async throws {
+        let fixture = try await fixture()
+        try fixture.disk.write("work.txt", "work\nwrapped\n", in: fixture.workspace.path)
+        try await fixture.disk.commitAll("Long lines wrap", in: fixture.workspace.path)
+        await refresh(fixture.project)
+        let result = await merge(fixture, ["workspace": .string(fixture.name), "title": " \n"])
+        #expect(!result.isError, "\(result.text)")
+        let branch = try #require(fixture.workspace.branch)
+        #expect(try await fixture.disk.git("log", "-1", "--format=%B", in: fixture.repo) == "Merge \(branch): work")
+    }
+
+    @Test("A title replaces the subject of the merge commit; one of several lines merges nothing")
+    func titleGiven() async throws {
+        let fixture = try await fixture()
+        let mainHead = try await head(fixture.repo, fixture.disk)
+        let refused = await merge(fixture, ["workspace": .string(fixture.name), "title": "Add\nthe work"])
+        #expect(refused.isError)
+        #expect(refused.text == "`title` must be one line. Nothing was merged.")
+        #expect(try await head(fixture.repo, fixture.disk) == mainHead)
+
+        let result = await merge(fixture, ["workspace": .string(fixture.name), "title": "  Add the work "])
+        #expect(!result.isError, "\(result.text)")
+        let branch = try #require(fixture.workspace.branch)
+        let body = try await fixture.disk.git("log", "-1", "--format=%B", in: fixture.repo)
+        #expect(body == "Merge \(branch): Add the work")
+    }
+
     @Test("delete: true deletes the merged workspace and its branch; its agent keeps its last screen")
     func mergedAndDeleted() async throws {
         let fixture = try await fixture()

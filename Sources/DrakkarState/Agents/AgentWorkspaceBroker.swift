@@ -7,7 +7,7 @@ import Foundation
 /// The caller is only ever the pane named by `X-Drakkar-Agent`, found with `AppStore.place(ofAgent:)`;
 /// an unknown pane gets an error result. `create_workspaces` goes through
 /// ``ProjectStore/newChildWorkspaces(parent:requests:)``; `merge_workspace` runs Review's Merge
-/// (``ReviewStore/mergeForAgent(_:deleteAfter:caller:)``); the other tools read the models and run no
+/// (``ReviewStore/mergeForAgent(_:deleteAfter:title:caller:)``); the other tools read the models and run no
 /// git. No tool pushes, and none merges or deletes but `merge_workspace`, which the user asks for (SEC-5).
 @MainActor  // Spelled out: a nonisolated Sendable protocol would make the class nonisolated.
 final class AgentWorkspaceBroker: MCPToolHandler {

@@ -178,7 +178,7 @@ struct MergeIntoParentTests {
         #expect(project.creatorName(of: family.child) == family.parent.folderName)
     }
 
-    @Test("Without its parent the child merges into main")
+    @Test("Without its parent the child merges into main, titled with the first commit it brings, the parent's")
     func missingParent() async throws {
         let family = try await family(task: "Build it", createdBy: .agent)
         let disk = family.disk
@@ -200,7 +200,7 @@ struct MergeIntoParentTests {
         #expect(facts.target == "main")
         #expect(facts.commits.count == 2)
         await review.runMerge(.mergeCommit, deleteAfter: false)
-        #expect(try await disk.git("log", "-1", "--format=%s", in: family.repo) == "Merge feature/child: child work")
+        #expect(try await disk.git("log", "-1", "--format=%s", in: family.repo) == "Merge feature/child: parent work")
     }
 
     @Test("An ordinary workspace still merges into main, its changes in main put aside and back")
@@ -225,6 +225,17 @@ struct MergeIntoParentTests {
         await review.runMerge(.mergeCommit, deleteAfter: false)
         #expect(try await disk.git("log", "-1", "--format=%B", in: repo) == "Merge fix/crash: fix it")
         #expect(disk.exists(repo.appending(path: "local.txt")))
+    }
+
+    @Test("The prefilled message names the branch's first commit, not a later fix")
+    func messageOfFirstCommit() async throws {
+        let family = try await family(task: nil, createdBy: .user)
+        try family.disk.write("child.txt", "c\nwrapped\n", in: family.child.path)
+        try await family.disk.commitAll("Long lines wrap", in: family.child.path)
+        await family.project.refreshGit()
+        await family.review.beginMerge(family.child)
+        #expect(try mergeDialog(family.review).commits.map(\.subject) == ["Long lines wrap", "child work"])
+        #expect(family.review.mergeMessage == "Merge feature/child: child work")
     }
 
     @Test("A squash into the parent ends with the task; the child then goes with its branch")

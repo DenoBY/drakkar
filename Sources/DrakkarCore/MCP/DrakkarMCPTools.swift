@@ -107,6 +107,14 @@ package enum DrakkarMCPTools {
                             + "lost, and the answer says why."
                     ),
                 ],
+                "title": [
+                    "type": "string",
+                    "description": .string(
+                        "Title of the merge commit, `Merge <branch>: <title>`: one line, at most "
+                            + "\(ChildMergeMessage.titleLimit) characters, saying what the branch did as a whole, "
+                            + "e.g. Add the login form; omit for the subject of the branch's first commit."
+                    ),
+                ],
             ],
             "additionalProperties": false,
         ]
