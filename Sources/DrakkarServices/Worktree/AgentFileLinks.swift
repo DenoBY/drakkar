@@ -15,11 +15,16 @@ enum AgentFileLinks {
     /// a folder only). A link git does not ignore then (a symlink is no folder) gets `/<root>` in the
     /// repository's `info/exclude`, once; a link git still sees goes again, so it never shows in status.
     /// A copy inside the root it would link to (Claude Code's place in `.claude`) gets no link: it would
-    /// loop.
+    /// loop. A reused copy an earlier Drakkar gave its own agent files (``AgentFileCopies``, a
+    /// `drakkar-agent-files` folder in its gitdir) gets none either: a link beside its own files would
+    /// look like an edit on both sides of the carry.
     static let shellFunction = #"""
         link_agent_files() {
           al_parent=$(cd "$1" 2>/dev/null && pwd -P) || return 0
           al_copy=$(cd "$2" 2>/dev/null && pwd -P) || return 0
+          al_gitdir=$(git -C "$al_copy" rev-parse --absolute-git-dir 2>/dev/null) || return 0
+          al_store=$al_gitdir/\#(AgentFilesRecord.folderName)
+          [ ! -e "$al_store" ] && [ ! -L "$al_store" ] || return 0
           for al_root in \#(roots); do
             link_agent_root "$al_root" || printf 'drakkar worktree-create: no link for %s\n' "$al_root" >&2
           done
@@ -61,5 +66,8 @@ enum AgentFileLinks {
         }
         """#
 
-    private static var roots: String { AgentFileSet.claude.roots.joined(separator: " ") }
+    /// The agent whose files the copies link: only Claude in this version.
+    private static let files = AgentFileSet.claude
+
+    private static var roots: String { files.roots.joined(separator: " ") }
 }

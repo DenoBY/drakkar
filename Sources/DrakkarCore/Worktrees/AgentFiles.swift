@@ -24,7 +24,8 @@ package struct AgentFileSet: Sendable, Hashable {
     /// `settings.local.json` and the runtime state Claude Code keeps there.
     ///
     /// That state is what Claude Code 2.1.302 adds to `info/exclude` under `# claude-code-runtime`
-    /// (its worktrees, `/loop`'s scheduled tasks, checkpoints…): it is the copy's own, never an edit.
+    /// (its worktrees, `/loop`'s scheduled tasks, checkpoints…): a workspace's own, never an edit; an
+    /// agent copy, linked, shares its parent's.
     package static let claude = AgentFileSet(
         agent: "claude",
         roots: ["CLAUDE.md", ".claude", "CLAUDE.local.md"],

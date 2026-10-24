@@ -26,9 +26,9 @@ struct WorkspaceCopier: Sendable {
     /// matched folder once, so `node_modules/` is one clone call, not a listing of every file.
     /// A folder holding a `.git` entry (a nested repository, an agent's worktree) is never copied,
     /// even inside a matched folder such as `.claude/`: it is listed in the failures with
-    /// ``nestedRepositoryReason``. A path the workspace already has, or has under a link (such as one
-    /// an earlier Drakkar made to the main checkout's `.claude`), is left alone. What the agent files
-    /// bring (``withoutAgentFiles(_:in:)``) is left to them.
+    /// ``nestedRepositoryReason``. A path the workspace already has, or has under a link (such as an agent
+    /// copy's link to its parent's `.claude`), is left alone. What the agent files bring
+    /// (``withoutAgentFiles(_:in:)``) is left to them.
     ///
     /// - Parameters:
     ///   - patterns: Patterns relative to the project root.
@@ -86,12 +86,14 @@ struct WorkspaceCopier: Sendable {
         return Self.wholeEntries(GitParser.paths(result.stdoutText))
     }
 
-    /// Leaves out the paths under an agent root git ignores: ``AgentFileCopies`` gives the workspace its
-    /// own copy of those, and brings its edits back on merge, which a copy made here would not.
+    /// Leaves out the paths under an agent root git ignores: ``AgentFileCopies`` gives a workspace its
+    /// own copy of those, and brings its edits back on merge, which a copy made here would not; an agent
+    /// copy links to its parent's (``AgentFileLinks``).
     ///
     /// A root's folder left out whole still brings the paths inside it the agent files never carry,
-    /// such as `.claude/settings.local.json`: they are the workspace's own and only this copy makes
-    /// them. When git cannot tell what it ignores, every path stays.
+    /// such as `.claude/settings.local.json`: they are a workspace's own and only this copy makes them.
+    /// In an agent copy their path goes through the link, so the copy skips them and the copy reads the
+    /// parent's. When git cannot tell what it ignores, every path stays.
     ///
     /// - Parameters:
     ///   - paths: Untracked paths of the main checkout; a folder ends with `/`.

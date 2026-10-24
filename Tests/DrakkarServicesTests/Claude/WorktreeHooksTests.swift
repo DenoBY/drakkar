@@ -625,6 +625,24 @@ struct WorktreeHooksTests {
         }
     }
 
+    @Test("A reused copy with its own agent files and a snapshot gets no link, even for a root the parent added")
+    func reusedCopyKeepsOwnFiles() async throws {
+        let setup = try await Setup()
+        try await Self.ignoreClaudeFiles(in: setup, patterns: "CLAUDE.md\n.claude/\nCLAUDE.local.md\n")
+        let folder = setup.temp.url.appending(path: "agents/main", directoryHint: .isDirectory)
+        let path = try await Self.copiedAsBefore("agent-o1", in: setup, folder: folder)
+        try setup.temp.write("Local rules\n", to: "my repo/CLAUDE.local.md")
+        let again = try await setup.create(name: "agent-o1", agentWorktrees: folder)
+        #expect(again.succeeded, "\(again.stderrText)")
+        #expect(Self.lastLine(again) == path)
+        for root in AgentFileSet.claude.roots {
+            #expect(!Self.isLink(path + "/" + root), "\(root)")
+        }
+        #expect(!setup.exists(path + "/CLAUDE.local.md"))
+        let sync = AgentFilesSync(git: CLIGitClient(runner: setup.runner))
+        #expect(try await sync.copyChanges(of: URL(filePath: path)) == [])
+    }
+
     @Test("A copy from a workspace links the workspace's own files; one from a copy, where those links lead")
     func linksFromWorkspace() async throws {
         let setup = try await Setup()
