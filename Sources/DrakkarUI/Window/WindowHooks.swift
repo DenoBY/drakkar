@@ -119,6 +119,8 @@ package final class WindowHooks {
     /// Workspace settings of a project (setup, teardown, files to copy) over its window, which comes
     /// forward: from Settings › Workspaces & Git, New workspace ▾, New workspace and the setup strips.
     package var openWorkspaceSettings: ((ProjectStore) -> Void)?
+    /// Asks macOS to bring the app in front of the user's other apps; a scenario's launch never asks.
+    package var activateApp: () -> Void = { NSApp.activate() }
 
     /// Creates hooks that do nothing until they are set.
     package init() {}

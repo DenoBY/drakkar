@@ -134,7 +134,7 @@ package final class WindowCoordinator {
     private func bringForward(_ project: ProjectStore, in controller: ProjectWindowController) {
         store.select(project)
         controller.window?.makeKeyAndOrderFront(nil)
-        NSApp.activate()
+        hooks.activateApp()
     }
 
     private func sync() {
