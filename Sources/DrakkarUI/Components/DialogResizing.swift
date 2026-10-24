@@ -31,9 +31,6 @@ extension AppStore: DialogSizeMemory {}
 
 /// The arithmetic of a resizable dialog's size.
 package enum DialogSizing {
-    /// The widest the leading pane of a split (files, commits) grows to as the dialog widens.
-    package static let leadingPaneMaxWidth: CGFloat = 480
-
     /// A side of the card: the length the user chose, never shorter than the dialog's own `natural`
     /// length, and never longer than `limit`, the room the window leaves, which wins over both.
     package static func side(natural: CGFloat, chosen: CGFloat?, limit: CGFloat) -> CGFloat {
@@ -41,8 +38,7 @@ package enum DialogSizing {
     }
 
     /// Width of the leading pane of a split across a body `bodyWidth` wide: the share of the width it has
-    /// at the dialog's default width, never narrower than its default `pane`, never wider than
-    /// ``leadingPaneMaxWidth``.
+    /// at the dialog's default width, never narrower than its default `pane`, never wider than 480 points.
     ///
     /// - Parameters:
     ///   - pane: The pane's width at the default width.
@@ -51,7 +47,7 @@ package enum DialogSizing {
     /// - Returns: The pane's width in whole points.
     package static func leadingPane(_ pane: CGFloat, defaultWidth: CGFloat, bodyWidth: CGFloat) -> CGFloat {
         let share = pane / (defaultWidth - DialogMetrics.border * 2)
-        return min(max(pane, (bodyWidth * share).rounded()), max(pane, leadingPaneMaxWidth))
+        return min(max(pane, (bodyWidth * share).rounded()), max(pane, DialogMetrics.leadingPaneMaxWidth))
     }
 }
 
@@ -152,5 +148,13 @@ final class DialogResizeZone: NSView {
         pressPoint = nil
         NSCursor.pop()
         if didDrag { onEnd?() }
+    }
+
+    // A dialog closed mid-drag (Esc with the button held, or by its owner) never sees the mouse go up.
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        guard newWindow == nil, pressPoint != nil else { return }
+        pressPoint = nil
+        NSCursor.pop()
     }
 }

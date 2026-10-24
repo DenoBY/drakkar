@@ -22,6 +22,8 @@ enum DialogMetrics {
     static let resizeOutside: CGFloat = 6
     /// The resize zone at a corner: a square, 6 of it outside the card.
     static let resizeCorner: CGFloat = 14
+    /// The widest the leading pane of a split (files, commits) grows to as a resized dialog widens.
+    static let leadingPaneMaxWidth: CGFloat = 480
 }
 
 private enum DialogKey {
@@ -256,27 +258,34 @@ package final class DialogView: Surface {
 
     /// Sizes the card for a drag of `edges` by `offset` from where it started: twice the offset, as the
     /// opposite side moves too.
+    ///
+    /// A side the drag does not move keeps the length chosen before, not the one shown: a window too small
+    /// for it, or a body with nothing to stretch, must not cost the user the size they kept.
     private func drag(_ edges: DialogResizeZone.Edges, by offset: NSSize) {
         guard let host, let start = dragStartSize else { return }
-        var wanted = start
-        if edges.contains(.right) { wanted.width += offset.width * 2 }
-        if edges.contains(.left) { wanted.width -= offset.width * 2 }
-        if edges.contains(.bottom) { wanted.height += offset.height * 2 }
-        if edges.contains(.top) { wanted.height -= offset.height * 2 }
+        let movesWidth = edges.contains(.left) || edges.contains(.right)
+        let movesHeight = (edges.contains(.top) || edges.contains(.bottom)) && body.stretchesHeight
+        var wanted = chosenSize ?? frame.size
+        if movesWidth { wanted.width = start.width + offset.width * 2 * (edges.contains(.right) ? 1 : -1) }
+        if movesHeight { wanted.height = start.height + offset.height * 2 * (edges.contains(.bottom) ? 1 : -1) }
         chosenSize = NSSize(width: wanted.width.rounded(), height: wanted.height.rounded())
         frame = frameIn(host)
-        // Within the limits at once: dragged back, the edge follows the mouse from the first point.
-        chosenSize = frame.size
+        // A moved side keeps only the length the card shows: dragged past the window or below the default,
+        // it would otherwise keep a size the card never had and jump to it when the window grows.
+        chosenSize = NSSize(
+            width: movesWidth ? frame.width : wanted.width.rounded(),
+            height: movesHeight ? frame.height : wanted.height.rounded()
+        )
         needsLayout = true
     }
 
-    /// Keeps the size the drag ended at; the default size is kept as none.
+    /// Keeps the size chosen by the drag; one no bigger than the default is kept as none.
     private func keepSize() {
-        guard let host, let sizeKey else { return }
-        let size = frame.size
+        guard let host, let sizeKey, let chosen = chosenSize else { return }
+        let natural = frameIn(host, chosen: nil).size
         let kept =
-            size == frameIn(host, chosen: nil).size
-            ? nil : DialogSize(width: Double(size.width), height: Double(size.height))
+            chosen.width <= natural.width && chosen.height <= natural.height
+            ? nil : DialogSize(width: Double(chosen.width), height: Double(chosen.height))
         host.dialogSizes?.resizeDialog(sizeKey.rawValue, to: kept)
     }
 

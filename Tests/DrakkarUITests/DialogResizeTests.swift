@@ -64,6 +64,8 @@ private final class SizeMemory: DialogSizeMemory {
 @MainActor
 private final class TallBody: NSView, DialogBody {
     let needed: CGFloat
+    /// False as for a form whose list is closed.
+    var stretches = true
 
     init(needed: CGFloat) {
         self.needed = needed
@@ -76,6 +78,8 @@ private final class TallBody: NSView, DialogBody {
     }
 
     func height(forWidth width: CGFloat) -> CGFloat { needed }
+
+    var stretchesHeight: Bool { stretches }
 }
 
 /// A window with a resizable dialog and the memory its host keeps sizes in.
@@ -263,5 +267,35 @@ struct DialogResizeTests {
         #expect(shown.memory.dialogSizes["push"] == kept)
         shown.window.setContentSize(NSSize(width: 1440, height: 900))
         #expect(shown.dialog.frame.size == NSSize(width: 1000, height: 600))
+    }
+
+    @Test("Widening a squeezed card keeps the kept height the window has no room for")
+    func widenSqueezed() throws {
+        let shown = try Shown(kept: DialogSize(width: 1000, height: 600))
+        shown.window.setContentSize(NSSize(width: 1440, height: 500))
+        shown.dialog.layoutSubtreeIfNeeded()
+        #expect(shown.dialog.frame.height == 436)
+        let card = shown.dialog.frame
+        try shown.drag(at: NSPoint(x: card.maxX + 2, y: card.midY), by: NSSize(width: 20, height: 0))
+        #expect(shown.memory.dialogSizes["push"] == DialogSize(width: 1040, height: 600))
+        shown.window.setContentSize(NSSize(width: 1440, height: 900))
+        #expect(shown.dialog.frame.size == NSSize(width: 1040, height: 600))
+    }
+
+    @Test("A body with nothing to stretch keeps its height and the kept one through any drag")
+    func dragWithoutStretch() throws {
+        let shown = try Shown(kept: DialogSize(width: 1000, height: 600))
+        shown.body.stretches = false
+        shown.dialog.bodyDidResize()
+        shown.dialog.layoutSubtreeIfNeeded()
+        let natural = shown.dialog.frame.height
+        #expect(natural < 600)
+        let card = shown.dialog.frame
+        try shown.drag(at: NSPoint(x: card.maxX + 2, y: card.maxY + 2), by: NSSize(width: 20, height: 40))
+        #expect(shown.dialog.frame.size == NSSize(width: 1040, height: natural))
+        #expect(shown.memory.dialogSizes["push"] == DialogSize(width: 1040, height: 600))
+        shown.body.stretches = true
+        shown.dialog.bodyDidResize()
+        #expect(shown.dialog.frame.size == NSSize(width: 1040, height: 600))
     }
 }

@@ -48,7 +48,7 @@ package struct CommitLayout: Equatable {
     /// The shares for a body `width` wide and `spare` points taller than it asks for.
     ///
     /// The message gets a quarter of the spare height, up to 180 points tall, the files and the diff the
-    /// rest; the tree keeps its share of the default width, at most ``DialogSizing/leadingPaneMaxWidth``.
+    /// rest; the tree keeps its share of the default width, at most 480 points.
     ///
     /// - Parameters:
     ///   - width: The body's width.
