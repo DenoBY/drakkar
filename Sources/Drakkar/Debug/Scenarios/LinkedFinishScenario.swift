@@ -12,8 +12,9 @@ import Foundation
 /// the line goes, Push renames and pushes, and the Pushed notice tells what the backend did not push.
 /// Create pull request then warns in yellow under Branch that the backend's work is not in it.
 ///
-/// Delete… of the workspace lists the agent-file edits of a subagent's copy in backend, made by the real
-/// `worktree-create` hook from the backend worktree, under LOST WITH IT beside its own repository's.
+/// A subagent's copy in backend, made by the real `worktree-create` hook from the backend worktree, edits
+/// a skill through its link: the edit is the backend worktree's, and Delete… of the workspace lists it
+/// under LOST WITH IT beside its own repository's.
 enum LinkedFinishScenario {
     static let scenario = Scenario(
         block: .review,
@@ -34,8 +35,8 @@ enum LinkedFinishScenario {
             "A linked workspace in app and backend: Merge into main… of app warns that backend keeps a commit and "
             + "2 uncommitted files; Push branch refuses the rename while claude works, under Name with Push "
             + "disabled; once claude is idle Push renames and pushes, and the notice says what backend did not push; "
-            + "Create pull request warns that backend's work is not in it; Delete… lists the agent-file edit of a "
-            + "subagent's copy in backend"
+            + "Create pull request warns that backend's work is not in it; a subagent's copy in backend edits the "
+            + "skill through its link, and Delete… lists that edit as the backend worktree's"
     ) { s in
         let (app, backend, remote) = try await s.prepare(
             "Make app with origin, and backend that keeps .claude out of git with a skill"
@@ -43,8 +44,8 @@ enum LinkedFinishScenario {
             let app = try await s.disk.makeGitRepository("app")
             let remote = try await s.disk.addOrigin("app-origin.git", to: app)
             let backend = try await s.disk.makeGitRepository("backend")
-            // Before the workspace: its backend worktree gets the skill and the snapshot of it its
-            // agents' copies are made from.
+            // Before the workspace: its backend worktree gets its own copy of the skill, which its agents'
+            // copies link to.
             try await s.disk.commit("Ignore agent files", writing: [".gitignore": ".claude/\n"], in: backend)
             try s.disk.write("Build it.\n", to: skill, in: backend)
             return (app, backend, remote)
@@ -171,8 +172,8 @@ enum LinkedFinishScenario {
     static let skill = ".claude/skills/build/SKILL.md"
     static let copyName = "agent-b7"
 
-    /// Delete… of the workspace lists the agent-file edit of a subagent's copy in backend, as it lists
-    /// those of app's own copies; Cancel keeps everything.
+    /// A subagent's copy in backend edits the skill through its link, so the edit is the backend worktree's:
+    /// Delete… of the workspace lists it under that repository; Cancel keeps everything.
     private static func deleteListsOtherCopy(name: String, other: URL, window: NSWindow, s: ScenarioContext)
         async throws
     {
@@ -184,7 +185,7 @@ enum LinkedFinishScenario {
                 session: UUID().uuidString.lowercased(),
                 s: s
             )
-            // A branch of its own: the automatic removal never takes the copy before its edit is read.
+            // A branch of its own: the automatic removal leaves the copy, to show it holds nothing.
             _ = try await s.disk.git(["switch", "--quiet", "-c", "mine-\(copyName)"], in: copy)
             try s.disk.write("Build it twice.\n", to: skill, in: copy)
             return copy
@@ -207,11 +208,10 @@ enum LinkedFinishScenario {
         } expect: {
             let dialog = try s.ui.requireDialog("Delete workspace", in: window)
             _ = try s.ui.label("LOST WITH IT", in: window, inside: dialog)
-            _ = try s.ui.label(
-                "1 agent file in \(copyName) not carried to \(name) in backend: \(skill)",
-                in: window,
-                inside: dialog
-            )
+            _ = try s.ui.label("1 agent file in backend not carried to main: \(skill)", in: window, inside: dialog)
+            let copyRows = UIProbe.subtree(dialog).compactMap { ($0 as? NSTextField)?.stringValue }
+                .filter { $0.contains(" in \(copyName) not carried") }
+            try s.check(copyRows.isEmpty, "no agent files of \(copyName): it has none", got: "\(copyRows)")
             _ = try s.ui.button("Delete both", in: window, inside: dialog)
         }
         await s.shot("delete-linked-agent-files", of: window)
@@ -222,7 +222,11 @@ enum LinkedFinishScenario {
         } expect: {
             try s.check(s.ui.dialog("Delete workspace", in: window) == nil, "the dialog closed", got: "still open")
             try s.check(s.disk.exists(copy), "the copy in backend kept", got: "removed")
-            try ScenarioCheckFailure.requireEqual(try s.disk.read(skill, in: copy), "Build it twice.\n", "its skill")
+            try ScenarioCheckFailure.requireEqual(
+                try s.disk.read(skill, in: other),
+                "Build it twice.\n",
+                "the backend worktree's skill"
+            )
         }
     }
 

@@ -94,6 +94,22 @@ struct SubagentCopiesTests {
         return result.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// Runs the hook as ``makeCopy(_:name:session:in:tab:environment:)`` does, then gives the copy its own
+    /// agent files with a snapshot, as an earlier Drakkar did.
+    private func makeCopyAsBefore(
+        _ fixture: Fixture,
+        name: String,
+        in folder: URL? = nil,
+        environment: [String: String]? = nil
+    ) async throws -> String {
+        let path = try await makeCopy(fixture, name: name, in: folder, environment: environment)
+        try await fixture.disk.copyAgentFilesAsBefore(
+            into: URL(filePath: path, directoryHint: .isDirectory),
+            from: folder ?? fixture.disk.repo()
+        )
+        return path
+    }
+
     private func copy(_ fixture: Fixture, at path: String) -> WorkspaceModel? {
         let key = PathKey.normalized(URL(filePath: path, directoryHint: .isDirectory))
         return fixture.project.agentWorktrees.values.joined().first { PathKey.normalized($0.path) == key }
@@ -596,7 +612,7 @@ struct SubagentCopiesTests {
     private static let skill = ".claude/skills/build/SKILL.md"
     private static let newSkill = ".claude/skills/test/SKILL.md"
 
-    /// Keeps `.claude/` out of git with a skill on disk, as Drakkar does: the copies get their own.
+    /// Keeps `.claude/` out of git with a skill on disk, as Drakkar does.
     private func ignoreAgentFiles(_ fixture: Fixture) async throws {
         let repo = fixture.disk.repo()
         try fixture.disk.write(".gitignore", ".claude/\n", in: repo)
@@ -608,13 +624,35 @@ struct SubagentCopiesTests {
         try? String(contentsOf: folder.appending(path: path), encoding: .utf8)
     }
 
-    @Test("A copy whose only change is an agent-file edit stays unmerged when its subagent stops, goes once carried")
+    @Test("A linked copy's agent-file edit is the main checkout's at once, and the copy goes when its subagent stops")
+    func linkedEditGoesToMain() async throws {
+        let fixture = try await fixture()
+        let project = fixture.project
+        try await ignoreAgentFiles(fixture)
+        send(fixture, .subagentStart, subagent: "a15")
+        let path = try await makeCopy(fixture, name: "agent-a15")
+        let folder = URL(filePath: path, directoryHint: .isDirectory)
+        try fixture.disk.write(Self.skill, "one\ntwo\n", in: folder)
+        try fixture.disk.write(Self.newSkill, "new\n", in: folder)
+        #expect(read(Self.skill, in: fixture.disk.repo()) == "one\ntwo\n")
+        await project.refreshGit()
+        let model = try #require(copy(fixture, at: path))
+        #expect(!model.syncsAgentFiles)
+        send(fixture, .subagentStop, subagent: "a15")
+        #expect(await eventuallyOnDisk { !fixture.disk.exists(folder) })
+        #expect(await settled(fixture))
+        #expect(try await !branchExists(fixture, "drakkar/agent-a15"))
+        #expect(read(Self.skill, in: fixture.disk.repo()) == "one\ntwo\n")
+        #expect(read(Self.newSkill, in: fixture.disk.repo()) == "new\n")
+    }
+
+    @Test("A copy with its own agent files whose only change is an edit stays unmerged at its stop, goes once carried")
     func agentFileEditKeepsCopyUntilCarried() async throws {
         let fixture = try await fixture()
         let project = fixture.project
         try await ignoreAgentFiles(fixture)
         send(fixture, .subagentStart, subagent: "a16")
-        let path = try await makeCopy(fixture, name: "agent-a16")
+        let path = try await makeCopyAsBefore(fixture, name: "agent-a16")
         let folder = URL(filePath: path, directoryHint: .isDirectory)
         try fixture.disk.write(Self.skill, "one\ntwo\n", in: folder)
         await project.refreshGit()
@@ -632,12 +670,12 @@ struct SubagentCopiesTests {
         #expect(try await !branchExists(fixture, "drakkar/agent-a16"))
     }
 
-    @Test("A copy with agent files it did not edit goes when its subagent stops, Claude Code's runtime state and all")
+    @Test("A copy with own agent files it did not edit goes at its subagent's stop, Claude Code's runtime state too")
     func uneditedAgentFilesGo() async throws {
         let fixture = try await fixture()
         try await ignoreAgentFiles(fixture)
         send(fixture, .subagentStart, subagent: "a17")
-        let path = try await makeCopy(fixture, name: "agent-a17")
+        let path = try await makeCopyAsBefore(fixture, name: "agent-a17")
         let folder = URL(filePath: path, directoryHint: .isDirectory)
         #expect(read(Self.skill, in: folder) == "one\n")
         // As `/loop` leaves them: the copy's own, never an edit.
@@ -656,7 +694,7 @@ struct SubagentCopiesTests {
         let repo = fixture.disk.repo()
         try await ignoreAgentFiles(fixture)
         send(fixture, .subagentStart, subagent: "a18")
-        let path = try await makeCopy(fixture, name: "agent-a18")
+        let path = try await makeCopyAsBefore(fixture, name: "agent-a18")
         let folder = URL(filePath: path, directoryHint: .isDirectory)
         try fixture.disk.write(Self.skill, "one\ntwo\n", in: folder)
         try fixture.disk.write("feature.txt", "done\n", in: folder)
@@ -680,7 +718,7 @@ struct SubagentCopiesTests {
         let project = fixture.project
         try await ignoreAgentFiles(fixture)
         send(fixture, .subagentStart, subagent: "a19")
-        let path = try await makeCopy(fixture, name: "agent-a19")
+        let path = try await makeCopyAsBefore(fixture, name: "agent-a19")
         let folder = URL(filePath: path, directoryHint: .isDirectory)
         // Off its own branch, the automatic removal leaves it to Clean up.
         try await fixture.disk.git("switch", "--quiet", "-c", "mine", in: folder)
@@ -713,12 +751,13 @@ struct SubagentCopiesTests {
         #expect(read(Self.skill, in: fixture.disk.repo()) == "one\ntwo\n")
     }
 
-    /// A copy off its own branch, so the automatic removal leaves it to the user, with `edits` written.
-    private func keptCopy(_ fixture: Fixture, name: String, writing edits: [String: String]) async throws
-        -> WorkspaceModel
+    /// A copy off its own branch, so the automatic removal leaves it to the user, with `edits` written; with
+    /// its own agent files as an earlier Drakkar made them unless `linked`.
+    private func keptCopy(_ fixture: Fixture, name: String, writing edits: [String: String], linked: Bool = false)
+        async throws -> WorkspaceModel
     {
         try await ignoreAgentFiles(fixture)
-        let path = try await makeCopy(fixture, name: name)
+        let path = try await linked ? makeCopy(fixture, name: name) : makeCopyAsBefore(fixture, name: name)
         let folder = URL(filePath: path, directoryHint: .isDirectory)
         try await fixture.disk.git("switch", "--quiet", "-c", "mine-\(name)", in: folder)
         for (file, text) in edits { try fixture.disk.write(file, text, in: folder) }
@@ -793,6 +832,20 @@ struct SubagentCopiesTests {
         #expect(!fixture.disk.exists(model.path))
     }
 
+    @Test("Delete of a linked copy asks nothing about the agent files it edited and leaves the main checkout's")
+    func deleteOfLinkedCopy() async throws {
+        let fixture = try await fixture()
+        let model = try await keptCopy(fixture, name: "agent-a27", writing: [Self.skill: "one\ntwo\n"], linked: true)
+        let review = fixture.disk.center.store(for: fixture.project)
+
+        await review.beginDelete(model)
+        let facts = try review.deleteDialog()
+        #expect(facts.lostAgentFiles.isEmpty)
+        await review.runDelete(choice: facts.defaultChoice)
+        #expect(!fixture.disk.exists(model.path))
+        #expect(read(Self.skill, in: fixture.disk.repo()) == "one\ntwo\n")
+    }
+
     @Test("Delete of a copy without agent-file edits asks nothing about them")
     func deleteWithoutAgentFileEdits() async throws {
         let fixture = try await fixture()
@@ -818,7 +871,7 @@ struct SubagentCopiesTests {
         send(fixture, .subagentStart, subagent: "a26")
         // In the workspace's own `.claude/worktrees`, as Claude Code puts a copy: it goes with the workspace.
         let inside = workspace.path.appending(path: ".claude/worktrees", directoryHint: .isDirectory)
-        let path = try await makeCopy(
+        let path = try await makeCopyAsBefore(
             fixture,
             name: "agent-a26",
             in: workspace.path,

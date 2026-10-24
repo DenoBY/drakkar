@@ -6,18 +6,17 @@ import Foundation
 ///
 /// `worktree-create` replaces Claude Code's own `git worktree add`: it adds the copy under
 /// `DRAKKAR_AGENT_WORKTREES` on `drakkar/<name>` from the workspace HEAD and leaves a marker with
-/// `createdBy: subagent` in its gitdir, so the inventory shows it under its workspace. A new copy, not
-/// a reused one, then gets the project's copy list from the checkout it is made from: the script posts
-/// its path to Drakkar's `POST /copy` (``LocalHookServer``) with the token on a curl config, never in
-/// the argument list, and waits up to `HookServerTiming.copyDeadline`; without Drakkar it goes without
-/// them. Last it gets its own copy of the ignored `CLAUDE.md` and `.claude/` of that checkout, with the
-/// snapshot Drakkar carries their edits against (``AgentFileCopies``), which leaves alone what the copy
-/// list brought, as for a workspace. Without the
-/// variable, or when that fails, it falls back to Claude Code's place `<main>/.claude/worktrees/<name>`
-/// on `worktree-<name>`. Claude Code takes the last line of stdout as the path, and a failed hook
-/// fails the whole `Agent` call, so the script prints only the path and fails only when no copy could
-/// be made anywhere. `worktree-remove` (ExitWorktree only; subagents never send it) removes a copy
-/// it made without `--force` and its branch with `-d`, and never fails.
+/// `createdBy: subagent` in its gitdir, so the inventory shows it under its workspace. It links the
+/// ignored `CLAUDE.md` and `.claude/` of the checkout it is made from (``AgentFileLinks``), so the
+/// subagent's edits of them land there. A new copy, not a reused one, then gets the project's copy list
+/// from that checkout: the script posts its path to Drakkar's `POST /copy` (``LocalHookServer``) with the
+/// token on a curl config, never in the argument list, and waits up to `HookServerTiming.copyDeadline`;
+/// without Drakkar it goes without them. Without the variable, or when that fails, it falls back to
+/// Claude Code's place `<main>/.claude/worktrees/<name>` on `worktree-<name>`. Claude Code takes the last
+/// line of stdout as the path, and a failed hook fails the whole `Agent` call, so the script prints only
+/// the path and fails only when no copy could be made anywhere. `worktree-remove` (ExitWorktree only;
+/// subagents never send it) removes a copy it made without `--force` and its branch with `-d`, and never
+/// fails.
 ///
 /// Both are POSIX `sh` with every value quoted, read the hook input with `/usr/bin/plutil` and run
 /// only `git` and tools in `/usr/bin`. They hold no secret; they are owner-only like the shim.
@@ -211,7 +210,7 @@ package enum WorktreeHooks {
           return 0
         }
 
-        \#(AgentFileCopies.shellFunction)
+        \#(AgentFileLinks.shellFunction)
 
         made=
         folder=${DRAKKAR_AGENT_WORKTREES-}
@@ -233,9 +232,10 @@ package enum WorktreeHooks {
           add || fail "git worktree add failed"
         fi
         mark || printf 'drakkar worktree-create: marker not written\n' >&2
-        # The copy list first, as for a workspace: a copied .claude/settings.local.json stays the copy's own.
+        # The links first: the copy list never writes through them, so .claude/settings.local.json stays the
+        # parent's, as the rest of .claude.
+        link_agent_files "$top" "$path" >&2
         [ -n "$reuse" ] || copy_workspace_files
-        provide_agent_files "$top" "$path" >&2
         printf '%s\n' "$path"
 
         """#
@@ -248,9 +248,10 @@ package enum WorktreeHooks {
     /// the reflog, the only thing that holds its commits. A branch the agent checked out in the copy
     /// keeps it too, so a branch the hook did not make is never deleted (SEC-5).
     ///
-    /// A copy whose agent files differ from their snapshot (``AgentFileCopies``) stays as well: git
-    /// ignores them, so `worktree remove` would take edits Drakkar has not carried yet. A copy without a
-    /// snapshot goes by git alone.
+    /// A copy whose agent files differ from their snapshot stays as well: git ignores them, so `worktree
+    /// remove` would take edits Drakkar has not carried yet. Only a copy an earlier Drakkar gave its own
+    /// copy of them (``AgentFileCopies``) has a snapshot; one without, such as a copy with links, goes by
+    /// git alone.
     static let removeScript = #"""
         #!/bin/sh
         # Drakkar's WorktreeRemove hook, written on every launch. It never fails: a copy that holds

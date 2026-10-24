@@ -416,8 +416,8 @@ struct WorktreeHooksTests {
     // MARK: - CLAUDE.md and .claude
 
     /// Keeps `CLAUDE.md` and `.claude/` out of git, as Drakkar's own repository does, with both on disk.
-    private static func ignoreClaudeFiles(in setup: Setup) async throws {
-        try setup.temp.write("CLAUDE.md\n.claude/\n", to: "my repo/.gitignore")
+    private static func ignoreClaudeFiles(in setup: Setup, patterns: String = "CLAUDE.md\n.claude/\n") async throws {
+        try setup.temp.write(patterns, to: "my repo/.gitignore")
         try await setup.git("add", ".gitignore")
         try await setup.git("commit", "--quiet", "-m", "ignore")
         try setup.temp.write("Project rules\n", to: "my repo/CLAUDE.md")
@@ -435,71 +435,134 @@ struct WorktreeHooksTests {
         #expect(read(".claude/settings.local.json", in: setup.repo) == "{}\n")
     }
 
-    private static func isLink(_ path: String) -> Bool {
-        (try? FileManager.default.destinationOfSymbolicLink(atPath: path)) != nil
+    /// Where the link at `path` points; `nil` when it is not a link.
+    private static func target(_ path: String) -> String? {
+        try? FileManager.default.destinationOfSymbolicLink(atPath: path)
     }
 
-    @Test("An agent copy gets its own copy of the main checkout's ignored files and a record, and stays clean")
-    func copiesClaudeFiles() async throws {
+    private static func isLink(_ path: String) -> Bool {
+        target(path) != nil
+    }
+
+    /// The lines of the repository's `info/exclude` that are `line`.
+    private static func excludeLines(_ line: String, in setup: Setup) -> Int {
+        let exclude = setup.repo.appending(path: ".git/info/exclude")
+        let text = (try? String(contentsOf: exclude, encoding: .utf8)) ?? ""
+        return text.split(separator: "\n").filter { $0 == line }.count
+    }
+
+    /// An agent copy as an earlier Drakkar made it: its own copy of the agent files, with a snapshot.
+    private static func copiedAsBefore(_ name: String, in setup: Setup, folder: URL) async throws -> String {
+        let path = Self.lastLine(try await setup.create(name: name, agentWorktrees: folder))
+        for root in AgentFileSet.claude.roots where isLink(path + "/" + root) {
+            try FileManager.default.removeItem(atPath: path + "/" + root)
+        }
+        await AgentFileCopies.provide(from: setup.repo, into: URL(filePath: path), runner: setup.runner)
+        #expect(await AgentFilesSync(git: CLIGitClient(runner: setup.runner)).record(of: URL(filePath: path)) != nil)
+        return path
+    }
+
+    @Test("An agent copy links the parent's ignored files, has no record, stays clean and prints only its path")
+    func linksClaudeFiles() async throws {
         let setup = try await Setup()
-        try await Self.ignoreClaudeFiles(in: setup)
+        try await Self.ignoreClaudeFiles(in: setup, patterns: "CLAUDE.md\n.claude/\nCLAUDE.local.md\n")
+        try setup.temp.write("Local rules\n", to: "my repo/CLAUDE.local.md")
         let folder = setup.temp.url.appending(path: "agents/main", directoryHint: .isDirectory)
         let made = try await setup.create(name: "agent-l1", agentWorktrees: folder)
         #expect(made.succeeded, "\(made.stderrText)")
+        #expect(made.stdoutText == plainPath(folder) + "/agent-l1\n")
         let copy = URL(filePath: Self.lastLine(made), directoryHint: .isDirectory)
-        #expect(Self.read("CLAUDE.md", in: copy) == "Project rules\n")
-        #expect(Self.read(".claude/skills/build/SKILL.md", in: copy) == "skill\n")
-        #expect(!Self.isLink(copy.path(percentEncoded: false) + "CLAUDE.md"))
-        #expect(!Self.isLink(copy.path(percentEncoded: false) + ".claude/skills"))
-        // Per workspace: the hook copies no settings.local.json.
-        #expect(!setup.exists(copy.path(percentEncoded: false) + ".claude/settings.local.json"))
+        let main = plainPath(setup.repo)
+        for root in AgentFileSet.claude.roots {
+            #expect(Self.target(plainPath(copy) + "/" + root) == main + "/" + root, "\(root)")
+        }
+        #expect(Self.read(".claude/settings.local.json", in: copy) == "{}\n")
         #expect(try await setup.git("status", "--porcelain", in: copy) == "")
-        let record = try #require(await AgentFilesSync(git: CLIGitClient(runner: setup.runner)).record(of: copy))
-        #expect(AgentFilesSync.samePlace(record.base, setup.repo))
-        #expect(record.roots == ["CLAUDE.md", ".claude"])
-        #expect(record.copyTip == (try await setup.git("rev-parse", "HEAD", in: copy)))
+        #expect(try await setup.git("status", "--porcelain") == "")
+        let sync = AgentFilesSync(git: CLIGitClient(runner: setup.runner))
+        #expect(await sync.record(of: copy) == nil)
+        let base = AgentFilesBase(folder: setup.repo, ref: "main")
+        #expect(await sync.check(copy, base: base, mergedTip: nil) == .notSynced)
+        #expect(try await sync.copyChanges(of: copy) == nil)
 
-        // An edit in the copy stays there until a merge.
+        // An edit in the copy is the parent's at once.
         try setup.temp.write("skill\nfrom the agent\n", to: "agents/main/agent-l1/.claude/skills/build/SKILL.md")
-        Self.expectMainIntact(setup)
+        try setup.temp.write("skill\n", to: "agents/main/agent-l1/.claude/skills/new/SKILL.md")
+        Self.expectMainIntact(setup, skill: "skill\nfrom the agent\n")
+        #expect(Self.read(".claude/skills/new/SKILL.md", in: setup.repo) == "skill\n")
+        #expect(Self.isLink(plainPath(copy) + "/.claude"))
     }
 
-    @Test("A merged agent copy's skill edit reaches the main checkout, settings.local.json and worktrees never")
-    func carriesMergedAgentCopy() async throws {
+    @Test("A symlink is no folder for .claude/: info/exclude gets /.claude once; a pattern that matches it adds none")
+    func excludesFolderLink() async throws {
         let setup = try await Setup()
         try await Self.ignoreClaudeFiles(in: setup)
         let folder = setup.temp.url.appending(path: "agents/main", directoryHint: .isDirectory)
-        let copy = URL(filePath: Self.lastLine(try await setup.create(name: "agent-s1", agentWorktrees: folder)))
-        try setup.temp.write("skill\nfrom the agent\n", to: "agents/main/agent-s1/.claude/skills/build/SKILL.md")
-        try setup.temp.write(#"{"agent": true}"#, to: "agents/main/agent-s1/.claude/settings.local.json")
-        try setup.temp.write("nested\n", to: "agents/main/agent-s1/.claude/worktrees/x/file.txt")
-        try setup.temp.write("two\n", to: "agents/main/agent-s1/file.txt")
-        try await setup.git("commit", "--quiet", "-am", "work", in: copy)
-        try await setup.git("merge", "--quiet", "--no-edit", "drakkar/agent-s1")
-
-        let sync = AgentFilesSync(git: CLIGitClient(runner: setup.runner))
-        let check = await sync.check(copy, base: AgentFilesBase(folder: setup.repo, ref: "main"), mergedTip: nil)
-        guard case .carried(let carry) = check else {
-            Issue.record("not carried: \(check)")
-            return
+        for name in ["agent-x1", "agent-x2"] {
+            let copy = URL(filePath: Self.lastLine(try await setup.create(name: name, agentWorktrees: folder)))
+            #expect(Self.isLink(plainPath(copy) + "/.claude"))
+            #expect(try await setup.git("status", "--porcelain", in: copy) == "")
         }
-        #expect(carry.carried == [AgentFileChange(path: ".claude/skills/build/SKILL.md", kind: .modified)])
-        Self.expectMainIntact(setup, skill: "skill\nfrom the agent\n")
-        #expect(!setup.exists(setup.repo.path(percentEncoded: false) + "/.claude/worktrees/x"))
+        #expect(Self.excludeLines("/.claude", in: setup) == 1)
+        #expect(Self.excludeLines("/CLAUDE.md", in: setup) == 0)
 
-        // Drakkar's cleanup then takes the copy; the main checkout keeps what was carried.
-        try await CLIGitClient(runner: setup.runner).removeWorktree(at: copy, force: .none, in: setup.repo)
+        let other = try await Setup()
+        try await Self.ignoreClaudeFiles(in: other, patterns: "CLAUDE.md\n/.claude\n")
+        let made = try await other.create(name: "agent-x3", agentWorktrees: other.temp.url.appending(path: "agents"))
+        #expect(Self.isLink(Self.lastLine(made) + "/.claude"))
+        #expect(try await other.git("status", "--porcelain", in: URL(filePath: Self.lastLine(made))) == "")
+        #expect(Self.excludeLines("/.claude", in: other) == 0)
+    }
+
+    @Test("No link where the parent has no such root, tracks it, or git does not ignore it there")
+    func linksOnlyIgnoredRoots() async throws {
+        let setup = try await Setup()
+        try setup.temp.write("CLAUDE.md\n", to: "my repo/.gitignore")
+        try setup.temp.write("committed\n", to: "my repo/CLAUDE.local.md")
+        try await setup.git("add", ".gitignore", "CLAUDE.local.md")
+        try await setup.git("commit", "--quiet", "-m", "ignore")
+        try setup.temp.write("edited\n", to: "my repo/CLAUDE.local.md")
+        // Not ignored: the parent shows it as new, and so would a link.
+        try setup.temp.write("skill\n", to: "my repo/.claude/skills/build/SKILL.md")
+        let folder = setup.temp.url.appending(path: "agents/main", directoryHint: .isDirectory)
+        let made = try await setup.create(name: "agent-n1", agentWorktrees: folder)
+        #expect(made.succeeded, "\(made.stderrText)")
+        let copy = Self.lastLine(made)
+        #expect(!setup.exists(copy + "/CLAUDE.md") && !Self.isLink(copy + "/CLAUDE.md"))
+        #expect(!setup.exists(copy + "/.claude") && !Self.isLink(copy + "/.claude"))
+        #expect(!Self.isLink(copy + "/CLAUDE.local.md"))
+        #expect((try? String(contentsOfFile: copy + "/CLAUDE.local.md", encoding: .utf8)) == "committed\n")
+        #expect(try await setup.git("status", "--porcelain", in: URL(filePath: copy)) == "")
+        #expect(Self.excludeLines("/.claude", in: setup) == 0)
+    }
+
+    @Test("Remove takes a linked copy away with its links and leaves the parent's files")
+    func removesLinkedCopy() async throws {
+        let setup = try await Setup()
+        try await Self.ignoreClaudeFiles(in: setup)
+        let folder = setup.temp.url.appending(path: "agents/main", directoryHint: .isDirectory)
+        let path = Self.lastLine(try await setup.create(name: "agent-r1", agentWorktrees: folder))
+        try setup.temp.write("skill\nfrom the agent\n", to: "agents/main/agent-r1/.claude/skills/build/SKILL.md")
+        let result = try await setup.remove(path)
+        #expect(result.succeeded)
+        #expect(!setup.exists(path), "\(result.stderrText)")
+        Self.expectMainIntact(setup, skill: "skill\nfrom the agent\n")
+
+        let other = Self.lastLine(try await setup.create(name: "agent-r2", agentWorktrees: folder))
+        let git = CLIGitClient(runner: setup.runner)
+        try await git.removeWorktree(at: URL(filePath: other), force: .none, in: setup.repo)
+        #expect(!setup.exists(other))
         Self.expectMainIntact(setup, skill: "skill\nfrom the agent\n")
     }
 
-    @Test("Remove keeps a copy whose only change is an agent-file edit, a new skill or a deleted CLAUDE.md")
+    @Test("Remove keeps a copy made with its own agent files whose only change is an edit, a new skill or a deletion")
     func removeKeepsAgentFileEdits() async throws {
         let setup = try await Setup()
         try await Self.ignoreClaudeFiles(in: setup)
         let folder = setup.temp.url.appending(path: "agents/main", directoryHint: .isDirectory)
         var paths: [String: String] = [:]
         for name in ["agent-e1", "agent-e2", "agent-e3"] {
-            paths[name] = Self.lastLine(try await setup.create(name: name, agentWorktrees: folder))
+            paths[name] = try await Self.copiedAsBefore(name, in: setup, folder: folder)
         }
         try setup.temp.write("skill\nedited\n", to: "agents/main/agent-e1/.claude/skills/build/SKILL.md")
         try setup.temp.write("new\n", to: "agents/main/agent-e2/.claude/skills/new/SKILL.md")
@@ -515,17 +578,17 @@ struct WorktreeHooksTests {
         Self.expectMainIntact(setup)
     }
 
-    @Test("Remove takes a copy with unedited agent files as before; settings.local.json and worktrees do not count")
+    @Test("Remove takes a copy with unedited own agent files; settings.local.json and worktrees do not count")
     func removeTakesUneditedAgentFiles() async throws {
         let setup = try await Setup()
         try await Self.ignoreClaudeFiles(in: setup)
         let folder = setup.temp.url.appending(path: "agents/main", directoryHint: .isDirectory)
-        let untouched = Self.lastLine(try await setup.create(name: "agent-u1", agentWorktrees: folder))
+        let untouched = try await Self.copiedAsBefore("agent-u1", in: setup, folder: folder)
         #expect(try await setup.remove(untouched).succeeded)
         #expect(!setup.exists(untouched))
         #expect(try await setup.git("branch", "--list", "drakkar/agent-u1") == "")
 
-        let local = Self.lastLine(try await setup.create(name: "agent-u2", agentWorktrees: folder))
+        let local = try await Self.copiedAsBefore("agent-u2", in: setup, folder: folder)
         try setup.temp.write(#"{"agent": true}"#, to: "agents/main/agent-u2/.claude/settings.local.json")
         try setup.temp.write("nested\n", to: "agents/main/agent-u2/.claude/worktrees/x/file.txt")
         try setup.temp.write("", to: "agents/main/agent-u2/.claude/skills/.DS_Store")
@@ -547,8 +610,8 @@ struct WorktreeHooksTests {
         try FileManager.default.createSymbolicLink(atPath: link, withDestinationPath: "SKILL.md")
         let folder = setup.temp.url.appending(path: "agents/main", directoryHint: .isDirectory)
         let paths = [
-            Self.lastLine(try await setup.create(name: "agent-k1", agentWorktrees: folder)),
-            Self.lastLine(try await setup.create(name: "agent-k2", agentWorktrees: folder)),
+            try await Self.copiedAsBefore("agent-k1", in: setup, folder: folder),
+            try await Self.copiedAsBefore("agent-k2", in: setup, folder: folder),
         ]
         for (path, target) in zip(paths, ["same.md", "../../../../outside.md"]) {
             let copied = path + "/.claude/skills/build/notes.md"
@@ -562,8 +625,8 @@ struct WorktreeHooksTests {
         }
     }
 
-    @Test("A copy from a workspace with a record takes the workspace's own files and goes back to it")
-    func copiesFromWorkspace() async throws {
+    @Test("A copy from a workspace links the workspace's own files; one from a copy, where those links lead")
+    func linksFromWorkspace() async throws {
         let setup = try await Setup()
         try await Self.ignoreClaudeFiles(in: setup)
         let workspace = setup.temp.url.appending(path: "ws-1", directoryHint: .isDirectory)
@@ -574,76 +637,52 @@ struct WorktreeHooksTests {
         let folder = setup.temp.url.appending(path: "agents/ws-1", directoryHint: .isDirectory)
         let made = try await setup.create(name: "agent-l2", cwd: workspace, agentWorktrees: folder)
         let copy = URL(filePath: Self.lastLine(made), directoryHint: .isDirectory)
-        #expect(Self.read(".claude/skills/build/SKILL.md", in: copy) == "skill\nin the workspace\n")
-        let record = try #require(await AgentFilesSync(git: CLIGitClient(runner: setup.runner)).record(of: copy))
-        #expect(AgentFilesSync.samePlace(record.base, workspace))
+        #expect(Self.target(plainPath(copy) + "/.claude") == plainPath(workspace) + "/.claude")
+        #expect(Self.target(plainPath(copy) + "/CLAUDE.md") == plainPath(workspace) + "/CLAUDE.md")
+
+        // A subagent of that subagent: its links skip the copy's and lead to the workspace's files.
+        let nested = Self.lastLine(try await setup.create(name: "agent-l3", cwd: copy, agentWorktrees: folder))
+        #expect(Self.target(nested + "/.claude") == plainPath(workspace) + "/.claude")
+        #expect(Self.read(".claude/skills/build/SKILL.md", in: URL(filePath: nested)) == "skill\nin the workspace\n")
+        #expect(try await setup.git("status", "--porcelain", in: URL(filePath: nested)) == "")
         Self.expectMainIntact(setup)
     }
 
-    @Test("A copy from a workspace made with links copies the main checkout's files and is never synced")
-    func linkedWorkspaceIsNotSynced() async throws {
-        let setup = try await Setup()
-        try await Self.ignoreClaudeFiles(in: setup)
-        let workspace = setup.temp.url.appending(path: "ws-old", directoryHint: .isDirectory)
-        try await setup.git("worktree", "add", "--quiet", "-b", "feature/old", workspace.path(percentEncoded: false))
-        // As the earlier Drakkar left it: links to the main checkout's entries.
-        try FileManager.default.createDirectory(
-            at: workspace.appending(path: ".claude"),
-            withIntermediateDirectories: true
-        )
-        try FileManager.default.createSymbolicLink(
-            atPath: workspace.path(percentEncoded: false) + "/.claude/skills",
-            withDestinationPath: setup.repo.path(percentEncoded: false) + "/.claude/skills"
-        )
-        let folder = setup.temp.url.appending(path: "agents/ws-old", directoryHint: .isDirectory)
-        let copy = URL(
-            filePath: Self.lastLine(try await setup.create(name: "agent-l3", cwd: workspace, agentWorktrees: folder))
-        )
-        #expect(!Self.isLink(copy.path(percentEncoded: false) + "/.claude/skills"))
-        #expect(Self.read(".claude/skills/build/SKILL.md", in: copy) == "skill\n")
-        let sync = AgentFilesSync(git: CLIGitClient(runner: setup.runner))
-        #expect(await sync.record(of: copy) == nil)
-        #expect(
-            await sync.check(copy, base: AgentFilesBase(folder: workspace, ref: "feature/old"), mergedTip: nil)
-                == .notSynced
-        )
-
-        // The old workspace's links are never followed: removing it leaves the main checkout's files.
-        try await CLIGitClient(runner: setup.runner).removeWorktree(at: workspace, force: .dirty, in: setup.repo)
-        Self.expectMainIntact(setup)
-    }
-
-    @Test("A copy in Claude Code's place inside .claude gets CLAUDE.md but no .claude that would loop")
+    @Test("A copy in Claude Code's place inside .claude links CLAUDE.md but gets no .claude that would loop")
     func fallbackSkipsLoop() async throws {
         let setup = try await Setup()
         try await Self.ignoreClaudeFiles(in: setup)
         let copy = Self.lastLine(try await setup.create(name: "agent-l4"))
         #expect(copy == plainPath(setup.repo) + "/.claude/worktrees/agent-l4")
-        #expect((try? String(contentsOfFile: copy + "/CLAUDE.md", encoding: .utf8)) == "Project rules\n")
-        #expect(!Self.isLink(copy + "/CLAUDE.md"))
+        #expect(Self.target(copy + "/CLAUDE.md") == plainPath(setup.repo) + "/CLAUDE.md")
         #expect(!FileManager.default.fileExists(atPath: copy + "/.claude"))
+        #expect(!Self.isLink(copy + "/.claude"))
     }
 
     // MARK: - Copy list
 
-    @Test("A new copy gets the copy list from Drakkar before its agent files; a reused one is not asked again")
+    @Test("A new copy gets its links before the copy list, which never writes through them; a reused one is not asked")
     func asksForCopyList() async throws {
         let setup = try await Setup()
         try await Self.ignoreClaudeFiles(in: setup)
+        try setup.temp.write("lib\n", to: "my repo/vendor.txt")
         let server = LocalHookServer(token: "t0k")
         let endpoint = try await server.start()
         let asked = Mutex<[AgentCopyRequest]>([])
-        let agentFilesFirst = Mutex(false)
+        let linksFirst = Mutex(false)
+        let tools = LocalWorkspaceFileTools(runner: setup.runner)
+        let repo = setup.repo
         await server.provideAgentCopyFiles { request in
             asked.withLock { $0.append(request) }
             let copy = request.copy.path(percentEncoded: false)
-            agentFilesFirst.withLock { $0 = FileManager.default.fileExists(atPath: copy + "CLAUDE.md") }
-            try? FileManager.default.createDirectory(
-                at: request.copy.appending(path: ".claude"),
-                withIntermediateDirectories: true
+            linksFirst.withLock { $0 = Self.isLink(copy + "/.claude") }
+            _ = try? await tools.copyIntoAgentCopy(
+                AgentCopyFiles(
+                    copy: request.copy,
+                    project: repo,
+                    patterns: [".claude/settings.local.json", "vendor.txt"]
+                )
             )
-            try? Data("copied\n".utf8).write(to: request.copy.appending(path: ".claude/settings.local.json"))
-            try? Data("lib\n".utf8).write(to: request.copy.appending(path: "vendor.txt"))
         }
         let folder = setup.temp.url.appending(path: "agents/main", directoryHint: .isDirectory)
         let made = try await setup.create(name: "agent-p1", agentWorktrees: folder, pane: "pane-1", hook: endpoint)
@@ -652,14 +691,11 @@ struct WorktreeHooksTests {
         #expect(made.stdoutText == path + "\n")
         #expect(asked.withLock { $0.map(\.agentID) } == ["pane-1"])
         #expect(asked.withLock { $0.map { plainPath($0.copy) } } == [path])
-        #expect(!agentFilesFirst.withLock { $0 })
+        #expect(linksFirst.withLock { $0 })
 
         let copy = URL(filePath: path, directoryHint: .isDirectory)
         #expect(Self.read("vendor.txt", in: copy) == "lib\n")
-        // The agent files came after and left the copied file alone.
-        #expect(Self.read("CLAUDE.md", in: copy) == "Project rules\n")
-        #expect(Self.read(".claude/skills/build/SKILL.md", in: copy) == "skill\n")
-        #expect(Self.read(".claude/settings.local.json", in: copy) == "copied\n")
+        #expect(Self.read(".claude/settings.local.json", in: copy) == "{}\n")
         Self.expectMainIntact(setup)
 
         let again = try await setup.create(name: "agent-p1", agentWorktrees: folder, pane: "pane-1", hook: endpoint)
@@ -694,6 +730,7 @@ struct WorktreeHooksTests {
         let folder = setup.temp.url.appending(path: "agents/main", directoryHint: .isDirectory)
         let copy = Self.lastLine(try await setup.create(name: "agent-l5", agentWorktrees: folder))
         #expect((try? String(contentsOfFile: copy + "/CLAUDE.md", encoding: .utf8)) == "committed\n")
+        #expect(!Self.isLink(copy + "/CLAUDE.md"))
         #expect(await AgentFilesSync(git: CLIGitClient(runner: setup.runner)).record(of: URL(filePath: copy)) == nil)
     }
 }

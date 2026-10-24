@@ -8,15 +8,15 @@ import Foundation
 /// A subagent's copy shows under YOUR BRANCH as `⑂ 1 agent worktree`; its finish rings nothing, its main
 /// agent tells it; Delete… asks and moves it to the trash.
 ///
-/// A copy kept by agent-file edits alone reads `2 agent files`, and its Delete asks for "Delete this
-/// work too". A copy whose `Agent` call was declined works until the main agent's Stop shows its
-/// subagent never started, then goes empty. A copy whose branch git merges into main from a terminal
-/// reads `clean` once the app sees main move.
+/// A copy links main's agent files git ignores: its subagent's edits of them are main's at once, and the
+/// copy goes when its subagent stops. A copy whose `Agent` call was declined works until the main agent's
+/// Stop shows its subagent never started, then goes empty. A copy whose branch git merges into main from
+/// a terminal reads `clean` once the app sees main move.
 ///
 /// A copy made from a workspace gets the project's copy list from that workspace, without setup, with
-/// the workspace's `.drakkar/` that git does not see: the real `worktree-create` hook runs as Claude Code
-/// runs it for a subagent with `isolation: worktree`, the input on stdin and the environment of the
-/// workspace's claude pane, and asks the app's hook server at `/copy`.
+/// the workspace's `.drakkar/` that git does not see, and links to the workspace's agent files: the real
+/// `worktree-create` hook runs as Claude Code runs it for a subagent with `isolation: worktree`, the input
+/// on stdin and the environment of the workspace's claude pane, and asks the app's hook server at `/copy`.
 ///
 /// The copy is made as Drakkar's `worktree-create` hook makes it (`worktrees.md`): `git worktree add
 /// -b drakkar/<name> <main>/.claude/worktrees/<name>` with a subagent marker in its gitdir.
@@ -48,11 +48,11 @@ enum AgentCopiesScenario {
         summary:
             "A subagent's copy shows as ⑂ 1 agent worktree under YOUR BRANCH, working while its subagent runs; "
             + "its finish rings nothing; Delete… asks and moves it to the trash; "
-            + "a copy kept by agent files reads 2 agent files and its Delete needs the tick; a declined call's empty "
-            + "copy stops working and goes at the main agent's Stop; a copy whose branch git merges into main from a "
-            + "terminal reads clean, not unmerged; a copy made by the real "
-            + "worktree-create hook from a workspace's claude gets vendor/ and .claude/settings.local.json of "
-            + ".worktreeinclude and the .drakkar/ scripts git does not see from that workspace, without setup"
+            + "a copy's edits of agent files land in main through its links and the copy goes at its stop; "
+            + "a declined call's empty copy stops working and goes at the main agent's Stop; a copy whose branch git "
+            + "merges into main from a terminal reads clean, not unmerged; a copy made by the real "
+            + "worktree-create hook from a workspace's claude gets vendor/ of .worktreeinclude and the .drakkar/ "
+            + "scripts git does not see from that workspace, without setup, and links .claude to the workspace's"
     ) { s in
         let (repo, copy) = try await s.prepare(
             "Make shop with a .drakkar/ script and a subagent's copy with a commit of its own"
@@ -204,20 +204,20 @@ enum AgentCopiesScenario {
         }
         await s.shot("deleted", of: window)
 
-        try await keptByAgentFiles(repo: repo, window: window, project: project, pane: pane, s: s)
+        try await agentFilesThroughLinks(repo: repo, window: window, project: project, pane: pane, s: s)
         try await declinedCall(repo: repo, window: window, project: project, pane: pane, s: s)
         try await mergedFromTerminal(repo: repo, window: window, project: project, pane: pane, s: s)
         try await filesFromWorkspace(repo: repo, window: window, project: project, s: s)
     }
 
-    // MARK: - Kept by agent files
+    // MARK: - Agent files through links
 
     static let agentFilesName = "agent-a19"
     static let skill = ".claude/skills/build/SKILL.md"
 
-    /// A copy whose only work is edits of agent files git ignores: its row names them in place of
-    /// `unmerged`, and Delete lists them under LOST WITH IT and asks for "Delete this work too".
-    private static func keptByAgentFiles(
+    /// A copy links main's agent files git ignores: its subagent's edits of them are main's at once, hold
+    /// no work of the copy's, and the copy goes when its subagent stops.
+    private static func agentFilesThroughLinks(
         repo: URL,
         window: NSWindow,
         project: ProjectStore,
@@ -241,66 +241,43 @@ enum AgentCopiesScenario {
             let copy = try await makeHookCopy(name, of: repo, agentID: pane.agentID, s: s)
             try s.disk.write("# Shop\n\nRun the tests.\n", to: "CLAUDE.md", in: copy)
             try s.disk.write("Build it twice.\n", to: skill, in: copy)
-            s.app.store.handle(
-                HookEvent(name: .subagentStop, sessionID: session, agentID: pane.agentID, subagentID: "a19")
-            )
             await project.refreshGit()
             return copy
         }
 
-        try await s.step("Look at \(name) under ⑂ 1 agent worktree") {
-            // The row stays open from the first copy; a closed one is opened as the user would.
+        try await s.step("Look at \(name) under ⑂ 1 agent worktree while its subagent runs") {
             let group = try s.ui.sidebarButton("1 agent worktree", in: window)
             if !group.isAccessibilityExpanded() { try s.user.press(group) }
         } expect: {
-            _ = try s.ui.sidebarButton(name, in: window)
-            _ = try s.ui.label("2 agent files", in: window)
-            try s.check(s.disk.exists(copy), "the copy kept: its agent files hold work", got: "removed")
-        }
-        await s.shot("agent-files-row", of: window)
-
-        try await s.step("Right-click \(name)") {
-            try s.user.rightClick(try s.ui.sidebarButton(name, in: window))
-        } expect: {
-            _ = try s.ui.menuItem("Delete…", in: window)
-        }
-
-        try await s.step("Click Delete…") {
-            try s.user.press(try s.ui.menuItem("Delete…", in: window))
-        } expect: {
-            let dialog = try s.ui.requireDialog("Delete agent worktree", in: window)
-            _ = try s.ui.label("LOST WITH IT", in: window, inside: dialog)
-            _ = try s.ui.label("2 agent files not carried to main: CLAUDE.md, \(skill)", in: window, inside: dialog)
-            _ = try s.ui.button("Review", in: window, inside: dialog)
-            let tick = try s.ui.checkbox("Delete this work too", in: window, inside: dialog)
-            try s.check(!tick.isOn, "“Delete this work too” off", got: "on")
-            let run = try s.ui.button("Delete agent worktree", in: window, inside: dialog)
-            try s.check(!run.isEnabled, "Delete agent worktree off until the tick", got: "enabled")
-        }
-        await s.shot("agent-files-delete", of: window)
-
-        try await s.step("Tick Delete this work too") {
-            let dialog = try s.ui.requireDialog("Delete agent worktree", in: window)
-            try s.user.press(try s.ui.checkbox("Delete this work too", in: window, inside: dialog))
-        } expect: {
-            let dialog = try s.ui.requireDialog("Delete agent worktree", in: window)
-            let run = try s.ui.button("Delete agent worktree", in: window, inside: dialog)
-            try s.check(run.isEnabled, "Delete agent worktree enabled", got: "disabled")
-        }
-
-        try await s.step("Confirm the deletion", within: .seconds(30)) {
-            let dialog = try s.ui.requireDialog("Delete agent worktree", in: window)
-            try s.user.press(try s.ui.button("Delete agent worktree", in: window, inside: dialog))
-        } expect: {
-            try s.check(s.ui.dialog("Delete agent worktree", in: window) == nil, "the dialog closed", got: "still open")
-            try s.check(!s.disk.exists(copy), "the copy's folder gone", got: "it is still there")
-            // Not carried: main keeps its own agent files.
+            _ = try s.ui.label("working", in: window, inside: try s.ui.sidebarButton(name, in: window))
             try ScenarioCheckFailure.requireEqual(
                 try s.disk.read("CLAUDE.md", in: repo),
-                "# Shop\n",
-                "main's CLAUDE.md"
+                "# Shop\n\nRun the tests.\n",
+                "main's CLAUDE.md, edited through the copy's link"
+            )
+            try ScenarioCheckFailure.requireEqual(try s.disk.read(skill, in: repo), "Build it twice.\n", "main's skill")
+            let status = try await s.disk.git(["status", "--porcelain"], in: copy)
+            try s.check(status.isEmpty, "the links out of git's sight", got: status)
+        }
+
+        try await s.prepare("The subagent stops (SubagentStop)") {
+            s.app.store.handle(
+                HookEvent(name: .subagentStop, sessionID: session, agentID: pane.agentID, subagentID: "a19")
             )
         }
+
+        try await s.step("Look at the sidebar once a19 stopped", within: .seconds(30)) {
+        } expect: {
+            try s.check(!s.disk.exists(copy), "the copy gone: its agent files hold no work of its own", got: "kept")
+            try s.check(
+                (try? s.ui.sidebarButton("1 agent worktree", in: window)) == nil,
+                "no ⑂ row in the sidebar",
+                got: "the row"
+            )
+            // Its links went with it, not what they point to.
+            try ScenarioCheckFailure.requireEqual(try s.disk.read(skill, in: repo), "Build it twice.\n", "main's skill")
+        }
+        await s.shot("agent-files-linked", of: window)
     }
 
     // MARK: - Declined call
@@ -469,10 +446,19 @@ enum AgentCopiesScenario {
                 "only here\n",
                 "the copy's vendor/workspace-only.txt, from the workspace it was made from"
             )
+            let link = try? FileManager.default.destinationOfSymbolicLink(
+                atPath: copy.appending(path: ".claude", directoryHint: .notDirectory).path(percentEncoded: false)
+            )
+            let workspaceFiles = workspace.path.appending(path: ".claude", directoryHint: .isDirectory)
+            try s.check(
+                link.map { same(URL(filePath: $0, directoryHint: .isDirectory), workspaceFiles) } == true,
+                "the copy's .claude a link to the workspace's",
+                got: link ?? "no link"
+            )
             try ScenarioCheckFailure.requireEqual(
                 try s.disk.read(".claude/settings.local.json", in: copy),
                 settings,
-                "the copy's .claude/settings.local.json"
+                "the workspace's .claude/settings.local.json through the copy's link"
             )
             try ScenarioCheckFailure.requireEqual(
                 try s.disk.read(".drakkar/serve.sh", in: copy),
@@ -526,7 +512,7 @@ enum AgentCopiesScenario {
     }
 
     /// Makes the copy with Drakkar's `worktree-create` hook, as Claude Code runs it for a subagent of the
-    /// session in `folder`: in a folder of the scenario's root, with its own agent files and their snapshot.
+    /// session in `folder`: in a folder of the scenario's root, with links to the agent files of `folder`.
     ///
     /// - Parameters:
     ///   - name: The name Claude Code gives the copy.

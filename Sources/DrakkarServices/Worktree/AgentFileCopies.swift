@@ -2,16 +2,15 @@ import DrakkarCore
 import Foundation
 import os
 
-/// Gives a new workspace or agent copy its own copy of the agent files (``AgentFileSet``) that git
-/// ignores, from its base, and records them as the snapshot ``AgentFilesSync`` carries edits against.
+/// Gives a new workspace its own copy of the agent files (``AgentFileSet``) that git ignores, from its
+/// base, and records them as the snapshot ``AgentFilesSync`` carries edits against.
 ///
 /// `git worktree add` checks out tracked files only, so a project that keeps `CLAUDE.md` and `.claude/`
-/// out of git gave its copies no instructions or skills. One POSIX `sh` function does it for both ways a
-/// copy is made: ``GitWorktreeManager`` runs it for a workspace, and `worktree-create`
-/// (``WorktreeHooks``) carries it for an agent copy, which Claude Code makes without Drakkar.
+/// out of git gave its workspaces no instructions or skills. ``GitWorktreeManager`` runs this POSIX `sh`
+/// function for each new workspace; an agent copy gets links instead (``AgentFileLinks``).
 ///
-/// Everything it writes is a copy (a clone where the disk can), so an agent in the copy edits only the
-/// copy's files; the main checkout's change only when ``AgentFilesSync`` carries a merged copy's edits.
+/// Everything it writes is a copy (a clone where the disk can), so an agent in the workspace edits only
+/// its files; the main checkout's change only when ``AgentFilesSync`` carries a merged workspace's edits.
 enum AgentFileCopies {
     private static let log = Logger(subsystem: "dev.drakkar", category: "worktree")
 

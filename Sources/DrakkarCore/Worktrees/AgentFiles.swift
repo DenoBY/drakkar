@@ -1,8 +1,8 @@
 import Foundation
 
 /// The files an agent reads its instructions, skills and settings from, which a project may keep out
-/// of git: each workspace and agent copy gets its own copy of them, and Drakkar carries their edits
-/// between a copy and its base when one's branch is merged into the other.
+/// of git: each workspace gets its own copy of them, and Drakkar carries their edits between it and its
+/// base when one's branch is merged into the other; an agent copy links to its parent's.
 package struct AgentFileSet: Sendable, Hashable {
     /// The agent the files belong to, such as `claude`.
     package var agent: String
