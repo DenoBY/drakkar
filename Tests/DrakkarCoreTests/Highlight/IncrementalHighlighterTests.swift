@@ -1,4 +1,5 @@
 import Foundation
+import SwiftTreeSitter
 import Testing
 
 @testable import DrakkarCore
@@ -94,15 +95,21 @@ struct IncrementalHighlighterTests {
         #expect(highlighter.tokens == SyntaxHighlighter.tokens(in: "x = 2", language: language))
     }
 
-    @Test("An edit's positions counted from a nearby node match those counted from the start")
+    @Test("An edit's positions counted from a nearby node of the old text's tree match those counted from the start")
     func editPoints() throws {
-        let old = SourceText("a\nbb\n\u{1F44B} ccc\nd" as NSString)
-        let new = SourceText("a\nbb\n\u{1F44B} cXYcc\nd" as NSString)
-        let edit = try #require(IncrementalHighlighter.edit(from: old, to: new, tree: nil))
-        #expect(edit.start == 9 && edit.oldEnd == 9 && edit.newEnd == 11)
-        #expect(edit.input.startPoint == old.point(at: 9))
-        #expect(edit.input.startPoint.row == 2 && edit.input.startPoint.column == 8)
-        #expect(edit.input.newEndPoint == new.point(at: 11))
-        #expect(old.point(at: 12, after: (4, old.point(at: 4))) == old.point(at: 12))
+        let oldText = "a = 1\nbb = [2]\n\u{1F44B} = \"ccc\"\nd = 4\n"
+        let old = SourceText(oldText as NSString)
+        let new = SourceText("a = 1\nbb = [2]\n\u{1F44B} = \"cXYcc\"\nd = 4\n" as NSString)
+        let tree = try #require(SyntaxLayer.parse(old, language: .python, ranges: nil, parser: Parser()))
+        let edit = try #require(IncrementalHighlighter.edit(from: old, to: new, tree: tree))
+        #expect(edit.start == 22 && edit.oldEnd == 22 && edit.newEnd == 24)
+        // The anchor the tree gives is a node on the third line, not the start of the text.
+        let node = try #require(tree.rootNode?.descendant(in: UInt32(44)..<UInt32(44)))
+        #expect(node.byteRange.lowerBound > 0)
+        #expect(edit.input.startPoint == old.point(at: 22))
+        #expect(edit.input.startPoint.row == 2 && edit.input.startPoint.column == 14)
+        #expect(edit.input.oldEndPoint == old.point(at: 22))
+        #expect(edit.input.newEndPoint == new.point(at: 24))
     }
+
 }

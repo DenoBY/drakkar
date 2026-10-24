@@ -112,24 +112,26 @@ package final class IncrementalHighlighter {
         func moved(_ offset: Int) -> Int {
             offset <= edit.start ? offset : offset >= edit.oldEnd ? offset + edit.delta : edit.newEnd
         }
-        var pieces: [SyntaxToken] = []
+        // In order without sorting: old tokens before the window, the window's, old tokens after it.
+        var before: [SyntaxToken] = []
+        var after: [SyntaxToken] = []
+        before.reserveCapacity(old.count)
         for token in old {
             let range = moved(token.range.lowerBound)..<moved(token.range.upperBound)
             if range.lowerBound < window.lowerBound {
-                pieces.append(
+                before.append(
                     SyntaxToken(range: range.lowerBound..<min(range.upperBound, window.lowerBound), role: token.role)
                 )
             }
             if range.upperBound > window.upperBound {
-                pieces.append(
+                after.append(
                     SyntaxToken(range: max(range.lowerBound, window.upperBound)..<range.upperBound, role: token.role)
                 )
             }
         }
-        pieces += painted
-        pieces.sort { $0.range.lowerBound < $1.range.lowerBound }
         var merged: [SyntaxToken] = []
-        for piece in pieces where !piece.range.isEmpty {
+        merged.reserveCapacity(before.count + painted.count + after.count)
+        for piece in [before, painted, after].joined() where !piece.range.isEmpty {
             if let last = merged.last, last.role == piece.role, last.range.upperBound == piece.range.lowerBound {
                 merged[merged.count - 1].range = last.range.lowerBound..<piece.range.upperBound
             } else {

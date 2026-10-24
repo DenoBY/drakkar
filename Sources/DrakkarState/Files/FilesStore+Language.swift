@@ -242,24 +242,25 @@ extension FilesStore {
     /// server that does not colour documents leaves tree-sitter's alone, and takes away the colours
     /// of a server before it.
     func refreshSemanticTokens(of document: EditorDocument, on server: DocumentServer) async {
-        guard let legend = server.capabilities.semanticTokensLegend else {
+        guard server.capabilities.semanticTokensLegend != nil else {
             if !document.semanticTokens.isEmpty { document.semanticTokens = [] }
             return
         }
         let ticket = document.semanticTokenReads.start()
-        guard let result = try? await server.session.semanticTokens(path: Self.serverPath(of: document)) else {
+        let answer: SemanticTokensResult?
+        do {
+            answer = try await server.session.semanticTokens(path: Self.serverPath(of: document))
+        } catch is CancellationError {
+            return
+        } catch {
+            Self.log.error("Colours from \(server.name, privacy: .public) failed: \(String(describing: error))")
             return
         }
         // Re-check after await: a newer request or another server may have come; typing meanwhile
         // is moved over below.
-        guard document.semanticTokenReads.isNewest(ticket), document.server?.id == server.id else { return }
-        let tokens = SemanticTokens.tokens(
-            data: result.data,
-            legend: legend,
-            text: result.text,
-            encoding: server.capabilities.positionEncoding
-        )
-        let moved = SemanticTokens.moved(tokens, from: result.text, to: document.buffer)
+        guard let result = answer, document.semanticTokenReads.isNewest(ticket), document.server?.id == server.id
+        else { return }
+        let moved = SemanticTokens.moved(result.tokens, from: result.text, to: document.buffer)
         if moved != document.semanticTokens { document.semanticTokens = moved }
     }
 
@@ -267,10 +268,11 @@ extension FilesStore {
         guard let server = await runningServer(of: document) else { return }
         let path = Self.serverPath(of: document)
         // The pending `didChange` goes first: `didSave` must not reach the server ahead of the
-        // text it saved.
+        // text it saved. The cancel can stop a request for colours too, so they are asked again.
         document.syncTask?.cancel()
         try? await server.session.synchronize(path: path, text: document.buffer)
         try? await server.session.save(path: path)
+        Task { await refreshSemanticTokens(of: document, on: server) }
     }
 
     /// Moves the squiggles with an edit, until the server publishes for the new text: a
@@ -512,14 +514,7 @@ extension FilesStore {
         case .failed(let key, let serial, let reason):
             serverCrashed(key, serial: serial, reason: reason)
         case .state(let key, let state):
-            for document in tabs where document.server?.key == key {
-                guard let server = document.server else { continue }
-                let status = Self.status(state, name: server.name)
-                guard document.languageStatus != status else { continue }
-                document.languageStatus = status
-                // Colours asked for while the server indexed can miss what it had not read yet.
-                if state == .ready { Task { await refreshSemanticTokens(of: document, on: server) } }
-            }
+            serverStateChanged(key, to: state)
         case .diagnostics(let key, let params, let text):
             for document in tabs where document.server?.key == key {
                 guard DocumentURI(path: Self.serverPath(of: document)) == params.uri,
@@ -534,6 +529,22 @@ extension FilesStore {
             }
         case .stopped(let key):
             serverStopped(key)
+        case .semanticTokensChanged(let key):
+            for document in tabs where document.server?.key == key {
+                guard let server = document.server else { continue }
+                Task { await refreshSemanticTokens(of: document, on: server) }
+            }
+        }
+    }
+
+    private func serverStateChanged(_ key: LanguageServerKey, to state: LanguageServerState) {
+        for document in tabs where document.server?.key == key {
+            guard let server = document.server else { continue }
+            let status = Self.status(state, name: server.name)
+            guard document.languageStatus != status else { continue }
+            document.languageStatus = status
+            // Colours asked for while the server indexed can miss what it had not read yet.
+            if state == .ready { Task { await refreshSemanticTokens(of: document, on: server) } }
         }
     }
 

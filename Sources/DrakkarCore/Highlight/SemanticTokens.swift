@@ -91,7 +91,11 @@ package enum SemanticTokens {
     package static func overlay(_ semantic: [SyntaxToken], on syntax: [SyntaxToken]) -> [SyntaxToken] {
         guard !semantic.isEmpty else { return syntax }
         let magic = syntax.filter { $0.role == .magic }.map(\.range)
-        let laid = semantic.filter { token in !magic.contains { $0.overlaps(token.range) } }
+        var nextMagic = 0
+        let laid = semantic.filter { token in
+            while nextMagic < magic.count, magic[nextMagic].upperBound <= token.range.lowerBound { nextMagic += 1 }
+            return nextMagic == magic.count || !magic[nextMagic].overlaps(token.range)
+        }
         var pieces: [SyntaxToken] = []
         var next = 0
         for token in syntax {
@@ -116,8 +120,8 @@ package enum SemanticTokens {
     /// makes another name.
     package static func moved(_ tokens: [SyntaxToken], from old: String, to new: String) -> [SyntaxToken] {
         guard !tokens.isEmpty else { return tokens }
-        let before = SourceText(old as NSString)
-        let after = SourceText(new as NSString)
+        let before = old as NSString
+        let after = new as NSString
         let (prefix, suffix) = SourceText.commonEnds(before, after)
         if prefix == before.length, before.length == after.length { return tokens }
         let oldEnd = before.length - suffix

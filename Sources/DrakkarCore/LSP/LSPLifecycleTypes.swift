@@ -223,15 +223,15 @@ package struct SemanticTokensParams: Sendable, Hashable, Codable {
     }
 }
 
-/// Semantic tokens of a document with the text the server coloured.
+/// The colours a server gave a document, with the text they colour.
 package struct SemanticTokensResult: Sendable, Hashable {
-    /// Five numbers per token, as the server sent them.
-    package var data: [Int]
+    /// Spans with a role, in UTF-16 offsets of `text`.
+    package var tokens: [SyntaxToken]
     /// The document as the server had it when it answered.
     package var text: String
 
-    package init(data: [Int], text: String) {
-        self.data = data
+    package init(tokens: [SyntaxToken], text: String) {
+        self.tokens = tokens
         self.text = text
     }
 }

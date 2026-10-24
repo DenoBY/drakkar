@@ -18,6 +18,11 @@ final class FakeSession: LanguageServerSession, Sendable {
     let texts = Mutex<[String: String]>([:])
     /// Requests for semantic tokens.
     let colourRequests = Mutex(0)
+    /// Requests for semantic tokens answered.
+    let colourAnswers = Mutex(0)
+    /// While true, colour requests wait for ``releaseColours()``, each with the text it was asked for.
+    let holdsColours = Mutex(false)
+    let heldColours = Mutex<[CheckedContinuation<Void, Never>]>([])
 
     init(key: LanguageServerKey, serial: Int, coloursDocuments: Bool = false) {
         self.key = key
@@ -63,16 +68,29 @@ final class FakeSession: LanguageServerSession, Sendable {
     ) async throws -> SignatureHint? { nil }
     func semanticTokens(path: String) async throws -> SemanticTokensResult? {
         colourRequests.withLock { $0 += 1 }
+        defer { colourAnswers.withLock { $0 += 1 } }
         guard coloursDocuments, let text = texts.withLock({ $0[path] }) else { return nil }
+        if holdsColours.withLock({ $0 }) {
+            await withCheckedContinuation { continuation in heldColours.withLock { $0.append(continuation) } }
+        }
         let line = Array(text.prefix { $0 != "\n" }.utf16)
         let isLetter = { (unit: UInt16) in (65...90).contains(unit) || (97...122).contains(unit) }
         var end = line.count
         while end > 0, !isLetter(line[end - 1]) { end -= 1 }
         var start = end
         while start > 0, isLetter(line[start - 1]) { start -= 1 }
-        return SemanticTokensResult(data: [0, start, end - start, 0, 1], text: text)
+        return SemanticTokensResult(tokens: [SyntaxToken(range: start..<end, role: .function)], text: text)
     }
     func stop() async { alive.withLock { $0 = false } }
+
+    /// Lets the held colour requests answer.
+    func releaseColours() {
+        let held = heldColours.withLock { held in
+            defer { held = [] }
+            return held
+        }
+        for continuation in held { continuation.resume() }
+    }
 }
 
 /// How a start of ``RestartingServers`` fails.

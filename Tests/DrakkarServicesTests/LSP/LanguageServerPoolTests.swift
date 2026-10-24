@@ -136,13 +136,16 @@ struct LanguageServerPoolTests {
         #expect(labels.contains("config:[42]"))
 
         let colours = try #require(try await session.semanticTokens(path: file))
-        #expect(colours == SemanticTokensResult(data: [0, 0, 3, 0, 1, 1, 0, 3, 1, 0], text: "one\nTWO\nthree\n"))
-        let legend = try #require(capabilities.semanticTokensLegend)
         #expect(
-            SemanticTokens.tokens(data: colours.data, legend: legend, text: colours.text, encoding: .utf16) == [
-                SyntaxToken(range: 0..<3, role: .function), SyntaxToken(range: 4..<7, role: .keyword),
-            ]
+            colours
+                == SemanticTokensResult(
+                    tokens: [SyntaxToken(range: 0..<3, role: .function), SyntaxToken(range: 4..<7, role: .keyword)],
+                    text: "one\nTWO\nthree\n"
+                )
         )
+        _ = try await waitFor(events) { event in
+            if case .semanticTokensChanged(session.key) = event { true } else { nil }
+        }
 
         let alpha = try #require(list.items.first { $0.label == "alpha" })
         let resolved = try await session.resolve(alpha)
@@ -179,6 +182,32 @@ struct LanguageServerPoolTests {
         await #expect(throws: LSPError.self) {
             try await session.definition(path: file, at: BufferPosition(line: 0, column: 0))
         }
+    }
+
+    @Test("Colours the server worked on while the text changed are dropped: they could be for either text")
+    func coloursOfAChangedText() async throws {
+        let sandbox = try Sandbox(command: ["python3", "$ROOT/server.py"])
+        defer { sandbox.remove() }
+        let pool = LanguageServerPool(repositoryRoot: sandbox.root, locator: sandbox.locator)
+        let events = pool.events
+        let file = sandbox.root + "/main.fake"
+        guard case .available = await pool.availability(forFile: file, firstLine: "") else {
+            Issue.record("python3 must be on PATH for this test")
+            return
+        }
+        let session = try await pool.session(forFile: file, firstLine: "")
+        try await session.synchronize(path: file, text: "slow one\ntwo\n")
+        let colours = Task { try await session.semanticTokens(path: file) }
+        _ = try await waitFor(events) { event in
+            if case .diagnostics(_, let params, _) = event, params.diagnostics.first?.message == "colouring" {
+                true
+            } else {
+                nil
+            }
+        }
+        try await session.synchronize(path: file, text: "fast one\ntwo\n")
+        #expect(try await colours.value == nil)
+        await pool.stopAll()
     }
 
     @Test("A missing binary is reported with its install command and nothing starts")

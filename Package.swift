@@ -130,7 +130,7 @@ let package = Package(
             dependencies: ["DrakkarCore", "DrakkarServices", "DrakkarState", "DrakkarTerminal", "DrakkarUI"],
             swiftSettings: mainActor
         ),
-        .testTarget(name: "DrakkarCoreTests", dependencies: ["DrakkarCore"], swiftSettings: strict),
+        .testTarget(name: "DrakkarCoreTests", dependencies: ["DrakkarCore", "SwiftTreeSitter"], swiftSettings: strict),
         .testTarget(name: "DrakkarServicesTests", dependencies: ["DrakkarServices"], swiftSettings: strict),
         .testTarget(name: "DrakkarStateTests", dependencies: ["DrakkarState"], swiftSettings: mainActor),
         .testTarget(

@@ -88,6 +88,50 @@ struct SourceText {
         return Point(row: Int(anchor.point.row) + rows, column: (end - lineStart) * 2)
     }
 
+    /// The length of the common prefix of two strings and of their common suffix after it, read a
+    /// chunk at a time: a keystroke in a long text costs no copy of it.
+    static func commonEnds(_ old: NSString, _ new: NSString) -> (prefix: Int, suffix: Int) {
+        let limit = min(old.length, new.length)
+        let chunk = 1_024
+        var left = [UInt16](repeating: 0, count: chunk)
+        var right = [UInt16](repeating: 0, count: chunk)
+        // How many units match from the start of the chunks (from their end with `fromEnd`); `nil`
+        // when all `count` do.
+        func matching(_ count: Int, _ oldStart: Int, _ newStart: Int, fromEnd: Bool) -> Int? {
+            old.getCharacters(&left, range: NSRange(location: oldStart, length: count))
+            new.getCharacters(&right, range: NSRange(location: newStart, length: count))
+            if memcmp(left, right, count * 2) == 0 { return nil }
+            var same = 0
+            while same < count {
+                let index = fromEnd ? count - 1 - same : same
+                if left[index] != right[index] { break }
+                same += 1
+            }
+            return same
+        }
+        var prefix = 0
+        while prefix < limit {
+            let count = min(chunk, limit - prefix)
+            if let index = matching(count, prefix, prefix, fromEnd: false) {
+                prefix += index
+                break
+            }
+            prefix += count
+        }
+        var suffix = 0
+        while suffix < limit - prefix {
+            let count = min(chunk, limit - prefix - suffix)
+            let oldStart = old.length - suffix - count
+            let newStart = new.length - suffix - count
+            if let index = matching(count, oldStart, newStart, fromEnd: true) {
+                suffix += index
+                break
+            }
+            suffix += count
+        }
+        return (prefix, suffix)
+    }
+
     /// The length of the common prefix of two texts and of their common suffix after it.
     static func commonEnds(_ old: SourceText, _ new: SourceText) -> (prefix: Int, suffix: Int) {
         let limit = min(old.length, new.length)
@@ -181,9 +225,9 @@ enum SyntaxLayer {
     ) {
         guard let queries = language.grammar.queries, let root = tree.rootNode else { return }
         paintHighlights(queries, root: root, tree: tree, source: source, canvas: &canvas)
-        guard depth < maximumDepth, let injectionQuery = queries.injections else { return }
+        guard depth < maximumDepth else { return }
         let parser = Parser()
-        for injection in injections(injectionQuery, root: root, tree: tree, source: source, window: canvas.window) {
+        for injection in injections(queries, root: root, tree: tree, source: source, window: canvas.window) {
             guard let child = parse(source, language: injection.language, ranges: injection.ranges, parser: parser)
             else { continue }
             paint(child, language: injection.language, source: source, canvas: &canvas, depth: depth + 1)
@@ -197,13 +241,13 @@ enum SyntaxLayer {
     static func expand(_ window: Range<Int>, tree: MutableTree, language: SyntaxLanguage, source: SourceText)
         -> Range<Int>
     {
-        guard let queries = language.grammar.queries, let query = queries.injections, let root = tree.rootNode else {
+        guard let queries = language.grammar.queries, queries.injections != nil, let root = tree.rootNode else {
             return window
         }
         if queries.combinesInjections { return 0..<source.length }
         var lower = window.lowerBound
         var upper = window.upperBound
-        for injection in injections(query, root: root, tree: tree, source: source, window: window) {
+        for injection in injections(queries, root: root, tree: tree, source: source, window: window) {
             for range in injection.ranges {
                 lower = min(lower, Int(range.bytes.lowerBound / 2))
                 upper = max(upper, Int(range.bytes.upperBound / 2))
@@ -256,10 +300,20 @@ enum SyntaxLayer {
     ///
     /// A combined injection — all PHP `text` as one HTML document — is collected over the whole tree,
     /// so that its parse sees the same document whatever the window.
-    static func injections(_ query: Query, root: Node, tree: MutableTree, source: SourceText, window: Range<Int>)
-        -> [Injection]
-    {
+    static func injections(
+        _ queries: GrammarQueries,
+        root: Node,
+        tree: MutableTree,
+        source: SourceText,
+        window: Range<Int>
+    ) -> [Injection] {
+        guard let query = queries.injections else { return [] }
         let cursor = query.execute(node: root, in: tree)
+        // Without a combined pattern only matches in the window count: a long Markdown file has one
+        // per paragraph.
+        if !queries.combinesInjections {
+            cursor.setRange(NSRange(location: window.lowerBound, length: window.count))
+        }
         let context = Predicate.Context(textProvider: { range, _ in source.text(in: range) })
         var single: [Injection] = []
         var combined: [String: (language: SyntaxLanguage, ranges: [TSRange])] = [:]

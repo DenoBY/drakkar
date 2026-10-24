@@ -42,6 +42,9 @@ package enum LanguageServerEvent: Sendable, Hashable {
     /// The server was shut down, such as the least recently used one when the pool starts another;
     /// its documents need a new server.
     case stopped(LanguageServerKey)
+    /// The server's semantic tokens changed for reasons other than an edit, such as indexing that
+    /// finished: its documents ask for them again.
+    case semanticTokensChanged(LanguageServerKey)
 }
 
 /// Whether a file can get a language server, checked without starting one.
