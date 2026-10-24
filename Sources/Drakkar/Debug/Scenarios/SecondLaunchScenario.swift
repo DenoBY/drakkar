@@ -66,10 +66,13 @@ enum SecondLaunchScenario {
         } expect: {
             try s.check(!NSApp.isActive, "this Drakkar not active", got: "active")
         }
+        // On a locked screen the lock screen stays in front and no app comes forward, whoever asks.
+        var locked = screenLocked()
         try await s.step("Launch Drakkar again with shop as its argument", within: launchLimit) {
             try second.start()
         } expect: {
-            try s.check(NSApp.isActive, "this Drakkar brought forward", got: "not active")
+            locked = locked || screenLocked()
+            if !locked { try s.check(NSApp.isActive, "this Drakkar brought forward", got: "not active") }
             try s.check(!second.isRunning, "the second launch gone", got: "still running")
             try s.check(
                 second.status == 0 && second.exited,
@@ -80,6 +83,7 @@ enum SecondLaunchScenario {
             let window = try s.ui.projectWindow(of: repo)
             try s.check(window.isVisible, "the project window on screen", got: "hidden")
         }
+        if locked { s.note("the screen was locked: this Drakkar coming forward was not checked") }
 
         try await s.step("Look at the running Drakkars") {
         } expect: {
@@ -94,6 +98,11 @@ enum SecondLaunchScenario {
             try requireHeld(support, s: s)
         }
         await s.shot("handed-over", of: try s.ui.projectWindow(of: repo))
+    }
+
+    /// True while the screen is locked: the login window is the app in front.
+    private static func screenLocked() -> Bool {
+        NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.loginwindow"
     }
 
     private static func requireKnownToLaunchServices(_ s: ScenarioContext) throws {
