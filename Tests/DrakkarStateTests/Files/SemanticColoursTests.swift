@@ -47,4 +47,14 @@ struct SemanticColoursTests {
         #expect(servers.current?.colourRequests.withLock { $0 } == 0)
         #expect(document.semanticTokens.isEmpty)
     }
+
+    @Test("Revoke takes the server's colours away with the server")
+    func revokeTakesColours() async throws {
+        let (store, document) = await open("a = run\n", coloured: true)
+        #expect(await eventually { !document.semanticTokens.isEmpty })
+        let project = try #require(store.project)
+        await project.revokeLanguageServers()
+        #expect(document.semanticTokens.isEmpty)
+        withExtendedLifetime(store) {}
+    }
 }

@@ -107,7 +107,8 @@ extension FilesStore {
             // Re-check after await: a close or another start took the tab's server meanwhile.
             guard document.server?.id == server.id else { return }
             document.languageStatus = Self.status(await session.state(), name: name)
-            await refreshSemanticTokens(of: document, on: server)
+            // Not awaited: the start of the next tab must not wait for a server that may still index.
+            Task { await refreshSemanticTokens(of: document, on: server) }
         } catch {
             // Revoke cancels a start in flight, which ends in an error of the server, not a failure.
             guard serversAllowed else {
@@ -238,9 +239,13 @@ extension FilesStore {
     }
 
     /// Asks the file's server to colour the text it has and lays the colours over tree-sitter's; a
-    /// server that does not colour documents leaves tree-sitter's alone.
+    /// server that does not colour documents leaves tree-sitter's alone, and takes away the colours
+    /// of a server before it.
     func refreshSemanticTokens(of document: EditorDocument, on server: DocumentServer) async {
-        guard let legend = server.capabilities.semanticTokensLegend else { return }
+        guard let legend = server.capabilities.semanticTokensLegend else {
+            if !document.semanticTokens.isEmpty { document.semanticTokens = [] }
+            return
+        }
         let ticket = document.semanticTokenReads.start()
         guard let result = try? await server.session.semanticTokens(path: Self.serverPath(of: document)) else {
             return
@@ -326,6 +331,7 @@ extension FilesStore {
             document.syncTask?.cancel()
             document.server = nil
             document.diagnostics = []
+            document.semanticTokens = []
             document.languageStatus = .off(name)
         }
         await languageServers?.stopAll()
