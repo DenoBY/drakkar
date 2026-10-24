@@ -60,27 +60,36 @@ struct WorkspaceSettingsArgumentsTests {
         #expect(failure(["copy": ".env*"])?.hasPrefix("`copy` must be an array") == true)
         #expect(
             failure(["copy": [".env", 2]])
-                == "copy[1] must be a string or {\"path\": \"…\", \"mode\": \"copied\" or \"synced\"}."
+                == "copy[1] must be a string or {\"path\": \"…\", \"mode\": \"copy\" or \"sync\"}."
         )
         let unknownMode = failure(["copy": [["path": "notes", "mode": "linked"]]])
         #expect(unknownMode?.hasPrefix("copy[0] must be a string or") == true)
         #expect(failure(["copy": [["path": "notes"]]])?.hasPrefix("copy[0] must be a string or") == true)
         #expect(
-            failure(["copy": [["path": "notes", "mode": "synced", "extra": 1]]])?.hasPrefix("copy[0] must be") == true
+            failure(["copy": [["path": "notes", "mode": "sync", "extra": 1]]])?.hasPrefix("copy[0] must be") == true
         )
     }
 
-    @Test("An entry is a string, copied, or an object with its mode; synced paths are normalized without repeats")
+    @Test("The old mode names copied and synced still read as copy and sync")
+    func oldModeNames() throws {
+        let arguments = try parsed([
+            "copy": [["path": "vendor/", "mode": "copied"], ["path": "notes/", "mode": "synced"]]
+        ])
+        #expect(arguments.copy == .set(["vendor/"]))
+        #expect(arguments.synced == ["notes"])
+    }
+
+    @Test("An entry is a string, copy, or an object with its mode; sync paths are normalized without repeats")
     func copyModes() throws {
         let arguments = try parsed([
             "copy": [
-                ".env*", ["path": "vendor/", "mode": "copied"], ["path": "notes/", "mode": "synced"],
-                ["path": "notes", "mode": "synced"],
+                ".env*", ["path": "vendor/", "mode": "copy"], ["path": "notes/", "mode": "sync"],
+                ["path": "notes", "mode": "sync"],
             ]
         ])
         #expect(arguments.copy == .set([".env*", "vendor/"]))
         #expect(arguments.synced == ["notes"])
-        #expect(failure(["copy": [["path": "../notes", "mode": "synced"]]])?.contains("`..`") == true)
+        #expect(failure(["copy": [["path": "../notes", "mode": "sync"]]])?.contains("`..`") == true)
     }
 
     @Test("The tool is listed with a closed schema and known to the protocol")
@@ -94,11 +103,11 @@ struct WorkspaceSettingsArgumentsTests {
         #expect(tool.inputSchema.value(atPath: "properties.teardown.type") == "string")
         let entries = tool.inputSchema.value(atPath: "properties.copy.items.anyOf")?.arrayValue ?? []
         #expect(entries.first?["type"] == "string")
-        #expect(entries.last?.value(atPath: "properties.mode.enum") == ["copied", "synced"])
+        #expect(entries.last?.value(atPath: "properties.mode.enum") == ["copy", "sync"])
         #expect(tool.description.contains("you, the agent"))
         let copyDescription = try #require(tool.inputSchema.value(atPath: "properties.copy.description")?.stringValue)
-        #expect(copyDescription.contains("A string is copied"))
-        #expect(copyDescription.contains(#"{"path": "notes/", "mode": "synced"}"#))
+        #expect(copyDescription.contains("A string is a copy entry"))
+        #expect(copyDescription.contains(#"{"path": "notes/", "mode": "sync"}"#))
 
         let body = Data(
             #"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"save_workspace_settings","arguments":{"copy":[]}}}"#

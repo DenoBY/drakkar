@@ -9,7 +9,7 @@ package struct WorkspaceConfig: Sendable, Hashable, Codable {
     package var teardown: String?
     /// Paths and globs relative to the repository root, copied from the main checkout.
     package var copy: [String]?
-    /// Paths relative to the repository root synced into workspaces (``CopyMode/synced``); `nil` in a
+    /// Paths relative to the repository root synced into workspaces (``CopyMode/sync``); `nil` in a
     /// file written before lines had modes (``WorkspaceCopyList/init(stored:sync:removedPresets:)``).
     package var sync: [String]?
     /// Presets the user removed from the copy list (``SyncPreset``).

@@ -18,7 +18,7 @@ struct WorkspaceCopyRow: Identifiable, Hashable {
     /// What the line shows: a folder ends with `/`.
     var title: String
     var kind: Kind
-    var mode: CopyMode = .copied
+    var mode: CopyMode = .copy
     /// The preset the line names, such as `.claude`: a tag with its agent in place of what it finds.
     var preset: SyncPreset?
     /// What the line finds: `folder`, `2 files`, `not found`; empty for a preset or a file.

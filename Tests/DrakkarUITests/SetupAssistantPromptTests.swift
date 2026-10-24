@@ -42,15 +42,15 @@ struct SetupAssistantPromptTests {
 
     @Test("The request keeps .claude/settings.local.json copied: a synced .claude/ never brings it")
     func settingsLocalInCopy() {
-        #expect(prompt.contains("Keep .claude/settings.local.json in \"copy\", copied"))
+        #expect(prompt.contains("Keep .claude/settings.local.json in \"copy\" in the mode copy"))
         #expect(prompt.contains("a synced .claude/ never brings it."))
         #expect(AgentFileSet.claude.neverCarried.contains(".claude/settings.local.json"))
     }
 
     @Test("The request says how to choose copied or synced, that only git-ignored paths sync, and leaves presets")
     func modes() {
-        #expect(prompt.contains("Each entry of \"copy\" has a mode. Copied (a plain string, the default)"))
-        #expect(prompt.contains(#"Synced ({"path": "notes/", "mode": "synced"})"#))
+        #expect(prompt.contains("Each entry of \"copy\" has a mode. Copy (a plain string, the default)"))
+        #expect(prompt.contains(#"Sync ({"path": "notes/", "mode": "sync"})"#))
         #expect(prompt.contains("Only one path git ignores can be synced, not a pattern."))
         #expect(prompt.contains("CLAUDE.md, .claude/ and CLAUDE.local.md are synced already: leave them unless"))
     }
@@ -69,7 +69,7 @@ struct SetupAssistantPromptTests {
         var synced = Self.settings(setup: nil, copy: [".env*"])
         synced.sync = ["notes"]
         let withSync = SetupAssistant.prompt(current: synced)
-        let expected = #"{"copy":[".env*",{"mode":"synced","path":"notes"}],"setup":null,"teardown":null}"#
+        let expected = #"{"copy":[".env*",{"mode":"sync","path":"notes"}],"setup":null,"teardown":null}"#
         #expect(withSync.hasSuffix(expected))
     }
 

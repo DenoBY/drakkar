@@ -130,7 +130,7 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
     package var teardownCommand: String?
     /// Patterns of untracked files copied into a new workspace, `nil` for the defaults.
     package var copyPaths: [String]?
-    /// Paths synced into new workspaces (``CopyMode/synced``); `nil` for settings kept before lines had
+    /// Paths synced into new workspaces (``CopyMode/sync``); `nil` for settings kept before lines had
     /// modes, read as ``WorkspaceCopyList/init(stored:sync:removedPresets:)`` says.
     package var syncPaths: [String]?
     /// Presets the user removed from the copy list (``SyncPreset``), never synced again on their own.

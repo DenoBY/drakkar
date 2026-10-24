@@ -81,12 +81,12 @@ struct WorkspaceSettingsReadToolTests {
         #expect(settings["setup"] == "echo ok" && settings["teardown"] == "echo bye")
         #expect(
             settings["copy"] == [
-                ["path": "CLAUDE.md", "mode": "synced"],
+                ["path": "CLAUDE.md", "mode": "sync"],
                 [
-                    "path": "notes", "mode": "synced",
+                    "path": "notes", "mode": "sync",
                     "note": "git does not ignore it here, so new workspaces do not sync it",
                 ],
-                ["path": ".env", "mode": "copied"], ["path": "vendor/", "mode": "copied"],
+                ["path": ".env", "mode": "copy"], ["path": "vendor/", "mode": "copy"],
             ]
         )
         let presets = settings["presets"]?.arrayValue ?? []

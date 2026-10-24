@@ -70,14 +70,14 @@ struct WorkspaceSettingsCopyListTests {
         )
     }
 
-    private static func copied(_ path: String) -> CopyRow { CopyRow(path: path, mode: .copied) }
-    private static func synced(_ path: String) -> CopyRow { CopyRow(path: path, mode: .synced) }
+    private static func copied(_ path: String) -> CopyRow { CopyRow(path: path, mode: .copy) }
+    private static func synced(_ path: String) -> CopyRow { CopyRow(path: path, mode: .sync) }
 
     @Test("The presets the project keeps out of git are synced lines tagged claude; a copied folder says folder")
     func defaultPresets() {
         let rows = Self.rows([Self.copied("Vendor/")])
         #expect(rows.map(\.title) == ["CLAUDE.md", ".claude/", "Vendor/"])
-        #expect(rows.map(\.mode) == [.synced, .synced, .copied])
+        #expect(rows.map(\.mode) == [.sync, .sync, .copy])
         #expect(rows.map { $0.preset?.agent } == ["claude", "claude", nil])
         #expect(rows.map(\.meta) == ["", "", "folder"])
         #expect(rows.map(\.canSync) == [true, true, true])
@@ -107,7 +107,7 @@ struct WorkspaceSettingsCopyListTests {
             order: order
         )
         #expect(edited.map(\.title) == ["CLAUDE.md", ".claude/", "docs/", "Vendor/", "notes/"])
-        #expect(edited.map(\.mode) == [.synced, .copied, .copied, .synced, .copied])
+        #expect(edited.map(\.mode) == [.sync, .copy, .copy, .sync, .copy])
         // Reopened, the list is in the usual order again.
         let reopened = Self.rows([Self.synced("Vendor"), Self.copied("docs/"), Self.copied(".claude")])
         #expect(reopened.map(\.title) == ["CLAUDE.md", "Vendor/", "docs/", ".claude/"])
@@ -130,7 +130,7 @@ struct WorkspaceSettingsCopyListTests {
 
         var draft = Self.draft(copy: ["notes/"])
         let row = Self.rows(draft.rows).first { $0.title == "notes/" }
-        WorkspaceSettingsForm.setMode(.synced, of: try #require(row), in: &draft)
+        WorkspaceSettingsForm.setMode(.sync, of: try #require(row), in: &draft)
         #expect(draft.rows == [Self.copied("notes/")])
     }
 
@@ -138,16 +138,16 @@ struct WorkspaceSettingsCopyListTests {
     func switchMode() throws {
         var draft = Self.draft(copy: ["Vendor/"])
         var vendor = try #require(Self.rows(draft.rows).first { $0.title == "Vendor/" })
-        WorkspaceSettingsForm.setMode(.synced, of: vendor, in: &draft)
+        WorkspaceSettingsForm.setMode(.sync, of: vendor, in: &draft)
         #expect(draft.rows == [Self.synced("Vendor")])
         vendor = try #require(Self.rows(draft.rows).first { $0.title == "Vendor/" })
-        WorkspaceSettingsForm.setMode(.copied, of: vendor, in: &draft)
+        WorkspaceSettingsForm.setMode(.copy, of: vendor, in: &draft)
         #expect(draft.rows == [Self.copied("Vendor/")])
 
         let claude = try #require(Self.rows(draft.rows).first { $0.title == ".claude/" })
-        WorkspaceSettingsForm.setMode(.copied, of: claude, in: &draft)
+        WorkspaceSettingsForm.setMode(.copy, of: claude, in: &draft)
         #expect(draft.rows.last == Self.copied(".claude"))
-        #expect(Self.rows(draft.rows).first { $0.title == ".claude/" }?.mode == .copied)
+        #expect(Self.rows(draft.rows).first { $0.title == ".claude/" }?.mode == .copy)
     }
 
     @Test("A removed preset is suggested; adding it makes a synced line at the end")
@@ -164,7 +164,7 @@ struct WorkspaceSettingsCopyListTests {
         #expect(draft.removedPresets == ["CLAUDE.md"])
         let rows = Self.rows(draft.rows, removed: draft.removedPresets)
         #expect(rows.map(\.title) == [".claude/", "Vendor/"])
-        #expect(rows.first?.mode == .synced)
+        #expect(rows.first?.mode == .sync)
         #expect(
             WorkspaceSettingsForm.suggestions(disk: Self.disk, list: draft.list)
                 .map(\.title) == ["CLAUDE.md"]
@@ -200,10 +200,10 @@ struct WorkspaceSettingsCopyListTests {
         #expect(WorkspaceSettingsForm.matchText(.notFound) == "not found")
         #expect(Self.rows([Self.copied("gone/")]).last?.meta == "not found")
         #expect(
-            WorkspaceSettingsForm.modeHint(.copied) == "Copied when a workspace or agent copy is made; edits stay there"
+            WorkspaceSettingsForm.modeHint(.copy) == "Copied when a workspace or agent copy is made; edits stay there"
         )
         #expect(
-            WorkspaceSettingsForm.modeHint(.synced)
+            WorkspaceSettingsForm.modeHint(.sync)
                 == "A workspace brings edits back on Merge; agent copies share its files"
         )
         #expect(
@@ -217,7 +217,7 @@ struct WorkspaceSettingsCopyListTests {
                 == "Stop syncing .claude/: new workspaces won't get it unless it's in git"
         )
         #expect(WorkspaceSettingsForm.removeHint(rows[2]) == "Stop copying Vendor/")
-        #expect(WorkspaceSettingsForm.suggestionHint == "Adds it as synced")
+        #expect(WorkspaceSettingsForm.suggestionHint == "Adds it as sync")
         #expect(WorkspaceSettingsForm.chooseFilesTitle == "Choose file or folder…")
     }
 
@@ -225,7 +225,7 @@ struct WorkspaceSettingsCopyListTests {
     func note() {
         #expect(
             WorkspaceSettingsForm.copyNote(fromRepository: false)
-                == "Copied once; synced brings edits back on Merge, and agent copies share their workspace's. "
+                == "Copy: made once, edits stay. Sync: edits come back on Merge; agent copies use the original. "
                 + "Folders are cloned on APFS: no extra space, a big one takes a few seconds. "
                 + "Also reads .worktreeinclude if there is one."
         )

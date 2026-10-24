@@ -54,7 +54,7 @@ package enum WorkspaceSettingsMCPTools {
                                         "type": "object",
                                         "properties": [
                                             "path": ["type": "string"],
-                                            "mode": ["type": "string", "enum": ["copied", "synced"]],
+                                            "mode": ["type": "string", "enum": ["copy", "sync"]],
                                         ],
                                         "required": ["path", "mode"],
                                         "additionalProperties": false,
@@ -62,11 +62,11 @@ package enum WorkspaceSettingsMCPTools {
                                 ]
                             ],
                             "description": .string(
-                                "The whole copy list, replacing its copied and synced entries: paths relative to "
-                                    + "the project root. A string is copied and may be a gitignore pattern, such as "
-                                    + "`.env*` or `vendor/`; an object gives the mode: {\"path\": \"notes/\", "
-                                    + "\"mode\": \"synced\"} (or \"copied\"). CLAUDE.md, .claude and "
-                                    + "CLAUDE.local.md you leave out keep their mode. A synced entry Drakkar cannot "
+                                "The whole copy list, replacing its copy and sync entries: paths relative to "
+                                    + "the project root. A string is a copy entry and may be a gitignore pattern, "
+                                    + "such as `.env*` or `vendor/`; an object gives the mode: {\"path\": \"notes/\", "
+                                    + "\"mode\": \"sync\"} (or \"copy\"). CLAUDE.md, .claude and "
+                                    + "CLAUDE.local.md you leave out keep their mode. A sync entry Drakkar cannot "
                                     + "sync is not saved, and the answer names it. .drakkar/ is left out: Drakkar "
                                     + "brings it itself."
                             ),
@@ -122,7 +122,7 @@ package struct WorkspaceSettingsArguments: Sendable, Hashable {
     /// The new copied lines, trimmed, without repeats; never `.clear`.
     package var copy: WorkspaceConfigChange<[String]>
     /// The new synced lines, normalized, without repeats: sent with `copy` as `{"path", "mode":
-    /// "synced"}`; empty when `copy` is `.unchanged`.
+    /// "sync"}`; empty when `copy` is `.unchanged`.
     package var synced: [String]
 
     package init(
@@ -195,9 +195,9 @@ package struct WorkspaceSettingsArguments: Sendable, Hashable {
             let pattern = text.trimmingCharacters(in: .whitespacesAndNewlines)
             try check(pattern, place: "copy[\(index)]")
             switch mode {
-            case .copied:
+            case .copy:
                 if !copied.contains(pattern) { copied.append(pattern) }
-            case .synced:
+            case .sync:
                 let path = WorkspaceCopyList.normalizedPath(pattern)
                 if !synced.contains(path) { synced.append(path) }
             }
@@ -205,14 +205,15 @@ package struct WorkspaceSettingsArguments: Sendable, Hashable {
         return (copied, synced)
     }
 
-    /// The path and mode of one entry of `copy`: a string is copied.
+    /// The path and mode of one entry of `copy`: a string is copy; an agent still on the old names may
+    /// send `copied` or `synced`.
     private static func entry(_ item: LSPAny, place: String) throws(ParseError) -> (String, CopyMode) {
-        if let text = item.stringValue { return (text, .copied) }
-        let shape = "\(place) must be a string or {\"path\": \"…\", \"mode\": \"copied\" or \"synced\"}."
+        if let text = item.stringValue { return (text, .copy) }
+        let shape = "\(place) must be a string or {\"path\": \"…\", \"mode\": \"copy\" or \"sync\"}."
         guard let object = item.objectValue, Set(object.keys).isSubset(of: ["path", "mode"]),
             let path = object["path"]?.stringValue
         else { throw ParseError(shape) }
-        guard let mode = object["mode"]?.stringValue.flatMap(CopyMode.init(rawValue:)) else {
+        guard let mode = object["mode"]?.stringValue.flatMap(CopyMode.init(name:)) else {
             throw ParseError(shape)
         }
         return (path, mode)

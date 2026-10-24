@@ -39,7 +39,7 @@ package struct WorkspaceSettingsDraft: Sendable, Hashable {
     package func row(_ path: String) -> CopyRow? {
         if let index = index(of: path) { return rows[index] }
         return list.implicitPresets.contains { $0.path == WorkspaceCopyList.normalizedPath(path) }
-            ? CopyRow(path: WorkspaceCopyList.normalizedPath(path), mode: .synced) : nil
+            ? CopyRow(path: WorkspaceCopyList.normalizedPath(path), mode: .sync) : nil
     }
 
     /// Gives the line `path` the mode `mode`; a preset synced without a line becomes a line.
@@ -48,7 +48,7 @@ package struct WorkspaceSettingsDraft: Sendable, Hashable {
     /// (``CopyListFacts/canSync(_:)``).
     package mutating func setMode(_ mode: CopyMode, of path: String) {
         if let index = index(of: path) {
-            rows[index] = CopyRow(path: mode == .synced ? WorkspaceCopyList.normalizedPath(path) : path, mode: mode)
+            rows[index] = CopyRow(path: mode == .sync ? WorkspaceCopyList.normalizedPath(path) : path, mode: mode)
         } else if SyncPreset.named(path) != nil {
             rows.append(CopyRow(path: WorkspaceCopyList.normalizedPath(path), mode: mode))
             removedPresets.removeAll { $0 == WorkspaceCopyList.normalizedPath(path) }
@@ -68,7 +68,7 @@ package struct WorkspaceSettingsDraft: Sendable, Hashable {
     package mutating func addRow(_ path: String, mode: CopyMode) {
         if let preset = SyncPreset.named(path) { removedPresets.removeAll { $0 == preset.path } }
         guard index(of: path) == nil else { return }
-        rows.append(CopyRow(path: mode == .synced ? WorkspaceCopyList.normalizedPath(path) : path, mode: mode))
+        rows.append(CopyRow(path: mode == .sync ? WorkspaceCopyList.normalizedPath(path) : path, mode: mode))
     }
 
     /// The index of the line `path`: the same pattern, or the same path once normalized for a synced line
@@ -77,7 +77,7 @@ package struct WorkspaceSettingsDraft: Sendable, Hashable {
         let normalized = WorkspaceCopyList.normalizedPath(path)
         return rows.firstIndex { row in
             row.path == path
-                || ((row.mode == .synced || SyncPreset.named(row.path) != nil)
+                || ((row.mode == .sync || SyncPreset.named(row.path) != nil)
                     && WorkspaceCopyList.normalizedPath(row.path) == normalized)
         }
     }

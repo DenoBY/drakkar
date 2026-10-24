@@ -50,9 +50,9 @@ enum WorkspaceSettingsScenario {
             + "save_workspace_settings shows a notice, Show has Waiting for Allow, Allow makes it the setup; "
             + "claude reads workspace_settings and reruns it with run_workspace_setup; "
             + ".drakkar/serve.sh is a grey scripts row kept out of git, Project asks Move settings to the project?, "
-            + "This Mac keeps it out again; CLAUDE.md and .claude/ git ignores show synced with claude, docs/ "
-            + "switched to synced stays so in state.json, × on CLAUDE.md and Done remember it removed, SUGGESTED "
-            + "in Add file or folder brings it back synced; a workspace's docs/ edit is carried to main on Merge "
+            + "This Mac keeps it out again; CLAUDE.md and .claude/ git ignores show sync with claude, docs/ "
+            + "switched to sync stays so in state.json, × on CLAUDE.md and Done remember it removed, SUGGESTED "
+            + "in Add file or folder brings it back as sync; a workspace's docs/ edit is carried to main on Merge "
             + "with Synced files updated: 1"
     ) { s in
         let repo = try await s.prepare("Make shop that ignores vendor/, with a vendor/ of its own") {
