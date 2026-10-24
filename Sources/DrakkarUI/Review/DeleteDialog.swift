@@ -54,8 +54,6 @@ final class DeleteDialog {
             hint: isLinked ? "Esc cancel" : "⌘↵ delete · Esc cancel",
             buttons: isLinked ? [cancel, unlink, run] : [cancel, run]
         )
-        run.toolTip = isLinked ? "Delete every copy, each by the rules of its repository, and the link" : nil
-        unlink.toolTip = "Keep every copy as an ordinary workspace; only the link goes"
         unlink.onPress = { [weak self] in self?.unlinkWorkspaces() }
         run.onPress = { [weak self] in self?.delete() }
         // Two ways out of a linked workspace, so neither is the default and ⌘↵ does nothing.
@@ -523,7 +521,6 @@ final class DeleteDialog {
             if let path, let copy = copy(at: path) {
                 let review = ChromeButton("Review", style: .link) { [weak self] in self?.review(copy) }
                 review.textFont = DesignTokens.Text.small.nsFont
-                review.toolTip = "Look at it in Review first"
                 parts.append(.init(view: review))
             }
             return BoxRow(parts)

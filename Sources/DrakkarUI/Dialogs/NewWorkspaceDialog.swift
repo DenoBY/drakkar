@@ -34,7 +34,6 @@ final class NewWorkspaceDialog {
         body = NewWorkspaceBody(project: project, suggestedName: suggestedName, refs: refs)
         if let request { body.fill(from: request) }
         let cancel = ChromeButton("Cancel", style: .plain)
-        create.toolTip = "Create the worktree and open its tab (⌘↵)"
         let accessory = TextLabel(
             "\(project.project.name) · This Mac",
             style: DesignTokens.Text.monoSmall,
@@ -125,13 +124,8 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
     private let baseLabel = TextLabel("Based on", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
     private let agents = SegmentedControl(
         [
-            Segment("claude", glyph: "✻", glyphColor: Theme.Color.accent, hint: "Claude Code starts in the new tab"),
-            Segment(
-                "shell",
-                glyph: "❯",
-                glyphColor: Theme.Color.textMuted,
-                hint: "Just a shell in the new folder, no agent"
-            ),
+            Segment("claude", glyph: "✻", glyphColor: Theme.Color.accent),
+            Segment("shell", glyph: "❯", glyphColor: Theme.Color.textMuted),
         ],
         selectedIndex: 0
     )
@@ -187,14 +181,11 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
         )
         nameField.field.delegate = self
         settingsLink.textFont = DesignTokens.Text.small.nsFont
-        settingsLink.toolTip = "Setup and teardown commands and the files copied into each new workspace"
         settingsLink.onPress = { [weak self] in self?.onOpenWorkspaceSettings?() }
         settingsSource.alignment = .right
         settingsSource.stringValue = Self.sourceText(project.workspaceSettings())
         warningText.attributedStringValue = Self.warningLine
         [warningAsk, warningHide].forEach { $0.textFont = DesignTokens.Text.small.nsFont }
-        warningAsk.toolTip = "Opens a claude tab that writes the setup for this project"
-        warningHide.toolTip = "Hides this warning for every new workspace of the project"
         warningAsk.onPress = { [weak self] in self?.onAskClaude?() }
         warningHide.onPress = { [weak self] in
             self?.project?.dismissSharedDatabaseWarning()
@@ -574,9 +565,7 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
         }
         var entries: [MenuEntry] = branchTypes.map { .item(choice($0, type: $0)) }
         if !entries.isEmpty { entries.append(.divider) }
-        var none = choice("no type", type: nil)
-        none.hint = "The branch is just the name"
-        entries.append(.item(none))
+        entries.append(.item(choice("no type", type: nil)))
         entries.append(.divider)
         var edit = MenuItem("Edit types…", icon: .gear) { [weak self] in self?.onEditBranchTypes?() }
         edit.hint = "Settings › Workspaces & Git"

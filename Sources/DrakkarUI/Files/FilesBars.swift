@@ -276,7 +276,6 @@ package final class ConflictBanner: Surface {
         super.init(background: Theme.Color.promptFill)
         dividers = [.bottom]
         dividerColor = Theme.Color.promptBorder
-        show.toolTip = "Compare your version with the one on disk and choose per difference"
         close.toolTip = "Close the tab without writing your edits"
         for button in [show, take, keep, close] {
             button.textFont = DesignTokens.Text.small.nsFont
@@ -311,10 +310,6 @@ package final class ConflictBanner: Surface {
         close.isHidden = !gone
         keep.isHidden = !conflict.canKeepMine
         take.title = conflict.agent.map { "Take \($0)'s" } ?? "Take the disk version"
-        take.toolTip = "Drop your unsaved edits and load \(conflict.agent.map { "\($0)'s" } ?? "the") version"
-        keep.toolTip =
-            conflict.kind == .deleted
-            ? "Write your version back to disk" : "Save your version over the one on disk"
         star.isHidden = conflict.agent == nil
         updateMessage()
         clock.start()
@@ -392,7 +387,6 @@ package final class SaveFailedBanner: Surface {
         tryAgain.keyHint = "⌘S"
         tryAgain.textFont = DesignTokens.Text.small.nsFont
         tryAgain.textColor = Theme.Color.textPrimary
-        tryAgain.toolTip = "Write the file again"
         tryAgain.onPress = { [weak self] in self?.onTryAgain?() }
         [icon, message, tryAgain].forEach(addSubview)
     }
@@ -553,7 +547,6 @@ package final class MergeToolbar: Surface {
         cancel.keyHint = "Esc"
         cancel.textFont = DesignTokens.Text.small.nsFont
         cancel.textColor = Theme.Color.textPrimary
-        cancel.toolTip = "Close the comparison and go back to editing; nothing is saved"
         cancel.onPress = { [weak self] in self?.onCancel?() }
         apply.keyHint = "⌘S"
         apply.textFont = DesignTokens.Text.small.nsFont
@@ -602,10 +595,7 @@ package final class MergeToolbar: Surface {
             chips.append(chip)
         }
         apply.isEnabled = session.openCount == 0
-        apply.toolTip =
-            session.openCount == 0
-            ? "Put the chosen versions into the file and save it"
-            : "Choose a side for every difference first"
+        apply.toolTip = session.openCount == 0 ? nil : "Choose a side for every difference first"
         needsLayout = true
     }
 

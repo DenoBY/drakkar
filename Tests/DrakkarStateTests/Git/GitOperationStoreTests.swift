@@ -261,15 +261,12 @@ struct OperationTextTests {
     func buttons() {
         #expect(OperationText.abortTitle(operation(.merge)) == "Abort merge")
         #expect(OperationText.abortTitle(operation(.rebase(step: 1, total: 2))) == "Abort")
-        #expect(OperationText.abortHint(operation(.merge)) == "Puts main back as before the merge: git merge --abort")
+        #expect(OperationText.abortHint(operation(.merge)) == "Puts main back as before the merge")
         #expect(OperationText.continueHint(operation(.merge)) == "Resolve the 2 files with conflicts first")
         #expect(
             OperationText.continueHint(operation(.merge, conflicted: ["a"])) == "Resolve the file with conflicts first"
         )
-        #expect(
-            OperationText.continueHint(operation(.merge, conflicted: []))
-                == "Commits the merge with its message: git commit --no-edit"
-        )
+        #expect(OperationText.continueHint(operation(.merge, conflicted: [])) == nil)
     }
 
     @Test("The question of Abort names what is lost")
@@ -346,7 +343,7 @@ struct OperationTextTests {
     func skip() {
         var rebase = operation(.rebase(step: 2, total: 5), unmerged: ["a"], conflicted: ["a"])
         rebase.replayed = ReplayedCommit(hash: "a1b2c3d4e5f6", subject: "Retry attach after a lost link")
-        #expect(OperationText.skipHint(rebase) == "Leaves commit 2 of 5 out and goes on: git rebase --skip")
+        #expect(OperationText.skipHint(rebase) == nil)
         #expect(OperationText.skipTitle(rebase) == "Skip commit 2 of 5?")
         let effect = OperationText.skipEffect(rebase)
         #expect(effect.hash == "a1b2c3d")

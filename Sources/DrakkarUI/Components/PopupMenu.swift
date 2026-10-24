@@ -77,7 +77,7 @@ package struct MenuItem {
     /// Red text and icon: Delete.
     package var isDestructive = false
     package var isEnabled = true
-    /// Highlighted as the current choice.
+    /// Lit as the value a select holds, such as the active filter; menus of actions open with no row lit.
     package var isSelected = false
     /// Picked by ↵ while no row is highlighted, in place of the first enabled row; the first ↓ or ↑
     /// highlights it, so the keyboard starts where ↵ would go.
@@ -158,18 +158,43 @@ package struct MenuItem {
 
 /// The star of a menu row (``MenuItem/star``).
 package struct MenuStar {
+    /// What the icon column of a row with a star shows.
+    enum Mark: Equatable {
+        /// The item's own icon.
+        case icon
+        /// An outline star under the pointer, offering to star the row.
+        case offer
+        /// A filled star: the row is on.
+        case starred
+        /// An outline tag: the current branch.
+        case current
+        /// A filled tag: the current branch, starred.
+        case currentStarred
+    }
+
     /// Whether the star is on; asked again whenever a star of the menu was clicked, as one branch
     /// can show in Recent and in Local.
     package var isOn: () -> Bool
-    /// Filled while on, as the star of the current branch.
-    package var isFilled: Bool
+    /// Whether the row is the current branch, marked with a tag in place of the item's icon.
+    package var isCurrent: Bool
     /// Puts the star on or takes it off.
     package var toggle: () -> Void
 
-    package init(isOn: @escaping () -> Bool, isFilled: Bool, toggle: @escaping () -> Void) {
+    package init(isOn: @escaping () -> Bool, isCurrent: Bool, toggle: @escaping () -> Void) {
         self.isOn = isOn
-        self.isFilled = isFilled
+        self.isCurrent = isCurrent
         self.toggle = toggle
+    }
+
+    /// The mark of a row whose star is `isOn`, while `offers` says the pointer or the keyboard is on it.
+    static func mark(isOn: Bool, isCurrent: Bool, offers: Bool) -> Mark {
+        switch (isOn, isCurrent) {
+        case (true, true): .currentStarred
+        case (true, false): .starred
+        case (false, _) where offers: .offer
+        case (false, true): .current
+        case (false, false): .icon
+        }
     }
 }
 
@@ -244,7 +269,6 @@ package final class PopupMenu: Surface, OverlayMenu {
     private let hintLine: MenuHintLine?
     private let footnote: TextLabel?
     private let footnoteDivider = Surface(background: Theme.Color.borderDivider)
-    private let highlightsFirst: Bool
     /// The menu this one opened from as its submenu.
     private weak var parentMenu: PopupMenu?
     /// The submenu open beside one of this menu's rows.
@@ -269,18 +293,15 @@ package final class PopupMenu: Surface, OverlayMenu {
     ///   - searchPlaceholder: Adds a search field that filters the items.
     ///   - keyHints: Adds a hint line about the keys at the bottom.
     ///   - footnote: Adds a muted note under a divider at the bottom, wrapped to the width.
-    ///   - highlightsFirst: Opens with the first enabled row highlighted, so Return picks it.
     package init(
         _ entries: [MenuEntry],
         width: CGFloat,
         searchPlaceholder: String? = nil,
         keyHints: MenuKeyHints? = nil,
-        footnote: String? = nil,
-        highlightsFirst: Bool = false
+        footnote: String? = nil
     ) {
         self.entries = entries
         menuWidth = width
-        self.highlightsFirst = highlightsFirst
         hintLine = keyHints.map(MenuHintLine.init)
         self.footnote = footnote.map {
             TextLabel($0, style: DesignTokens.Text.caption, color: Theme.Color.textMuted).wraps()
@@ -305,6 +326,7 @@ package final class PopupMenu: Surface, OverlayMenu {
             border: Theme.Color.borderControl,
             cornerRadius: DesignTokens.Radius.lg
         )
+        dropShadow = DesignTokens.Shadow.menu
         scrollView.drawsBackground = false
         scrollView.hasVerticalScroller = true
         scrollView.autohidesScrollers = true
@@ -433,8 +455,6 @@ package final class PopupMenu: Surface, OverlayMenu {
         present(in: host, at: origin, height: height) { [weak self] in self?.close() }
         if let current = rows.firstIndex(where: { $0.item.isCurrent && $0.item.isEnabled }) {
             highlight(current)
-        } else if highlightsFirst {
-            highlight(rows.firstIndex { $0.item.isEnabled })
         }
     }
 
@@ -517,9 +537,11 @@ package final class PopupMenu: Surface, OverlayMenu {
         guard let content = panel.contentView else { return }
         self.frame = content.bounds
         autoresizingMask = [.width, .height]
+        // The panel's shadow window draws it: the menu fills its window, which would cut it off.
+        dropShadow = nil
         content.addSubview(self)
         submenuPanel = panel
-        parent.addChildWindow(panel, ordered: .above)
+        panel.show(over: parent)
         // No click catcher sees the green button or a drag of the window's edge, and the submenu would
         // stay behind while the window changes under it. A move takes the child window along.
         for name in Self.parentWindowChanges {
@@ -628,8 +650,7 @@ package final class PopupMenu: Surface, OverlayMenu {
                 NotificationCenter.default.removeObserver(self, name: name, object: panel.parent)
             }
             removeFromSuperview()
-            panel.parent?.removeChildWindow(panel)
-            panel.orderOut(nil)
+            panel.hide()
         }
         if let parentMenu, parentMenu.openSubmenu === self {
             parentMenu.openSubmenu = nil
@@ -1128,23 +1149,30 @@ final class MenuRowView: Surface {
         showStar()
     }
 
-    /// The star in the icon column: on, or offered under the pointer; otherwise the item's icon.
+    /// The icon column of a row with a star: its star or current-branch tag, or the star offered under
+    /// the pointer; otherwise the item's icon.
     func showStar() {
         guard let star = item.star, let icon = iconView as? IconView else { return }
         let isOn = star.isOn()
-        let disabled = item.isEnabled ? nil : Theme.Color.textDisabled
-        if isOn {
-            icon.icon = .star
-            icon.color = disabled ?? Theme.Color.accentText
-            icon.fill = star.isFilled ? disabled ?? Theme.Color.accentText : nil
-        } else if isHighlighted, item.isEnabled {
+        let accent = item.isEnabled ? Theme.Color.accentText : Theme.Color.textDisabled
+        icon.fill = nil
+        switch MenuStar.mark(isOn: isOn, isCurrent: star.isCurrent, offers: isHighlighted && item.isEnabled) {
+        case .icon:
+            icon.icon = item.icon ?? .star
+            icon.color = item.isEnabled ? item.iconColor : Theme.Color.textDisabled
+        case .offer:
             icon.icon = .star
             icon.color = Theme.Color.textBody
-            icon.fill = nil
-        } else {
-            icon.icon = item.icon ?? .star
-            icon.color = disabled ?? item.iconColor
-            icon.fill = nil
+        case .starred:
+            icon.icon = .star
+            icon.color = accent
+            icon.fill = accent
+        case .current:
+            icon.icon = .currentBranch
+            icon.color = accent
+        case .currentStarred:
+            icon.icon = .currentBranchFavourite
+            icon.color = accent
         }
         starTip = isOn ? "Remove from favourites" : "Add to favourites"
     }

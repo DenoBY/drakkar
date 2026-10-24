@@ -93,6 +93,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func runScenario(terminalApp: TerminalApp) {
         // The FAIL line says why; a run that did not start must not look like a pass.
         guard let run = ScenarioRun.requested(), let lock = run.holdFolder() else { ScenarioRun.quit(1) }
+        if !run.environment.activatesApp { hooks.activateApp = {} }
         hold(lock, folder: run.environment.folder)
         // Before the shell environment is read: the resolving shell and every pane inherit it.
         for (name, value) in run.environment.processVariables { setenv(name, value, 1) }
@@ -206,7 +207,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if !folders.isEmpty { await openRequested(folders, in: store) }
             if environment.checksForUpdates { updates.start() }
         }
-        NSApp.activate()
+        hooks.activateApp()
         return LaunchedApp(store: store, pool: pool, coordinator: coordinator, files: filesProvider)
     }
 
@@ -400,7 +401,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let folders = request.folders.compactMap { URL(absolutePath: $0, isDirectory: true) }
         guard launched else {
             requestedFolders += folders
-            NSApp.activate()
+            hooks.activateApp()
             return
         }
         open(folders)
@@ -409,7 +410,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Opens `folders` as projects and brings the app forward; with nothing opened and no window,
     /// Welcome comes forward, as on a Dock click.
     private func open(_ folders: [URL]) {
-        NSApp.activate()
+        hooks.activateApp()
         guard let store else { return }
         Task { await openRequested(folders, in: store) }
     }

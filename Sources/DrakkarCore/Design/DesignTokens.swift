@@ -43,6 +43,34 @@ package struct TextStyle: Sendable, Hashable {
     }
 }
 
+/// A drop shadow straight down, as CSS `box-shadow: 0 <y> <blur> <color>`.
+package struct ShadowStyle: Sendable, Hashable {
+    package let color: RGBA
+    /// How far down the shadow falls, in points.
+    package let y: Double
+    /// The CSS blur radius in points.
+    package let blur: Double
+
+    package init(color: RGBA, y: Double, blur: Double) {
+        self.color = color
+        self.y = y
+        self.blur = blur
+    }
+
+    /// The blur as a Core Animation or SwiftUI shadow radius: half the CSS blur draws the same falloff.
+    package var radius: Double { blur / 2 }
+}
+
+extension DesignTokens {
+    /// Drop shadows. `tokens.json` gives the colour; the offset and blur are in its usage line.
+    package enum Shadow {
+        /// Menus and dropdown lists over the page, `0 8px 24px` in `shadow-menu`.
+        ///
+        /// Without it a list over a surface of its own colour looks see-through.
+        package static let menu = ShadowStyle(color: Color.shadowMenu, y: 8, blur: 24)
+    }
+}
+
 extension String {
     fileprivate func leftPadded(to width: Int) -> String {
         String(repeating: "0", count: max(0, width - count)) + self

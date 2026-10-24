@@ -82,8 +82,7 @@ final class ProjectPickerMenu: Surface, OverlayMenu {
         var folderItem = MenuItem(
             "Open folder…",
             icon: .folder,
-            key: "⌘O",
-            hint: "The macOS folder panel; the folder opens as a new tab in this window"
+            key: "⌘O"
         )
         folderItem.iconColor = Theme.Color.textBody
         openFolder = MenuRowView(item: folderItem, entryIndex: 0)
@@ -92,6 +91,7 @@ final class ProjectPickerMenu: Surface, OverlayMenu {
             border: Theme.Color.borderControl,
             cornerRadius: DesignTokens.Radius.lg
         )
+        dropShadow = DesignTokens.Shadow.menu
         searchField.placeholderAttributedString = NSAttributedString(
             string: "Search projects",
             attributes: [.foregroundColor: Theme.Color.textMuted.nsColor, .font: DesignTokens.Text.body.nsFont]
@@ -542,15 +542,7 @@ private final class PickerRowView: Surface, PickerHighlightable {
             dot: status.dotStyle,
             when: nil
         )
-        let place =
-            if entry.isCurrent {
-                "This tab"
-            } else if let window = entry.otherWindow {
-                "Brings window \(window) forward on this project"
-            } else {
-                "Switches to its tab"
-            }
-        toolTip = "\(place) · \(Self.agents(entry))"
+        toolTip = Self.agents(entry)
     }
 
     convenience init(recent entry: PickerRecentProject) {
@@ -562,7 +554,6 @@ private final class PickerRowView: Surface, PickerHighlightable {
             dot: nil,
             when: entry.lastActivity.map { ShortAge.text(since: $0) } ?? ""
         )
-        toolTip = "Opens as a new tab in this window"
     }
 
     private init(

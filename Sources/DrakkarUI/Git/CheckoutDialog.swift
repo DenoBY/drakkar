@@ -52,14 +52,9 @@ enum CheckoutDialog {
         body.onCancel = onCancel
         body.onRender = { [weak dialog] in
             checkout.isEnabled = store.selected != nil && !store.isCheckingOut
-            checkout.toolTip = store.selected.map(command)
             dialog?.bodyDidResize()
         }
         return (dialog, body.searchField)
-    }
-
-    private static func command(for target: CheckoutTarget) -> String {
-        target.kind == .remote ? "git checkout --track \(target.name)" : "git checkout \(target.name)"
     }
 }
 

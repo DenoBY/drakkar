@@ -16,7 +16,6 @@ final class ConflictFileBar: Surface {
         dividerColor = Theme.Color.promptBorder
         compare.textFont = DesignTokens.Text.small.nsFont
         compare.textColor = Theme.Color.textPrimary
-        compare.toolTip = "Show HEAD's and the incoming version side by side; resolve in the file"
         compare.onPress = { [weak self] in self?.onCompare?() }
         [icon, message, compare].forEach(addSubview)
     }
@@ -79,7 +78,6 @@ final class ConflictCompareBar: Surface {
         close.keyHint = "Esc"
         close.textFont = DesignTokens.Text.small.nsFont
         close.textColor = Theme.Color.textPrimary
-        close.toolTip = "Back to the file with its conflict markers"
         close.onPress = { [weak self] in self?.onClose?() }
         [icon, message, state, up, down, separator, close].forEach(addSubview)
     }

@@ -35,18 +35,12 @@ struct LanguagesPage: View {
                     focus: $searchFocused
                 )
                 SettingsButton(title: "Check again") { store.check(onRequest: true) }
-                    .help(
-                        "Looks for every server again: after an install in a terminal, or a change to PATH or lsp.json"
-                    )
             }
             .id(SettingsKey.languageServers.rawValue)
             HStack(spacing: DesignTokens.Space.s12) {
                 Text(store.summary).font(fonts.small).foregroundStyle(Theme.Color.textMuted.color)
                 Spacer(minLength: 0)
                 SettingsLink(title: "Open lsp.json") { model.openUserConfig() }
-                    .help(
-                        "Opens \(model.footerPath) in your default editor; created with an empty list when missing"
-                    )
             }
             list
         }
@@ -142,7 +136,6 @@ struct LanguagesPage: View {
             .padding(.horizontal, LanguagesMetrics.badgePadding)
             .background(RoundedRectangle(cornerRadius: DesignTokens.Radius.xs).fill(Theme.Color.surfacePressed.color))
             .fixedSize()
-            .help("The command comes from your lsp.json, not the built-in list")
     }
 
     private func installActions(_ listing: LanguageServerListing, command: String, isInstalling: Bool) -> some View {
@@ -168,11 +161,7 @@ struct LanguagesPage: View {
             }
             .settingsButtonStyle(enabled: enabled)
             .disabled(!enabled)
-            .help(
-                enabled
-                    ? "Opens a shell pane to the right in the current project's tab with the command typed; press Return there to run it"
-                    : "Open a project first"
-            )
+            .help(enabled ? "" : "Open a project first")
             SettingsLink(title: "Copy command") {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(command, forType: .string)

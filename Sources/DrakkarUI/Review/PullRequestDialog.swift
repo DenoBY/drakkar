@@ -152,7 +152,6 @@ private final class PullRequestForm: FlippedView, DialogBody {
         super.init(frame: .zero)
         basePicker.textFont = Typography.monoRow
         basePicker.textColor = Theme.Color.textPrimary
-        basePicker.toolTip = "Base branch of the PR"
         basePicker.onPress = { [weak self] in
             guard let self else { return }
             self.onPickBase?(self.basePicker)
@@ -195,7 +194,6 @@ private final class PullRequestForm: FlippedView, DialogBody {
         descriptionScroll.autohidesScrollers = true
         descriptionScroll.documentView = descriptionView
         descriptionBox.addSubview(descriptionScroll)
-        draft.toolTip = "Reviewers are not asked until you mark it ready on GitHub"
         draft.onChange = { [weak self] _ in self?.onDraft?() }
         labels.forEach(addSubview)
         [branch, arrow, basePicker, pushedAs, titleField, descriptionBox, draft, errorDot, error]

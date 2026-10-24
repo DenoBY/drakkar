@@ -130,7 +130,6 @@ struct SettingsFlowsPage: View {
                 .contentShape(Rectangle())
             }
             .settingsButtonStyle()
-            .help("An empty flow; ⋯ › Duplicate copies the one shown")
         }
     }
 
@@ -425,7 +424,6 @@ private struct FlowDetail: View {
                         .background(model.isHighlighted(.flowProjects) ? Theme.Color.searchMatch.color : Color.clear)
                 }
                 .settingsButtonStyle()
-                .help("Which projects start claude with this flow")
                 .settingsMenu(
                     isOpen: isOpen(Menu.projects),
                     below: DesignTokens.Text.small.lineHeight,
@@ -472,10 +470,7 @@ private struct FlowDetail: View {
         }
         .settingsButtonStyle(enabled: enabled)
         .disabled(!enabled)
-        .help(
-            enabled
-                ? "Opens \(agent.name) in the project window to change this flow together" : "Open a project first"
-        )
+        .help(enabled ? "" : "Open a project first")
     }
 
     /// `✻ claude opened in drakkar, new tab “flow: Mine” · Go to tab`.
@@ -487,7 +482,6 @@ private struct FlowDetail: View {
             )
             .foregroundStyle(Theme.Color.textBody.color)
             SettingsLink(title: "Go to tab") { model.showAgentTab(opened) }
-                .help("Brings that window and tab to the front")
         }
         .font(fonts.small)
     }
@@ -533,7 +527,7 @@ private struct FlowDetail: View {
                 id: FlowDetailMenus.setItem,
                 label: "A set",
                 note: "Sets",
-                help: "An empty set, open to name; lines join it with their Set field",
+                help: "Lines join it with their Set field",
                 startsSection: true
             )
         ]
@@ -542,25 +536,21 @@ private struct FlowDetail: View {
     private var actionItems: [SettingsMenuItem] {
         [
             SettingsMenuItem(id: "rename", label: "Rename…"),
-            SettingsMenuItem(id: "duplicate", label: "Duplicate", help: "A copy of this flow with all its lines"),
+            SettingsMenuItem(id: "duplicate", label: "Duplicate"),
             SettingsMenuItem(
                 id: "default",
                 label: isDefault ? "Default flow" : "Set as default",
-                help: "Projects without their own flow start with it",
                 isEnabled: !isDefault
             ),
             SettingsMenuItem(
                 id: "export",
                 label: "Export as Claude plugin…",
-                help: "A plugin folder that works without Drakkar; share it or put it in a marketplace",
                 startsSection: true
             ),
             SettingsMenuItem(
                 id: "delete",
                 label: "Delete flow…",
-                help: isDefault
-                    ? "The default flow stays; make another the default first"
-                    : "Asks first. Its projects go back to the default",
+                help: isDefault ? "The default flow stays; make another the default first" : nil,
                 isEnabled: !isDefault,
                 isDanger: true,
                 startsSection: true
@@ -914,7 +904,6 @@ enum FlowDetailMenus {
                 id: "\(index)",
                 label: addition.label,
                 note: addition.group.name,
-                help: "An empty line under “\(addition.group.name)”, open to fill in",
                 startsSection: addition.startsSection
             )
         }

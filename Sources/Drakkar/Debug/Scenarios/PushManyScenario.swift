@@ -264,7 +264,7 @@ enum PushManyScenario {
         let widget = try s.ui.titleBranch(in: window).button
         try UIProbe.requireWhole(widget, "the branch in the title bar")
         try s.check(
-            widget.toolTip?.hasPrefix(branch + "\n") == true,
+            widget.toolTip == branch || widget.toolTip?.hasPrefix(branch + "\n") == true,
             "the whole branch heading the title bar's tooltip",
             got: widget.toolTip ?? "none"
         )

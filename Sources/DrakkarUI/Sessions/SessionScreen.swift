@@ -83,8 +83,6 @@ final class SessionScreen: Panel, TranscriptViewDelegate, NSTextFieldDelegate {
         }
         [back, slash, glyph, titleLabel, favourite].forEach(pathBar.addSubview)
         findButton.keyHint = "⌘F"
-        findButton.toolTip = "Find in the conversation (⌘F)"
-        expandButton.toolTip = "Unfold or fold every collapsed output"
         findButton.onPress = { [weak self] in self?.toggleFind() }
         expandButton.onPress = { [weak self] in self?.transcript.toggleAllExpanded() }
         forkButton.onPress = { [weak self] in self?.fork() }
@@ -151,7 +149,7 @@ final class SessionScreen: Panel, TranscriptViewDelegate, NSTextFieldDelegate {
         }
         if case .inTab = row.liveness {
             continueButton.title = "Go to tab"
-            continueButton.toolTip = "Running in a tab of this project"
+            continueButton.toolTip = nil
             continueButton.isEnabled = true
         } else {
             continueButton.title = "Continue"
@@ -163,7 +161,7 @@ final class SessionScreen: Panel, TranscriptViewDelegate, NSTextFieldDelegate {
             forkButton.toolTip = "Workspace \(name) was removed"
         } else {
             forkButton.isEnabled = true
-            forkButton.toolTip = "A new conversation that starts from this one, in a new tab; this one stays as it is"
+            forkButton.toolTip = nil
         }
         showItems()
         showMessage()
@@ -269,12 +267,10 @@ final class SessionScreen: Panel, TranscriptViewDelegate, NSTextFieldDelegate {
         store.fork(store.row(of: viewer.summary))
     }
 
-    /// Where Continue resumes: a new tab, in the main checkout for a removed workspace.
-    private func continueHint(_ row: SessionRow) -> String {
-        guard case .removedWorkspace(let name) = row.place else {
-            return "Continue this conversation in a new tab (claude --resume)"
-        }
-        return "claude --resume in a new tab, in \(store.project.mainName): workspace \(name) was removed"
+    /// Where Continue resumes when not in the session's own folder: the main checkout for a removed workspace.
+    private func continueHint(_ row: SessionRow) -> String? {
+        guard case .removedWorkspace(let name) = row.place else { return nil }
+        return "Continues in \(store.project.mainName): workspace \(name) was removed"
     }
 
     private func continueOrGo() {

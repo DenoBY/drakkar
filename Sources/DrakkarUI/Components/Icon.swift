@@ -5,6 +5,7 @@ import DrakkarCore
 package enum Icon: Sendable, CaseIterable {
     case sidebar, splitRight, splitDown, plus, minus, chevronDown, chevronRight, terminal, search, more
     case folder, file, branch, star, commit, sessions, workspaces, review, close, merge, push, pullRequest
+    case currentBranch, currentBranchFavourite
     case pencil, reveal, copy, trash, update, tag, at, newFile, link, code, note, check, rollback
     case locate, expandAll, collapseAll, moveToNewTab, moveToTab, swap, markdownEditor, preview
     case eye, eyeOff, lock, symlink, gear, worktree, unlock, warning, info
@@ -25,6 +26,11 @@ package enum Icon: Sendable, CaseIterable {
         case .folder: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"
         case .file: "M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5"
         case .branch: "M6 3v12M21 6a3 3 0 1 1-6 0 3 3 0 0 1 6 0M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0M18 9a9 9 0 0 1-9 9"
+        // A price tag turned 45°, its hole at the top right: the top and right edges sit on pixel
+        // centres at 14 points.
+        case .currentBranch: Self.priceTag + "M16.771 9.429a2.2 2.2 0 1 1-4.4 0 2.2 2.2 0 0 1 4.4 0z"
+        case .currentBranchFavourite:
+            Self.priceTag + "M18.471 9.429A3.9 3.9 0 1 0 10.671 9.429A3.9 3.9 0 1 0 18.471 9.429z"
         case .star: "m12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"
         case .commit: "M3 12h6M15 12h6M12 9a3 3 0 1 1 0 6 3 3 0 0 1 0-6z"
         case .sessions: "M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"
@@ -91,6 +97,9 @@ package enum Icon: Sendable, CaseIterable {
         }
     }
 
+    /// Whether the icon is filled with its stroke colour, its holes cut out.
+    package var isSolid: Bool { self == .currentBranchFavourite }
+
     /// Stroke width of the icon on the 24-point grid.
     package var strokeWidth: CGFloat {
         switch self {
@@ -110,6 +119,11 @@ package enum Icon: Sendable, CaseIterable {
         uniqueKeysWithValues: allCases.map { ($0, SVGPath.path($0.pathData)) }
     )
 
+    /// The body of the current-branch tags, without the hole.
+    private static let priceTag =
+        "M11.214 4.286H18.214A1.5 1.5 0 0 1 19.714 5.786V12.786L12.311 20.189A1.5 1.5 0 0 1 10.189 20.189"
+        + "L3.811 13.811A1.5 1.5 0 0 1 3.811 11.689z"
+
     /// `rect x=3 y=4 w=18 h=16 rx=2`, the window outline of the layout icons.
     private static let frame = "M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"
 }
@@ -124,7 +138,8 @@ package final class IconView: NSView {
     package var color: RGBA {
         didSet { needsDisplay = true }
     }
-    /// Colour to fill the shape with, such as the current-branch star; `nil` for strokes only.
+    /// Colour to fill the shape with, such as a favourite's star; `nil` for strokes only, which a solid
+    /// icon fills with its stroke colour.
     package var fill: RGBA? {
         didSet { needsDisplay = true }
     }
@@ -158,10 +173,10 @@ package final class IconView: NSView {
         context.saveGState()
         context.translateBy(x: (bounds.width - 24 * scale) / 2, y: (bounds.height - 24 * scale) / 2)
         context.scaleBy(x: scale, y: scale)
-        if let fill {
+        if let fill = fill ?? (icon.isSolid ? color : nil) {
             context.addPath(icon.path)
             context.setFillColor(fill.nsColor.cgColor)
-            context.fillPath()
+            context.fillPath(using: .evenOdd)
         }
         context.addPath(icon.path)
         context.setStrokeColor(color.nsColor.cgColor)

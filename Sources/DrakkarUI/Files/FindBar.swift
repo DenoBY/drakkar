@@ -121,8 +121,6 @@ package final class FindBar: Surface, NSTextFieldDelegate {
             button.textFont = DesignTokens.Text.small.nsFont
             button.textColor = Theme.Color.textPrimary
         }
-        replaceOne.toolTip = "Replace the current match and go to the next one"
-        replaceAll.toolTip = "Replace every match in this file; ⌘Z undoes it in one step"
         replaceOne.onPress = { [weak self] in self?.onReplace?(false) }
         replaceAll.onPress = { [weak self] in self?.onReplace?(true) }
         [searchIcon, field, matchCase, words, regex].forEach(fieldBox.addSubview)

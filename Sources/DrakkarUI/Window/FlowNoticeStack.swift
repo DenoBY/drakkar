@@ -51,13 +51,13 @@ final class FlowNoticeStack {
             )
         }
         links.append(
-            NoticeLink("Show", toolTip: "Opens Settings › Flows on this change") { [weak hooks] in
+            NoticeLink("Show") { [weak hooks] in
                 hooks?.showFlow?(notice.flow, notice.line)
             }
         )
         if notice.change != nil {
             links.append(
-                NoticeLink("Undo", toolTip: "Puts the flow back as it was") { [weak flows] in
+                NoticeLink("Undo") { [weak flows] in
                     Task { await flows?.undo(notice) }
                 }
             )

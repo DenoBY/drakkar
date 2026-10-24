@@ -34,6 +34,13 @@ package class Surface: NSView {
     package var dividerColor: RGBA = Theme.Color.borderDivider {
         didSet { needsDisplay = true }
     }
+    /// The drop shadow under the surface, `nil` for none.
+    ///
+    /// A shadowed surface no longer clips its subviews to its rounded corners, as the clip would cut
+    /// the shadow off too; its subviews stay inside the corners themselves.
+    package var dropShadow: ShadowStyle? {
+        didSet { needsDisplay = true }
+    }
     /// Shows the pointing hand over the whole surface, for rows and chips that act on a click.
     package var showsPointingHand = false {
         didSet {
@@ -75,11 +82,14 @@ package class Surface: NSView {
     override package func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
         if showsPointingHand { window?.invalidateCursorRects(for: self) }
+        if dropShadow != nil, let layer { layer.applyShadow(dropShadow, cornerRadius: cornerRadius) }
     }
 
     override package func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if showsPointingHand { window?.invalidateCursorRects(for: self) }
+        // Which way is down for the shadow depends on the layers above, new in another window.
+        if dropShadow != nil { needsDisplay = true }
     }
 
     override package func viewDidUnhide() {
@@ -104,7 +114,8 @@ package class Surface: NSView {
         layer.borderWidth = border == nil ? 0 : borderWidth
         layer.cornerRadius = cornerRadius
         layer.maskedCorners = roundedCorners
-        layer.masksToBounds = cornerRadius > 0
+        layer.masksToBounds = cornerRadius > 0 && dropShadow == nil
+        layer.applyShadow(dropShadow, cornerRadius: cornerRadius)
         updateDividers(in: layer)
     }
 
@@ -366,6 +377,27 @@ extension NSView {
     package var isMouseInside: Bool {
         guard let window, window.isKeyWindow else { return false }
         return bounds.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil))
+    }
+}
+
+extension CALayer {
+    /// Casts `shadow` from the layer's bounds rounded by `cornerRadius`, or takes the shadow off for `nil`.
+    ///
+    /// The shape is given as a path, so the layer may be see-through and the shadow needs no offscreen pass.
+    func applyShadow(_ shadow: ShadowStyle?, cornerRadius: CGFloat) {
+        guard let shadow else {
+            shadowOpacity = 0
+            shadowPath = nil
+            return
+        }
+        shadowColor = shadow.color.nsColor.withAlphaComponent(1).cgColor
+        shadowOpacity = Float(shadow.color.alpha)
+        shadowRadius = shadow.radius
+        // The offset is in the layer's own space; AppKit flips the layers of flipped views, so the sign
+        // that points down depends on how many layers above flip.
+        shadowOffset = CGSize(width: 0, height: contentsAreFlipped() ? shadow.y : -shadow.y)
+        let radius = min(cornerRadius, bounds.width / 2, bounds.height / 2)
+        shadowPath = CGPath(roundedRect: bounds, cornerWidth: radius, cornerHeight: radius, transform: nil)
     }
 }
 

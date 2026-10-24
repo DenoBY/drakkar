@@ -24,7 +24,6 @@ package final class WelcomeSidebar: Surface {
         projects.isSelected = true
         projects.trailing.use(DesignTokens.Text.monoSmall)
         settings.gap = DesignTokens.Space.s8
-        settings.toolTip = "Settings (⌘,)"
         settings.onClick = { [weak self] _ in self?.onSettings?() }
         [mark, name, self.version, projects, footerLine, settings].forEach(addSubview)
     }

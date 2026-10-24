@@ -62,7 +62,6 @@ final class RollbackDialog {
             ),
         ])
         let close = ChromeButton("Close", style: .plain) { store.closeDialog() }
-        close.toolTip = "Esc"
         view = DialogView(
             title: "Rollback Changes",
             accessory: accessory,

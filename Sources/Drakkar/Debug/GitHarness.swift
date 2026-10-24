@@ -147,11 +147,8 @@ final class GitHarness {
             log.filters.author = "K.Novak"
             log.filters.paths = ["docs/"]
         case "log-branches", "log-dates", "log-paths":
-            let hints = [
-                "log-branches": "Commits of one branch", "log-dates": "Commits made in a period",
-                "log-paths": "Commits that touch these files or folders",
-            ]
-            press(where: { $0.toolTip == hints[state] && $0 is ClickableSurface })
+            let chips = ["log-branches": "Branch", "log-dates": "Date", "log-paths": "Paths"]
+            press(where: { ($0 as? FilterChip)?.name == chips[state] && !$0.isHiddenOrHasHiddenAncestor })
         case "log-diff":
             guard let commit = log.commits.first else { return }
             log.select(commit.hash)

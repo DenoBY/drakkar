@@ -23,9 +23,9 @@ struct MenuStarTests {
         var picks = 0
     }
 
-    private func row(_ counts: Counts, filled: Bool = false) -> MenuRowView {
+    private func row(_ counts: Counts, current: Bool = false) -> MenuRowView {
         var item = MenuItem("feature/x", icon: .branch) { counts.picks += 1 }
-        item.star = MenuStar(isOn: { counts.isOn }, isFilled: filled, toggle: { counts.isOn.toggle() })
+        item.star = MenuStar(isOn: { counts.isOn }, isCurrent: current, toggle: { counts.isOn.toggle() })
         let row = MenuRowView(item: item, entryIndex: 0)
         row.frame = NSRect(x: 0, y: 0, width: 300, height: 28)
         row.onPick = { _ in item.action?() }
@@ -66,7 +66,31 @@ struct MenuStarTests {
         #expect(counts.picks == 1)
     }
 
-    @Test("The branch icon until the pointer comes; an on star is accent, filled for the current branch")
+    private struct Case {
+        let isOn: Bool
+        let isCurrent: Bool
+        let offers: Bool
+        let mark: MenuStar.Mark
+    }
+
+    @Test("A starred row keeps its star under the pointer, the current branch its tag; the rest offer a star")
+    func marks() {
+        let cases = [
+            Case(isOn: false, isCurrent: false, offers: false, mark: .icon),
+            Case(isOn: false, isCurrent: false, offers: true, mark: .offer),
+            Case(isOn: false, isCurrent: true, offers: false, mark: .current),
+            Case(isOn: false, isCurrent: true, offers: true, mark: .offer),
+            Case(isOn: true, isCurrent: false, offers: false, mark: .starred),
+            Case(isOn: true, isCurrent: false, offers: true, mark: .starred),
+            Case(isOn: true, isCurrent: true, offers: false, mark: .currentStarred),
+            Case(isOn: true, isCurrent: true, offers: true, mark: .currentStarred),
+        ]
+        for item in cases {
+            #expect(MenuStar.mark(isOn: item.isOn, isCurrent: item.isCurrent, offers: item.offers) == item.mark)
+        }
+    }
+
+    @Test("The branch icon until the pointer comes; every starred row a filled accent star, the current a tag")
     func looks() throws {
         let counts = Counts()
         let plain = row(counts)
@@ -74,9 +98,18 @@ struct MenuStarTests {
         plain.isHighlighted = true
         #expect(try icon(of: plain).icon == .star)
         #expect(try icon(of: plain).color == Theme.Color.textBody)
-        counts.isOn = true
-        let current = row(counts, filled: true)
+        let current = row(counts, current: true)
+        #expect(try icon(of: current).icon == .currentBranch)
         #expect(try icon(of: current).color == Theme.Color.accentText)
-        #expect(try icon(of: current).fill == Theme.Color.accentText)
+        #expect(try icon(of: current).fill == nil)
+        counts.isOn = true
+        let starred = row(counts)
+        #expect(try icon(of: starred).icon == .star)
+        #expect(try icon(of: starred).color == Theme.Color.accentText)
+        #expect(try icon(of: starred).fill == Theme.Color.accentText)
+        let both = row(counts, current: true)
+        both.isHighlighted = true
+        #expect(try icon(of: both).icon == .currentBranchFavourite)
+        #expect(try icon(of: both).color == Theme.Color.accentText)
     }
 }

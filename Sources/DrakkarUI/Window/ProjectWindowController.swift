@@ -131,7 +131,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         teardownNotices.update(store.teardownNotices(in: model))
         if store.windowToFocus == model.id {
             if window?.isMiniaturized == true { window?.deminiaturize(nil) }
-            NSApp.activate()
+            hooks.activateApp()
             window?.makeKeyAndOrderFront(nil)
             store.focusHandled()
         }

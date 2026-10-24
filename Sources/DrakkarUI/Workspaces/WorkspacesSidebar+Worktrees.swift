@@ -137,7 +137,7 @@ extension WorkspacesSidebar {
             row.show(
                 name: SubagentCopy.rowName(branch: copy.branch, madeOn: copy.markerBranch, folder: copy.folderName),
                 state: display,
-                hint: copyHint(copy, parent: parent),
+                hint: copy.ownerName.map { "\($0)'s copy" },
                 stateHint: display == .state(.merged) ? mergedHint : nil
             )
             let isSelected = project.activeTab?.workspacePath == copy.path
@@ -157,12 +157,6 @@ extension WorkspacesSidebar {
         let present = copies.filter { $0.availability == .present }
         guard let state = AgentCopyState.rollup(present.compactMap(project.copyState(of:))) else { return .missing }
         return .state(state)
-    }
-
-    private func copyHint(_ copy: WorkspaceModel, parent: WorkspaceModel) -> String {
-        let owner = copy.ownerName.map { "\($0)'s copy" } ?? "An agent's copy"
-        let parentName = parent.isMain ? (project?.mainName ?? "your branch") : parent.name
-        return "\(owner) · click to review it against \(parentName)"
     }
 
     private func makeGroupRow(for key: CopyGroupKey) -> WorktreeGroupRow {
@@ -299,7 +293,7 @@ extension WorkspacesSidebar {
             hooks.deleteWorkspace?(project, copy)
         }
         row.show([
-            RowAction(title: "Review", hint: "What the copy holds against \(parentName)") { [weak project, weak copy] in
+            RowAction(title: "Review") { [weak project, weak copy] in
                 guard let project, let copy else { return }
                 hooks.review?(project, copy)
             },
@@ -313,7 +307,7 @@ extension WorkspacesSidebar {
                 guard let self, let copy, let parent else { return }
                 self.sendToClaude(copy, parent: parent)
             },
-            RowAction(title: "Delete…", hint: "Remove the copy; the dialog lists the work it holds", run: delete),
+            RowAction(title: "Delete…", run: delete),
         ])
         return Slot(row, row.height(forWidth: bounds.width), 0)
     }
@@ -381,10 +375,7 @@ extension WorkspacesSidebar {
         let shown = project.folderToReveal(of: workspace)
         let display = (shown.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath
         return [
-            RowAction(
-                title: "Forget",
-                hint: "Close its tabs, drop git's record of the folder and remove the row"
-            ) { [weak project, weak workspace] in
+            RowAction(title: "Forget") { [weak project, weak workspace] in
                 guard let project, let workspace else { return }
                 project.requestForget(workspace)
             },
@@ -462,9 +453,6 @@ extension WorkspacesSidebar {
         guard let window, let project else { return }
         let hooks = self.hooks
         let isMissing = copy.availability == .missing
-        let against =
-            copy.parentPath.flatMap(project.workspace(at:)).map { $0.isMain ? project.mainName : $0.name }
-            ?? project.mainName
         // Menu actions hold the project and the copy weakly: the menu may outlive a refresh.
         func act(_ run: @escaping (ProjectStore, WorkspaceModel) -> Void) -> () -> Void {
             { [weak project, weak copy] in
@@ -475,7 +463,6 @@ extension WorkspacesSidebar {
         var terminal = MenuItem(
             "Open terminal here",
             icon: .terminal,
-            hint: "A shell tab in this folder",
             action: act { project, copy in project.openShell(in: copy) }
         )
         terminal.isEnabled = !isMissing
@@ -484,7 +471,6 @@ extension WorkspacesSidebar {
                 MenuItem(
                     "Review",
                     icon: .review,
-                    hint: "Changes against \(against)",
                     action: act { project, copy in hooks.review?(project, copy) }
                 )
             ),
@@ -498,7 +484,7 @@ extension WorkspacesSidebar {
                 self.confirmUnlock(copy)
             }
             entries.append(
-                .item(MenuItem("Unlock…", icon: .unlock, hint: "Remove the lock git keeps on it", action: unlock))
+                .item(MenuItem("Unlock…", icon: .unlock, action: unlock))
             )
         }
         var last =
@@ -506,13 +492,11 @@ extension WorkspacesSidebar {
             ? MenuItem(
                 "Forget…",
                 icon: .trash,
-                hint: "Close its tabs and remove the row",
                 action: act { project, copy in project.requestForget(copy) }
             )
             : MenuItem(
                 "Delete…",
                 icon: .trash,
-                hint: "Remove it; the dialog lists the work it holds",
                 action: act { project, copy in hooks.deleteWorkspace?(project, copy) }
             )
         last.isDestructive = true
@@ -536,7 +520,6 @@ extension WorkspacesSidebar {
         .wraps()
         let cancel = ChromeButton("Cancel", style: .plain)
         let unlock = ChromeButton("Unlock", style: .destructive)
-        unlock.toolTip = "git worktree unlock"
         let dialog = DialogView(
             title: "Unlock",
             accessory: TitleName(glyph: "⑂", name: (copy.branch ?? copy.folderName) + "?"),

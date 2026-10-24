@@ -10,8 +10,8 @@ package final class FilesSidebarView: FlippedView {
     private let copyButton = CopyPickerButton()
     private let filter = SegmentedControl(
         [
-            Segment("Project", hint: "The folder of this copy as it is on disk"),
-            Segment("Changes", hint: "Changed and new files only"),
+            Segment("Project"),
+            Segment("Changes"),
         ],
         selectedIndex: 0,
         compact: true
@@ -84,8 +84,6 @@ package final class FilesSidebarView: FlippedView {
         copyButton.isHidden = store.copies.count < 2
         filter.selectedIndex = store.shownFilter == .project ? 0 : 1
         filter.setDisabledReason(store.isRepository ? nil : "Not a git repository: nothing to compare with", at: 1)
-        let count = store.changeCount
-        filter.toolTip = store.isRepository ? (count == 1 ? "1 changed file" : "\(count) changed files") : nil
         let rows = store.rows
         controls.update(store.folds(of: rows), canLocate: store.active != nil, hidesIgnored: !store.showsIgnored)
         let loading = store.loadingFolders[store.copyPath] ?? []
@@ -435,8 +433,7 @@ package final class FilesSidebarView: FlippedView {
         var entries: [MenuEntry] = [.item(MenuItem("Open", icon: .file, action: open))]
         if store.isRepository, let project = store.project {
             let review: () -> Void = { [weak self] in self?.actions.review(project, copy, file: row.path) }
-            let hint = "Its changes in Review for \(store.name(of: copy))"
-            entries.append(.item(MenuItem("Open in Review", icon: .review, hint: hint, action: review)))
+            entries.append(.item(MenuItem("Open in Review", icon: .review, action: review)))
         }
         return entries + rowEntries(row)
     }
@@ -451,22 +448,13 @@ package final class FilesSidebarView: FlippedView {
         let keymap = store.project?.app?.settings.keymap ?? [:]
         let findKeys = Keymap.keys(ofCommand: "findInFiles", in: keymap)
         var entries: [MenuEntry] = [
-            .item(MenuItem("New file…", icon: .newFile, hint: "A name field appears in \(row.path)/", action: newFile)),
-            .item(
-                MenuItem(
-                    "Find in folder",
-                    icon: .search,
-                    key: findKeys,
-                    hint: "Search with the scope set to \(row.path)/",
-                    action: find
-                )
-            ),
+            .item(MenuItem("New file…", icon: .newFile, action: newFile)),
+            .item(MenuItem("Find in folder", icon: .search, key: findKeys, action: find)),
         ]
         // Review opens on the folder's first changed file; a folder without changes has nothing to show there.
         if store.isRepository, let project = store.project, let first = store.firstChange(in: row.path) {
             let review: () -> Void = { [weak self] in self?.actions.review(project, copy, file: first) }
-            let hint = "Its changes in Review for \(store.name(of: copy)), from \(first)"
-            entries.append(.item(MenuItem("Open in Review", icon: .review, hint: hint, action: review)))
+            entries.append(.item(MenuItem("Open in Review", icon: .review, action: review)))
         }
         return entries + rowEntries(row)
     }
@@ -480,14 +468,14 @@ package final class FilesSidebarView: FlippedView {
             }
         }
         let atHint = "Copies \(Self.reference(row)) to paste into an agent prompt"
-        var delete = item(.delete, "Delete…", .trash, hint: "Moves it to the Trash after a confirmation")
+        var delete = item(.delete, "Delete…", .trash, hint: nil)
         delete.isDestructive = true
         return [
             .item(item(.copyPath, "Copy path", .copy, hint: store.absolutePath(row.path))),
             .item(item(.copyReference, TreeCommand.copyReference.command.name, .at, hint: atHint)),
             .item(item(.reveal, "Reveal in Finder", .reveal, hint: nil)),
             .divider,
-            .item(item(.rename, "Rename…", .pencil, hint: "The name turns into a field in the tree")),
+            .item(item(.rename, "Rename…", .pencil, hint: nil)),
             .item(delete),
         ]
     }
@@ -803,7 +791,6 @@ private final class CopyPickerButton: Surface {
 
     init() {
         super.init(cornerRadius: DesignTokens.Radius.sm)
-        toolTip = "Which branch to show. Follows the active tab."
         showsPointingHand = true
         [icon, label, chevron].forEach(addSubview)
     }

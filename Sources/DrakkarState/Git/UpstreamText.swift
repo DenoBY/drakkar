@@ -2,7 +2,8 @@ import DrakkarCore
 
 /// What the title bar's branch says about its upstream.
 package enum UpstreamText {
-    /// The second line of the branch tooltip: the counts in words, or why there are none.
+    /// The branch tooltip: the counts in words, or why there are none; under the branch name when the
+    /// name is cut.
     ///
     /// - Returns: The line, `nil` on a detached HEAD or while `upstream` is `nil`, before the status
     ///   is first read.

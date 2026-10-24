@@ -41,47 +41,69 @@ struct PopupReturnTests {
         return menu
     }
 
-    /// The rows of the "+" menu (Shell lit) or of a split menu (nothing lit), as the strip builds them.
-    private func agentMenu(plus: Bool, _ picked: @escaping (AgentKind) -> Void) -> PopupMenu {
-        show(TabStripView.agentRows(shellHint: "", claudeHint: "", selectsShell: plus, pick: picked))
+    /// The rows of the "+" and split menus, as the strip builds them.
+    private func agentMenu(_ picked: @escaping (AgentKind) -> Void) -> PopupMenu {
+        show(TabStripView.agentRows(pick: picked))
     }
 
-    @Test("The strip's rows: Claude on 1 above Shell on 2, Shell lit only in +", arguments: [true, false])
-    func agentRowOrder(plus: Bool) throws {
-        let items = TabStripView.agentRows(shellHint: "", claudeHint: "", selectsShell: plus) { _ in }
+    private static func rows(of menu: PopupMenu) -> [MenuRowView] {
+        func subtree(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(subtree) }
+        return subtree(menu).compactMap { $0 as? MenuRowView }
+    }
+
+    @Test("The strip's rows: Claude on 1 above Shell on 2, neither lit")
+    func agentRowOrder() throws {
+        let items = TabStripView.agentRows { _ in }
             .compactMap { entry -> MenuItem? in
                 if case .item(let item) = entry { item } else { nil }
             }
         #expect(items.map(\.title) == ["Claude", "Shell"])
         #expect(items.map(\.accessKey) == ["1", "2"])
-        #expect(items.map(\.isSelected) == [false, plus])
+        #expect(items.map(\.isSelected) == [false, false])
     }
 
-    @Test("↵ with nothing highlighted opens a shell in + and in the split menus", arguments: [true, false])
-    func returnOpensShell(plus: Bool) throws {
+    @Test("The menu opens with no row lit, and ↵ right away opens a shell")
+    func opensUnlitReturnOpensShell() throws {
         var picked: [AgentKind] = []
-        agentMenu(plus: plus) { picked.append($0) }.keyDown(with: try key(36, "\r"))
+        let menu = agentMenu { picked.append($0) }
+        #expect(Self.rows(of: menu).map(\.isLit) == [false, false])
+        menu.keyDown(with: try key(36, "\r"))
         #expect(picked == [.shell])
     }
 
     @Test("The first ↓ highlights Shell, the row ↵ picks; the next one Claude")
     func arrowStartsAtReturnDefault() throws {
         var picked: [AgentKind] = []
-        let first = agentMenu(plus: true) { picked.append($0) }
+        let first = agentMenu { picked.append($0) }
         first.keyDown(with: try key(125, ""))
+        #expect(Self.rows(of: first).map(\.isLit) == [false, true])
         first.keyDown(with: try key(36, "\r"))
-        let second = agentMenu(plus: true) { picked.append($0) }
+        let second = agentMenu { picked.append($0) }
         second.keyDown(with: try key(125, ""))
         second.keyDown(with: try key(125, ""))
         second.keyDown(with: try key(36, "\r"))
         #expect(picked == [.shell, .claude])
     }
 
+    @Test("A menu with nothing lit: the first ↓ highlights its first row")
+    func arrowStartsAtFirstRow() throws {
+        var picked: [String] = []
+        let menu = show([
+            .header("PANE"), .item(MenuItem("Right") { picked.append("right") }),
+            .item(MenuItem("Down") { picked.append("down") }),
+        ])
+        #expect(Self.rows(of: menu).map(\.isLit) == [false, false])
+        menu.keyDown(with: try key(125, ""))
+        #expect(Self.rows(of: menu).map(\.isLit) == [true, false])
+        menu.keyDown(with: try key(36, "\r"))
+        #expect(picked == ["right"])
+    }
+
     @Test("1 opens claude and 2 a shell")
     func digitsPick() throws {
         var picked: [AgentKind] = []
-        agentMenu(plus: true) { picked.append($0) }.keyDown(with: try key(18, "1"))
-        agentMenu(plus: true) { picked.append($0) }.keyDown(with: try key(19, "2"))
+        agentMenu { picked.append($0) }.keyDown(with: try key(18, "1"))
+        agentMenu { picked.append($0) }.keyDown(with: try key(19, "2"))
         #expect(picked == [.claude, .shell])
     }
 

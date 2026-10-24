@@ -43,7 +43,6 @@ final class PushBranchDialog {
         )
         cancel.onPress = { [weak self] in self?.close() }
         push.onPress = { [weak self] in self?.run() }
-        push.toolTip = "Rename the branch, then git push -u origin (⌘↵)"
         dialog.onCancel = { [weak self] in self?.close() }
         dialog.onDefault = { [weak self] in self?.run() }
         dialog.requiresCommandForDefault = true

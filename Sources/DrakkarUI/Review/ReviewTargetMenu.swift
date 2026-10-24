@@ -30,6 +30,7 @@ final class ReviewTargetMenu: Surface, OverlayMenu {
             border: Theme.Color.borderControl,
             cornerRadius: DesignTokens.Radius.lg
         )
+        dropShadow = DesignTokens.Shadow.menu
         scrollView.drawsBackground = false
         scrollView.hasVerticalScroller = true
         scrollView.documentView = content

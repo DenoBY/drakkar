@@ -45,7 +45,6 @@ struct CleanCopiesDialog {
         }
         cancel = ChromeButton("Cancel", style: .plain)
         confirm = ChromeButton("Delete \(count)", style: .destructive)
-        confirm.toolTip = "Moves them to the trash; their branches go with -d once Undo is over"
         dialog = DialogView(
             title: "Delete \(what)?",
             width: CleanCopiesMetrics.width,

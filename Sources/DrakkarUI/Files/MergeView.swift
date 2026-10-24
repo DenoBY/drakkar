@@ -708,8 +708,6 @@ private final class StripControls: Surface {
         accentEdge.isHidden = !isCurrent
         mine.show(chosen: choice == .mine, idle: "Use mine", done: "Using mine")
         theirs.show(chosen: choice == .theirs, idle: "Use \(agent)'s", done: "Using \(agent)'s")
-        mine.toolTip = choice == .mine ? "Click again to undo the choice" : "Keep your lines here"
-        theirs.toolTip = choice == .theirs ? "Click again to undo the choice" : "Take \(agent)'s lines here"
         switch (choice, difference.origin) {
         case (nil, _):
             status.stringValue = "Choose a side"

@@ -262,17 +262,14 @@ package final class PaneView: Surface {
 
     private func makeNotFound(_ missing: ClaudeMissing) -> EmptyStateView {
         let choose = ChromeButton("Choose claude…", style: .primary) { [weak self] in self?.chooseClaude() }
-        choose.toolTip = "Pick the claude program; Drakkar remembers it in Settings › Agents"
         let install = ChromeButton("How to install", style: .link) {
             if let url = URL(string: "https://docs.anthropic.com/en/docs/claude-code/setup") {
                 NSWorkspace.shared.open(url)
             }
         }
-        install.toolTip = "docs.anthropic.com · Claude Code setup"
         let settings = ChromeButton("Open Settings › Agents", style: .link) { [weak self] in
             self?.hooks.openSettings?("agents")
         }
-        settings.toolTip = "Paths of the programs Drakkar starts"
         let detail =
             missing.configuredPath.map { "\($0) → not an executable" } ?? "zsh -l -c 'command -v claude' → nothing"
         return EmptyStateView(
@@ -424,8 +421,6 @@ private final class ExitStrip: Surface {
     init() {
         super.init(background: Theme.Color.surfaceChrome)
         dividers = [.top]
-        shell.toolTip = "A shell in the same folder, in place of this pane"
-        restart.toolTip = "claude --resume: the same session goes on"
         shell.onPress = { [weak self] in self?.onShell?() }
         restart.onPress = { [weak self] in self?.onRestart?() }
         [glyph, title, detail, note, key, shell, restart].forEach(addSubview)
@@ -484,8 +479,6 @@ private final class RetiredStrip: Surface {
     init() {
         super.init(background: Theme.Color.surfaceChrome)
         dividers = [.top]
-        close.toolTip = "Closes this tab; the session stays in Sessions"
-        resume.toolTip = "Resumes this conversation in this tab"
         close.onPress = { [weak self] in self?.onClose?() }
         resume.onPress = { [weak self] in self?.onResume?() }
         [dot, title, time, note, key, close, resume].forEach(addSubview)
@@ -545,7 +538,6 @@ private final class StartFailedStrip: Surface {
     init() {
         super.init(background: Theme.Color.surfaceChrome)
         dividers = [.top]
-        retry.toolTip = "Creates the terminal again in this pane"
         retry.onPress = { [weak self] in self?.onRetry?() }
         [dot, title, time, key, retry].forEach(addSubview)
     }

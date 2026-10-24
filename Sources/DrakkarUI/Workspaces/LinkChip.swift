@@ -127,14 +127,13 @@ final class LinkChip: Surface {
         fatalError("init(coder:) is not supported")
     }
 
-    /// Shows the other project's name; `pressable` adds the hand and the hint.
+    /// Shows the other project's name; `pressable` adds the hand.
     func show(project: String, pressable: Bool = true) {
         name.stringValue = project
         name.isHidden = false
         counts.isHidden = true
         filled(true)
         showsPointingHand = pressable
-        toolTip = pressable ? "Open \(project) at this workspace" : nil
         needsLayout = true
     }
 
