@@ -9,10 +9,14 @@ package struct AgentFilesBase: Sendable, Hashable {
     package var folder: URL
     /// Its branch, or the commit it is on when detached.
     package var ref: String
+    /// The folder of the parent workspace a child was made from when that parent is gone: a record that
+    /// names it takes this base instead. `nil` otherwise.
+    package var replacing: URL?
 
-    package init(folder: URL, ref: String) {
+    package init(folder: URL, ref: String, replacing: URL? = nil) {
         self.folder = folder
         self.ref = ref
+        self.replacing = replacing
     }
 }
 
@@ -253,12 +257,51 @@ package struct AgentFilesSync: AgentFilesSyncing {
             // One a newer Drakkar wrote, or a broken one, may stand for edits: unread, not none.
             return Self.hasRecordFile(in: store) ? .unreadRecord : .notSynced
         }
+        do throws(AgentFilesError) {
+            try await takeOver(&record, of: copy, base: base, store: store)
+        } catch {
+            return .failed
+        }
         guard Self.samePlace(record.base, base.folder) else { return .elsewhere(record.conflicts) }
         // Before the memory of checks: a path comes back readable without any commit moving.
         let caughtUp = await catchUpSkipped(copy, base: base.folder, store: store, record: &record)
         let outcome = await checkCommits(copy, base: base, mergedTip: mergedTip, store: store, record: record)
         if case .carried = outcome { return outcome }
         return caughtUp.map(AgentFilesCheck.carried) ?? outcome
+    }
+
+    /// Makes `base` the record's base when the record names the parent workspace `base` replaces, one
+    /// deleted or merged away: the copy merges into `base` now, and nothing else can take its edits.
+    ///
+    /// The snapshot stays the agreed version: the copy's edits since are still its own and go to `base`
+    /// with its next merge, and where `base` differs from it, as its own edits, the two join file by file.
+    /// The conflicts left open go: they were with the base that is gone, and Merge compares the files with
+    /// `base` anew.
+    private func takeOver(_ record: inout AgentFilesRecord, of copy: URL, base: AgentFilesBase, store: URL)
+        async throws(AgentFilesError)
+    {
+        // By path: a workspace made later at the gone parent's path is not where the copy's files belong.
+        guard let gone = base.replacing, Self.samePlace(record.base, gone), !Self.samePlace(record.base, base.folder)
+        else { return }
+        let fork = try await gitCall { () async throws -> String? in
+            let head = try await git.revision("HEAD", in: copy)
+            let baseTip = try await git.revision(base.ref, in: base.folder)
+            guard let head, let baseTip else { return nil }
+            return try await git.mergeBase(head, baseTip, in: copy)
+        }
+        let folder = Self.realPath(base.folder)
+        // Without the fork every base commit would look new and be brought into the copy at once.
+        guard let fork else { return }
+        record.base = folder
+        // Base commits the copy already holds are not ones to bring in.
+        record.baseTip = fork
+        // Nothing went to `base` yet: the copy's own commits so far count for its next merge there.
+        record.copyTip = nil
+        record.aheadTip = nil
+        record.conflicts = []
+        record.skipped[AgentFilesDirection.fromBase.rawValue] = nil
+        try Self.writeRecord(record, in: store)
+        Self.log.info("Agent files of a copy whose base is gone now go to \(folder, privacy: .private)")
     }
 
     /// Carries the paths earlier carries set aside unread (``AgentFilesRecord/skipped``), each in its own
@@ -525,6 +568,7 @@ package struct AgentFilesSync: AgentFilesSyncing {
         try await gate.run { () async throws(AgentFilesError) -> AgentFilesCarry in
             let store = try await storeFolder(of: copy)
             var record = try Self.recordToCarry(in: store)
+            try await takeOver(&record, of: copy, base: base, store: store)
             guard Self.samePlace(record.base, base.folder) else { throw .elsewhere(base: record.base) }
             let carry = try await carryLocked(direction, copy: copy, base: base.folder, record: &record, store: store)
             try Self.writeRecord(record, in: store)
@@ -538,6 +582,7 @@ package struct AgentFilesSync: AgentFilesSyncing {
         try await gate.run { () async throws(AgentFilesError) -> AgentFilesCarry in
             let store = try await storeFolder(of: copy)
             var record = try Self.recordToCarry(in: store)
+            try await takeOver(&record, of: copy, base: base, store: store)
             guard Self.samePlace(record.base, base.folder) else { throw .elsewhere(base: record.base) }
             guard record.conflicts.contains(conflict) else { throw .noConflict }
             let pass = Pass(
@@ -559,6 +604,7 @@ package struct AgentFilesSync: AgentFilesSyncing {
         try await gate.run { () async throws(AgentFilesError) -> AgentFilesCarry in
             let store = try await storeFolder(of: copy)
             var record = try Self.recordToCarry(in: store)
+            try await takeOver(&record, of: copy, base: base, store: store)
             guard Self.samePlace(record.base, base.folder) else { throw .elsewhere(base: record.base) }
             let pass = Pass(
                 direction: .toBase,
@@ -738,15 +784,25 @@ package struct AgentFilesSync: AgentFilesSyncing {
         realPath(URL(filePath: recorded, directoryHint: .isDirectory)) == realPath(folder)
     }
 
-    /// The path of `url` with every link resolved and no trailing `/`; as given when it does not exist.
+    /// The path of `url` with every link resolved and no trailing `/`; for one that does not exist, its
+    /// nearest existing folder's resolved, so a gone folder under `/var` still matches its `/private/var` path.
     static func realPath(_ url: URL) -> String {
         let given = url.standardizedFileURL.path(percentEncoded: false)
-        let resolved =
-            realpath(given, nil).map { pointer in
+        var missing: [String] = []
+        var existing = given
+        var path = given
+        while true {
+            if let pointer = realpath(existing, nil) {
                 defer { free(pointer) }
-                return String(cString: pointer)
-            } ?? given
-        return resolved.count > 1 && resolved.hasSuffix("/") ? String(resolved.dropLast()) : resolved
+                path = missing.reduce(String(cString: pointer)) { ($0 as NSString).appendingPathComponent($1) }
+                break
+            }
+            let up = (existing as NSString).deletingLastPathComponent
+            guard up != existing, !up.isEmpty else { break }
+            missing.insert((existing as NSString).lastPathComponent, at: 0)
+            existing = up
+        }
+        return path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
     }
 }
 

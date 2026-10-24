@@ -191,7 +191,7 @@ extension GitWorktreeManager {
                 failure: PurgeFailure(record: record, reason: "\(record.originalPath) is a worktree again")
             )
         }
-        guard mode == .run, let teardown = record.teardown else {
+        guard case .run(let limit) = mode, let teardown = record.teardown else {
             let erased = await erase(record)
             return PurgedEntry(
                 failure: erased.problem.map { PurgeFailure(record: record, reason: $0) },
@@ -203,18 +203,20 @@ extension GitWorktreeManager {
             let reason = "its teardown is not one Drakkar readied, so it does not run; it stays in the trash"
             return PurgedEntry(failure: PurgeFailure(record: record, reason: reason))
         }
-        return await purge(record, after: teardown)
+        return await purge(record, after: teardown, limit: limit)
     }
 
-    /// Runs the readied teardown of a trashed worktree, then erases it when the teardown passed; marks the
-    /// record with the run when it failed.
-    private func purge(_ record: TrashedWorktree, after teardown: TrashedWorktree.Teardown) async -> PurgedEntry {
+    /// Runs the readied teardown of a trashed worktree, stopped after `limit`, then erases it when the
+    /// teardown passed; marks the record with the run when it failed or was stopped so.
+    private func purge(_ record: TrashedWorktree, after teardown: TrashedWorktree.Teardown, limit: Duration) async
+        -> PurgedEntry
+    {
         let ran: (outcome: SetupOutcome, run: WorkspaceCommandRun)
         if let reason = Self.teardownRefusal(record) {
             let outcome = SetupOutcome.couldNotStart(reason: reason)
             ran = (outcome, WorkspaceCommandRun(outcome, command: teardown.command, started: Date(), duration: .zero))
         } else {
-            ran = await runTeardown(teardown, in: record.trashedFolder)
+            ran = await runTeardown(teardown, in: record.trashedFolder, limit: limit)
         }
         var kept = record
         guard ran.outcome.succeeded else {

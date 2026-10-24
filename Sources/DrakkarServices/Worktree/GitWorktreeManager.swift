@@ -413,15 +413,23 @@ package struct GitWorktreeManager: WorktreeManager {
     }
 
     /// Starts the command with the login shell in `folder` and waits for it.
-    private func launch(_ command: String, in folder: URL, environment: [String: String]) async -> SetupOutcome {
+    private func launch(
+        _ command: String,
+        in folder: URL,
+        environment: [String: String],
+        limit: Duration? = nil
+    ) async -> SetupOutcome {
         var request = ProcessRequest(
             executable: shell,
             arguments: ["-l"],
             currentDirectory: folder,
-            environment: environment
+            environment: environment,
+            timeout: limit
         )
         // A script file, not `-c`: Foundation would hand the shell `й` decomposed.
         request.script = command
+        // Its servers and watchers go with it, not only the shell.
+        request.stopsProcessGroup = limit != nil
         return await Self.outcome(of: request, runner: runner)
     }
 
@@ -430,8 +438,12 @@ package struct GitWorktreeManager: WorktreeManager {
     ///
     /// The repository's approved command runs only while `.drakkar/` there is still what was approved.
     ///
+    /// - Parameters:
+    ///   - teardown: The command and its environment.
+    ///   - folder: Where it runs.
+    ///   - limit: How long it may run before it is stopped with its process group; `nil` for no limit.
     /// - Returns: How it ended and its run as the workspace run log keeps it.
-    func runTeardown(_ teardown: TrashedWorktree.Teardown, in folder: URL) async -> (
+    func runTeardown(_ teardown: TrashedWorktree.Teardown, in folder: URL, limit: Duration? = nil) async -> (
         outcome: SetupOutcome, run: WorkspaceCommandRun
     ) {
         let started = Date()
@@ -442,7 +454,7 @@ package struct GitWorktreeManager: WorktreeManager {
             let reason = "\(DrakkarFolder.name)/ is not the approved version (it changed since Delete)."
             outcome = .couldNotStart(reason: reason)
         } else {
-            outcome = await launch(teardown.command, in: folder, environment: teardown.environment)
+            outcome = await launch(teardown.command, in: folder, environment: teardown.environment, limit: limit)
         }
         let run = WorkspaceCommandRun(outcome, command: teardown.command, started: started, duration: clock.now - start)
         return (outcome, run)
@@ -453,6 +465,8 @@ package struct GitWorktreeManager: WorktreeManager {
             return .finished(try await runner.run(request))
         } catch is CancellationError {
             return .cancelled
+        } catch ProcessError.timedOut {
+            return .timedOut
         } catch let ProcessError.launchFailed(_, reason) {
             return .couldNotStart(reason: reason)
         } catch ProcessError.executableNotFound(let executable) {

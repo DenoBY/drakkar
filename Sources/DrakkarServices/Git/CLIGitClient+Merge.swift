@@ -166,6 +166,9 @@ extension CLIGitClient {
                 )
             }
         case .squash(let message):
+            // Staged now, after the checks and the stash: the commit would take them and `reset --merge` lose them.
+            let staged = try await git(["diff", "--cached", "--quiet"], in: repository, accepting: [0, 1])
+            guard staged.succeeded else { throw GitError.stagedChanges }
             // A failed squash leaves only staged changes and no MERGE_HEAD, so `merge --abort` cannot undo it.
             try await undoing(["reset", "--merge"], in: repository) {
                 try await git(["merge", "--squash", "--quiet", branch], in: repository)

@@ -141,6 +141,26 @@ struct GitMergeTests {
         #expect(repo.read("lib/lib.txt") == "dirty submodule\n")
     }
 
+    @Test("Squash refuses a target with staged changes it did not put aside: they stay staged, outside any commit")
+    func squashRefusesStaged() async throws {
+        let (repo, _) = try await workspace()
+        try repo.write("other.txt", "someone's\n")
+        try await repo.git("add", "other.txt")
+        await #expect(throws: GitError.stagedChanges) {
+            try await git.merge(
+                "worktree-ws-1",
+                named: "worktree-ws-1",
+                strategy: .squash(message: "Feature in one"),
+                stashingUncommitted: false,
+                in: repo.url
+            )
+        }
+        #expect(try await repo.git("log", "--format=%s") == "init")
+        #expect(try await repo.git("diff", "--cached", "--name-only") == "other.txt")
+        #expect(repo.read("other.txt") == "someone's\n")
+        #expect(repo.read("feature.txt") == nil)
+    }
+
     @Test("Merging needs a branch checked out")
     func detached() async throws {
         let (repo, _) = try await workspace()

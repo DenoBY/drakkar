@@ -768,7 +768,7 @@ extension ReviewStore {
                 .split(separator: "\n")
                 .last { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
             return "Teardown exited with code \(result.status); \(anyway)" + (output.map { " \($0)" } ?? "")
-        case .cancelled:
+        case .cancelled, .timedOut:
             return "Teardown was stopped; \(anyway)"
         case .couldNotStart(let reason):
             return "Teardown did not start (\(reason)); \(anyway)"
@@ -789,7 +789,7 @@ extension ReviewStore {
     private static func isRefusal(_ outcome: SetupOutcome) -> Bool {
         switch outcome {
         case .keptChanges, .needsApproval, .couldNotStart: true
-        case .finished, .cancelled: false
+        case .finished, .cancelled, .timedOut: false
         }
     }
 
@@ -808,7 +808,7 @@ extension ReviewStore {
             "Teardown is not approved, so it won’t run."
         case .couldNotStart(let reason):
             "Teardown won’t run: \(reason)."
-        case .finished, .cancelled:
+        case .finished, .cancelled, .timedOut:
             teardownMessage(outcome)
         }
     }

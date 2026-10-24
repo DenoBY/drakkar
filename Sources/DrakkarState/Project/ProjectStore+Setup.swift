@@ -145,7 +145,8 @@ extension ProjectStore {
         case .keptChanges(let file):
             let output = "\(file) was changed in this workspace and is not committed; setup does not run over it."
             failSetup(code: nil, output: output, in: path, agent: agent, agentRuns: agentRuns)
-        case .finished, .cancelled, nil:
+        // A setup has no time limit, so it never times out.
+        case .finished, .cancelled, .timedOut, nil:
             setSetupStatus(nil, at: path)
             guard !agentRuns else { return }
             startAgent(at: path, agent: agent, replacing: shellPaneID)

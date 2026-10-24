@@ -15,6 +15,9 @@ final class TrashKeeper {
     static let maxAge: TimeInterval = 600
     /// How often the trash is checked for entries to purge.
     static let sweepInterval: Duration = .seconds(300)
+    /// How long a teardown at the purge may run before it is stopped and kept as failed: one that never
+    /// ends would hold every purge after it.
+    static let teardownLimit: Duration = .seconds(600)
 
     /// What one Delete put in the trash.
     struct Batch {
@@ -64,6 +67,14 @@ final class TrashKeeper {
         batches[batch] = kept
     }
 
+    /// Returns true when the worktree that was at `path` is in the trash with Undo still offered.
+    func offersUndo(of path: URL) -> Bool {
+        let key = PathKey.normalized(path)
+        return batches.values.contains { batch in
+            batch.records.contains { PathKey.normalized(URL(filePath: $0.originalPath)) == key }
+        }
+    }
+
     /// Takes a batch out of the keeper for Undo; `nil` when it is purged or being restored already.
     func takeForUndo(_ batch: UUID) -> Batch? {
         guard var kept = batches[batch], !kept.isBusy else { return nil }
@@ -85,7 +96,7 @@ final class TrashKeeper {
         guard var kept = batches[batch], !kept.isBusy else { return }
         kept.isBusy = true
         batches[batch] = kept
-        let result = await services.worktrees.purge(kept.records, teardown: .run)
+        let result = await services.worktrees.purge(kept.records, teardown: .run(limit: Self.teardownLimit))
         batches[batch] = nil
         note(result)
         onPurge?(result)
@@ -123,7 +134,7 @@ final class TrashKeeper {
                 && record.isSweepable(now: now, launched: launched, undo: undo, maxAge: Self.maxAge)
         }
         guard !due.isEmpty else { return }
-        let result = await services.worktrees.purge(due, teardown: .run)
+        let result = await services.worktrees.purge(due, teardown: .run(limit: Self.teardownLimit))
         note(result)
         onPurge?(result)
     }

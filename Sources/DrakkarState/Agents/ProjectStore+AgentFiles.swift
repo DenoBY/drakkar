@@ -64,27 +64,62 @@ extension ProjectStore {
         guard copy.availability == .present else { return nil }
         if workspaces.contains(where: { $0 === copy }) {
             let target = mergeTarget(of: copy)
-            return AgentFilesBase(folder: target.folder, ref: target.branch)
+            let gone = mergeParent(of: copy) == nil ? goneParent(of: copy) : nil
+            return AgentFilesBase(folder: target.folder, ref: target.branch, replacing: gone)
         }
         guard let parent = agentWorktrees.first(where: { $0.value.contains { $0 === copy } })?.key else { return nil }
         return AgentFilesBase(folder: parent, ref: countBase(of: parent))
     }
 
+    /// The folder of the parent workspace `copy` was made from once that parent is gone for good, so its
+    /// files go where it merges now; `nil` for one made from the main checkout or whose parent may come
+    /// back: a row kept while its folder is missing, or a Delete that still offers Undo.
+    private func goneParent(of copy: WorkspaceModel) -> URL? {
+        guard let parent = copy.markerParent else { return nil }
+        let key = PathKey.normalized(parent)
+        let listed = workspaces.contains { workspace in
+            PathKey.normalized(workspace.path) == key
+                && (copy.markerParentID == nil || workspace.markerID == copy.markerParentID)
+        }
+        guard !listed, app?.trash.offersUndo(of: parent) != true else { return nil }
+        return parent
+    }
+
     /// Checks `copy` now and carries its agent files when its branch was merged into its base or took
     /// its base in.
     ///
-    /// A removal calls it first and never waits on what it finds.
+    /// A removal calls it first; the removal of a merged child keeps it on what it finds
+    /// (``agentFilesKeep(_:)``).
     ///
     /// - Returns: The conflicts left open; empty when there are none, the copy is not synced or the
     ///   check failed.
     @discardableResult
     func syncAgentFiles(of copy: WorkspaceModel) async -> [AgentFileConflict] {
-        guard let base = agentFilesBase(of: copy) else { return [] }
+        guard let check = await checkAgentFiles(of: copy), check != .failed else { return [] }
+        return copy.agentFileConflicts
+    }
+
+    /// Returns true when removing `copy` would lose agent-file edits once its merged ones are carried: a
+    /// conflict the carry left, edits not carried or unread, or a check that failed or found its files
+    /// belong to another base, which carries nothing.
+    func agentFilesKeep(_ copy: WorkspaceModel) async -> Bool {
+        switch await checkAgentFiles(of: copy) {
+        case .failed?, .elsewhere?: return true
+        default: break
+        }
+        guard copy.agentFileConflicts.isEmpty else { return true }
+        return await uncarriedAgentFiles(of: copy).keepsCopy
+    }
+
+    /// Checks `copy` as ``syncAgentFiles(of:)`` does and returns what the check found; `nil` when the copy
+    /// has no base or is gone.
+    private func checkAgentFiles(of copy: WorkspaceModel) async -> AgentFilesCheck? {
+        guard let base = agentFilesBase(of: copy) else { return nil }
         // Only the tip Drakkar saw merged, and only while the branch is still there: a stale mark must not
         // carry newer edits.
         let check = await services.agentFiles.check(copy.path, base: base, mergedTip: copy.mergedTip)
         // Re-check after await: the copy may have been removed meanwhile.
-        guard copies.contains(where: { $0 === copy }) else { return [] }
+        guard copies.contains(where: { $0 === copy }) else { return nil }
         switch check {
         case .notSynced:
             copy.syncsAgentFiles = false
@@ -106,12 +141,12 @@ extension ProjectStore {
             copy.agentFilesElsewhere = false
             if carry.direction == .fromBase { carry = await joinIntoCopy(carry, of: copy, base: base) }
             // Re-check after await: the copy may have been removed meanwhile.
-            guard copies.contains(where: { $0 === copy }) else { return [] }
+            guard copies.contains(where: { $0 === copy }) else { return nil }
             show(carry, of: copy, base: base, byUser: false)
         case .failed:
-            return []
+            break
         }
-        return copy.agentFileConflicts
+        return check
     }
 
     /// Carries the agent files of `copy` now, merged or not: "Carry now" for a squash or rebase
@@ -293,6 +328,8 @@ extension ProjectStore {
     /// Merge checks them with the code, before anything is merged; empty for a copy without synced
     /// agent files.
     package func agentFileMergeConflicts(of copy: WorkspaceModel) async -> [ConflictFile] {
+        // A child whose parent is gone takes its new target as its base first: the gone folder has no files.
+        if agentFilesBase(of: copy)?.replacing != nil { await syncAgentFiles(of: copy) }
         guard case .read(let summary) = await agentFilesSummary(of: copy) else { return [] }
         let baseChanged = Set(summary.baseChanges.map(\.path))
         var files: [ConflictFile] = []

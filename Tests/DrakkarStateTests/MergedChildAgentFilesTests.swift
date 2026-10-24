@@ -1,0 +1,226 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+import Testing
+
+@testable import DrakkarState
+
+/// An agent's child workspace with agent files of its own: Drakkar removes it once merged only when its
+/// edits reached the parent, and a child whose parent went away merges into its new target with them.
+@Suite("Agent files of merged children", .serialized, .timeLimit(.minutes(2)))
+@MainActor
+struct MergedChildAgentFilesTests {
+    private static let skill = ".claude/skills/build/SKILL.md"
+    private static let agreed = "one\ntwo\nthree\nfour\n"
+
+    private struct Fixture {
+        let disk: DiskWorkspaces
+        let project: ProjectStore
+        let parent: WorkspaceModel
+        let child: WorkspaceModel
+    }
+
+    /// A repository that keeps `.claude/` out of git with a skill on disk, a parent workspace and its
+    /// child `form`, made by the parent's agent.
+    private func fixture() async throws -> Fixture {
+        let disk = try await DiskWorkspaces()
+        let repo = disk.repo()
+        try disk.write(".gitignore", ".claude/\n", in: repo)
+        try await disk.commitAll("ignore", in: repo)
+        try disk.write(Self.skill, Self.agreed, in: repo)
+        await disk.app.start(launchDirectory: nil)
+        let project = await disk.open(repo)
+        let parent = try await disk.newWorkspace(in: project, type: "feature", name: "login-redirect")
+        try disk.write("redirect.txt", "parent work\n", in: parent.path)
+        try await disk.commitAll("parent work", in: parent.path)
+        let pane = try #require(project.addTab(in: parent.path, kind: .shell, start: nil).orderedPanes.first)
+        let task: LSPAny = ["task": "Do form", "name": "form", "type": "feature"]
+        let result = await AgentWorkspaceBroker(app: disk.app)
+            .call(tool: DrakkarMCPTools.createWorkspaces, arguments: ["tasks": [task]], agentID: pane.agentID)
+        #expect(!result.isError, "\(result.text)")
+        #expect(await eventuallyOnDisk { project.creatingWorkspaces.isEmpty })
+        let child = try #require(project.workspaces.first { $0.name == "form" })
+        #expect(read(Self.skill, in: child.path) == Self.agreed)
+        return Fixture(disk: disk, project: project, parent: parent, child: child)
+    }
+
+    private func read(_ path: String, in folder: URL) -> String? {
+        try? String(contentsOf: folder.appending(path: path), encoding: .utf8)
+    }
+
+    /// Commits in the child, merges its branch into the parent with git, as the parent's agent does, and
+    /// stops the child's agent; returns once Drakkar checked it.
+    private func mergeAndStop(_ fixture: Fixture) async throws {
+        let (disk, project, child) = (fixture.disk, fixture.project, fixture.child)
+        try disk.write("form.txt", "form\n", in: child.path)
+        try await disk.commitAll("form", in: child.path)
+        let branch = try #require(child.branch)
+        try await disk.git("merge", "--no-ff", "--quiet", "-m", "merge", branch, in: fixture.parent.path)
+        let pane = try #require(project.tabs(for: child).first?.agentPane)
+        disk.app.handle(HookEvent(name: .stop, sessionID: "child", agentID: pane.agentID))
+        await settle(project)
+    }
+
+    private func settle(_ project: ProjectStore) async {
+        await project.refreshGit()
+        await project.agentFileCheckTask?.value
+        await project.mergeCheckTask?.value
+    }
+
+    private func isListed(_ child: WorkspaceModel, in project: ProjectStore) -> Bool {
+        project.workspaces.contains { $0 === child }
+    }
+
+    // MARK: - Removal of a merged child
+
+    @Test("A merged child whose skill edit reached the parent is removed, the edit in the parent")
+    func carriedEditGoes() async throws {
+        let fixture = try await fixture()
+        try fixture.disk.write(Self.skill, Self.agreed + "from the child\n", in: fixture.child.path)
+        try await mergeAndStop(fixture)
+        #expect(await eventuallyOnDisk { !isListed(fixture.child, in: fixture.project) })
+        #expect(read(Self.skill, in: fixture.parent.path) == Self.agreed + "from the child\n")
+    }
+
+    @Test("A merged child whose skill edit conflicts with the parent's stays, merged, with the conflict")
+    func conflictKeepsChild() async throws {
+        let fixture = try await fixture()
+        let (disk, project, child) = (fixture.disk, fixture.project, fixture.child)
+        try disk.write(Self.skill, "one\nparent's\nthree\nfour\n", in: fixture.parent.path)
+        try disk.write(Self.skill, "one\nchild's\nthree\nfour\n", in: child.path)
+        try await mergeAndStop(fixture)
+        await settle(project)
+        #expect(child.mergedTip != nil)
+        #expect(isListed(child, in: project), "\(String(describing: project.notice))")
+        #expect(disk.exists(child.path))
+        #expect(child.agentFileConflicts.map(\.path) == [Self.skill])
+        #expect(read(Self.skill, in: child.path) == "one\nchild's\nthree\nfour\n")
+    }
+
+    @Test("A merged child whose agent files cannot be read stays")
+    func unreadableKeepsChild() async throws {
+        let fixture = try await fixture()
+        let (disk, project, child) = (fixture.disk, fixture.project, fixture.child)
+        let skills = child.path.appending(path: ".claude/skills/build", directoryHint: .isDirectory)
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: skills.path(percentEncoded: false))
+        defer {
+            try? FileManager.default.setAttributes(
+                [.posixPermissions: 0o755],
+                ofItemAtPath: skills.path(percentEncoded: false)
+            )
+        }
+        try await mergeAndStop(fixture)
+        await settle(project)
+        #expect(child.mergedTip != nil)
+        #expect(isListed(child, in: project), "\(String(describing: project.notice))")
+        #expect(disk.exists(child.path))
+    }
+
+    @Test("A merged child whose agent files belong to a base it does not merge into stays")
+    func elsewhereKeepsChild() async throws {
+        let fixture = try await fixture()
+        let (disk, project, child) = (fixture.disk, fixture.project, fixture.child)
+        try disk.write(Self.skill, Self.agreed + "from the child\n", in: child.path)
+        // Another folder that is there, so the record is not taken over by the new target.
+        let other = disk.base.appending(path: "other-parent", directoryHint: .isDirectory)
+        try disk.write(Self.skill, Self.agreed, in: other)
+        try await pointRecord(of: child, at: other, in: disk)
+        try await mergeAndStop(fixture)
+        await settle(project)
+        #expect(child.mergedTip != nil)
+        #expect(child.agentFilesElsewhere)
+        #expect(isListed(child, in: project), "\(String(describing: project.notice))")
+        #expect(read(Self.skill, in: fixture.parent.path) == Self.agreed)
+    }
+
+    // MARK: - A child whose parent is gone
+
+    @Test("A child whose parent was deleted merges into main with its skill edit, which reaches main")
+    func parentGoneMergesIntoMain() async throws {
+        let fixture = try await fixture()
+        let (disk, project, child) = (fixture.disk, fixture.project, fixture.child)
+        let repo = disk.repo()
+        // Main's own edit of another line after the child was made stays.
+        try disk.write(Self.skill, "one\ntwo\nthree\nfour from main\n", in: repo)
+        try disk.write(Self.skill, "one\nchild's\nthree\nfour\n", in: child.path)
+        try disk.write("form.txt", "form\n", in: child.path)
+        try await disk.commitAll("form", in: child.path)
+        let review = disk.center.store(for: project)
+        await review.beginDelete(fixture.parent)
+        var choice = try review.deleteDialog().defaultChoice
+        choice.confirmedLosingWork = true
+        await review.runDelete(choice: choice)
+        #expect(!disk.exists(fixture.parent.path))
+        #expect(project.mergeParent(of: child) == nil)
+        // Gone for good only once its Undo is over.
+        await disk.app.trash.purgeWaiting()
+
+        await review.beginMerge(child)
+        await review.runMerge(.mergeCommit, deleteAfter: false)
+        #expect(read("form.txt", in: repo) == "form\n", "\(String(describing: review.dialog))")
+        #expect(child.isMerged)
+        #expect(read(Self.skill, in: repo) == "one\nchild's\nthree\nfour from main\n")
+        #expect(!child.agentFilesElsewhere)
+        #expect(await project.uncarriedAgentFiles(of: child) == .none)
+    }
+
+    @Test("A child kept for a conflict with its parent merges into main once the parent is gone")
+    func conflictWithGoneParentMergesIntoMain() async throws {
+        let fixture = try await fixture()
+        let (disk, project, child) = (fixture.disk, fixture.project, fixture.child)
+        let repo = disk.repo()
+        try disk.write(Self.skill, "one\nparent's\nthree\nfour\n", in: fixture.parent.path)
+        try disk.write(Self.skill, "one\nchild's\nthree\nfour\n", in: child.path)
+        try await mergeAndStop(fixture)
+        #expect(child.agentFileConflicts.map(\.path) == [Self.skill])
+        try disk.write(Self.skill, "one\ntwo\nthree\nfour from main\n", in: repo)
+        let review = disk.center.store(for: project)
+        await review.beginDelete(fixture.parent)
+        var choice = try review.deleteDialog().defaultChoice
+        choice.confirmedLosingWork = true
+        await review.runDelete(choice: choice)
+        await disk.app.trash.purgeWaiting()
+
+        await review.beginMerge(child)
+        await review.runMerge(.mergeCommit, deleteAfter: false)
+        #expect(child.isMerged, "\(String(describing: review.dialog))")
+        #expect(read(Self.skill, in: repo) == "one\nchild's\nthree\nfour from main\n")
+        #expect(child.agentFileConflicts.isEmpty)
+    }
+
+    @Test("A parent deleted and brought back by Undo keeps its child's agent files its own")
+    func parentUndoneKeepsRecord() async throws {
+        let fixture = try await fixture()
+        let (disk, project, child) = (fixture.disk, fixture.project, fixture.child)
+        try disk.write(Self.skill, Self.agreed + "from the child\n", in: child.path)
+        let review = disk.center.store(for: project)
+        await review.beginDelete(fixture.parent)
+        var choice = try review.deleteDialog().defaultChoice
+        choice.confirmedLosingWork = true
+        await review.runDelete(choice: choice)
+        #expect(!disk.exists(fixture.parent.path))
+        await settle(project)
+        guard case .deleted(_, _, _, _, let undo?) = review.notice else {
+            Issue.record("expected a deleted notice with Undo, got \(String(describing: review.notice))")
+            return
+        }
+
+        await review.undoDelete(undo)
+        #expect(disk.exists(fixture.parent.path))
+        await settle(project)
+        #expect(project.mergeParent(of: child) != nil)
+        #expect(!child.agentFilesElsewhere)
+        await review.beginDelete(child)
+        #expect(try review.deleteDialog().lostAgentFiles.map(\.paths) == [[Self.skill]])
+    }
+
+    /// Points the record of the child's agent files at `folder`.
+    private func pointRecord(of child: WorkspaceModel, at folder: URL, in disk: DiskWorkspaces) async throws {
+        let gitdir = try await disk.git("rev-parse", "--absolute-git-dir", in: child.path)
+        let file = URL(filePath: gitdir.trimmingCharacters(in: .whitespacesAndNewlines))
+            .appending(path: "\(AgentFilesRecord.folderName)/\(AgentFilesRecord.fileName)")
+        var record = try JSONDecoder().decode(AgentFilesRecord.self, from: Data(contentsOf: file))
+        record.base = folder.path(percentEncoded: false)
+        try JSONEncoder().encode(record).write(to: file)
+    }
+}

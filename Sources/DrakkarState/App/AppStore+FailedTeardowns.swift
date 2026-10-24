@@ -175,7 +175,8 @@ extension AppStore {
         trashEntryWork[file] = work
         let before = teardownNotices.first { $0.entry.recordFile == file }
         showTeardownNotice(TeardownNotice(entry: entry, kind: work == .teardown ? .running : .erasing))
-        let result = await trash.retry(entry, teardown: work == .teardown ? .run : .skip)
+        let teardown: TeardownAtPurge = work == .teardown ? .run(limit: TrashKeeper.teardownLimit) : .skip
+        let result = await trash.retry(entry, teardown: teardown)
         guard let result else {
             trashEntryWork[file] = nil
             if let before { showTeardownNotice(before) } else { dropTeardownNotice(of: entry) }
@@ -201,8 +202,9 @@ extension AppStore {
         if erased, failure == nil {
             showTeardownNotice(TeardownNotice(entry: entry, kind: .erased(tornDown: ran?.run.succeeded == true)))
         } else if let failure {
-            // A teardown that ran and failed again; anything else left something for another reason.
-            let failedAgain = ran.map { !$0.run.succeeded && $0.run.result != .cancelled } ?? false
+            // A teardown that ran and failed again, or ran past its limit: the purge marked the entry with
+            // the run. Anything else, such as one stopped by quitting, left something for another reason.
+            let failedAgain = ran.map { !$0.run.succeeded && failure.record.failedTeardown == $0.run } ?? false
             showTeardownNotice(
                 TeardownNotice(entry: failure.record, kind: failedAgain ? .failed : .leftover(reason: failure.reason))
             )

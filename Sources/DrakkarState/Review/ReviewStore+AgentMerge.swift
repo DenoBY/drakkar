@@ -143,6 +143,7 @@ extension ReviewStore {
         guard let project, canMerge(workspace) else {
             return refuse(&report, "\(workspace.name) is not a workspace: only workspaces merge.")
         }
+        if let reason = detachedParentRefusal(of: workspace, into: into) { return refuse(&report, reason) }
         if let open = openDialogName(of: workspace) {
             return refuse(&report, "\(workspace.name) is open in Review's \(open) dialog.")
         }
@@ -163,6 +164,15 @@ extension ReviewStore {
             project.finishingByUser.remove(key)
         }
         return await mergeClaimed(workspace, deleteAfter: deleteAfter, caller: caller, report: report)
+    }
+
+    /// Returns why `merge_workspace` leaves a child alone while its parent is on a detached HEAD, `nil`
+    /// otherwise: Merge would go into `into`, the main checkout, in the parent's place.
+    private func detachedParentRefusal(of workspace: WorkspaceModel, into: MergeTarget) -> String? {
+        guard !into.isParent, project?.mergeParent(of: workspace) != nil else { return nil }
+        // Not named: on a detached HEAD its name is its ws-N folder, which agents are never shown.
+        return "\(workspace.name)'s parent workspace has no branch checked out, so the merge would go into "
+            + "\(into.name) instead. Try again once the parent is back on its branch."
     }
 
     /// True when a claude pane of `workspace` other than the caller's works or waits; `nil` counts all.
@@ -238,6 +248,7 @@ extension ReviewStore {
         }
         // Re-check after await: the workspace may have been deleted meanwhile.
         guard isCurrent(workspace) else { return refuse(&report, "\(workspace.name) is gone.") }
+        if let reason = detachedParentRefusal(of: workspace, into: facts.into) { return refuse(&report, reason) }
         report.target = facts.target
         if let reason = await refusal(of: facts, uncommitted: uncommitted) { return refuse(&report, reason) }
         // Nothing listed is agreed to be lost: a Delete afterwards keeps a workspace with uncommitted files.
