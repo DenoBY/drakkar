@@ -9,11 +9,13 @@ import Testing
 /// A server that answers completions until the test stops it.
 final class FakeSession: LanguageServerSession, Sendable {
     let key: LanguageServerKey
+    let serial: Int
     let alive = Mutex(true)
     let opened = Mutex<[String]>([])
 
-    init(key: LanguageServerKey) {
+    init(key: LanguageServerKey, serial: Int) {
         self.key = key
+        self.serial = serial
     }
 
     func capabilities() async -> ServerCapabilities {
@@ -55,6 +57,13 @@ final class RestartingServers: LanguageServerProvider, Sendable {
     let sink: AsyncStream<LanguageServerEvent>.Continuation
     let sessions = Mutex<[FakeSession]>([])
     let used = Mutex(0)
+    /// Calls of `session`, the failed ones included.
+    let starts = Mutex(0)
+    /// A step of the test run while the next start is in flight, before it picks its session.
+    let duringStart = Mutex<(@MainActor @Sendable () async -> Void)?>(nil)
+    /// Whether the next start fails, reporting the failure as a server that exits during
+    /// `initialize` does.
+    let failsNextStart = Mutex(false)
 
     init() {
         (events, sink) = AsyncStream.makeStream(of: LanguageServerEvent.self)
@@ -67,9 +76,22 @@ final class RestartingServers: LanguageServerProvider, Sendable {
         .available(language: "python", executable: "/opt/homebrew/bin/pyright-langserver")
     }
     func session(forFile path: String, firstLine: String) async throws -> any LanguageServerSession {
-        sessions.withLock { sessions in
+        let serial = starts.withLock { starts in
+            starts += 1
+            return starts
+        }
+        if let step = duringStart.withLock({ $0.take() }) { await step() }
+        let fails = failsNextStart.withLock { fails in
+            defer { fails = false }
+            return fails
+        }
+        if fails {
+            sink.yield(.failed(Self.key, serial: serial, reason: "exited"))
+            throw LSPError.serverExited("exited")
+        }
+        return sessions.withLock { sessions in
             if let last = sessions.last, last.alive.withLock({ $0 }) { return last }
-            let session = FakeSession(key: Self.key)
+            let session = FakeSession(key: Self.key, serial: serial)
             sessions.append(session)
             return session
         }
@@ -86,16 +108,40 @@ final class RestartingServers: LanguageServerProvider, Sendable {
 
     /// Kills the running server the way a crash does.
     func crash() async {
-        await current?.stop()
-        sink.yield(.state(Self.key, .failed(reason: "exited")))
+        guard let current else { return }
+        await current.stop()
+        reportCrash(of: current)
     }
 
     /// Kills the running server, which reports the exit twice with different reasons, as its
     /// readiness watch and its connection can.
     func crashTwice() async {
-        await current?.stop()
-        sink.yield(.state(Self.key, .failed(reason: "exited")))
-        sink.yield(.state(Self.key, .failed(reason: "language server exited\nTraceback")))
+        guard let current else { return }
+        await current.stop()
+        reportCrash(of: current)
+        sink.yield(.failed(Self.key, serial: current.serial, reason: "language server exited\nTraceback"))
+    }
+
+    /// Reports the crash of `session` now, as a server reports it after it waited for its stderr.
+    func reportCrash(of session: FakeSession) {
+        sink.yield(.failed(Self.key, serial: session.serial, reason: "exited"))
+    }
+
+    /// Publishes one squiggle for the file at `url`; the store handles events in order, so the
+    /// squiggle shows once every earlier event was handled.
+    func publishDiagnostic(for url: URL) {
+        let start = LSPPosition(line: 0, character: 0)
+        let diagnostic = LSPDiagnostic(
+            range: LSPRange(start: start, end: LSPPosition(line: 0, character: 1)),
+            severity: .error,
+            message: "marker"
+        )
+        let params = PublishDiagnosticsParams(
+            uri: DocumentURI(path: url.path(percentEncoded: false)),
+            version: nil,
+            diagnostics: [diagnostic]
+        )
+        sink.yield(.diagnostics(Self.key, params, text: "x = 1\n"))
     }
 }
 
@@ -248,6 +294,63 @@ struct StoppedServerTests {
         #expect(await eventually { servers.sessions.withLock { $0.count } == 4 })
         #expect(await eventually { document.languageStatus == .ready("pyright") })
         withExtendedLifetime(store) {}
+    }
+
+    @Test("A server that crashes again while it starts after a crash starts again after a pause")
+    func crashWhileRestarting() async {
+        let (store, document) = await openReady()
+        servers.failsNextStart.withLock { $0 = true }
+        await servers.crash()
+        #expect(await eventually { servers.starts.withLock { $0 } == 3 })
+        #expect(await eventually { document.languageStatus == .ready("pyright") })
+        withExtendedLifetime(store) {}
+    }
+
+    @Test("A late crash report of a server a request replaced leaves the new one alone, whose crash still counts")
+    func lateReportOfReplacedServer() async throws {
+        // The restart pause outlasts the test: a crash counted shows as Starting until the end.
+        let (store, document) = await openReady(restartPause: .seconds(600))
+        let first = try #require(servers.current)
+        await first.stop()
+        let list = await store.completions(
+            for: document,
+            at: BufferPosition(line: 0, column: 0),
+            trigger: .invoked,
+            character: nil
+        )
+        #expect(list != nil)
+        #expect(servers.sessions.withLock { $0.count } == 2)
+        #expect(document.languageStatus == .ready("pyright"))
+
+        servers.reportCrash(of: first)
+        servers.publishDiagnostic(for: document.url)
+        #expect(await eventually { !document.diagnostics.isEmpty })
+        #expect(document.languageStatus == .ready("pyright"))
+
+        await servers.crash()
+        #expect(await eventually { document.languageStatus == .starting("pyright") })
+        await store.stopLanguageServers()
+    }
+
+    @Test("A request while a click starts the server starts no second one")
+    func requestDuringClickStart() async {
+        let (store, document) = await openReady()
+        await servers.evict()
+        #expect(await eventually { document.languageStatus == .stoppedByPool("pyright") })
+        servers.duringStart.withLock {
+            $0 = {
+                _ = await store.completions(
+                    for: document,
+                    at: BufferPosition(line: 0, column: 0),
+                    trigger: .invoked,
+                    character: nil
+                )
+            }
+        }
+        await store.startServer(of: document)
+        // One start to open the file, one for the click.
+        #expect(servers.starts.withLock { $0 } == 2)
+        #expect(document.languageStatus == .ready("pyright"))
     }
 
     @Test("No restart once the project's servers stop")

@@ -45,6 +45,8 @@ package actor LanguageServerPool: LanguageServerProvider {
     private var configCache: [String: (modified: Date, file: LanguageServerConfigFile?)] = [:]
     /// Grows with every `stopAll`: a start that began before it must not add its server afterwards.
     private var generation = 0
+    /// Servers started so far: the serial of the last one.
+    private var serials = 0
     private static let log = Logger(subsystem: "dev.drakkar", category: "lsp")
 
     /// Makes an empty pool for a repository.
@@ -95,7 +97,8 @@ package actor LanguageServerPool: LanguageServerProvider {
             throw LSPError.notInstalled(spec.notInstalledMessage)
         }
         let environment = locator.serverEnvironment(extra: spec.env)
-        let server = LanguageServer(spec: spec, root: key.root) { [sink] event in sink.yield(event) }
+        serials += 1
+        let server = LanguageServer(spec: spec, root: key.root, serial: serials) { [sink] event in sink.yield(event) }
         let start = Task {
             try await server.start(executable: executable, environment: environment)
             return server

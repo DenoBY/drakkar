@@ -20,9 +20,12 @@ private final class SteppedServers: LanguageServerProvider, Sendable {
         return .available(language: "python", executable: "/opt/homebrew/bin/pyright-langserver")
     }
     func session(forFile path: String, firstLine: String) async throws -> any LanguageServerSession {
-        let session = SteppedSession(during: duringCapabilities.withLock { $0.take() })
-        sessions.withLock { $0.append(session) }
-        return session
+        let during = duringCapabilities.withLock { $0.take() }
+        return sessions.withLock { sessions in
+            let session = SteppedSession(serial: sessions.count + 1, during: during)
+            sessions.append(session)
+            return session
+        }
     }
     func runningSession(forFile path: String, firstLine: String) async -> (any LanguageServerSession)? { nil }
     func markUsed(_ key: LanguageServerKey) async {}
@@ -31,10 +34,12 @@ private final class SteppedServers: LanguageServerProvider, Sendable {
 
 private final class SteppedSession: LanguageServerSession, Sendable {
     let key = LanguageServerKey(language: "python", root: "/")
+    let serial: Int
     let opened = Mutex<[String]>([])
     private let during: Mutex<(@MainActor @Sendable () async -> Void)?>
 
-    init(during: (@MainActor @Sendable () async -> Void)?) {
+    init(serial: Int, during: (@MainActor @Sendable () async -> Void)?) {
+        self.serial = serial
         self.during = Mutex(during)
     }
 
