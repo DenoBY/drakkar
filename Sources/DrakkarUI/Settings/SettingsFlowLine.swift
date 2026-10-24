@@ -144,7 +144,6 @@ struct FlowLineRow: View {
         isWaiting ? Theme.Color.statusWaiting : Theme.Color.textMuted
     }
 
-    /// Why a line that is on does nothing.
     /// Why a line that is on does nothing; `nil` when the switch says it all.
     private var offHelp: String? {
         if case .roleDone = line.kind { return "Its role is off; turn off this line too" }
