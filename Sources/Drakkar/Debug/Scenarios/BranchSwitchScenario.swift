@@ -16,6 +16,7 @@ enum BranchSwitchScenario {
         covers: ScenarioPaths(
             "Sources/DrakkarUI/Git/GitFeature.swift",
             "Sources/DrakkarUI/Git/NewBranchDialog.swift",
+            "Sources/DrakkarUI/Git/CheckoutDialog.swift",
             "Sources/DrakkarUI/Git/GitViews.swift",
             "Sources/DrakkarUI/Git/GitIcon.swift",
             "Sources/DrakkarUI/Components/PopupMenu.swift",
