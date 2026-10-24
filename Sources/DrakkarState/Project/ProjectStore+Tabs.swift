@@ -136,8 +136,8 @@ extension ProjectStore {
                 pane.hasTranscript = true
                 // Known before the await below, so a second resume of it started meanwhile sees this one.
                 pane.sessionID = session
-                app?.resumeSubagentSession(session, in: pane)
             }
+            app?.claudeStarts(in: pane)
             let start = start ?? .new(sessionID: UUID())
             Task { [weak self] in
                 guard let self else { return }
