@@ -287,14 +287,19 @@ package final class ChangeMapView: Surface {
 }
 
 /// Syntax colours of the editor, applied only where the tokens changed after an edit.
+///
+/// The buffer's parse lives on between edits, so each edit re-parses only what it touched.
 struct SyntaxColoring {
     private var tokens: [SyntaxToken] = []
+    private var highlighter: IncrementalHighlighter?
 
     /// Colours `storage` by `language`; `edited` is the range the last edit touched, in the new text.
     mutating func apply(to storage: NSTextStorage, language: SyntaxLanguage?, edited: NSRange?) {
         let text = storage.string
         let length = (text as NSString).length
-        let new = language.map { SyntaxHighlighter.tokens(in: text, language: $0) } ?? []
+        if highlighter?.language != language { highlighter = language.map(IncrementalHighlighter.init) }
+        highlighter?.update(text)
+        let new = highlighter?.tokens ?? []
         let old = tokens
         tokens = new
         let delta = length - previousLength

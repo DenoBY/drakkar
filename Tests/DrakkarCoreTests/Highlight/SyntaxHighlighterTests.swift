@@ -1,19 +1,32 @@
-import DrakkarCore
 import Foundation
 import Testing
 
+@testable import DrakkarCore
+
+/// Token texts with their roles, in order.
+func syntaxSpans(_ text: String, _ path: String) throws -> [String] {
+    let language = try #require(SyntaxLanguage.forPath(path))
+    let source = text as NSString
+    return SyntaxHighlighter.tokens(in: text, language: language).map { token in
+        let range = NSRange(location: token.range.lowerBound, length: token.range.count)
+        return "\(token.role):\(source.substring(with: range))"
+    }
+}
+
 struct SyntaxHighlighterTests {
-    /// Token texts with their roles, in order.
     private func spans(_ text: String, _ path: String) throws -> [String] {
-        let language = try #require(SyntaxLanguage.forPath(path))
-        let source = text as NSString
-        return SyntaxHighlighter.tokens(in: text, language: language).map { token in
-            let range = NSRange(location: token.range.lowerBound, length: token.range.count)
-            return "\(token.role):\(source.substring(with: range))"
+        try syntaxSpans(text, path)
+    }
+
+    @Test("Every language's queries compile against its grammar")
+    func queriesCompile() throws {
+        for language in SyntaxLanguage.all + [.markdownInline] {
+            try language.grammar.compile()
+            #expect(language.grammar.queries != nil, "\(language.name)")
         }
     }
 
-    @Test("Python like the Editor board: def, dunder, self, built-in types, None, kwargs")
+    @Test("Python: def, dunder, self, built-in types, None, kwargs")
     func python() throws {
         let code = """
             class Connection:
@@ -36,18 +49,23 @@ struct SyntaxHighlighterTests {
         )
     }
 
-    @Test("Python string prefixes and triple-quoted strings span lines")
+    @Test("Python: string prefixes, triple-quoted strings span lines, f-string code is code")
     func pythonStrings() throws {
-        let code = "x = f\"{a}\" + rb'\\x00'\ndoc = \"\"\"one\ntwo\"\"\"\n"
-        #expect(try spans(code, "a.py") == ["string:f\"{a}\"", "string:rb'\\x00'", "string:\"\"\"one\ntwo\"\"\""])
+        let code = "x = f\"{a + 1}\" + rb'\\x00'\ndoc = \"\"\"one\ntwo\"\"\"\n"
+        #expect(
+            try spans(code, "a.py") == [
+                "string:f\"", "number:1", "string:\"", "string:rb'\\x00'", "string:\"\"\"one\ntwo\"\"\"",
+            ]
+        )
     }
 
-    @Test("Swift: attributes, nested block comments, ranges and escapes")
+    @Test("Swift: attributes, nested block comments, ranges, escapes and interpolation")
     func swift() throws {
         let code = """
             @MainActor func load<T: Decodable>(_ id: Int) async throws -> T {
                 /* outer /* inner */ still comment */
                 for i in 0..<10 { print("a \\"b\\" \\(i)", 0x1F, 1.5e3) }
+                defer { cache = nil }
                 return self.value
             }
             """
@@ -56,19 +74,20 @@ struct SyntaxHighlighterTests {
                 "keyword:@MainActor", "keyword:func", "function:load", "keyword:Int", "keyword:async",
                 "keyword:throws",
                 "comment:/* outer /* inner */ still comment */",
-                "keyword:for", "keyword:in", "number:0", "number:10", "string:\"a \\\"b\\\" \\(i)\"",
+                "keyword:for", "keyword:in", "number:0", "number:10", "string:\"a \\\"b\\\" \\(", "string:)\"",
                 "number:0x1F", "number:1.5e3",
+                "keyword:defer", "keyword:nil",
                 "keyword:return", "selfReference:self",
             ]
         )
     }
 
-    @Test("Swift: quotes inside an interpolation do not end the string")
+    @Test("Swift: code inside an interpolation is coloured as code, its quotes do not end the string")
     func swiftInterpolation() throws {
         let code = #"let s = "a \(f("x", (1))) b"; return nil"#
         #expect(
             try spans(code, "a.swift") == [
-                "keyword:let", #"string:"a \(f("x", (1))) b""#, "keyword:return", "keyword:nil",
+                "keyword:let", #"string:"a \("#, #"string:"x""#, "number:1", #"string:) b""#, "keyword:nil",
             ]
         )
     }
@@ -85,38 +104,239 @@ struct SyntaxHighlighterTests {
 
     @Test("Rust: a lifetime is not a character literal")
     func rustLifetimes() throws {
-        let code = "fn first<'a>(s: &'a str) -> char { 'x' }"
+        let code = "fn first<'a>(s: &'a str) -> Option<char> { Some('x') }"
         #expect(
-            try spans(code, "lib.rs") == ["keyword:fn", "function:first", "keyword:str", "keyword:char", "string:'x'"]
+            try spans(code, "lib.rs") == [
+                "keyword:fn", "function:first", "keyword:str", "keyword:Option", "keyword:char", "keyword:Some",
+                "string:'x'",
+            ]
         )
     }
 
-    @Test("Shell: `$#` is a variable, ` #` starts a comment")
-    func shellComments() throws {
-        let code = "if [ $# -eq 0 ]; then echo \"none\"; fi # check"
+    @Test("Shell: `$#` is a variable, ` #` starts a comment, a heredoc is a string with code in it")
+    func shell() throws {
+        let code = "if [ $# -eq 0 ]; then echo \"none\"; fi # check\ncat <<EOF\nhi $USER\nEOF\n"
         #expect(
             try spans(code, "run.sh") == [
                 "keyword:if", "number:0", "keyword:then", "string:\"none\"", "keyword:fi", "comment:# check",
+                "string:EOF", "string:hi ", "string:\nEOF",
             ]
         )
     }
 
-    @Test("PHP: $this and magic methods")
+    @Test("PHP: $this, magic methods, attributes, interpolation and heredoc")
     func php() throws {
-        let code = "public function __construct(private $repo) { $this->repo = $repo; }"
+        let code = """
+            <?php
+            #[Route('/a')] function a() {} # done
+            class U { public function __construct(private $repo) { $this->repo = "Hi {$repo->name}"; } }
+            $h = <<<EOT
+            Hello $name
+            EOT;
+            """
         #expect(
             try spans(code, "User.php") == [
-                "keyword:public", "keyword:function", "magic:__construct", "keyword:private", "selfReference:$this",
+                "string:'/a'", "keyword:function", "function:a", "comment:# done",
+                "keyword:class", "keyword:public", "keyword:function", "magic:__construct", "keyword:private",
+                "selfReference:$this", "string:\"Hi {", "string:}\"",
+                "string:<<<EOT\nHello ", "string:\nEOT",
             ]
         )
     }
 
-    @Test("PHP: #[ opens an attribute, # alone a comment")
-    func phpAttributes() throws {
-        let code = "#[Route('/a')] public function a() {} # done"
+    @Test("PHP: the HTML around the code is HTML, with its script in JavaScript")
+    func phpInHTML() throws {
+        let code = "<p class=\"a\"><?php echo $x; ?></p>\n<script>const a = 1;</script>\n"
         #expect(
-            try spans(code, "a.php") == [
-                "string:'/a'", "keyword:public", "keyword:function", "function:a", "comment:# done",
+            try spans(code, "page.php") == [
+                "keyword:p", "parameter:class", "string:\"a\"", "keyword:echo", "keyword:p",
+                "keyword:script", "keyword:const", "number:1", "keyword:script",
+            ]
+        )
+    }
+
+    @Test("JavaScript: template strings span lines, their substitutions are code")
+    func javascriptTemplate() throws {
+        let code = "const s = `a\n${b + \"c\" + 1}`; // end"
+        #expect(
+            try spans(code, "a.js") == [
+                "keyword:const", "string:`a\n", "string:\"c\"", "number:1", "string:`", "comment:// end",
+            ]
+        )
+    }
+
+    @Test("JSX: tags, attributes and expressions")
+    func jsx() throws {
+        let code = #"const el = <div className="x" onClick={() => go(1)}>Hi {this.name}</div>;"#
+        #expect(
+            try spans(code, "App.jsx") == [
+                "keyword:const", "keyword:div", "parameter:className", "string:\"x\"", "parameter:onClick",
+                "number:1", "selfReference:this", "keyword:div",
+            ]
+        )
+    }
+
+    @Test("TypeScript and TSX: predefined types, type keywords, JSX only in TSX")
+    func typescript() throws {
+        #expect(
+            try spans("function parse(v: unknown): v is string { return true as any }", "a.ts") == [
+                "keyword:function", "function:parse", "keyword:unknown", "keyword:is", "keyword:string",
+                "keyword:return", "keyword:true", "keyword:as", "keyword:any",
+            ]
+        )
+        #expect(
+            try spans(#"const App = (): JSX.Element => <main id="a">{1 as number}</main>;"#, "App.tsx") == [
+                "keyword:const", "function:App", "keyword:main", "parameter:id", "string:\"a\"", "number:1",
+                "keyword:as", "keyword:number", "keyword:main",
+            ]
+        )
+    }
+
+    @Test("Ruby: method names, self, symbols stay plain, heredoc with interpolation")
+    func ruby() throws {
+        let code = "def greet(name) # c\n  self.x = nil\n  <<~EOS\n    Hi #{name}\n  EOS\nend\n"
+        #expect(
+            try spans(code, "a.rb") == [
+                "keyword:def", "function:greet", "comment:# c", "selfReference:self", "keyword:nil",
+                "string:<<~EOS\n    Hi ", "string:\n  EOS", "keyword:end",
+            ]
+        )
+    }
+
+    @Test("Java: methods, primitive types, text blocks")
+    func java() throws {
+        let code = "public static void main(String[] args) { var b = true; String s = \"\"\"\n  x\"\"\"; } // c"
+        #expect(
+            try spans(code, "Main.java") == [
+                "keyword:public", "keyword:static", "keyword:void", "function:main", "keyword:var", "keyword:true",
+                "string:\"\"\"\n  x\"\"\"", "comment:// c",
+            ]
+        )
+    }
+
+    @Test("Kotlin: generic functions, named arguments, string templates")
+    func kotlin() throws {
+        let code = "fun <T> String.parse(value: T) = call(name = \"a ${value}\")"
+        #expect(
+            try spans(code, "a.kt") == [
+                "keyword:fun", "keyword:String", "function:parse", "parameter:name", "string:\"a ${", "string:}\"",
+            ]
+        )
+    }
+
+    @Test("C and C++ are separate: C++ keywords and this only in C++")
+    func cAndCpp() throws {
+        #expect(
+            try spans("#include <stdio.h>\nstatic int add(int a) { return NULL; } /* c */", "a.c") == [
+                "keyword:#include", "string:<stdio.h>", "keyword:static", "keyword:int", "function:add",
+                "keyword:int", "keyword:return", "keyword:NULL", "comment:/* c */",
+            ]
+        )
+        #expect(
+            try spans("class Box { public: int get() const { return this->v; } };", "box.cpp") == [
+                "keyword:class", "keyword:public", "keyword:int", "function:get", "keyword:const", "keyword:return",
+                "selfReference:this",
+            ]
+        )
+    }
+
+    @Test("C#: methods, predefined types, interpolated strings")
+    func csharp() throws {
+        let code = "public async Task<int> Load(int id) { var s = $\"Hi {id}\"; return this.n ?? null; }"
+        #expect(
+            try spans(code, "a.cs") == [
+                "keyword:public", "keyword:async", "keyword:int", "function:Load", "keyword:int", "keyword:var",
+                "string:$\"Hi ", "string:\"", "keyword:return", "selfReference:this", "keyword:null",
+            ]
+        )
+    }
+
+    @Test("Lua: functions, self, long strings and comments")
+    func lua() throws {
+        let code = "function M:run(self) return nil end --[[ c ]] local s = [[x]]"
+        #expect(
+            try spans(code, "a.lua") == [
+                "keyword:function", "function:run", "selfReference:self", "keyword:return", "keyword:nil",
+                "keyword:end", "comment:--[[ c ]]", "keyword:local", "string:[[x]]",
+            ]
+        )
+    }
+
+    @Test("SQL: keywords in any case, literals, both comment styles")
+    func sql() throws {
+        let code = "select id FROM t WHERE n > 18 AND s = 'a' -- c\n/* b */"
+        #expect(
+            try spans(code, "q.sql") == [
+                "keyword:select", "keyword:FROM", "keyword:WHERE", "number:18", "keyword:AND", "string:'a'",
+                "comment:-- c", "comment:/* b */",
+            ]
+        )
+    }
+
+    @Test("JSON, YAML and TOML: strings, numbers, constants, comments")
+    func data() throws {
+        #expect(
+            try spans(#"{"a": [1, 2.5, true, null]}"#, "a.json") == [
+                "string:\"a\"", "number:1", "number:2.5", "keyword:true", "keyword:null",
+            ]
+        )
+        #expect(
+            try spans("# c\nkey: value\nq: \"x\"\nn: 12\nf: true\n", "a.yml") == [
+                "comment:# c", "string:\"x\"", "number:12", "keyword:true",
+            ]
+        )
+        #expect(
+            try spans("# c\n[server]\nhost = \"x\"\nport = 8080\non = true\n", "a.toml") == [
+                "comment:# c", "string:\"x\"", "number:8080", "keyword:true",
+            ]
+        )
+    }
+
+    @Test("HTML: tags, attributes, comments, style and script in their languages")
+    func html() throws {
+        let code = "<p class=\"a\"><!-- c --></p><style>a { color: red; }</style><script>let x = `t`;</script>"
+        #expect(
+            try spans(code, "index.html") == [
+                "keyword:p", "parameter:class", "string:\"a\"", "comment:<!-- c -->", "keyword:p",
+                "keyword:style", "function:a", "parameter:color", "keyword:style",
+                "keyword:script", "keyword:let", "string:`t`", "keyword:script",
+            ]
+        )
+    }
+
+    @Test("CSS: selectors, properties, values, at-rules")
+    func css() throws {
+        let code = "/* c */ @media (max-width: 600px) { .a:hover { margin: 0 !important; content: \"x\"; } }"
+        #expect(
+            try spans(code, "a.css") == [
+                "comment:/* c */", "keyword:@media", "parameter:max-width", "number:600px", "function:.a",
+                "function:hover", "parameter:margin", "number:0", "keyword:!important", "parameter:content",
+                "string:\"x\"",
+            ]
+        )
+    }
+
+    @Test("Markdown: headings, inline code and links, fenced code in its own language")
+    func markdown() throws {
+        let code = """
+            # Title `x`
+
+            See [docs](http://a.b) and `code`.
+
+            ```py
+            def f(): return "s"
+            ```
+
+            > ```js
+            > const a = 1
+            > ```
+            """
+        #expect(
+            try spans(code, "README.md") == [
+                "keyword:# Title ", "comment:`", "string:x", "comment:`", "keyword:\n",
+                "string:http://a.b", "comment:`", "string:code", "comment:`",
+                "comment:```py", "keyword:def", "function:f", "keyword:return", "string:\"s\"", "comment:```",
+                "keyword:> ", "comment:```js", "keyword:> const", "number:1", "keyword:> ", "comment:```",
             ]
         )
     }
@@ -128,28 +348,15 @@ struct SyntaxHighlighterTests {
         #expect(SyntaxHighlighter.tokens(in: text, language: language).isEmpty)
     }
 
-    @Test("JavaScript template strings span lines")
-    func javascriptTemplate() throws {
-        let code = "const s = `a\n${b}`; // end"
-        #expect(try spans(code, "a.js") == ["keyword:const", "string:`a\n${b}`", "comment:// end"])
-    }
-
-    @Test("Kotlin: generic functions and named arguments")
-    func kotlin() throws {
-        let code = "fun <T> String.parse(value: T) = call(name = value)"
-        let found = try spans(code, "a.kt")
-        #expect(found == ["keyword:fun", "keyword:String", "function:parse", "parameter:name"])
-    }
-
-    @Test("An unterminated string stops at the end of its line")
+    @Test("An unterminated string does not colour the rest of the file")
     func unterminated() throws {
-        #expect(try spans("x = 'open\ny = 2", "a.py") == ["string:'open", "number:2"])
+        #expect(try spans("x = 'open\ny = 2", "a.py").contains("number:2"))
     }
 
     @Test("Offsets are UTF-16 units")
     func utf16Offsets() throws {
         let language = try #require(SyntaxLanguage.forPath("a.py"))
-        let tokens = SyntaxHighlighter.tokens(in: "s = '👋' # x", language: language)
+        let tokens = SyntaxHighlighter.tokens(in: "s = '\u{1F44B}' # x", language: language)
         #expect(tokens.map(\.range) == [4..<8, 9..<12])
     }
 
@@ -157,9 +364,18 @@ struct SyntaxHighlighterTests {
     func lookup() {
         #expect(SyntaxLanguage.forPath("index.blade.php")?.name == "php")
         #expect(SyntaxLanguage.forPath("Package.swift")?.name == "swift")
+        #expect(SyntaxLanguage.forPath("a.h")?.name == "c")
+        #expect(SyntaxLanguage.forPath("a.hpp")?.name == "cpp")
+        #expect(SyntaxLanguage.forPath("App.tsx")?.name == "tsx")
+        #expect(SyntaxLanguage.forPath("App.jsx")?.name == "javascript")
+        #expect(SyntaxLanguage.forPath("README.md")?.name == "markdown")
         #expect(SyntaxLanguage.forPath("README") == nil)
         #expect(SyntaxLanguage.forFenceTag("py")?.name == "python")
         #expect(SyntaxLanguage.forFenceTag("bash")?.name == "shell")
+        #expect(SyntaxLanguage.forFenceTag("ts")?.name == "typescript")
+        #expect(SyntaxLanguage.forFenceTag("C++")?.name == "cpp")
+        #expect(SyntaxLanguage.forFenceTag("yml")?.name == "yaml")
+        #expect(SyntaxLanguage.forFenceTag("markdown_inline") == nil)
         #expect(SyntaxLanguage.forFenceTag("brainfuck") == nil)
     }
 

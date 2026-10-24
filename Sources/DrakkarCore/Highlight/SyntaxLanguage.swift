@@ -1,68 +1,40 @@
 import Foundation
+import SwiftTreeSitter
+import Synchronization
+import TreeSitterBash
+import TreeSitterC
+import TreeSitterCPP
+import TreeSitterCSS
+import TreeSitterCSharp
+import TreeSitterGo
+import TreeSitterHTML
+import TreeSitterJSON
+import TreeSitterJava
+import TreeSitterJavaScript
+import TreeSitterKotlin
+import TreeSitterLua
+import TreeSitterMarkdown
+import TreeSitterMarkdownInline
+import TreeSitterPHP
+import TreeSitterPython
+import TreeSitterRuby
+import TreeSitterRust
+import TreeSitterSql
+import TreeSitterSwift
+import TreeSitterTOML
+import TreeSitterTSX
+import TreeSitterTypeScript
+import TreeSitterYAML
 
-/// Lexical rules of one language for `SyntaxHighlighter`.
+/// A language Drakkar colours: its tree-sitter grammar and the queries that map its syntax onto
+/// ``SyntaxRole``s.
 package struct SyntaxLanguage: Sendable, Hashable {
-    /// How dunder-like names are coloured.
-    package enum MagicNames: Sendable, Hashable {
-        case none
-        /// `__init__`: double underscores on both sides (Python).
-        case dunder
-        /// `__construct`, `__DIR__`: a double-underscore prefix (PHP).
-        case doubleUnderscorePrefix
-    }
-
-    /// A string delimiter pair.
-    package struct StringRule: Sendable, Hashable {
-        var open: [UInt16]
-        var close: [UInt16]
-        /// Backslash escapes the next character.
-        var escapes: Bool
-        var multiline: Bool
-        /// Opens code inside the string up to the matching `)`, Swift's `\(`; its quotes do not end the string.
-        var interpolation: [UInt16]?
-
-        package init(
-            _ open: String,
-            _ close: String? = nil,
-            escapes: Bool = true,
-            multiline: Bool = false,
-            interpolation: String? = nil
-        ) {
-            self.open = Array(open.utf16)
-            self.close = Array((close ?? open).utf16)
-            self.escapes = escapes
-            self.multiline = multiline
-            self.interpolation = interpolation.map { Array($0.utf16) }
-        }
-    }
-
-    package var name: String
+    package let name: String
     /// File name suffixes, lower-case, `.blade.php` style compounds allowed.
-    package var extensions: [String]
-    var lineComments: [[UInt16]] = []
-    var blockComments: [(open: [UInt16], close: [UInt16])] = []
-    var nestedBlockComments = false
-    /// Longer delimiters first: `"""` must be tried before `"`.
-    var strings: [StringRule] = []
-    /// Identifiers right before a quote that belong to the string: Python `f"…"`, Rust `b"…"`.
-    var stringPrefixes: Set<String> = []
-    var keywords: Set<String> = []
-    var caseInsensitiveKeywords = false
-    /// Keywords after which the next name is a function being defined.
-    var functionKeywords: Set<String> = []
-    var selfWords: Set<String> = []
-    var magic: MagicNames = .none
-    /// Calls take `name=value` arguments (Python, Kotlin).
-    var namedArguments = false
-    /// Characters that start a word besides letters: `$` for PHP variables, `@` for Swift attributes.
-    var identifierPrefixes: Set<UInt16> = []
-    /// Word prefixes that make the word a keyword: Swift `@MainActor`, `#if`.
-    var attributePrefixes: Set<UInt16> = []
-    var hashCommentNeedsSpace = false
-    var singleQuoteCharacters = false
-    var receiverBeforeFunctionName = false
-    /// `#[` opens an attribute, not a `#` comment: PHP 8's `#[Route('/')]`.
-    var hashBracketIsAttribute = false
+    package let extensions: [String]
+    /// Info strings of fenced code blocks that mean this language besides its name: `py`, `sh`.
+    let fenceAliases: [String]
+    let grammar: Grammar
 
     package static func == (lhs: SyntaxLanguage, rhs: SyntaxLanguage) -> Bool {
         lhs.name == rhs.name
@@ -87,358 +59,291 @@ package struct SyntaxLanguage: Sendable, Hashable {
     /// Finds the language of a fenced Markdown code block by its info string: `python`, `ts`, `sh`.
     package static func forFenceTag(_ tag: String) -> SyntaxLanguage? {
         let key = tag.lowercased()
-        let aliases = [
-            "py": "python", "js": "javascript", "jsx": "javascript", "ts": "typescript", "tsx": "typescript",
-            "rs": "rust", "rb": "ruby", "kt": "kotlin", "c++": "c", "cpp": "c", "objc": "c", "sh": "shell",
-            "bash": "shell", "zsh": "shell", "yml": "yaml", "golang": "go",
-        ]
-        let name = aliases[key] ?? key
-        return all.first { $0.name == name }
+        return all.first { $0.name == key || $0.fenceAliases.contains(key) }
     }
 
-    /// Every language the highlighter knows.
+    /// Every language a file or a fenced code block can be coloured as.
     package static let all: [SyntaxLanguage] = [
-        python, swift, javascript, typescript, go, rust, php, ruby, java, kotlin, c, csharp, shell, lua, sql,
-        json, yaml, toml,
+        python, swift, javascript, typescript, tsx, go, rust, php, ruby, java, kotlin, c, cpp, csharp, shell, lua,
+        sql, json, yaml, toml, html, css, markdown,
     ]
+}
+
+/// A tree-sitter grammar with the queries that colour it, compiled on first use.
+final class Grammar: Sendable {
+    let language: Language
+    private let highlightSource: String
+    private let injectionSource: String?
+    private let compiled = LazyQueries()
+
+    init(_ language: OpaquePointer, highlights: String, injections: String? = nil) {
+        self.language = Language(language)
+        highlightSource = highlights
+        injectionSource = injections
+    }
+
+    /// The compiled queries; `nil` when a query does not fit the grammar, which the tests rule out.
+    var queries: GrammarQueries? {
+        compiled.value {
+            guard let highlights = try? Query(language: language, data: Data(highlightSource.utf8)) else {
+                return nil
+            }
+            var injections: Query?
+            if let injectionSource {
+                guard let query = try? Query(language: language, data: Data(injectionSource.utf8)) else { return nil }
+                injections = query
+            }
+            return GrammarQueries(highlights: highlights, injections: injections)
+        }
+    }
+
+    /// Compiles the queries and throws the first error, for tests.
+    func compile() throws {
+        _ = try Query(language: language, data: Data(highlightSource.utf8))
+        if let injectionSource { _ = try Query(language: language, data: Data(injectionSource.utf8)) }
+    }
+}
+
+/// The compiled queries of a grammar, with each highlight capture resolved to what it paints.
+struct GrammarQueries: Sendable {
+    let highlights: Query
+    let injections: Query?
+    /// By capture index: the role a capture paints, `.some(nil)` for one that clears colour back to
+    /// plain, `nil` for a helper capture that only predicates read.
+    let paints: [SyntaxRole??]
+    /// Some injection parses all its matches as one document, so an edit anywhere can recolour it all.
+    let combinesInjections: Bool
+
+    init(highlights: Query, injections: Query?) {
+        self.highlights = highlights
+        self.injections = injections
+        combinesInjections =
+            injections.map { query in
+                (0..<query.patternCount).contains { pattern in
+                    query.predicates(for: pattern).contains { predicate in
+                        if case .set(nil, "injection.combined", _) = predicate { true } else { false }
+                    }
+                }
+            } ?? false
+        paints = (0..<highlights.captureCount).map { index in
+            highlights.captureName(for: index).flatMap(Self.paint(forCapture:))
+        }
+    }
+
+    private static func paint(forCapture name: String) -> SyntaxRole?? {
+        switch name {
+        case "keyword": .some(.keyword)
+        case "function": .some(.function)
+        case "string": .some(.string)
+        case "number": .some(.number)
+        case "self": .some(.selfReference)
+        case "parameter": .some(.parameter)
+        case "magic": .some(.magic)
+        case "comment": .some(.comment)
+        case "plain": .some(nil)
+        default: nil
+        }
+    }
+}
+
+/// Queries compiled once, on whichever thread asks first.
+private final class LazyQueries: Sendable {
+    private let state = Mutex<(done: Bool, queries: GrammarQueries?)>((false, nil))
+
+    func value(_ make: () -> GrammarQueries?) -> GrammarQueries? {
+        state.withLock { state in
+            if !state.done { state = (true, make()) }
+            return state.queries
+        }
+    }
 }
 
 // MARK: - Languages
 
 extension SyntaxLanguage {
-    private static func words(_ list: String) -> Set<String> {
-        Set(list.split(whereSeparator: \.isWhitespace).map(String.init))
+    private init(
+        _ name: String,
+        _ extensions: [String],
+        aliases: [String] = [],
+        grammar: OpaquePointer,
+        highlights: String,
+        injections: String? = nil
+    ) {
+        self.name = name
+        self.extensions = extensions
+        fenceAliases = aliases
+        self.grammar = Grammar(grammar, highlights: highlights, injections: injections)
     }
 
-    private static let cStyleComments = (line: [Array("//".utf16)], block: [(Array("/*".utf16), Array("*/".utf16))])
-    private static let hash = [Array("#".utf16)]
-    private static let doubleAndSingle = [StringRule("\""), StringRule("'")]
-
-    private static let python = SyntaxLanguage(
-        name: "python",
-        extensions: [".py", ".pyi", ".pyw"],
-        lineComments: hash,
-        strings: [
-            StringRule("\"\"\"", multiline: true), StringRule("'''", multiline: true), StringRule("\""),
-            StringRule("'"),
-        ],
-        stringPrefixes: words("f r b u rb br fr rf"),
-        keywords: words(
-            """
-            and as assert async await break class continue def del elif else except finally for from global if
-            import in is lambda nonlocal not or pass raise return try while with yield match case type
-            None True False int float str bool bytes dict list set tuple object complex frozenset
-            """
-        ),
-        functionKeywords: ["def"],
-        selfWords: ["self", "cls"],
-        magic: .dunder,
-        namedArguments: true
+    static let python = SyntaxLanguage(
+        "python",
+        [".py", ".pyi", ".pyw"],
+        aliases: ["py"],
+        grammar: tree_sitter_python(),
+        highlights: SyntaxQueries.python
+    )
+    static let swift = SyntaxLanguage(
+        "swift",
+        [".swift"],
+        grammar: tree_sitter_swift(),
+        highlights: SyntaxQueries.swift
+    )
+    static let javascript = SyntaxLanguage(
+        "javascript",
+        [".js", ".jsx", ".mjs", ".cjs"],
+        aliases: ["js", "jsx", "mjs", "cjs", "node"],
+        grammar: tree_sitter_javascript(),
+        highlights: SyntaxQueries.javascript
+    )
+    static let typescript = SyntaxLanguage(
+        "typescript",
+        [".ts", ".mts", ".cts"],
+        aliases: ["ts", "mts", "cts"],
+        grammar: tree_sitter_typescript(),
+        highlights: SyntaxQueries.typescript
+    )
+    static let tsx = SyntaxLanguage(
+        "tsx",
+        [".tsx"],
+        grammar: tree_sitter_tsx(),
+        highlights: SyntaxQueries.tsx
+    )
+    static let go = SyntaxLanguage(
+        "go",
+        [".go"],
+        aliases: ["golang"],
+        grammar: tree_sitter_go(),
+        highlights: SyntaxQueries.go
+    )
+    static let rust = SyntaxLanguage(
+        "rust",
+        [".rs"],
+        aliases: ["rs"],
+        grammar: tree_sitter_rust(),
+        highlights: SyntaxQueries.rust
+    )
+    static let php = SyntaxLanguage(
+        "php",
+        [".php", ".phtml", ".blade.php"],
+        grammar: tree_sitter_php(),
+        highlights: SyntaxQueries.php,
+        injections: SyntaxQueries.phpInjections
+    )
+    static let ruby = SyntaxLanguage(
+        "ruby",
+        [".rb", ".rake", ".gemspec"],
+        aliases: ["rb"],
+        grammar: tree_sitter_ruby(),
+        highlights: SyntaxQueries.ruby
+    )
+    static let java = SyntaxLanguage(
+        "java",
+        [".java"],
+        grammar: tree_sitter_java(),
+        highlights: SyntaxQueries.java
+    )
+    static let kotlin = SyntaxLanguage(
+        "kotlin",
+        [".kt", ".kts"],
+        aliases: ["kt", "kts"],
+        grammar: tree_sitter_kotlin(),
+        highlights: SyntaxQueries.kotlin
+    )
+    static let c = SyntaxLanguage(
+        "c",
+        [".c", ".h", ".m"],
+        aliases: ["h", "objc"],
+        grammar: tree_sitter_c(),
+        highlights: SyntaxQueries.c
+    )
+    static let cpp = SyntaxLanguage(
+        "cpp",
+        [".cc", ".cpp", ".cxx", ".c++", ".hpp", ".hh", ".hxx", ".h++", ".ipp", ".mm"],
+        aliases: ["c++", "cc", "cxx", "hpp", "objc++", "objective-c++"],
+        grammar: tree_sitter_cpp(),
+        highlights: SyntaxQueries.cpp
+    )
+    static let csharp = SyntaxLanguage(
+        "csharp",
+        [".cs"],
+        aliases: ["cs", "c#"],
+        grammar: tree_sitter_c_sharp(),
+        highlights: SyntaxQueries.csharp
+    )
+    static let shell = SyntaxLanguage(
+        "shell",
+        [".sh", ".bash", ".zsh"],
+        aliases: ["sh", "bash", "zsh", "shellscript"],
+        grammar: tree_sitter_bash(),
+        highlights: SyntaxQueries.shell
+    )
+    static let lua = SyntaxLanguage(
+        "lua",
+        [".lua"],
+        grammar: tree_sitter_lua(),
+        highlights: SyntaxQueries.lua
+    )
+    static let sql = SyntaxLanguage(
+        "sql",
+        [".sql"],
+        aliases: ["mysql", "postgresql", "psql", "sqlite"],
+        grammar: tree_sitter_sql(),
+        highlights: SyntaxQueries.sql
+    )
+    static let json = SyntaxLanguage(
+        "json",
+        [".json", ".jsonc", ".json5"],
+        aliases: ["jsonc", "json5"],
+        grammar: tree_sitter_json(),
+        highlights: SyntaxQueries.json
+    )
+    static let yaml = SyntaxLanguage(
+        "yaml",
+        [".yaml", ".yml"],
+        aliases: ["yml"],
+        grammar: tree_sitter_yaml(),
+        highlights: SyntaxQueries.yaml
+    )
+    static let toml = SyntaxLanguage(
+        "toml",
+        [".toml"],
+        grammar: tree_sitter_toml(),
+        highlights: SyntaxQueries.toml
+    )
+    static let html = SyntaxLanguage(
+        "html",
+        [".html", ".htm", ".xhtml"],
+        aliases: ["htm", "xhtml"],
+        grammar: tree_sitter_html(),
+        highlights: SyntaxQueries.html,
+        injections: SyntaxQueries.htmlInjections
+    )
+    static let css = SyntaxLanguage(
+        "css",
+        [".css"],
+        grammar: tree_sitter_css(),
+        highlights: SyntaxQueries.css
+    )
+    static let markdown = SyntaxLanguage(
+        "markdown",
+        [".md", ".markdown"],
+        aliases: ["md"],
+        grammar: tree_sitter_markdown(),
+        highlights: SyntaxQueries.markdown,
+        injections: SyntaxQueries.markdownInjections
+    )
+    /// Paragraph text of Markdown: emphasis, code spans, links.
+    ///
+    /// Only Markdown injects it; no file or fence tag names it.
+    static let markdownInline = SyntaxLanguage(
+        "markdown_inline",
+        [],
+        grammar: tree_sitter_markdown_inline(),
+        highlights: SyntaxQueries.markdownInline
     )
 
-    private static let swift = SyntaxLanguage(
-        name: "swift",
-        extensions: [".swift"],
-        lineComments: cStyleComments.line,
-        blockComments: cStyleComments.block,
-        nestedBlockComments: true,
-        strings: [
-            StringRule("\"\"\"", multiline: true, interpolation: "\\("), StringRule("\"", interpolation: "\\("),
-        ],
-        keywords: words(
-            """
-            associatedtype actor async await break case catch class continue default defer deinit do else enum
-            extension fallthrough false fileprivate final for func guard if import in indirect init inout internal
-            is let mutating nil nonisolated nonmutating open operator override package private protocol public
-            repeat rethrows return some any static struct subscript super switch throw throws true try typealias
-            var weak where while unowned lazy convenience required dynamic consuming borrowing sending
-            get set willSet didSet
-            Int Int8 Int16 Int32 Int64 UInt UInt8 UInt16 UInt32 UInt64 Double Float Bool String Character Void
-            Never Any AnyObject
-            """
-        ),
-        functionKeywords: ["func"],
-        selfWords: ["self", "Self"],
-        identifierPrefixes: [UInt16(ascii: "@"), UInt16(ascii: "#")],
-        attributePrefixes: [UInt16(ascii: "@"), UInt16(ascii: "#")]
-    )
-
-    private static let javascriptKeywords = words(
-        """
-        async await break case catch class const continue debugger default delete do else export extends
-        finally for from function if import in instanceof let new of return static super switch throw try
-        typeof var void while with yield get set true false null undefined NaN Infinity
-        """
-    )
-
-    private static let javascript = SyntaxLanguage(
-        name: "javascript",
-        extensions: [".js", ".jsx", ".mjs", ".cjs"],
-        lineComments: cStyleComments.line,
-        blockComments: cStyleComments.block,
-        strings: [StringRule("`", multiline: true), StringRule("\""), StringRule("'")],
-        keywords: javascriptKeywords,
-        functionKeywords: ["function"],
-        selfWords: ["this"],
-        identifierPrefixes: [UInt16(ascii: "$")]
-    )
-
-    private static let typescript = SyntaxLanguage(
-        name: "typescript",
-        extensions: [".ts", ".tsx", ".mts", ".cts"],
-        lineComments: cStyleComments.line,
-        blockComments: cStyleComments.block,
-        strings: [StringRule("`", multiline: true), StringRule("\""), StringRule("'")],
-        keywords: javascriptKeywords.union(
-            words(
-                """
-                abstract any as asserts boolean declare enum implements infer interface is keyof module namespace
-                never number object private protected public readonly satisfies string symbol type unique unknown
-                override
-                """
-            )
-        ),
-        functionKeywords: ["function"],
-        selfWords: ["this"],
-        identifierPrefixes: [UInt16(ascii: "$")]
-    )
-
-    private static let go = SyntaxLanguage(
-        name: "go",
-        extensions: [".go"],
-        lineComments: cStyleComments.line,
-        blockComments: cStyleComments.block,
-        strings: [StringRule("`", escapes: false, multiline: true), StringRule("\""), StringRule("'")],
-        keywords: words(
-            """
-            break case chan const continue default defer else fallthrough for func go goto if import interface
-            map package range return select struct switch type var true false nil iota
-            bool byte complex64 complex128 error float32 float64 int int8 int16 int32 int64 rune string uint
-            uint8 uint16 uint32 uint64 uintptr any
-            """
-        ),
-        functionKeywords: ["func"],
-        receiverBeforeFunctionName: true
-    )
-
-    private static let rust = SyntaxLanguage(
-        name: "rust",
-        extensions: [".rs"],
-        lineComments: cStyleComments.line,
-        blockComments: cStyleComments.block,
-        nestedBlockComments: true,
-        strings: [StringRule("\"", multiline: true)],
-        stringPrefixes: words("b r br"),
-        keywords: words(
-            """
-            as async await break const continue crate dyn else enum extern false fn for if impl in let loop match
-            mod move mut pub ref return static struct super trait true type unsafe use where while
-            bool char f32 f64 i8 i16 i32 i64 i128 isize str u8 u16 u32 u64 u128 usize String Option Result
-            Some None Ok Err Vec Box
-            """
-        ),
-        functionKeywords: ["fn"],
-        selfWords: ["self", "Self"],
-        singleQuoteCharacters: true
-    )
-
-    private static let php = SyntaxLanguage(
-        name: "php",
-        extensions: [".php", ".phtml", ".blade.php"],
-        lineComments: cStyleComments.line + hash,
-        blockComments: cStyleComments.block,
-        strings: doubleAndSingle,
-        keywords: words(
-            """
-            abstract and array as break callable case catch class clone const continue declare default do echo
-            else elseif empty enddeclare endfor endforeach endif endswitch endwhile enum extends final finally fn
-            for foreach function global goto if implements include include_once instanceof insteadof interface
-            isset list match namespace new or print private protected public readonly require require_once
-            return static switch throw trait try unset use var while xor yield true false null
-            int float string bool void mixed never object iterable self parent
-            TRUE FALSE NULL
-            """
-        ),
-        functionKeywords: ["function"],
-        selfWords: ["$this"],
-        magic: .doubleUnderscorePrefix,
-        identifierPrefixes: [UInt16(ascii: "$")],
-        hashBracketIsAttribute: true
-    )
-
-    private static let ruby = SyntaxLanguage(
-        name: "ruby",
-        extensions: [".rb", ".rake", ".gemspec"],
-        lineComments: hash,
-        strings: doubleAndSingle,
-        keywords: words(
-            """
-            alias and begin break case class def defined? do else elsif end ensure false for if in module next nil
-            not or redo rescue retry return super then true undef unless until when while yield
-            attr_reader attr_writer attr_accessor require require_relative private protected public
-            """
-        ),
-        functionKeywords: ["def"],
-        selfWords: ["self"]
-    )
-
-    private static let java = SyntaxLanguage(
-        name: "java",
-        extensions: [".java"],
-        lineComments: cStyleComments.line,
-        blockComments: cStyleComments.block,
-        strings: [StringRule("\"\"\"", multiline: true), StringRule("\""), StringRule("'")],
-        keywords: words(
-            """
-            abstract assert boolean break byte case catch char class const continue default do double else enum
-            extends final finally float for goto if implements import instanceof int interface long native new
-            package private protected public return short static strictfp super switch synchronized throw
-            throws transient try void volatile while var record sealed permits yield true false null
-            """
-        ),
-        selfWords: ["this"]
-    )
-
-    // Soft keywords that are common identifiers (`value`, `data`, `field`, `get`) are left out:
-    // telling them apart needs a parser.
-    private static let kotlin = SyntaxLanguage(
-        name: "kotlin",
-        extensions: [".kt", ".kts"],
-        lineComments: cStyleComments.line,
-        blockComments: cStyleComments.block,
-        nestedBlockComments: true,
-        strings: [StringRule("\"\"\"", escapes: false, multiline: true), StringRule("\""), StringRule("'")],
-        keywords: words(
-            """
-            as break class continue do else false for fun if in interface is null object package return super
-            throw true try typealias typeof val var when while catch constructor finally import init where
-            abstract annotation companion const crossinline enum expect external final infix inline inner
-            internal lateinit noinline open operator out override private protected public reified sealed
-            suspend tailrec vararg
-            Int Long Short Byte Double Float Boolean Char String Unit Any Nothing
-            """
-        ),
-        functionKeywords: ["fun"],
-        selfWords: ["this"],
-        namedArguments: true
-    )
-
-    private static let c = SyntaxLanguage(
-        name: "c",
-        extensions: [".c", ".h", ".cc", ".cpp", ".hpp", ".cxx", ".hh", ".m", ".mm"],
-        lineComments: cStyleComments.line,
-        blockComments: cStyleComments.block,
-        strings: [StringRule("\""), StringRule("'")],
-        keywords: words(
-            """
-            auto break case char const continue default do double else enum extern float for goto if inline int
-            long register restrict return short signed sizeof static struct switch typedef union unsigned void
-            volatile while bool true false NULL nullptr class namespace template typename public private protected
-            virtual override final new delete using operator friend explicit constexpr noexcept static_cast
-            dynamic_cast reinterpret_cast const_cast try catch throw decltype mutable this
-            @interface @implementation @end @property @class @protocol self nil YES NO
-            """
-        ),
-        selfWords: ["this", "self"],
-        identifierPrefixes: [UInt16(ascii: "#"), UInt16(ascii: "@")],
-        attributePrefixes: [UInt16(ascii: "#"), UInt16(ascii: "@")]
-    )
-
-    private static let csharp = SyntaxLanguage(
-        name: "csharp",
-        extensions: [".cs"],
-        lineComments: cStyleComments.line,
-        blockComments: cStyleComments.block,
-        strings: [StringRule("\""), StringRule("'")],
-        keywords: words(
-            """
-            abstract as base bool break byte case catch char checked class const continue decimal default delegate
-            do double else enum event explicit extern false finally fixed float for foreach goto if implicit in int
-            interface internal is lock long namespace new null object operator out override params private
-            protected public readonly ref return sbyte sealed short sizeof stackalloc static string struct switch
-            throw true try typeof uint ulong unchecked unsafe ushort using virtual void volatile while var async
-            await record get set init
-            """
-        ),
-        selfWords: ["this"]
-    )
-
-    private static let shell = SyntaxLanguage(
-        name: "shell",
-        extensions: [".sh", ".bash", ".zsh"],
-        lineComments: hash,
-        strings: [StringRule("\""), StringRule("'", escapes: false, multiline: true)],
-        keywords: words(
-            """
-            if then else elif fi for while until do done case esac in function select time return break continue
-            local export readonly declare set unset shift exit source alias true false
-            """
-        ),
-        functionKeywords: ["function"],
-        identifierPrefixes: [UInt16(ascii: "$")],
-        hashCommentNeedsSpace: true
-    )
-
-    private static let lua = SyntaxLanguage(
-        name: "lua",
-        extensions: [".lua"],
-        lineComments: [Array("--".utf16)],
-        blockComments: [(Array("--[[".utf16), Array("]]".utf16))],
-        strings: [StringRule("[[", "]]", escapes: false, multiline: true), StringRule("\""), StringRule("'")],
-        keywords: words(
-            """
-            and break do else elseif end false for function goto if in local nil not or repeat return then true
-            until while
-            """
-        ),
-        functionKeywords: ["function"],
-        selfWords: ["self"]
-    )
-
-    private static let sql = SyntaxLanguage(
-        name: "sql",
-        extensions: [".sql"],
-        lineComments: [Array("--".utf16)],
-        blockComments: cStyleComments.block,
-        strings: [StringRule("'", escapes: false), StringRule("\"", escapes: false)],
-        keywords: words(
-            """
-            select from where and or not insert into values update set delete create table alter drop index view
-            join left right inner outer full cross on as group by order having limit offset union all distinct
-            case when then else end null is in like between exists primary key foreign references default
-            constraint unique check begin commit rollback transaction returning with recursive asc desc true false
-            int integer bigint smallint text varchar char boolean date timestamp numeric decimal real serial
-            """
-        ),
-        caseInsensitiveKeywords: true
-    )
-
-    private static let json = SyntaxLanguage(
-        name: "json",
-        extensions: [".json", ".jsonc", ".json5"],
-        lineComments: cStyleComments.line,
-        blockComments: cStyleComments.block,
-        strings: [StringRule("\"")],
-        keywords: ["true", "false", "null"]
-    )
-
-    private static let yaml = SyntaxLanguage(
-        name: "yaml",
-        extensions: [".yaml", ".yml"],
-        lineComments: hash,
-        strings: [StringRule("\""), StringRule("'", escapes: false)],
-        keywords: words("true false null yes no on off True False Null"),
-        hashCommentNeedsSpace: true
-    )
-
-    private static let toml = SyntaxLanguage(
-        name: "toml",
-        extensions: [".toml"],
-        lineComments: hash,
-        strings: [
-            StringRule("\"\"\"", multiline: true), StringRule("'''", escapes: false, multiline: true),
-            StringRule("\""), StringRule("'", escapes: false),
-        ],
-        keywords: ["true", "false"]
-    )
+    /// The language an injection names: a fence tag, or a language only injections use.
+    static func forInjection(_ name: String) -> SyntaxLanguage? {
+        name == markdownInline.name ? markdownInline : forFenceTag(name)
+    }
 }

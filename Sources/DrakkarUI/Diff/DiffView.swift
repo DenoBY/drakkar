@@ -166,10 +166,10 @@ package final class DiffView: NSView {
         didSet { if rollsBackBlocks != oldValue { updateRollbackHover() } }
     }
 
-    /// Counts documents shown, so colours lexed for an earlier one are dropped.
+    /// Counts documents shown, so colours highlighted for an earlier one are dropped.
     package private(set) var documentGeneration = 0
 
-    /// Syntax colours of the current document; empty until lexing off the main actor finishes.
+    /// Syntax colours of the current document; empty until highlighting off the main actor finishes.
     package private(set) var syntaxColors = DiffSyntaxColors.none
 
     /// The rows on screen in the current mode, top to bottom.
@@ -365,11 +365,11 @@ package final class DiffView: NSView {
         await colouring?.value
     }
 
-    /// Shows colours lexed for document `generation`; colours of an earlier document are ignored.
+    /// Shows colours highlighted for document `generation`; colours of an earlier document are ignored.
     ///
     /// - Parameters:
     ///   - colors: Colours from ``DiffSyntaxColors/make(for:)``.
-    ///   - generation: ``documentGeneration`` when lexing started.
+    ///   - generation: ``documentGeneration`` when highlighting started.
     package func applySyntaxColors(_ colors: DiffSyntaxColors, generation: Int) {
         guard generation == documentGeneration else { return }
         syntaxColors = colors
@@ -379,7 +379,7 @@ package final class DiffView: NSView {
         sticky.invalidate()
     }
 
-    /// Lexes the new document off the main actor; rows draw plain until the colours arrive, or with the
+    /// Highlights the new document off the main actor; rows draw plain until the colours arrive, or with the
     /// colours of the same file read before when `keepingCurrent`.
     private func startColouring(keepingCurrent: Bool) {
         documentGeneration += 1
@@ -391,7 +391,7 @@ package final class DiffView: NSView {
         let generation = documentGeneration
         colouring = Task { [weak self] in
             let colors = await DiffSyntaxColors.make(for: document)
-            // Re-checked inside: another document may have been set while lexing.
+            // Re-checked inside: another document may have been set while highlighting.
             self?.applySyntaxColors(colors, generation: generation)
         }
     }
