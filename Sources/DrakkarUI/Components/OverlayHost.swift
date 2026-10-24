@@ -156,7 +156,7 @@ package final class OverlayHost: FlippedView {
         let editingText = responder is NSText && (responder as? NSView)?.isDescendant(of: top.view) == true
         let route = OverlayKeyRoute.of(
             modifiers: event.modifierFlags,
-            key: event.charactersIgnoringModifiers,
+            key: event.shortcutCharacters,
             editingText: editingText
         )
         guard route == .closeAndPass else { return event }
