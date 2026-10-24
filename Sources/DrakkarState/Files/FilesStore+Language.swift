@@ -525,8 +525,9 @@ extension FilesStore {
         Self.log.notice("\(key.language, privacy: .public) server crashed; starting it again")
         for document in documents { document.languageStatus = .starting(name) }
         serverRestarts[key]?.cancel()
+        let wait = filesServices.waitBeforeRestart
         serverRestarts[key] = Task { [weak self] in
-            try? await Task.sleep(for: pause)
+            await wait(pause)
             guard !Task.isCancelled, let self else { return }
             self.serverRestarts[key] = nil
             // Re-check after the pause: tabs may have closed, or a request started the server already.
@@ -537,6 +538,9 @@ extension FilesStore {
                 case .starting, .failed: await self.openLanguageServer(for: document)
                 default: continue
                 }
+                // A start that failed before its crash report came: the report schedules the next
+                // restart, which the other tabs wait for.
+                if case .failed = document.languageStatus { return }
             }
         }
     }

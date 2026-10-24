@@ -50,6 +50,64 @@ final class FakeSession: LanguageServerSession, Sendable {
     func stop() async { alive.withLock { $0 = false } }
 }
 
+/// How a start of ``RestartingServers`` fails.
+enum StartFailure {
+    /// The failure reaches the store before the start throws.
+    case reportedFirst
+    /// The start throws first, and its failure waits for ``RestartingServers/reportFailedStart()``.
+    case reportedLater
+}
+
+/// Pauses before restarts that wait until the test lets each go.
+final class HeldPauses: Sendable {
+    private struct Waiter {
+        let id: UUID
+        let continuation: CheckedContinuation<Void, Never>
+    }
+
+    private struct State {
+        var requested: [Duration] = []
+        var waiting: [Waiter] = []
+        var cancelled: Set<UUID> = []
+    }
+
+    private let state = Mutex(State())
+
+    /// The pauses asked for, in order.
+    var requested: [Duration] { state.withLock { $0.requested } }
+
+    /// Returns once the test lets this pause go, or its restart is cancelled.
+    func wait(_ pause: Duration) async {
+        let id = UUID()
+        state.withLock { $0.requested.append(pause) }
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                let goes = state.withLock { state in
+                    if state.cancelled.remove(id) != nil { return true }
+                    state.waiting.append(Waiter(id: id, continuation: continuation))
+                    return false
+                }
+                if goes { continuation.resume() }
+            }
+        } onCancel: {
+            let waiter = state.withLock { state -> Waiter? in
+                guard let index = state.waiting.firstIndex(where: { $0.id == id }) else {
+                    state.cancelled.insert(id)
+                    return nil
+                }
+                return state.waiting.remove(at: index)
+            }
+            waiter?.continuation.resume()
+        }
+    }
+
+    /// Lets the oldest waiting pause go.
+    func release() {
+        let waiter = state.withLock { $0.waiting.isEmpty ? nil : $0.waiting.removeFirst() }
+        waiter?.continuation.resume()
+    }
+}
+
 /// A pool of one python server that hands out a new session after the last one stopped.
 final class RestartingServers: LanguageServerProvider, Sendable {
     static let key = LanguageServerKey(language: "python", root: "/")
@@ -61,9 +119,12 @@ final class RestartingServers: LanguageServerProvider, Sendable {
     let starts = Mutex(0)
     /// A step of the test run while the next start is in flight, before it picks its session.
     let duringStart = Mutex<(@MainActor @Sendable () async -> Void)?>(nil)
-    /// Whether the next start fails, reporting the failure as a server that exits during
-    /// `initialize` does.
-    let failsNextStart = Mutex(false)
+    /// How the next start fails, if it does: as a server that exits during `initialize`.
+    let failsNextStart = Mutex<StartFailure?>(nil)
+    /// A step of the test run after a failed start reported its failure, before it throws.
+    let afterReport = Mutex<(@MainActor @Sendable () async -> Void)?>(nil)
+    /// The serial of a failed start whose report waits for ``reportFailedStart()``.
+    let unreportedStart = Mutex<Int?>(nil)
 
     init() {
         (events, sink) = AsyncStream.makeStream(of: LanguageServerEvent.self)
@@ -81,13 +142,15 @@ final class RestartingServers: LanguageServerProvider, Sendable {
             return starts
         }
         if let step = duringStart.withLock({ $0.take() }) { await step() }
-        let fails = failsNextStart.withLock { fails in
-            defer { fails = false }
-            return fails
-        }
-        if fails {
+        switch failsNextStart.withLock({ $0.take() }) {
+        case .reportedFirst:
             sink.yield(.failed(Self.key, serial: serial, reason: "exited"))
+            if let step = afterReport.withLock({ $0.take() }) { await step() }
             throw LSPError.serverExited("exited")
+        case .reportedLater:
+            unreportedStart.withLock { $0 = serial }
+            throw LSPError.serverExited("exited")
+        case nil: break
         }
         return sessions.withLock { sessions in
             if let last = sessions.last, last.alive.withLock({ $0 }) { return last }
@@ -122,6 +185,12 @@ final class RestartingServers: LanguageServerProvider, Sendable {
         sink.yield(.failed(Self.key, serial: current.serial, reason: "language server exited\nTraceback"))
     }
 
+    /// Reports the failure of the start that threw before it said so.
+    func reportFailedStart() {
+        guard let serial = unreportedStart.withLock({ $0.take() }) else { return }
+        sink.yield(.failed(Self.key, serial: serial, reason: "exited"))
+    }
+
     /// Reports the crash of `session` now, as a server reports it after it waited for its stderr.
     func reportCrash(of session: FakeSession) {
         sink.yield(.failed(Self.key, serial: session.serial, reason: "exited"))
@@ -146,24 +215,22 @@ final class RestartingServers: LanguageServerProvider, Sendable {
 }
 
 @MainActor
-@Suite("Stopped language servers")
+@Suite("Stopped language servers", .timeLimit(.minutes(2)))
 struct StoppedServerTests {
     let harness = Harness()
     let files = FakeProjectFiles()
     let servers = RestartingServers()
 
-    private func openReady(restartPause: Duration = .milliseconds(10)) async -> (FilesStore, EditorDocument) {
+    private func openReady(
+        restartPause: Duration = .milliseconds(10),
+        pauses: HeldPauses? = nil
+    ) async -> (FilesStore, EditorDocument) {
         let project = await harness.open()
         project.allowLanguageServers()
         let servers = servers
-        let store = FilesStore(
-            project: project,
-            services: FilesServices(
-                files: files,
-                languageServers: { _ in servers },
-                serverRestartPause: restartPause
-            )
-        )
+        var services = FilesServices(files: files, languageServers: { _ in servers }, serverRestartPause: restartPause)
+        if let pauses { services.waitBeforeRestart = { await pauses.wait($0) } }
+        let store = FilesStore(project: project, services: services)
         files.put(project.main.path.appending(path: "a.py"), "x = 1\n")
         let document = store.open("a.py", in: project.main.path)
         #expect(await eventually { document.languageStatus == .ready("pyright") })
@@ -299,11 +366,65 @@ struct StoppedServerTests {
     @Test("A server that crashes again while it starts after a crash starts again after a pause")
     func crashWhileRestarting() async {
         let (store, document) = await openReady()
-        servers.failsNextStart.withLock { $0 = true }
+        servers.failsNextStart.withLock { $0 = .reportedFirst }
         await servers.crash()
         #expect(await eventually { servers.starts.withLock { $0 } == 3 })
         #expect(await eventually { document.languageStatus == .ready("pyright") })
         withExtendedLifetime(store) {}
+    }
+
+    /// A second tab of the server, ready, beside the first of `store`.
+    private func openSecond(in store: FilesStore) async throws -> EditorDocument {
+        let project = try #require(store.project)
+        files.put(project.main.path.appending(path: "b.py"), "y = 1\n")
+        let second = store.open("b.py", in: project.main.path)
+        #expect(await eventually { second.languageStatus == .ready("pyright") })
+        return second
+    }
+
+    /// Crashes the server and lets the pause go, returning once the restart after it is over.
+    private func crashAndRestart(_ store: FilesStore, pauses: HeldPauses) async throws {
+        await servers.crash()
+        #expect(await eventually { pauses.requested.count == 1 })
+        let restart = try #require(store.serverRestarts[RestartingServers.key])
+        pauses.release()
+        await restart.value
+    }
+
+    @Test("A crash while a restart starts the server leaves the other tabs to the next restart")
+    func otherTabsWaitForTheNextRestart() async throws {
+        let pauses = HeldPauses()
+        let (store, first) = await openReady(pauses: pauses)
+        let second = try await openSecond(in: store)
+        servers.failsNextStart.withLock { $0 = .reportedFirst }
+        servers.afterReport.withLock { $0 = { #expect(await eventually { pauses.requested.count == 2 }) } }
+        try await crashAndRestart(store, pauses: pauses)
+        // One start for each file and one for the restart that failed; the second tab waits.
+        #expect(servers.starts.withLock { $0 } == 3)
+        #expect(second.languageStatus == .starting("pyright"))
+
+        pauses.release()
+        #expect(await eventually { first.languageStatus == .ready("pyright") })
+        #expect(await eventually { second.languageStatus == .ready("pyright") })
+        #expect(servers.sessions.withLock { $0.count } == 2)
+        #expect(pauses.requested == [.milliseconds(10), .milliseconds(20)])
+    }
+
+    @Test("A restart that fails before its crash report comes starts no other tab without a pause")
+    func failedStartReportedLate() async throws {
+        let pauses = HeldPauses()
+        let (store, first) = await openReady(pauses: pauses)
+        let second = try await openSecond(in: store)
+        servers.failsNextStart.withLock { $0 = .reportedLater }
+        try await crashAndRestart(store, pauses: pauses)
+        #expect(servers.starts.withLock { $0 } == 3)
+
+        servers.reportFailedStart()
+        #expect(await eventually { pauses.requested.count == 2 })
+        pauses.release()
+        #expect(await eventually { first.languageStatus == .ready("pyright") })
+        #expect(await eventually { second.languageStatus == .ready("pyright") })
+        #expect(servers.sessions.withLock { $0.count } == 2)
     }
 
     @Test("A late crash report of a server a request replaced leaves the new one alone, whose crash still counts")

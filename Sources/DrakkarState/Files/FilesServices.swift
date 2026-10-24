@@ -9,14 +9,19 @@ package struct FilesServices: Sendable {
     package var languageServers: @Sendable (URL) -> any LanguageServerProvider
     /// The pause before a crashed language server starts again; it doubles with each crash.
     package var serverRestartPause: Duration
+    /// Waits out the pause before a restart, returning early when the restart is cancelled; tests
+    /// hold it until they let the restart go.
+    package var waitBeforeRestart: @Sendable (Duration) async -> Void
 
     package init(
         files: any ProjectFiles,
         languageServers: @escaping @Sendable (URL) -> any LanguageServerProvider,
-        serverRestartPause: Duration = .seconds(1)
+        serverRestartPause: Duration = .seconds(1),
+        waitBeforeRestart: @escaping @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) }
     ) {
         self.files = files
         self.languageServers = languageServers
         self.serverRestartPause = serverRestartPause
+        self.waitBeforeRestart = waitBeforeRestart
     }
 }
