@@ -206,6 +206,21 @@ struct UIProbe {
         [view] + view.subviews.flatMap(subtree)
     }
 
+    /// A point of `view`, in window coordinates, where a click reaches `view` itself and none of its
+    /// controls: an empty spot of a panel.
+    static func emptySpot(of view: NSView) throws(ScenarioCheckFailure) -> NSPoint {
+        guard let window = view.window, let content = window.contentView, let frame = content.superview else {
+            throw ScenarioCheckFailure(expected: "the view in a window", actual: "a view without one")
+        }
+        for y in stride(from: view.bounds.midY, to: view.bounds.maxY, by: 4) {
+            for x in stride(from: view.bounds.midX, to: view.bounds.maxX, by: 4) {
+                let point = view.convert(NSPoint(x: x, y: y), to: nil)
+                if content.hitTest(frame.convert(point, from: nil)) === view { return point }
+            }
+        }
+        throw ScenarioCheckFailure(expected: "an empty spot of \(name(of: view))", actual: "controls everywhere")
+    }
+
     /// True for a view the user sees: shown, in a window and laid out with some of it visible.
     ///
     /// A view added but not laid out yet has an empty frame, and AppKit gives it its superview's visible

@@ -190,6 +190,15 @@ struct UserInput {
         view.mouseUp(with: try mouseEvent(.leftMouseUp, at: point, in: window, clicks: 2))
     }
 
+    /// Clicks `point` of `window`, delivered as ``drag(at:by:in:)`` delivers its press.
+    ///
+    /// - Throws: ``ScenarioCheckFailure`` when nothing in the window is at `point`.
+    func click(at point: NSPoint, in window: NSWindow) throws(ScenarioCheckFailure) {
+        let view = try viewAt(point, in: window)
+        view.mouseDown(with: try mouseEvent(.leftMouseDown, at: point, in: window))
+        view.mouseUp(with: try mouseEvent(.leftMouseUp, at: point, in: window))
+    }
+
     /// The view `window` finds at `point`, in window coordinates, as it does for a click.
     func viewAt(_ point: NSPoint, in window: NSWindow) throws(ScenarioCheckFailure) -> NSView {
         guard let content = window.contentView, let frame = content.superview,

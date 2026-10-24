@@ -456,15 +456,15 @@ package final class PanelFooter: Surface {
         place(hints, x: padding, height: bounds.height, width: max(0, bounds.width - padding * 2 - countWidth))
     }
 
-    /// The hints from `Esc` on: Esc close is the only hint that is also a button.
+    /// The hints from `Esc` to the end of their text: Esc close is the only hint that is also a button.
     private var closeHintRect: NSRect? {
-        let escStart = (hints.attributedStringValue.string as NSString).range(of: "Esc")
+        let text = hints.attributedStringValue
+        let escStart = (text.string as NSString).range(of: "Esc")
         guard escStart.location != NSNotFound else { return nil }
-        let before = hints.attributedStringValue.attributedSubstring(
-            from: NSRange(location: 0, length: escStart.location)
-        ).size().width
+        let before = text.attributedSubstring(from: NSRange(location: 0, length: escStart.location)).size().width
         let minX = hints.frame.minX + before
-        return NSRect(x: minX, y: 0, width: max(0, hints.frame.maxX - minX), height: bounds.height)
+        let maxX = min(hints.frame.maxX, hints.frame.minX + text.size().width)
+        return NSRect(x: minX, y: 0, width: max(0, maxX - minX), height: bounds.height)
     }
 
     override package func resetCursorRects() {

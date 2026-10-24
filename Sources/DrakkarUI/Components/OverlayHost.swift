@@ -74,6 +74,7 @@ package final class OverlayHost: FlippedView {
         let catcher = ClickCatcher(frame: bounds, scrim: scrim)
         catcher.autoresizingMask = [.width, .height]
         catcher.onClick = dismissOnOutsideClick
+        catcher.overlay = view
         addSubview(catcher)
         addSubview(view)
         let previous = window?.firstResponder
@@ -263,6 +264,8 @@ package final class OverlayHost: FlippedView {
 /// Covers the window under a menu or dialog: dims it, swallows clicks, closes menus.
 private final class ClickCatcher: NSView {
     var onClick: (() -> Void)?
+    /// The menu or dialog shown over this catcher.
+    weak var overlay: NSView?
     /// Dims the window; a catcher under a menu, or over another dialog, stays clear.
     var showsScrim: Bool {
         didSet { needsDisplay = true }
@@ -291,11 +294,18 @@ private final class ClickCatcher: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
-        onClick?()
+        if !isOnOverlay(event) { onClick?() }
     }
 
     override func rightMouseDown(with event: NSEvent) {
-        onClick?()
+        if !isOnOverlay(event) { onClick?() }
+    }
+
+    // AppKit hands a click that a view leaves unhandled to the sibling under it: a click on an empty
+    // spot of the overlay arrives here and is not a click outside.
+    private func isOnOverlay(_ event: NSEvent) -> Bool {
+        guard let overlay, overlay.superview != nil else { return false }
+        return overlay.bounds.contains(overlay.convert(event.locationInWindow, from: nil))
     }
 
     // The window's drag area must not move the window through a menu's catcher.

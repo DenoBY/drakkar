@@ -7,8 +7,8 @@ import Foundation
 /// The Files mode: the tree is the folder on disk with ignored entries hidden until the eye shows them and
 /// no empty folders; a file opened from the tree, edited and
 /// saved with ⌘S; ⌘P opens a file by part of its name; ⇧⌘F finds a line, a click picks the match and
-/// Return opens the file on that line; code nested in code — a template string in JSX — is coloured by
-/// what it is.
+/// Return opens the file on that line; a click on an empty spot of either panel keeps it open; code nested
+/// in code — a template string in JSX — is coloured by what it is.
 enum FilesEditorScenario {
     static let notes = "notes.txt"
     static let cart = "src/cart.py"
@@ -161,6 +161,13 @@ enum FilesEditorScenario {
             )
         }
 
+        try await s.step("Click an empty spot of the Open file panel") {
+            let panel = try s.found(s.ui.quickOpen(in: window), "the Open file panel")
+            try s.user.click(at: try UIProbe.emptySpot(of: panel), in: window)
+        } expect: {
+            _ = try s.found(s.ui.quickOpen(in: window), "the Open file panel, still open")
+        }
+
         try await s.step("Type “cart”") {
             s.user.type("cart", in: window)
         } expect: {
@@ -180,6 +187,14 @@ enum FilesEditorScenario {
             try s.user.press("F", .command, in: window)
         } expect: {
             _ = try s.found(s.ui.findInFiles(in: window), "the Find in files panel")
+            try requireFieldFocused(in: window, s: s)
+        }
+
+        try await s.step("Click the empty results area of the Find in files panel") {
+            let panel = try s.found(s.ui.findInFiles(in: window), "the Find in files panel")
+            try s.user.click(at: try UIProbe.emptySpot(of: panel), in: window)
+        } expect: {
+            _ = try s.found(s.ui.findInFiles(in: window), "the Find in files panel, still open")
             try requireFieldFocused(in: window, s: s)
         }
 
