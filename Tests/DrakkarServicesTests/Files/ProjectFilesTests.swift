@@ -330,6 +330,15 @@ struct ProjectFilesTests {
         #expect(capped.count == 1)
     }
 
+    @Test("Ignored files near the root are listed before the limit runs out in a deep folder")
+    func ignoredShallowFirst() async throws {
+        let folder = try await TempRepository(initialise: false)
+        for index in 1...3 { try folder.write(".build/a/b/\(index).o", "o") }
+        try folder.write(".claude/notes.md", "n\n")
+        let capped = try await files.ignoredFiles([".build/", ".claude/"], in: folder.url, limit: 2)
+        #expect(capped == [".claude/notes.md", ".build/a/b/1.o"])
+    }
+
     @Test("Ignored files are not listed from inside folders with their own .git, file or directory")
     func ignoredSkipsRepositories() async throws {
         let folder = try await TempRepository(initialise: false)

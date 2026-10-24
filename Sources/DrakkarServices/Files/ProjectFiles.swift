@@ -253,41 +253,45 @@ package struct SystemProjectFiles: ProjectFiles {
         try Self.walkIgnored(entries, in: root, limit: limit)
     }
 
+    /// Lists the files of the ignored `entries` one level at a time across all of them, so a file near the
+    /// root comes before the deep contents of a big folder, such as build output, use up `limit`.
     private static func walkIgnored(_ entries: [String], in root: URL, limit: Int) throws -> [String] {
         var files: [String] = []
-        for entry in entries where files.count < limit {
-            try Task.checkCancellation()
-            guard entry.hasSuffix("/") else {
-                if !NoisePaths.alwaysHidden.contains((entry as NSString).lastPathComponent) { files.append(entry) }
-                continue
+        var folders: [String] = []
+        for entry in entries {
+            if entry.hasSuffix("/") {
+                if !holdsRepository(root.appending(path: entry, directoryHint: .isDirectory)) { folders.append(entry) }
+            } else if !NoisePaths.alwaysHidden.contains((entry as NSString).lastPathComponent) {
+                files.append(entry)
             }
-            try walkFolder(entry, in: root, limit: limit, into: &files)
         }
-        return files
+        var next = 0
+        while next < folders.count, files.count < limit {
+            try Task.checkCancellation()
+            readFolder(folders[next], in: root, files: &files, folders: &folders)
+            next += 1
+        }
+        return Array(files.prefix(limit))
     }
 
-    /// Appends the regular files of the ignored folder `entry` until `files` holds `limit`.
-    private static func walkFolder(_ entry: String, in root: URL, limit: Int, into files: inout [String]) throws {
-        let folder = root.appending(path: entry, directoryHint: .isDirectory)
-        guard !holdsRepository(folder) else { return }
+    /// Appends the regular files of the ignored folder `folder` to `files`, and its folders to `folders`.
+    private static func readFolder(_ folder: String, in root: URL, files: inout [String], folders: inout [String]) {
+        let keys: Set<URLResourceKey> = [.isRegularFileKey, .isDirectoryKey]
         guard
-            let enumerator = FileManager.default.enumerator(
-                at: folder,
-                includingPropertiesForKeys: [.isRegularFileKey, .isDirectoryKey],
-                options: [.producesRelativePathURLs]
+            let items = try? FileManager.default.contentsOfDirectory(
+                at: root.appending(path: folder, directoryHint: .isDirectory),
+                includingPropertiesForKeys: Array(keys)
             )
         else { return }
-        for case let url as URL in enumerator {
-            let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isDirectoryKey])
-            if isLeftOut(url, isFolder: values?.isDirectory == true) {
-                // Skipping on a file would skip the rest of its folder.
-                if values?.isDirectory == true { enumerator.skipDescendants() }
-                continue
+        for item in items.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
+            let values = try? item.resourceValues(forKeys: keys)
+            let isFolder = values?.isDirectory == true
+            if isLeftOut(item, isFolder: isFolder) { continue }
+            if isFolder {
+                folders.append(folder + item.lastPathComponent + "/")
+            } else if values?.isRegularFile == true {
+                files.append(folder + item.lastPathComponent)
             }
-            guard values?.isRegularFile == true else { continue }
-            files.append(entry + url.relativePath)
-            if files.count >= limit { return }
-            if files.count.isMultiple(of: cancellationStride) { try Task.checkCancellation() }
         }
     }
 
@@ -301,9 +305,6 @@ package struct SystemProjectFiles: ProjectFiles {
     private static func holdsRepository(_ folder: URL) -> Bool {
         FileManager.default.fileExists(atPath: folder.appending(path: ".git").path(percentEncoded: false))
     }
-
-    /// Files listed between two looks at cancellation.
-    private static let cancellationStride = 1024
 
     @concurrent
     package func read(_ file: URL) async throws -> Data {
