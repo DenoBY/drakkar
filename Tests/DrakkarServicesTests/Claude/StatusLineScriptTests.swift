@@ -35,10 +35,15 @@ struct StatusLineScriptTests {
         let server = LocalHookServer(token: "t0k")
         let received = Received()
 
-        init() async throws {
+        /// Writes the proxy waiting `seconds` for the server's line.
+        ///
+        /// Far past the app's limit by default: the server answers within the test process, which a
+        /// full test run keeps so busy that its reply takes up to a second or two, and a late reply
+        /// would leave the model alone where the server's line is checked.
+        init(answerWithin seconds: Int = 30) async throws {
             temp = try TempFolder()
             support = AppSupportFolder(url: try temp.folder("support dir"))
-            script = try StatusLineScript.write(in: support)
+            script = try StatusLineScript.write(in: support, answerWithin: seconds)
             claudeConfig = try temp.folder("claude config")
             let received = self.received
             await server.provideStatusLine { agent, status in
@@ -64,7 +69,7 @@ struct StatusLineScriptTests {
 
         /// Runs the proxy; `hookURL` defaults to the running server.
         ///
-        /// Without a timeout of its own: every wait in the proxy is bounded by curl's `-m 2`, and with
+        /// Without a timeout of its own: every wait in the proxy is bounded by curl's limit, and with
         /// Drakkar gone the connection is refused at once, so a deadline here would only time how fast
         /// the machine starts the proxy's programs, past 10 s in a full test run. A proxy that never
         /// ends fails the suite's time limit.
@@ -155,6 +160,18 @@ struct StatusLineScriptTests {
         #expect(try await setup.run(hookURL: closed) == "Opus 5.5\n")
         #expect(try await setup.run(hookURL: "") == "Opus 5.5\n")
         #expect(setup.requests() == 0)
+    }
+
+    @Test("A Drakkar that does not answer in time costs only its line: the model alone")
+    func drakkarStuck() async throws {
+        let setup = try await Setup(answerWithin: 1)
+        await setup.server.provideStatusLine { _, _ in
+            try? await Task.sleep(for: .seconds(50))
+            return "too late"
+        }
+        try await setup.choose(.drakkar)
+        #expect(try await setup.run() == "Opus 5.5\n")
+        await setup.server.stop()
     }
 
     @Test("A user's line that is the proxy itself prints nothing instead of calling itself")
