@@ -19,7 +19,7 @@ import Foundation
 /// worktrees (agents' copies, a missing workspace and EXTERNAL, closed),
 /// worktrees-open (the same, every group open), worktrees-many (thirty copies under docs-update, two of
 /// them with work; main holds one tab of claude and a shell, docs-update two tabs), worktrees-cleanup
-/// (the same with Clean up's confirmation open), wssettings, wssettings-repo, wssettings-agent (claude saved
+/// (the same with Clean up's confirmation open), wssettings, wssettings-oneline (a one-line setup), wssettings-repo, wssettings-agent (claude saved
 /// setup, teardown and the copy list with `save_workspace_settings` while the sheet was open: Waiting for
 /// Allow), wssettings-project (the settings in `.drakkar/workspace.json`), wssettings-moveback (the same
 /// with This Mac pressed: Move settings back to this Mac?), setupquestion (⌘N in a project never set up
@@ -697,10 +697,13 @@ final class WindowHarness {
     private func showSetup(_ drakkar: ProjectStore) async -> Bool {
         if await showWorkspaceSetup(drakkar) { return true }
         switch state {
-        case "wssettings", "wssettings-repo":
-            if state == "wssettings" {
+        case "wssettings", "wssettings-oneline", "wssettings-repo":
+            if state != "wssettings-repo" {
+                let setup =
+                    state == "wssettings-oneline"
+                    ? "composer install" : "cp .env.example .env\ncomposer install\n./vendor/bin/sail up -d"
                 drakkar.saveWorkspaceSettings(
-                    setup: "cp .env.example .env\ncomposer install\n./vendor/bin/sail up -d",
+                    setup: setup,
                     teardown: "./vendor/bin/sail down -v",
                     copy: WorkspaceConfig.defaultCopy + ["node_modules/"],
                     shown: drakkar.workspaceSettings()
