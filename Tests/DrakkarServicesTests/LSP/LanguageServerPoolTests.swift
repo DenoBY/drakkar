@@ -90,7 +90,9 @@ private func waitFor<T: Sendable>(
 
 @Suite(.serialized)
 struct LanguageServerPoolTests {
-    @Test("A fake server goes through start, sync, completion, resolve, definition, signature and stop")
+    @Test(
+        "A fake server goes through start, sync, completion, resolve, semantic tokens, definition, signature and stop"
+    )
     func roundTrip() async throws {
         let sandbox = try Sandbox(command: ["python3", "$ROOT/server.py"])
         defer { sandbox.remove() }
@@ -132,6 +134,15 @@ struct LanguageServerPoolTests {
         #expect(labels.contains("text:one|TWO|three|"))
         #expect(labels.contains("at:2:3"))
         #expect(labels.contains("config:[42]"))
+
+        let colours = try #require(try await session.semanticTokens(path: file))
+        #expect(colours == SemanticTokensResult(data: [0, 0, 3, 0, 1, 1, 0, 3, 1, 0], text: "one\nTWO\nthree\n"))
+        let legend = try #require(capabilities.semanticTokensLegend)
+        #expect(
+            SemanticTokens.tokens(data: colours.data, legend: legend, text: colours.text, encoding: .utf16) == [
+                SyntaxToken(range: 0..<3, role: .function), SyntaxToken(range: 4..<7, role: .keyword),
+            ]
+        )
 
         let alpha = try #require(list.items.first { $0.label == "alpha" })
         let resolved = try await session.resolve(alpha)

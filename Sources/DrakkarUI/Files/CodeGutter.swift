@@ -288,18 +288,28 @@ package final class ChangeMapView: Surface {
 
 /// Syntax colours of the editor, applied only where the tokens changed after an edit.
 ///
-/// The buffer's parse lives on between edits, so each edit re-parses only what it touched.
+/// The buffer's parse lives on between edits, so each edit re-parses only what it touched. The
+/// language server's semantic colours, when it has any, lie over the parse's.
 struct SyntaxColoring {
     private var tokens: [SyntaxToken] = []
     private var highlighter: IncrementalHighlighter?
+    /// The semantic colours last laid over the parse's.
+    private(set) var semantic: [SyntaxToken] = []
 
-    /// Colours `storage` by `language`; `edited` is the range the last edit touched, in the new text.
-    mutating func apply(to storage: NSTextStorage, language: SyntaxLanguage?, edited: NSRange?) {
+    /// Colours `storage` by `language` and `semantic`, the server's colours of the same text;
+    /// `edited` is the range the last edit touched, in the new text.
+    mutating func apply(
+        to storage: NSTextStorage,
+        language: SyntaxLanguage?,
+        semantic: [SyntaxToken],
+        edited: NSRange?
+    ) {
         let text = storage.string
         let length = (text as NSString).length
         if highlighter?.language != language { highlighter = language.map(IncrementalHighlighter.init) }
         highlighter?.update(text)
-        let new = highlighter?.tokens ?? []
+        self.semantic = semantic
+        let new = SemanticTokens.overlay(semantic, on: highlighter?.tokens ?? [])
         let old = tokens
         tokens = new
         let delta = length - previousLength
@@ -344,10 +354,15 @@ struct SyntaxColoring {
     }
 
     /// Colours the whole text again, as after loading.
-    mutating func reset(_ storage: NSTextStorage, language: SyntaxLanguage?) {
+    mutating func reset(_ storage: NSTextStorage, language: SyntaxLanguage?, semantic: [SyntaxToken]) {
         tokens = []
         previousLength = (storage.string as NSString).length
-        apply(to: storage, language: language, edited: NSRange(location: 0, length: previousLength))
+        apply(
+            to: storage,
+            language: language,
+            semantic: semantic,
+            edited: NSRange(location: 0, length: previousLength)
+        )
     }
 
     private var previousLength = 0

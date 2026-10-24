@@ -107,6 +107,7 @@ extension FilesStore {
             // Re-check after await: a close or another start took the tab's server meanwhile.
             guard document.server?.id == server.id else { return }
             document.languageStatus = Self.status(await session.state(), name: name)
+            await refreshSemanticTokens(of: document, on: server)
         } catch {
             // Revoke cancels a start in flight, which ends in an error of the server, not a failure.
             guard serversAllowed else {
@@ -230,8 +231,31 @@ extension FilesStore {
                 try await server.session.synchronize(path: Self.serverPath(of: document), text: document.buffer)
             } catch {
                 Self.log.error("Sync with \(server.name, privacy: .public) failed: \(String(describing: error))")
+                return
             }
+            await self.refreshSemanticTokens(of: document, on: server)
         }
+    }
+
+    /// Asks the file's server to colour the text it has and lays the colours over tree-sitter's; a
+    /// server that does not colour documents leaves tree-sitter's alone.
+    func refreshSemanticTokens(of document: EditorDocument, on server: DocumentServer) async {
+        guard let legend = server.capabilities.semanticTokensLegend else { return }
+        let ticket = document.semanticTokenReads.start()
+        guard let result = try? await server.session.semanticTokens(path: Self.serverPath(of: document)) else {
+            return
+        }
+        // Re-check after await: a newer request or another server may have come; typing meanwhile
+        // is moved over below.
+        guard document.semanticTokenReads.isNewest(ticket), document.server?.id == server.id else { return }
+        let tokens = SemanticTokens.tokens(
+            data: result.data,
+            legend: legend,
+            text: result.text,
+            encoding: server.capabilities.positionEncoding
+        )
+        let moved = SemanticTokens.moved(tokens, from: result.text, to: document.buffer)
+        if moved != document.semanticTokens { document.semanticTokens = moved }
     }
 
     func languageServerSaved(_ document: EditorDocument) async {
@@ -483,9 +507,12 @@ extension FilesStore {
             serverCrashed(key, serial: serial, reason: reason)
         case .state(let key, let state):
             for document in tabs where document.server?.key == key {
-                guard let name = document.server?.name else { continue }
-                let status = Self.status(state, name: name)
-                if document.languageStatus != status { document.languageStatus = status }
+                guard let server = document.server else { continue }
+                let status = Self.status(state, name: server.name)
+                guard document.languageStatus != status else { continue }
+                document.languageStatus = status
+                // Colours asked for while the server indexed can miss what it had not read yet.
+                if state == .ready { Task { await refreshSemanticTokens(of: document, on: server) } }
             }
         case .diagnostics(let key, let params, let text):
             for document in tabs where document.server?.key == key {

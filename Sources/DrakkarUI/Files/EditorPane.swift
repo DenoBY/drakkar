@@ -113,6 +113,10 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
         if changeMap.changes != changes { changeMap.changes = changes }
         updateChangeMap()
         codeView.indentUnit = document.format.indentUnit
+        let semantic = document.semanticTokens
+        if loaded, semantic != coloring.semantic, let storage = codeView.textStorage {
+            coloring.apply(to: storage, language: document.language, semantic: semantic, edited: nil)
+        }
         updateSquiggles()
         updateMarkdown()
     }
@@ -145,7 +149,7 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
         lines.rebuild(replacement.text)
         gutter.lines = lines
         updateChangeMap()
-        coloring.reset(storage, language: document.language)
+        coloring.reset(storage, language: document.language, semantic: document.semanticTokens)
         if loaded {
             let length = storage.length
             codeView.setSelectedRange(NSRange(location: min(selection.location, length), length: 0))
@@ -290,10 +294,11 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
         updateChangeMap()
         let edited = editedRange.map { NSIntersectionRange($0, NSRange(location: 0, length: storage.length)) }
         editedRange = nil
-        coloring.apply(to: storage, language: document.language, edited: edited)
         if !applyingReplacement || loaded {
             store.edited(document, text: text)
         }
+        // After the store: it moves the server's colours onto the new text.
+        coloring.apply(to: storage, language: document.language, semantic: document.semanticTokens, edited: edited)
         // Squiggles are text offsets: an edit above one moves its text even when the diagnostic's
         // line and column stay, so they are placed again on every edit, not only when the
         // diagnostics change.

@@ -43,6 +43,12 @@ package protocol LanguageServerSession: Sendable {
         isRetrigger: Bool
     ) async throws -> SignatureHint?
 
+    /// Asks for the semantic tokens of a whole synchronized document.
+    ///
+    /// - Returns: The tokens and the text they colour, the one last synchronized before the request;
+    ///   `nil` when the server does not colour documents or the document is not open on it.
+    func semanticTokens(path: String) async throws -> SemanticTokensResult?
+
     /// Shuts the server down without waiting for it to exit.
     func stop() async
 }
@@ -253,6 +259,17 @@ package actor LanguageServer: LanguageServerSession {
         let uri = DocumentURI(path: path)
         let params = TextDocumentPositionParams(uri: uri, position: lspPosition(position, in: uri))
         return DefinitionResult.locations(from: try await request("textDocument/definition", params))
+    }
+
+    package func semanticTokens(path: String) async throws -> SemanticTokensResult? {
+        let uri = DocumentURI(path: path)
+        guard serverCapabilities.semanticTokensLegend != nil, let text = documents[uri]?.text else { return nil }
+        let result = try await request("textDocument/semanticTokens/full", SemanticTokensParams(uri: uri))
+        // Re-check after await: a `didChange` sent meanwhile may have reached the server before the
+        // request, and the answer would colour a text this one cannot tell; the next request after
+        // that change brings colours of its own.
+        guard documents[uri]?.text == text, let data = result["data"]?.arrayValue else { return nil }
+        return SemanticTokensResult(data: data.compactMap(\.intValue), text: text)
     }
 
     package func signatureHelp(

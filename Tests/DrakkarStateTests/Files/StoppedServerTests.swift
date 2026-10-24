@@ -12,16 +12,29 @@ final class FakeSession: LanguageServerSession, Sendable {
     let serial: Int
     let alive = Mutex(true)
     let opened = Mutex<[String]>([])
+    /// Whether the server colours documents: the last word of the first line as a declared function.
+    let coloursDocuments: Bool
+    /// The text last synchronized, by path.
+    let texts = Mutex<[String: String]>([:])
+    /// Requests for semantic tokens.
+    let colourRequests = Mutex(0)
 
-    init(key: LanguageServerKey, serial: Int) {
+    init(key: LanguageServerKey, serial: Int, coloursDocuments: Bool = false) {
         self.key = key
         self.serial = serial
+        self.coloursDocuments = coloursDocuments
     }
 
     func capabilities() async -> ServerCapabilities {
         var capabilities = ServerCapabilities()
         capabilities.hasCompletion = true
         capabilities.hasDefinition = true
+        if coloursDocuments {
+            capabilities.semanticTokensLegend = SemanticTokensLegend(
+                tokenTypes: ["function"],
+                tokenModifiers: ["declaration"]
+            )
+        }
         return capabilities
     }
     func state() async -> LanguageServerState { .ready }
@@ -29,6 +42,7 @@ final class FakeSession: LanguageServerSession, Sendable {
     func synchronize(path: String, text: String) async throws {
         guard alive.withLock({ $0 }) else { throw LSPError.notRunning }
         opened.withLock { $0.append(path) }
+        texts.withLock { $0[path] = text }
     }
     func save(path: String) async throws {}
     func close(path: String) async throws {}
@@ -47,6 +61,17 @@ final class FakeSession: LanguageServerSession, Sendable {
         character: String?,
         isRetrigger: Bool
     ) async throws -> SignatureHint? { nil }
+    func semanticTokens(path: String) async throws -> SemanticTokensResult? {
+        colourRequests.withLock { $0 += 1 }
+        guard coloursDocuments, let text = texts.withLock({ $0[path] }) else { return nil }
+        let line = Array(text.prefix { $0 != "\n" }.utf16)
+        let isLetter = { (unit: UInt16) in (65...90).contains(unit) || (97...122).contains(unit) }
+        var end = line.count
+        while end > 0, !isLetter(line[end - 1]) { end -= 1 }
+        var start = end
+        while start > 0, isLetter(line[start - 1]) { start -= 1 }
+        return SemanticTokensResult(data: [0, start, end - start, 0, 1], text: text)
+    }
     func stop() async { alive.withLock { $0 = false } }
 }
 
@@ -114,6 +139,8 @@ final class RestartingServers: LanguageServerProvider, Sendable {
     let events: AsyncStream<LanguageServerEvent>
     let sink: AsyncStream<LanguageServerEvent>.Continuation
     let sessions = Mutex<[FakeSession]>([])
+    /// Whether the servers it starts colour documents.
+    let coloursDocuments = Mutex(false)
     let used = Mutex(0)
     /// Calls of `session`, the failed ones included.
     let starts = Mutex(0)
@@ -154,7 +181,7 @@ final class RestartingServers: LanguageServerProvider, Sendable {
         }
         return sessions.withLock { sessions in
             if let last = sessions.last, last.alive.withLock({ $0 }) { return last }
-            let session = FakeSession(key: Self.key, serial: serial)
+            let session = FakeSession(key: Self.key, serial: serial, coloursDocuments: coloursDocuments.withLock { $0 })
             sessions.append(session)
             return session
         }

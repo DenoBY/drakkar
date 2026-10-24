@@ -68,6 +68,8 @@ enum FakeLanguageServer {
                     'completionProvider': {'triggerCharacters': ['.'], 'resolveProvider': True},
                     'signatureHelpProvider': {'triggerCharacters': ['(']},
                     'definitionProvider': True,
+                    'semanticTokensProvider': {'full': True, 'legend': {
+                        'tokenTypes': ['function', 'keyword'], 'tokenModifiers': ['declaration']}},
                 }}})
             elif method == 'initialized':
                 if os.environ.get('FAKE_STOP_READING'):
@@ -122,6 +124,11 @@ enum FakeLanguageServer {
                 send({'id': ident, 'result': item})
             elif method == 'textDocument/definition':
                 send({'id': ident, 'result': [{'uri': params['textDocument']['uri'], 'range': span(1, 4, 9)}]})
+            elif method == 'textDocument/semanticTokens/full':
+                # The first word of the first two lines: a declared function, then a keyword.
+                lines = docs.get(params['textDocument']['uri'], '').split('\n')
+                send({'id': ident, 'result': {'data': [
+                    0, 0, len(lines[0].split(' ')[0]), 0, 1, 1, 0, len(lines[1].split(' ')[0]), 1, 0]}})
             elif method == 'textDocument/signatureHelp':
                 send({'id': ident, 'result': {'signatures': [
                     {'label': 'f(a, b)', 'parameters': [{'label': 'a'}, {'label': 'b'}]}], 'activeParameter': 1}})
