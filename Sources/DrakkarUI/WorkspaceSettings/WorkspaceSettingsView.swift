@@ -18,9 +18,8 @@ enum WorkspaceSettingsMetrics {
     static let sharingHeight: CGFloat = 26
     static let fieldInsets = EdgeInsets(top: 7, leading: 10, bottom: 7, trailing: 10)
     static let fieldLine: CGFloat = 19
-    /// Setup gets three lines, teardown one.
-    static let setupMinHeight: CGFloat = 66
-    static let teardownMinHeight: CGFloat = 28
+    /// Setup and teardown start one line tall and grow with their text.
+    static let fieldMinHeight: CGFloat = 28
     static let copyRowHeight: CGFloat = 28
     static let copyRowInsets = EdgeInsets(top: 0, leading: 10, bottom: 0, trailing: 8)
     static let copyClose: CGFloat = 11
@@ -104,16 +103,14 @@ struct WorkspaceSettingsView: View {
                 field(
                     "Setup",
                     note: "runs in each new workspace, not in agent copies",
-                    text: $form.setup,
-                    minHeight: WorkspaceSettingsMetrics.setupMinHeight
+                    text: $form.setup
                 )
                 portsNote
             }
             field(
                 "Teardown",
                 note: "runs when a deleted workspace is erased",
-                text: $form.teardown,
-                minHeight: WorkspaceSettingsMetrics.teardownMinHeight
+                text: $form.teardown
             )
             if !form.failedTeardowns.isEmpty { failedTeardowns }
             copyList
@@ -272,7 +269,7 @@ struct WorkspaceSettingsView: View {
         .foregroundStyle(Theme.Color.textMuted.color)
     }
 
-    private func field(_ label: String, note: String, text: Binding<String>, minHeight: CGFloat) -> some View {
+    private func field(_ label: String, note: String, text: Binding<String>) -> some View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.s6) {
             header(label, note: note)
             Group {
@@ -292,7 +289,7 @@ struct WorkspaceSettingsView: View {
             .font(fonts.mono)
             .lineSpacing(WorkspaceSettingsMetrics.fieldLine - DesignTokens.Text.small.lineHeight)
             .foregroundStyle(Theme.Color.textPrimary.color)
-            .frame(minHeight: minHeight, alignment: .topLeading)
+            .frame(minHeight: WorkspaceSettingsMetrics.fieldMinHeight, alignment: .topLeading)
             .fixedSize(horizontal: false, vertical: true)
             .modifier(SettingsFieldBackground())
         }
