@@ -94,6 +94,8 @@ package actor ClaudeSessionStore: SessionStore {
     private static let watchLatency = Duration.milliseconds(300)
     /// Transcripts read at once while indexing.
     private static let parallelReads = 4
+    /// How old the date a folder was last listed gets before a listing writes it to the index anew.
+    private static let listedDateStep: TimeInterval = 24 * 60 * 60
 
     private let home: ClaudeHome
     private let watcher: any FileWatcher
@@ -106,12 +108,12 @@ package actor ClaudeSessionStore: SessionStore {
     private let indexFile: SessionIndexFile?
     private let indexWriter: SessionIndexWriter?
     /// Reads the index file from the store's creation on; `nil` once the cache has it.
-    private var indexLoad: Task<[URL: SessionIndexEntry], Never>?
-    /// Entries from the index file whose folder no call has listed yet; those whose transcript is
-    /// gone leave the cache before the next write.
-    private var unlisted: Set<URL> = []
-    /// When the cache first changed since the last write; `nil` when the file has it all.
-    private var unsavedSince: ContinuousClock.Instant?
+    private var indexLoad: Task<SessionIndexContents, Never>?
+    /// When each transcript folder, by name, was last listed; kept in the index file.
+    private var listedFolders: [String: Date] = [:]
+    /// True when the cache changed since the last write.
+    private var unsaved = false
+    private var lastWrite: ContinuousClock.Instant?
     private var saveTask: Task<Void, Never>?
     private var snapshots = 0
 
@@ -195,19 +197,26 @@ package actor ClaudeSessionStore: SessionStore {
         return order.map { summaries[$0] }
     }
 
-    /// Drops the entries of transcripts gone from the folders `names`, which hold those of `present`.
+    /// Drops the entries of transcripts gone from the folders `names`, which hold those of `present`,
+    /// and notes the folders as listed now.
     private func forgetRemoved(present: Set<URL>, in names: Set<String>) {
         // Cheap set lookups first: taking the folder of every cached URL costs more than listing.
-        var removed = false
+        var changed = false
         for url in cache.keys where !present.contains(url) && names.contains(Self.folderName(of: url)) {
             cache[url] = nil
-            removed = true
+            changed = true
         }
-        if !unlisted.isEmpty {
-            unlisted.subtract(present)
-            unlisted = unlisted.filter { !names.contains(Self.folderName(of: $0)) }
+        if indexFile != nil {
+            let now = Date.now
+            for name in names {
+                // A date a day old goes to the file, so a folder listed often is not forgotten.
+                if let previous = listedFolders[name], now.timeIntervalSince(previous) > Self.listedDateStep {
+                    changed = true
+                }
+                listedFolders[name] = now
+            }
         }
-        if removed {
+        if changed {
             indexChanged()
         }
     }
@@ -255,28 +264,27 @@ package actor ClaudeSessionStore: SessionStore {
     /// Takes the index file into the cache, once, before any call touches the cache.
     private func loadIndex() async {
         guard let load = indexLoad else { return }
-        let entries = await load.value
+        let contents = await load.value
         // Re-check after await: a call waiting at the same time may have taken it in.
         guard indexLoad != nil else { return }
         indexLoad = nil
-        cache.merge(entries) { current, _ in current }
-        unlisted = Set(entries.keys)
-        if !unlisted.isEmpty, let indexFile {
-            scheduleSave(at: .now + indexFile.quiet)
+        cache.merge(contents.entries) { current, _ in current }
+        listedFolders.merge(contents.listedFolders) { current, _ in current }
+        // Entries of folders listed long ago leave at a write, which nothing else may ask for.
+        if forgetUnlisted() {
+            indexChanged()
         }
     }
 
-    /// Schedules a write after a quiet time, or after the longest wait while changes keep coming.
+    /// Schedules a write after a quiet time, but not sooner than the shortest time between writes.
+    ///
+    /// A write already scheduled keeps its time: a running agent changes its transcript all the time.
     private func indexChanged() {
         guard let indexFile else { return }
-        let now = ContinuousClock.now
-        let since = unsavedSince ?? now
-        unsavedSince = since
-        scheduleSave(at: min(now + indexFile.quiet, since + indexFile.longest))
-    }
-
-    private func scheduleSave(at deadline: ContinuousClock.Instant) {
-        saveTask?.cancel()
+        unsaved = true
+        guard saveTask == nil else { return }
+        let soonest = lastWrite.map { $0 + indexFile.minimumInterval } ?? .now
+        let deadline = max(ContinuousClock.now + indexFile.quiet, soonest)
         saveTask = Task {
             try? await Task.sleep(until: deadline)
             await writeScheduled()
@@ -284,7 +292,7 @@ package actor ClaudeSessionStore: SessionStore {
     }
 
     private func writeScheduled() async {
-        // A change while this task woke up scheduled a later one.
+        // `saveIndex()` cancelled this task and wrote the index itself.
         guard !Task.isCancelled else { return }
         saveTask = nil
         await writeIndex()
@@ -296,23 +304,31 @@ package actor ClaudeSessionStore: SessionStore {
         await writeIndex()
     }
 
+    /// Drops the entries of transcript folders no call has listed for `forgetUnlisted`.
+    ///
+    /// - Returns: True when it dropped any.
+    private func forgetUnlisted() -> Bool {
+        guard let indexFile else { return false }
+        let cutoff = Date.now - indexFile.forgetUnlisted
+        let forgotten = Set(listedFolders.filter { $0.value < cutoff }.keys)
+        guard !forgotten.isEmpty else { return false }
+        listedFolders = listedFolders.filter { $0.value >= cutoff }
+        let count = cache.count
+        cache = cache.filter { url, _ in !forgotten.contains(Self.folderName(of: url)) }
+        return cache.count != count
+    }
+
     /// Writes the cache to the index file when it changed since the last write.
     private func writeIndex() async {
         guard let indexWriter else { return }
-        if !unlisted.isEmpty {
-            let gone = unlisted.filter { !FileManager.default.fileExists(atPath: $0.path(percentEncoded: false)) }
-            unlisted = []
-            for url in gone {
-                cache[url] = nil
-            }
-            if !gone.isEmpty, unsavedSince == nil {
-                unsavedSince = .now
-            }
+        if forgetUnlisted() {
+            unsaved = true
         }
-        guard unsavedSince != nil else { return }
-        unsavedSince = nil
+        guard unsaved else { return }
+        unsaved = false
+        lastWrite = .now
         snapshots += 1
-        await indexWriter.write(cache, snapshot: snapshots)
+        await indexWriter.write(SessionIndexContents(entries: cache, listedFolders: listedFolders), snapshot: snapshots)
     }
 
     /// Keeps sessions found by folder prefix only when they ran inside the workspaces folder.

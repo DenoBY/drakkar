@@ -37,15 +37,7 @@ package enum MCPConfig {
     /// - Throws: `PersistenceError.writeFailed`.
     package static func write(for endpoint: HookEndpoint, in folder: AppSupportFolder) throws(PersistenceError) -> URL {
         let file = folder.file(fileName)
-        try JSONFile.write(json(for: endpoint), to: file)
-        do {
-            try FileManager.default.setAttributes(
-                [.posixPermissions: 0o600],
-                ofItemAtPath: file.path(percentEncoded: false)
-            )
-        } catch {
-            throw .writeFailed(path: file.path(percentEncoded: false), reason: error.localizedDescription)
-        }
+        try JSONFile.write(json(for: endpoint), to: file, permissions: 0o600)
         return file
     }
 

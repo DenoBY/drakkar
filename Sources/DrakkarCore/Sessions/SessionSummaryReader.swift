@@ -6,6 +6,8 @@ import Foundation
 /// first prompt, cwd and start time are near the start; Claude Code re-appends the titles near
 /// the end, next to the last branch and time. Only the message count needs the whole file, and
 /// `MessageCounter` gets it without decoding JSON.
+///
+/// Summaries outlive the launch in the session index (`SessionIndexFile`), until the app's build changes.
 package enum SessionSummaryReader {
     /// Bytes to read from the start of a transcript.
     package static let headBytes = 64 * 1024

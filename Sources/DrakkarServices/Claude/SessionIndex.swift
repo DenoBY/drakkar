@@ -5,31 +5,50 @@ import os
 /// Where `ClaudeSessionStore` keeps its index of transcripts between launches, and how often it writes it.
 ///
 /// With the index, a launch lists the sessions from it and reads only the transcripts that changed
-/// since: an entry counts only while its transcript has the size and date it was read at.
+/// since: an entry counts only while its transcript has the size and date it was read at. A file
+/// written by another build of the app is dropped, so a change to how summaries are made needs no
+/// step by hand. Entries of transcripts deleted from a listed folder leave at once; those of a folder
+/// no call has listed for ``forgetUnlisted`` leave at the next write.
 package struct SessionIndexFile: Sendable {
     package static let fileName = "session-index.json"
-    /// Format of the file.
-    ///
-    /// Raise it with any change to what an entry holds or to how a summary or
-    /// the message count is made from a transcript: an older file is then dropped, not shown.
-    static let version = 1
+    /// Structure of the file; raise it when the stored fields change.
+    static let version = 2
 
     package var url: URL
+    /// The build of the app that writes and reads the file, such as its version and the date of its executable.
+    package var build: String
     /// Quiet time after a change before the index is written.
     package var quiet: Duration
-    /// The longest a change waits for its write while changes keep coming, as from a running agent.
-    package var longest: Duration
+    /// The shortest time between two writes; changes within it wait for it, or for quitting.
+    package var minimumInterval: Duration
+    /// How long the entries of a transcript folder stay while no call lists the folder.
+    package var forgetUnlisted: TimeInterval
 
-    package init(url: URL, quiet: Duration = .seconds(2), longest: Duration = .seconds(60)) {
+    package init(
+        url: URL,
+        build: String,
+        quiet: Duration = .seconds(2),
+        minimumInterval: Duration = .seconds(60),
+        forgetUnlisted: TimeInterval = 30 * 24 * 60 * 60
+    ) {
         self.url = url
+        self.build = build
         self.quiet = quiet
-        self.longest = longest
+        self.minimumInterval = minimumInterval
+        self.forgetUnlisted = forgetUnlisted
     }
 
     /// The index in Drakkar's data folder.
-    package static func inside(_ folder: AppSupportFolder) -> SessionIndexFile {
-        SessionIndexFile(url: folder.file(fileName))
+    package static func inside(_ folder: AppSupportFolder, build: String) -> SessionIndexFile {
+        SessionIndexFile(url: folder.file(fileName), build: build)
     }
+}
+
+/// What the index file holds.
+struct SessionIndexContents: Sendable {
+    var entries: [URL: SessionIndexEntry] = [:]
+    /// When each transcript folder, by name, was last listed.
+    var listedFolders: [String: Date] = [:]
 }
 
 /// The summary of a transcript and what is needed to update it after an append.
@@ -45,6 +64,8 @@ struct SessionIndexEntry: Sendable {
     var edge: Data
     /// `nil` when no record says where the session ran.
     var summary: SessionSummary?
+    /// True for an entry from the index file of an earlier launch; not stored in the file.
+    var fromIndex = false
 
     var summaries: [SessionSummary] {
         summary.map { [$0] } ?? []
@@ -52,17 +73,28 @@ struct SessionIndexEntry: Sendable {
 
     /// True when this entry was read from a later state of the file: a later date, or a bigger
     /// size at the same date.
+    ///
+    /// An entry from the index file never is: a transcript restored from a backup or copied with
+    /// its date may be dated before the state the index saw.
     func isNewer(than other: SessionIndexEntry) -> Bool {
-        modified == other.modified ? size > other.size : modified > other.modified
+        guard !fromIndex else { return false }
+        return modified == other.modified ? size > other.size : modified > other.modified
     }
 }
 
 extension SessionIndexFile {
     private static let log = Logger(subsystem: "dev.drakkar", category: "session")
 
-    /// What the file holds.
+    /// The start of the file, read first: one of another format may not decode as ``Document``.
+    private struct Header: Decodable {
+        var version: Int
+        var build: String?
+    }
+
     private struct Document: Codable {
         var version: Int
+        var build: String
+        var folders: [String: Date]
         var transcripts: [Transcript]
     }
 
@@ -88,32 +120,33 @@ extension SessionIndexFile {
         var entrypoint: String?
     }
 
-    /// Reads the index; a missing, unreadable or other-version file gives an empty one.
-    func load() -> [URL: SessionIndexEntry] {
+    /// Reads the index; a missing or unreadable file, or one of another format or build, gives an empty one.
+    func load() -> SessionIndexContents {
         let data: Data
         do {
-            guard let read = try JSONFile.read(url) else { return [:] }
+            guard let read = try JSONFile.read(url) else { return SessionIndexContents() }
             data = read
         } catch {
             Self.log.error(
                 "Session index not read, reading transcripts anew: \(String(describing: error), privacy: .private)"
             )
-            return [:]
+            return SessionIndexContents()
         }
         let document: Document
         do {
+            let header = try JSONDecoder().decode(Header.self, from: data)
+            guard header.version == Self.version, header.build == build else {
+                Self.log.info(
+                    "Session index of format \(header.version, privacy: .public) or of another build dropped, reading transcripts anew"
+                )
+                return SessionIndexContents()
+            }
             document = try JSONDecoder().decode(Document.self, from: data)
         } catch {
             Self.log.error(
                 "Broken session index, reading transcripts anew: \(ErrorKind.of(error), privacy: .public) \(error, privacy: .private)"
             )
-            return [:]
-        }
-        guard document.version == Self.version else {
-            Self.log.info(
-                "Session index of format \(document.version, privacy: .public) dropped, reading transcripts anew"
-            )
-            return [:]
+            return SessionIndexContents()
         }
         var entries: [URL: SessionIndexEntry] = [:]
         entries.reserveCapacity(document.transcripts.count)
@@ -122,7 +155,7 @@ extension SessionIndexFile {
             var summary: SessionSummary?
             if let saved = transcript.summary {
                 // A title source this version does not know means the file is not what it claims.
-                guard let source = Self.titleSource(saved.titleSource) else { return [:] }
+                guard let source = Self.titleSource(saved.titleSource) else { return SessionIndexContents() }
                 summary = SessionSummary(
                     id: saved.id,
                     cwd: URL(filePath: saved.cwd, directoryHint: .isDirectory),
@@ -141,15 +174,16 @@ extension SessionIndexFile {
                 modified: transcript.modified,
                 counter: MessageCounter(count: transcript.count, pendingLine: transcript.pendingLine ?? Data()),
                 edge: transcript.edge,
-                summary: summary
+                summary: summary,
+                fromIndex: true
             )
         }
-        return entries
+        return SessionIndexContents(entries: entries, listedFolders: document.folders)
     }
 
-    /// The contents of the file for `entries`.
-    static func encode(_ entries: [URL: SessionIndexEntry]) throws -> Data {
-        let transcripts = entries.map { url, entry in
+    /// The contents of the file for `contents`.
+    func encode(_ contents: SessionIndexContents) throws -> Data {
+        let transcripts = contents.entries.map { url, entry in
             Transcript(
                 path: url.path(percentEncoded: false),
                 size: entry.size,
@@ -162,7 +196,7 @@ extension SessionIndexFile {
                         id: summary.id,
                         cwd: summary.cwd.path(percentEncoded: false),
                         title: summary.title,
-                        titleSource: name(of: summary.titleSource),
+                        titleSource: Self.name(of: summary.titleSource),
                         branch: summary.branch,
                         messageCount: summary.messageCount,
                         startedAt: summary.startedAt,
@@ -172,7 +206,9 @@ extension SessionIndexFile {
                 }
             )
         }
-        return try JSONEncoder().encode(Document(version: version, transcripts: transcripts))
+        return try JSONEncoder().encode(
+            Document(version: Self.version, build: build, folders: contents.listedFolders, transcripts: transcripts)
+        )
     }
 
     private static func name(of source: SessionSummary.TitleSource) -> String {
@@ -207,21 +243,18 @@ actor SessionIndexWriter {
         self.file = file
     }
 
-    /// Replaces the file with `entries` in one step, unless a later snapshot is there already.
+    /// Replaces the file with `contents` in one step, unless a later snapshot is there already.
+    ///
+    /// A write that fails is not tried again: the index is a cache, and the next change writes it.
     ///
     /// - Parameters:
-    ///   - entries: The whole index.
+    ///   - contents: The whole index.
     ///   - snapshot: Grows with each snapshot the store takes.
-    func write(_ entries: [URL: SessionIndexEntry], snapshot: Int) {
+    func write(_ contents: SessionIndexContents, snapshot: Int) {
         guard snapshot > written else { return }
         do {
-            // A temporary file renamed over the old one: a crash mid-write leaves the old index whole.
-            try JSONFile.write(try SessionIndexFile.encode(entries), to: file.url)
-            // It holds first prompts, which may hold keys.
-            try FileManager.default.setAttributes(
-                [.posixPermissions: 0o600],
-                ofItemAtPath: file.url.path(percentEncoded: false)
-            )
+            // Owner-only from the start: it holds first prompts, which may hold keys.
+            try JSONFile.write(try file.encode(contents), to: file.url, permissions: 0o600)
             written = snapshot
         } catch {
             Self.log.error(

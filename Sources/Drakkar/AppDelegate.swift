@@ -468,7 +468,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             worktrees: environment.worktrees(git: git, runner: runner, shell: shell),
             claudeLocator: environment.claudeLocator(runner: runner),
             hookServer: LocalHookServer(version: version),
-            sessions: ClaudeSessionStore(home: environment.claudeHome, watcher: watcher, index: .inside(folder)),
+            sessions: ClaudeSessionStore(
+                home: environment.claudeHome,
+                watcher: watcher,
+                index: .inside(folder, build: build)
+            ),
             settings: settings,
             appState: FileAppStateStore(folder: folder),
             notifier: environment.notifier(playSound: playAlert),
@@ -496,6 +500,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The version stamped by `Scripts/package_app.sh`; `0.0.0` in `swift run`.
     private static var version: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0"
+    }
+
+    /// This build of the app: its version and the date of its executable, which a local build
+    /// changes while the version stays `0.0.0`.
+    private static var build: String {
+        let executable = Bundle.main.executableURL
+        let date = executable.flatMap { try? $0.resourceValues(forKeys: [.contentModificationDateKey]) }?
+            .contentModificationDate
+        return "\(version) \(date?.timeIntervalSince1970 ?? 0)"
     }
 
     /// `url` with `~` for the home folder, as Settings shows the settings file.

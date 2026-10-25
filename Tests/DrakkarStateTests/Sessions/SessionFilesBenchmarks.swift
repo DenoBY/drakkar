@@ -40,7 +40,10 @@ struct SessionFilesBenchmarks {
         print("BENCH Transcripts: \(index) files, \(bytes / 1_048_576) MB")
         let scope = SessionScope(directories: [root])
 
-        let indexFile = SessionIndexFile(url: base.appending(path: "support/\(SessionIndexFile.fileName)"))
+        let indexFile = SessionIndexFile(
+            url: base.appending(path: "support/\(SessionIndexFile.fileName)"),
+            build: "bench"
+        )
         let cold = ClaudeSessionStore(home: home, watcher: FakeWatcher(), index: indexFile)
         var found = 0
         let first = await LoadSample.measure { found = await cold.sessions(in: scope).count }

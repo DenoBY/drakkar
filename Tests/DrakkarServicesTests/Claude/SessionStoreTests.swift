@@ -425,13 +425,25 @@ struct SessionIndexTests {
             file = fixture.temp.url.appending(path: "support/\(SessionIndexFile.fileName)")
         }
 
-        func store(gate: ReadGate? = nil, quiet: Duration = .seconds(60)) -> ClaudeSessionStore {
+        func store(
+            gate: ReadGate? = nil,
+            build: String = "1.0 build",
+            quiet: Duration = .seconds(60)
+        ) -> ClaudeSessionStore {
             ClaudeSessionStore(
                 home: fixture.home,
                 watcher: fixture.watcher,
-                index: SessionIndexFile(url: file, quiet: quiet),
+                index: SessionIndexFile(url: file, build: build, quiet: quiet),
                 willRead: { await gate?.read($0) }
             )
+        }
+
+        /// Changes the file as a launch `days` later would see it: its folders listed `days` earlier.
+        func age(by days: Double) throws {
+            var object = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+            let folders = try #require(object["folders"] as? [String: Double])
+            object["folders"] = folders.mapValues { $0 - days * 24 * 60 * 60 }
+            try JSONSerialization.data(withJSONObject: object).write(to: file)
         }
 
         /// A launch that lists the project and quits.
@@ -547,24 +559,91 @@ struct SessionIndexTests {
         #expect(await indexed.store().sessions(in: [indexed.fixture.root]).map(\.messageCount) == [1])
     }
 
-    @Test("Deleted transcripts leave the index, also those of folders no listing looked at")
+    @Test("Deleted transcripts of a listed folder leave the index at once")
     func deletedSince() async throws {
+        let indexed = try Indexed()
+        let path = indexed.fixture.rootPath
+        try indexed.fixture.transcript("a", in: path, lines: [Lines.user("u1", "Task a", cwd: path)])
+        let b = try indexed.fixture.transcript("b", in: path, lines: [Lines.user("u1", "Task b", cwd: path)])
+        #expect(await indexed.launch().count == 2)
+        #expect(try indexed.saved().paths == ["a.jsonl", "b.jsonl"])
+
+        try FileManager.default.removeItem(at: b)
+        #expect(await indexed.launch().map(\.id) == ["a"])
+        #expect(try indexed.saved().paths == ["a.jsonl"])
+    }
+
+    @Test("Entries of a folder no launch listed for 30 days leave the index; those listed sooner stay")
+    func unlistedFolder() async throws {
         let indexed = try Indexed()
         let path = indexed.fixture.rootPath
         let other = indexed.fixture.worktreePath
         try indexed.fixture.transcript("a", in: path, lines: [Lines.user("u1", "Task a", cwd: path)])
-        let b = try indexed.fixture.transcript("b", in: path, lines: [Lines.user("u1", "Task b", cwd: path)])
-        let c = try indexed.fixture.transcript("c", in: other, lines: [Lines.user("u1", "Task c", cwd: other)])
+        try indexed.fixture.transcript("c", in: other, lines: [Lines.user("u1", "Task c", cwd: other)])
         let store = indexed.store()
-        #expect(await store.sessions(in: [indexed.fixture.root, indexed.fixture.worktree]).count == 3)
+        #expect(await store.sessions(in: [indexed.fixture.root, indexed.fixture.worktree]).count == 2)
         await store.saveIndex()
-        #expect(try indexed.saved().paths == ["a.jsonl", "b.jsonl", "c.jsonl"])
 
-        try FileManager.default.removeItem(at: b)
-        try FileManager.default.removeItem(at: c)
-        let later = indexed.store()
+        try indexed.age(by: 29)
+        #expect(await indexed.launch().map(\.id) == ["a"])
+        #expect(try indexed.saved().paths == ["a.jsonl", "c.jsonl"])
+
+        try indexed.age(by: 2)
+        let gate = ReadGate(holding: 0)
+        let later = indexed.store(gate: gate)
         #expect(await later.sessions(in: [indexed.fixture.root]).map(\.id) == ["a"])
         await later.saveIndex()
+        #expect(try indexed.saved().paths == ["a.jsonl"])
+        #expect(await gate.reads.isEmpty)
+    }
+
+    @Test("A transcript dated back since the index, as from a backup, shows what it holds now")
+    func datedBack() async throws {
+        let indexed = try Indexed()
+        let path = indexed.fixture.rootPath
+        let file = try indexed.fixture.transcript("s", in: path, lines: [Lines.user("u1", "Start", cwd: path)])
+        #expect(await indexed.launch().map(\.title) == ["Start"])
+
+        try indexed.write([Lines.user("u1", "Restored from a backup", cwd: path)], to: file)
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date(timeIntervalSinceNow: -86_400)],
+            ofItemAtPath: file.path(percentEncoded: false)
+        )
+        let store = indexed.store()
+        #expect(await store.sessions(in: [indexed.fixture.root]).map(\.title) == ["Restored from a backup"])
+        #expect(await store.sessions(in: [indexed.fixture.root]).map(\.title) == ["Restored from a backup"])
+    }
+
+    @Test("An index written by another build of the app is dropped")
+    func otherBuild() async throws {
+        let indexed = try Indexed()
+        let path = indexed.fixture.rootPath
+        try indexed.fixture.transcript("a", in: path, lines: [Lines.user("u1", "Task a", cwd: path)])
+        _ = await indexed.launch()
+
+        let gate = ReadGate(holding: 0)
+        let store = indexed.store(gate: gate, build: "1.1 build")
+        #expect(await store.sessions(in: [indexed.fixture.root]).map(\.title) == ["Task a"])
+        #expect(await gate.reads == ["a.jsonl"])
+    }
+
+    @Test("The index file is owner-only, also when it replaces one others could read")
+    func ownerOnly() async throws {
+        let indexed = try Indexed()
+        let path = indexed.fixture.rootPath
+        try indexed.fixture.transcript("a", in: path, lines: [Lines.user("u1", "Task a", cwd: path)])
+        try FileManager.default.createDirectory(
+            at: indexed.file.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        try Data("{}".utf8).write(to: indexed.file)
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o644],
+            ofItemAtPath: indexed.file.path(percentEncoded: false)
+        )
+        _ = await indexed.launch()
+        let attributes = try FileManager.default.attributesOfItem(atPath: indexed.file.path(percentEncoded: false))
+        #expect((attributes[.posixPermissions] as? NSNumber)?.intValue == 0o600)
         #expect(try indexed.saved().paths == ["a.jsonl"])
     }
 
@@ -572,7 +651,7 @@ struct SessionIndexTests {
         "An index of another format is dropped and every transcript is read",
         arguments: [
             #"{"version":999,"transcripts":[]}"#,
-            #"{"version":1,"transcripts":[{"path":"/x.jsonl"}]}"#,
+            #"{"version":2,"build":"1.0 build","folders":{},"transcripts":[{"path":"/x.jsonl"}]}"#,
             "not an index {",
             "",
         ]
@@ -592,7 +671,7 @@ struct SessionIndexTests {
         #expect(await store.sessions(in: [indexed.fixture.root]).map(\.title) == ["Task a"])
         #expect(await gate.reads == ["a.jsonl"])
         await store.saveIndex()
-        #expect(try indexed.saved().version == 1)
+        #expect(try indexed.saved().version == SessionIndexFile.version)
         #expect(try indexed.saved().paths == ["a.jsonl"])
     }
 
@@ -628,5 +707,24 @@ struct SessionIndexTests {
         #expect(await store.sessions(in: [indexed.fixture.root]).count == 1)
         let file = indexed.file
         #expect(await eventually { (try? Indexed.saved(file).paths) == ["a.jsonl"] })
+    }
+
+    @Test("A change soon after a write waits for the shortest time between writes, or for quitting")
+    func minimumInterval() async throws {
+        let indexed = try Indexed()
+        let path = indexed.fixture.rootPath
+        try indexed.fixture.transcript("a", in: path, lines: [Lines.user("u1", "Task a", cwd: path)])
+        let store = indexed.store(quiet: .milliseconds(10))
+        #expect(await store.sessions(in: [indexed.fixture.root]).count == 1)
+        let file = indexed.file
+        #expect(await eventually { (try? Indexed.saved(file).paths) == ["a.jsonl"] })
+
+        try indexed.fixture.transcript("b", in: path, lines: [Lines.user("u1", "Task b", cwd: path)])
+        #expect(await store.sessions(in: [indexed.fixture.root]).count == 2)
+        // Nothing to wait for: the point is that no write comes, many times the quiet time later.
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(try indexed.saved().paths == ["a.jsonl"])
+        await store.saveIndex()
+        #expect(try indexed.saved().paths == ["a.jsonl", "b.jsonl"])
     }
 }
