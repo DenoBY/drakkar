@@ -47,6 +47,11 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
     private var seenUnversioned: Set<String> = []
     private var shown: Shown?
     private var rows: [ReviewTreeRow] = []
+    /// The views of ``rows``, in the same order.
+    private var rowViews: [TreeRow] = []
+    /// What ``rows`` were built from: a move of the cursor or the selection only lights other rows, as building
+    /// a thousand rows again takes longer than a key repeat.
+    private var built: Built?
     /// Key of the highlighted row when the keyboard or a click left it on a folder or on a file not
     /// selected yet; `nil` follows the selected file.
     private var cursor: String?
@@ -66,6 +71,17 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
         var unversionedOpen: Bool
         var conflicts: Set<String>
         var unreadable: Set<String>
+    }
+
+    private struct Built: Equatable {
+        var files: [ReviewFile]
+        var notes: [String: Int]
+        var drafts: [String: String]
+        var unversionedOpen: Bool
+        var conflicts: Set<String>
+        var unreadable: Set<String>
+        var collapsed: Set<String>
+        var countsFolderFiles: Bool
     }
 
     /// Shows `files`, highlighting `selected`; `notes` counts notes per path.
@@ -93,6 +109,7 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
         if resetFolds {
             collapsed = []
             seenUnversioned = []
+            built = nil
         }
         let wanted = Shown(
             files: files,
@@ -116,7 +133,7 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
             }
         }
         shown = wanted
-        rebuild()
+        refresh()
     }
 
     /// The height the rows take.
@@ -125,9 +142,11 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
         return CGFloat(rows.count) * step
     }
 
-    private func rebuild() {
+    /// Builds the rows again when what they show changed, and lights the current row.
+    private func refresh() {
         guard let shown else { return }
-        if shown.unversionedOpen {
+        if shown.unversionedOpen, built?.files != shown.files || built?.unversionedOpen != true {
+            // Only new files bring folders not seen yet.
             let picked = shown.files.first { $0.path == shown.selected && $0.kind == .untracked }
             ReviewTree.foldNewFolders(
                 of: shown.files.filter { $0.kind == .untracked },
@@ -137,59 +156,88 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
                 collapsed: &collapsed
             )
         }
+        let wanted = Built(
+            files: shown.files,
+            notes: shown.notes,
+            drafts: shown.drafts,
+            unversionedOpen: shown.unversionedOpen,
+            conflicts: shown.conflicts,
+            unreadable: shown.unreadable,
+            collapsed: collapsed,
+            countsFolderFiles: countsFolderFiles
+        )
+        if wanted != built {
+            built = wanted
+            rebuild(shown)
+        }
+        relight()
+    }
+
+    private func rebuild(_ shown: Shown) {
         subviews.forEach { $0.removeFromSuperview() }
         var y: CGFloat = 0
         let width = frame.width
-        let current = cursor ?? shown.selected
-        let highlight = hasKeyboard ? Theme.Color.surfaceSelected : Theme.Color.surfaceSelectedInactive
         rows = ReviewTree.groupedRows(shown.files, collapsed: collapsed, unversionedOpen: shown.unversionedOpen)
-        for row in rows {
-            let view: NSView
-            let key = row.key
-            let lit = key == menuPath ? Theme.Color.surfaceSelected : (key == current ? highlight : nil)
-            switch row {
-            case .folder(let path, let name, let depth, let fileCount, _):
-                let inside = row.scope.files(in: shown.files)
-                let folder = FolderRow(
-                    path: path,
-                    name: name,
-                    depth: depth,
-                    count: countsFolderFiles ? fileCount : nil,
-                    notes: inside.reduce(0) { $0 + (shown.notes[$1.path] ?? 0) },
-                    open: !collapsed.contains(key),
-                    highlight: lit
-                )
-                folder.onToggle = { [weak self] in self?.clickToggle(key) }
-                folder.onSelect = { [weak self] in self?.clickSelect(key) }
-                view = folder
-            case .unversioned(let fileCount):
-                let group = GroupRow(count: fileCount, open: shown.unversionedOpen, highlight: lit)
-                group.onToggle = { [weak self] in self?.clickToggle(key) }
-                group.onSelect = { [weak self] in self?.clickSelect(key) }
-                view = group
-            case .file(let file, let depth):
-                let fileRow = FileRow(
-                    file,
-                    depth: depth,
-                    notes: shown.notes[file.path] ?? 0,
-                    draft: shown.drafts[file.path],
-                    mark: FileRow.Mark(file.path, conflicts: shown.conflicts, unreadable: shown.unreadable),
-                    highlight: lit
-                )
-                fileRow.onSelect = { [weak self] in self?.pick(row, select: true, byClick: true) }
-                view = fileRow
-            }
+        rowViews = rows.map { row in
+            let view = rowView(row, shown: shown)
             // No autoresizing: `resize` sets the rows' width itself, and a mask would widen them a
             // second time when the tree's frame follows.
             view.frame = NSRect(x: 0, y: y, width: width, height: ReviewMetrics.fileRowHeight)
             addSubview(view)
             y += ReviewMetrics.fileRowHeight + ReviewMetrics.fileRowGap
+            return view
         }
         let height = max(y, 0)
         let grew = frame.height != height
         setFrameSize(NSSize(width: width, height: height))
         if grew { onResize?() }
         onFoldsChange?(ReviewTree.folds(rows, collapsed: collapsed, unversionedOpen: shown.unversionedOpen))
+    }
+
+    private func rowView(_ row: ReviewTreeRow, shown: Shown) -> TreeRow {
+        let key = row.key
+        switch row {
+        case .folder(let path, let name, let depth, let fileCount, _):
+            let inside = row.scope.files(in: shown.files)
+            let folder = FolderRow(
+                path: path,
+                name: name,
+                depth: depth,
+                count: countsFolderFiles ? fileCount : nil,
+                notes: inside.reduce(0) { $0 + (shown.notes[$1.path] ?? 0) },
+                open: !collapsed.contains(key)
+            )
+            folder.onToggle = { [weak self] in self?.clickToggle(key) }
+            folder.onSelect = { [weak self] in self?.clickSelect(key) }
+            return folder
+        case .unversioned(let fileCount):
+            let group = GroupRow(count: fileCount, open: shown.unversionedOpen)
+            group.onToggle = { [weak self] in self?.clickToggle(key) }
+            group.onSelect = { [weak self] in self?.clickSelect(key) }
+            return group
+        case .file(let file, let depth):
+            let fileRow = FileRow(
+                file,
+                depth: depth,
+                notes: shown.notes[file.path] ?? 0,
+                draft: shown.drafts[file.path],
+                mark: FileRow.Mark(file.path, conflicts: shown.conflicts, unreadable: shown.unreadable)
+            )
+            fileRow.onSelect = { [weak self] in self?.pick(row, select: true, byClick: true) }
+            return fileRow
+        }
+    }
+
+    /// Lights the current row, and the row whose menu is open, on the rows as they are; `keyboard` tells
+    /// whether the tree has the keyboard, which the window says only once focus has moved.
+    private func relight(keyboard: Bool? = nil) {
+        let current = currentKey
+        let highlight = (keyboard ?? hasKeyboard) ? Theme.Color.surfaceSelected : Theme.Color.surfaceSelectedInactive
+        for (row, view) in zip(rows, rowViews) {
+            let key = row.key
+            let lit = key == menuPath ? Theme.Color.surfaceSelected : (key == current ? highlight : nil)
+            if view.highlight != lit { view.highlight = lit }
+        }
     }
 
     private func clickToggle(_ key: String) {
@@ -200,7 +248,7 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
 
     private func clickSelect(_ key: String) {
         cursor = key
-        rebuild()
+        relight()
         takeFocus()
     }
 
@@ -213,7 +261,7 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
         } else {
             collapsed.insert(key)
         }
-        rebuild()
+        refresh()
     }
 
     /// Shows the group open or closed at once and tells the owner, which shows the same back.
@@ -227,7 +275,7 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
     func expandAll() {
         guard !collapsed.isEmpty else { return }
         collapsed = []
-        rebuild()
+        refresh()
     }
 
     /// Closes every folder and the UNVERSIONED group.
@@ -237,7 +285,7 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
         guard collapsed != folders || shown.unversionedOpen else { return }
         collapsed = folders
         setUnversionedOpen(false)
-        rebuild()
+        refresh()
     }
 
     /// Widens or narrows the rows in place: a drag of the column's edge calls this on every move,
@@ -262,13 +310,13 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
     override package func becomeFirstResponder() -> Bool {
         let accepted = super.becomeFirstResponder()
         // The current row follows where the keyboard is.
-        if accepted { rebuild() }
+        if accepted { relight(keyboard: true) }
         return accepted
     }
 
     override package func resignFirstResponder() -> Bool {
         let accepted = super.resignFirstResponder()
-        if accepted { rebuild() }
+        if accepted { relight(keyboard: false) }
         return accepted
     }
 
@@ -322,10 +370,10 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
         guard let window, let entries = menuEntries?(scope), !entries.isEmpty else { return }
         let menu = PopupMenu(entries, width: ReviewMetrics.treeMenuWidth)
         menuPath = key
-        rebuild()
+        relight()
         menu.show(in: window, anchor: nil, placement: .at(point)) { [weak self] in
             self?.menuPath = nil
-            self?.rebuild()
+            self?.relight()
         }
     }
 
@@ -439,7 +487,7 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
             selectedByClick = byClick
             onSelect?(file.path)
         }
-        rebuild()
+        relight()
         // After `onSelect`: closing a note editor hands the keyboard to the diff.
         takeFocus()
     }
@@ -468,6 +516,15 @@ private func rowStart(_ depth: Int) -> CGFloat {
 /// the column's edge, which lays out every row on each move.
 private class TreeRow: Surface {
     private var sizes: [ObjectIdentifier: NSSize] = [:]
+
+    /// The fill of the current row, `nil` for the others.
+    var highlight: RGBA? {
+        didSet { background = highlight }
+    }
+
+    init() {
+        super.init(cornerRadius: DesignTokens.Radius.sm)
+    }
 
     /// The width `label` needs on one line and its height.
     func measured(_ label: TextLabel) -> NSSize {
@@ -498,7 +555,7 @@ private final class FolderRow: TreeRow {
     private let notes: TextLabel?
     private let count: TextLabel?
 
-    init(path: String, name: String, depth: Int, count: Int?, notes: Int, open: Bool, highlight: RGBA?) {
+    init(path: String, name: String, depth: Int, count: Int?, notes: Int, open: Bool) {
         self.depth = depth
         chevron = IconView(
             open ? .chevronDown : .chevronRight,
@@ -511,7 +568,7 @@ private final class FolderRow: TreeRow {
         self.count = count.map {
             TextLabel("\($0)", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
         }
-        super.init(background: highlight, cornerRadius: DesignTokens.Radius.sm)
+        super.init()
         [chevron, icon, self.name].forEach(addSubview)
         showsPointingHand = true
         if let count = self.count { addSubview(count) }
@@ -571,7 +628,7 @@ private final class GroupRow: TreeRow {
     private let title = DialogParts.caps("UNVERSIONED")
     private let count: TextLabel
 
-    init(count: Int, open: Bool, highlight: RGBA?) {
+    init(count: Int, open: Bool) {
         chevron = IconView(
             open ? .chevronDown : .chevronRight,
             size: ReviewMetrics.chevron,
@@ -582,7 +639,7 @@ private final class GroupRow: TreeRow {
             style: DesignTokens.Text.monoSmall,
             color: Theme.Color.textMuted
         )
-        super.init(background: highlight, cornerRadius: DesignTokens.Radius.sm)
+        super.init()
         [chevron, title, self.count].forEach(addSubview)
         showsPointingHand = true
         setAccessibilityRole(.button)
@@ -648,15 +705,22 @@ private final class FileRow: TreeRow {
     private let draft: DraftMark?
     private let notes: TextLabel?
     private let stat: TextLabel
+    /// Whether ``stat`` is `+a −d`, brighter on the current row.
+    private var statLights = false
     private let depth: Int
+
+    override var highlight: RGBA? {
+        didSet {
+            if statLights { stat.color = highlight != nil ? Theme.Color.textBody : Theme.Color.textMuted }
+        }
+    }
 
     init(
         _ file: ReviewFile,
         depth: Int,
         notes: Int,
         draft: String?,
-        mark: Mark,
-        highlight: RGBA?
+        mark: Mark
     ) {
         self.depth = depth
         icon = FileIconView(FileIconContent(fileName: file.name))
@@ -675,13 +739,14 @@ private final class FileRow: TreeRow {
         } else if let standIn = file.countsStandIn {
             stat = TextLabel(standIn, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
         } else {
-            let color = highlight != nil ? Theme.Color.textBody : Theme.Color.textMuted
             var parts: [String] = []
             if file.additions > 0 { parts.append("+\(file.additions)") }
             if file.deletions > 0 { parts.append("−\(file.deletions)") }
-            stat = TextLabel(parts.joined(separator: " "), style: DesignTokens.Text.monoSmall, color: color)
+            let counts = parts.joined(separator: " ")
+            stat = TextLabel(counts, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+            statLights = true
         }
-        super.init(background: highlight, cornerRadius: DesignTokens.Radius.sm)
+        super.init()
         showsPointingHand = true
         toolTip = file.deletedHint
         // In reading order: name, counts.
