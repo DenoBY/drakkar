@@ -154,6 +154,44 @@ enum WorkspaceScenario {
         let branch = try s.found(made.branch, "the workspace's branch")
         let pane = try s.found(workspaceClaude, "the claude pane of the workspace")
 
+        // Not the user's path: a press on a tab runs its own `nextEvent` loop until the mouse is up, so a
+        // mouseDown sent here would hang the main thread. The strip's preview drags as the mouse would.
+        let workspaceTab = try s.found(project.tabs.first { same($0.workspacePath, made.path) }, "the tab of \(name)")
+        let order = project.openTabs.map(\.id)
+        // Both tabs may be named claude: the workspace's is the second, after the one of your branch.
+        let places = try s.ui.tabStrip(in: window).tabs.map { $0.frame.minX }
+        try s.check(places.count == 2, "two tabs, one of your branch and one of \(name)", got: "\(places.count)")
+        @MainActor func requirePlaces(_ dragged: CGFloat, _ what: String) throws(ScenarioCheckFailure) {
+            let tabs = try s.ui.tabStrip(in: window).tabs.map { $0.frame.minX }
+            try s.check(tabs.count == 2, "two tabs", got: "\(tabs.count)")
+            try s.check(abs(tabs[0] - places[0]) < 0.5, "the tab of your branch in its place", got: "\(tabs[0])")
+            try s.check(abs(tabs[1] - dragged) < 0.5, what, got: "x \(tabs[1]), its place \(places[1])")
+        }
+
+        try await s.step("Drag the \(name) tab left past the main tabs") {
+            try s.ui.tabStrip(in: window).strip.previewTabDrag(of: workspaceTab, by: -120)
+        } expect: {
+            // Alone in its group, it pulls stiffly over the tab of your branch, 24 points at most.
+            try requirePlaces(places[1] - 24, "the \(name) tab 24 points left of its place")
+        }
+        await s.shot("tab-resist", of: window)
+
+        try await s.step("Drag the \(name) tab right past the end of the strip") {
+            try s.ui.tabStrip(in: window).strip.previewTabDrag(of: workspaceTab, by: 120)
+        } expect: {
+            try requirePlaces(places[1], "the \(name) tab in its place at the strip's end")
+        }
+
+        try await s.step("Pull the \(name) tab left again and let go as Esc does") {
+            let strip = try s.ui.tabStrip(in: window).strip
+            strip.previewTabDrag(of: workspaceTab, by: -120)
+            strip.cancelTabDrag()
+        } expect: {
+            // It springs back in an animation, and the drag ends after it.
+            try requirePlaces(places[1], "the \(name) tab back in its place")
+            try ScenarioCheckFailure.requireEqual(project.openTabs.map(\.id), order, "the order of the tabs")
+        }
+
         try await s.step("Look at the \(name) row") {
         } expect: {
             let row = try s.ui.workspaceRow(name, in: window)
