@@ -12,6 +12,11 @@
 # tool to DRAKKAR_HOOK_URL, as claude's hook does, and prints `Edit allowed.`
 # or `Edit refused: <reason>`.
 #
+# A line `bg <command>` leaves <command> running as claude's Bash tool does with
+# `<command> &`: a shell starts it in a process group of its own and exits, so
+# launchd keeps it, with the pane's environment. It prints `Left running: ` and
+# the pids of the group's first and last process.
+#
 # A line `stop` runs the Stop command hook of the --settings file in the
 # background, as claude runs an async one, and prints `Woken: <its stderr>`
 # when it exits 2, as claude wakes the agent with it, or `Not woken.`.
@@ -56,6 +61,11 @@ while IFS= read -r line; do
                 printf '\nNot woken.\n> '
             fi
         ) &
+        printf 'Fake claude: done.\n> '
+        ;;
+    "bg "*)
+        pids=$(/bin/sh -c "set -m; ${line#bg } >/dev/null & echo \$(jobs -p) \$!" </dev/null 2>/dev/null)
+        printf 'Left running: %s\n' "$pids"
         printf 'Fake claude: done.\n> '
         ;;
     "mcp "*)

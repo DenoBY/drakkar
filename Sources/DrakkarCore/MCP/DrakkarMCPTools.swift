@@ -5,18 +5,19 @@ import Foundation
 /// The wording was tried on Claude Code 2.1.300: with it the agent puts every task of "split this
 /// into three tasks and do them in parallel" into one `create_workspaces` call with sensible names
 /// and types. MCP tools load lazily through tool search there, so names and descriptions decide
-/// whether the agent finds them. Only `merge_workspace` ends a workspace, and only when the user asks
-/// for the merge; none pushes.
+/// whether the agent finds them. Only `merge_workspace` and `delete_workspace` end a workspace, and only
+/// when the user asks; none pushes.
 package enum DrakkarMCPTools {
     package static let createWorkspaces = "create_workspaces"
     package static let listWorkspaces = "list_workspaces"
     package static let workspaceStatus = "workspace_status"
     package static let workspaceInfo = "workspace_info"
     package static let mergeWorkspace = "merge_workspace"
+    package static let deleteWorkspace = "delete_workspace"
 
     /// Every tool name, for checking a `tools/call` before it reaches the handler.
     package static let names: Set<String> = [
-        createWorkspaces, listWorkspaces, workspaceStatus, workspaceInfo, mergeWorkspace,
+        createWorkspaces, listWorkspaces, workspaceStatus, workspaceInfo, mergeWorkspace, deleteWorkspace,
     ]
 
     /// Returns the tool definitions for `tools/list`.
@@ -24,7 +25,7 @@ package enum DrakkarMCPTools {
     /// - Parameter branchTypes: The branch types from Settings, the values `type` accepts; an empty
     ///   list leaves `type` free.
     /// - Returns: `create_workspaces`, `list_workspaces`, `workspace_status`, `workspace_info`,
-    ///   `merge_workspace`.
+    ///   `merge_workspace`, `delete_workspace`.
     package static func definitions(branchTypes: [String]) -> [MCPTool] {
         [
             MCPTool(
@@ -78,6 +79,7 @@ package enum DrakkarMCPTools {
                 inputSchema: emptySchema
             ),
             mergeDefinition,
+            deleteDefinition,
         ]
     }
 
@@ -117,6 +119,30 @@ package enum DrakkarMCPTools {
                             + "e.g. Add the login form; omit for the subject of the branch's first commit."
                     ),
                 ],
+            ],
+            "additionalProperties": false,
+        ]
+    )
+
+    /// `delete_workspace`: what Delete in Drakkar's Review does, without a merge, for when the user asks the
+    /// agent to delete a workspace.
+    private static let deleteDefinition = MCPTool(
+        name: deleteWorkspace,
+        description: "Delete a Drakkar workspace and its branch as Delete in Drakkar's Review does: its folder goes "
+            + "to Drakkar's trash, which the user can undo. Use ONLY when the user asks you to delete it; never on "
+            + "your own initiative. An agent in a workspace may delete only its own workspace and its child "
+            + "workspaces; the agent in the main checkout may delete any workspace of the project. Anything that "
+            + "would be lost or still runs there keeps it, and the answer says why.",
+        inputSchema: [
+            "type": "object",
+            "properties": [
+                "workspace": [
+                    "type": "string",
+                    "description": .string(
+                        "Workspace name as list_workspaces gives it, e.g. login-form; omit for your own workspace, "
+                            + "which goes when you finish your turn."
+                    ),
+                ]
             ],
             "additionalProperties": false,
         ]

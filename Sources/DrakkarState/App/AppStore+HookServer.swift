@@ -97,8 +97,10 @@ extension AppStore {
             }
         }
         let previous = launcher
-        let attempt = Task { [services, flows] in
-            await Self.makeLauncher(services, flows: flows, listeningAgain: true)
+        let attempt = Task { [weak self, services, flows] in
+            let made = await Self.makeLauncher(services, flows: flows, listeningAgain: true)
+            if let made { self?.agentTokens.insert(made.token) }
+            return made
         }
         let rebuilt = Task { () -> ClaudeLauncher? in
             if let made = await attempt.value { return made }

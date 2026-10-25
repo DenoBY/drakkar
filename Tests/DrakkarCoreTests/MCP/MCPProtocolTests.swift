@@ -91,7 +91,10 @@ struct MCPProtocolTests {
         let tools = try #require(try json(data)["result"]?["tools"]?.arrayValue)
         #expect(
             tools.compactMap { $0["name"]?.stringValue }
-                == ["create_workspaces", "list_workspaces", "workspace_status", "workspace_info", "merge_workspace"]
+                == [
+                    "create_workspaces", "list_workspaces", "workspace_status", "workspace_info", "merge_workspace",
+                    "delete_workspace",
+                ]
         )
         for tool in tools {
             #expect(tool["description"]?.stringValue?.isEmpty == false)
@@ -124,6 +127,23 @@ struct MCPProtocolTests {
         #expect(tool.inputSchema.value(atPath: "properties.delete.type") == "boolean")
         #expect(tool.inputSchema.value(atPath: "properties.title.type") == "string")
         #expect(tool.inputSchema["required"] == nil)
+    }
+
+    @Test("delete_workspace says it is only for a delete the user asks for, and takes only a workspace")
+    func deleteSchema() throws {
+        let tool = try #require(
+            DrakkarMCPTools.definitions(branchTypes: []).first { $0.name == DrakkarMCPTools.deleteWorkspace }
+        )
+        #expect(
+            tool.description.contains("Use ONLY when the user asks you to delete it; never on your own initiative.")
+        )
+        #expect(tool.inputSchema.value(atPath: "properties.workspace.type") == "string")
+        #expect(tool.inputSchema.value(atPath: "properties.delete") == nil)
+        #expect(tool.inputSchema["required"] == nil)
+        let call = step(
+            #"{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"delete_workspace","arguments":{}}}"#
+        )
+        #expect(call == .callTool(id: .number(7), name: "delete_workspace", arguments: [:]))
     }
 
     @Test("tools/call of a known tool hands over its arguments; missing arguments are an empty object")

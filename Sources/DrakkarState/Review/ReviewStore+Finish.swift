@@ -685,16 +685,27 @@ extension ReviewStore {
     /// inside the workspace that hold work or are busy keep it: that needs the Delete dialog. An agent's
     /// merge has no dialog where the user agreed to lose anything: ``agentKeeps(_:caller:)`` keeps
     /// the workspace for what the dialog would have listed.
-    func deleteAfterMerge(_ way: MergeWay, facts: MergeFacts, asker: MergeAsker) async -> DeleteAfterMerge {
+    ///
+    /// - Parameters:
+    ///   - way: How the branch went into its target.
+    ///   - facts: The merge's facts.
+    ///   - asker: Who asked for the Delete.
+    ///   - merged: False for an agent's Delete by itself (`delete_workspace`) at the end of its turn: its
+    ///     notices and its agents' strips name no merge.
+    /// - Returns: Whether the workspace went.
+    func deleteAfterMerge(_ way: MergeWay, facts: MergeFacts, asker: MergeAsker, merged: Bool = true) async
+        -> DeleteAfterMerge
+    {
         let workspace = facts.workspace
-        if let reason = await keepsBeforeDelete(workspace, asker: asker) { return keep(workspace, reason) }
+        let keep = { (reason: String) in self.keep(workspace, reason, merged: merged) }
+        if let reason = await keepsBeforeDelete(workspace, asker: asker) { return keep(reason) }
         let (changed, mergedTip) = await changeAfterMerge(way, facts: facts)
-        if let changed { return keep(workspace, changed) }
+        if let changed { return keep(changed) }
         let removal: DeleteFacts
         do {
             removal = try await deleteFacts(of: workspace, mergedTip: mergedTip)
         } catch {
-            return keep(workspace, Self.removalMessage(error))
+            return keep(Self.removalMessage(error))
         }
         // Re-check after await: the workspace may have been deleted meanwhile.
         guard isCurrent(workspace) else { return .kept(nil) }
@@ -702,20 +713,20 @@ extension ReviewStore {
         // agreed to be lost. Nested copies' folders it listed are not the workspace's own files here.
         let unseen = Set(removal.removed.uncommitted).subtracting(facts.uncommittedInWorkspace)
         if !unseen.isEmpty {
-            return keep(workspace, "New uncommitted files: " + unseen.sorted().joined(separator: ", "))
+            return keep("New uncommitted files: " + unseen.sorted().joined(separator: ", "))
         }
-        if let kept = keepForAgentFiles(removal) { return kept }
+        if let kept = keepForAgentFiles(removal, merged: merged) { return kept }
         let choice = removal.confirmingOwnWork(removal.defaultChoice)
         let plan = removal.snapshot.plan(choice)
         guard case .success(.steps(let steps)) = plan else {
-            return keep(workspace, RemovalSnapshot.refusal(of: plan, choice: choice))
+            return keep(RemovalSnapshot.refusal(of: plan, choice: choice))
         }
         if await executeRemoval(
             steps,
             of: workspace,
             snapshot: removal.snapshot,
             choice: choice,
-            mergedInto: facts.into,
+            mergedInto: merged ? facts.into : nil,
             askedBy: asker.caller
         ) {
             return .deleted
@@ -753,8 +764,11 @@ extension ReviewStore {
     /// Keeps the workspace when its removal would take agent files not carried: edits a carry left behind,
     /// or files it could not read, would go with the folder unasked.
     ///
+    /// - Parameters:
+    ///   - removal: What the Delete read.
+    ///   - merged: False for a Delete by itself, not after a merge.
     /// - Returns: The kept result with its notice, which has Open in Review; `nil` when none would go.
-    private func keepForAgentFiles(_ removal: DeleteFacts) -> DeleteAfterMerge? {
+    func keepForAgentFiles(_ removal: DeleteFacts, merged: Bool = true) -> DeleteAfterMerge? {
         // Only its own repository's worktrees go: a link's other members stay where they are.
         let own = removal.ownLostAgentFiles
         guard !own.isEmpty else { return nil }
@@ -767,7 +781,7 @@ extension ReviewStore {
         let detail = lost.joined(separator: " ")
         // Its own notice, with Open in Review: `keep` would replace it with a plain failure.
         notice = .keptAgentFiles(
-            title: "Merged; \(workspace.name) kept",
+            title: Self.keptTitle(workspace.name, merged: merged),
             detail: detail,
             workspace: shown?.worktree ?? workspace.path,
             file: shown?.paths.first
@@ -775,15 +789,16 @@ extension ReviewStore {
         return .kept(detail)
     }
 
-    /// Keeps a merged workspace a Delete after the merge would remove, with a notice of why.
-    private func keep(_ workspace: WorkspaceModel, _ reason: String) -> DeleteAfterMerge {
-        notice = .failure(title: "Merged; \(workspace.name) kept", detail: reason)
+    /// Keeps a merged workspace a Delete after the merge would remove, or one an agent asked to delete
+    /// alone (`merged` false), with a notice of why.
+    private func keep(_ workspace: WorkspaceModel, _ reason: String, merged: Bool = true) -> DeleteAfterMerge {
+        notice = .failure(title: Self.keptTitle(workspace.name, merged: merged), detail: reason)
         return .kept(reason)
     }
 
     /// Carries the merged workspace's agent files to the target before its folder goes, and returns why
     /// it stays: a conflict among them, or for an agent's merge ``agentKeeps(_:caller:)``.
-    private func keepsBeforeDelete(_ workspace: WorkspaceModel, asker: MergeAsker) async -> String? {
+    func keepsBeforeDelete(_ workspace: WorkspaceModel, asker: MergeAsker) async -> String? {
         if let conflicts = await project?.syncAgentFiles(of: workspace), !conflicts.isEmpty {
             let files = conflicts.map(\.path).joined(separator: ", ")
             // SYNCED FILES in its Review shows the conflict and settles it.

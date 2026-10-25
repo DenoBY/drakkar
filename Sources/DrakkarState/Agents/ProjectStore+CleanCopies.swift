@@ -189,7 +189,7 @@ extension ProjectStore {
                 return "locked by claude"
             case .foreignLock(let text):
                 return text.isEmpty ? "locked" : "locked: \(text)"
-            case .process, .drakkarTab, .claudeLock(alive: false), .setup:
+            case .process, .drakkarTab, .claudeLock(alive: false), .setup, .leftBehind:
                 continue
             }
         }
@@ -297,9 +297,10 @@ extension ProjectStore {
             return .failed(String(describing: error))
         }
         // Re-check after await: an agent may have committed, changed files or started working there
-        // since the confirmation, or the copy may have left the row.
+        // since the confirmation, or the copy may have left the row. Clean up stops nothing: a process an
+        // agent left there keeps the copy too.
         guard snapshot.members.count == 1, let member = snapshot.targetMember, member.uncommitted.isEmpty,
-            member.head == going.head, !member.busy.contains(where: \.needsConfirmation),
+            member.head == going.head, member.busy.allSatisfy({ $0 == .claudeLock(alive: false) }),
             member.branch == nil ? member.uniqueCommits == 0 : member.mergedIntoBase,
             agentWorktrees[plan.parentPath]?.contains(where: { $0 === copy }) == true, !isInUse(copy)
         else { return .changed }

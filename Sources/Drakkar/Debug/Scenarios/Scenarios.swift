@@ -245,6 +245,8 @@ enum FakeClaude {
     static let woken = "Woken: "
     /// What `stop` prints when that hook exits otherwise.
     static let notWoken = "Not woken."
+    /// What `bg <command>` prints before the pids of what it left running.
+    static let leftRunning = "Left running: "
 }
 
 extension ScenarioContext {

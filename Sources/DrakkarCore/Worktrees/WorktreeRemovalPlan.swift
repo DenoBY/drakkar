@@ -13,10 +13,17 @@ package enum BusyReason: Sendable, Hashable {
     case foreignLock(reason: String)
     /// A workspace setup or full setup (`isFull`) Drakkar runs there, by its first line; Delete stops it first.
     case setup(command: String, isFull: Bool = false)
+    /// A process an agent of this Drakkar left running there once the shell that started it ended, by
+    /// the command it was started as; Delete stops it first.
+    case leftBehind(pid: Int32, name: String)
 
-    /// True when removing the worktree needs the user's say-so; a dead Claude lock does not.
+    /// True when removing the worktree needs the user's say-so; a dead Claude lock and what an agent
+    /// left behind do not.
     package var needsConfirmation: Bool {
-        self != .claudeLock(alive: false)
+        switch self {
+        case .claudeLock(alive: false), .leftBehind: false
+        case .process, .drakkarTab, .claudeLock(alive: true), .foreignLock, .setup: true
+        }
     }
 }
 

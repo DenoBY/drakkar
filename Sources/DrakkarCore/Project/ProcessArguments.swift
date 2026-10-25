@@ -12,6 +12,36 @@ package enum ProcessArguments {
     ///
     /// - Returns: The arguments, `nil` when the record is cut short or holds none.
     package static func parse(_ record: [UInt8]) -> [String]? {
+        read(record)?.arguments
+    }
+
+    /// Reads one variable of the environment from the kernel's `KERN_PROCARGS2` record of a process.
+    ///
+    /// The environment follows the arguments as `NAME=value` strings up to an empty one; the strings the
+    /// system adds after it are not the environment.
+    ///
+    /// - Parameters:
+    ///   - name: The variable, such as `DRAKKAR_TOKEN`.
+    ///   - record: The record.
+    /// - Returns: Its value; `nil` when it is not set or the record is cut short.
+    package static func environmentValue(_ name: String, in record: [UInt8]) -> String? {
+        guard var index = read(record)?.end else { return nil }
+        let prefix = Array((name + "=").utf8)
+        while index < record.count, record[index] != 0 {
+            let start = index
+            while index < record.count, record[index] != 0 { index += 1 }
+            guard index < record.count else { return nil }
+            let entry = record[start..<index]
+            if entry.starts(with: prefix) {
+                return String(bytes: entry.dropFirst(prefix.count), encoding: .utf8)
+            }
+            index += 1
+        }
+        return nil
+    }
+
+    /// The arguments of a record and the index right after them, where the environment starts.
+    private static func read(_ record: [UInt8]) -> (arguments: [String], end: Int)? {
         let countSize = MemoryLayout<Int32>.size
         guard record.count > countSize else { return nil }
         let count = record.prefix(countSize).withUnsafeBytes { $0.loadUnaligned(as: Int32.self) }
@@ -30,7 +60,7 @@ package enum ProcessArguments {
             arguments.append(argument)
             index += 1
         }
-        return arguments.count == Int(count) ? arguments : nil
+        return arguments.count == Int(count) ? (arguments, index) : nil
     }
 
     /// The program a process runs, by the command it was started as: `argv[0]` with its first word

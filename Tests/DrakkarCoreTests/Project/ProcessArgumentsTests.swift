@@ -4,13 +4,41 @@ import Testing
 
 @Suite("Process arguments")
 struct ProcessArgumentsTests {
-    /// A `KERN_PROCARGS2` record: argc, the executable path, padding, the arguments, the environment.
-    private func record(_ arguments: [String], path: String = "/usr/bin/program", count: Int32? = nil) -> [UInt8] {
+    /// A `KERN_PROCARGS2` record: argc, the executable path, padding, the arguments, the environment and
+    /// the strings the system adds after it.
+    private func record(
+        _ arguments: [String],
+        path: String = "/usr/bin/program",
+        count: Int32? = nil,
+        environment: [String] = ["HOME=/Users/me"]
+    ) -> [UInt8] {
         var bytes = withUnsafeBytes(of: count ?? Int32(arguments.count)) { Array($0) }
         bytes += Array(path.utf8) + [0, 0, 0, 0]
         for argument in arguments { bytes += Array(argument.utf8) + [0] }
-        bytes += Array("HOME=/Users/me".utf8) + [0, 0]
+        for variable in environment { bytes += Array(variable.utf8) + [0] }
+        bytes += [0] + Array("executable_path=/usr/bin/program".utf8) + [0]
         return bytes
+    }
+
+    @Test("A variable of the environment is read after the arguments; one set only after it is not")
+    func environmentValue() throws {
+        let full = record(
+            ["tail", "DRAKKAR_TOKEN=argument"],
+            environment: ["HOME=/Users/me", "DRAKKAR_TOKEN=abc", "DRAKKAR_TOKEN_OLD=x", "EMPTY="]
+        )
+        #expect(ProcessArguments.environmentValue("DRAKKAR_TOKEN", in: full) == "abc")
+        #expect(ProcessArguments.environmentValue("HOME", in: full) == "/Users/me")
+        #expect(ProcessArguments.environmentValue("EMPTY", in: full) == "")
+        #expect(ProcessArguments.environmentValue("executable_path", in: full) == nil)
+        #expect(ProcessArguments.environmentValue("DRAKKAR", in: full) == nil)
+        let bare = record(["tail"], environment: [])
+        #expect(ProcessArguments.environmentValue("HOME", in: bare) == nil)
+        // Cut inside `EMPTY=`: what comes before it still reads.
+        let empty = try #require(full.firstRange(of: Array("EMPTY=".utf8)))
+        let cut = Array(full.prefix(empty.lowerBound + 3))
+        #expect(ProcessArguments.environmentValue("EMPTY", in: cut) == nil)
+        #expect(ProcessArguments.environmentValue("DRAKKAR_TOKEN", in: cut) == "abc")
+        #expect(ProcessArguments.environmentValue("HOME", in: []) == nil)
     }
 
     @Test("The arguments are read after the executable path and its padding, without the environment")
@@ -22,12 +50,14 @@ struct ProcessArgumentsTests {
     }
 
     @Test("A record cut short, without arguments or empty reads as nothing")
-    func badRecords() {
+    func badRecords() throws {
         #expect(ProcessArguments.parse([]) == nil)
         #expect(ProcessArguments.parse([1, 0]) == nil)
         #expect(ProcessArguments.parse(record([], count: 0)) == nil)
         let full = record(["sleep", "300"], count: 2)
-        let cut = Array(full.prefix(full.count - "HOME=/Users/me".utf8.count - 2 - 2))
+        // Cut inside the last argument.
+        let last = try #require(full.firstRange(of: Array("300".utf8)))
+        let cut = Array(full.prefix(last.lowerBound + 2))
         #expect(ProcessArguments.parse(cut) == nil)
     }
 
