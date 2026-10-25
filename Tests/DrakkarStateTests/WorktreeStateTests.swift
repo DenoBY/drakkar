@@ -274,23 +274,51 @@ struct BusyCopyTests {
         #expect(harness.occupancy.asked.withLock { $0 }.first?.contains(URL(filePath: "/elsewhere/other/")) == true)
     }
 
-    @Test("A copy kept working by a process stops working once that process exits, with no other check")
+    @Test("A copy kept working by a process stops working once it exits; only that copy is checked again")
     func exitedProcessFreesCopy() async {
         let harness = Harness()
         let copy = harness.addAgentCopy("agent-a", parent: harness.root)
-        harness.occupancy.reasons.withLock { $0[copy] = [.process(pid: 4242, name: "swiftpm-testing-helper")] }
-        harness.occupancy.alive.withLock { $0 = [4242] }
+        let other = harness.addAgentCopy("agent-b", parent: harness.root)
+        harness.occupancy.reasons.withLock {
+            $0[copy] = [.process(pid: 4242, name: "swiftpm-testing-helper")]
+            $0[other] = [.process(pid: 5151, name: "swift-build")]
+        }
         harness.store.busyProcessCheckInterval = .milliseconds(10)
         let project = await harness.open()
-        let model = project.agentWorktrees(of: project.main)[0]
-        // The refresh that listed the copy checked it.
-        #expect(model.copyState == .working)
+        let models = project.agentWorktrees(of: project.main)
+        // The refresh that listed the copies checked them.
+        #expect(models.allSatisfy { $0.copyState == .working })
+        let askedBefore = harness.occupancy.asked.withLock { $0.count }
 
         // Killed: nothing tells Drakkar but the process being gone.
         harness.occupancy.reasons.withLock { $0[copy] = [] }
-        harness.occupancy.alive.withLock { $0 = [] }
-        #expect(await eventually { model.copyState != .working })
+        harness.occupancy.exited.withLock { $0 = [4242] }
+        #expect(await eventually { models[0].copyState != .working })
+        #expect(models[1].copyState == .working)
+        let asked = harness.occupancy.asked.withLock { Array($0.dropFirst(askedBefore)) }
+        #expect(asked == [[copy]])
+        #expect(project.busyProcessWatch != nil)
+
+        harness.occupancy.reasons.withLock { $0[other] = [] }
+        harness.occupancy.exited.withLock { _ = $0.insert(5151) }
         #expect(await eventually { project.busyProcessWatch == nil })
+        #expect(models[1].copyState != .working)
+    }
+
+    @Test("A copy that still names a process found gone is checked again for it once, not on every round")
+    func goneProcessCheckedOnce() async throws {
+        let harness = Harness()
+        let copy = harness.addAgentCopy("agent-a", parent: harness.root)
+        harness.occupancy.reasons.withLock { $0[copy] = [.process(pid: 4242, name: "sleep")] }
+        harness.store.busyProcessCheckInterval = .milliseconds(10)
+        let project = await harness.open()
+        let askedBefore = harness.occupancy.asked.withLock { $0.count }
+
+        // The pid is gone, yet the check still reports it, as for a copy whose reasons went stale.
+        harness.occupancy.exited.withLock { $0 = [4242] }
+        #expect(await eventually { project.busyProcessWatch == nil })
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(harness.occupancy.asked.withLock { $0.count } == askedBefore + 1)
     }
 }
 

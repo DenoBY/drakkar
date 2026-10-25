@@ -463,11 +463,18 @@ extension ProjectStore {
     /// Checks what keeps each agent's copy and external worktree busy and reads the work they hold.
     ///
     /// The sidebar calls it when it opens a `⑂ agent worktrees` row or the EXTERNAL group, and before
-    /// Delete. It walks every process of the user, so it does not run with each refresh.
+    /// Delete. It walks every process of the user, so it does not run with each refresh; a copy a process
+    /// keeps busy is checked again by itself once that process exits (``watchBusyProcesses()``).
     package func refreshBusy() async {
         let checked = (agentWorktrees.values.flatMap(\.self) + externalWorktrees).filter {
             $0.availability == .present
         }
+        await refreshBusy(of: checked)
+        watchBusyProcesses()
+    }
+
+    /// Checks what keeps `checked` busy and reads the work they hold.
+    private func refreshBusy(of checked: [WorkspaceModel]) async {
         let entries = checked.compactMap { entry(at: $0.path) }
         guard !entries.isEmpty else { return }
         let found = await services.occupancy.busyReasons(of: entries)
@@ -482,40 +489,52 @@ extension ProjectStore {
             copy.update(busy: busy, uncommitted: work.uncommitted, uniqueCommits: work.uniqueCommits)
             if copy.copyState != nil { copy.update(agentWork: work) }
         }
-        watchBusyProcesses()
     }
 
     /// Checks every ``AppStore/busyProcessCheckInterval`` whether the processes that keep copies busy
-    /// still run, and checks the copies again once one has exited, while any process keeps one busy.
+    /// still run, while any does; a copy none of whose processes runs any more is checked again by itself,
+    /// and a subagent's copy then goes through the removal check like any other.
     ///
     /// A process exits without telling anyone, such as a test an agent left stopped in its copy and the
     /// user killed: its copy would say `working` until its row opened again.
     private func watchBusyProcesses() {
-        guard busyProcessWatch == nil, !isClosed, !busyProcessIDs.isEmpty else { return }
+        guard busyProcessWatch == nil, !isClosed, !processBusyCopies.isEmpty else { return }
         busyProcessWatch = Task { [weak self] in
+            // Pids already found gone: a copy that still names only these is not checked again for them.
+            var gone: Set<Int32> = []
             while let interval = self?.app?.busyProcessCheckInterval {
                 try? await Task.sleep(for: interval)
                 guard !Task.isCancelled, let self else { return }
-                let pids = busyProcessIDs
-                guard !pids.isEmpty else { break }
+                let watched = processBusyCopies.filter { !$0.pids.isSubset(of: gone) }
+                guard !watched.isEmpty else { break }
+                let pids = watched.reduce(into: Set<Int32>()) { $0.formUnion($1.pids) }
                 let running = await services.occupancy.runningProcesses(among: pids)
                 // Re-check after await: the project may have closed.
                 guard !Task.isCancelled else { return }
-                if !pids.isSubset(of: running) { await refreshBusy() }
+                gone.formUnion(pids.subtracting(running))
+                let freed = watched.filter { $0.pids.isDisjoint(with: running) }.map(\.copy)
+                guard !freed.isEmpty else { continue }
+                await refreshBusy(of: freed)
+                guard !Task.isCancelled else { return }
+                scheduleSubagentCopyChecks(of: freed)
             }
             self?.busyProcessWatch = nil
         }
     }
 
-    /// The pids of the processes that keep agents' copies and external worktrees busy, as last checked.
-    private var busyProcessIDs: Set<Int32> {
-        let checked = agentWorktrees.values.flatMap(\.self) + externalWorktrees
-        return Set(
-            checked.flatMap { $0.busyReasons ?? [] }.compactMap { reason in
-                guard case .process(let pid, _) = reason else { return nil }
-                return pid
-            }
-        )
+    /// The present agents' copies and external worktrees that processes keep busy, as last checked, with
+    /// the pids of those processes.
+    private var processBusyCopies: [(copy: WorkspaceModel, pids: Set<Int32>)] {
+        (agentWorktrees.values.flatMap(\.self) + externalWorktrees).compactMap { copy in
+            guard copy.availability == .present else { return nil }
+            let pids = Set(
+                (copy.busyReasons ?? []).compactMap { reason -> Int32? in
+                    guard case .process(let pid, _) = reason else { return nil }
+                    return pid
+                }
+            )
+            return pids.isEmpty ? nil : (copy, pids)
+        }
     }
 
     /// Reads again what an agent's copy holds that its parent lacks, without what keeps it busy.

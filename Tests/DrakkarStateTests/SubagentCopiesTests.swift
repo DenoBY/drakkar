@@ -1013,6 +1013,38 @@ struct SubagentCopiesTests {
         #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: outer)) })
     }
 
+    @Test("A clean copy a process left by its stopped subagent keeps goes once that process exits")
+    func strayProcessKeepsCopyUntilItExits() async throws {
+        let fixture = try await fixture()
+        fixture.disk.app.busyProcessCheckInterval = .milliseconds(50)
+        send(fixture, .subagentStart, subagent: "a67")
+        let path = try await makeCopy(fixture, name: "agent-a67")
+        let stray = try startStray(in: path)
+        defer { kill(stray, SIGKILL) }
+        await fixture.project.refreshGit()
+        send(fixture, .subagentStop, subagent: "a67")
+        #expect(await settled(fixture))
+        #expect(fixture.disk.exists(URL(filePath: path)))
+        let model = try #require(copy(fixture, at: path))
+        #expect(fixture.project.copyState(of: model) == .working)
+
+        kill(stray, SIGKILL)
+        #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: path)) })
+    }
+
+    /// Starts `sleep` in `folder` as a process left behind: launchd's child, not the test's.
+    private func startStray(in folder: String) throws -> pid_t {
+        let shell = Process()
+        shell.executableURL = URL(filePath: "/bin/sh")
+        shell.arguments = ["-c", #"cd "$1" && (/bin/sleep 600 </dev/null >/dev/null 2>&1 & echo $!)"#, "sh", folder]
+        let output = Pipe()
+        shell.standardOutput = output
+        try shell.run()
+        shell.waitUntilExit()
+        let text = String(bytes: output.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        return try #require(pid_t(text.trimmingCharacters(in: .whitespacesAndNewlines)))
+    }
+
     @Test("The main agent's Stop that no longer lists a running subagent ends it, and frees its copy")
     func stopListEndsSubagent() async throws {
         let fixture = try await fixture()
