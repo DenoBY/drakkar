@@ -103,9 +103,10 @@ extension WorkspacesSidebar {
     /// claude asked for, and, while it is open, a row per copy, with Review · Send to claude · Delete…
     /// under the selected one when it is abandoned.
     ///
-    /// Under a tab the rows sit one step in. The links show on the selected row only: under every
-    /// abandoned copy they nearly doubled each row of a long list, and the right-click menu holds the
-    /// same actions.
+    /// Under a tab the rows sit one step in. With tabs listed, the row without one holds the copies
+    /// whose tab is closed and stands right under `parent`, before the tabs: after the last tab it read
+    /// as one more tab's copies. The links show on the selected row only: under every abandoned copy
+    /// they nearly doubled each row of a long list, and the right-click menu holds the same actions.
     func appendAgentCopies(
         of parent: WorkspaceModel,
         madeBy tab: TabModel?,
@@ -119,6 +120,7 @@ extension WorkspacesSidebar {
         let isOpen = openGroups.show(key)
         let group = worktreeRows.groups[key] ?? makeGroupRow(for: key)
         group.tabIndent = tabIndent
+        group.toolTip = tab == nil && project.listsTabRows(at: parent.path) ? "Copies whose tab is closed" : nil
         // "N clean · Clean up" shows whenever there are clean copies, open or closed; a closed row
         // keeps telling first who works or what is left.
         group.show(

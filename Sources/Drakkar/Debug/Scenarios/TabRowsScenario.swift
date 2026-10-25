@@ -6,10 +6,13 @@ import Foundation
 
 /// With one claude tab the context meter reads `▬ 53%` on YOUR BRANCH; with a second tab it moves to the
 /// row of its own tab, and an agent's copy that tab's claude asked for stands under that tab's row, one
-/// step in, while a copy no tab asked for stays under YOUR BRANCH after the tabs.
+/// step in, while a copy no tab asked for stands right under YOUR BRANCH, before the tabs, with the hint
+/// “Copies whose tab is closed”.
 ///
 /// Once its subagent moves the copy onto a branch of its own, the row goes by that branch; the rows keep
 /// the sidebar's grid.
+///
+/// Once the second tab closes, both copies share one row with no hint.
 ///
 /// The copies are made as the `worktree-create` hook makes them, the marker naming the pane
 /// (`DRAKKAR_AGENT_ID`) and the session of the claude that asked.
@@ -109,27 +112,40 @@ enum TabRowsScenario {
                 "two tab rows and two ⑂ rows",
                 got: "\(rows.count), \(groups.count)"
             )
+            let main = frame(of: try mainRow(in: window, s: s))
+            let firstTab = frame(of: rows[0])
             let secondTab = frame(of: rows[1])
-            let underTab = frame(of: groups[0])
-            let underMain = frame(of: groups[1])
+            let unownedRow = try s.found(
+                groups.first { frame(of: $0).minY >= firstTab.maxY },
+                "a ⑂ row above the first tab"
+            )
+            let ownedRow = try ownedGroup(in: window, s: s)
+            let underMain = frame(of: unownedRow)
+            let underTab = frame(of: ownedRow)
+            try s.check(
+                abs(underMain.maxY - main.minY) < 1 && underMain.minY >= firstTab.maxY,
+                "the other ⑂ row right under YOUR BRANCH, before its tabs",
+                got: "\(underMain) under \(main), first tab \(firstTab)"
+            )
             try s.check(
                 abs(underTab.maxY - secondTab.minY) < 1,
                 "the copy's ⑂ row right under the second tab's row",
                 got: "\(underTab) under \(secondTab)"
             )
             try s.check(
-                underMain.maxY <= underTab.minY,
-                "the other ⑂ row after it, under YOUR BRANCH",
-                got: "\(underMain)"
+                unownedRow.toolTip == closedTabHint,
+                "“\(closedTabHint)” on the row under YOUR BRANCH",
+                got: unownedRow.toolTip ?? "no hint"
             )
+            try s.check(ownedRow.toolTip == nil, "no hint on the row under the tab", got: ownedRow.toolTip ?? "")
         }
         await s.shot("copies-under-tab", of: window)
 
         try await s.step("Click the ⑂ row under the second tab") {
-            try s.user.press(groupRows("1 agent worktree", in: window, s: s)[0])
+            try s.user.press(try ownedGroup(in: window, s: s))
         } expect: {
             let copy = frame(of: try s.ui.sidebarButton(owned, in: window))
-            let group = frame(of: groupRows("1 agent worktree", in: window, s: s)[0])
+            let group = frame(of: try ownedGroup(in: window, s: s))
             try s.check(
                 abs(copy.maxY - group.minY) < 1,
                 "\(owned) right under its ⑂ row",
@@ -154,7 +170,7 @@ enum TabRowsScenario {
             let copy = try s.ui.sidebarButton(ownBranch, in: window)
             let rows = tabRows(in: window, s: s)
             try s.check(rows.count == 2, "two tab rows", got: "\(rows.count)")
-            let group = groupRows("1 agent worktree", in: window, s: s)[0]
+            let group = try ownedGroup(in: window, s: s)
             // Under a tab the group is level 2 and its copy level 3: each `⑂` 16 right of the one above.
             let glyph = try s.found(
                 UIProbe.subtree(rows[1]).first { ($0 as? NSTextField)?.stringValue == "✻" },
@@ -184,6 +200,49 @@ enum TabRowsScenario {
             )
         }
         await s.shot("sidebar-grid", of: window)
+
+        try await s.step("Right-click the second tab") {
+            try s.user.rightClick(try s.ui.tabStrip(in: window).tabs[1])
+        } expect: {
+            _ = try s.ui.menuItem("Close tab", in: window)
+        }
+        try await s.step("Click Close tab") {
+            try s.user.press(try s.ui.menuItem("Close tab", in: window))
+        } expect: {
+            try s.check(project.dialog == nil, "closed without a question", got: "\(project.dialog as Any)")
+            try s.check(
+                project.openTabs.count == 1,
+                "one tab left",
+                got: project.openTabs.map(project.title).joined(separator: ", ")
+            )
+            let rows = tabRows(in: window, s: s)
+            try s.check(rows.isEmpty, "no tab rows with one tab", got: "\(rows.count)")
+            let group = try s.found(
+                groupRows("2 agent worktrees", in: window, s: s).first,
+                "the ⑂ 2 agent worktrees row"
+            )
+            let main = frame(of: try mainRow(in: window, s: s))
+            try s.check(
+                abs(frame(of: group).maxY - main.minY) < 1,
+                "both copies in one ⑂ row right under YOUR BRANCH",
+                got: "\(frame(of: group)) under \(main)"
+            )
+            try s.check(group.toolTip == nil, "no hint on it", got: group.toolTip ?? "")
+        }
+        await s.shot("one-tab-copies", of: window)
+    }
+
+    /// The hint of the ⑂ row under YOUR BRANCH while its tabs are listed.
+    static let closedTabHint = "Copies whose tab is closed"
+
+    /// The `⑂ 1 agent worktree` row right under the second tab's row.
+    private static func ownedGroup(in window: NSWindow, s: ScenarioContext) throws(ScenarioCheckFailure) -> NSView {
+        let tabs = tabRows(in: window, s: s)
+        let secondTab = try s.found(tabs.dropFirst().first, "the second tab's row")
+        let found = groupRows("1 agent worktree", in: window, s: s).first {
+            abs(frame(of: $0).maxY - frame(of: secondTab).minY) < 1
+        }
+        return try s.found(found, "the ⑂ row under the second tab")
     }
 
     /// The branch the subagent moves its copy onto, which names the copy's row.
