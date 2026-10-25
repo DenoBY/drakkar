@@ -183,7 +183,7 @@ extension AppStore {
                     noteUnseen(of: pane, in: tab, of: project, from: before)
                     // An agent's child that stopped waiting may be merged into its parent already.
                     project.scheduleMergeChecks(after: [project.workspace(of: tab)])
-                    Task { await endDeferredDelete(of: pane, in: project, turnFailed: turnFailed) }
+                    endDeferredDelete(of: pane, in: project, turnFailed: turnFailed)
                 }
             }
         }
@@ -206,12 +206,16 @@ extension AppStore {
     /// Runs the Delete the agent in `pane` deferred to the end of its turn, which just ended, or drops it
     /// when ``endTurn(of:)`` made that end an error: the agent's task is not finished, and the workspace it
     /// merged stays for the user.
-    func endDeferredDelete(of pane: PaneModel, in project: ProjectStore, turnFailed: Bool) async {
+    ///
+    /// The drop happens at once, with the error it follows: no one sees the agent in error with its
+    /// deletion still waiting.
+    func endDeferredDelete(of pane: PaneModel, in project: ProjectStore, turnFailed: Bool) {
         guard let review = project.review, review.deferredDeletes[pane.agentID] != nil else { return }
         if turnFailed {
             review.dropDeferredDelete(of: pane.agentID)
         } else {
-            await review.runDeferredDelete(afterTurnOf: pane.agentID)
+            let agentID = pane.agentID
+            Task { await review.runDeferredDelete(afterTurnOf: agentID) }
         }
     }
 

@@ -44,7 +44,7 @@ extension AppStore {
         // The turn is over, as at a Stop with nothing running.
         place.project.scheduleMergeChecks(after: [place.project.workspace(of: place.tab)])
         if pane.holdingWorkspaces == 0 {
-            await endDeferredDelete(of: pane, in: place.project, turnFailed: turnFailed)
+            endDeferredDelete(of: pane, in: place.project, turnFailed: turnFailed)
         }
         return false
     }

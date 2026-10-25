@@ -716,7 +716,7 @@ package final class AppStore {
             // (``watchWorkspaceHolds()``).
             break
         case .stop, .stopFailure:
-            Task { await endDeferredDelete(of: pane, in: project, turnFailed: turnFailed) }
+            endDeferredDelete(of: pane, in: project, turnFailed: turnFailed)
         case .userPromptSubmit where !event.isInjectedPrompt, .sessionEnd:
             review.dropDeferredDelete(of: agentID)
         default:
@@ -745,7 +745,7 @@ package final class AppStore {
             statusChanged(of: place.pane, in: place.tab, of: place.project, from: before)
             // While workspaces it created hold it, their release ends the turn.
             if place.pane.holdingWorkspaces == 0 {
-                await endDeferredDelete(of: place.pane, in: place.project, turnFailed: turnFailed)
+                endDeferredDelete(of: place.pane, in: place.project, turnFailed: turnFailed)
             }
         }
     }
