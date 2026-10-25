@@ -144,10 +144,8 @@ struct CopyOwnerTests {
         // As the hook does it, up to `git worktree add`.
         let folder = try #require(fixture.project.agentWorktreesFolder(workspace: WorktreeLocation.mainAgentsName))
         let path = folder.appending(path: "feat-early", directoryHint: .isDirectory)
-        try await fixture.disk.git(
-            "worktree", "add", "--quiet", "-b", "drakkar/feat-early", path.path(percentEncoded: false), "HEAD",
-            in: main
-        )
+        let add = ["worktree", "add", "--quiet", "-b", "drakkar/feat-early", path.path(percentEncoded: false), "HEAD"]
+        try await fixture.disk.git(add, in: main)
         try fixture.disk.write("work.txt", "early\n", in: path)
         _ = try await fixture.disk.commitAll("work of feat-early", in: path)
         await fixture.project.refreshGit()
