@@ -24,7 +24,7 @@ func laravelPaths(_ count: Int) -> [String] {
 
 /// Times the work behind search fields per keystroke.
 ///
-/// Run with `DRAKKAR_BENCH=1 swift test --filter SearchBenchmarks`.
+/// Run with `DRAKKAR_BENCH=1 swift test --no-parallel --filter SearchBenchmarks`.
 @MainActor
 @Suite("Search benchmarks", .enabled(if: ProcessInfo.processInfo.environment["DRAKKAR_BENCH"] != nil))
 struct SearchBenchmarks {

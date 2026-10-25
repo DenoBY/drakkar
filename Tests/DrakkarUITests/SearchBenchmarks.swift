@@ -8,7 +8,7 @@ import Testing
 
 /// Times the main-actor work behind search fields of the UI.
 ///
-/// Run with `DRAKKAR_BENCH=1 swift test --filter UISearchBenchmarks`.
+/// Run with `DRAKKAR_BENCH=1 swift test --no-parallel --filter UISearchBenchmarks`.
 @MainActor
 @Suite("UI search benchmarks", .enabled(if: ProcessInfo.processInfo.environment["DRAKKAR_BENCH"] != nil))
 struct UISearchBenchmarks {

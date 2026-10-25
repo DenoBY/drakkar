@@ -9,7 +9,7 @@ import Testing
 /// files in the main checkout, and tens of agents' copies and workspaces; counts the git processes each
 /// refresh starts.
 ///
-/// Run with `DRAKKAR_BENCH=1 swift test --filter RefreshBenchmarks`.
+/// Run with `DRAKKAR_BENCH=1 swift test --no-parallel --filter RefreshBenchmarks`.
 @MainActor
 @Suite("Refresh benchmarks", .enabled(if: ProcessInfo.processInfo.environment["DRAKKAR_BENCH"] != nil))
 struct RefreshBenchmarks {
