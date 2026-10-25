@@ -160,7 +160,7 @@ struct CopyWorkRefreshTests {
 
     // MARK: - Fetch
 
-    @Test("A fetch on activation that brings nothing does not refresh; one that moves a remote branch does")
+    @Test("An empty fetch on activation reads agents' copies alone, without commit counts; a fuller one, all")
     func activationFetch() async throws {
         for brings in [false, true] {
             let runner = CountingRunner(environment: DiskWorkspaces.environment)
@@ -191,17 +191,48 @@ struct CopyWorkRefreshTests {
                 try await disk.commitAll("theirs", in: other)
                 try await disk.git("push", "--quiet", "origin", "main", in: other)
             }
+            let copyPath = try await disk.addClaudeCopy("agent-a1", base: "main", in: repo)
+            try disk.write("work.txt", "one\n", in: copyPath)
+            try await disk.commitAll("copy work", in: copyPath)
             await disk.app.start(launchDirectory: nil)
             let project = await disk.open(repo)
             await runner.settle()
             let window = try #require(disk.app.window(of: project))
+            let copy = try #require(project.agentWorktrees(of: project.main).first)
+            #expect(copy.uncommittedCount == 0)
+            #expect(copy.additions == 1)
 
+            // An edit in an agent's copy, which no folder watch follows.
+            try disk.write("work.txt", "one\ntwo\n", in: copyPath)
             runner.reset()
             await disk.app.fetchOnActivation(of: window)?.value
+            await runner.settle()
             #expect(runner.counts["git fetch", default: 0] == 1)
-            #expect((runner.counts["git status", default: 0] > 0) == brings, "brings: \(brings)")
-            if brings { #expect(project.behind == 1) }
+            #expect(copy.uncommittedCount == 1, "brings: \(brings)")
+            #expect(copy.additions == 2, "brings: \(brings)")
+            #expect(copy.commitsAhead == 1, "brings: \(brings)")
+            if brings {
+                #expect(project.behind == 1)
+            } else {
+                // The copy alone: neither the main checkout nor the worktree list, and no commit counts.
+                #expect(runner.counts["git status", default: 0] == 1)
+                #expect(runner.counts["git worktree", default: 0] == 0)
+                #expect(runner.counts["git rev-list --count", default: 0] == 0)
+                #expect(runner.counts["git merge-tree", default: 0] == 0)
+            }
         }
+    }
+
+    @Test("A light refresh after an empty fetch starts the full pass once an agent's copy's folder is gone")
+    func goneCopyFolder() async throws {
+        let fixture = try await fixture()
+        try FileManager.default.removeItem(at: fixture.copyPath)
+        await fixture.project.refresh(after: .unchanged)
+        let deadline = ContinuousClock.now + .seconds(10)
+        while !fixture.project.agentWorktrees(of: fixture.project.main).isEmpty, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        #expect(fixture.project.agentWorktrees(of: fixture.project.main).isEmpty)
     }
 
     // MARK: - Helpers

@@ -45,17 +45,14 @@ package actor RepositoryFetcher {
         let task = Task<Result<FetchOutcome, any Error>, Never> {
             // The refs before and after, not git's report of what it updated: that text is translated.
             let before = try? await Self.tips(in: key, git: git)
-            let fetched: Result<Void, any Error>
             do {
                 try await git.fetch(in: key)
-                fetched = .success(())
             } catch {
-                fetched = .failure(error)
+                return .failure(error)
             }
-            // A failed `fetch --all` may still have updated the remotes it reached.
             let after = try? await Self.tips(in: key, git: git)
             let outcome: FetchOutcome = if let before, let after, before == after { .unchanged } else { .updated }
-            return fetched.map { outcome }
+            return .success(outcome)
         }
         running[key] = task
         let result = await task.value

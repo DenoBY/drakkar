@@ -43,6 +43,7 @@ struct FetchSchedulerTests {
         )
         let fetches = runner.requests.filter { $0.arguments.contains("fetch") }
         #expect(fetches.allSatisfy { $0.timeout != nil })
-        #expect(reports[0].updated == false)
+        #expect(reports[0].outcome == .unchanged)
+        #expect(reports[1].outcome == .updated)
     }
 }

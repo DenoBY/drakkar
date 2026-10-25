@@ -164,7 +164,7 @@ package final class AppStore {
     /// seconds, and a long check or a watcher is not checked for ever.
     @ObservationIgnored var serverBindWindow = Duration.seconds(60)
     /// How often the processes that keep agents' copies and external worktrees busy are checked for
-    /// having exited (``ProjectStore/refreshBusy()``).
+    /// having exited (``ProjectStore/refreshBusy(workRead:)``).
     @ObservationIgnored var busyProcessCheckInterval = Duration.seconds(5)
     /// The agent panes whose background shells are being checked for servers.
     @ObservationIgnored var serverProbedPanes: Set<UUID> = []
@@ -1010,9 +1010,8 @@ package final class AppStore {
             await self?.repositoryRoots() ?? []
         }
         fetchTask = Task { [weak self] in
-            // A fetch that moved no ref changes nothing a full pass would show.
-            for await report in reports where report.updated {
-                await self?.project(at: report.repository)?.refreshGit()
+            for await report in reports {
+                await self?.project(at: report.repository)?.refresh(after: report.outcome)
             }
         }
     }
@@ -1020,7 +1019,8 @@ package final class AppStore {
     /// Fetches the repository of a window that just came to the front, so ↓ in the branch widget is current.
     ///
     /// Skipped when background fetch is off or the repository was fetched less than a minute ago.
-    /// A failure is only logged, like in the interval fetch; a fetch that moved no ref refreshes nothing.
+    /// A failure is only logged, like in the interval fetch; a fetch that moved no ref reads only the
+    /// copies no folder watch follows (``ProjectStore/refresh(after:)``).
     ///
     /// - Returns: The task that fetches and refreshes; `nil` when no fetch starts.
     @discardableResult
@@ -1031,14 +1031,14 @@ package final class AppStore {
         let root = project.project.root
         let fetcher = services.fetcher
         return Task { [weak self] in
+            let outcome: FetchOutcome
             do {
-                let outcome = try await fetcher.fetch(root, unlessFetchedWithin: Self.activationFetchAge)
-                guard outcome == .updated else { return }
+                outcome = try await fetcher.fetch(root, unlessFetchedWithin: Self.activationFetchAge)
             } catch {
                 Self.log.error("Activation fetch failed: \(String(describing: error), privacy: .private)")
                 return
             }
-            await self?.project(at: root)?.refreshGit()
+            await self?.project(at: root)?.refresh(after: outcome)
         }
     }
 

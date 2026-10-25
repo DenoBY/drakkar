@@ -88,6 +88,33 @@ extension ProjectStore {
         }
     }
 
+    /// Refreshes git after a fetch: the full pass when it moved a ref, else only the copies no folder
+    /// watch follows; nothing when it was skipped.
+    func refresh(after outcome: FetchOutcome) async {
+        switch outcome {
+        case .updated: await refreshGit()
+        case .unchanged: await refreshUnwatchedCopies()
+        case .skipped: break
+        }
+    }
+
+    /// Reads the line counts and work of agents' copies and external worktrees again, which no folder
+    /// watch follows, and starts the full pass when a folder of theirs is gone.
+    ///
+    /// No commit or ref moved, so their commit counts come from what was kept.
+    func refreshUnwatchedCopies() async {
+        guard repository == .git(hasCommits: true) else { return }
+        let unwatched = (agentWorktrees.values.joined() + externalWorktrees).filter { $0.availability == .present }
+        guard !unwatched.isEmpty else { return }
+        await refreshCounts(of: unwatched)
+        for copy in unwatched { copy.gitRevision += 1 }
+        // Re-check after await: a copy may have left the list meanwhile.
+        let gone = unwatched.contains { copy in
+            copies.contains { $0 === copy } && services.files.kind(of: copy.path) != .folder
+        }
+        if gone { scheduleRefresh() }
+    }
+
     /// Reads again what `scope` covers: everything, or only the copies and the main checkout the
     /// changed paths touch.
     func refreshGit(_ scope: GitRefreshScope) async {
