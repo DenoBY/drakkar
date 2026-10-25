@@ -312,7 +312,9 @@ package struct HookEvent: Sendable, Hashable {
             // The Monitor tool's task is a `local_bash` one, labelled `shell` too.
             switch task.lenient(String.self, "type") {
             case "shell", "local_bash": return .shell
-            case "monitor", "monitor_mcp", "monitor_ws": return .monitor
+            case "monitor", "monitor_mcp", "monitor_ws":
+                // An artifact watch only wakes the agent on a comment sent to it, so nothing waits for it.
+                return isArtifactWatch(task) ? nil : .monitor
             case "workflow", "local_workflow": return .workflow
             case "subagent", "local_agent":
                 // A backgrounded main session or an observer: not the agent's own work.
@@ -325,6 +327,17 @@ package struct HookEvent: Sendable, Hashable {
             default:
                 return .other
             }
+        }
+
+        /// Whether a monitor entry is Claude Code's watch of a published artifact: its live updates or
+        /// its presence.
+        private static func isArtifactWatch(_ task: KeyedDecodingContainer<AnyKey>) -> Bool {
+            // The entry has no `ambient` flag, and a Monitor tool on a websocket is listed the same; only
+            // Claude Code writes these descriptions. An MCP monitor also has `server`.
+            guard task.lenient(String.self, "server") == nil,
+                let description = task.lenient(String.self, "description")
+            else { return false }
+            return description.hasPrefix("live updates for artifact ") || description.hasPrefix("presence on artifact ")
         }
 
         /// Whether a subagent entry is an observer: it watches an agent's turns and never wakes it, so
