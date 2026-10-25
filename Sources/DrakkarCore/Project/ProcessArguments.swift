@@ -33,6 +33,21 @@ package enum ProcessArguments {
         return arguments.count == Int(count) ? arguments : nil
     }
 
+    /// The program a process runs, by the command it was started as: `argv[0]` without its folder and
+    /// without the `-` a login shell puts before it.
+    ///
+    /// The executable's own file name can differ: Claude Code runs as its version file `2.1.310`, and
+    /// as `ugrep` when its `grep` is called.
+    ///
+    /// - Parameter arguments: `argv` of the process.
+    /// - Returns: The name, such as `claude` for `-/Users/me/.local/bin/claude`; `nil` without one.
+    package static func programName(_ arguments: [String]) -> String? {
+        guard let first = arguments.first else { return nil }
+        let name = first.split(separator: "/").last.map(String.init) ?? ""
+        let program = name.hasPrefix("-") ? String(name.dropFirst()) : name
+        return program.isEmpty ? nil : program
+    }
+
     /// The command line a dialog names a program by: `argv[0]` without its folder, then the other
     /// arguments, such as `nvim src/main.py`.
     ///

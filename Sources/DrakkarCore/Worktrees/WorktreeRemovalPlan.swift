@@ -2,7 +2,8 @@ import Foundation
 
 /// Why a worktree is in use.
 package enum BusyReason: Sendable, Hashable {
-    /// A process whose working directory is inside the worktree.
+    /// A process whose working directory is inside the worktree, by the command it was started as
+    /// (`claude`, `node`), not by its executable's file name.
     case process(pid: Int32, name: String)
     /// A Drakkar tab open in the worktree.
     case drakkarTab

@@ -147,6 +147,54 @@ struct RemovalSnapshot {
         case .missingFacts: "A worktree inside it could not be read."
         }
     }
+
+    /// Returns why a removal planned with `choice` cannot run where no dialog asks the user: for each
+    /// worktree in the way what holds it or the work it would lose, or why it cannot be planned.
+    static func refusal(
+        of plan: Result<WorktreeRemovalPlan, WorktreeRemovalPlanError>,
+        choice: RemovalChoice
+    ) -> String {
+        switch plan {
+        case .success(.steps): "Nothing keeps it."
+        case .success(.needsConfirmation(let summary)):
+            refusal(summary, choice: choice) + " Delete it from Review to confirm."
+        case .failure(let error): reason(error)
+        }
+    }
+
+    private static func refusal(_ summary: RemovalSummary, choice: RemovalChoice) -> String {
+        var sentences: [String] = []
+        for entry in summary.entries {
+            let name = entry.worktree.lastPathComponent
+            if !choice.confirmedBusy, let busy = entry.busy.first(where: \.needsConfirmation) {
+                sentences.append(inUse(name, by: busy))
+                continue
+            }
+            guard !choice.confirmedLosingWork else { continue }
+            var work: [String] = []
+            if entry.uncommittedFiles > 0 {
+                work.append(ReviewNaming.plural(entry.uncommittedFiles, "uncommitted file", "uncommitted files"))
+            }
+            if entry.lostCommits > 0 {
+                work.append(ReviewNaming.plural(entry.lostCommits, "commit", "commits") + " on no other branch")
+            }
+            if !work.isEmpty { sentences.append("\(name) has " + work.joined(separator: " and ") + ".") }
+        }
+        return sentences.isEmpty ? "Something in it needs confirming." : sentences.joined(separator: " ")
+    }
+
+    private static func inUse(_ name: String, by reason: BusyReason) -> String {
+        switch reason {
+        case .process(let pid, let program):
+            "\(program.isEmpty ? "A program" : program) (pid \(pid)) runs in \(name)."
+        case .drakkarTab: "\(name) is open in a tab."
+        case .claudeLock: "An agent is working in \(name)."
+        case .foreignLock(let why): "\(name) is locked: \(why)."
+        case .setup(_, isFull: true): "Full setup runs in \(name)."
+        case .setup(let command, isFull: false):
+            command.isEmpty ? "Setup runs in \(name)." : "Setup \(command) runs in \(name)."
+        }
+    }
 }
 
 /// Why Delete could not read what it removes.

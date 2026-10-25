@@ -220,7 +220,7 @@ final class DeleteDialog {
             let name = first.worktree.lastPathComponent
             let reason = first.busy.first(where: \.needsConfirmation)
             switch reason {
-            case .process(_, let process) where !process.lowercased().contains("claude"):
+            case .process(_, let process) where !Self.runsAgent(process):
                 text.add(process, mono, Theme.Color.textPrimary)
                     .add(" runs in ", font, Theme.Color.textBody)
                     .add(name, mono, Theme.Color.textPrimary)
@@ -657,9 +657,14 @@ final class DeleteDialog {
         folder.hasPrefix("/") ? (folder as NSString).abbreviatingWithTildeInPath : folder
     }
 
+    /// True when a busy process is an agent outside Drakkar's tabs, by the command it was started as.
+    private static func runsAgent(_ program: String) -> Bool {
+        program == AgentKind.claude.name
+    }
+
     private static func describe(_ reason: BusyReason) -> String {
         switch reason {
-        case .process(let pid, let name) where name.lowercased().contains("claude"): "claude · working (pid \(pid))"
+        case .process(let pid, let name) where runsAgent(name): "\(name) · working (pid \(pid))"
         case .process(let pid, let name): "\(name) · running (pid \(pid))"
         case .drakkarTab: "open in a tab"
         case .claudeLock: "claude · working"

@@ -153,6 +153,36 @@ struct MergeWorkspaceToolTests {
         }
     }
 
+    @Test("delete: true deletes a workspace whose tab runs Claude Code as its version file")
+    func deletedWithInstalledClaude() async throws {
+        let fixture = try await fixture()
+        let claude = try await fixture.disk.startInstalledClaude(in: fixture.workspace.path)
+        defer { claude.terminate() }
+        let result = await merge(fixture, ["workspace": .string(fixture.name), "delete": true])
+        #expect(!result.isError, "\(result.text)")
+        #expect(result.text.contains("Deleted \(fixture.workspace.name) with its branch."))
+        #expect(!fixture.disk.exists(fixture.workspace.path))
+    }
+
+    @Test("delete: true keeps a workspace a program outside Drakkar runs in, and names the program")
+    func keptForProgramInside() async throws {
+        let fixture = try await fixture()
+        let node = try await fixture.disk.startProcess(in: fixture.workspace.path, named: "node")
+        defer { fixture.disk.stopProcess(node) }
+        let result = await merge(fixture, ["workspace": .string(fixture.name), "delete": true])
+        #expect(!result.isError, "\(result.text)")
+        let folder = fixture.workspace.path.lastPathComponent
+        let reason = "node (pid \(node)) runs in \(folder). Delete it from Review to confirm."
+        #expect(result.text.contains("\(fixture.workspace.name) was kept, not deleted: \(reason)"), "\(result.text)")
+        #expect(fixture.disk.exists(fixture.workspace.path))
+        guard case .failure(let title, let detail)? = fixture.review.notice else {
+            Issue.record("expected the kept notice, got \(String(describing: fixture.review.notice))")
+            return
+        }
+        #expect(title == "Merged; \(fixture.workspace.name) kept")
+        #expect(detail == reason)
+    }
+
     @Test("delete: true keeps a workspace with unsent review notes, merges it and says why")
     func keptWithReason() async throws {
         let fixture = try await fixture()

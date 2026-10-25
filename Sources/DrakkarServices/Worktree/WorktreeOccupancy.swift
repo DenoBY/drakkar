@@ -89,7 +89,7 @@ package struct SystemWorktreeOccupancy: WorktreeOccupancy {
             var found: [BusyReason] =
                 processes
                 .filter { $0.directory == folder || $0.directory.hasPrefix(folder + "/") }
-                .map { .process(pid: $0.pid, name: $0.name) }
+                .map { .process(pid: $0.pid, name: Self.programName(of: $0.pid) ?? $0.name) }
             switch entry.lock {
             case .claude(_, _, let pid, _) where own == .stoppedByQuit && !holds(pid, snapshot.parents):
                 break
@@ -191,8 +191,17 @@ package struct SystemWorktreeOccupancy: WorktreeOccupancy {
         return nil
     }
 
+    /// The name a busy process goes by: the command it was started as, read for the few found inside.
+    ///
+    /// The executable's file name (`proc_name`) is not it: Claude Code runs as its version file, such as
+    /// `2.1.310`, both as `claude` and as the `ugrep` its `grep` calls.
+    private static func programName(of pid: Int32) -> String? {
+        SystemProcessCommandLines().arguments(of: pid).flatMap(ProcessArguments.programName)
+    }
+
     struct ProcessDirectory: Sendable, Hashable {
         var pid: Int32
+        /// The executable's file name, for a process whose arguments cannot be read.
         var name: String
         /// Real path of the working directory, without a trailing slash.
         var directory: String

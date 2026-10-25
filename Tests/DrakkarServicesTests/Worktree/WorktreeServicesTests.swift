@@ -188,6 +188,69 @@ struct WorktreeServicesTests {
         #expect(others[copy] == [])
     }
 
+    @Test("A busy process goes by the command it was started as, not its executable's file; a tab's own is not busy")
+    func namedByCommand() async throws {
+        let fixture = try await WorktreeFixture()
+        // Claude Code as installed: a version file run through a `claude` link, and as its own `ugrep`.
+        let install = FileManager.default.temporaryDirectory
+            .appending(path: "claude-\(UUID())", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: install, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: install) }
+        let version = install.appending(path: "2.1.310", directoryHint: .notDirectory)
+        try FileManager.default.copyItem(at: URL(filePath: "/bin/sleep"), to: version)
+        // A copied system binary is killed at launch until it is signed again.
+        let sign = try await TempRepository.runner.run(
+            ProcessRequest(executable: "/usr/bin/codesign", arguments: ["--force", "-s", "-", version.path])
+        )
+        try #require(sign.succeeded)
+        let link = install.appending(path: "claude", directoryHint: .notDirectory)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: version)
+
+        let claude = try await start(link, as: "-" + link.path(percentEncoded: false), in: fixture.workspace)
+        defer { claude.terminate() }
+        let ugrep = try await start(version, as: "ugrep", in: fixture.workspace)
+        defer { ugrep.terminate() }
+        #expect(try await commandName(of: claude.processIdentifier) == "2.1.310")
+
+        let inventory = try await fixture.inventory()
+        let workspace = try #require(inventory.entry(fixture.workspace)).worktree.path
+        // With a pid of no process as Drakkar's, both are someone else's, named as they were started.
+        let others = await SystemWorktreeOccupancy(runner: TempRepository.runner, ownPID: Int32.max)
+            .busyReasons(of: inventory.entries)
+        let expected: Set<BusyReason> = [
+            .process(pid: claude.processIdentifier, name: "claude"),
+            .process(pid: ugrep.processIdentifier, name: "ugrep"),
+        ]
+        #expect(Set(others[workspace] ?? []) == expected)
+        // As this test's children they are what a tab's claude is to Drakkar: none of them is busy.
+        let own = await SystemWorktreeOccupancy(runner: TempRepository.runner).busyReasons(of: inventory.entries)
+        #expect(own[workspace] == [])
+    }
+
+    /// Starts `executable` with `argv0` as its name in `folder`, and returns once it runs as that.
+    private func start(_ executable: URL, as argv0: String, in folder: URL) async throws -> Process {
+        let process = Process()
+        process.executableURL = URL(filePath: "/bin/sh")
+        process.arguments = [
+            "-c", #"cd "$1" || exit 1; exec -a "$2" "$3" 30"#, "sh",
+            folder.path(percentEncoded: false), argv0, executable.path(percentEncoded: false),
+        ]
+        try process.run()
+        for _ in 0..<250 {
+            if SystemProcessCommandLines().arguments(of: process.processIdentifier)?.first == argv0 { return process }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        process.terminate()
+        throw CancellationError()
+    }
+
+    private func commandName(of pid: Int32) async throws -> String {
+        let result = try await TempRepository.runner.run(
+            ProcessRequest(executable: "/bin/ps", arguments: ["-o", "ucomm=", "-p", String(pid)])
+        )
+        return result.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     @Test("A process descends from itself and its parents' chain, so many generations below; a loop ends the walk")
     func descends() {
         let parents: [Int32: Int32] = [30: 20, 20: 10, 10: 1, 1: 0, 40: 1, 50: 51, 51: 50]

@@ -178,6 +178,27 @@ struct ReviewFinishTests {
         #expect(detail == "New uncommitted files: new.py Your changes stay in stash abcdef1.")
     }
 
+    @Test("Merge with a Delete that a copy inside keeps names the copy and what holds it")
+    func mergeKeptForCopyNamesIt() async throws {
+        let cases: [(change: (inout ReviewRepository) -> Void, detail: String)] = [
+            ({ $0.untrackedByCopy = ["agent-1": ["wip.py", "notes.md"]] }, "agent-1 has 2 uncommitted files."),
+            ({ $0.busy = ["agent-1": [.process(pid: 42, name: "node")]] }, "node (pid 42) runs in agent-1."),
+            ({ $0.busy = ["agent-1": [.foreignLock(reason: "backup")]] }, "agent-1 is locked: backup."),
+        ]
+        for (change, detail) in cases {
+            let opened = try await open(Self.withChild(change))
+            await opened.review.beginMerge(opened.workspace)
+            await opened.review.runMerge(.mergeCommit, deleteAfter: true)
+            #expect(removedFolders(opened).isEmpty)
+            guard case .failure(let title, let shown) = opened.review.notice else {
+                Issue.record("expected the notice that the workspace stays")
+                continue
+            }
+            #expect(title == "Merged; fix kept")
+            #expect(shown == detail + " Delete it from Review to confirm.")
+        }
+    }
+
     @Test("An unmerged branch stays unless the user agrees to lose its commits")
     func unmergedBranchKept() async throws {
         let opened = try await open(
