@@ -554,8 +554,8 @@ final class FakeCommandLines: ProcessCommandLines, Sendable {
         arguments.withLock { $0[pid] }
     }
 
-    func environmentValue(_ name: String, of pid: Int32) -> String? {
-        nil
+    func environmentValue(_ name: String, of pid: Int32) -> EnvironmentLookup {
+        .unreadable
     }
 
     func isSessionShell(_ pid: Int32) -> Bool {

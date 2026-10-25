@@ -174,7 +174,7 @@ struct DeleteWorkspaceToolTests {
         expectRefused(
             await deleteByName(fixture),
             fixture,
-            "\(fixture.workspace.name) has 1 commit not merged into main. Delete it from Review to confirm losing them."
+            "\(fixture.workspace.name) has 1 commit not merged into main. Ask the user to delete it from Review, confirming the loss."
         )
     }
 
@@ -298,6 +298,58 @@ struct DeleteWorkspaceToolTests {
         #expect(result.text.contains("(pid \(pids[0]))"))
         #expect(!fixture.disk.exists(fixture.workspace.path))
         #expect(pids.allSatisfy { !DiskWorkspaces.isRunning($0) })
+    }
+
+    @Test("A Delete refused after it stopped what an agent left running says those were stopped")
+    func refusedAfterStopping() async throws {
+        let fixture = try await fixture()
+        let pids = try await fixture.disk.startLeftBehind(in: fixture.workspace.path, ["ugrep"], token: Self.token)
+        // The workspace's agent starts a turn the moment ugrep is gone, before the removal's last check.
+        let app = fixture.disk.app
+        let agent = fixture.ownAgent
+        let prompt = Task { @MainActor in
+            while DiskWorkspaces.isRunning(pids[0]) { try? await Task.sleep(for: .milliseconds(1)) }
+            app.handle(HookEvent(name: .userPromptSubmit, sessionID: "ws", agentID: agent))
+        }
+        let result = await deleteByName(fixture)
+        await prompt.value
+        #expect(result.isError)
+        #expect(
+            result.text
+                == "Not deleted: An agent in it is working. What agents left running there was stopped first: ugrep "
+                + "(pid \(pids[0]))."
+        )
+        #expect(fixture.disk.exists(fixture.workspace.path))
+    }
+
+    @Test("At a squashed tip its own workspace is not left to the turn's end once the branch got a commit")
+    func ownSquashedMovedOn() async throws {
+        let fixture = try await fixture(commit: true)
+        let squashed = try await fixture.disk.git("rev-parse", "HEAD", in: fixture.workspace.path)
+        fixture.workspace.markMerged(tip: squashed)
+        try fixture.disk.write("late.txt", "late\n", in: fixture.workspace.path)
+        try await fixture.disk.commitAll("late", in: fixture.workspace.path)
+        let review = fixture.review
+        let report = await review.deferOwn(
+            fixture.workspace,
+            caller: fixture.ownAgent,
+            squashed: true,
+            report: AgentDelete(outcome: .deletesAfterTurn, workspace: fixture.name)
+        )
+        #expect(report.outcome == .refused("The branch got new commits."))
+        #expect(review.deferredDeletes.isEmpty)
+    }
+
+    @Test("The answer names what agents left running that Delete stopped, and what runs on")
+    func answerNamesStopped() {
+        var deletion = AgentDelete(outcome: .deleted, workspace: "cart")
+        deletion.stopped = ["ugrep (pid 2)"]
+        deletion.stillRunning = ["tail (pid 1)"]
+        #expect(
+            AgentWorkspaceBroker.text(of: deletion)
+                == "Deleted cart \(Self.deleted)\nStopped what agents left running in it: ugrep (pid 2).\n"
+                + "Did not stop, and runs on in Drakkar's trash: tail (pid 1)."
+        )
     }
 
     @Test("Review's Delete asks nothing for what an agent left running there, lists it and stops it first")

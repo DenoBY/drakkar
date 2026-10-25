@@ -6,9 +6,9 @@ package protocol ProcessCommandLines: Sendable {
     /// The arguments `pid` was started with; `nil` when the process is gone or not the user's.
     func arguments(of pid: Int32) -> [String]?
 
-    /// The value of the variable `name` in the environment `pid` was started with; `nil` when it is not
-    /// set, or the process is gone or not the user's.
-    func environmentValue(_ name: String, of pid: Int32) -> String?
+    /// The value of the variable `name` in the environment `pid` was started with, or that it is not set
+    /// or the environment cannot be read.
+    func environmentValue(_ name: String, of pid: Int32) -> EnvironmentLookup
 
     /// Whether `pid` is the terminal's own shell rather than a program it started.
     ///
@@ -24,8 +24,8 @@ package struct SystemProcessCommandLines: ProcessCommandLines {
         Self.record(of: pid).flatMap(ProcessArguments.parse)
     }
 
-    package func environmentValue(_ name: String, of pid: Int32) -> String? {
-        Self.record(of: pid).flatMap { ProcessArguments.environmentValue(name, in: $0) }
+    package func environmentValue(_ name: String, of pid: Int32) -> EnvironmentLookup {
+        Self.record(of: pid).map { ProcessArguments.environmentValue(name, in: $0) } ?? .unreadable
     }
 
     /// The process's `KERN_PROCARGS2` record: its arguments and environment.

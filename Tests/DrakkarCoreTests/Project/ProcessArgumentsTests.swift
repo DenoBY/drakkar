@@ -20,25 +20,26 @@ struct ProcessArgumentsTests {
         return bytes
     }
 
-    @Test("A variable of the environment is read after the arguments; one set only after it is not")
+    @Test("A variable of the environment is read after the arguments; none at all reads as hidden, not unset")
     func environmentValue() throws {
         let full = record(
             ["tail", "DRAKKAR_TOKEN=argument"],
             environment: ["HOME=/Users/me", "DRAKKAR_TOKEN=abc", "DRAKKAR_TOKEN_OLD=x", "EMPTY="]
         )
-        #expect(ProcessArguments.environmentValue("DRAKKAR_TOKEN", in: full) == "abc")
-        #expect(ProcessArguments.environmentValue("HOME", in: full) == "/Users/me")
-        #expect(ProcessArguments.environmentValue("EMPTY", in: full) == "")
-        #expect(ProcessArguments.environmentValue("executable_path", in: full) == nil)
-        #expect(ProcessArguments.environmentValue("DRAKKAR", in: full) == nil)
+        #expect(ProcessArguments.environmentValue("DRAKKAR_TOKEN", in: full) == .value("abc"))
+        #expect(ProcessArguments.environmentValue("HOME", in: full) == .value("/Users/me"))
+        #expect(ProcessArguments.environmentValue("EMPTY", in: full) == .value(""))
+        #expect(ProcessArguments.environmentValue("executable_path", in: full) == .unset)
+        #expect(ProcessArguments.environmentValue("DRAKKAR", in: full) == .unset)
+        // As macOS gives Apple's own programs: no environment at all is a hidden one.
         let bare = record(["tail"], environment: [])
-        #expect(ProcessArguments.environmentValue("HOME", in: bare) == nil)
+        #expect(ProcessArguments.environmentValue("HOME", in: bare) == .unreadable)
         // Cut inside `EMPTY=`: what comes before it still reads.
         let empty = try #require(full.firstRange(of: Array("EMPTY=".utf8)))
         let cut = Array(full.prefix(empty.lowerBound + 3))
-        #expect(ProcessArguments.environmentValue("EMPTY", in: cut) == nil)
-        #expect(ProcessArguments.environmentValue("DRAKKAR_TOKEN", in: cut) == "abc")
-        #expect(ProcessArguments.environmentValue("HOME", in: []) == nil)
+        #expect(ProcessArguments.environmentValue("EMPTY", in: cut) == .unreadable)
+        #expect(ProcessArguments.environmentValue("DRAKKAR_TOKEN", in: cut) == .value("abc"))
+        #expect(ProcessArguments.environmentValue("HOME", in: []) == .unreadable)
     }
 
     @Test("The arguments are read after the executable path and its padding, without the environment")

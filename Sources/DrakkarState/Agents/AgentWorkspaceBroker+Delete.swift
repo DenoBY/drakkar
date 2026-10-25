@@ -44,6 +44,12 @@ extension AgentWorkspaceBroker {
                     "Stopped what agents left running in it: " + deletion.stopped.joined(separator: ", ") + "."
                 )
             }
+            if !deletion.stillRunning.isEmpty {
+                lines.append(
+                    "Did not stop, and runs on in Drakkar's trash: " + deletion.stillRunning.joined(separator: ", ")
+                        + "."
+                )
+            }
             return lines.joined(separator: "\n")
         }
     }

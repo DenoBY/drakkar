@@ -196,7 +196,8 @@ extension ReviewStore {
         }
     }
 
-    /// Why `merge_workspace` leaves `workspace` alone while its agents are busy with `statuses`.
+    /// Why `merge_workspace` or `delete_workspace` leaves `workspace` alone while its agents are busy with
+    /// `statuses`.
     static func busyRefusal(of workspace: WorkspaceModel, statuses: [AgentStatus]) -> String {
         let tasks = statuses.compactMap(\.onlyBackgroundTasks)
         if !tasks.isEmpty, tasks.count == statuses.count {

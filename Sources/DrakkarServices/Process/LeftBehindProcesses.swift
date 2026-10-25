@@ -1,4 +1,5 @@
 import Darwin
+import DrakkarCore
 import Foundation
 
 /// Finds and stops processes that outlived whoever started them, such as a command an agent left running in
@@ -7,24 +8,25 @@ import Foundation
 /// Such a process is told by a variable its starter put in the environment, such as `DRAKKAR_TOKEN`. macOS
 /// shows no environment of Apple's own programs (`/usr/bin/tail`, `/bin/sleep`), so one of those counts when
 /// a process of its process group carries the variable: the shell that started a pipeline gave it its group,
-/// as `tail -f log | grep FAIL &` run by Claude Code, whose `grep` is its own `ugrep`.
+/// as `tail -f log | grep FAIL &` run by Claude Code, whose `grep` is its own `ugrep`. A process whose
+/// environment reads without the variable is someone else's, whatever its group.
 package protocol LeftBehindProcesses: Sendable {
-    /// Returns those of `pids` that are the user's and carry `variable` with one of `values`, themselves or
-    /// through their process group.
+    /// Returns those of `pids` that are the user's and carry `variable` with one of `values`, themselves or,
+    /// when their environment is hidden, through their process group.
     ///
     /// - Parameters:
     ///   - pids: The processes to look at.
     ///   - variable: The variable that marks them, such as `DRAKKAR_TOKEN`.
     ///   - values: The values it may have.
     /// - Returns: The marked processes.
-    func marked(among pids: Set<Int32>, carrying variable: String, oneOf values: Set<String>) -> Set<Int32>
+    func marked(among pids: Set<Int32>, carrying variable: String, oneOf values: Set<String>) async -> Set<Int32>
 
     /// Stops those of `pids` that are still marked as ``marked(among:carrying:oneOf:)`` finds them, and
     /// returns once they are gone or the wait is over.
     ///
     /// One no longer marked is a reused pid and is left alone. Each gets SIGTERM and SIGHUP, and SIGKILL
-    /// when it is still there after a grace period; its whole process group does when every process of the
-    /// group is one of those stopped.
+    /// when it is still there after a grace period and still marked; its whole process group does when
+    /// every process of the group is one of those stopped.
     ///
     /// - Parameters:
     ///   - pids: The processes to stop.
@@ -39,50 +41,71 @@ package struct SystemLeftBehindProcesses: LeftBehindProcesses {
     private let commandLines: any ProcessCommandLines
     private let grace: Duration
     private let ownGroup: pid_t
+    private let groupMembers: @Sendable (pid_t) -> Set<Int32>
 
     /// Creates the finder.
     ///
     /// - Parameters:
     ///   - commandLines: Where the environment of a process is read.
     ///   - grace: How long a process may take to end after SIGTERM before it gets SIGKILL.
-    package init(commandLines: any ProcessCommandLines = SystemProcessCommandLines(), grace: Duration = .seconds(3)) {
+    ///   - groupMembers: The processes of a process group; empty when they cannot be read.
+    package init(
+        commandLines: any ProcessCommandLines = SystemProcessCommandLines(),
+        grace: Duration = .seconds(3),
+        groupMembers: @escaping @Sendable (pid_t) -> Set<Int32> = SystemLeftBehindProcesses.members(of:)
+    ) {
         self.commandLines = commandLines
         self.grace = grace
+        self.groupMembers = groupMembers
         ownGroup = getpgrp()
     }
 
-    package func marked(among pids: Set<Int32>, carrying variable: String, oneOf values: Set<String>) -> Set<Int32> {
-        guard !values.isEmpty else { return [] }
-        let uid = getuid()
-        func carries(_ pid: Int32) -> Bool {
-            guard Self.owner(of: pid) == uid, let value = commandLines.environmentValue(variable, of: pid) else {
-                return false
-            }
-            return values.contains(value)
-        }
-        var groups: [pid_t: Bool] = [:]
-        return pids.filter { pid in
-            guard pid > 1, Self.owner(of: pid) == uid else { return false }
-            if carries(pid) { return true }
-            let group = getpgid(pid)
-            // Drakkar's own group holds what it runs itself, which carries no token of its agents.
-            guard group > 1, group != ownGroup else { return false }
-            if let known = groups[group] { return known }
-            let marked = Self.members(of: group).contains { $0 != pid && carries($0) }
-            groups[group] = marked
-            return marked
-        }
+    @concurrent
+    package func marked(among pids: Set<Int32>, carrying variable: String, oneOf values: Set<String>) async
+        -> Set<Int32>
+    {
+        find(among: pids, carrying: variable, oneOf: values)
     }
 
     package func stop(_ pids: Set<Int32>, carrying variable: String, oneOf values: Set<String>) async -> Set<Int32> {
-        let marked = marked(among: pids, carrying: variable, oneOf: values)
+        let marked = await marked(among: pids, carrying: variable, oneOf: values)
         guard !marked.isEmpty else { return [] }
         signal(marked, SIGTERM)
         signal(marked, SIGHUP)
         if await gone(marked, within: grace) { return [] }
-        signal(marked.filter(Self.isAlive), SIGKILL)
-        _ = await gone(marked, within: .seconds(2))
+        // Asked again: a pid freed meanwhile may be another program's now.
+        let still = await self.marked(among: marked.filter(Self.isAlive), carrying: variable, oneOf: values)
+        signal(still, SIGKILL)
+        _ = await gone(still, within: .seconds(2))
         return marked.filter(Self.isAlive)
+    }
+
+    private func find(among pids: Set<Int32>, carrying variable: String, oneOf values: Set<String>) -> Set<Int32> {
+        guard !values.isEmpty else { return [] }
+        let uid = getuid()
+        func lookup(_ pid: Int32) -> EnvironmentLookup {
+            guard Self.owner(of: pid) == uid else { return .unreadable }
+            return commandLines.environmentValue(variable, of: pid)
+        }
+        var groups: [pid_t: Bool] = [:]
+        return pids.filter { pid in
+            guard pid > 1, Self.owner(of: pid) == uid else { return false }
+            switch lookup(pid) {
+            case .value(let value): return values.contains(value)
+            case .unset: return false
+            case .unreadable: break
+            }
+            let group = getpgid(pid)
+            // Drakkar's own group holds what it runs itself, which carries no token of its agents.
+            guard group > 1, group != ownGroup else { return false }
+            if let known = groups[group] { return known }
+            let marked = groupMembers(group).contains { member in
+                guard member != pid, case .value(let value) = lookup(member) else { return false }
+                return values.contains(value)
+            }
+            groups[group] = marked
+            return marked
+        }
     }
 
     /// Sends `signal` to each group made only of `pids`, and to each other pid by itself.
@@ -91,9 +114,10 @@ package struct SystemLeftBehindProcesses: LeftBehindProcesses {
         var singles: Set<Int32> = []
         for pid in pids {
             let group = getpgid(pid)
-            // Drakkar's own group, or one shared with a process not stopped, such as the claude that
-            // started the command, gets no signal: only the process does.
-            if group > 1, group != ownGroup, Self.members(of: group).isSubset(of: pids) {
+            // Drakkar's own group, one shared with a process not stopped, such as the claude that started
+            // the command, or one whose processes cannot be read gets no signal: only the process does.
+            let members = group > 1 && group != ownGroup ? groupMembers(group) : []
+            if members.contains(pid), members.isSubset(of: pids) {
                 groups.insert(group)
             } else {
                 singles.insert(pid)
@@ -103,13 +127,18 @@ package struct SystemLeftBehindProcesses: LeftBehindProcesses {
         for pid in singles { kill(pid, signal) }
     }
 
-    /// Waits until none of `pids` runs; true when they all went within `limit`.
+    /// Waits until none of `pids` runs; true when they all went within `limit`, false at once when the
+    /// task is cancelled.
     private func gone(_ pids: Set<Int32>, within limit: Duration) async -> Bool {
         let clock = ContinuousClock()
         let deadline = clock.now + limit
         while pids.contains(where: Self.isAlive) {
             guard clock.now < deadline else { return false }
-            try? await Task.sleep(for: .milliseconds(50))
+            do {
+                try await Task.sleep(for: .milliseconds(50))
+            } catch {
+                return false
+            }
         }
         return true
     }
@@ -126,8 +155,8 @@ package struct SystemLeftBehindProcesses: LeftBehindProcesses {
         return info.pbsi_uid
     }
 
-    /// The processes of the process group `group`.
-    private static func members(of group: pid_t) -> Set<Int32> {
+    /// The processes of the process group `group`; empty when they cannot be read.
+    package static func members(of group: pid_t) -> Set<Int32> {
         let type = UInt32(PROC_PGRP_ONLY)
         let estimate = proc_listpids(type, UInt32(group), nil, 0)
         guard estimate > 0 else { return [] }

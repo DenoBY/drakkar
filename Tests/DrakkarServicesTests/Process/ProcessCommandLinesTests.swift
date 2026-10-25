@@ -1,3 +1,4 @@
+import DrakkarCore
 import Foundation
 import Testing
 
@@ -18,7 +19,7 @@ struct ProcessCommandLinesTests {
         #expect(commandLines.arguments(of: child.processIdentifier) == ["/bin/sleep", "30"])
     }
 
-    @Test("Reads a variable of the environment a running process was started with, not its arguments")
+    @Test("Reads a variable of the environment a running process was started with; Apple's sleep hides it")
     func readsEnvironment() throws {
         let child = Process()
         // macOS hides the environment of Apple's own programs, such as /bin/sleep itself.
@@ -27,11 +28,19 @@ struct ProcessCommandLinesTests {
         child.environment = ["DRAKKAR_TOKEN": "abc", "HOME": "/tmp/home"]
         try child.run()
         defer { child.terminate() }
-        #expect(commandLines.environmentValue("DRAKKAR_TOKEN", of: child.processIdentifier) == "abc")
-        #expect(commandLines.environmentValue("HOME", of: child.processIdentifier) == "/tmp/home")
-        #expect(commandLines.environmentValue("PATH", of: child.processIdentifier) == nil)
-        #expect(commandLines.environmentValue("30", of: child.processIdentifier) == nil)
-        #expect(commandLines.environmentValue("HOME", of: Int32.max) == nil)
+        #expect(commandLines.environmentValue("DRAKKAR_TOKEN", of: child.processIdentifier) == .value("abc"))
+        #expect(commandLines.environmentValue("HOME", of: child.processIdentifier) == .value("/tmp/home"))
+        #expect(commandLines.environmentValue("PATH", of: child.processIdentifier) == .unset)
+        #expect(commandLines.environmentValue("30", of: child.processIdentifier) == .unset)
+        #expect(commandLines.environmentValue("HOME", of: Int32.max) == .unreadable)
+
+        let apple = Process()
+        apple.executableURL = URL(filePath: "/bin/sleep")
+        apple.arguments = ["30"]
+        apple.environment = ["DRAKKAR_TOKEN": "abc"]
+        try apple.run()
+        defer { apple.terminate() }
+        #expect(commandLines.environmentValue("DRAKKAR_TOKEN", of: apple.processIdentifier) == .unreadable)
     }
 
     @Test("A pid that is not a process reads as nothing")

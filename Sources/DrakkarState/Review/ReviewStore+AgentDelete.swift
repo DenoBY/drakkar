@@ -17,8 +17,10 @@ struct AgentDelete: Equatable {
     var workspace: String
     /// The branch that stays, as Settings say: `nil` when it goes with the workspace.
     var keptBranch: String?
-    /// The programs agents left running there, stopped first: `ugrep (pid 812)`.
+    /// The programs agents left running there that Delete stopped first: `ugrep (pid 812)`.
     var stopped: [String] = []
+    /// Those of them still running after Delete tried to stop them.
+    var stillRunning: [String] = []
 }
 
 extension ReviewStore {
@@ -92,17 +94,23 @@ extension ReviewStore {
         }
         let removal = checked.removal
         let choice = removal.defaultChoice
-        report.stopped = removal.stoppedFirst.map { "\($0.name) (pid \($0.pid))" }
         if removal.snapshot.effective(choice).deleteBranch == .keep { report.keptBranch = removal.branch }
         if isOwn(workspace, caller: caller) {
             return await deferOwn(workspace, caller: caller, squashed: checked.squashed, report: report)
         }
         let snapshot = removal.snapshot
+        // Stopped here rather than in the removal, so the answer can say how it went.
+        (report.stopped, report.stillRunning) = await stopLeftBehind(in: snapshot)
         guard await executeRemoval(checked.steps, of: workspace, snapshot: snapshot, choice: choice, askedBy: caller)
         else {
             // The removal stopped and its notice says why.
             var reason = "It changed while the Delete started. Try again."
             if case .failure(_, let detail)? = notice { reason = detail }
+            if !report.stopped.isEmpty {
+                reason +=
+                    " What agents left running there was stopped first: " + report.stopped.joined(separator: ", ")
+                    + "."
+            }
             report.outcome = .refused(reason)
             return report
         }
@@ -184,8 +192,9 @@ extension ReviewStore {
             let commits = ReviewNaming.plural(facts.commits.count, "commit", "commits")
             return .failure(
                 DeleteRefusal(
-                    reason: "\(workspace.name) has \(commits) not merged into \(into.branch). Delete it from Review to "
-                        + "confirm losing them."
+                    reason:
+                        "\(workspace.name) has \(commits) not merged into \(into.branch). Ask the user to delete it "
+                        + "from Review, confirming the loss."
                 )
             )
         }
@@ -195,8 +204,9 @@ extension ReviewStore {
 
     /// Leaves the caller's own workspace to go once its turn ends: deleting it now would end the call.
     ///
-    /// The Delete then runs as one after a merge, which checks again that nothing changed meanwhile.
-    private func deferOwn(_ workspace: WorkspaceModel, caller: String, squashed: Bool, report: AgentDelete) async
+    /// The Delete then runs as one after a merge, which checks again that nothing changed meanwhile; at a
+    /// squashed tip only while the branch is still there.
+    func deferOwn(_ workspace: WorkspaceModel, caller: String, squashed: Bool, report: AgentDelete) async
         -> AgentDelete
     {
         var report = report
@@ -209,6 +219,10 @@ extension ReviewStore {
         // Re-check after await: the workspace may have been deleted meanwhile.
         guard isCurrent(workspace), var facts = read else {
             return refuse(&report, "\(workspace.name) has no branch checked out.")
+        }
+        // A squashed branch goes only at the tip that went in: a commit since would be lost with it.
+        if squashed, facts.tip != workspace.mergedTip {
+            return refuse(&report, "The branch got new commits.")
         }
         // Nothing uncommitted is agreed to be lost.
         facts.uncommittedInWorkspace = []

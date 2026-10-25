@@ -18,26 +18,30 @@ package enum ProcessArguments {
     /// Reads one variable of the environment from the kernel's `KERN_PROCARGS2` record of a process.
     ///
     /// The environment follows the arguments as `NAME=value` strings up to an empty one; the strings the
-    /// system adds after it are not the environment.
+    /// system adds after it are not the environment. macOS leaves the environment of Apple's own programs
+    /// out of the record: one without a single variable reads as hidden, not as one without `name`.
     ///
     /// - Parameters:
     ///   - name: The variable, such as `DRAKKAR_TOKEN`.
     ///   - record: The record.
-    /// - Returns: Its value; `nil` when it is not set or the record is cut short.
-    package static func environmentValue(_ name: String, in record: [UInt8]) -> String? {
-        guard var index = read(record)?.end else { return nil }
+    /// - Returns: Its value, that it is not set, or that the environment cannot be read.
+    package static func environmentValue(_ name: String, in record: [UInt8]) -> EnvironmentLookup {
+        guard var index = read(record)?.end else { return .unreadable }
         let prefix = Array((name + "=").utf8)
+        var variables = 0
         while index < record.count, record[index] != 0 {
             let start = index
             while index < record.count, record[index] != 0 { index += 1 }
-            guard index < record.count else { return nil }
+            guard index < record.count else { return .unreadable }
             let entry = record[start..<index]
             if entry.starts(with: prefix) {
-                return String(bytes: entry.dropFirst(prefix.count), encoding: .utf8)
+                return String(bytes: entry.dropFirst(prefix.count), encoding: .utf8).map(EnvironmentLookup.value)
+                    ?? .unreadable
             }
+            variables += 1
             index += 1
         }
-        return nil
+        return variables == 0 ? .unreadable : .unset
     }
 
     /// The arguments of a record and the index right after them, where the environment starts.
@@ -107,4 +111,14 @@ package enum ProcessArguments {
         guard line.count > limit else { return line }
         return line.prefix(max(1, limit - 1)).trimmingCharacters(in: .whitespaces) + "…"
     }
+}
+
+/// What a variable of a process's environment reads as.
+package enum EnvironmentLookup: Sendable, Hashable {
+    case value(String)
+    /// The environment reads, without the variable.
+    case unset
+    /// No environment reads: the process is gone or not the user's, or macOS hides it, as of Apple's
+    /// own programs.
+    case unreadable
 }

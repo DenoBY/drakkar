@@ -310,7 +310,7 @@ struct RemovalContext {
             throw RemovalReadError.plan(error)
         }
         let entries = paths.compactMap { path in inventory.entries.first { $0.worktree.path == path } }
-        let busy = markingLeftBehind(await services.occupancy.busyReasons(of: entries))
+        let busy = await markingLeftBehind(await services.occupancy.busyReasons(of: entries))
         var members: [RemovedWorktree] = []
         for entry in entries {
             let isTarget = entry.worktree.path == target.worktree.path
@@ -345,7 +345,7 @@ struct RemovalContext {
 
     /// `busy` with each process outside Drakkar's tabs that carries one of ``agentTokens`` marked left
     /// behind: an agent's background command whose shell ended, which Delete stops without asking.
-    private func markingLeftBehind(_ busy: [URL: [BusyReason]]) -> [URL: [BusyReason]] {
+    private func markingLeftBehind(_ busy: [URL: [BusyReason]]) async -> [URL: [BusyReason]] {
         let pids = Set(
             busy.values.joined().compactMap { reason -> Int32? in
                 guard case .process(let pid, _) = reason else { return nil }
@@ -353,7 +353,11 @@ struct RemovalContext {
             }
         )
         guard !pids.isEmpty, !agentTokens.isEmpty else { return busy }
-        let marked = services.leftBehind.marked(among: pids, carrying: ClaudeEnvironment.token, oneOf: agentTokens)
+        let marked = await services.leftBehind.marked(
+            among: pids,
+            carrying: ClaudeEnvironment.token,
+            oneOf: agentTokens
+        )
         return busy.mapValues { reasons in
             reasons.map { reason in
                 guard case .process(let pid, let name) = reason, marked.contains(pid) else { return reason }
@@ -767,17 +771,25 @@ extension ReviewStore {
 
     /// Stops the processes agents of this Drakkar left running in the worktrees `snapshot` removes, and
     /// returns once they ended.
-    func stopLeftBehind(in snapshot: RemovalSnapshot) async {
-        let pids = Set(snapshot.leftBehind.map(\.pid))
-        guard !pids.isEmpty, let app = project?.app else { return }
+    ///
+    /// - Returns: Those that went and those still running, each as `ugrep (pid 812)`.
+    @discardableResult
+    func stopLeftBehind(in snapshot: RemovalSnapshot) async -> (stopped: [String], running: [String]) {
+        let found = snapshot.leftBehind
+        guard !found.isEmpty, let app = project?.app else { return ([], []) }
         let running = await app.services.leftBehind.stop(
-            pids,
+            Set(found.map(\.pid)),
             carrying: ClaudeEnvironment.token,
             oneOf: app.agentTokens
         )
         if !running.isEmpty {
             Self.log.error("\(running.count, privacy: .public) processes left behind did not stop before Delete")
         }
+        let label = { (process: (pid: Int32, name: String)) in "\(process.name) (pid \(process.pid))" }
+        return (
+            found.filter { !running.contains($0.pid) }.map(label),
+            found.filter { running.contains($0.pid) }.map(label)
+        )
     }
 
     /// The title of the notice when a Delete an agent asked for keeps the workspace: after its merge, or

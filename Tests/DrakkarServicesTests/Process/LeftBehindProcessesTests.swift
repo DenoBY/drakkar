@@ -52,20 +52,36 @@ struct LeftBehindProcessesTests {
         kill(pid, 0) == 0 || errno == EPERM
     }
 
-    /// Waits until launchd took each of `pids` and it runs its program, so its environment reads as an
-    /// orphan's.
-    private func waitUntilOrphaned(_ pids: [Int32]) async {
-        for _ in 0..<100 {
-            let parents = pids.map { pid -> Int32 in
+    /// Waits until each pid runs its program, as `argv[0]` reads, under launchd: its environment then reads
+    /// as an orphan's.
+    private func waitUntilOrphaned(_ programs: [Int32: String]) async throws {
+        let commandLines = SystemProcessCommandLines()
+        for _ in 0..<250 {
+            let ready = programs.allSatisfy { pid, program in
                 var info = proc_bsdshortinfo()
                 let size = Int32(MemoryLayout<proc_bsdshortinfo>.size)
-                guard proc_pidinfo(pid, PROC_PIDT_SHORTBSDINFO, 0, &info, size) == size else { return 0 }
-                return Int32(bitPattern: info.pbsi_ppid)
+                guard proc_pidinfo(pid, PROC_PIDT_SHORTBSDINFO, 0, &info, size) == size else { return false }
+                return info.pbsi_ppid == 1 && commandLines.arguments(of: pid)?.first == program
             }
-            if parents.allSatisfy({ $0 == 1 }) { break }
-            try? await Task.sleep(for: .milliseconds(20))
+            if ready { return }
+            try await Task.sleep(for: .milliseconds(20))
         }
-        try? await Task.sleep(for: .milliseconds(100))
+        Issue.record("the processes did not start: \(programs)")
+    }
+
+    /// Starts `program` as a child of the test, in the test's own process group, with `environment`.
+    private func spawnInOwnGroup(_ program: String, _ arguments: [String], environment: [String: String]) throws
+        -> Int32
+    {
+        var argv: [UnsafeMutablePointer<CChar>?] = ([program] + arguments).map { strdup($0) } + [nil]
+        var envp: [UnsafeMutablePointer<CChar>?] = environment.map { strdup("\($0.key)=\($0.value)") } + [nil]
+        defer {
+            argv.forEach { free($0) }
+            envp.forEach { free($0) }
+        }
+        var pid: pid_t = 0
+        guard posix_spawn(&pid, program, nil, nil, &argv, &envp) == 0 else { throw CocoaError(.executableLoad) }
+        return pid
     }
 
     @Test("A process carrying the token is stopped and gone; one without it, or with another, runs on")
@@ -81,9 +97,9 @@ struct LeftBehindProcessesTests {
         )
         try #require(pids.count == 3)
         defer { for pid in pids { kill(pid, SIGKILL) } }
-        await waitUntilOrphaned(pids)
+        try await waitUntilOrphaned(Dictionary(uniqueKeysWithValues: pids.map { ($0, sleep) }))
         let finder = SystemLeftBehindProcesses(grace: .seconds(2))
-        #expect(finder.marked(among: Set(pids), carrying: "DRAKKAR_TOKEN", oneOf: [token]) == [pids[0]])
+        #expect(await finder.marked(among: Set(pids), carrying: "DRAKKAR_TOKEN", oneOf: [token]) == [pids[0]])
         let running = await finder.stop(Set(pids), carrying: "DRAKKAR_TOKEN", oneOf: [token])
         #expect(running.isEmpty)
         #expect(!isAlive(pids[0]))
@@ -98,7 +114,7 @@ struct LeftBehindProcessesTests {
         )
         try #require(pids.count == 1)
         defer { for pid in pids { kill(pid, SIGKILL) } }
-        await waitUntilOrphaned(pids)
+        try await waitUntilOrphaned([pids[0]: sleep])
         let finder = SystemLeftBehindProcesses(grace: .milliseconds(300))
         let running = await finder.stop(Set(pids), carrying: "DRAKKAR_TOKEN", oneOf: [token])
         #expect(running.isEmpty)
@@ -122,9 +138,9 @@ struct LeftBehindProcessesTests {
         let pipeline: Set<Int32> = [pids[0], pids[1]]
         let alone = pids[2]
         try #require(Set(pipeline.map(getpgid)).count == 1)
-        await waitUntilOrphaned(pids)
+        try await waitUntilOrphaned([pids[0]: sleep, pids[1]: "/bin/sleep", alone: "/bin/sleep"])
         let finder = SystemLeftBehindProcesses(grace: .seconds(2))
-        #expect(finder.marked(among: Set(pids), carrying: "DRAKKAR_TOKEN", oneOf: [token]) == pipeline)
+        #expect(await finder.marked(among: Set(pids), carrying: "DRAKKAR_TOKEN", oneOf: [token]) == pipeline)
         let running = await finder.stop(Set(pids), carrying: "DRAKKAR_TOKEN", oneOf: [token])
         #expect(running.isEmpty)
         #expect(pipeline.allSatisfy { !isAlive($0) })
@@ -136,8 +152,83 @@ struct LeftBehindProcessesTests {
         let finder = SystemLeftBehindProcesses(grace: .milliseconds(100))
         #expect(await finder.stop([1, Int32.max], carrying: "DRAKKAR_TOKEN", oneOf: [token]).isEmpty)
         #expect(await finder.stop([getpid()], carrying: "DRAKKAR_TOKEN", oneOf: [token]).isEmpty)
-        #expect(finder.marked(among: [getpid()], carrying: "DRAKKAR_TOKEN", oneOf: []).isEmpty)
+        #expect(await finder.marked(among: [getpid()], carrying: "DRAKKAR_TOKEN", oneOf: []).isEmpty)
         #expect(isAlive(1))
         #expect(isAlive(getpid()))
+    }
+
+    @Test("A process whose environment reads without the token is someone else's, whatever its group")
+    func readableWithoutTokenIsForeign() async throws {
+        let pids = try leftBehind(
+            """
+            set -m
+            export DRAKKAR_TOKEN=\(token)
+            \(sleep) 300 </dev/null | /usr/bin/env -u DRAKKAR_TOKEN \(sleep) 301 >/dev/null 2>&1 & echo $(jobs -p) $!
+            """
+        )
+        try #require(pids.count == 2)
+        defer { for pid in pids { kill(pid, SIGKILL) } }
+        try await waitUntilOrphaned([pids[0]: sleep, pids[1]: sleep])
+        let finder = SystemLeftBehindProcesses(grace: .seconds(2))
+        #expect(await finder.marked(among: Set(pids), carrying: "DRAKKAR_TOKEN", oneOf: [token]) == [pids[0]])
+    }
+
+    @Test("A marked process sharing its group with a live one not stopped, such as claude, gets its signal alone")
+    func groupMateSurvives() async throws {
+        // `$!` is the token-carrying copy, standing for the claude that started the command; `jobs -p` the
+        // first, /bin/sleep, whose environment is hidden.
+        let pids = try leftBehind(
+            """
+            set -m
+            export DRAKKAR_TOKEN=\(token)
+            /bin/sleep 300 </dev/null | \(sleep) 301 >/dev/null 2>&1 & echo $! $(jobs -p)
+            """
+        )
+        try #require(pids.count == 2)
+        let (claude, left) = (pids[0], pids[1])
+        defer { for pid in pids { kill(pid, SIGKILL) } }
+        try await waitUntilOrphaned([claude: sleep, left: "/bin/sleep"])
+        let finder = SystemLeftBehindProcesses(grace: .seconds(2))
+        let running = await finder.stop([left], carrying: "DRAKKAR_TOKEN", oneOf: [token])
+        #expect(running.isEmpty)
+        #expect(!isAlive(left))
+        #expect(isAlive(claude))
+    }
+
+    @Test("Group members that cannot be read send no signal to the group: only the process gets it")
+    func unreadGroupSignalsOnlyTheProcess() async throws {
+        let pids = try leftBehind(
+            """
+            set -m
+            export DRAKKAR_TOKEN=\(token)
+            \(sleep) 300 </dev/null | /usr/bin/env -u DRAKKAR_TOKEN \(sleep) 301 >/dev/null 2>&1 & echo $(jobs -p) $!
+            """
+        )
+        try #require(pids.count == 2)
+        let (marked, mate) = (pids[0], pids[1])
+        defer { for pid in pids { kill(pid, SIGKILL) } }
+        try await waitUntilOrphaned([marked: sleep, mate: sleep])
+        let finder = SystemLeftBehindProcesses(grace: .seconds(2), groupMembers: { _ in [] })
+        let running = await finder.stop([marked, mate], carrying: "DRAKKAR_TOKEN", oneOf: [token])
+        #expect(running.isEmpty)
+        #expect(!isAlive(marked))
+        #expect(isAlive(mate))
+    }
+
+    @Test("A process of the finder's own group counts through no group, a token-carrying member beside it or not")
+    func ownGroupNotMarked() async throws {
+        let hidden = try spawnInOwnGroup("/bin/sleep", ["300"], environment: ["DRAKKAR_TOKEN": token])
+        let carrier = try spawnInOwnGroup(sleep, ["301"], environment: ["DRAKKAR_TOKEN": token])
+        defer {
+            for pid in [hidden, carrier] {
+                kill(pid, SIGKILL)
+                var status: Int32 = 0
+                waitpid(pid, &status, 0)
+            }
+        }
+        try #require(getpgid(hidden) == getpgrp())
+        try #require(getpgid(carrier) == getpgrp())
+        let finder = SystemLeftBehindProcesses(grace: .milliseconds(100))
+        #expect(await finder.marked(among: [hidden], carrying: "DRAKKAR_TOKEN", oneOf: [token]).isEmpty)
     }
 }

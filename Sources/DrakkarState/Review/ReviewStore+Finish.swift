@@ -825,7 +825,8 @@ extension ReviewStore {
     private func agentKeeps(_ workspace: WorkspaceModel, caller: String?) async -> String? {
         guard let project else { return nil }
         if project.app?.link(of: workspace) != nil {
-            return "It is a linked workspace: delete it from Review, where its repositories go together."
+            return
+                "It is a linked workspace: ask the user to delete it from Review, where its repositories go together."
         }
         let notes = notes(of: workspace).count
         if notes > 0 {
