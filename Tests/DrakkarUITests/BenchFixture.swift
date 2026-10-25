@@ -1,0 +1,205 @@
+import AppKit
+import DrakkarCore
+import DrakkarServices
+import Foundation
+import QuartzCore
+import Testing
+
+@testable import DrakkarState
+
+/// Timing helpers of the UI benchmarks: a window to lay out and draw in, and the mean, p95 and worst of
+/// a step, printed as `BENCH …`.
+@MainActor
+enum Bench {
+    nonisolated static var isOn: Bool { ProcessInfo.processInfo.environment["DRAKKAR_BENCH"] != nil }
+
+    /// A window holding `view` at `size`, ordered behind the others so it draws without taking focus.
+    static func window(with view: NSView, size: NSSize) -> NSWindow {
+        _ = NSApplication.shared
+        let window = NSWindow(
+            contentRect: NSRect(origin: .zero, size: size),
+            styleMask: [.titled, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.contentView = view
+        view.wantsLayer = true
+        view.frame = NSRect(origin: .zero, size: size)
+        window.orderBack(nil)
+        return window
+    }
+
+    /// Lays out and draws what changed; layer-backed views draw when the transaction commits.
+    static func settle(_ window: NSWindow) {
+        window.layoutIfNeeded()
+        window.displayIfNeeded()
+        CATransaction.flush()
+    }
+
+    /// Lets the renders that observation queued on the main actor run.
+    static func drain() async {
+        for _ in 0..<4 { await Task.yield() }
+    }
+
+    static func measure(_ label: String, steps: Int, _ step: (Int) -> Void) {
+        let clock = ContinuousClock()
+        report(label, (0..<steps).map { index in clock.measure { step(index) } })
+    }
+
+    static func measure(_ label: String, steps: Int, _ step: (Int) async -> Void) async {
+        let clock = ContinuousClock()
+        var times: [Duration] = []
+        for index in 0..<steps {
+            let start = clock.now
+            await step(index)
+            times.append(clock.now - start)
+        }
+        report(label, times)
+    }
+
+    /// Times one run of `step`, such as a first show.
+    static func once(_ label: String, _ step: () async -> Void) async {
+        let clock = ContinuousClock()
+        let start = clock.now
+        await step()
+        print("BENCH \(label): \(clock.now - start)")
+    }
+
+    private static func report(_ label: String, _ unsorted: [Duration]) {
+        let times = unsorted.sorted()
+        let total = times.reduce(Duration.zero, +)
+        let count = times.count
+        print(
+            "BENCH \(label): mean \(total / count), p95 \(times[count * 95 / 100]), worst \(times[count - 1])"
+        )
+    }
+
+    /// A key-down event of `keyCode` typing `characters`, such as an arrow or F7.
+    static func key(_ keyCode: UInt16, _ characters: String) throws -> NSEvent {
+        try #require(
+            NSEvent.keyEvent(
+                with: .keyDown,
+                location: .zero,
+                modifierFlags: [],
+                timestamp: 0,
+                windowNumber: 0,
+                context: nil,
+                characters: characters,
+                charactersIgnoringModifiers: characters,
+                isARepeat: false,
+                keyCode: keyCode
+            )
+        )
+    }
+}
+
+/// A project on a real git repository in a temporary folder, with the real services and every home
+/// folder inside that folder.
+@MainActor
+struct BenchProject {
+    let base: URL
+    let root: URL
+    let homes: SandboxHomes
+    let git: CLIGitClient
+    let store: ProjectStore
+
+    init(name: String) throws {
+        base = FileManager.default.temporaryDirectory
+            .appending(path: "drakkar-bench-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory)
+            .resolvingSymlinksInPath()
+        root = base.appending(path: name, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        homes = SandboxHomes(root: base)
+        let runner = SystemProcessRunner()
+        git = CLIGitClient(runner: runner)
+        let support = AppSupportFolder(url: base.appending(path: "support", directoryHint: .isDirectory))
+        let watcher = SystemFileWatcher()
+        let services = StoreServices(
+            git: git,
+            worktrees: homes.worktrees(git: git, runner: runner, shell: "/bin/zsh"),
+            claudeLocator: LoginShellClaudeLocator(runner: runner),
+            hookServer: LocalHookServer(),
+            sessions: ClaudeSessionStore(home: homes.claude, watcher: watcher),
+            settings: FileSettingsStore(folder: support),
+            appState: FileAppStateStore(folder: support),
+            notifier: SilentNotifier(),
+            fileWatcher: watcher,
+            files: SystemFileProbe(),
+            writeHookSettings: { _ in throw CocoaError(.featureUnsupported) },
+            inventory: homes.inventory(git: git),
+            ownStatusLine: homes.ownStatusLine
+        )
+        store = ProjectStore(project: Project(root: root), services: services, app: nil)
+    }
+
+    func remove() {
+        try? FileManager.default.removeItem(at: base)
+    }
+
+    /// Runs git in the repository; `input` goes to its standard input.
+    func run(_ arguments: [String], input: Data? = nil) throws {
+        let process = Process()
+        process.executableURL = URL(filePath: "/usr/bin/git")
+        process.arguments = arguments
+        process.currentDirectoryURL = root
+        process.environment = [
+            "PATH": "/usr/bin:/bin",
+            "HOME": base.path,
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_AUTHOR_NAME": "Dev",
+            "GIT_AUTHOR_EMAIL": "dev@example.com",
+            "GIT_COMMITTER_NAME": "Dev",
+            "GIT_COMMITTER_EMAIL": "dev@example.com",
+        ]
+        let stdin = Pipe()
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        process.standardInput = stdin
+        try process.run()
+        if let input { stdin.fileHandleForWriting.write(input) }
+        try stdin.fileHandleForWriting.close()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else {
+            throw CocoaError(.fileWriteUnknown, userInfo: ["git": arguments.joined(separator: " ")])
+        }
+    }
+
+    /// Fills the repository with `commits` commits on main and `local` local branches, `remote`
+    /// branches of origin and `tags` tags pointing at them, checked out on main.
+    func fill(commits: Int, local: Int, remote: Int, tags: Int) throws {
+        try run(["init", "-q", "-b", "main"])
+        try run(["remote", "add", "origin", "https://example.invalid/shop.git"])
+        var stream = ""
+        let start = 1_700_000_000
+        for index in 1...commits {
+            let message = "Fix the order total when coupon \(index) applies twice\n"
+            let content = "<?php\n// revision \(index)\n"
+            stream += "commit refs/heads/main\nmark :\(index)\n"
+            stream += "committer Dev <dev@example.com> \(start + index * 600) +0000\n"
+            stream += "data \(message.utf8.count)\n\(message)"
+            if index > 1 { stream += "from :\(index - 1)\n" }
+            stream += "M 644 inline app/Order.php\ndata \(content.utf8.count)\n\(content)\n"
+        }
+        func reset(_ ref: String, at index: Int) {
+            stream += "reset \(ref)\nfrom :\(1 + index * 7 % commits)\n\n"
+        }
+        for index in 0..<local { reset("refs/heads/feature/order-\(index)-coupon", at: index) }
+        for index in 0..<remote { reset("refs/remotes/origin/feature/cart-\(index)-total", at: index) }
+        for index in 0..<tags { reset("refs/tags/v1.\(index).0", at: index) }
+        try run(["fast-import", "--quiet"], input: Data(stream.utf8))
+        try run(["reset", "-q", "--hard", "main"])
+        // What the project's first refresh finds; the benchmarks do not refresh.
+        store.repository = .git(hasCommits: true)
+    }
+}
+
+/// Drops notifications: the system's needs an app bundle, which a test process has not.
+struct SilentNotifier: Notifier {
+    var activations: AsyncStream<String> { AsyncStream { _ in } }
+    func requestAuthorization() async -> Bool { false }
+    func post(_ notification: AgentNotification) async {}
+    func clear(tabID: String) async {}
+    func refreshPending() async {}
+    func pendingCounts() async -> AsyncStream<Int> { AsyncStream { _ in } }
+}
