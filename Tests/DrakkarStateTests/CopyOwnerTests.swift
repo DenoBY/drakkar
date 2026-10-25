@@ -137,6 +137,50 @@ struct CopyOwnerTests {
         #expect(names(under: fixture.second, fixture).isEmpty)
     }
 
+    @Test("Before the hook writes its marker, or when it fails to, the copy is the workspace's own, not a workspace")
+    func copyBeforeMarker() async throws {
+        let fixture = try await fixture()
+        let main = fixture.project.main.path
+        // As the hook does it, up to `git worktree add`.
+        let folder = try #require(fixture.project.agentWorktreesFolder(workspace: WorktreeLocation.mainAgentsName))
+        let path = folder.appending(path: "feat-early", directoryHint: .isDirectory)
+        try await fixture.disk.git(
+            "worktree", "add", "--quiet", "-b", "drakkar/feat-early", path.path(percentEncoded: false), "HEAD",
+            in: main
+        )
+        try fixture.disk.write("work.txt", "early\n", in: path)
+        _ = try await fixture.disk.commitAll("work of feat-early", in: path)
+        await fixture.project.refreshGit()
+
+        let key = PathKey.normalized(path)
+        #expect(!fixture.project.workspaces.contains { PathKey.normalized($0.path) == key })
+        #expect(!fixture.project.externalWorktrees.contains { PathKey.normalized($0.path) == key })
+        let copies = fixture.project.agentWorktrees.values.joined()
+        let copy = try #require(copies.first { PathKey.normalized($0.path) == key })
+        #expect(copy.ownerName == "Claude")
+        #expect(fixture.project.ownerTab(of: copy) == nil)
+        #expect(names(under: nil, fixture) == ["feat-early"])
+
+        let marker = DrakkarWorktreeMarker(
+            id: UUID(),
+            projectRoot: main.path(percentEncoded: false),
+            name: "feat-early",
+            branch: "drakkar/feat-early",
+            base: try await fixture.disk.git("rev-parse", "HEAD", in: main),
+            parent: main.path(percentEncoded: false),
+            createdBy: .subagent,
+            agentName: "feat-early",
+            sessionID: Self.firstSession,
+            paneID: try fixture.pane(of: fixture.second).agentID
+        )
+        let gitdir = URL(filePath: try await fixture.disk.git("rev-parse", "--absolute-git-dir", in: path))
+        try marker.encoded().write(to: gitdir.appending(path: DrakkarWorktreeMarker.fileName))
+        await fixture.project.refreshGit()
+        #expect(fixture.project.ownerTab(of: copy) === fixture.second)
+        #expect(names(under: fixture.second, fixture) == ["feat-early"])
+        #expect(names(under: nil, fixture).isEmpty)
+    }
+
     @Test("Once its tab closes, the copy goes back to the workspace's row; with one tab there is no tab row")
     func closedTab() async throws {
         let fixture = try await fixture()

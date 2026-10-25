@@ -129,6 +129,78 @@ struct WorktreeClassifierTests {
         #expect(classified[2].marker?.agentName == "agent-a69a147c9ee25803e")
     }
 
+    @Test("A worktree in the hook's agents folder is Claude's copy before its marker, under the folder's workspace")
+    func copyBeforeMarker() {
+        let key = "/Users/me/.drakkar/worktrees/repo-0011aabb"
+        let workspace = key + "/ws-1"
+        let linked = "/Users/me/.drakkar/worktrees/links/ws-3/repo"
+        let early = key + "/agents/ws-1/agent-a1b2c3d4"
+        let nested = key + "/agents/ws-1/agent-a5f5f5f5"
+        var nestedMarker = marker(parent: early)
+        nestedMarker.createdBy = .subagent
+        nestedMarker.root = workspace
+        let entries = [
+            entry("/Users/me/repo"),
+            entry(workspace),
+            entry(key + "/ws-2"),
+            entry(linked),
+            entry("/tmp/elsewhere/feature"),
+            entry(early),
+            entry(key + "/agents/main/wf_r1-1"),
+            entry(key + "/agents/ws-3/agent-a0000000"),
+            entry(key + "/agents/ws-7/feature"),
+            entry(nested),
+            entry("/Users/me/agents/main/feature"),
+        ]
+        let facts = [
+            URL(filePath: workspace, directoryHint: .isDirectory): GitdirFacts(marker: marker()),
+            URL(filePath: linked, directoryHint: .isDirectory): GitdirFacts(marker: marker()),
+            URL(filePath: nested, directoryHint: .isDirectory): GitdirFacts(marker: nestedMarker),
+        ]
+        let classified = WorktreeClassifier.classify(entries: entries, gitdirFacts: facts, context: context)
+        let expected: [(WorktreeKind, String?)] = [
+            (.main, nil),
+            (.workspace, nil),
+            (.workspace, nil),
+            (.workspace, nil),
+            (.external, nil),
+            (claude(disposable: true), workspace + "/"),
+            (claude(disposable: true), "/Users/me/repo/"),
+            (claude(disposable: true), linked + "/"),
+            (claude(disposable: false), "/Users/me/repo/"),
+            (claude(disposable: true), early + "/"),
+            (.external, nil),
+        ]
+        #expect(classified.count == expected.count)
+        for (index, (kind, parent)) in expected.enumerated() {
+            #expect(classified[index].kind == kind, "\(entries[index].path)")
+            #expect(classified[index].parent?.path(percentEncoded: false) == parent, "\(entries[index].path)")
+        }
+    }
+
+    @Test("When the marker lands, the copy keeps its kind and takes the marker's parent")
+    func markerLands() {
+        let key = "/Users/me/.drakkar/worktrees/repo-0011aabb"
+        let workspace = key + "/ws-1"
+        let first = key + "/agents/ws-1/agent-a1b2c3d4"
+        let second = key + "/agents/ws-1/agent-a5f5f5f5"
+        let entries = [entry("/Users/me/repo"), entry(workspace), entry(first), entry(second)]
+        var facts = [URL(filePath: workspace, directoryHint: .isDirectory): GitdirFacts(marker: marker())]
+        let before = WorktreeClassifier.classify(entries: entries, gitdirFacts: facts, context: context)
+        var secondMarker = marker(parent: first)
+        secondMarker.createdBy = .subagent
+        secondMarker.root = workspace
+        secondMarker.paneID = "pane-1"
+        facts[URL(filePath: second, directoryHint: .isDirectory)] = GitdirFacts(marker: secondMarker)
+        let after = WorktreeClassifier.classify(entries: entries, gitdirFacts: facts, context: context)
+        #expect(before[3].kind == claude(disposable: true))
+        #expect(before[3].parent == URL(filePath: workspace, directoryHint: .isDirectory))
+        #expect(before[3].marker == nil)
+        #expect(after[3].kind == claude(disposable: true))
+        #expect(after[3].parent == URL(filePath: first, directoryHint: .isDirectory))
+        #expect(after[3].marker?.paneID == "pane-1")
+    }
+
     @Test("Without a workspace root, folders under it are not workspaces")
     func noDrakkarRoot() {
         var context = context

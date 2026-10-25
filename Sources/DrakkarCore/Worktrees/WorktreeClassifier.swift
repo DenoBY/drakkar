@@ -34,7 +34,8 @@ package struct ClassifierContext: Sendable, Hashable {
 package enum WorktreeClassifier {
     /// Classifies the worktrees of one repository.
     ///
-    /// Evidence, strongest first: Drakkar's marker or a workspace folder under the workspace root,
+    /// Evidence, strongest first: Drakkar's marker, the hook's folder for subagents' copies or a workspace
+    /// folder under the workspace root,
     /// a direct child of the legacy folder, an agent's gitdir marker or Claude lock, an agent's path rule.
     /// Paths are compared as given (standardized, not resolved): callers pass canonical URLs,
     /// with symlinks resolved the same way for the entries, the facts and the context.
@@ -55,37 +56,33 @@ package enum WorktreeClassifier {
             facts[directoryPath(url)] = fact
         }
         let mainPath = directoryPath(context.mainRoot)
-        return entries.enumerated().map { index, entry in
+        let locks = entries.map { $0.lockReason.map(WorktreeLock.init(reason:)) }
+        let kinds = entries.indices.map { index -> WorktreeKind in
             let path = paths[index]
-            let fact = facts[path]
-            let lock = entry.lockReason.map(WorktreeLock.init(reason:))
-            let kind: WorktreeKind
             if index == 0 || path == mainPath {
-                kind = .main
-            } else {
-                let toplevels = paths.enumerated().filter { $0.offset != index }.map(\.element)
-                kind = classify(
-                    path: path,
-                    fact: fact,
-                    lock: lock,
-                    toplevels: toplevels,
-                    context: context
-                )
+                return .main
             }
+            let toplevels = paths.enumerated().filter { $0.offset != index }.map(\.element)
+            return classify(path: path, fact: facts[path], lock: locks[index], toplevels: toplevels, context: context)
+        }
+        let listing = Listing(entries: entries, paths: paths, kinds: kinds)
+        return entries.enumerated().map { index, entry in
+            let marker = facts[paths[index]]?.marker
             return ClassifiedWorktree(
                 worktree: entry,
-                kind: kind,
-                parent: parent(
-                    of: index,
-                    kind: kind,
-                    paths: paths,
-                    entries: entries,
-                    marker: fact?.marker
-                ),
-                lock: lock,
-                marker: fact?.marker
+                kind: kinds[index],
+                parent: parent(of: index, in: listing, marker: marker, context: context),
+                lock: locks[index],
+                marker: marker
             )
         }
+    }
+
+    /// The worktrees being classified, with their standardized paths and kinds, by index.
+    private struct Listing {
+        let entries: [Worktree]
+        let paths: [String]
+        let kinds: [WorktreeKind]
     }
 
     private static func classify(
@@ -96,8 +93,9 @@ package enum WorktreeClassifier {
         context: ClassifierContext
     ) -> WorktreeKind {
         // A subagent's copy made by Drakkar's `WorktreeCreate` hook lies under the workspace root, so
-        // its marker decides before any folder rule.
-        if fact?.marker?.createdBy == .subagent {
+        // its marker decides before any folder rule. The hook writes the marker after `git worktree add`,
+        // and may fail to: its folder says the worktree is a copy before the marker can.
+        if fact?.marker?.createdBy == .subagent || agentsFolderComponents(path, root: context.drakkarRoot) != nil {
             let claude = AgentWorktreeConventions.claude
             return .agent(
                 AgentWorktreeOwner(
@@ -155,6 +153,55 @@ package enum WorktreeClassifier {
         }
     }
 
+    /// Returns the path components below `<root>/<repo key>/agents/`, where the `WorktreeCreate` hook puts
+    /// subagents' copies, such as `["ws-1", "agent-a1"]`; `nil` for a path outside it.
+    private static func agentsFolderComponents(_ path: String, root: URL?) -> [Substring]? {
+        // No workspace may take the name `agents`, so nothing but the hook's copies lives there.
+        guard let root, let components = relativeComponents(path, under: directoryPath(root)), components.count > 2,
+            components[1] == WorktreeLocation.agentsFolder
+        else {
+            return nil
+        }
+        return Array(components.dropFirst(2))
+    }
+
+    /// Returns the worktree whose copies `<root>/<repo key>/agents/<name>/` holds: the main checkout for
+    /// `main`, else the workspace named so (a linked workspace by its link's name, as its panes are).
+    private static func workspaceOfAgentsFolder(
+        _ path: String,
+        in listing: Listing,
+        context: ClassifierContext
+    ) -> URL? {
+        guard let name = agentsFolderComponents(path, root: context.drakkarRoot)?.first.map(String.init) else {
+            return nil
+        }
+        let entries = listing.entries
+        if name == WorktreeLocation.mainAgentsName {
+            return entries.first?.path
+        }
+        let workspace = entries.indices.first { index in
+            switch listing.kinds[index] {
+            case .workspace:
+                return workspaceName(directoryPath(entries[index].path), root: context.drakkarRoot) == name
+            case .legacyWorkspace:
+                return entries[index].path.lastPathComponent == name
+            case .main, .agent, .external:
+                return false
+            }
+        }
+        return workspace.map { entries[$0].path }
+    }
+
+    /// Returns the name of the workspace at `<root>/<repo key>/<name>/` or `<root>/links/<name>/<repo>/`.
+    private static func workspaceName(_ path: String, root: URL?) -> String? {
+        guard let root, let components = relativeComponents(path, under: directoryPath(root)),
+            components.count >= 2
+        else {
+            return nil
+        }
+        return String(components[1])
+    }
+
     /// Returns whether a path is `<root>/<repo key>/<name>/` or `<root>/links/<link>/<repo>/`.
     private static func isWorkspaceFolder(_ path: String, root: URL?) -> Bool {
         // Exact depth, so an agent's copy nested inside a workspace is not taken for one.
@@ -167,11 +214,11 @@ package enum WorktreeClassifier {
 
     private static func parent(
         of index: Int,
-        kind: WorktreeKind,
-        paths: [String],
-        entries: [Worktree],
-        marker: DrakkarWorktreeMarker?
+        in listing: Listing,
+        marker: DrakkarWorktreeMarker?,
+        context: ClassifierContext
     ) -> URL? {
+        let (kind, paths, entries) = (listing.kinds[index], listing.paths, listing.entries)
         switch kind {
         case .main, .external:
             return nil
@@ -184,6 +231,10 @@ package enum WorktreeClassifier {
             return URL(filePath: parent, directoryHint: .isDirectory)
         }
         let path = paths[index]
+        // Until the hook writes the marker, its folder names the workspace the copy is for.
+        if case .agent = kind, let workspace = workspaceOfAgentsFolder(path, in: listing, context: context) {
+            return workspace
+        }
         let containing = paths.indices
             .filter { $0 != index && path.count > paths[$0].count && path.hasPrefix(paths[$0]) }
             .max { paths[$0].count < paths[$1].count }

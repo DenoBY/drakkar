@@ -16,7 +16,8 @@ import Foundation
 /// `SessionEnd`. A copy whose branch git merges into main from a terminal reads `clean` once the app sees
 /// main move; one still on the branch the hook made goes by itself then, after its subagent stopped
 /// unmerged, without Clean up, and so does one whose subagent renamed that branch (`git branch -m`), its
-/// row naming the new branch.
+/// row naming the new branch. A copy the hook added in the agents folder is an agent worktree before its
+/// marker is written, never a row of WORKSPACES.
 ///
 /// A copy made from a workspace gets the project's copy list from that workspace, without setup, with
 /// the workspace's `.drakkar/` that git does not see, and its `.claude/settings.local.json`, with no
@@ -51,6 +52,7 @@ enum AgentCopiesScenario {
             "Sources/DrakkarUI/Review/ReviewView.swift",
             "Sources/DrakkarUI/Review/ReviewTargetMenu.swift",
             "Sources/DrakkarState/Agents/AppStore+AgentCopyFiles.swift",
+            "Sources/DrakkarCore/Worktrees/WorktreeClassifier.swift",
         ).adding(Scenarios.tabs, Scenarios.newWorkspace, Scenarios.deleteWorkspace),
         summary:
             "A subagent's copy shows as ⑂ 1 agent worktree under YOUR BRANCH, working while its subagent runs; "
@@ -65,7 +67,8 @@ enum AgentCopiesScenario {
             + "renamed that branch, its row naming the new one; a copy made by the real "
             + "worktree-create hook from a workspace's claude gets vendor/ and .claude/settings.local.json of "
             + ".worktreeinclude and the .drakkar/ scripts git does not see from that workspace, without setup, and "
-            + "no .claude link under a folder-only .claude/ pattern"
+            + "no .claude link under a folder-only .claude/ pattern; a copy in the agents folder is an agent "
+            + "worktree before its marker, never in WORKSPACES, and goes under its tab once the marker lands"
     ) { s in
         let (repo, copy) = try await s.prepare(
             "Make shop with a .drakkar/ script and a subagent's copy with a commit of its own"
@@ -225,6 +228,90 @@ enum AgentCopiesScenario {
         try await goneOnceMerged(repo: repo, window: window, project: project, pane: pane, s: s)
         try await goneOnceRenamedMerged(repo: repo, window: window, project: project, pane: pane, s: s)
         try await filesFromWorkspace(repo: repo, window: window, project: project, s: s)
+        try await beforeItsMarker(repo: repo, project: project, pane: pane, s: s)
+    }
+
+    // MARK: - Before its marker
+
+    static let earlyName = "agent-a5e5e5e"
+
+    /// `worktree-create` adds the copy before it writes the marker: in between, and for good when the hook
+    /// fails there, the copy in the agents folder is main's agent worktree without an owner, never a
+    /// workspace; the marker then puts it under the tab whose claude asked for it.
+    private static func beforeItsMarker(
+        repo: URL,
+        project: ProjectStore,
+        pane: PaneModel,
+        s: ScenarioContext
+    ) async throws {
+        let name = earlyName
+        let copy = try await s.prepare("worktree-create adds \(name) in main's agents folder, not yet its marker") {
+            let environment = try s.found(pane.command?.environment, "the claude pane's environment")
+            let folder = try s.found(
+                environment[WorkspaceEnvironment.agentWorktrees],
+                "\(WorkspaceEnvironment.agentWorktrees) of main's claude pane"
+            )
+            let copy = URL(filePath: folder, directoryHint: .isDirectory)
+                .appending(path: name, directoryHint: .isDirectory)
+            try s.requireInsideRoot(copy, "the copy")
+            _ = try await s.disk.git(
+                ["worktree", "add", "-q", "-b", "drakkar/\(name)", copy.path(percentEncoded: false), "HEAD"],
+                in: repo
+            )
+            // Work of its own: no removal takes it while the scenario looks.
+            try await s.disk.commit("Add the early cart", writing: ["early.txt": "early\n"], in: copy)
+            await project.refreshGit()
+            return copy
+        }
+
+        try await s.step("Look at the sidebar while \(name) has no marker") {
+        } expect: {
+            try requireNotWorkspace(copy, project: project, s: s)
+            let copies = project.agentWorktrees(of: project.main)
+            let model = try s.found(copies.first { same($0.path, copy) }, "\(name) among main's agent worktrees")
+            try s.check(project.ownerTab(of: model) == nil, "no owner tab yet", got: "a tab")
+        }
+
+        try await s.prepare("worktree-create writes the marker of \(name) for the claude pane") {
+            let gitDir = try await s.disk.git(["rev-parse", "--path-format=absolute", "--git-dir"], in: copy)
+            let marker = DrakkarWorktreeMarker(
+                id: UUID(),
+                projectRoot: repo.path(percentEncoded: false),
+                name: name,
+                branch: "drakkar/\(name)",
+                base: try await s.disk.hash(of: "HEAD~1", in: copy),
+                parent: repo.path(percentEncoded: false),
+                createdBy: .subagent,
+                agentName: name,
+                sessionID: session,
+                paneID: pane.agentID
+            )
+            try marker.encoded().write(to: URL(filePath: gitDir).appending(path: DrakkarWorktreeMarker.fileName))
+            await project.refreshGit()
+        }
+
+        try await s.step("Look at the sidebar once \(name) has its marker") {
+        } expect: {
+            try requireNotWorkspace(copy, project: project, s: s)
+            let copies = project.agentWorktrees(of: project.main)
+            let model = try s.found(copies.first { same($0.path, copy) }, "\(name) among main's agent worktrees")
+            let owner = project.ownerTab(of: model)
+            try s.check(
+                owner?.orderedPanes.contains { $0.agentID == pane.agentID } == true,
+                "the tab of the claude that asked for it",
+                got: owner.map { "\($0.orderedPanes.map(\.agentID))" } ?? "no tab"
+            )
+        }
+    }
+
+    /// Checks that `copy` is in neither the workspaces nor the external worktrees of WORKSPACES.
+    private static func requireNotWorkspace(_ copy: URL, project: ProjectStore, s: ScenarioContext) throws {
+        let shown = (project.workspaces + project.externalWorktrees).map(\.path)
+        try s.check(
+            !shown.contains { same($0, copy) },
+            "\(copy.lastPathComponent) not in WORKSPACES",
+            got: "\(shown.map(\.lastPathComponent))"
+        )
     }
 
     // MARK: - Agent files through links
