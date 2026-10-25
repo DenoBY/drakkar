@@ -4,7 +4,7 @@ import DrakkarState
 
 // MARK: - File tabs
 
-/// The row of file tabs: name, the copy it belongs to, a close button; the active one lit.
+/// The row of file tabs: name, its copy unless it is the main checkout, a close button; the active one lit.
 ///
 /// Tabs keep their width; when they do not fit the row scrolls and a ▾ after it lists them all.
 final class FileTabStrip: FlippedView {
@@ -46,6 +46,7 @@ final class FileTabStrip: FlippedView {
         for tab in tabs {
             tab.isActive = tab.document.id == store.activeID
             tab.copyName = store.name(of: tab.document.copy)
+            tab.showsCopy = tab.document.copy != store.project?.main.path
         }
         needsLayout = true
     }
@@ -152,6 +153,13 @@ private final class FileTabView: Surface {
             toolTip = "\(copyName) · \(document.path)"
         }
     }
+    /// False for a file of the main checkout: the title bar names its branch already.
+    var showsCopy = true {
+        didSet {
+            copy.isHidden = !showsCopy
+            needsLayout = true
+        }
+    }
     private let icon = FileIconView(outlineSize: FilesMetrics.tabIcon, outlineColor: Theme.Color.textBody)
     private let name = TextLabel("", style: DesignTokens.Text.body, color: Theme.Color.textBody)
     private let copy = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
@@ -191,8 +199,10 @@ private final class FileTabView: Surface {
 
     var fittingWidth: CGFloat {
         typealias Dims = FilesMetrics
-        return Dims.tabLeftPadding + FileIcon.slot + Dims.tabGap + name.fittingWidth + DesignTokens.Space.s6
-            + copy.fittingWidth + DesignTokens.Space.s6 + Dims.tabClose + Dims.tabRightPadding
+        // The copy's label starts s4 into the gap after the name.
+        let copyRoom = showsCopy ? copy.fittingWidth + DesignTokens.Space.s6 - DesignTokens.Space.s4 : 0
+        return Dims.tabLeftPadding + FileIcon.slot + Dims.tabGap + name.fittingWidth + copyRoom
+            + DesignTokens.Space.s6 + DesignTokens.Space.s4 + Dims.tabClose + Dims.tabRightPadding
     }
 
     override package func layout() {
