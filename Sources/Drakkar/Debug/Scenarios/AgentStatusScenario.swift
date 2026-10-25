@@ -13,6 +13,8 @@ import Foundation
 /// strip, of its row and of the project tab until a click opens the tab; a failure does the same, and Go
 /// to tab takes its ring off. An agent in sight that asks to run a command shows only `needs you` in its
 /// pane's header, not the command. A failure out of sight whose agent works again loses its rings by itself.
+/// A background shell that listens on a TCP port is a server, which nobody waits for: the turn that ends
+/// with only a server running is done at once, with one "Finished".
 ///
 /// The stand-in claude sends no hooks: its agents' events are sent as the hook server hands them over.
 enum AgentStatusScenario {
@@ -21,6 +23,9 @@ enum AgentStatusScenario {
         covers: ScenarioPaths(
             "Sources/DrakkarUI/Window/AgentNoticeStack.swift",
             "Sources/DrakkarCore/Hooks/AgentAsk.swift",
+            "Sources/DrakkarState/Agents/AppStore+ServerShells.swift",
+            "Sources/DrakkarState/Tabs/PaneSubagents.swift",
+            "Sources/DrakkarServices/Process/ServerProbe.swift",
         ).adding(Scenarios.tabs, Scenarios.agentNotices),
         summary:
             "A claude tab out of sight stops with two background agents: waiting · 2 agents, a blue ring, ○ 1 waiting, "
@@ -30,7 +35,8 @@ enum AgentStatusScenario {
             + "the rings, a click on the tab takes them off; a failure gives Failed · rate limit, Go to tab takes its "
             + "rings off; the claude in sight asks to run cd <repo> && swift test — its header says needs you, "
             + "without the command; tab 1 fails on a server error out of sight and works again — its rings go by themselves; ⇧⌘[ "
-            + "goes back to tab 1"
+            + "goes back to tab 1; tab 2 stops with only a dev server running in the background, a real process "
+            + "that listens on a port — done, one Finished, nothing waits"
     ) { s in
         let repo = try await s.prepare("Make the repository backend on main") {
             try await s.disk.makeGitRepository("backend")
@@ -296,6 +302,74 @@ enum AgentStatusScenario {
                 got: project.activeTab.map { project.title(of: $0) } ?? "none"
             )
         }
+
+        let server = try await s.prepare(
+            "The claude of tab 2 starts a dev server in the background; Claude Code lists its process in the registry"
+        ) {
+            try startServer(for: claudes[1], in: repo, s: s)
+        }
+        try await s.prepare("The claude of tab 2 works and stops with the server running (UserPromptSubmit, Stop)") {
+            send(.userPromptSubmit, from: claudes[1], s: s)
+            send(.stop, running: [], tasks: ["b1": .shell], commands: ["b1": server], from: claudes[1], s: s)
+        }
+        var sawServerFinished = false
+        try await s.step("Look at the notice and tab 2 once the server listens", within: .seconds(30)) {
+        } expect: {
+            if !sawServerFinished {
+                let notice = try s.ui.label("backend · main · tab 2", in: window)
+                _ = try s.ui.label("Finished", in: window, inside: notice.superview)
+                try ScenarioCheckFailure.requireEqual(s.ui.labels("Finished", in: window).count, 1, "Finished notices")
+                sawServerFinished = true
+            }
+            try ScenarioCheckFailure.requireEqual(claudes[1].displayStatus, AgentStatus.done, "the status of tab 2")
+            try ScenarioCheckFailure.requireEqual(
+                project.unseenEvent(of: second),
+                AgentStatus.done,
+                "the event of tab 2"
+            )
+            let waiting = s.ui.labels("waiting · 1 shell", in: window) + s.ui.labels("○ 1 waiting", in: window)
+            try s.check(waiting.isEmpty, "nothing waits for the server", got: "\(waiting.count) labels")
+        }
+        await s.shot("server-done", of: window)
+    }
+
+    /// Starts a stand-in for the claude of `pane` with a dev server in the background, and its registry file.
+    ///
+    /// The stand-in runs the server as Claude Code's Bash tool does, in a shell that `eval`s it; the registry
+    /// file gives Drakkar its pid. The server listens on a free port of 127.0.0.1 and ends with the stand-in.
+    ///
+    /// - Returns: The server's command, as `background_tasks` lists it.
+    @MainActor
+    private static func startServer(for pane: PaneModel, in repo: URL, s: ScenarioContext) throws -> String {
+        let command = """
+            /usr/bin/python3 -c 'import os, socket, time
+            s = socket.socket(); s.bind(("127.0.0.1", 0)); s.listen()
+            end = time.time() + 300
+            while time.time() < end: os.kill(int(os.environ["AGENT_PID"]), 0); time.sleep(0.5)'
+            """
+        let quoted = "'" + command.replacing("'", with: #"'"'"'"#) + "'"
+        let shell = "eval \(quoted) < /dev/null && pwd -P >| /dev/null"
+        let pid = try ScenarioChildren.shared.start(
+            ["/bin/sh", "-c", #"export AGENT_PID=$$; /bin/zsh -f -c "$1" & wait"#, "sh", shell],
+            environment: ["PATH": "/usr/bin:/bin"],
+            root: s.root.url
+        ) { actions in
+            for target in Int32(0)...2 {
+                posix_spawn_file_actions_addopen(&actions, target, "/dev/null", target == 0 ? O_RDONLY : O_WRONLY, 0)
+            }
+        }
+        let registry = s.root.home.appending(path: "claude/sessions", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: registry, withIntermediateDirectories: true)
+        let entry: [String: Any] = [
+            "pid": pid,
+            "sessionId": pane.sessionID ?? "",
+            "cwd": repo.path(percentEncoded: false),
+            "kind": "interactive",
+            "status": "idle",
+        ]
+        try JSONSerialization.data(withJSONObject: entry)
+            .write(to: registry.appending(path: "\(pid).json"), options: .atomic)
+        return command
     }
 
     /// The button of `tab` in the strip: by place, as the tabs of one workspace share its name.
@@ -343,7 +417,8 @@ enum AgentStatusScenario {
 
     /// Sends the hook event `name` from the claude of `pane`, or from its subagent `subagent`, as the hook
     /// server hands it over: as Claude Code 2.1.303 sends it, a prompt has no `source`, and `Stop` and
-    /// `SubagentStop` list the background subagents (`running`) and other tasks (`tasks`) in flight.
+    /// `SubagentStop` list the background subagents (`running`) and other tasks (`tasks`, the shells'
+    /// `commands`) in flight.
     @MainActor
     private static func send(
         _ name: HookEvent.Name,
@@ -353,6 +428,7 @@ enum AgentStatusScenario {
         error: String? = nil,
         running: Set<String>? = nil,
         tasks: [String: BackgroundTaskKind]? = nil,
+        commands: [String: String]? = nil,
         prompt: String? = nil,
         from pane: PaneModel,
         s: ScenarioContext
@@ -368,7 +444,8 @@ enum AgentStatusScenario {
                 error: error,
                 prompt: prompt,
                 backgroundAgents: running,
-                backgroundTasks: tasks
+                backgroundTasks: tasks,
+                backgroundCommands: commands
             )
         )
     }

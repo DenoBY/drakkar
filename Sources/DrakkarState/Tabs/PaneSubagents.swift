@@ -12,13 +12,23 @@ import Foundation
 /// and `SubagentStop` keep the set where an event has no list, and a lost `SubagentStop` (a subagent
 /// stopped from `/tasks`, one that failed) is corrected by the next list. No hook tells of a task's end:
 /// Claude Code wakes the agent with its result, and the next `Stop`'s list no longer has it.
+///
+/// A shell that serves (listens on a TCP port, such as `npm run dev`) never ends on its own: it is not
+/// waited for once found. A server binds within seconds of its start, so a shell that has not within
+/// ``AppStore/serverBindWindow`` of its first check is not checked again.
 struct PaneSubagents: Equatable {
     /// Subagents that started (`SubagentStart`) or asked and have not stopped, by `agent_id`.
     private(set) var running: Set<String> = []
     /// The other background tasks of the last list, by id.
     private(set) var tasks: [String: BackgroundTaskKind] = [:]
+    /// The commands of the shells of the last list, by id.
+    private(set) var commands: [String: String] = [:]
     /// Tasks the agent started with `Monitor`, which the list calls shells.
     private(set) var monitors: Set<String> = []
+    /// Shells found to serve.
+    private(set) var servers: Set<String> = []
+    /// When each shell was first checked for a server.
+    private(set) var probeStarts: [String: ContinuousClock.Instant] = [:]
     /// The subagent whose question or permission prompt is up.
     private(set) var asking: String?
     /// The pane's status under that question: what it goes back to once the question is answered.
@@ -41,10 +51,14 @@ struct PaneSubagents: Equatable {
         if let stopping { running.remove(stopping) }
     }
 
-    /// Takes `list`, the session's other background tasks in flight, as the ones that run.
-    mutating func take(tasks list: [String: BackgroundTaskKind]) {
+    /// Takes `list`, the session's other background tasks in flight, as the ones that run, and
+    /// `commands`, the commands of its shells.
+    mutating func take(tasks list: [String: BackgroundTaskKind], commands: [String: String] = [:]) {
         tasks = list
+        self.commands = commands
         monitors.formIntersection(list.keys)
+        servers.formIntersection(list.keys)
+        probeStarts = probeStarts.filter { list[$0.key] != nil }
     }
 
     /// Notes that task `id` is a monitor.
@@ -52,22 +66,48 @@ struct PaneSubagents: Equatable {
         monitors.insert(id)
     }
 
+    /// Notes that the shells `ids` are checked for servers at `now`; the first check of each counts.
+    mutating func noteProbed(_ ids: some Sequence<String>, at now: ContinuousClock.Instant) {
+        for id in ids where probeStarts[id] == nil { probeStarts[id] = now }
+    }
+
+    /// Notes that the shells `ids` serve.
+    mutating func noteServers(_ ids: Set<String>) {
+        servers.formUnion(ids.intersection(tasks.keys))
+    }
+
     /// The background work as the user's prompt leaves it: nothing runs until the next list says so;
-    /// which tasks are monitors is kept for it.
+    /// which tasks are monitors, which serve and since when each is checked is kept for it.
     func forgettingWork() -> PaneSubagents {
         var fresh = PaneSubagents()
         fresh.monitors = monitors
+        fresh.servers = servers
+        fresh.probeStarts = probeStarts
         return fresh
     }
 
-    /// True while background subagents or other tasks of the agent run.
+    /// True while background subagents or other tasks of the agent run that it waits for.
     var hasWork: Bool {
-        !running.isEmpty || !tasks.isEmpty
+        !running.isEmpty || tasks.keys.contains { !servers.contains($0) }
     }
 
-    /// The running tasks other than subagents, by kind.
+    /// The running tasks other than subagents that the agent waits for, by kind.
     var taskCounts: BackgroundTaskCounts {
-        BackgroundTaskCounts(tasks.map { id, kind in monitors.contains(id) ? .monitor : kind })
+        BackgroundTaskCounts(
+            tasks.compactMap { id, kind in
+                if servers.contains(id) { return nil }
+                return monitors.contains(id) ? .monitor : kind
+            }
+        )
+    }
+
+    /// The commands of the running shells to check for servers at `now`, by id: not found to serve, and
+    /// first checked less than `window` ago or not yet; monitors are left out.
+    func shellsToProbe(at now: ContinuousClock.Instant, within window: Duration) -> [String: String] {
+        commands.filter { id, _ in
+            tasks[id] == .shell && !monitors.contains(id) && !servers.contains(id)
+                && probeStarts[id].map { now - $0 < window } ?? true
+        }
     }
 
     /// Notes that subagent `id` asks the user, over the pane's `status` and what the pane asks.
@@ -145,7 +185,9 @@ extension PaneModel {
             if let id = event.toolAgentID { subagents.stop(id) }
         case .stop, .stopFailure:
             if let list = event.backgroundAgents { subagents.take(list) }
-            if let list = event.backgroundTasks { subagents.take(tasks: list) }
+            if let list = event.backgroundTasks {
+                subagents.take(tasks: list, commands: event.backgroundCommands ?? [:])
+            }
             // A turn ends only once a foreground subagent's question is over: one still up is a
             // background subagent's.
             if let asker = subagents.asking, !subagents.running.contains(asker) { _ = subagents.endAsk() }
@@ -163,7 +205,9 @@ extension PaneModel {
         case .subagentStop:
             subagents.stop(id)
             if let list = event.backgroundAgents { subagents.take(list, stopping: id) }
-            if let list = event.backgroundTasks { subagents.take(tasks: list) }
+            if let list = event.backgroundTasks {
+                subagents.take(tasks: list, commands: event.backgroundCommands ?? [:])
+            }
         case .stopFailure:
             // An API error ended it; no `SubagentStop` follows.
             subagents.stop(id)
@@ -187,6 +231,20 @@ extension PaneModel {
             subagents.statusUnderAsk = subagents.resting(under)
         } else if status.isWaiting, subagents.resting(status) != status {
             setStatus(subagents.resting(status), at: event)
+        }
+    }
+
+    /// Takes `ids`, background shells of the agent found to serve: an agent whose turn is over and that
+    /// waited only for them is done, one that waits for more waits for the rest.
+    func noteServers(_ ids: Set<String>) {
+        subagents.noteServers(ids)
+        if let under = subagents.statusUnderAsk {
+            subagents.statusUnderAsk = subagents.resting(under)
+        } else if status.isWaiting {
+            let rested = subagents.hasWork ? subagents.resting(status) : .done
+            guard rested != status else { return }
+            status = rested
+            lastActivity = Date()
         }
     }
 

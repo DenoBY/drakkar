@@ -47,6 +47,8 @@ package struct StoreServices: Sendable {
     package var flowCommands: any ProcessRunner
     /// Reads the command line of the program running in a pane, for "Close the pane?".
     package var commandLines: any ProcessCommandLines
+    /// Tells which background shells of an agent serve, which it does not wait for.
+    package var serverProbe: any ServerProbe
     /// Carries the edits of the copies' own agent files to and from their bases.
     package var agentFiles: any AgentFilesSyncing
     /// Tells what new workspaces miss and which agent files git ignores, and fills agents' copies.
@@ -85,6 +87,7 @@ package struct StoreServices: Sendable {
         flowImports: (any FlowPluginImports)? = nil,
         flowCommands: any ProcessRunner = SystemProcessRunner(),
         commandLines: any ProcessCommandLines = SystemProcessCommandLines(),
+        serverProbe: any ServerProbe = SystemServerProbe(),
         agentFiles: (any AgentFilesSyncing)? = nil,
         workspaceFiles: (any WorkspaceFileTools)? = nil,
         asksFirstWorkspaceSetup: Bool = false,
@@ -116,6 +119,7 @@ package struct StoreServices: Sendable {
         self.flowImports = flowImports
         self.flowCommands = flowCommands
         self.commandLines = commandLines
+        self.serverProbe = serverProbe
         self.agentFiles = agentFiles ?? AgentFilesSync(git: git)
         self.workspaceFiles = workspaceFiles ?? LocalWorkspaceFileTools(runner: SystemProcessRunner())
         self.asksFirstWorkspaceSetup = asksFirstWorkspaceSetup

@@ -1,0 +1,82 @@
+import Darwin
+import Foundation
+import Testing
+
+@testable import DrakkarServices
+
+@Suite("SystemServerProbe")
+struct ServerProbeTests {
+    /// Runs `command` in the background as Claude Code's Bash tool does: in a shell whose `-c` script
+    /// `eval`s it single-quoted.
+    private func runInBackground(_ command: String) throws -> Process {
+        let quoted = "'" + command.replacing("'", with: #"'"'"'"#) + "'"
+        let shell = Process()
+        shell.executableURL = URL(filePath: "/bin/zsh")
+        shell.arguments = [
+            "-c", "setopt NO_EXTENDED_GLOB 2>/dev/null || true && eval \(quoted) < /dev/null && pwd -P >| /dev/null",
+        ]
+        try shell.run()
+        return shell
+    }
+
+    /// Ends `pid` and every process under it.
+    private func end(_ pid: Int32) {
+        var buffer = [pid_t](repeating: 0, count: 64)
+        let count = buffer.withUnsafeMutableBytes { proc_listchildpids(pid, $0.baseAddress, Int32($0.count)) }
+        for child in buffer.prefix(Int(max(count, 0))) where child > 0 { end(child) }
+        kill(pid, SIGKILL)
+    }
+
+    @Test("A command whose process, or one it started, listens on a TCP port is a server; one that does not is not")
+    func findsServers() async throws {
+        let server =
+            #"/usr/bin/python3 -c 'import socket, time; s = socket.socket(); s.bind(("127.0.0.1", 0)); s.listen(); time.sleep(60)'; echo "it's over""#
+        let quiet = "sleep 60; echo 'done'"
+        let shells = try [runInBackground(server), runInBackground(quiet)]
+        defer { for shell in shells { end(shell.processIdentifier) } }
+        let commands = ["srv": server, "slp": quiet, "gone": "make lint"]
+
+        let probe = SystemServerProbe()
+        var found: Set<String> = []
+        // python takes a moment to start and bind.
+        for _ in 0..<100 where found.isEmpty {
+            found = await probe.servers(among: commands, under: getpid())
+            if found.isEmpty { try await Task.sleep(for: .milliseconds(100)) }
+        }
+        #expect(found == ["srv"])
+        // Not under another process: the server's shell is not under the quiet one's.
+        #expect(await probe.servers(among: commands, under: shells[1].processIdentifier).isEmpty)
+    }
+
+    @Test("A command does not take the shell of a longer one that holds it, nor a server for being one")
+    func takesClosestProcess() async throws {
+        let listen =
+            #"/usr/bin/python3 -c 'import socket, time; s = socket.socket(); s.bind(("127.0.0.1", 0)); s.listen(); time.sleep(60)'"#
+        let tests = "sleep 61"
+        let both = "\(tests) & \(listen)"
+        let shells = try [runInBackground(tests), runInBackground(both)]
+        defer { for shell in shells { end(shell.processIdentifier) } }
+
+        let probe = SystemServerProbe()
+        var found: Set<String> = []
+        for _ in 0..<100 where found.isEmpty {
+            found = await probe.servers(among: ["tests": tests, "both": both], under: getpid())
+            if found.isEmpty { try await Task.sleep(for: .milliseconds(100)) }
+        }
+        #expect(found == ["both"])
+        // Alone, it still takes its own shell, the one with the fewest other words.
+        #expect(await probe.servers(among: ["tests": tests], under: getpid()).isEmpty)
+    }
+
+    @Test("Words compare without quotes and backslashes, whole words only")
+    func words() {
+        let wrapper =
+            #"source /Users/me/.claude/shell-snapshots/snapshot-zsh.sh 2>/dev/null || true && eval 'sleep 120; echo '"'"'it'"'"''"'"'s done'"'"'' < /dev/null && pwd -P >| /tmp/claude-4726-cwd"#
+        let arguments = SystemServerProbe.words(wrapper)
+        #expect(arguments.contains(SystemServerProbe.words("sleep 120; echo 'it''s done'")))
+        #expect(arguments.contains(SystemServerProbe.words("sleep  120;\necho its done")))
+        #expect(!arguments.contains(SystemServerProbe.words("leep 120")))
+        #expect(!arguments.contains(SystemServerProbe.words("sleep 12")))
+        #expect(SystemServerProbe.words(" \n ").isEmpty)
+    }
+}

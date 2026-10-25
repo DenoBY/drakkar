@@ -158,6 +158,13 @@ package final class AppStore {
     /// How long an agent whose last background subagent stopped has to take up its result before its
     /// turn counts as over; Claude Code wakes it within a second.
     @ObservationIgnored var agentWakeGrace = Duration.seconds(3)
+    /// How often the background shells of an agent that waits for them are checked for servers.
+    @ObservationIgnored var serverProbeInterval = Duration.seconds(3)
+    /// How long after its first check a background shell may still turn out a server: servers bind within
+    /// seconds, and a long check or a watcher is not checked for ever.
+    @ObservationIgnored var serverBindWindow = Duration.seconds(60)
+    /// The agent panes whose background shells are being checked for servers.
+    @ObservationIgnored var serverProbedPanes: Set<UUID> = []
 
     private static let log = Logger(subsystem: "dev.drakkar", category: "app")
     private static let saveDelay = Duration.seconds(1)
@@ -668,6 +675,7 @@ package final class AppStore {
         if event.name == .stop { project.scheduleMergeChecks(after: [project.workspace(of: tab)]) }
         followDeferredDelete(event, of: pane, in: project)
         followSubagentCopies(event)
+        watchServerShells(of: pane)
         if wasInShell != pane.isInShell { scheduleSave() }
         statusChanged(of: pane, in: tab, of: project, from: before)
         if pane.status == .waiting(agents: 0), statusBefore != pane.status { awaitWake(of: pane) }
@@ -675,9 +683,9 @@ package final class AppStore {
 
     /// Deletes a workspace its own agent merged with `delete` once that agent's turn is over.
     ///
-    /// The turn is over at Stop or StopFailure with no background subagent or other task of it running,
-    /// and after a Stop once no workspace it created holds it; the user's new prompt or the end of the
-    /// session first means the turn ended otherwise. Claude Code's prompt that wakes the agent with a background task's
+    /// The turn is over at Stop or StopFailure with no background subagent or other task it waits for
+    /// running, and after a Stop once no workspace it created holds it; the user's new prompt or the end of
+    /// the session first means the turn ended otherwise. Claude Code's prompt that wakes the agent with a background task's
     /// result continues the turn.
     private func followDeferredDelete(_ event: HookEvent, of pane: PaneModel, in project: ProjectStore) {
         let agentID = pane.agentID

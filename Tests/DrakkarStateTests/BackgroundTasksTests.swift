@@ -29,6 +29,7 @@ struct BackgroundTasksTests {
     private func agent() async throws -> Agent {
         let harness = Harness()
         harness.store.agentWakeGrace = .milliseconds(50)
+        harness.store.serverProbeInterval = .milliseconds(20)
         let project = await harness.open()
         let tab = project.newTab(.claude)
         let pane = try #require(tab.agentPane)
@@ -53,6 +54,7 @@ struct BackgroundTasksTests {
         let stop = try HookEvent(json: Data(Payload.stop(tasks).utf8))
         #expect(stop.backgroundAgents == ["a1"])
         #expect(stop.backgroundTasks == ["b1": .shell, "m1": .monitor, "w1": .workflow, "t1": .other])
+        #expect(stop.backgroundCommands == ["b1": "Scripts/check.sh"])
         #expect(try HookEvent(json: Data(Payload.stop("[]").utf8)).backgroundTasks == [:])
         #expect(try HookEvent(json: Data(Payload.stop(nil).utf8)).backgroundTasks == nil)
     }
@@ -150,6 +152,93 @@ struct BackgroundTasksTests {
         #expect(agent.posted.isEmpty)
     }
 
+    @Test("A shell that serves is not waited for: the agent is done with one Finished, and so is its next turn")
+    func serverNotWaited() async throws {
+        let agent = try await agent()
+        agent.harness.serverProbe.serving.withLock { $0 = ["npm run dev"] }
+        agent.pane.processID = 4242
+        try agent.post(Payload.prompt())
+        try agent.post(Payload.stop("[\(Payload.shell("b1", "npm run dev"))]"))
+        #expect(await eventually { agent.pane.status == .done })
+        #expect(agent.harness.serverProbe.asked.withLock { $0.first } == 4242)
+        #expect(await eventually { agent.posted == ["Finished"] })
+        #expect(agent.project.unseenEvent(of: agent.tab) == .done)
+        #expect(!agent.harness.store.isAnyAgentWorking)
+        #expect(await eventually { agent.harness.store.serverProbedPanes.isEmpty })
+
+        // The server still runs at the next turn's end: done at once, with nothing left to check.
+        try agent.post(Payload.prompt("and the docs"))
+        try agent.post(Payload.stop("[\(Payload.shell("b1", "npm run dev"))]"))
+        #expect(agent.pane.status == .done)
+        #expect(agent.harness.store.serverProbedPanes.isEmpty)
+    }
+
+    @Test("A server with a shell that is not one: waiting · 1 shell until Claude Code wakes the agent with its result")
+    func serverAndShell() async throws {
+        let agent = try await agent()
+        agent.harness.serverProbe.serving.withLock { $0 = ["npm run dev"] }
+        agent.pane.processID = 4242
+        let server = Payload.shell("b1", "npm run dev")
+        try agent.post(Payload.prompt())
+        try agent.post(Payload.stop("[\(server),\(Payload.shell("b2", "npm test"))]"))
+        #expect(await eventually { agent.pane.subagents.servers == ["b1"] })
+        #expect(agent.pane.statusWord == "waiting · 1 shell")
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(agent.pane.statusWord == "waiting · 1 shell")
+        #expect(agent.posted.isEmpty)
+
+        try agent.post(Payload.wakeUp("b2"))
+        try agent.post(Payload.stop("[\(server)]"))
+        #expect(agent.pane.status == .done)
+        #expect(await eventually { agent.posted == ["Finished"] })
+    }
+
+    @Test("A server that binds after the Stop, of an agent the registry lists late, is found by a later check")
+    func serverBindsLate() async throws {
+        let agent = try await agent()
+        let probe = agent.harness.serverProbe
+        try agent.post(Payload.prompt())
+        try agent.post(Payload.stop("[\(Payload.shell("b1", "rails s"))]"))
+        try await Task.sleep(for: .milliseconds(60))
+        // No pid of the agent's process yet: nothing to look under.
+        #expect(probe.asked.withLock { $0.isEmpty })
+        agent.pane.processID = 4242
+        #expect(await eventually { probe.asked.withLock { $0.count } >= 2 })
+        #expect(agent.pane.statusWord == "waiting · 1 shell")
+
+        probe.serving.withLock { $0 = ["rails s"] }
+        #expect(await eventually { agent.pane.status == .done })
+        #expect(await eventually { agent.posted == ["Finished"] })
+        let checks = probe.asked.withLock { $0.count }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(probe.asked.withLock { $0.count } == checks)
+    }
+
+    @Test("A shell that binds no port within the bind window is not checked again; a new shell is")
+    func probeGivesUp() async throws {
+        let agent = try await agent()
+        agent.harness.store.serverBindWindow = .milliseconds(100)
+        let probe = agent.harness.serverProbe
+        agent.pane.processID = 4242
+        try agent.post(Payload.prompt())
+        let tests = Payload.shell("b1", "Scripts/check.sh")
+        try agent.post(Payload.stop("[\(tests)]"))
+        #expect(await eventually { agent.harness.store.serverProbedPanes.isEmpty })
+        // How many checks fit in the window depends on the machine's load; only the ones after it count.
+        let checks = probe.asked.withLock { $0.count }
+        #expect(checks >= 1)
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(probe.asked.withLock { $0.count } == checks)
+        #expect(agent.pane.statusWord == "waiting · 1 shell")
+
+        // A server started later is checked; the given-up shell is not asked about again.
+        probe.serving.withLock { $0 = ["npm run dev"] }
+        try agent.post(Payload.stop("[\(tests),\(Payload.shell("b2", "npm run dev"))]"))
+        #expect(await eventually { agent.pane.subagents.servers == ["b2"] })
+        #expect(agent.pane.statusWord == "waiting · 1 shell")
+        #expect(agent.pane.subagents.shellsToProbe(at: .now, within: agent.harness.store.serverBindWindow).isEmpty)
+    }
+
     @Test("The words count each kind; workspaces come last")
     func words() {
         let tasks = BackgroundTaskCounts(shells: 2, monitors: 1, workflows: 1, others: 3)
@@ -183,6 +272,11 @@ private enum Payload {
             #"{"id":"\#($0)","type":"shell","status":"running","description":"Task \#($0)","command":"make"}"#
         }
         return "[" + entries.joined(separator: ",") + "]"
+    }
+
+    /// The `background_tasks` entry of running shell `id`, which runs `command`.
+    static func shell(_ id: String, _ command: String) -> String {
+        #"{"id":"\#(id)","type":"shell","status":"running","description":"Task \#(id)","command":"\#(command)"}"#
     }
 
     /// A `Stop` whose `background_tasks` is `tasks`, or has none.

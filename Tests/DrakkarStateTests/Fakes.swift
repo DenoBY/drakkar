@@ -498,6 +498,20 @@ final class FakeOccupancy: WorktreeOccupancy, Sendable {
     }
 }
 
+/// Takes the background commands in ``serving`` for servers, under any process.
+final class FakeServerProbe: ServerProbe, Sendable {
+    /// The commands that serve.
+    let serving = Mutex<Set<String>>([])
+    /// The pids asked about, one per check.
+    let asked = Mutex<[Int32]>([])
+
+    func servers(among commands: [String: String], under pid: Int32) async -> Set<String> {
+        asked.withLock { $0.append(pid) }
+        let serving = serving.withLock { $0 }
+        return Set(commands.filter { serving.contains($0.value) }.keys)
+    }
+}
+
 /// The arguments of made-up processes, by pid; an unknown pid reads as gone.
 final class FakeCommandLines: ProcessCommandLines, Sendable {
     let arguments = Mutex<[Int32: [String]]>([:])
@@ -663,6 +677,7 @@ struct Harness {
     let inventory: FakeInventory
     let occupancy = FakeOccupancy()
     let commandLines = FakeCommandLines()
+    let serverProbe = FakeServerProbe()
     let entries = FakeEntryDropper()
     let locator = FakeLocator()
     let notifier = FakeNotifier()
@@ -729,6 +744,7 @@ struct Harness {
                 flowPlugins: flowPlugins,
                 flowCommands: flowCommands,
                 commandLines: commandLines,
+                serverProbe: serverProbe,
                 workspaceFiles: workspaceFiles,
                 asksFirstWorkspaceSetup: asksFirstWorkspaceSetup
             )

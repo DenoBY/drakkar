@@ -99,6 +99,8 @@ package struct HookEvent: Sendable, Hashable {
     /// The session's other background tasks still running, such as shells, by id, from the same list;
     /// `nil` when the event has none.
     package var backgroundTasks: [String: BackgroundTaskKind]?
+    /// The commands of the running shells of that list, by id; `nil` when the event has none.
+    package var backgroundCommands: [String: String]?
 
     package init(
         name: Name,
@@ -123,7 +125,8 @@ package struct HookEvent: Sendable, Hashable {
         monitorTaskID: String? = nil,
         toolStatus: String? = nil,
         backgroundAgents: Set<String>? = nil,
-        backgroundTasks: [String: BackgroundTaskKind]? = nil
+        backgroundTasks: [String: BackgroundTaskKind]? = nil,
+        backgroundCommands: [String: String]? = nil
     ) {
         self.name = name
         self.sessionID = sessionID
@@ -148,6 +151,7 @@ package struct HookEvent: Sendable, Hashable {
         self.toolStatus = toolStatus
         self.backgroundAgents = backgroundAgents
         self.backgroundTasks = backgroundTasks
+        self.backgroundCommands = backgroundCommands
     }
 
     /// Decodes the JSON a hook receives on stdin or as an HTTP body.
@@ -185,7 +189,8 @@ package struct HookEvent: Sendable, Hashable {
             monitorTaskID: raw.string("tool_name") == "Monitor" ? raw.response["taskId"] : nil,
             toolStatus: raw.response["status"],
             backgroundAgents: raw.backgroundAgents,
-            backgroundTasks: raw.backgroundTasks
+            backgroundTasks: raw.backgroundTasks,
+            backgroundCommands: raw.backgroundCommands
         )
     }
 
@@ -237,6 +242,8 @@ package struct HookEvent: Sendable, Hashable {
         var backgroundAgents: Set<String>?
         /// The other running or pending tasks of `background_tasks` by id; `nil` when it is absent.
         var backgroundTasks: [String: BackgroundTaskKind]?
+        /// The commands of the running shells among them, by id; `nil` when the list is absent.
+        var backgroundCommands: [String: String]?
 
         init(from decoder: any Decoder) throws {
             let input = try decoder.container(keyedBy: AnyKey.self)
@@ -265,6 +272,7 @@ package struct HookEvent: Sendable, Hashable {
         private mutating func readBackgroundTasks(_ tasks: inout UnkeyedDecodingContainer) {
             var agents: Set<String> = []
             var others: [String: BackgroundTaskKind] = [:]
+            var commands: [String: String] = [:]
             while !tasks.isAtEnd {
                 guard let task = try? tasks.nestedContainer(keyedBy: AnyKey.self) else {
                     // Skips an entry of another shape.
@@ -275,10 +283,12 @@ package struct HookEvent: Sendable, Hashable {
                     agents.insert(id)
                 } else if let id = task.lenient(String.self, "id"), let kind = Self.runningTask(task) {
                     others[id] = kind
+                    if kind == .shell, let command = task.lenient(String.self, "command") { commands[id] = command }
                 }
             }
             backgroundAgents = agents
             backgroundTasks = others
+            backgroundCommands = commands
         }
 
         /// The id of a task entry that is a subagent still running or about to; shells, monitors,

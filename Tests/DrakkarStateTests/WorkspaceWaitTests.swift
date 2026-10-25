@@ -152,6 +152,45 @@ struct WorkspaceWaitTests {
         #expect(resumed.statusWord == "waiting · 1 workspace")
     }
 
+    @Test("A child whose turn ends with only a server running holds its creator no longer once it is found")
+    func childWithServer() async throws {
+        let creator = try await creator()
+        creator.store.serverProbeInterval = .milliseconds(20)
+        let child = try await child(of: creator)
+        creator.send(.stop)
+        #expect(await eventually { creator.pane.statusWord == "waiting · 1 workspace" })
+
+        child.processID = 4242
+        creator.store.handle(
+            HookEvent(
+                name: .stop,
+                sessionID: "child-form",
+                agentID: child.agentID,
+                backgroundAgents: [],
+                backgroundTasks: ["b1": .shell, "b2": .shell],
+                backgroundCommands: ["b1": "npm run dev", "b2": "npm test"]
+            )
+        )
+        #expect(child.statusWord == "waiting · 2 shells")
+        creator.harness.serverProbe.serving.withLock { $0 = ["npm run dev"] }
+        #expect(await eventually { child.statusWord == "waiting · 1 shell" })
+        #expect(creator.pane.statusWord == "waiting · 1 workspace")
+
+        creator.store.handle(
+            HookEvent(
+                name: .stop,
+                sessionID: "child-form",
+                agentID: child.agentID,
+                backgroundAgents: [],
+                backgroundTasks: ["b1": .shell],
+                backgroundCommands: ["b1": "npm run dev"]
+            )
+        )
+        #expect(child.displayStatus == .done)
+        #expect(await eventually { creator.pane.displayStatus == .done })
+        #expect(creator.project.unseenEvent(of: creator.tab) == .done)
+    }
+
     @Test("A done creator waits again while its child works again, then is done with a ring only")
     func waitsAgainForChild() async throws {
         let creator = try await creator()
