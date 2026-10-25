@@ -376,6 +376,30 @@ struct DiskProbe {
         kill(pid, 0) == 0 || errno == EPERM
     }
 
+    /// Copies `program` into `folder` as `name` and signs the copy again, as a program of its own, such as
+    /// Claude Code's `ugrep`, is: macOS reads the environment of no Apple program.
+    ///
+    /// - Returns: The copy.
+    func signedCopy(of program: URL, as name: String, in folder: URL) async throws -> URL {
+        let copy = folder.appending(path: name, directoryHint: .notDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: program, to: copy)
+        let result = try await runner.run(
+            ProcessRequest(
+                executable: "/usr/bin/codesign",
+                arguments: ["--force", "-s", "-", copy.path(percentEncoded: false)],
+                timeout: .seconds(20)
+            )
+        )
+        guard result.status == 0 else {
+            throw ScenarioCheckFailure(
+                expected: "\(name) signed",
+                actual: String(bytes: result.stderr, encoding: .utf8) ?? ""
+            )
+        }
+        return copy
+    }
+
     /// The command line `pid` runs, words joined by spaces; empty when it is gone.
     func commandLine(of pid: Int32) -> String {
         SystemProcessCommandLines().arguments(of: pid)?.joined(separator: " ") ?? ""

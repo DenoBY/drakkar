@@ -47,6 +47,8 @@ package struct StoreServices: Sendable {
     package var flowCommands: any ProcessRunner
     /// Reads the command line of the program running in a pane, for "Close the pane?".
     package var commandLines: any ProcessCommandLines
+    /// Finds and stops what agents left running in a worktree Delete removes.
+    package var leftBehind: any LeftBehindProcesses
     /// Tells which background shells of an agent serve, which it does not wait for.
     package var serverProbe: any ServerProbe
     /// Carries the edits of the copies' own agent files to and from their bases.
@@ -87,6 +89,7 @@ package struct StoreServices: Sendable {
         flowImports: (any FlowPluginImports)? = nil,
         flowCommands: any ProcessRunner = SystemProcessRunner(),
         commandLines: any ProcessCommandLines = SystemProcessCommandLines(),
+        leftBehind: (any LeftBehindProcesses)? = nil,
         serverProbe: any ServerProbe = SystemServerProbe(),
         agentFiles: (any AgentFilesSyncing)? = nil,
         workspaceFiles: (any WorkspaceFileTools)? = nil,
@@ -119,6 +122,7 @@ package struct StoreServices: Sendable {
         self.flowImports = flowImports
         self.flowCommands = flowCommands
         self.commandLines = commandLines
+        self.leftBehind = leftBehind ?? SystemLeftBehindProcesses(commandLines: commandLines)
         self.serverProbe = serverProbe
         self.agentFiles = agentFiles ?? AgentFilesSync(git: git)
         self.workspaceFiles = workspaceFiles ?? LocalWorkspaceFileTools(runner: SystemProcessRunner())

@@ -21,6 +21,14 @@ struct RemovalSnapshot {
 
     var hasTeardown: Bool { teardown != nil }
 
+    /// The processes agents of this Drakkar left running in the worktrees, which the removal stops first.
+    var leftBehind: [(pid: Int32, name: String)] {
+        members.flatMap(\.busy).compactMap { reason in
+            guard case .leftBehind(let pid, let name) = reason else { return nil }
+            return (pid, name)
+        }
+    }
+
     var targetMember: RemovedWorktree? {
         members.first { isTarget($0) }
     }
@@ -206,6 +214,7 @@ struct RemovalSnapshot {
         case .setup(_, isFull: true): "Full setup runs in \(name)."
         case .setup(let command, isFull: false):
             command.isEmpty ? "Setup runs in \(name)." : "Setup \(command) runs in \(name)."
+        case .leftBehind(let pid, let program): "\(program) (pid \(pid)) runs in \(name)."
         }
     }
 }
@@ -234,6 +243,9 @@ struct RemovalContext {
     var runningFullSetups: Set<String> = []
     /// The branch work is measured against: commits not in it are lost with a deleted branch.
     var base: String
+    /// The tokens this Drakkar's agents carry (``AppStore/agentTokens``): a process outside its tabs that
+    /// carries one was left behind by one of them.
+    var agentTokens: Set<String> = []
 
     /// The context of an open project.
     init(project: ProjectStore, base: String) {
@@ -247,6 +259,7 @@ struct RemovalContext {
         runningSetups = project.runningSetups.merging(project.runningFullSetups) { setup, _ in setup }
         runningFullSetups = Set(project.runningFullSetups.keys).subtracting(project.runningSetups.keys)
         self.base = base
+        agentTokens = project.app?.agentTokens ?? []
     }
 
     /// The context of a project that is not open: nothing is known yet and it has no tabs.
@@ -258,6 +271,7 @@ struct RemovalContext {
         preferences = app.preferences(for: root)
         tabPaths = []
         self.base = base
+        agentTokens = app.agentTokens
     }
 
     /// Returns the context of the project at `root`: the open one, else one read from disk.
@@ -296,7 +310,7 @@ struct RemovalContext {
             throw RemovalReadError.plan(error)
         }
         let entries = paths.compactMap { path in inventory.entries.first { $0.worktree.path == path } }
-        let busy = await services.occupancy.busyReasons(of: entries)
+        let busy = await markingLeftBehind(await services.occupancy.busyReasons(of: entries))
         var members: [RemovedWorktree] = []
         for entry in entries {
             let isTarget = entry.worktree.path == target.worktree.path
@@ -327,6 +341,29 @@ struct RemovalContext {
             members: members,
             teardown: isWorkspace ? await Self.readTeardown(project: root, preferences: context.preferences) : nil
         )
+    }
+
+    /// `busy` with each process outside Drakkar's tabs that carries one of ``agentTokens`` marked left
+    /// behind: an agent's background command whose shell ended, which Delete stops without asking.
+    private func markingLeftBehind(_ busy: [URL: [BusyReason]]) async -> [URL: [BusyReason]] {
+        let pids = Set(
+            busy.values.joined().compactMap { reason -> Int32? in
+                guard case .process(let pid, _) = reason else { return nil }
+                return pid
+            }
+        )
+        guard !pids.isEmpty, !agentTokens.isEmpty else { return busy }
+        let marked = await services.leftBehind.marked(
+            among: pids,
+            carrying: ClaudeEnvironment.token,
+            oneOf: agentTokens
+        )
+        return busy.mapValues { reasons in
+            reasons.map { reason in
+                guard case .process(let pid, let name) = reason, marked.contains(pid) else { return reason }
+                return .leftBehind(pid: pid, name: name)
+            }
+        }
     }
 
     /// Reads the work and the branch of one worktree of a removal.
@@ -682,6 +719,8 @@ extension ReviewStore {
         // A merged workspace's agent files go to its base before the folder does; an unmerged one's go with
         // it, like its code.
         await project.syncAgentFiles(of: workspace)
+        // What agents left running there would run on in the trash.
+        await stopLeftBehind(in: snapshot)
         // Re-check after await: the workspace may have gone meanwhile.
         guard isCurrent(workspace) else { return false }
         // Nor may a setup have started there (an agent's run_workspace_setup); from here to the removal
@@ -699,7 +738,10 @@ extension ReviewStore {
         // An agent's Delete has no dialog that agreed to stop one: read right before the tabs retire and
         // their agents end, as a prompt typed since the checks would start a turn there.
         if caller != nil, Self.hasWorkingAgent(in: project.tabs, at: keys) {
-            notice = .failure(title: "Merged; \(workspace.name) kept", detail: "An agent in it is working.")
+            notice = .failure(
+                title: Self.keptTitle(workspace.name, merged: mergedInto != nil),
+                detail: "An agent in it is working."
+            )
             return false
         }
         // Agents must not keep running in folders that are about to disappear; their last screens stay.
@@ -725,6 +767,35 @@ extension ReviewStore {
         // A folder that stayed keeps its agents, stopped.
         project.app?.restoreRetiredTabs(batch: batch, in: snapshot.members.map(\.path))
         return gone
+    }
+
+    /// Stops the processes agents of this Drakkar left running in the worktrees `snapshot` removes, and
+    /// returns once they ended.
+    ///
+    /// - Returns: Those that went and those still running, each as `ugrep (pid 812)`.
+    @discardableResult
+    func stopLeftBehind(in snapshot: RemovalSnapshot) async -> (stopped: [String], running: [String]) {
+        let found = snapshot.leftBehind
+        guard !found.isEmpty, let app = project?.app else { return ([], []) }
+        let running = await app.services.leftBehind.stop(
+            Set(found.map(\.pid)),
+            carrying: ClaudeEnvironment.token,
+            oneOf: app.agentTokens
+        )
+        if !running.isEmpty {
+            Self.log.error("\(running.count, privacy: .public) processes left behind did not stop before Delete")
+        }
+        let label = { (process: (pid: Int32, name: String)) in "\(process.name) (pid \(process.pid))" }
+        return (
+            found.filter { !running.contains($0.pid) }.map(label),
+            found.filter { running.contains($0.pid) }.map(label)
+        )
+    }
+
+    /// The title of the notice when a Delete an agent asked for keeps the workspace: after its merge, or
+    /// a Delete by itself.
+    static func keptTitle(_ name: String, merged: Bool) -> String {
+        merged ? "Merged; \(name) kept" : "\(name) not deleted"
     }
 
     /// True when a claude pane of the tabs in the folders `keys` works or waits.

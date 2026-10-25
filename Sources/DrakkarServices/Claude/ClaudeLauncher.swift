@@ -81,6 +81,9 @@ package struct ClaudeLauncher: Sendable {
     private let mcpConfigFile: URL?
     private let noProxy: String
 
+    /// The secret its agents carry as `DRAKKAR_TOKEN`, and every process they start with them.
+    package var token: String { endpoint.token }
+
     /// Creates a launcher.
     ///
     /// - Parameters:

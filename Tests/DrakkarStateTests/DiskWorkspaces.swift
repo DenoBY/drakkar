@@ -424,6 +424,78 @@ final class DiskWorkspaces {
         return claude
     }
 
+    /// Starts what an agent's background command leaves once its shell ends: from a shell in `folder` that
+    /// exits at once, with `token` as `DRAKKAR_TOKEN`, so launchd becomes its parent.
+    ///
+    /// One name is one process; two are a pipeline in a process group of its own, as `tail -f log | grep
+    /// FAIL &`: the first `/bin/sleep`, whose environment macOS hides as of any Apple program such as
+    /// `tail`, the second as Claude Code's `ugrep`, a program of its own whose environment reads. Those
+    /// read run a copy of `sleep` signed again, started as their name.
+    ///
+    /// - Parameters:
+    ///   - folder: The working directory.
+    ///   - names: One or two names.
+    ///   - token: `DRAKKAR_TOKEN`; `nil` leaves it out.
+    /// - Returns: The pids, in the order of `names`.
+    /// - Throws: When the copy of `sleep` or the processes cannot be made.
+    func startLeftBehind(in folder: URL, _ names: [String], token: String?) async throws -> [Int32] {
+        precondition((1...2).contains(names.count), "one process or a pipeline of two")
+        let copy = try await signedSleep()
+        let commands = names.enumerated().map { index, name in
+            index == 0 && names.count > 1
+                ? "/bin/sleep 300 </dev/null"
+                : #"(exec -a "\#(name)" "$2" 301 </dev/null >/dev/null 2>&1)"#
+        }
+        let shell = Process()
+        shell.executableURL = URL(filePath: "/bin/sh")
+        // Job control gives the pipeline a group of its own: `jobs -p` is its first process, `$!` its last.
+        shell.arguments = [
+            "-c", #"cd "$1" || exit 1; set -m; "# + commands.joined(separator: " | ") + #" & echo $(jobs -p) $!"#,
+            "sh", folder.path(percentEncoded: false), copy.path(percentEncoded: false),
+        ]
+        var environment = ProcessInfo.processInfo.environment
+        environment[ClaudeEnvironment.token] = token
+        shell.environment = environment
+        let output = Pipe()
+        shell.standardOutput = output
+        try shell.run()
+        shell.waitUntilExit()
+        let text = String(bytes: output.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        let printed = text.split(whereSeparator: \.isWhitespace).compactMap { Int32($0) }
+        // A single command is printed twice, as the group's first and last.
+        var pids: [Int32] = []
+        for pid in printed where !pids.contains(pid) { pids.append(pid) }
+        guard pids.count == names.count else { throw CocoaError(.executableLoad) }
+        processes += pids
+        for (pid, name) in zip(pids, names) where pid != pids.first || names.count == 1 {
+            try await Self.waitUntilStarted(pid, as: name)
+        }
+        return pids
+    }
+
+    /// A copy of `/bin/sleep` signed again, made once: macOS reads the environment of no Apple program.
+    private func signedSleep() async throws -> URL {
+        let folder = base.appending(path: "left-behind", directoryHint: .isDirectory)
+        let copy = folder.appending(path: "sleep", directoryHint: .notDirectory)
+        guard !FileManager.default.fileExists(atPath: copy.path(percentEncoded: false)) else { return copy }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: URL(filePath: "/bin/sleep"), to: copy)
+        // A copied system binary is killed at launch until it is signed again.
+        let signed = try await runner.run(
+            ProcessRequest(
+                executable: "/usr/bin/codesign",
+                arguments: ["--force", "-s", "-", copy.path(percentEncoded: false)]
+            )
+        )
+        guard signed.succeeded else { throw CocoaError(.executableLoad) }
+        return copy
+    }
+
+    /// True while the process `pid` runs.
+    static func isRunning(_ pid: Int32) -> Bool {
+        kill(pid, 0) == 0 || errno == EPERM
+    }
+
     /// Waits until `pid` runs as `argv0`: the shell that starts it execs it a moment later.
     private static func waitUntilStarted(_ pid: Int32, as argv0: String) async throws {
         for _ in 0..<250 {

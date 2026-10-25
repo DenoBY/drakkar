@@ -1522,5 +1522,6 @@ nonisolated private struct DemoCommandLines: ProcessCommandLines {
     func arguments(of pid: Int32) -> [String]? {
         pid == Self.vim ? ["/usr/bin/vim", "notes.md"] : ["/usr/local/bin/npm", "run", "dev"]
     }
+    func environmentValue(_ name: String, of pid: Int32) -> EnvironmentLookup { .unreadable }
     func isSessionShell(_ pid: Int32) -> Bool { false }
 }

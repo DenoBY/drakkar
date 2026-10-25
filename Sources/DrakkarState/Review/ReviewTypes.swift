@@ -573,6 +573,10 @@ package struct DeleteFacts {
     /// Commits `Delete the branch too` would lose: the branch's commits on no other branch and not on origin.
     package var lostWithBranch: Int { removed.uniqueCommits }
 
+    /// What agents of this Drakkar left running in the worktrees of its own repository, which Delete
+    /// stops first without asking.
+    package var stoppedFirst: [(pid: Int32, name: String)] { snapshot.leftBehind }
+
     /// True when the workspace is at the tip a squash merge took: "when merged" deletes its branch
     /// with `-D`, and only its own; the members of a link keep their branch unless merged or ticked.
     package var isSquashedAtTip: Bool { snapshot.squashedAtTip }
@@ -660,6 +664,9 @@ package struct LinkedRemoval {
 
     /// The repository's folder name, such as `frontend`.
     package var repository: String { projectRoot.standardizedFileURL.lastPathComponent }
+
+    /// What agents of this Drakkar left running in its worktrees, which Delete stops first without asking.
+    package var stoppedFirst: [(pid: Int32, name: String)] { snapshot.leftBehind }
 
     /// Returns what removing this member needs before it can run with `choice`.
     package func outcome(for choice: RemovalChoice) -> DeleteOutcome {

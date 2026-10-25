@@ -10,40 +10,80 @@ extension AgentWorkspaceBroker {
     /// workspace of the project. The answer is plain sentences the agent can act on; the user sees Review's
     /// notices.
     func mergeWorkspace(_ arguments: [String: LSPAny], for info: AgentInfo, agentID: String) async -> MCPToolResult {
+        let workspace: WorkspaceModel
+        switch target(of: arguments, for: info, to: .merge) {
+        case .workspace(let found): workspace = found
+        case .refused(let error): return error
+        }
+        guard let review = app?.reviews?.presentedStore(for: info.project) ?? info.project.review else {
+            return .error("Drakkar's Review is not ready yet. Try again in a few seconds.")
+        }
+        return await merge(workspace, in: review, arguments: arguments, agentID: agentID)
+    }
+
+    /// What `merge_workspace` or `delete_workspace` does to a workspace, as its errors name it.
+    enum WorkspaceAction {
+        case merge, delete
+
+        var verb: String {
+            switch self {
+            case .merge: "merge"
+            case .delete: "delete"
+            }
+        }
+
+        /// Why the main checkout is no workspace to act on.
+        var mainRefusal: String {
+            switch self {
+            case .merge: "main is the project's main checkout: it has nothing to merge into. Name a workspace."
+            case .delete: "main is the project's main checkout: it cannot be deleted. Name a workspace."
+            }
+        }
+    }
+
+    /// The workspace a call names, or the error when there is none or the caller may not act on it.
+    enum ToolTarget {
+        case workspace(WorkspaceModel)
+        case refused(MCPToolResult)
+    }
+
+    /// Finds the workspace `arguments` name, the caller's own when they name none, and checks that the
+    /// caller may `action` it: an agent in a workspace its own and its child workspaces, the main checkout's
+    /// agent any workspace of the project.
+    func target(of arguments: [String: LSPAny], for info: AgentInfo, to action: WorkspaceAction) -> ToolTarget {
         let project = info.project
         let name = arguments["workspace"]?.stringValue?.trimmingCharacters(in: .whitespaces) ?? ""
         let workspace: WorkspaceModel
         if name.isEmpty {
             guard !info.workspace.isMain else {
-                return .error(
-                    "`workspace` is required in the main checkout: a workspace's name as list_workspaces gives it."
+                return .refused(
+                    .error(
+                        "`workspace` is required in the main checkout: a workspace's name as list_workspaces gives it."
+                    )
                 )
             }
             workspace = info.workspace
         } else {
             switch lookUp(name, in: project) {
             case .found(let found): workspace = found
-            case .ambiguous(let named): return .error(Self.ambiguity(of: name, among: named, in: project))
-            case .missing: return .error(Self.notFound(name, in: project))
+            case .ambiguous(let named): return .refused(.error(Self.ambiguity(of: name, among: named, in: project)))
+            case .missing: return .refused(.error(Self.notFound(name, in: project)))
             }
         }
-        guard !workspace.isMain else {
-            return .error("main is the project's main checkout: it has nothing to merge into. Name a workspace.")
-        }
-        // A workspace's agent merges itself and the children that merge into it.
+        guard !workspace.isMain else { return .refused(.error(action.mainRefusal)) }
+        // A workspace's agent acts on itself and the children that merge into it.
         guard
             info.workspace.isMain || workspace === info.workspace
                 || project.mergeParent(of: workspace) === info.workspace
         else {
-            return .error(
-                "Only the agent in the main checkout merges other workspaces; from \(info.workspaceName) you may "
-                    + "merge only \(info.workspaceName) itself and its child workspaces."
+            return .refused(
+                .error(
+                    "Only the agent in the main checkout \(action.verb)s other workspaces; from \(info.workspaceName) "
+                        + "you may \(action.verb) only \(info.workspaceName) itself and its child workspaces."
+                )
             )
         }
-        guard let review = app?.reviews?.presentedStore(for: project) ?? project.review else {
-            return .error("Drakkar's Review is not ready yet. Try again in a few seconds.")
-        }
-        return await merge(workspace, in: review, arguments: arguments, agentID: agentID)
+        return .workspace(workspace)
     }
 
     /// Merges the workspace found and allowed for `merge_workspace` as its other arguments ask.

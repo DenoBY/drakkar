@@ -193,6 +193,7 @@ extension ReviewStore {
     ) async -> RemovalResult {
         let root = member.projectRoot
         guard let services = project?.services else { return RemovalResult(skipped: steps) }
+        await stopLeftBehind(in: member.snapshot)
         // The workspace root is one setting for every project.
         let trash = TrashRequest(root: project?.worktreeLayout?.root, batch: batch)
         guard let store = app.project(at: root) else {

@@ -260,6 +260,17 @@ struct WorktreeRemovalPlanTests {
         )
     }
 
+    @Test("A process an agent left behind needs no confirmation; anyone else's process does")
+    func leftBehindProcess() throws {
+        let left = RemovalFacts(busy: [.leftBehind(pid: 812, name: "ugrep")])
+        let result = try plan(Self.wsPath, [main, workspace], facts: [Self.wsPath: left])
+        #expect(stepsOf(result) == [.remove(url(Self.wsPath), force: .none), .keepBranch("ws-1", uniqueCommits: 0)])
+
+        let other = RemovalFacts(busy: [.leftBehind(pid: 812, name: "ugrep"), .process(pid: 9, name: "nvim")])
+        let asked = try #require(summaryOf(try plan(Self.wsPath, [main, workspace], facts: [Self.wsPath: other])))
+        #expect(asked.isBusy)
+    }
+
     @Test("A foreign lock needs confirmation and shows its reason")
     func foreignLock() throws {
         let locked = classified("/tmp/other", kind: .external, parent: nil, branch: "x", lock: .other("on usb"))

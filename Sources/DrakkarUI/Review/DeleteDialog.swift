@@ -370,9 +370,9 @@ final class DeleteDialog {
         return row(icon, child.name, detail, color: color)
     }
 
-    /// The worktree itself: teardown, folder, branch, tab.
+    /// The worktree itself: what agents left running there, teardown, folder, branch, tab.
     private func targetRows() -> [NSView] {
-        var rows: [NSView] = []
+        var rows = facts.stoppedFirst.map(stoppedRow)
         if let teardown = facts.teardown {
             rows.append(
                 row(
@@ -453,9 +453,20 @@ final class DeleteDialog {
         return (isLinked ? "not merged into \(base) · kept" : "not merged · kept", Theme.Color.statusWaiting)
     }
 
-    /// Another project's member of a linked workspace: teardown, folder, branch, tab.
+    /// A program an agent left running in a worktree removed: Delete stops it first, unasked.
+    private func stoppedRow(_ process: (pid: Int32, name: String)) -> NSView {
+        row(
+            IconView(.terminal, size: ReviewMetrics.dialogIcon, color: Theme.Color.textMuted),
+            process.name,
+            "left by an agent · stopped first (pid \(process.pid))",
+            color: Theme.Color.textMuted
+        )
+    }
+
+    /// Another project's member of a linked workspace: what agents left running there, teardown, folder,
+    /// branch, tab.
     private func memberRows(_ member: LinkedRemoval) -> [NSView] {
-        var rows: [NSView] = []
+        var rows = member.stoppedFirst.map(stoppedRow)
         if let teardown = member.teardown {
             rows.append(
                 row(
@@ -672,6 +683,7 @@ final class DeleteDialog {
         case .foreignLock(let why): "locked: \(why)"
         case .setup(_, isFull: true): "full setup · running"
         case .setup(let command, isFull: false): command.isEmpty ? "setup · running" : "setup \(command) · running"
+        case .leftBehind(let pid, let name): "\(name) · stopped first (pid \(pid))"
         }
     }
 

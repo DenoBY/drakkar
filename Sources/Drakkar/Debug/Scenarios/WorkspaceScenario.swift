@@ -37,13 +37,17 @@ enum WorkspaceScenario {
             "Sources/DrakkarUI/Workspaces/WorkspacesSidebar+Worktrees.swift",
             "Sources/DrakkarUI/Workspaces/WorkspacesSidebar+RowMenu.swift",
             "Sources/DrakkarState/Project/ProjectStore+RowMenu.swift",
+            "Sources/DrakkarState/Agents/AgentWorkspaceBroker+Delete.swift",
+            "Sources/DrakkarState/Review/ReviewStore+AgentDelete.swift",
+            "Scripts/fake-claude.sh",
         ).adding(Scenarios.tabs, Scenarios.newWorkspace, Scenarios.deleteWorkspace),
         summary:
             "Open a repository: New claude tab runs the stand-in claude, branch main; New workspace fix-login from the "
             + "form: Set up workspaces for shop? answered Nothing to set up; worktree, branch, row, tab; the lit row, "
-            + "no tooltip; an agent's workspace listed in WORKSPACES; Delete moves fix-login to the trash and keeps "
-            + "claude's tab with its last screen and the deleted strip; Resume goes on with the same session in main; "
-            + "the next ⌘N does not ask"
+            + "no tooltip; an agent's workspace listed in WORKSPACES; claude deletes another with delete_workspace, "
+            + "refused while its agent starts; claude in fix-login leaves tail | ugrep running; Delete asks nothing for "
+            + "it, stops it, moves fix-login to the trash and keeps claude's tab with its last screen and the deleted "
+            + "strip; Resume goes on with the same session in main; the next ⌘N does not ask"
     ) { s in
         let repo = try await s.prepare("Make the repository shop on main") {
             try await s.disk.makeRepository("shop")
@@ -213,10 +217,14 @@ enum WorkspaceScenario {
         await s.shot("main-lit", of: window)
 
         let agentMade = "order-history"
-        try await s.prepare("The claude in your branch asks Drakkar for a workspace \(agentMade)") {
-            let request = ChildWorkspaceRequest(task: "Show the order history", name: agentMade, type: "feature")
-            let results = await project.newChildWorkspaces(parent: project.main, requests: [request], notifies: false)
-            try s.check(results.count == 1, "one result", got: "\(results.count)")
+        let agentDeleted = "order-export"
+        try await s.prepare("The claude in your branch asks Drakkar for workspaces \(agentMade) and \(agentDeleted)") {
+            let requests = [
+                ChildWorkspaceRequest(task: "Show the order history", name: agentMade, type: "feature"),
+                ChildWorkspaceRequest(task: "Export the orders", name: agentDeleted, type: "feature"),
+            ]
+            let results = await project.newChildWorkspaces(parent: project.main, requests: requests, notifies: false)
+            try s.check(results.count == 2, "two results", got: "\(results.count)")
         }
         try await s.step("Look at the WORKSPACES section", within: .seconds(30)) {
         } expect: {
@@ -252,6 +260,8 @@ enum WorkspaceScenario {
             try s.check(row.toolTip == nil, "no tooltip on the row", got: row.toolTip ?? "")
         }
         await s.shot("agent-workspace", of: window)
+        let mainClaude = try s.found(claude, "the claude pane of your branch")
+        try await deleteByAgent(agentDeleted, claude: mainClaude, project: project, window: window, s: s)
         try await forgetMissing(agentMade, project: project, window: window, s: s)
 
         let claudeHome = ClaudeHome(root: s.root.home.appending(path: "claude", directoryHint: .isDirectory))
@@ -271,7 +281,10 @@ enum WorkspaceScenario {
                 "\(name) lit",
                 got: "not lit"
             )
+            try s.requireTyping(into: pane, in: window)
         }
+
+        let leftBehind = try await leaveRunning(in: pane, window: window, s: s)
 
         try await s.step("Right-click the \(name) row") {
             try s.user.rightClick(try s.ui.workspaceRow(name, in: window))
@@ -284,7 +297,11 @@ enum WorkspaceScenario {
         } expect: {
             let dialog = try s.ui.requireDialog("Delete workspace", in: window)
             _ = try s.ui.label("last screen stays", in: window, inside: dialog)
-            _ = try confirmButton(in: dialog, window: window, ui: s.ui)
+            // What claude left running asks nothing: Delete stops it first, and the plan says so.
+            _ = try s.ui.button("Delete workspace", in: window, inside: dialog)
+            _ = try s.ui.label("ugrep", in: window, inside: dialog)
+            let ugrep = try s.found(leftBehind.last, "the pid of ugrep")
+            _ = try s.ui.label("left by an agent · stopped first (pid \(ugrep))", in: window, inside: dialog)
         }
         await s.shot("delete", of: window)
 
@@ -320,6 +337,8 @@ enum WorkspaceScenario {
             _ = try s.ui.button("Close tab", in: window)
             _ = try s.ui.button("Resume", in: window)
             try ScenarioCheckFailure.requireEqual(pane.statusWord, "deleted", "the word in the pane's header")
+            let running = leftBehind.filter(s.disk.isRunning)
+            try s.check(running.isEmpty, "what claude left running stopped", got: "pids \(running) still run")
             try await requireTrashed(made.path, branch: branch, repo: repo, commonDir: commonDir, s: s)
             kept = tab
         }
@@ -360,6 +379,88 @@ enum WorkspaceScenario {
             let made = project.workspaces.filter { !isFixLogin($0.branch) && $0.branch?.hasSuffix(agentMade) != true }
             try s.check(made.count == 1, "a workspace made at once", got: "\(made.count)")
         }
+    }
+
+    /// The claude in your branch deletes `name`, a workspace an agent made, as the user asked:
+    /// `delete_workspace` is refused while that workspace's agent starts, then deletes it with its branch.
+    private static func deleteByAgent(
+        _ name: String,
+        claude: PaneModel,
+        project: ProjectStore,
+        window: NSWindow,
+        s: ScenarioContext
+    ) async throws {
+        let workspace = try s.found(
+            project.workspaces.first { $0.branch?.hasSuffix(name) == true },
+            "the workspace \(name)"
+        )
+        let agent = try s.found(project.tab(for: workspace)?.agentPane, "the agent of \(name)")
+        let call = "mcp \(DrakkarMCPTools.deleteWorkspace) {\"workspace\":\"\(name)\"}\n"
+        try await s.step("Look at claude in your branch") {
+        } expect: {
+            try s.requireTyping(into: claude, in: window)
+        }
+        try await s.step(
+            "The user asks claude to delete \(name) while its agent starts: claude calls delete_workspace",
+            within: .seconds(30)
+        ) {
+            s.user.type(call, in: window)
+        } expect: {
+            // The answer may be wrapped by the terminal.
+            let screen = try s.ui.screen(of: claude).replacingOccurrences(of: "\n", with: "")
+            let refused = "Not deleted: \(name)'s agent is still working."
+            try s.check(screen.contains(refused), "the refusal in claude's pane", got: s.tail(screen))
+            try s.check(s.disk.exists(workspace.path), "\(name) still there", got: "gone")
+        }
+        try await s.prepare("The agent of \(name) has started and waits for a prompt") {
+            s.app.store.handle(HookEvent(name: .sessionStart, sessionID: name, agentID: agent.agentID))
+        }
+        try await s.step("claude calls delete_workspace again", within: .seconds(30)) {
+            s.user.type(call, in: window)
+        } expect: {
+            let screen = try s.ui.screen(of: claude).replacingOccurrences(of: "\n", with: "")
+            let deleted = "Deleted \(name) with its branch; the user can undo it in Drakkar for 2 minutes."
+            try s.check(screen.contains(deleted), "the answer in claude's pane", got: s.tail(screen))
+            try s.check(!s.disk.exists(workspace.path), "the folder of \(name) gone", got: "still there")
+            try s.check(!project.workspaces.contains { $0 === workspace }, "no \(name) row", got: "still listed")
+            try s.check(agent.retirement != nil, "its agent kept with its last screen", got: "a live pane")
+        }
+    }
+
+    /// claude in front leaves `tail -f … | ugrep …` running, as its Bash tool does with a command ending in
+    /// `&`: the shell that started it ends, and launchd keeps both, with the pane's token.
+    ///
+    /// - Returns: The pids of `tail` and `ugrep`.
+    private static func leaveRunning(in pane: PaneModel, window: NSWindow, s: ScenarioContext) async throws
+        -> [Int32]
+    {
+        // Claude Code's grep is its own program: macOS reads the environment of no Apple program.
+        let ugrep = try await s.prepare("Install ugrep as a program of its own") {
+            try await s.disk.signedCopy(
+                of: URL(filePath: "/bin/sleep"),
+                as: "ugrep",
+                in: s.root.url.appending(path: "bin", directoryHint: .isDirectory)
+            )
+        }
+        var pids: [Int32] = []
+        try await s.step("claude leaves tail -f … | ugrep … running in the background", within: .seconds(30)) {
+            s.user.type("bg tail -f /dev/null | \(ugrep.path(percentEncoded: false)) 600\n", in: window)
+        } expect: {
+            let screen = try s.ui.screen(of: pane)
+            let line = try s.found(
+                screen.split(separator: "\n").last { $0.hasPrefix(FakeClaude.leftRunning) },
+                "what claude left running",
+                got: s.tail(screen)
+            )
+            let found = line.dropFirst(FakeClaude.leftRunning.count).split(separator: " ").compactMap { Int32($0) }
+            try s.check(found.count == 2, "the pids of tail and ugrep", got: String(line))
+            for (pid, program) in zip(found, ["tail", ugrep.path(percentEncoded: false)]) {
+                ScenarioChildren.shared.adopt(pid, program: program, root: s.root.url)
+            }
+            try s.check(found.allSatisfy(s.disk.isRunning), "both running", got: String(line))
+            pids = found
+        }
+        return pids
     }
 
     /// The question before the first workspace of a project never set up.
@@ -513,10 +614,15 @@ enum WorkspaceScenario {
         let entries = commonDir.appending(path: "worktrees", directoryHint: .isDirectory)
         let ids = (try? FileManager.default.contentsOfDirectory(atPath: entries.path(percentEncoded: false))) ?? []
         let marks = ids.map { entries.appending(path: "\($0)/\(TrashedWorktree.markFileName)") }.filter(s.disk.exists)
-        try s.check(marks.count == 1, "one entry marked \(TrashedWorktree.markFileName)", got: "\(marks.count)")
-        let folder = try s.disk.trashedFolder(marked: marks[0])
+        // The workspace claude deleted earlier is in the trash too.
+        let folders = marks.compactMap { try? s.disk.trashedFolder(marked: $0) }
+        let folder = try s.found(
+            folders.first { $0.lastPathComponent == path.lastPathComponent },
+            "an entry of \(path.lastPathComponent) marked \(TrashedWorktree.markFileName)",
+            got: folders.map(\.lastPathComponent).joined(separator: ", ")
+        )
         try s.check(
-            s.disk.exists(folder) && folder.lastPathComponent == path.lastPathComponent,
+            s.disk.exists(folder),
             "the folder in the trash at \(folder.path(percentEncoded: false))",
             got: "no folder there"
         )

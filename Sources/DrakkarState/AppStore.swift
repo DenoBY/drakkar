@@ -125,6 +125,10 @@ package final class AppStore {
     @ObservationIgnored private var preferences: [ProjectPreferences] = []
     /// The launcher of new agents; Restart listening replaces it with one for the new port.
     @ObservationIgnored var launcher: Task<ClaudeLauncher?, Never>?
+    /// The tokens of this launch's hook endpoints, Restart listening's new ones too.
+    ///
+    /// A process carrying one in `DRAKKAR_TOKEN` was started by an agent of this Drakkar. Never logged or shown.
+    @ObservationIgnored var agentTokens: Set<String> = []
     /// True from an outage of the hook server until Restart listening brings it back.
     @ObservationIgnored var isHookServerDown = false
     /// True once "claude can’t use Drakkar’s tools" was raised in this launch, shown or not.
@@ -210,7 +214,11 @@ package final class AppStore {
     package func start(launchDirectory: URL?, settingsLoaded: () -> Void = {}) async {
         settings = await services.settings.load()
         settingsLoaded()
-        launcher = Task { [services, flows] in await Self.makeLauncher(services, flows: flows) }
+        launcher = Task { [weak self, services, flows] in
+            let made = await Self.makeLauncher(services, flows: flows)
+            if let made { self?.agentTokens.insert(made.token) }
+            return made
+        }
         await flows.start()
         await services.hookServer.provideSessionContext { [weak self] agentID, event in
             await self?.sessionStartContext(

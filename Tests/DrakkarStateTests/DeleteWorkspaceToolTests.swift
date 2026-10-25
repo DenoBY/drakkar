@@ -1,0 +1,395 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+import Testing
+
+@testable import DrakkarState
+
+/// `delete_workspace` on real repositories: Review's Delete run for an agent, without a merge, and what an
+/// agent left running in a workspace that Delete stops.
+@Suite("delete_workspace", .serialized, .timeLimit(.minutes(2)))
+@MainActor
+struct DeleteWorkspaceToolTests {
+    /// The token of the fake hook server: what this Drakkar's agents carry.
+    private static let token = "t"
+
+    private struct Fixture {
+        let disk: DiskWorkspaces
+        let project: ProjectStore
+        let workspace: WorkspaceModel
+        let broker: AgentWorkspaceBroker
+        /// The pane of the main checkout's agent.
+        let mainAgent: String
+        /// The pane of the workspace's agent.
+        let ownAgent: String
+
+        var repo: URL { disk.repo() }
+        var name: String { project.toolName(of: workspace) }
+        var folder: String { workspace.path.lastPathComponent }
+        var review: ReviewStore { disk.center.store(for: project) }
+    }
+
+    /// A repository opened with one workspace; `commit` gives it a commit of its own, `merged` merges that
+    /// into main from a terminal.
+    private func fixture(commit: Bool = false, merged: Bool = false) async throws -> Fixture {
+        let disk = try await DiskWorkspaces()
+        let repo = disk.repo()
+        await disk.app.start(launchDirectory: nil)
+        // The launcher holds the token agents carry.
+        _ = await disk.app.launcher?.value
+        let project = await disk.open(repo)
+        let workspace = try await disk.newWorkspace(in: project)
+        if commit {
+            try disk.write("work.txt", "work\n", in: workspace.path)
+            try await disk.commitAll("work", in: workspace.path)
+            if merged {
+                let branch = try #require(workspace.branch)
+                try await disk.git("merge", "--no-ff", "--quiet", "-m", "Merge work", branch, in: repo)
+            }
+            await project.refreshGit()
+        }
+        let main = try #require(project.addTab(in: repo, kind: .shell, start: nil).orderedPanes.first)
+        let own = try #require(project.tabs(for: workspace).first?.orderedPanes.first)
+        return Fixture(
+            disk: disk,
+            project: project,
+            workspace: workspace,
+            broker: AgentWorkspaceBroker(app: disk.app),
+            mainAgent: main.agentID,
+            ownAgent: own.agentID
+        )
+    }
+
+    private func delete(_ fixture: Fixture, _ arguments: [String: LSPAny], by agent: String? = nil) async
+        -> MCPToolResult
+    {
+        await fixture.broker.call(
+            tool: DrakkarMCPTools.deleteWorkspace,
+            arguments: arguments,
+            agentID: agent ?? fixture.mainAgent
+        )
+    }
+
+    private func deleteByName(_ fixture: Fixture) async -> MCPToolResult {
+        await delete(fixture, ["workspace": .string(fixture.name)])
+    }
+
+    /// Expects the call refused for `reason`, with the same notice, and the workspace still there.
+    private func expectRefused(_ result: MCPToolResult, _ fixture: Fixture, _ reason: String) {
+        #expect(result.isError)
+        #expect(result.text == "Not deleted: \(reason)")
+        #expect(fixture.review.notice == .failure(title: "\(fixture.name) not deleted", detail: reason))
+        #expect(fixture.disk.exists(fixture.workspace.path))
+    }
+
+    private static let deleted = "with its branch; the user can undo it in Drakkar for 2 minutes."
+
+    // MARK: - Deleted
+
+    @Test("A workspace merged into main goes with its branch as Review's Delete does; its agent keeps its last screen")
+    func deletesMerged() async throws {
+        let fixture = try await fixture(commit: true, merged: true)
+        // A claude typed in the workspace's shell, idle: its first event makes the pane an agent's.
+        fixture.disk.app.handle(HookEvent(name: .sessionStart, sessionID: "ws", agentID: fixture.ownAgent))
+        let shell = fixture.project.addTab(in: fixture.workspace.path, kind: .shell, start: nil)
+        let result = await deleteByName(fixture)
+        #expect(!result.isError, "\(result.text)")
+        #expect(result.text == "Deleted \(fixture.name) \(Self.deleted)")
+        #expect(!fixture.disk.exists(fixture.workspace.path))
+        #expect(fixture.project.tabs(for: fixture.workspace).isEmpty)
+        let tab = try #require(fixture.project.tabs.first { $0.workspacePath == fixture.workspace.path })
+        #expect(tab.retirement?.title == "\(fixture.workspace.name) deleted")
+        #expect(tab.agentPane?.agentID == fixture.ownAgent)
+        #expect(!fixture.project.tabs.contains { $0 === shell })
+        guard case .deleted(let title, _, false, _, let undo?)? = fixture.review.notice else {
+            Issue.record("expected the deleted notice with Undo, got \(String(describing: fixture.review.notice))")
+            return
+        }
+        #expect(title == "\(fixture.workspace.name) deleted")
+        #expect(undo.name == fixture.workspace.name)
+    }
+
+    @Test("A workspace without commits of its own goes too, its idle claude and a claude it runs no hindrance")
+    func deletesWithoutCommits() async throws {
+        let fixture = try await fixture()
+        fixture.disk.app.handle(HookEvent(name: .sessionStart, sessionID: "ws", agentID: fixture.ownAgent))
+        fixture.disk.app.handle(HookEvent(name: .stop, sessionID: "ws", agentID: fixture.ownAgent))
+        // Claude Code as installed, run by a tab of this Drakkar: its child, so no one else's program.
+        let claude = try await fixture.disk.startInstalledClaude(in: fixture.workspace.path)
+        defer { claude.terminate() }
+        let result = await deleteByName(fixture)
+        #expect(result.text == "Deleted \(fixture.name) \(Self.deleted)")
+        #expect(!fixture.disk.exists(fixture.workspace.path))
+    }
+
+    @Test("Its own workspace goes once the agent's turn ends; the strip says it was deleted, with no merge")
+    func ownAfterTurn() async throws {
+        let fixture = try await fixture()
+        let tab = try #require(fixture.project.tabs(for: fixture.workspace).first)
+        let app = fixture.disk.app
+        app.handle(HookEvent(name: .userPromptSubmit, sessionID: "ws", agentID: fixture.ownAgent))
+        let result = await delete(fixture, [:], by: fixture.ownAgent)
+        #expect(!result.isError, "\(result.text)")
+        #expect(result.text == "\(fixture.name) is deleted with its branch when this turn ends.")
+        #expect(fixture.disk.exists(fixture.workspace.path))
+
+        app.handle(HookEvent(name: .stop, sessionID: "ws", agentID: fixture.ownAgent))
+        #expect(await eventuallyOnDisk { !fixture.disk.exists(fixture.workspace.path) })
+        #expect(await eventuallyOnDisk { !fixture.review.isRunning })
+        let pane = try #require(tab.orderedPanes.first)
+        #expect(pane.retirement?.title == "\(fixture.workspace.name) deleted")
+        #expect(pane.statusWord == "deleted")
+        #expect(fixture.review.notice == nil)
+    }
+
+    @Test("Its own workspace that got a commit before the turn ended stays, with a notice naming no merge")
+    func ownKeptAfterTurn() async throws {
+        let fixture = try await fixture()
+        let app = fixture.disk.app
+        app.handle(HookEvent(name: .userPromptSubmit, sessionID: "ws", agentID: fixture.ownAgent))
+        let result = await delete(fixture, [:], by: fixture.ownAgent)
+        #expect(!result.isError, "\(result.text)")
+        try fixture.disk.write("late.txt", "late\n", in: fixture.workspace.path)
+        try await fixture.disk.commitAll("late", in: fixture.workspace.path)
+        app.handle(HookEvent(name: .stop, sessionID: "ws", agentID: fixture.ownAgent))
+        #expect(await eventuallyOnDisk { fixture.review.notice != nil && !fixture.review.isRunning })
+        #expect(fixture.disk.exists(fixture.workspace.path))
+        #expect(
+            fixture.review.notice == .failure(title: "\(fixture.name) not deleted", detail: "1 commit is not in main.")
+        )
+    }
+
+    // MARK: - Refused
+
+    @Test("Uncommitted changes keep it, and the answer names them")
+    func uncommittedRefused() async throws {
+        let fixture = try await fixture()
+        try fixture.disk.write("draft.txt", "draft\n", in: fixture.workspace.path)
+        expectRefused(await deleteByName(fixture), fixture, "Uncommitted files: draft.txt.")
+    }
+
+    @Test("Commits not merged into the branch it merges into keep it: the user confirms losing them in Review")
+    func unmergedRefused() async throws {
+        let fixture = try await fixture(commit: true)
+        expectRefused(
+            await deleteByName(fixture),
+            fixture,
+            "\(fixture.workspace.name) has 1 commit not merged into main. Ask the user to delete it from Review, confirming the loss."
+        )
+    }
+
+    @Test("Its agent working or waiting for an answer keeps it")
+    func busyAgentRefused() async throws {
+        let fixture = try await fixture()
+        let app = fixture.disk.app
+        app.handle(HookEvent(name: .userPromptSubmit, sessionID: "ws", agentID: fixture.ownAgent))
+        expectRefused(await deleteByName(fixture), fixture, "\(fixture.workspace.name)'s agent is still working.")
+        app.handle(
+            HookEvent(name: .permissionRequest, sessionID: "ws", agentID: fixture.ownAgent, toolName: "Bash")
+        )
+        expectRefused(await deleteByName(fixture), fixture, "\(fixture.workspace.name)'s agent is still working.")
+    }
+
+    @Test("A setup or full setup running there keeps it")
+    func setupRefused() async throws {
+        let fixture = try await fixture()
+        let key = PathKey.normalized(fixture.workspace.path)
+        fixture.project.runningFullSetups[key] = "make full"
+        expectRefused(
+            await deleteByName(fixture),
+            fixture,
+            "\(fixture.workspace.name)'s full setup is running. Try again once it ends."
+        )
+        fixture.project.runningFullSetups[key] = nil
+        #expect(fixture.project.markSetupRunning(at: fixture.workspace.path))
+        expectRefused(
+            await deleteByName(fixture),
+            fixture,
+            "\(fixture.workspace.name)'s setup or teardown is running. Try again once it ends."
+        )
+    }
+
+    @Test("Work left in a subagent's copy inside keeps it")
+    func copyWorkRefused() async throws {
+        let fixture = try await fixture()
+        let branch = try #require(fixture.workspace.branch)
+        let copy = try await fixture.disk.addClaudeCopy("agent-a1", base: branch, in: fixture.workspace.path)
+        try fixture.disk.write("draft.txt", "draft\n", in: copy)
+        await fixture.project.refreshGit()
+        expectRefused(
+            await deleteByName(fixture),
+            fixture,
+            "agent-a1 has 1 uncommitted file. Delete it from Review to confirm."
+        )
+    }
+
+    @Test("A program outside Drakkar running there keeps it; the answer names it, and it runs on")
+    func foreignProgramRefused() async throws {
+        let fixture = try await fixture()
+        let node = try await fixture.disk.startProcess(in: fixture.workspace.path, named: "node")
+        defer { fixture.disk.stopProcess(node) }
+        expectRefused(
+            await deleteByName(fixture),
+            fixture,
+            "node (pid \(node)) runs in \(fixture.folder). Delete it from Review to confirm."
+        )
+        #expect(DiskWorkspaces.isRunning(node))
+    }
+
+    // MARK: - Who may
+
+    @Test("A workspace's agent deletes no other workspace; the main checkout needs a name and is no workspace")
+    func permission() async throws {
+        let fixture = try await fixture()
+        let other = try await fixture.disk.newWorkspace(in: fixture.project)
+        let otherName = fixture.project.toolName(of: other)
+        let refused = await delete(fixture, ["workspace": .string(otherName)], by: fixture.ownAgent)
+        #expect(refused.isError)
+        #expect(
+            refused.text
+                == "Only the agent in the main checkout deletes other workspaces; from \(fixture.name) you may delete "
+                + "only \(fixture.name) itself and its child workspaces."
+        )
+        #expect(fixture.disk.exists(other.path))
+        let unnamed = await delete(fixture, [:])
+        #expect(unnamed.text.hasPrefix("`workspace` is required in the main checkout"))
+        let main = await delete(fixture, ["workspace": "main"])
+        #expect(main.text == "main is the project's main checkout: it cannot be deleted. Name a workspace.")
+        #expect(fixture.disk.exists(fixture.workspace.path))
+    }
+
+    @Test("A workspace's agent deletes its child workspace at once")
+    func childWorkspace() async throws {
+        let fixture = try await fixture()
+        let task: LSPAny = ["task": "Do the form", "name": "form", "type": "feature"]
+        let made = await fixture.broker.call(
+            tool: DrakkarMCPTools.createWorkspaces,
+            arguments: ["tasks": [task]],
+            agentID: fixture.ownAgent
+        )
+        #expect(!made.isError, "\(made.text)")
+        #expect(await eventuallyOnDisk { fixture.project.creatingWorkspaces.isEmpty })
+        let child = try #require(fixture.project.children(of: fixture.workspace).first)
+        let childAgent = try #require(fixture.project.tabs(for: child).first?.agentPane)
+        fixture.disk.app.handle(HookEvent(name: .stop, sessionID: "child", agentID: childAgent.agentID))
+        let childName = fixture.project.toolName(of: child)
+        let result = await delete(fixture, ["workspace": .string(childName)], by: fixture.ownAgent)
+        #expect(result.text == "Deleted \(childName) \(Self.deleted)")
+        #expect(!fixture.disk.exists(child.path))
+        #expect(childAgent.retirement?.title == "\(child.name) deleted")
+    }
+
+    // MARK: - Left behind
+
+    @Test("What an agent left running there is stopped, and the workspace deleted: tail | ugrep both go")
+    func leftBehindStopped() async throws {
+        let fixture = try await fixture()
+        let pids = try await fixture.disk.startLeftBehind(
+            in: fixture.workspace.path,
+            ["tail", "ugrep"],
+            token: Self.token
+        )
+        let result = await deleteByName(fixture)
+        #expect(!result.isError, "\(result.text)")
+        #expect(
+            result.text.hasPrefix("Deleted \(fixture.name) \(Self.deleted)\nStopped what agents left running in it: ")
+        )
+        #expect(result.text.contains("ugrep (pid \(pids[1]))"))
+        #expect(result.text.contains("(pid \(pids[0]))"))
+        #expect(!fixture.disk.exists(fixture.workspace.path))
+        #expect(pids.allSatisfy { !DiskWorkspaces.isRunning($0) })
+    }
+
+    @Test("A Delete refused after it stopped what an agent left running says those were stopped")
+    func refusedAfterStopping() async throws {
+        let fixture = try await fixture()
+        let pids = try await fixture.disk.startLeftBehind(in: fixture.workspace.path, ["ugrep"], token: Self.token)
+        // The workspace's agent starts a turn the moment ugrep is gone, before the removal's last check.
+        let app = fixture.disk.app
+        let agent = fixture.ownAgent
+        let prompt = Task { @MainActor in
+            while DiskWorkspaces.isRunning(pids[0]) { try? await Task.sleep(for: .milliseconds(1)) }
+            app.handle(HookEvent(name: .userPromptSubmit, sessionID: "ws", agentID: agent))
+        }
+        let result = await deleteByName(fixture)
+        await prompt.value
+        #expect(result.isError)
+        #expect(
+            result.text
+                == "Not deleted: An agent in it is working. What agents left running there was stopped first: ugrep "
+                + "(pid \(pids[0]))."
+        )
+        #expect(fixture.disk.exists(fixture.workspace.path))
+    }
+
+    @Test("At a squashed tip its own workspace is not left to the turn's end once the branch got a commit")
+    func ownSquashedMovedOn() async throws {
+        let fixture = try await fixture(commit: true)
+        let squashed = try await fixture.disk.git("rev-parse", "HEAD", in: fixture.workspace.path)
+        fixture.workspace.markMerged(tip: squashed)
+        try fixture.disk.write("late.txt", "late\n", in: fixture.workspace.path)
+        try await fixture.disk.commitAll("late", in: fixture.workspace.path)
+        let review = fixture.review
+        let report = await review.deferOwn(
+            fixture.workspace,
+            caller: fixture.ownAgent,
+            squashed: true,
+            report: AgentDelete(outcome: .deletesAfterTurn, workspace: fixture.name)
+        )
+        #expect(report.outcome == .refused("The branch got new commits."))
+        #expect(review.deferredDeletes.isEmpty)
+    }
+
+    @Test("The answer names what agents left running that Delete stopped, and what runs on")
+    func answerNamesStopped() {
+        var deletion = AgentDelete(outcome: .deleted, workspace: "cart")
+        deletion.stopped = ["ugrep (pid 2)"]
+        deletion.stillRunning = ["tail (pid 1)"]
+        #expect(
+            AgentWorkspaceBroker.text(of: deletion)
+                == "Deleted cart \(Self.deleted)\nStopped what agents left running in it: ugrep (pid 2).\n"
+                + "Did not stop, and runs on in Drakkar's trash: tail (pid 1)."
+        )
+    }
+
+    @Test("Review's Delete asks nothing for what an agent left running there, lists it and stops it first")
+    func leftBehindStoppedByDialog() async throws {
+        let fixture = try await fixture()
+        let pids = try await fixture.disk.startLeftBehind(in: fixture.workspace.path, ["ugrep"], token: Self.token)
+        let review = fixture.review
+        await review.beginDelete(fixture.workspace)
+        guard case .delete(let facts)? = review.dialog else {
+            Issue.record("expected the Delete dialog, got \(String(describing: review.dialog))")
+            return
+        }
+        #expect(facts.outcome == .ready)
+        #expect(facts.stoppedFirst.map(\.pid) == pids)
+        #expect(facts.stoppedFirst.map(\.name) == ["ugrep"])
+        await review.runDelete(choice: facts.defaultChoice)
+        #expect(!fixture.disk.exists(fixture.workspace.path))
+        #expect(!DiskWorkspaces.isRunning(pids[0]))
+    }
+
+    @Test("A program without this Drakkar's token is someone else's: the dialog asks, the tool refuses, it runs on")
+    func withoutTokenAsked() async throws {
+        let fixture = try await fixture()
+        let mine = try await fixture.disk.startLeftBehind(in: fixture.workspace.path, ["ugrep"], token: nil)
+        let other = try await fixture.disk.startLeftBehind(in: fixture.workspace.path, ["rg"], token: "another")
+        let review = fixture.review
+        await review.beginDelete(fixture.workspace)
+        guard case .delete(let facts)? = review.dialog, case .needsConfirmation(let summary) = facts.outcome else {
+            Issue.record("expected the Delete dialog asking, got \(String(describing: review.dialog))")
+            return
+        }
+        #expect(summary.isBusy)
+        #expect(facts.stoppedFirst.isEmpty)
+        review.closeDialog()
+
+        let result = await deleteByName(fixture)
+        #expect(result.isError)
+        #expect(result.text.hasSuffix("runs in \(fixture.folder). Delete it from Review to confirm."), "\(result.text)")
+        #expect(fixture.disk.exists(fixture.workspace.path))
+        #expect(DiskWorkspaces.isRunning(mine[0]))
+        #expect(DiskWorkspaces.isRunning(other[0]))
+    }
+}
