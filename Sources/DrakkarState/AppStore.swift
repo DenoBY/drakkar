@@ -155,9 +155,10 @@ package final class AppStore {
     @ObservationIgnored var reservedWorkspaceNames: Set<String> = []
     /// How many names of ``reservedWorkspaceNames`` were given back.
     @ObservationIgnored var releasedWorkspaceNames = 0
-    /// How long an agent whose last background subagent stopped has to take up its result before its
-    /// turn counts as over; Claude Code wakes it within a second.
-    @ObservationIgnored var agentWakeGrace = Duration.seconds(3)
+    /// How long an agent whose last background subagent stopped, or whose `Stop` hook was sent the reports
+    /// of its workspaces, has to take them up before its turn counts as over; Claude Code wakes it within a
+    /// second.
+    @ObservationIgnored package var agentWakeGrace = Duration.seconds(3)
     /// How often the background shells of an agent that waits for them are checked for servers.
     @ObservationIgnored var serverProbeInterval = Duration.seconds(3)
     /// How long after its first check a background shell may still turn out a server: servers bind within
@@ -168,6 +169,14 @@ package final class AppStore {
     @ObservationIgnored var busyProcessCheckInterval = Duration.seconds(5)
     /// The agent panes whose background shells are being checked for servers.
     @ObservationIgnored var serverProbedPanes: Set<UUID> = []
+    /// The last report of each workspace an agent created whose work ended, by its key in
+    /// ``WorkspaceHolds``; in memory only.
+    @ObservationIgnored var workspaceReports: [String: WorkspaceReportEntry] = [:]
+    /// The workspaces an agent created whose work goes on, by their keys in ``WorkspaceHolds``, with when it
+    /// began.
+    @ObservationIgnored var busyChildren: [String: Date] = [:]
+    /// The `Stop` hooks waiting for reports of the workspaces their agent created, by the agent's pane.
+    @ObservationIgnored var reportWaits: [UUID: ReportWait] = [:]
 
     private static let log = Logger(subsystem: "dev.drakkar", category: "app")
     private static let saveDelay = Duration.seconds(1)
@@ -204,7 +213,12 @@ package final class AppStore {
         launcher = Task { [services, flows] in await Self.makeLauncher(services, flows: flows) }
         await flows.start()
         await services.hookServer.provideSessionContext { [weak self] agentID, event in
-            await self?.sessionStartContext(forAgent: agentID, event: event)
+            await self?.sessionStartContext(
+                forAgent: agentID,
+                event: event.name,
+                session: event.sessionID,
+                source: event.source
+            )
         }
         await services.hookServer.provideEditScopes { [weak self] agentID in
             await self?.editScope(ofAgent: agentID)
@@ -218,6 +232,9 @@ package final class AppStore {
         }
         await services.hookServer.provideAgentCopyFiles { [weak self] request in
             await self?.copyWorkspaceFiles(into: request) ?? false
+        }
+        await services.hookServer.provideWorkspaceReports { [weak self] agentID in
+            await self?.waitForReports(ofAgent: agentID)
         }
         listenForHooks()
         listenForHookOutages()
@@ -675,6 +692,12 @@ package final class AppStore {
         if event.subagentID == nil, newTurn {
             // Another turn: what failed in the last one is not its news.
             pane.childFailedInTurn = false
+        }
+        // Its turn goes on or another starts: the next Stop waits again.
+        if event.subagentID == nil, event.name == .userPromptSubmit {
+            endReportWait(of: pane.id)
+            // Woken with the reports it was sent, or given another prompt.
+            pane.awaitedReportWake = nil
         }
         let turnFailed = before.isBusy && endTurn(of: pane)
         if let sessionBefore, pane.sessionID != sessionBefore { followSession(of: pane, from: sessionBefore) }
@@ -1197,6 +1220,8 @@ extension PaneModel {
             statusDetail = event.toolName
         case .stop, .stopFailure:
             statusDetail = event.error
+            let failure = event.name == .stopFailure ? event.errorDetails ?? event.error : nil
+            lastTurnEnd = TurnEnd(message: event.lastAssistantMessage, failure: failure, date: Date())
         default:
             break
         }

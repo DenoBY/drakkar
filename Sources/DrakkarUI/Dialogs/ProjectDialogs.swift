@@ -45,8 +45,15 @@ enum ProjectDialogs {
         let isWorkspace = !project.workspace(of: tab).isMain
         let status = pane?.displayStatus ?? .working
         let others = request.tabIDs.count - 1
+        let waitsForWorkspaces = status.waitsOnlyForWorkspaces
         let line =
-            if status == .needsYou {
+            if waitsForWorkspaces {
+                StatusLine(
+                    dot: status.dotStyle,
+                    text: WorkspaceWaitWording.line(count: pane?.holdingWorkspaces ?? 0),
+                    detail: WorkspaceWaitWording.detail(names: pane?.holdingNames ?? [])
+                )
+            } else if status == .needsYou {
                 // What it asks, as its notification says it.
                 StatusLine(
                     dot: status.dotStyle,
@@ -67,6 +74,7 @@ enum ProjectDialogs {
                 ? "\(name) stays in the sidebar with its status; click it to open the tab again."
                 : "stays under \(project.mainName) in the sidebar.")
             + (others > 0 ? " The same goes for \(others) more busy tab\(others == 1 ? "" : "s")." : "")
+            + (waitsForWorkspaces ? WorkspaceWaitWording.keepNote : "")
         let hint = TextLabel(keepHint, style: DesignTokens.Text.small, color: Theme.Color.textMuted).wraps()
         let dontAsk = Checkbox("Don’t ask again", isOn: false)
         let settingsNote = SettingsNote(
@@ -346,6 +354,22 @@ enum ProjectDialogs {
         dialog.onCancel = { [weak project] in project?.cancelWorkspaceSetupQuestion() }
         return dialog
     }
+}
+
+/// What the close dialog says of an agent that waits only for the workspaces it created.
+private enum WorkspaceWaitWording {
+    /// `claude is waiting for 2 workspaces`.
+    static func line(count: Int) -> String {
+        "claude is waiting for \(count) workspace\(count == 1 ? "" : "s")"
+    }
+
+    /// `(cart, login-form)`: the workspaces that hold it.
+    static func detail(names: [String]) -> String {
+        names.isEmpty ? "" : "(\(names.joined(separator: ", ")))"
+    }
+
+    /// Added to the hint of Keep running.
+    static let keepNote = " Reports of its workspaces still reach it."
 }
 
 /// `● claude is waiting for you (Bash)` in the close dialog.

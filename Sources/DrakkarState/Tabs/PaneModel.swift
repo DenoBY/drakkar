@@ -165,6 +165,15 @@ package final class PaneModel: Identifiable {
     /// Set when a workspace that held the agent after its Stop failed while the agent still waited for its own
     /// background work: the end of its turn is an error then (``AppStore/endTurn(of:)``).
     @ObservationIgnored var childFailedInTurn = false
+    /// The names of the workspaces that hold the agent now, as Drakkar's tools give them; the close dialog
+    /// names them.
+    package internal(set) var holdingNames: [String] = []
+    /// The answer that sent the agent's `Stop` hook reports of its workspaces, while the agent is not woken
+    /// with them yet: their release keeps it waiting meanwhile instead of done (``AppStore/watchWorkspaceHolds()``).
+    package internal(set) var awaitedReportWake: UUID?
+    /// How the agent's last turn ended, from its last `Stop` or `StopFailure`: what a workspace it works
+    /// in reports to the agent that created it.
+    @ObservationIgnored var lastTurnEnd: TurnEnd?
 
     package init(id: UUID = UUID(), kind: AgentKind, directory: URL) {
         self.id = id
@@ -343,8 +352,10 @@ nonisolated extension AgentStatus {
         return tasks
     }
 
-    /// True when closing the agent would interrupt it: it is busy with more than the workspaces it
-    /// created, which work in tabs of their own.
+    /// True when stopping the agent would interrupt work of its own.
+    ///
+    /// It is busy with more than the workspaces it created, which work in tabs of their own. Quit asks only
+    /// then; closing its tab asks whenever it ``isBusy``.
     package var closingInterrupts: Bool {
         isBusy && !waitsOnlyForWorkspaces
     }
@@ -364,4 +375,13 @@ nonisolated extension AgentStatus {
     package var isFailure: Bool {
         rollupRank == AgentStatus.error.rollupRank
     }
+}
+
+/// How an agent's turn ended, as its `Stop` or `StopFailure` told.
+struct TurnEnd {
+    /// Its last message, `nil` when the hook gave none.
+    var message: String?
+    /// What failed, for a `StopFailure`: its details, else its error class.
+    var failure: String?
+    var date: Date
 }

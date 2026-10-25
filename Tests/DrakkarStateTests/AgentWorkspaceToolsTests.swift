@@ -302,7 +302,8 @@ struct AgentWorkspaceToolsTests {
         #expect(!result.isError)
         let lines = result.text.split(separator: "\n")
         // The line explaining `setting_up` comes in between while the copy goes on.
-        #expect(lines.count == (result.text.contains("\"setting_up\"") ? 3 : 2))
+        #expect(lines.count == (result.text.contains("\"setting_up\"") ? 4 : 3))
+        #expect(lines.contains { $0 == AgentWorkspaceBroker.reportsNote })
         await created(fixture)
         #expect(
             lines.last
@@ -377,7 +378,9 @@ struct AgentWorkspaceToolsTests {
         #expect(
             instructions.contains(
                 "Drakkar's tools create workspaces, each with its own agent, when the user asks to split work or "
-                    + "hand a task off, and show how each one gets on."
+                    + "hand a task off, and show how each one gets on. Once your turn ends, each workspace you "
+                    + "created reports back by itself as its agent finishes: Drakkar wakes you with that agent's "
+                    + "final message."
             )
         )
     }

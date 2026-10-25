@@ -20,8 +20,27 @@ struct HookSettingsTests {
         #expect(groups.count == 1)
         #expect(groups[0]["matcher"] == nil)
         let handlers = try #require(groups[0]["hooks"] as? [[String: Any]])
-        #expect(handlers.count == 1)
+        // Stop also waits for the reports of the agent's workspaces (``reportsHook()``).
+        #expect(handlers.count == (event == "Stop" ? 2 : 1))
         return handlers[0]
+    }
+
+    @Test("Stop also waits in the background for workspace reports and wakes the agent on exit 2")
+    func reportsHook() throws {
+        let hooks = try #require(try settings()["hooks"] as? [String: Any])
+        let groups = try #require(hooks["Stop"] as? [[String: Any]])
+        let handlers = try #require(groups.first?["hooks"] as? [[String: Any]])
+        let hook = try #require(handlers.last)
+        #expect(hook["type"] as? String == "command")
+        #expect(hook["async"] as? Bool == true)
+        #expect(hook["asyncRewake"] as? Bool == true)
+        #expect(hook["timeout"] as? Int == HookSettings.reportWaitSeconds + 60)
+        let command = try #require(hook["command"] as? String)
+        #expect(command == HookSettings.reportsCommand)
+        #expect(command.contains(#""${DRAKKAR_HOOK_URL%/hook}/reports""#))
+        #expect(command.contains("-m \(HookSettings.reportWaitSeconds + 30) "))
+        #expect(command.contains("-K /dev/fd/3"))
+        #expect(command.hasSuffix("exit 2"))
     }
 
     @Test("Without the proxy script the file holds only hooks, worktree and permissions: the user's statusLine stays")

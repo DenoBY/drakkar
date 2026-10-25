@@ -78,6 +78,8 @@ package struct HookEvent: Sendable, Hashable {
     package var sessionTitle: String?
     /// Prompt of a `UserPromptSubmit`.
     package var prompt: String?
+    /// The agent's last message of the turn, from `last_assistant_message` of `Stop` and `StopFailure`.
+    package var lastAssistantMessage: String?
     /// MCP server of an `Elicitation`.
     package var mcpServerName: String?
     /// The copy a subagent worked in, from `tool_response.worktreePath` of `PostToolUse` for `Agent`.
@@ -120,6 +122,7 @@ package struct HookEvent: Sendable, Hashable {
         reason: String? = nil,
         sessionTitle: String? = nil,
         prompt: String? = nil,
+        lastAssistantMessage: String? = nil,
         mcpServerName: String? = nil,
         toolWorktreePath: URL? = nil,
         toolAgentID: String? = nil,
@@ -145,6 +148,7 @@ package struct HookEvent: Sendable, Hashable {
         self.reason = reason
         self.sessionTitle = sessionTitle
         self.prompt = prompt
+        self.lastAssistantMessage = lastAssistantMessage
         self.mcpServerName = mcpServerName
         self.toolWorktreePath = toolWorktreePath
         self.toolAgentID = toolAgentID
@@ -184,6 +188,7 @@ package struct HookEvent: Sendable, Hashable {
             reason: raw.string("reason"),
             sessionTitle: raw.string("session_title"),
             prompt: raw.string("prompt"),
+            lastAssistantMessage: raw.string("last_assistant_message"),
             mcpServerName: raw.string("mcp_server_name"),
             toolWorktreePath: raw.response["worktreePath"].flatMap { URL(absolutePath: $0, isDirectory: true) },
             toolAgentID: raw.response["agentId"],

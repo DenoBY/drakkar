@@ -64,6 +64,7 @@ extension AgentWorkspaceBroker {
         if entries.contains(where: { $0["status"].map(inProgress.contains) == true }) {
             text += "\n" + Self.inProgressNote
         }
+        if made { text += "\n" + Self.reportsNote }
         if made, let leftBehind = call.leftBehind { text += "\n" + leftBehind }
         if made, let notSetUp = await notSetUpNote(in: project, made: entries, by: info.agent) {
             text += "\n" + notSetUp
@@ -86,6 +87,11 @@ extension AgentWorkspaceBroker {
             + "they get only the branch and synced files\(missing). "
             + "The user sets them up in Drakkar's Workspace settings, or asks you to with save_workspace_settings."
     }
+
+    /// The line that tells the caller its workspaces report back by themselves.
+    static let reportsNote =
+        "Their agents' final reports come to you by themselves after you end your turn; you need not poll "
+        + "workspace_status for them."
 
     private static let inProgressNote =
         "setting_up: the worktree exists and its files are copied or its setup runs; its agent starts when that "

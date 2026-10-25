@@ -347,7 +347,7 @@ struct HookServerTests {
         let endpoint = try await server.start()
         await server.provideSessionContext { agentID, event in
             guard agentID == "linked" else { return nil }
-            return event == .subagentStart ? "ctx" : "session ctx"
+            return event.name == .subagentStart ? "ctx" : "session ctx"
         }
         for source in ["startup", "resume", "clear", "compact"] {
             let body = Data(#"{"hook_event_name":"SessionStart","session_id":"s-1","source":"\#(source)"}"#.utf8)

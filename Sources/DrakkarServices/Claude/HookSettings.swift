@@ -73,6 +73,11 @@ package enum HookSettings {
     /// agent for ten minutes if Drakkar hung.
     static let timeoutSeconds = 5
 
+    /// Seconds the `Stop` hook waits in the background for reports of the workspaces the agent created;
+    /// by then Drakkar answers with none (`HookServerTiming.reportWait`), and the reports wait for the
+    /// next `Stop`.
+    package static let reportWaitSeconds = 86_400
+
     /// The settings JSON for `endpoint`.
     ///
     /// Schema of `type: "http"` hooks, checked against https://code.claude.com/docs/en/hooks
@@ -81,7 +86,9 @@ package enum HookSettings {
     /// reply changes nothing, and a failed request is a non-blocking error. `SessionStart`
     /// supports only `command` and `mcp_tool` hooks, so it posts the same body with `curl`.
     /// `WorktreeCreate` and `WorktreeRemove` run `WorktreeHooks` scripts: they work without Drakkar
-    /// and its hook server, and a failed create would fail the subagent.
+    /// and its hook server, and a failed create would fail the subagent. `Stop` also runs
+    /// ``reportsCommand`` with `asyncRewake` (Claude Code 2.1.310): in the background, and its exit
+    /// status 2 wakes the agent with what it wrote to stderr.
     ///
     /// - Parameters:
     ///   - endpoint: The hook server.
@@ -99,6 +106,7 @@ package enum HookSettings {
         for event in httpEvents {
             hooks[event] = [Matcher(hooks: [http])]
         }
+        hooks["Stop"] = [Matcher(hooks: [http, .reports(reportsCommand, timeout: reportWaitSeconds + 60)])]
         // `SubagentStart` takes the same command: its reply adds context to the subagent, which
         // does not inherit the `SessionStart` context of its parent.
         let contextHook = [Matcher(hooks: [.command(sessionStartCommand, timeout: timeoutSeconds)])]
@@ -146,6 +154,26 @@ package enum HookSettings {
         #"header = "\#(agentHeader): ${\#(ClaudeEnvironment.agentID)}""#,
         "DRAKKAR_HEADERS",
         "exit 0",
+    ].joined(separator: "\n")
+
+    /// Waits for the reports of the workspaces the agent created, and wakes the agent with them.
+    ///
+    /// Claude Code runs it in the background once the agent's turn ends. Drakkar answers once a report is
+    /// in, or with nothing once no workspace holds the agent or its next turn starts: a reply with
+    /// reports goes to stderr with exit status 2, which wakes the agent with it as feedback of its `Stop`.
+    /// No reports, a failed request or a dropped connection exit 0 silently; the reports wait for the
+    /// next `Stop`. Headers go as in ``sessionStartCommand``.
+    static let reportsCommand = [
+        #"[ -n "${\#(ClaudeEnvironment.hookURL)}" ] || exit 0"#,
+        #"reports=$(curl -s -f -m \#(reportWaitSeconds + 30) -X POST -H 'Content-Type: application/json' -K /dev/fd/3"#
+            + #" --data-binary @- "${\#(ClaudeEnvironment.hookURL)%/hook}/reports" 2>/dev/null 3<<DRAKKAR_HEADERS"#,
+        #"header = "\#(tokenHeader): ${\#(ClaudeEnvironment.token)}""#,
+        #"header = "\#(agentHeader): ${\#(ClaudeEnvironment.agentID)}""#,
+        "DRAKKAR_HEADERS",
+        ") || exit 0",
+        #"[ -n "$reports" ] || exit 0"#,
+        #"printf '%s\n' "$reports" >&2"#,
+        "exit 2",
     ].joined(separator: "\n")
 
     /// Writes the settings for `endpoint`, the worktree hook scripts and the status line proxy into
@@ -210,9 +238,11 @@ package enum HookSettings {
     private enum Handler: Encodable {
         case http(url: String, timeout: Int)
         case command(String, timeout: Int)
+        /// A command run in the background whose exit status 2 wakes the agent.
+        case reports(String, timeout: Int)
 
         private enum CodingKeys: String, CodingKey {
-            case type, url, headers, allowedEnvVars, timeout, command
+            case type, url, headers, allowedEnvVars, timeout, command, async, asyncRewake
         }
 
         func encode(to encoder: any Encoder) throws {
@@ -234,6 +264,12 @@ package enum HookSettings {
                 try container.encode("command", forKey: .type)
                 try container.encode(command, forKey: .command)
                 try container.encode(timeout, forKey: .timeout)
+            case .reports(let command, let timeout):
+                try container.encode("command", forKey: .type)
+                try container.encode(command, forKey: .command)
+                try container.encode(timeout, forKey: .timeout)
+                try container.encode(true, forKey: .async)
+                try container.encode(true, forKey: .asyncRewake)
             }
         }
     }

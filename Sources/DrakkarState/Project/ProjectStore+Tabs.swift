@@ -227,7 +227,7 @@ extension ProjectStore {
             return
         }
         let isAlone = tab.orderedPanes.count == 1
-        if pane.kind == .claude, pane.displayStatus.closingInterrupts {
+        if pane.kind == .claude, pane.displayStatus.isBusy {
             if isAlone {
                 requestClose(tab)
             } else if askBeforeClosingWorkingAgent {
@@ -280,7 +280,7 @@ extension ProjectStore {
     ///   - foregrounds: What runs in the terminals of its panes, by pane id; a pane left out is at
     ///     the prompt.
     package func requestClose(_ tab: TabModel, foregrounds: [UUID: PaneForeground] = [:]) {
-        if tab.closingInterrupts {
+        if tab.isBusy {
             if askBeforeClosingWorkingAgent {
                 dialog = .close(CloseRequest(tabIDs: [tab.id]))
             } else {
@@ -329,14 +329,14 @@ extension ProjectStore {
     package func closeOtherTabs(than tab: TabModel, foregrounds: [UUID: PaneForeground] = [:]) {
         let others = openTabs.filter { $0 !== tab }
         let askAgent = askBeforeClosingWorkingAgent
-        let busy = others.filter(\.closingInterrupts)
+        let busy = others.filter(\.isBusy)
         let running =
             askBeforeClosingRunningPane
-            ? others.filter { !$0.closingInterrupts }.compactMap { runningPrograms(in: $0, foregrounds: foregrounds) }
+            ? others.filter { !$0.isBusy }.compactMap { runningPrograms(in: $0, foregrounds: foregrounds) }
             : []
         let asked = Set(running.map(\.tabID))
-        for other in others where (!other.closingInterrupts || !askAgent) && !asked.contains(other.id) {
-            close(other, answer: other.closingInterrupts ? .keepRunning : .stop)
+        for other in others where (!other.isBusy || !askAgent) && !asked.contains(other.id) {
+            close(other, answer: other.isBusy ? .keepRunning : .stop)
         }
         activate(tab)
         let agentQuestion = askAgent && !busy.isEmpty ? CloseRequest(tabIDs: busy.map(\.id)) : nil
@@ -366,7 +366,7 @@ extension ProjectStore {
         let tabs = request.tabs.compactMap { tab(id: $0.tabID) }
         let askAgent = askBeforeClosingWorkingAgent
         var next = request.then
-        let nowBusy = askAgent ? tabs.filter(\.closingInterrupts).map(\.id) : []
+        let nowBusy = askAgent ? tabs.filter(\.isBusy).map(\.id) : []
         if !nowBusy.isEmpty {
             var asked = next ?? CloseRequest(tabIDs: [])
             asked.tabIDs += nowBusy
@@ -375,7 +375,7 @@ extension ProjectStore {
         // The next question first: closing the tabs below leaves it alone, as it does not name them.
         dialog = next.map { .close($0) }
         for tab in tabs where !nowBusy.contains(tab.id) {
-            self.close(tab, answer: tab.closingInterrupts ? .keepRunning : .stop)
+            self.close(tab, answer: tab.isBusy ? .keepRunning : .stop)
         }
     }
 
@@ -407,7 +407,7 @@ extension ProjectStore {
     /// Closes a tab: kept running in the background, or stopped with its processes.
     func close(_ tab: TabModel, answer: CloseAnswer) {
         let workspace = workspace(of: tab)
-        let busy = tab.closingInterrupts
+        let busy = tab.isBusy
         if answer == .keepRunning, tab.content == .panes {
             // The neighbour is found in the strip, which the tab leaves next.
             if activeTabID == tab.id { activateNeighbor(of: tab) }

@@ -1,0 +1,234 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+
+/// The last report of a workspace an agent created, kept in memory until its next one.
+struct WorkspaceReportEntry {
+    var report: WorkspaceReport
+    let workspace: WorkspaceModel
+    /// When its work ended.
+    let date: Date
+    var delivery = Delivery.pending
+
+    /// Whether the agent that created the workspace got the report.
+    enum Delivery: Equatable {
+        case pending
+        /// On its way to the agent's `Stop` hook in the answer `id`; pending again if it never goes out.
+        case sending(id: UUID)
+        /// Woken with it, told at the start of a session, or shown it by `workspace_status` or `list_workspaces`.
+        case delivered
+    }
+
+    /// True once the agent that created the workspace got it.
+    var delivered: Bool { delivery == .delivered }
+}
+
+/// The `Stop` hook of an agent waiting for reports of the workspaces it created.
+struct ReportWait {
+    let id: UUID
+    let continuation: CheckedContinuation<WorkspaceReportAnswer?, Never>
+}
+
+extension AppStore {
+    /// Makes the report of each child whose work just ended, then answers the waits that it decides.
+    ///
+    /// Its work ended when it held its agent, or would if that agent's pane were open, and holds no more; a
+    /// child that waits for the user still holds.
+    ///
+    /// - Parameters:
+    ///   - children: Every child an agent created.
+    ///   - holds: Each agent's children by its pane's id, as just counted.
+    func takeReports(of children: [WorkspaceHolds.ChildState], holds: [UUID: WorkspaceHolds.Agent]) {
+        var present: Set<String> = []
+        for child in children {
+            present.insert(child.key)
+            if child.isBusy {
+                if busyChildren[child.key] == nil { busyChildren[child.key] = Date() }
+                continue
+            }
+            guard let since = busyChildren.removeValue(forKey: child.key), let workspace = child.workspace,
+                let report = report(of: child, workingSince: since)
+            else { continue }
+            workspaceReports[child.key] = WorkspaceReportEntry(report: report, workspace: workspace, date: Date())
+        }
+        busyChildren = busyChildren.filter { present.contains($0.key) }
+        workspaceReports = workspaceReports.filter { present.contains($0.key) }
+        serveReportWaits(holds: holds)
+    }
+
+    /// The report of `child`, whose work began at `since` and just ended; `nil` when its claude went idle
+    /// without ending a turn, such as a restored one or one the user interrupted.
+    private func report(of child: WorkspaceHolds.ChildState, workingSince since: Date) -> WorkspaceReport? {
+        if child.setupFailed, let path = child.workspace?.path,
+            case .failed(let failure) = child.project.setupStatus(at: path)
+        {
+            return WorkspaceReport(
+                workspace: child.name,
+                outcome: .setupFailed,
+                text: AgentWorkspaceBroker.lastLines(of: failure.output)
+            )
+        }
+        // Its tabs were closed with their claude stopped.
+        guard !child.agents.isEmpty else {
+            return WorkspaceReport(workspace: child.name, outcome: .error, text: Self.stoppedNote)
+        }
+        // The end of this work only: a claude that quit without a Stop has an older one.
+        let ends = child.agents.compactMap(\.lastTurnEnd).filter { $0.date >= since }
+        let end = ends.max { $0.date < $1.date }
+        let failed = child.failed || child.agents.contains { $0.ownDisplayStatus.isFailure }
+        guard end != nil || failed else { return nil }
+        let text = [end?.message, end?.failure.map { "Error: \($0)" }].compactMap(\.self).joined(separator: "\n\n")
+        return WorkspaceReport(workspace: child.name, outcome: failed ? .error : .done, text: text)
+    }
+
+    /// The report of a child whose claude was stopped before it finished.
+    static let stoppedNote = "Its agent was stopped before it finished."
+
+    /// Waits for reports of the workspaces the agent in the pane `agentID` created, for its `Stop` hook.
+    ///
+    /// Answers at once with the reports not given to it yet, or with nothing when no workspace holds it;
+    /// else once a report is in, no workspace holds it, its next turn starts or its pane closes. A new wait
+    /// of the same agent ends the one before with nothing, so they never pile up.
+    ///
+    /// - Returns: The answer that wakes the agent; `nil` for none.
+    func waitForReports(ofAgent agentID: String) async -> WorkspaceReportAnswer? {
+        guard let pane = place(ofAgent: agentID)?.pane, pane.kind == .claude else { return nil }
+        endReportWait(of: pane.id)
+        if let answer = answerReports(for: pane) { return answer }
+        guard pane.holdingWorkspaces > 0 else { return nil }
+        let paneID = pane.id
+        let id = UUID()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                reportWaits[paneID] = ReportWait(id: id, continuation: continuation)
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in self?.endReportWait(of: paneID, id: id) }
+        }
+    }
+
+    /// True while the `Stop` hook of the agent in `pane` waits for reports of the workspaces it created.
+    package func waitsForReports(_ pane: PaneModel) -> Bool {
+        reportWaits[pane.id] != nil
+    }
+
+    /// Ends the wait of the agent in the pane `paneID` with nothing; with `id`, only that wait.
+    func endReportWait(of paneID: UUID, id: UUID? = nil) {
+        guard let wait = reportWaits[paneID], id == nil || wait.id == id else { return }
+        reportWaits[paneID] = nil
+        wait.continuation.resume(returning: nil)
+    }
+
+    /// Answers each wait whose agent has reports, and ends those whose agent no workspace holds or whose
+    /// pane is gone.
+    private func serveReportWaits(holds: [UUID: WorkspaceHolds.Agent]) {
+        guard !reportWaits.isEmpty else { return }
+        let agents = openAgents
+        for (paneID, wait) in reportWaits {
+            guard let pane = agents.first(where: { $0.id == paneID }) else {
+                endReportWait(of: paneID)
+                continue
+            }
+            if let answer = answerReports(for: pane, among: agents) {
+                reportWaits[paneID] = nil
+                wait.continuation.resume(returning: answer)
+            } else if (holds[paneID]?.count ?? 0) == 0 {
+                endReportWait(of: paneID)
+            }
+        }
+    }
+
+    /// Finds the reports still pending for the agent in `pane`, of the workspaces it created.
+    ///
+    /// - Parameters:
+    ///   - pane: The agent.
+    ///   - session: The session `pane` starts on, which its model may not show yet.
+    ///   - agents: The open claude panes, when the caller has them.
+    /// - Returns: Their keys, oldest first.
+    private func pendingReports(for pane: PaneModel, startingOn session: String? = nil, among agents: [PaneModel]?)
+        -> [String]
+    {
+        let agents = agents ?? openAgents
+        let starting = session.map { (pane: pane, session: $0) }
+        return workspaceReports.filter { _, entry in
+            entry.delivery == .pending
+                && WorkspaceHolds.pane(of: entry.workspace.requester, among: agents, starting: starting) === pane
+        }.sorted { $0.value.date < $1.value.date }.map(\.key)
+    }
+
+    /// Takes the reports still pending for the agent in `pane`; they count as given at once.
+    ///
+    /// - Returns: The text for the agent, `nil` when there are none.
+    func takeReports(for pane: PaneModel, startingOn session: String? = nil) -> String? {
+        let keys = pendingReports(for: pane, startingOn: session, among: nil)
+        for key in keys { workspaceReports[key]?.delivery = .delivered }
+        return WorkspaceReport.message(keys.compactMap { workspaceReports[$0]?.report })
+    }
+
+    /// Hands the reports still pending for the agent in `pane` to its `Stop` hook, which wakes it with them.
+    ///
+    /// They count as given once the answer is written (``settleReports(_:sent:of:)``). Until the wake turns the
+    /// agent working, its workspaces' release does not make it done (``PaneModel/awaitedReportWake``).
+    ///
+    /// - Returns: The answer, `nil` when there are none.
+    private func answerReports(for pane: PaneModel, among agents: [PaneModel]? = nil) -> WorkspaceReportAnswer? {
+        let keys = pendingReports(for: pane, among: agents)
+        guard let text = WorkspaceReport.message(keys.compactMap { workspaceReports[$0]?.report }) else { return nil }
+        let id = UUID()
+        for key in keys { workspaceReports[key]?.delivery = .sending(id: id) }
+        pane.awaitedReportWake = id
+        let paneID = pane.id
+        return WorkspaceReportAnswer(text: text) { [weak self] sent in
+            Task { @MainActor in self?.settleReports(id, sent: sent, of: paneID) }
+        }
+    }
+
+    /// Settles the answer `id` to the agent in the pane `paneID`: its reports are given once it went out,
+    /// and pending again when it did not, for the agent's next `Stop` or session start.
+    ///
+    /// The agent sent its reports waits for the wake for ``agentWakeGrace``; one it never got, or a wake that
+    /// does not come, leaves it to its workspaces' release.
+    func settleReports(_ id: UUID, sent: Bool, of paneID: UUID) {
+        for (key, entry) in workspaceReports where entry.delivery == .sending(id: id) {
+            workspaceReports[key]?.delivery = sent ? .delivered : .pending
+        }
+        guard sent else {
+            endAwaitedWake(id, of: paneID)
+            return
+        }
+        Task { [weak self] in
+            guard let grace = self?.agentWakeGrace else { return }
+            try? await Task.sleep(for: grace)
+            self?.endAwaitedWake(id, of: paneID)
+        }
+    }
+
+    /// Stops waiting for the wake `id` of the agent in the pane `paneID`, unless a later answer replaced it.
+    private func endAwaitedWake(_ id: UUID, of paneID: UUID) {
+        guard let pane = openAgents.first(where: { $0.id == paneID }), pane.awaitedReportWake == id else { return }
+        pane.awaitedReportWake = nil
+    }
+
+    /// The last report of `workspace` in `project`, `nil` before its work first ended; shown to `caller`,
+    /// it counts as given when `caller` is the agent that created the workspace.
+    func readReport(of workspace: WorkspaceModel, in project: ProjectStore, by caller: PaneModel) -> WorkspaceReport? {
+        let key = WorkspaceHolds.key(root: PathKey.normalized(project.project.root), folder: workspace.folderName)
+        guard let entry = workspaceReports[key], entry.workspace === workspace else { return nil }
+        if entry.delivery == .pending, WorkspaceHolds.pane(of: workspace.requester, among: openAgents) === caller {
+            workspaceReports[key]?.delivery = .delivered
+        }
+        return entry.report
+    }
+
+    /// The report text for a session starting in `pane` on `session` with `source`: the reports it missed
+    /// while it was not waiting, such as after a crash, a `/clear` or a compaction; `nil` for none.
+    func missedReports(for pane: PaneModel, session: String, source: String?) -> String? {
+        guard ["resume", "clear", "compact"].contains(source) else { return nil }
+        return takeReports(for: pane, startingOn: session)
+    }
+
+    /// The claude panes of all open projects that are not retired.
+    private var openAgents: [PaneModel] {
+        projects.flatMap(\.tabs).flatMap(\.orderedPanes).filter { $0.kind == .claude && $0.retirement == nil }
+    }
+}
