@@ -45,8 +45,8 @@ struct WaitingSubagentTests {
     @Test("A subagent waiting for its own shell is a working agent at the Stop that lists only the shell")
     func subagentAwaitsItsShell() async throws {
         let agent = try await agent()
-        // Its tests listen on a port, as a server's would: the subagent still waits for them.
-        agent.harness.serverProbe.serving.withLock { $0 = ["Scripts/check.sh"] }
+        // Its shell is checked like the agent's own, and runs tests, not a server.
+        agent.harness.serverProbe.serving.withLock { $0 = ["npm run dev"] }
         agent.pane.processID = 4242
         let shell = Hook.shell("b1", "Scripts/check.sh")
         try agent.post(Hook.prompt())
@@ -65,7 +65,8 @@ struct WaitingSubagentTests {
         try await Task.sleep(for: .milliseconds(150))
         #expect(agent.pane.statusWord == "waiting · 1 agent")
         #expect(agent.posted.isEmpty)
-        #expect(agent.harness.serverProbe.asked.withLock { $0.isEmpty })
+        #expect(agent.harness.serverProbe.asked.withLock { $0.contains(4242) })
+        #expect(agent.pane.subagents.servers.isEmpty)
 
         // The shell is done: Claude Code starts the subagent again, it reports, the agent ends its turn.
         try agent.post(Hook.subagentStart("a1"))
@@ -74,6 +75,59 @@ struct WaitingSubagentTests {
         try agent.post(Hook.stop("[]"))
         #expect(agent.pane.status == .done)
         #expect(await eventually { agent.posted == ["Finished"] })
+    }
+
+    @Test("A server a subagent left running holds neither it nor the agent: done with one Finished")
+    func subagentServerHoldsNothing() async throws {
+        let agent = try await agent()
+        agent.harness.serverProbe.serving.withLock { $0 = ["npm run dev"] }
+        agent.pane.processID = 4242
+        let server = Hook.shell("b1", "npm run dev")
+        try agent.post(Hook.prompt())
+        try agent.post(Hook.subagentStart("a1"))
+        try agent.post(Hook.backgroundShell(by: "a1", id: "b1", command: "npm run dev"))
+        try agent.post(Hook.subagentStop("a1", tasks: "[\(Hook.subagent("a1")),\(server)]"))
+        try agent.post(Hook.wakeUp("a1"))
+        try agent.post(Hook.stop("[\(server)]"))
+        #expect(await eventually { agent.pane.status == .done })
+        #expect(agent.pane.subagents.servers == ["b1"])
+        #expect(await eventually { agent.posted == ["Finished"] })
+
+        // The server still runs at the next turn's end: nothing waits for it.
+        try agent.post(Hook.prompt("And the docs"))
+        try agent.post(Hook.stop("[\(server)]"))
+        #expect(agent.pane.status == .done)
+    }
+
+    @Test("A subagent waiting for a monitor it started is a working agent; the monitor is not checked for a server")
+    func subagentAwaitsItsMonitor() async throws {
+        let agent = try await agent()
+        agent.harness.serverProbe.serving.withLock { $0 = ["tail -f app.log"] }
+        agent.pane.processID = 4242
+        let monitor = Hook.shell("m1", "tail -f app.log")
+        try agent.post(Hook.prompt())
+        try agent.post(Hook.subagentStart("a1"))
+        try agent.post(Hook.monitor(by: "a1", id: "m1", command: "tail -f app.log"))
+        try agent.post(Hook.subagentStop("a1", tasks: "[\(Hook.subagent("a1")),\(monitor)]"))
+        try agent.post(Hook.wakeUp("a1"))
+        try agent.post(Hook.stop("[\(monitor)]"))
+        #expect(agent.pane.statusWord == "waiting · 1 agent")
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(agent.pane.statusWord == "waiting · 1 agent")
+        #expect(agent.harness.serverProbe.asked.withLock { $0.isEmpty })
+    }
+
+    @Test("Once its Agent call returned, a subagent's shell still running is the agent's: waiting · 1 shell")
+    func finishedSubagentLeavesItsShell() async throws {
+        let agent = try await agent()
+        let shell = Hook.shell("b1", "make")
+        try agent.post(Hook.prompt())
+        try agent.post(Hook.subagentStart("a1"))
+        try agent.post(Hook.backgroundShell(by: "a1", id: "b1", command: "make"))
+        try agent.post(Hook.subagentStop("a1", tasks: "[\(shell)]"))
+        try agent.post(Hook.answered("a1"))
+        try agent.post(Hook.stop("[\(shell)]"))
+        #expect(agent.pane.statusWord == "waiting · 1 shell")
     }
 
     @Test("A subagent SendMessage brought back works again until it stops")
@@ -140,6 +194,19 @@ struct WaitingSubagentTests {
         try record(Hook.stop("[]"))
         #expect(!mayWork())
     }
+
+    @Test("The end of a pane's claude forgets which tasks its subagents started; another pane's are kept")
+    func paneEndForgetsTaskOwners() throws {
+        var activity = SubagentActivity()
+        for (pane, agent) in [("pane-1", "a1"), ("pane-2", "a2")] {
+            activity.record(try HookEvent(json: Data(Hook.subagentStart(agent).utf8), agentID: pane))
+            let shell = Hook.backgroundShell(by: agent, id: "b-\(agent)", command: "make")
+            activity.record(try HookEvent(json: Data(shell.utf8), agentID: pane))
+        }
+        activity.endPane("pane-1", session: Self.session)
+        #expect(!activity.taskOwners.isSubagents("b-a1"))
+        #expect(activity.taskOwners.isSubagents("b-a2"))
+    }
 }
 
 /// Hook inputs as Claude Code 2.1.310 writes them.
@@ -167,6 +234,19 @@ private enum Hook {
             + #""tool_name":"Bash","tool_input":{"command":"\#(command)","run_in_background":true},"#
             + #""tool_response":{"stdout":"","stderr":"","interrupted":false,"isImage":false,"#
             + #""noOutputExpected":false,"backgroundTaskId":"\#(id)"},"tool_use_id":"toolu_2"}"#
+    }
+
+    /// Subagent `agent`'s `PostToolUse` of a `Monitor` call that follows `command` as task `id`.
+    static func monitor(by agent: String, id: String, command: String) -> String {
+        #"{"hook_event_name":"PostToolUse",\#(common),"agent_id":"\#(agent)","agent_type":"general-purpose","#
+            + #""tool_name":"Monitor","tool_input":{"command":"\#(command)","description":"log"},"#
+            + #""tool_response":{"taskId":"\#(id)","timeoutMs":0,"persistent":true},"tool_use_id":"toolu_3"}"#
+    }
+
+    /// The main agent's `PostToolUse` of the `Agent` call that returned subagent `id`'s answer.
+    static func answered(_ id: String) -> String {
+        #"{"hook_event_name":"PostToolUse",\#(common),"tool_name":"Agent","tool_input":{"prompt":"Fix it"},"#
+            + #""tool_response":{"status":"completed","agentId":"\#(id)","content":[]}}"#
     }
 
     /// The `background_tasks` entry of running subagent `id`.

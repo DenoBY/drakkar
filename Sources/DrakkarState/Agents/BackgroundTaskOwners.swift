@@ -27,6 +27,16 @@ struct BackgroundTaskOwners: Equatable {
         owners = owners.filter { $0.value.session != event.sessionID || running[$0.key] != nil }
     }
 
+    /// Forgets the tasks subagent `agent` started: it is over, and they are its session's own now.
+    mutating func forget(agent: String) {
+        owners = owners.filter { $0.value.agent != agent }
+    }
+
+    /// Forgets the tasks of the subagents for which `isOver` holds, given the subagent and its session.
+    mutating func forget(where isOver: (_ agent: String, _ session: String) -> Bool) {
+        owners = owners.filter { !isOver($0.value.agent, $0.value.session) }
+    }
+
     /// Returns whether a subagent started task `id`.
     func isSubagents(_ id: String) -> Bool {
         owners[id] != nil

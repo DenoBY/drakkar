@@ -226,6 +226,8 @@ struct SubagentActivity: Equatable {
             return agentPanes[id] == pane
         }
         over.forEach { stop($0) }
+        let panes = agentPanes
+        taskOwners.forget { agent, session in sessions.contains(session) && panes[agent] == pane }
     }
 
     /// Ties a workflow agent's copy at `cwd` to the subagent `id` that started there, unless one did first.
@@ -311,8 +313,9 @@ struct SubagentRunner: Hashable {
     var session: String
     /// The Drakkar pane of that `claude`; `nil` for one Drakkar does not run.
     var pane: String?
-    /// True for a background `Agent` call's subagent and a workflow agent: they work while the pane
-    /// waits for a prompt.
+    /// True for a background `Agent` call's subagent, a workflow agent and a subagent a `background_tasks`
+    /// list shows in flight, such as one `SendMessage` brought back: they work while the pane waits for a
+    /// prompt.
     var inBackground = false
 }
 

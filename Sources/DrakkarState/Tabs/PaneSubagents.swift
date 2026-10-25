@@ -14,7 +14,8 @@ import Foundation
 /// Claude Code wakes the agent with its result, and the next `Stop`'s list no longer has it.
 ///
 /// A subagent that ends its turn while a shell or monitor it started runs waits for it out of the list and
-/// starts again once it is done: it counts as a running agent, and its task is not counted on its own.
+/// starts again once it is done: it counts as a running agent, and its task is not counted on its own. A
+/// server it started is found like the agent's own and holds neither.
 ///
 /// A shell that serves (listens on a TCP port, such as `npm run dev`) never ends on its own: it is not
 /// waited for once found. A server binds within seconds of its start, so a shell that has not within
@@ -73,6 +74,11 @@ struct PaneSubagents: Equatable {
         owners.note(event)
     }
 
+    /// Forgets which tasks subagent `id` started: it is over, so a task of it still listed is the agent's.
+    mutating func forgetTasks(of id: String) {
+        owners.forget(agent: id)
+    }
+
     /// Notes that task `id` is a monitor.
     mutating func noteMonitor(_ id: String) {
         monitors.insert(id)
@@ -99,9 +105,9 @@ struct PaneSubagents: Equatable {
         return fresh
     }
 
-    /// Subagents that run or wait for a running task they started.
+    /// Subagents that run or wait for a running task they started that does not serve.
     var workingAgents: Set<String> {
-        running.union(owners.agents(of: tasks.keys))
+        running.union(owners.agents(of: tasks.keys.filter { !servers.contains($0) }))
     }
 
     /// True while background subagents or other tasks of the agent run that it waits for.
@@ -126,11 +132,11 @@ struct PaneSubagents: Equatable {
     }
 
     /// The commands of the running shells to check for servers at `now`, by id: not found to serve, and
-    /// first checked less than `window` ago or not yet; monitors are left out, and so are a subagent's
-    /// shells, which it waits for even when they serve.
+    /// first checked less than `window` ago or not yet; monitors are left out. A subagent's shells are
+    /// checked too.
     func shellsToProbe(at now: ContinuousClock.Instant, within window: Duration) -> [String: String] {
         commands.filter { id, _ in
-            tasks[id] == .shell && !monitors.contains(id) && isOwnTask(id)
+            tasks[id] == .shell && !monitors.contains(id) && !servers.contains(id)
                 && probeStarts[id].map { now - $0 < window } ?? true
         }
     }
@@ -208,7 +214,10 @@ extension PaneModel {
             subagents = PaneSubagents()
         case .postToolUse where event.toolStatus == "completed":
             // The `Agent` call returned its subagent's answer, even when its `SubagentStop` got lost.
-            if let id = event.toolAgentID { subagents.stop(id) }
+            if let id = event.toolAgentID {
+                subagents.stop(id)
+                subagents.forgetTasks(of: id)
+            }
         case .stop, .stopFailure:
             if let list = event.backgroundAgents { subagents.take(list) }
             subagents.take(tasksOf: event)

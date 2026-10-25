@@ -84,8 +84,6 @@ package struct HookEvent: Sendable, Hashable {
     package var toolWorktreePath: URL?
     /// The subagent an `Agent` call ran, from `tool_response.agentId` of its `PostToolUse`.
     package var toolAgentID: String?
-    /// The background task a `Monitor` call started, from `tool_response.taskId` of its `PostToolUse`.
-    package var monitorTaskID: String?
     /// The background task a tool call started: `tool_response.backgroundTaskId` of a `Bash` call run in
     /// the background, `taskId` of a `Monitor` call.
     package var startedTaskID: String?
@@ -125,7 +123,6 @@ package struct HookEvent: Sendable, Hashable {
         mcpServerName: String? = nil,
         toolWorktreePath: URL? = nil,
         toolAgentID: String? = nil,
-        monitorTaskID: String? = nil,
         startedTaskID: String? = nil,
         toolStatus: String? = nil,
         backgroundAgents: Set<String>? = nil,
@@ -151,7 +148,6 @@ package struct HookEvent: Sendable, Hashable {
         self.mcpServerName = mcpServerName
         self.toolWorktreePath = toolWorktreePath
         self.toolAgentID = toolAgentID
-        self.monitorTaskID = monitorTaskID
         self.startedTaskID = startedTaskID
         self.toolStatus = toolStatus
         self.backgroundAgents = backgroundAgents
@@ -191,7 +187,6 @@ package struct HookEvent: Sendable, Hashable {
             mcpServerName: raw.string("mcp_server_name"),
             toolWorktreePath: raw.response["worktreePath"].flatMap { URL(absolutePath: $0, isDirectory: true) },
             toolAgentID: raw.response["agentId"],
-            monitorTaskID: raw.string("tool_name") == "Monitor" ? raw.response["taskId"] : nil,
             startedTaskID: raw.response["backgroundTaskId"]
                 ?? (raw.string("tool_name") == "Monitor" ? raw.response["taskId"] : nil),
             toolStatus: raw.response["status"],
@@ -199,6 +194,11 @@ package struct HookEvent: Sendable, Hashable {
             backgroundTasks: raw.backgroundTasks,
             backgroundCommands: raw.backgroundCommands
         )
+    }
+
+    /// The background task a `Monitor` call started, which `background_tasks` calls a shell.
+    package var monitorTaskID: String? {
+        toolName == "Monitor" ? startedTaskID : nil
     }
 
     /// The status this event puts the agent in, `nil` when it says nothing about the status.
