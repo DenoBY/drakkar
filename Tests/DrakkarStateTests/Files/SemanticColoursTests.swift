@@ -58,9 +58,11 @@ struct SemanticColoursTests {
         #expect(await eventually { session.heldColours.withLock { $0.count } == 1 })
         session.holdsColours.withLock { $0 = false }
         let answered = session.colourAnswers.withLock { $0 }
-        store.edited(document, text: "a = ran\nb = 2\n")
-        #expect(await eventually { session.colourAnswers.withLock { $0 } > answered })
-        let newer = document.semanticTokens
+        // A letter after the name: the older answer, moved onto this text, would take the colour away.
+        store.edited(document, text: "a = rant\n")
+        let newer = [SyntaxToken(range: 4..<8, role: .function)]
+        // The fake counts an answer before the store has it: wait for the colours themselves.
+        #expect(await eventually { document.semanticTokens == newer })
         session.releaseColours()
         #expect(await eventually { session.colourAnswers.withLock { $0 } > answered + 1 })
         #expect(document.semanticTokens == newer)
