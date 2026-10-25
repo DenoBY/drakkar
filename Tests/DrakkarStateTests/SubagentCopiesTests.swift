@@ -1033,7 +1033,7 @@ struct SubagentCopiesTests {
     }
 
     /// Starts `sleep` in `folder` as a process left behind: launchd's child, not the test's.
-    private func startStray(in folder: String) throws -> pid_t {
+    func startStray(in folder: String) throws -> pid_t {
         let shell = Process()
         shell.executableURL = URL(filePath: "/bin/sh")
         shell.arguments = ["-c", #"cd "$1" && (/bin/sleep 600 </dev/null >/dev/null 2>&1 & echo $!)"#, "sh", folder]

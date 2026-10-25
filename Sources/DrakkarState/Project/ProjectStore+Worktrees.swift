@@ -26,6 +26,7 @@ extension ProjectStore {
     /// folder is gone, turns missing while it has tabs, so its agents keep running until Forget; without
     /// tabs it leaves the list.
     func adopt(_ inventory: Inventory) {
+        let before = self.inventory
         self.inventory = inventory
         let projectKey = PathKey.normalized(project.root)
         let entries = inventory.entries.filter { entry in
@@ -59,6 +60,7 @@ extension ProjectStore {
         }
         lists.workspaces = keepingOrder(lists.workspaces)
         publish(lists)
+        recheckCopiesHolding(goneFrom: before, listed: listed)
         placeUnplacedLayouts(listed: listed)
         watchFilter = eventFilter(for: inventory)
         forgetGoneNames(savedNames, keeping: Set(workspaces.map { PathKey.normalized($0.path) }))
@@ -504,14 +506,14 @@ extension ProjectStore {
         let found = await services.occupancy.busyReasons(of: entries)
         let reasons = Dictionary(found.map { (PathKey.normalized($0.key), $0.value) }, uniquingKeysWith: +)
         let unread = checked.filter { !workRead.contains(ObjectIdentifier($0)) }
-        var works: [ObjectIdentifier: CopyWork] = [:]
+        var works: [ObjectIdentifier: (work: CopyWork, commits: CopyCommits?)] = [:]
         var refsRead = 0
         if !unread.isEmpty {
             let refs = await readCopyRefs()
             refsRead = refs.number
             for copy in unread {
                 // A failed read leaves the state to the line counts alone.
-                works[ObjectIdentifier(copy)] = await readWork(of: copy, refs: refs)?.work ?? CopyWork()
+                works[ObjectIdentifier(copy)] = await readWork(of: copy, refs: refs) ?? (CopyWork(), nil)
             }
         }
         for copy in checked {
@@ -519,13 +521,15 @@ extension ProjectStore {
             guard copies.contains(where: { $0 === copy }) else { continue }
             var busy = reasons[PathKey.normalized(copy.path)] ?? []
             if !tabs(for: copy).isEmpty { busy.append(.drakkarTab) }
-            guard let work = works[ObjectIdentifier(copy)], refsRead >= copy.workRefsRead else {
+            guard let (work, commits) = works[ObjectIdentifier(copy)], refsRead >= copy.workRefsRead else {
                 copy.update(busy: busy)
                 continue
             }
             copy.workRefsRead = refsRead
             copy.update(busy: busy, uncommitted: work.uncommitted, uniqueCommits: work.uniqueCommits)
             if copy.copyState != nil { copy.update(agentWork: work) }
+            // This read may have overtaken a refresh's, which then sent nothing to the removal check.
+            if let commits { scheduleRemovalCheck(of: copy, at: commits) }
         }
     }
 
@@ -535,7 +539,7 @@ extension ProjectStore {
     ///
     /// A process exits without telling anyone, such as a test an agent left stopped in its copy and the
     /// user killed: its copy would say `working` until its row opened again.
-    private func watchBusyProcesses() {
+    func watchBusyProcesses() {
         guard busyProcessWatch == nil, !isClosed, !processBusyCopies.isEmpty else { return }
         busyProcessWatch = Task { [weak self] in
             // Pids already found gone: a copy that still names only these is not checked again for them.

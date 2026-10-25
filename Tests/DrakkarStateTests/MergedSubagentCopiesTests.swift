@@ -248,4 +248,75 @@ extension SubagentCopiesTests {
         #expect(copy(fixture, at: path)?.markerBranch == "drakkar/agent-r5")
         #expect(try await branchExists(fixture, "develop"))
     }
+
+    @Test("A branch renamed from the marker's name by an earlier copy of that name is never this copy's own")
+    func earlierRenameNotAdopted() async throws {
+        let fixture = try await fixture()
+        let (disk, repo) = (fixture.disk, fixture.disk.repo())
+        // An earlier copy renamed its branch; the user removed that copy, kept the branch and merged it.
+        let earlier = try await stoppedCopyWithCommit(fixture, id: "r6", branchCommand: ["branch", "-m", "feature/r6"])
+        try await disk.git("worktree", "remove", "--force", earlier, in: repo)
+        try await disk.git("merge", "--ff-only", "--quiet", "feature/r6", in: repo)
+        await fixture.project.refreshGit()
+        #expect(await settled(fixture))
+        // Reflog times are whole seconds: the new copy is made a second later than that rename.
+        try await Task.sleep(for: .milliseconds(1100))
+
+        let path = try await makeCopy(fixture, name: "agent-r6")
+        try await disk.git("switch", "--quiet", "feature/r6", in: URL(filePath: path))
+        await fixture.project.refreshGit()
+        #expect(await settled(fixture))
+        let model = try #require(copy(fixture, at: path))
+        #expect(model.markerBranch == "drakkar/agent-r6")
+        #expect(disk.exists(URL(filePath: path)))
+
+        // Even with the marker's branch gone, the rename is older than the copy.
+        try await disk.git("branch", "-D", "drakkar/agent-r6", in: repo)
+        fixture.project.scheduleSubagentCopyChecks(of: [model])
+        #expect(await settled(fixture))
+        #expect(disk.exists(URL(filePath: path)))
+        #expect(model.markerBranch == "drakkar/agent-r6")
+        #expect(try await branchExists(fixture, "feature/r6"))
+    }
+
+    // MARK: - Kept for a moment
+
+    @Test("A merged copy kept by its shell tab goes once that tab closes")
+    func mergedCopyGoesWhenItsTabCloses() async throws {
+        let fixture = try await fixture()
+        let project = fixture.project
+        let path = try await stoppedCopyWithCommit(fixture, id: "k1")
+        let model = try #require(copy(fixture, at: path))
+        let tab = project.addTab(in: model.path, kind: .shell, start: nil)
+
+        try await fixture.disk.git("merge", "--ff-only", "--quiet", "drakkar/agent-k1", in: fixture.disk.repo())
+        try await refreshAfterMove(of: "main", fixture)
+        #expect(await settled(fixture))
+        #expect(fixture.disk.exists(URL(filePath: path)))
+
+        project.close(tab, answer: .stop)
+        #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: path)) })
+        #expect(await settled(fixture))
+        #expect(try await !branchExists(fixture, "drakkar/agent-k1"))
+    }
+
+    @Test("A merged copy kept by a process there goes once that process exits")
+    func mergedCopyGoesWhenItsProcessExits() async throws {
+        let fixture = try await fixture()
+        fixture.disk.app.busyProcessCheckInterval = .milliseconds(50)
+        let path = try await stoppedCopyWithCommit(fixture, id: "k2")
+        // Started after the copy's last busy check: only the removal check finds it.
+        let stray = try startStray(in: path)
+        defer { kill(stray, SIGKILL) }
+
+        try await fixture.disk.git("merge", "--ff-only", "--quiet", "drakkar/agent-k2", in: fixture.disk.repo())
+        try await refreshAfterMove(of: "main", fixture)
+        #expect(await settled(fixture))
+        #expect(fixture.disk.exists(URL(filePath: path)))
+        let model = try #require(copy(fixture, at: path))
+        #expect(fixture.project.copyState(of: model) == .working)
+
+        kill(stray, SIGKILL)
+        #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: path)) })
+    }
 }
