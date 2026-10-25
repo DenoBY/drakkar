@@ -8,10 +8,13 @@ package struct FetchScheduler: Sendable {
         package var repository: URL
         /// `nil` when the fetch succeeded.
         package var error: GitError?
+        /// Whether the fetch moved a ref; `.updated` when it failed, as nothing says what it reached.
+        package var outcome: FetchOutcome
 
-        package init(repository: URL, error: GitError?) {
+        package init(repository: URL, error: GitError?, outcome: FetchOutcome = .updated) {
             self.repository = repository
             self.error = error
+            self.outcome = outcome
         }
     }
 
@@ -64,8 +67,8 @@ package struct FetchScheduler: Sendable {
     private static func fetch(_ repository: URL, with fetcher: RepositoryFetcher) async -> Report? {
         guard !Task.isCancelled else { return nil }
         do {
-            try await fetcher.fetch(repository)
-            return Report(repository: repository, error: nil)
+            let outcome = try await fetcher.fetch(repository)
+            return Report(repository: repository, error: nil, outcome: outcome)
         } catch let error as GitError {
             return Report(repository: repository, error: error)
         } catch is CancellationError {

@@ -73,18 +73,46 @@ extension ProjectStore {
             updateFolderWatches()
             await assignMissingPorts()
             await app?.verifyLinks(touching: project.root)
-            await refreshCounts()
+            let workRead = await refreshCounts()
             for copy in [main] + copies { copy.gitRevision += 1 }
             // A closed `⑂ N agent worktrees` row shows `N clean · Clean up` once each copy was checked:
             // copies never checked, on opening the project or new since, get it now; the others when
-            // their row opens or Clean up asks, as the check walks the user's processes.
+            // their row opens or Clean up asks, as the check walks the user's processes. The work the
+            // counts just read is not read twice.
             let unchecked = agentWorktrees.values.contains {
                 $0.contains { $0.availability == .present && $0.busyReasons == nil }
             }
-            if unchecked { await refreshBusy() }
+            if unchecked { await refreshBusy(workRead: workRead) }
         } catch {
             Self.log.error("Git refresh failed: \(String(describing: error), privacy: .private)")
         }
+    }
+
+    /// Refreshes git after a fetch: the full pass when it moved a ref, else only the copies no folder
+    /// watch follows; nothing when it was skipped.
+    func refresh(after outcome: FetchOutcome) async {
+        switch outcome {
+        case .updated: await refreshGit()
+        case .unchanged: await refreshUnwatchedCopies()
+        case .skipped: break
+        }
+    }
+
+    /// Reads the line counts and work of agents' copies and external worktrees again, which no folder
+    /// watch follows, and starts the full pass when a folder of theirs is gone.
+    ///
+    /// No commit or ref moved, so their commit counts come from what was kept.
+    func refreshUnwatchedCopies() async {
+        guard repository == .git(hasCommits: true) else { return }
+        let unwatched = (agentWorktrees.values.joined() + externalWorktrees).filter { $0.availability == .present }
+        guard !unwatched.isEmpty else { return }
+        await refreshCounts(of: unwatched)
+        for copy in unwatched { copy.gitRevision += 1 }
+        // Re-check after await: a copy may have left the list meanwhile.
+        let gone = unwatched.contains { copy in
+            copies.contains { $0 === copy } && services.files.kind(of: copy.path) != .folder
+        }
+        if gone { scheduleRefresh() }
     }
 
     /// Reads again what `scope` covers: everything, or only the copies and the main checkout the
@@ -117,10 +145,9 @@ extension ProjectStore {
             scheduleMergeChecks(after: [main])
             scheduleAgentFileChecks(after: [main])
         }
-        for copy in copies where targets.copies.contains(GitRefreshRouter.key(PathKey.normalized(copy.path))) {
-            await refreshCounts(of: copy)
-            copy.gitRevision += 1
-        }
+        let touched = copies.filter { targets.copies.contains(GitRefreshRouter.key(PathKey.normalized($0.path))) }
+        await refreshCounts(of: touched)
+        for copy in touched { copy.gitRevision += 1 }
     }
 
     /// Reads the main checkout's branch, upstream counts and changes.

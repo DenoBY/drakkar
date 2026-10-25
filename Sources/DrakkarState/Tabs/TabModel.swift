@@ -269,12 +269,12 @@ package final class WorkspaceModel: Identifiable {
     var requester = AgentRequester()
     /// The lock git keeps on the worktree, `nil` when it is not locked.
     package internal(set) var lock: WorktreeLock?
-    /// What keeps the worktree busy, Drakkar's tabs included; `nil` until ``ProjectStore/refreshBusy()``
+    /// What keeps the worktree busy, Drakkar's tabs included; `nil` until ``ProjectStore/refreshBusy(workRead:)``
     /// checked it.
     package internal(set) var busyReasons: [BusyReason]?
     /// Files with uncommitted changes, nested worktrees left out, `nil` until read.
     ///
-    /// Agents' copies get it with their line counts and from ``ProjectStore/refreshBusy()``, external
+    /// Agents' copies get it with their line counts and from ``ProjectStore/refreshBusy(workRead:)``, external
     /// worktrees from the latter, workspaces an agent made or that have children with their line counts;
     /// other workspaces never.
     package internal(set) var uncommittedCount: Int?
@@ -283,7 +283,7 @@ package final class WorkspaceModel: Identifiable {
     /// Commits of the branch that its base does not have; read with the line counts, `nil` until then.
     ///
     /// An agent's copy gets it against its parent's branch, with its line counts and from
-    /// ``ProjectStore/refreshBusy()``.
+    /// ``ProjectStore/refreshBusy(workRead:)``.
     package internal(set) var commitsAhead: Int?
     /// True for an agent's copy whose commits ``commitsAhead`` counts are in its parent's branch as
     /// changes: squashed or cherry-picked there, so merging it would change no file.
@@ -291,6 +291,9 @@ package final class WorkspaceModel: Identifiable {
     /// Agent files an agent's copy changed and did not carry into its parent, read with
     /// ``uncommittedCount``: they keep the copy like uncommitted files.
     package internal(set) var agentFileEdits = AgentFileEdits.none
+    /// The number of the refs read (``ProjectStore/refsReads``) the work shown above was read with: work
+    /// read with older refs does not replace it.
+    @ObservationIgnored var workRefsRead = 0
     /// True once a merge check saw the branch with commits its parent's branch lacked: its own work,
     /// so nothing ahead later means it was merged, even by a fast-forward.
     @ObservationIgnored private(set) var wasAhead = false
@@ -485,8 +488,12 @@ package final class WorkspaceModel: Identifiable {
         if self.uniqueCommits != uniqueCommits { self.uniqueCommits = uniqueCommits }
     }
 
-    func update(busy: [BusyReason], uncommitted: Int?, uniqueCommits: Int?) {
+    func update(busy: [BusyReason]) {
         if busyReasons != busy { busyReasons = busy }
+    }
+
+    func update(busy: [BusyReason], uncommitted: Int?, uniqueCommits: Int?) {
+        update(busy: busy)
         update(uncommitted: uncommitted)
         update(uniqueCommits: uniqueCommits)
     }

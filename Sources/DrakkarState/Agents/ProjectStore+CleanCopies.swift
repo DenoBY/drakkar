@@ -60,7 +60,7 @@ extension ProjectStore {
     // MARK: - Clean up
 
     /// The copies of the row under `parentPath` that hold nothing their parent lacks and that nothing
-    /// uses, as the last check of the group saw them; `nil` before any was checked (``refreshBusy()``,
+    /// uses, as the last check of the group saw them; `nil` before any was checked (``refreshBusy(workRead:)``,
     /// which a refresh runs for copies it lists first).
     ///
     /// Clean up reads them again before it asks and before each goes.

@@ -1,6 +1,16 @@
 import DrakkarCore
 import Foundation
 
+/// What a request to fetch a repository came to.
+package enum FetchOutcome: Sendable, Equatable {
+    /// No fetch ran: the repository was fetched recently enough.
+    case skipped
+    /// A fetch ran and left every ref where it was.
+    case unchanged
+    /// A fetch ran and moved, added or removed a ref, or the refs could not be compared.
+    case updated
+}
+
 /// The one place that runs `git fetch`, so every path shares one view of when a repository was last fetched.
 ///
 /// Paths are the background interval, window activation and the Update project dialog. At most one fetch per
@@ -8,7 +18,7 @@ import Foundation
 package actor RepositoryFetcher {
     private let git: any GitClient
     private let now: @Sendable () -> ContinuousClock.Instant
-    private var running: [URL: Task<Result<Void, any Error>, Never>] = [:]
+    private var running: [URL: Task<Result<FetchOutcome, any Error>, Never>] = [:]
     private var finished: [URL: ContinuousClock.Instant] = [:]
 
     /// Creates a fetcher that runs `git fetch` through `git`; tests pass their own clock as `now`.
@@ -21,30 +31,39 @@ package actor RepositoryFetcher {
     /// - Parameters:
     ///   - repository: The main checkout; worktrees share its refs.
     ///   - minimumAge: Skips the fetch when the repository was fetched, successfully or not, less than this ago.
-    /// - Returns: `false` when the fetch was skipped by `minimumAge`, `true` when a fetch finished.
+    /// - Returns: `.skipped` when `minimumAge` skipped the fetch; otherwise whether it changed any ref.
     /// - Throws: What the fetch threw, for every caller that joined it.
     @discardableResult
-    package func fetch(_ repository: URL, unlessFetchedWithin minimumAge: Duration? = nil) async throws -> Bool {
+    package func fetch(_ repository: URL, unlessFetchedWithin minimumAge: Duration? = nil) async throws -> FetchOutcome
+    {
         let key = repository.standardizedFileURL
         if let task = running[key] {
-            try await task.value.get()
-            return true
+            return try await task.value.get()
         }
-        if let minimumAge, let last = finished[key], now() - last < minimumAge { return false }
+        if let minimumAge, let last = finished[key], now() - last < minimumAge { return .skipped }
         let git = self.git
-        let task = Task<Result<Void, any Error>, Never> {
+        let task = Task<Result<FetchOutcome, any Error>, Never> {
+            // The refs before and after, not git's report of what it updated: that text is translated.
+            let before = try? await Self.tips(in: key, git: git)
             do {
                 try await git.fetch(in: key)
-                return .success(())
             } catch {
                 return .failure(error)
             }
+            let after = try? await Self.tips(in: key, git: git)
+            let outcome: FetchOutcome = if let before, let after, before == after { .unchanged } else { .updated }
+            return .success(outcome)
         }
         running[key] = task
         let result = await task.value
         running[key] = nil
         finished[key] = now()
-        try result.get()
-        return true
+        return try result.get()
+    }
+
+    /// The commit of every branch, remote branch and tag, by full name.
+    private static func tips(in repository: URL, git: any GitClient) async throws -> [String: String] {
+        let refs = try await git.refs(in: repository)
+        return Dictionary(refs.map { ($0.fullName, $0.target) }, uniquingKeysWith: { first, _ in first })
     }
 }
