@@ -487,21 +487,24 @@ extension ProjectStore {
     /// The sidebar calls it when it opens a `⑂ agent worktrees` row or the EXTERNAL group, and before
     /// Delete. It walks every process of the user, so it does not run with each refresh; a copy a process
     /// keeps busy is checked again by itself once that process exits (``watchBusyProcesses()``).
-    package func refreshBusy() async {
+    ///
+    /// - Parameter workRead: Copies whose work the caller has just read, by identity: only what keeps
+    ///   them busy is checked.
+    package func refreshBusy(workRead: Set<ObjectIdentifier> = []) async {
         let checked = (agentWorktrees.values.flatMap(\.self) + externalWorktrees).filter {
             $0.availability == .present
         }
-        await refreshBusy(of: checked)
+        await refreshBusy(of: checked, workRead: workRead)
         watchBusyProcesses()
     }
 
-    /// Checks what keeps `checked` busy and reads the work they hold.
-    private func refreshBusy(of checked: [WorkspaceModel]) async {
+    /// Checks what keeps `checked` busy and reads the work they hold, but for the copies in `workRead`.
+    private func refreshBusy(of checked: [WorkspaceModel], workRead: Set<ObjectIdentifier> = []) async {
         let entries = checked.compactMap { entry(at: $0.path) }
         guard !entries.isEmpty else { return }
         let found = await services.occupancy.busyReasons(of: entries)
         let reasons = Dictionary(found.map { (PathKey.normalized($0.key), $0.value) }, uniquingKeysWith: +)
-        let unread = checked
+        let unread = checked.filter { !workRead.contains(ObjectIdentifier($0)) }
         var works: [ObjectIdentifier: CopyWork] = [:]
         var refsRead = 0
         if !unread.isEmpty {

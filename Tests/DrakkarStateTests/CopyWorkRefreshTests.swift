@@ -117,6 +117,30 @@ struct CopyWorkRefreshTests {
         #expect(fixture.copy.commitsAhead == 1)
     }
 
+    @Test("A refresh that checks new copies for what keeps them busy reads each one's work once")
+    func newCopiesReadOnce() async throws {
+        let runner = CountingRunner(environment: DiskWorkspaces.environment)
+        let disk = try await DiskWorkspaces(serviceRunner: runner)
+        let repo = disk.repo()
+        await disk.app.start(launchDirectory: nil)
+        let project = await disk.open(repo)
+        for name in ["agent-a1", "agent-b2"] {
+            let copy = try await disk.addClaudeCopy(name, base: "main", in: repo)
+            try disk.write("\(name).txt", "work\n", in: copy)
+            try await disk.commitAll("work", in: copy)
+        }
+        await runner.settle()
+        runner.reset()
+        await project.refreshGit()
+        await runner.settle()
+        let copies = project.agentWorktrees(of: project.main)
+        #expect(copies.count == 2)
+        #expect(copies.allSatisfy { $0.busyReasons != nil && $0.commitsAhead == 1 && $0.uniqueCommits == 1 })
+        // The main checkout's and one per copy.
+        #expect(runner.counts["git status", default: 0] == 3)
+        #expect(runner.counts["git for-each-ref", default: 0] == 1)
+    }
+
     @Test("Work read with refs listed before those of the work shown does not replace it")
     func olderReadDropped() async throws {
         let fixture = try await fixture()
