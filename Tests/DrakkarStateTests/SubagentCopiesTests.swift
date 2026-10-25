@@ -10,9 +10,9 @@ import Testing
 @Suite("Subagent copies", .serialized)
 @MainActor
 struct SubagentCopiesTests {
-    private static let session = "3a651bcb-7015-4a40-884c-756d61ef59d2"
+    static let session = "3a651bcb-7015-4a40-884c-756d61ef59d2"
 
-    private struct Fixture {
+    struct Fixture {
         let disk: DiskWorkspaces
         let project: ProjectStore
         let tab: TabModel
@@ -21,8 +21,8 @@ struct SubagentCopiesTests {
         let scripts: WorktreeHooks.Paths
     }
 
-    private func fixture() async throws -> Fixture {
-        let disk = try await DiskWorkspaces()
+    func fixture(runner: (any ProcessRunner)? = nil) async throws -> Fixture {
+        let disk = try await DiskWorkspaces(serviceRunner: runner)
         await disk.app.start(launchDirectory: nil)
         let project = await disk.open(disk.repo())
         let tab = project.addTab(in: project.main.path, kind: .shell, start: nil)
@@ -36,7 +36,7 @@ struct SubagentCopiesTests {
         return fixture
     }
 
-    private func send(
+    func send(
         _ fixture: Fixture,
         _ name: HookEvent.Name,
         session: String = session,
@@ -71,7 +71,7 @@ struct SubagentCopiesTests {
 
     /// Runs the hook as Claude Code does for the agent of `tab` in `folder` (the main checkout's by
     /// default) and returns the copy's path; `environment` in place of the tab's own.
-    private func makeCopy(
+    func makeCopy(
         _ fixture: Fixture,
         name: String,
         session: String = session,
@@ -112,17 +112,17 @@ struct SubagentCopiesTests {
         return path
     }
 
-    private func copy(_ fixture: Fixture, at path: String) -> WorkspaceModel? {
+    func copy(_ fixture: Fixture, at path: String) -> WorkspaceModel? {
         let key = PathKey.normalized(URL(filePath: path, directoryHint: .isDirectory))
         return fixture.project.agentWorktrees.values.joined().first { PathKey.normalized($0.path) == key }
     }
 
-    private func branchExists(_ fixture: Fixture, _ branch: String) async throws -> Bool {
+    func branchExists(_ fixture: Fixture, _ branch: String) async throws -> Bool {
         try await fixture.disk.git("branch", "--list", branch, in: fixture.disk.repo()) != ""
     }
 
     /// Waits until the store has no pending checks, so "kept" is a result and not a race.
-    private func settled(_ fixture: Fixture) async -> Bool {
+    func settled(_ fixture: Fixture) async -> Bool {
         await eventuallyOnDisk { fixture.project.subagentCheckTask == nil && fixture.project.refreshTask == nil }
     }
 

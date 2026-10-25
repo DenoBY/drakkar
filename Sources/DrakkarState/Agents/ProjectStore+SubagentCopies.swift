@@ -301,6 +301,13 @@ struct SubagentRunner: Hashable {
     var inBackground = false
 }
 
+/// The commits an agent's copy and its parent's branch were on when a refresh read the copy's work.
+struct CopyCommits: Hashable {
+    let head: String
+    /// The commit of the parent's branch, or its name when the refs did not give one.
+    let parentTip: String
+}
+
 extension AppStore {
     /// Returns whether the `claude` of `runner` still runs the subagent in a pane of Drakkar's.
     ///
@@ -507,6 +514,29 @@ extension ProjectStore {
         }
     }
 
+    /// Sends a subagent's copy a refresh just read to the removal check when it has no uncommitted files
+    /// or commits its parent lacks and it was not sent at these commits before: its parent's branch took its commits (a merge,
+    /// a fast-forward, a squash or a cherry-pick, by whoever), or its own commit or tree moved.
+    ///
+    /// Once per such move, so a refresh that finds nothing moved asks git nothing more. Its agent stopping,
+    /// a process exiting and its agent files being carried send it by themselves.
+    ///
+    /// - Parameters:
+    ///   - copy: An agent's copy whose work was just read; any other is left alone.
+    ///   - commits: The commits of the copy and of its parent's branch that work was read at.
+    func scheduleRemovalCheck(of copy: WorkspaceModel, at commits: CopyCommits) {
+        // Agent-file edits do not count: the check carries merged ones first.
+        let holdsWork = copy.uncommittedCount != 0 || (copy.commitsAhead != 0 && !copy.changesInParent)
+        guard !holdsWork else {
+            // A copy that holds work is sent again once it holds none, at whatever commits.
+            copy.removalCheckedAt = nil
+            return
+        }
+        guard copy.removalCheckedAt != commits else { return }
+        copy.removalCheckedAt = commits
+        scheduleSubagentCopyChecks(of: [copy])
+    }
+
     /// Takes the next pending copy that is still listed; `nil` when none is left.
     private func nextSubagentCheck() -> WorkspaceModel? {
         while let key = pendingSubagentChecks.popFirst() {
@@ -579,6 +609,14 @@ extension ProjectStore {
         Self.log.info("Removed a subagent's clean copy \(copy.path.path(percentEncoded: false), privacy: .private)")
         noteWorkspaceRemoved()
         await deleteBranch(of: marker, removedAt: head, parentRef: parentRef)
+        // The copy it was made in may have waited only for it (``holdsCopies(_:)``): the refresh that no
+        // longer lists it sends that one to the check again.
+        if let declared {
+            let key = PathKey.normalized(declared)
+            for outer in agentWorktrees.values.joined() where PathKey.normalized(outer.path) == key {
+                outer.removalCheckedAt = nil
+            }
+        }
         scheduleRefresh()
     }
 

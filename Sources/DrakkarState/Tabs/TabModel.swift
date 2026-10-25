@@ -294,6 +294,9 @@ package final class WorkspaceModel: Identifiable {
     /// The number of the refs read (``ProjectStore/refsReads``) the work shown above was read with: work
     /// read with older refs does not replace it.
     @ObservationIgnored var workRefsRead = 0
+    /// The commits of a subagent's copy and of its parent's branch when a refresh last sent it to the
+    /// removal check; `nil` while the copy holds work or before any.
+    @ObservationIgnored var removalCheckedAt: CopyCommits?
     /// True once a merge check saw the branch with commits its parent's branch lacked: its own work,
     /// so nothing ahead later means it was merged, even by a fast-forward.
     @ObservationIgnored private(set) var wasAhead = false
