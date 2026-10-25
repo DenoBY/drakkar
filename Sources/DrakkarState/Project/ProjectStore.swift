@@ -149,6 +149,8 @@ package final class ProjectStore: Identifiable {
     /// Subagents' copies to check for removal, by normalized path; one task checks them in turn.
     @ObservationIgnored var pendingSubagentChecks: Set<String> = []
     @ObservationIgnored var subagentCheckTask: Task<Void, Never>?
+    /// Checks the processes that keep copies busy, while any does, for having exited.
+    @ObservationIgnored var busyProcessWatch: Task<Void, Never>?
     /// True once the project closed: it checks no more copies.
     @ObservationIgnored private(set) var isClosed = false
     /// Copies whose agent files to check for a merge either way, by normalized path; one task checks them in turn.
@@ -477,6 +479,7 @@ package final class ProjectStore: Identifiable {
         mergeCheckTask?.cancel()
         subagentCheckTask?.cancel()
         agentFileCheckTask?.cancel()
+        busyProcessWatch?.cancel()
         repositoryRetry?.cancel()
         repositoryRetry = nil
         folderWatchTasks.values.forEach { $0.cancel() }
@@ -487,6 +490,7 @@ package final class ProjectStore: Identifiable {
         mergeCheckTask = nil
         subagentCheckTask = nil
         agentFileCheckTask = nil
+        busyProcessWatch = nil
         pendingMergeChecks = []
         pendingSubagentChecks = []
         pendingAgentFileChecks = []

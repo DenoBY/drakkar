@@ -163,6 +163,9 @@ package final class AppStore {
     /// How long after its first check a background shell may still turn out a server: servers bind within
     /// seconds, and a long check or a watcher is not checked for ever.
     @ObservationIgnored var serverBindWindow = Duration.seconds(60)
+    /// How often the processes that keep agents' copies and external worktrees busy are checked for
+    /// having exited (``ProjectStore/refreshBusy()``).
+    @ObservationIgnored var busyProcessCheckInterval = Duration.seconds(5)
     /// The agent panes whose background shells are being checked for servers.
     @ObservationIgnored var serverProbedPanes: Set<UUID> = []
 

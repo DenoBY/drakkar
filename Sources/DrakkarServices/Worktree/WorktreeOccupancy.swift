@@ -33,6 +33,12 @@ package protocol WorktreeOccupancy: Sendable {
     ///   - own: Which of Drakkar's processes count.
     /// - Returns: The reasons keyed by `worktree.path` as given; every worktree has an entry, empty when idle.
     func busyReasons(of worktrees: [ClassifiedWorktree], own: DrakkarProcesses) async -> [URL: [BusyReason]]
+
+    /// Returns which of `pids` still run.
+    ///
+    /// A process that keeps a worktree busy exits without telling anyone; asking for its pid is far
+    /// cheaper than another ``busyReasons(of:own:)``, which walks every process of the user.
+    func runningProcesses(among pids: Set<Int32>) async -> Set<Int32>
 }
 
 extension WorktreeOccupancy {
@@ -107,6 +113,10 @@ package struct SystemWorktreeOccupancy: WorktreeOccupancy {
             reasons[entry.worktree.path] = found
         }
         return reasons
+    }
+
+    package func runningProcesses(among pids: Set<Int32>) async -> Set<Int32> {
+        pids.filter(isAlive)
     }
 
     /// True when the `claude` with `pid` that took a lock runs in one of Drakkar's tabs.

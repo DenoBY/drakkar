@@ -78,4 +78,8 @@ nonisolated struct DemoOccupancy: WorktreeOccupancy {
             uniquingKeysWith: +
         )
     }
+
+    func runningProcesses(among pids: Set<Int32>) async -> Set<Int32> {
+        pids
+    }
 }

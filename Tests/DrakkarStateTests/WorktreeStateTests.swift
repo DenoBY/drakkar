@@ -273,6 +273,25 @@ struct BusyCopyTests {
         #expect(copies[0].uncommittedCount == 2)
         #expect(harness.occupancy.asked.withLock { $0 }.first?.contains(URL(filePath: "/elsewhere/other/")) == true)
     }
+
+    @Test("A copy kept working by a process stops working once that process exits, with no other check")
+    func exitedProcessFreesCopy() async {
+        let harness = Harness()
+        let copy = harness.addAgentCopy("agent-a", parent: harness.root)
+        harness.occupancy.reasons.withLock { $0[copy] = [.process(pid: 4242, name: "swiftpm-testing-helper")] }
+        harness.occupancy.alive.withLock { $0 = [4242] }
+        harness.store.busyProcessCheckInterval = .milliseconds(10)
+        let project = await harness.open()
+        let model = project.agentWorktrees(of: project.main)[0]
+        // The refresh that listed the copy checked it.
+        #expect(model.copyState == .working)
+
+        // Killed: nothing tells Drakkar but the process being gone.
+        harness.occupancy.reasons.withLock { $0[copy] = [] }
+        harness.occupancy.alive.withLock { $0 = [] }
+        #expect(await eventually { model.copyState != .working })
+        #expect(await eventually { project.busyProcessWatch == nil })
+    }
 }
 
 @Suite("Agent copy state")

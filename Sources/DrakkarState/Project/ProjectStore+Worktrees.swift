@@ -482,6 +482,40 @@ extension ProjectStore {
             copy.update(busy: busy, uncommitted: work.uncommitted, uniqueCommits: work.uniqueCommits)
             if copy.copyState != nil { copy.update(agentWork: work) }
         }
+        watchBusyProcesses()
+    }
+
+    /// Checks every ``AppStore/busyProcessCheckInterval`` whether the processes that keep copies busy
+    /// still run, and checks the copies again once one has exited, while any process keeps one busy.
+    ///
+    /// A process exits without telling anyone, such as a test an agent left stopped in its copy and the
+    /// user killed: its copy would say `working` until its row opened again.
+    private func watchBusyProcesses() {
+        guard busyProcessWatch == nil, !isClosed, !busyProcessIDs.isEmpty else { return }
+        busyProcessWatch = Task { [weak self] in
+            while let interval = self?.app?.busyProcessCheckInterval {
+                try? await Task.sleep(for: interval)
+                guard !Task.isCancelled, let self else { return }
+                let pids = busyProcessIDs
+                guard !pids.isEmpty else { break }
+                let running = await services.occupancy.runningProcesses(among: pids)
+                // Re-check after await: the project may have closed.
+                guard !Task.isCancelled else { return }
+                if !pids.isSubset(of: running) { await refreshBusy() }
+            }
+            self?.busyProcessWatch = nil
+        }
+    }
+
+    /// The pids of the processes that keep agents' copies and external worktrees busy, as last checked.
+    private var busyProcessIDs: Set<Int32> {
+        let checked = agentWorktrees.values.flatMap(\.self) + externalWorktrees
+        return Set(
+            checked.flatMap { $0.busyReasons ?? [] }.compactMap { reason in
+                guard case .process(let pid, _) = reason else { return nil }
+                return pid
+            }
+        )
     }
 
     /// Reads again what an agent's copy holds that its parent lacks, without what keeps it busy.
