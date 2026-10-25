@@ -515,7 +515,7 @@ extension ProjectStore {
     }
 
     /// Stop setup in a workspace row's menu: stops the running setup with its process group and returns
-    /// once it ended.
+    /// once its run ended; the processes got SIGTERM by then and may take a moment to exit.
     ///
     /// The workspace keeps what the setup did so far and shows the Setup stopped strip; an agent that
     /// waited for the setup does not start.

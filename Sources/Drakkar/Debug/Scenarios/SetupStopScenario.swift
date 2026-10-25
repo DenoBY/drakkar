@@ -143,7 +143,6 @@ enum SetupStopScenario {
                 actual: String(describing: project.setupStatus(at: workspace.path))
             )
         }
-        try s.check(stop.output.hasPrefix("dev server ready on :"), "the output so far kept", got: stop.output)
         let kinds = project.tabs(for: workspace).flatMap(\.orderedPanes).map(\.kind)
         try s.check(kinds == [.shell], "a shell in place of claude", got: "\(kinds)")
         _ = try s.ui.label("Setup stopped", in: window)

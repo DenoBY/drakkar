@@ -71,7 +71,7 @@ package struct MenuItem {
     /// Note on the right in mono, coloured: `origin/main`, `in workspace ring-buffer`.
     package var note: String?
     package var noteColor: RGBA = Theme.Color.textMuted
-    /// True when a long note gives way to the whole title, as Stop setup's command does; otherwise the
+    /// True when a long note gives way to the whole title, as Stop setup's command does; otherwise
     /// the title keeps only a few letters.
     package var keepsTitle = false
     /// A grey tag on the right, before the note: `claude` of a synced file Claude Code reads.

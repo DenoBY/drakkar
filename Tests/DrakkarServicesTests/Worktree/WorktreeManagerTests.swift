@@ -781,11 +781,11 @@ struct WorktreeManagerTests {
         #expect(FileManager.default.fileExists(atPath: created.workspace.path.path()))
     }
 
-    @Test("Cancelling during setup stops the command with its process group, keeps its output and the workspace")
+    @Test("Cancelling during setup stops the command with its process group and still returns the workspace")
     func setupCancelled() async throws {
         var project = try await project()
         // The child in the background stands for a dev server the shell started.
-        project.preferences.setupCommand = "echo ready; (sleep 2; touch late) & touch started; sleep 60"
+        project.preferences.setupCommand = "(sleep 2; touch late) & touch started; sleep 60"
         let (url, layout, preferences) = (project.url, project.layout, project.preferences)
         let reported = Mutex<String?>(nil)
         let report: @Sendable (String) -> Void = { command in reported.withLock { $0 = command } }
@@ -808,12 +808,32 @@ struct WorktreeManagerTests {
         let cancelled = ContinuousClock.now
         task.cancel()
         let created = try await task.value
-        #expect(created.setup == .cancelled(output: "ready\n"))
+        guard case .cancelled = created.setup else {
+            Issue.record("expected a cancelled setup, got \(String(describing: created.setup))")
+            return
+        }
         #expect(created.workspace.name == "ws-1")
         #expect(ContinuousClock.now - cancelled < .seconds(30))
         #expect(reported.withLock { $0 } == project.preferences.setupCommand)
         try await Task.sleep(for: .seconds(3))
         #expect(!FileManager.default.fileExists(atPath: folder.appending(path: "late").path()))
+    }
+
+    @Test("A setup stopped while it runs keeps what it printed until then")
+    func setupCancelledKeepsOutput() async throws {
+        var project = try await project()
+        project.preferences.setupCommand = "npm run dev"
+        let runner = EndlessSetupRunner(printing: "ready on :3000\n")
+        let running = GitWorktreeManager(git: TempRepository.client, runner: runner, shell: "/bin/sh")
+        let (url, layout, preferences) = (project.url, project.layout, project.preferences)
+        let task = Task {
+            try await running.create(WorkspaceOptions(), in: url, layout: layout, preferences: preferences, progress: nil)
+        }
+        for _ in 0..<600 where !runner.started.withLock({ $0 }) {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        task.cancel()
+        #expect(try await task.value.setup == .cancelled(output: "ready on :3000\n"))
     }
 
     @Test("Workspaces lists the main checkout first, then the worktrees")
@@ -1000,5 +1020,27 @@ struct WorktreeManagerTests {
         #expect(list.count == 1)
         let branches = try await TempRepository.client.refs(in: project.url).map(\.name)
         #expect(branches == ["main"])
+    }
+}
+
+/// Runs every command for real except the setup's script, which prints `output` and then runs until
+/// cancelled.
+private final class EndlessSetupRunner: ProcessRunner {
+    let output: String
+    /// True once the setup's script started.
+    let started = Mutex(false)
+
+    init(printing output: String) {
+        self.output = output
+    }
+
+    func stream(_ request: ProcessRequest) -> AsyncThrowingStream<ProcessEvent, any Error> {
+        guard request.script != nil else { return TempRepository.runner.stream(request) }
+        // Yielded before the setup reads the stream: it is buffered, so it reaches the setup even when
+        // the cancel comes first.
+        let (stream, continuation) = AsyncThrowingStream<ProcessEvent, any Error>.makeStream()
+        continuation.yield(.stdout(Data(output.utf8)))
+        started.withLock { $0 = true }
+        return stream
     }
 }

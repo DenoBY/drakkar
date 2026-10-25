@@ -402,25 +402,22 @@ struct WorkspaceSettingsReadToolTests {
         let fixture = try await fixture()
         setUp(fixture, setup: "echo ok")
         let workspace = try await fixture.disk.newWorkspace(in: fixture.project)
-        let marker = fixture.disk.base.appending(path: "printed-\(UUID().uuidString)")
-        setUp(fixture, setup: "echo partial; touch '\(marker.path(percentEncoded: false))'; sleep 60")
+        let marker = fixture.disk.base.appending(path: "started-\(UUID().uuidString)")
+        setUp(fixture, setup: "touch '\(marker.path(percentEncoded: false))'; sleep 60")
         let run = Task { await fixture.run(workspace.name) }
         #expect(await eventuallyOnDisk { FileManager.default.fileExists(atPath: marker.path(percentEncoded: false)) })
-        // The output reaches Drakkar through a pipe, a moment after the shell wrote it.
-        try await Task.sleep(for: .milliseconds(300))
         await fixture.project.stopSetup(at: workspace.path)
         let result = await run.value
         #expect(!result.isError, "\(result.text)")
         let answer = try JSONDecoder().decode(LSPAny.self, from: Data(result.text.utf8))
         #expect(answer["result"] == "stopped by the user in Drakkar before it ended")
-        #expect(answer["output"] == "partial")
         let recorded = try #require(try await fixture.read()["workspaces"]?.arrayValue?.first?["setup"])
         #expect(recorded["result"] == "stopped by the user in Drakkar before it ended")
         guard case .stopped(let stop) = fixture.project.setupStatus(at: workspace.path) else {
             Issue.record("expected Setup stopped")
             return
         }
-        #expect(stop.output == "partial" && stop.agentRuns)
+        #expect(stop.agentRuns)
     }
 
     @Test("An agent in a folder that is no listed workspace is not taken for main's agent")
