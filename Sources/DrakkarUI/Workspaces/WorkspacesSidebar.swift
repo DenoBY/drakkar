@@ -153,6 +153,9 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         mainRow.showUnseen(project.unseenEvent(ofRow: project.main))
         order.append(Slot(mainRow, mainRow.height, 0))
 
+        if isGit {
+            appendAgentCopies(of: project.main, madeBy: nil, project: project, into: &order)
+        }
         var shownTabRows = Set<UUID>()
         if project.listsTabRows(at: project.main.path) {
             for tab in mainTabs {
@@ -162,9 +165,6 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                     appendAgentCopies(of: project.main, madeBy: tab, project: project, into: &order)
                 }
             }
-        }
-        if isGit {
-            appendAgentCopies(of: project.main, madeBy: nil, project: project, into: &order)
         }
 
         noGit.isHidden = isGit || project.repository == .unknown
@@ -304,7 +304,8 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         return nil
     }
 
-    /// The row of a listed workspace with what stands under it: its actions, tabs and agents' copies.
+    /// The row of a listed workspace with what stands under it: its actions, the agents' copies whose
+    /// tab is closed, then its tabs with the copies of each.
     private func appendWorkspace(
         _ workspace: WorkspaceModel,
         depth: Int,
@@ -339,8 +340,8 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         if !isMissing, let actions = unlinkedActions(for: workspace, project: project) {
             order.append(actions)
         }
-        appendTabRows(of: workspace, project: project, into: &order, shown: &shown)
         appendAgentCopies(of: workspace, madeBy: nil, project: project, into: &order)
+        appendTabRows(of: workspace, project: project, into: &order, shown: &shown)
         for slot in order[under...] {
             (slot.view as? DepthIndented)?.depthIndent = indent
         }
