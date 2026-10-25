@@ -42,16 +42,16 @@ enum CheckoutRevisionScenario {
         } expect: {
             _ = try s.ui.requireDialog(title, in: window)
             try s.check(window.firstResponder is NSTextView, "the field focused", got: "\(s.ui.focus(in: window))")
-            let rows = try s.ui.checkoutRows(in: window)
+            let rows = try matches(in: window, s: s)
             try s.check(rows.map(\.name).starts(with: [tag, head]), "\(tag), then \(head)", got: names(rows))
             try s.check(rows.first?.isSelected == true, "\(tag) selected", got: names(rows))
         }
         await s.shot("checkout-window", of: window)
 
         try await s.step("Press the commit \(head)") {
-            try s.user.press(try s.ui.checkoutRow(head, in: window))
+            try s.user.press(try match(head, in: window, s: s))
         } expect: {
-            try s.check(try s.ui.checkoutRow(head, in: window).isSelected, "\(head) selected", got: "not selected")
+            try s.check(try match(head, in: window, s: s).isSelected, "\(head) selected", got: "not selected")
             let note = "Detached HEAD at \(head). To keep commits made there, use New branch…."
             try s.check(s.ui.showsText(note, in: window), "the note on \(head)", got: "another note")
         }
@@ -59,7 +59,7 @@ enum CheckoutRevisionScenario {
         try await s.step("Type release") {
             s.user.type("release", in: window)
         } expect: {
-            let rows = try s.ui.checkoutRows(in: window)
+            let rows = try matches(in: window, s: s)
             try ScenarioCheckFailure.requireEqual(rows.map(\.name), [tag], "the matches")
             try s.check(rows.first?.isSelected == true, "\(tag) selected", got: names(rows))
             try s.check(s.ui.showsText("1 match", in: window), "1 match", got: "another count")
@@ -76,32 +76,18 @@ enum CheckoutRevisionScenario {
         }
     }
 
+    /// The matches of the window, as VoiceOver reads them: a tag, a branch or a short hash.
+    private static func matches(in window: NSWindow, s: ScenarioContext) throws -> [AccessibleElement] {
+        let dialog = try s.ui.requireDialog(title, in: window)
+        return try s.found(s.ui.drawnRows(inListLabeled: "Matches", in: window, inside: dialog), "the matches")
+    }
+
+    private static func match(_ name: String, in window: NSWindow, s: ScenarioContext) throws -> AccessibleElement {
+        let dialog = try s.ui.requireDialog(title, in: window)
+        return try s.ui.drawnRow(name, inListLabeled: "Matches", in: window, inside: dialog)
+    }
+
     private static func names(_ rows: [AccessibleElement]) -> String {
         rows.map { $0.isSelected ? "[\($0.name)]" : $0.name }.joined(separator: " | ")
-    }
-}
-
-extension UIProbe {
-    /// The matches of Checkout tag or revision, as VoiceOver reads them: a tag, a branch or a short hash.
-    func checkoutRows(in window: NSWindow) throws(ScenarioCheckFailure) -> [AccessibleElement] {
-        let dialog = try requireDialog(CheckoutRevisionScenario.title, in: window)
-        let list = Self.subtree(dialog).first {
-            $0.accessibilityRole() == .list && $0.accessibilityLabel() == "Matches"
-        }
-        guard let list else { throw ScenarioCheckFailure(expected: "the list of matches", actual: summary(of: window)) }
-        return (list.accessibilityChildren() ?? []).map { AccessibleElement(object: $0 as AnyObject, depth: 0) }
-            .filter { $0.role == .button }
-    }
-
-    /// The match of Checkout tag or revision named `name`.
-    func checkoutRow(_ name: String, in window: NSWindow) throws(ScenarioCheckFailure) -> AccessibleElement {
-        let rows = try checkoutRows(in: window)
-        guard let row = rows.first(where: { $0.name == name }) else {
-            throw ScenarioCheckFailure(
-                expected: "a “\(name)” match",
-                actual: "matches: \(rows.map(\.name).joined(separator: " | "))"
-            )
-        }
-        return row
     }
 }

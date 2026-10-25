@@ -63,11 +63,11 @@ enum SessionsScenario {
         await s.shot("sessions", of: window)
 
         try await s.step("Click the “\(login.prompt)” row") {
-            try s.user.press(try s.ui.sessionRow(login.prompt, in: window))
+            try s.user.press(try s.ui.drawnRow(login.prompt, inListLabeled: "Sessions", in: window))
         } expect: {
-            let row = try s.ui.sessionRow(login.prompt, in: window)
+            let row = try s.ui.drawnRow(login.prompt, inListLabeled: "Sessions", in: window)
             try s.check(row.object.isAccessibilitySelected?() == true, "the row selected", got: "not selected")
-            let newest = try s.ui.sessionRow(cart.prompt, in: window)
+            let newest = try s.ui.drawnRow(cart.prompt, inListLabeled: "Sessions", in: window)
             try s.check(
                 newest.object.isAccessibilitySelected?() != true,
                 "the newest row no longer selected",
@@ -91,7 +91,7 @@ enum SessionsScenario {
         } expect: {
             try s.check(s.ui.transcript(in: window) == nil, "the transcript closed", got: "still on screen")
             _ = try s.ui.label("2 of 2", in: window)
-            let row = try s.ui.sessionRow(login.prompt, in: window)
+            let row = try s.ui.drawnRow(login.prompt, inListLabeled: "Sessions", in: window)
             try s.check(row.object.isAccessibilitySelected?() == true, "the row still selected", got: "not selected")
         }
 
@@ -176,20 +176,6 @@ extension UIProbe {
             throw ScenarioCheckFailure(expected: "a “\(title)” button", actual: summary(of: window))
         }
         return found
-    }
-
-    /// The row of the Sessions list titled `title`, as VoiceOver reads it.
-    func sessionRow(_ title: String, in window: NSWindow) throws(ScenarioCheckFailure) -> AccessibleElement {
-        let list = views(in: window).first { $0.accessibilityRole() == .list && $0.accessibilityLabel() == "Sessions" }
-        let rows = (list?.accessibilityChildren() ?? []).map { AccessibleElement(object: $0 as AnyObject, depth: 0) }
-            .filter { $0.role == .button }
-        guard let row = rows.first(where: { $0.name == title }) else {
-            throw ScenarioCheckFailure(
-                expected: "a “\(title)” row",
-                actual: list == nil ? "no Sessions list" : "rows: \(rows.map(\.name).joined(separator: " | "))"
-            )
-        }
-        return row
     }
 
     /// The transcript of the session on screen.

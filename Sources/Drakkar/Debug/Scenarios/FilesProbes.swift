@@ -68,13 +68,6 @@ extension UIProbe {
         views(in: window).compactMap { $0 as? FindInFilesPanel }.first
     }
 
-    /// The match rows of Find in files, as VoiceOver reads them: `src/checkout.py:3 · SHIPPING_FEE = 5`.
-    func findHits(in panel: FindInFilesPanel) -> [AccessibleElement] {
-        let list = Self.subtree(panel).first { $0.accessibilityRole() == .list && $0.accessibilityLabel() == "Matches" }
-        let rows = (list?.accessibilityChildren() ?? []).map { AccessibleElement(object: $0 as AnyObject, depth: 0) }
-        return rows.filter { $0.role == .button }
-    }
-
     /// The editor's text view in `window`, while a file is shown.
     func editorText(in window: NSWindow) throws(ScenarioCheckFailure) -> NSTextView {
         let found = views(in: window).compactMap { $0 as? NSTextView }.first { Self.isCodeView($0) }

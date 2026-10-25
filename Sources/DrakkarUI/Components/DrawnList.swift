@@ -8,18 +8,26 @@ struct DrawnListItem: Equatable {
     var height: CGFloat
     /// Space above the item.
     var gap: CGFloat = 0
-    /// The name VoiceOver reads for the row.
+    /// The name VoiceOver reads for the row, or the text of a heading.
     var label = ""
     var toolTip: String?
+    /// False for a row a click does not pick, such as a branch another copy holds.
+    var isEnabled = true
 
-    /// A row a click picks.
-    static func row(_ id: String, height: CGFloat, label: String, toolTip: String? = nil) -> DrawnListItem {
-        DrawnListItem(id: id, height: height, label: label, toolTip: toolTip)
+    /// A row a click picks, or one that is off and says why in `toolTip`.
+    static func row(
+        _ id: String,
+        height: CGFloat,
+        label: String,
+        toolTip: String? = nil,
+        isEnabled: Bool = true
+    ) -> DrawnListItem {
+        DrawnListItem(id: id, height: height, label: label, toolTip: toolTip, isEnabled: isEnabled)
     }
 
-    /// A heading between rows.
-    static func heading(height: CGFloat, gap: CGFloat = 0) -> DrawnListItem {
-        DrawnListItem(id: nil, height: height, gap: gap)
+    /// A heading between rows, which VoiceOver reads as text.
+    static func heading(_ text: String, height: CGFloat, gap: CGFloat = 0) -> DrawnListItem {
+        DrawnListItem(id: nil, height: height, gap: gap, label: text)
     }
 }
 
@@ -27,7 +35,8 @@ struct DrawnListItem: Equatable {
 ///
 /// Only the rows in view are drawn; another selection redraws two rows and moves the selected-row fill,
 /// a real ``Surface`` under the drawing. A click picks a row on mouse up, as ``ClickableSurface`` does,
-/// and leaves the keyboard where it was. To VoiceOver each row is a ``DrawnRowElement``.
+/// and leaves the keyboard where it was. To VoiceOver each row is a ``DrawnRowElement`` and each heading
+/// a text.
 final class DrawnList: NSView {
     /// Runs when a click or VoiceOver picks the row of that id.
     var onPick: ((String) -> Void)? {
@@ -38,6 +47,12 @@ final class DrawnList: NSView {
     var drawItem: ((Int, NSRect, Bool, NSView) -> Void)? {
         get { canvas.drawItem }
         set { canvas.drawItem = newValue }
+    }
+    /// What VoiceOver reads after the name of the row at an index, such as its other columns; asked only
+    /// when VoiceOver reads the list.
+    var itemValue: ((Int) -> String?)? {
+        get { canvas.itemValue }
+        set { canvas.itemValue = newValue }
     }
     private let scroll = ChromeScrollView()
     private let document = FlippedView()
@@ -61,8 +76,11 @@ final class DrawnList: NSView {
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
+        // Rows end before a legacy scroller, not under it.
+        scroll.tracksContentWidth = true
         scroll.documentView = document
         selection.isHidden = true
+        canvas.autoresizingMask = [.width, .height]
         document.addSubview(selection)
         document.addSubview(canvas)
         addSubview(scroll)
@@ -75,9 +93,6 @@ final class DrawnList: NSView {
     }
 
     override var isFlipped: Bool { true }
-
-    /// The height of every item and gap together.
-    var contentHeight: CGFloat { canvas.contentHeight }
 
     /// Shows `items` with the row `selectedID` selected.
     ///
@@ -109,7 +124,10 @@ final class DrawnList: NSView {
     }
 
     private func resizeDocument() {
-        let size = NSSize(width: scroll.frame.width, height: max(canvas.contentHeight, scroll.frame.height))
+        let size = NSSize(
+            width: scroll.contentSize.width,
+            height: max(canvas.contentHeight, scroll.contentSize.height)
+        )
         if document.frame.size != size { document.frame = NSRect(origin: .zero, size: size) }
         if canvas.frame.size != size { canvas.frame = NSRect(origin: .zero, size: size) }
         placeSelection(canvas.selectedRect)
@@ -126,9 +144,10 @@ final class DrawnList: NSView {
 }
 
 /// Draws the items of a ``DrawnList`` over its selected-row fill and stands in for them to VoiceOver.
-private final class DrawnListCanvas: NSView {
+private final class DrawnListCanvas: NSView, NSViewToolTipOwner {
     var onPick: ((String) -> Void)?
     var drawItem: ((Int, NSRect, Bool, NSView) -> Void)?
+    var itemValue: ((Int) -> String?)?
     var onSelectionRect: ((NSRect?) -> Void)?
     private let label: String
     private var items: [DrawnListItem] = []
@@ -138,8 +157,8 @@ private final class DrawnListCanvas: NSView {
     /// The row a mouse down landed on; mouse up there picks it.
     private var pressedIndex: Int?
     private(set) var contentHeight: CGFloat = 0
-    /// The rows to VoiceOver, kept while the items stay the same; `nil` until asked for.
-    private var rowElements: [(index: Int, element: DrawnRowElement)]?
+    /// The rows and headings to VoiceOver, kept while the items stay the same; `nil` until asked for.
+    private var elements: [(index: Int, element: NSAccessibilityElement)]?
 
     init(label: String) {
         self.label = label
@@ -172,29 +191,29 @@ private final class DrawnListCanvas: NSView {
             contentHeight = y
             pressedIndex = nil
             // Elements of the old rows would name and press other rows now: VoiceOver reads the list again.
-            rowElements = nil
+            elements = nil
             NSAccessibility.post(element: self, notification: .layoutChanged)
             self.selectedID = selectedID
             needsDisplay = true
             resetToolTips()
             window?.invalidateCursorRects(for: self)
+        } else if redraw {
+            self.selectedID = selectedID
+            // What a row reads after its name may have changed with its drawing.
+            elements = nil
+            NSAccessibility.post(element: self, notification: .layoutChanged)
+            needsDisplay = true
         } else if selectedID != self.selectedID {
             let wasSelected = self.selectedID.flatMap { indexByID[$0] }
             let isSelected = selectedID.flatMap { indexByID[$0] }
-            if let rowElements {
-                for (index, element) in rowElements where index == wasSelected || index == isSelected {
+            if let elements {
+                for (index, element) in elements where index == wasSelected || index == isSelected {
                     element.setAccessibilitySelected(index == isSelected)
                 }
             }
             self.selectedID = selectedID
-            if redraw {
-                needsDisplay = true
-            } else {
-                if let oldSelection { setNeedsDisplay(oldSelection) }
-                if let rect = selectedRect { setNeedsDisplay(rect) }
-            }
-        } else if redraw {
-            needsDisplay = true
+            if let oldSelection { setNeedsDisplay(oldSelection) }
+            if let rect = selectedRect { setNeedsDisplay(rect) }
         }
         onSelectionRect?(selectedRect)
     }
@@ -239,34 +258,51 @@ private final class DrawnListCanvas: NSView {
         super.setFrameSize(newSize)
         guard widthChanged else { return }
         resetToolTips()
-        if let rowElements {
-            for (index, element) in rowElements { element.setAccessibilityFrameInParentSpace(itemRect(index)) }
+        onSelectionRect?(selectedRect)
+        if let elements {
+            for (index, element) in elements { element.setAccessibilityFrameInParentSpace(itemRect(index)) }
         }
     }
 
+    // MARK: - Tooltips
+
     private func resetToolTips() {
         removeAllToolTips()
-        for (index, item) in items.enumerated() {
-            if let toolTip = item.toolTip { addToolTip(itemRect(index), owner: toolTip as NSString, userData: nil) }
+        for (index, item) in items.enumerated() where item.toolTip != nil {
+            addToolTip(itemRect(index), owner: self, userData: nil)
         }
+    }
+
+    func view(
+        _ view: NSView,
+        stringForToolTip tag: NSView.ToolTipTag,
+        point: NSPoint,
+        userData data: UnsafeMutableRawPointer?
+    ) -> String {
+        row(at: point).flatMap { items[$0].toolTip } ?? ""
     }
 
     // MARK: - Mouse
 
-    private func index(at point: NSPoint) -> Int? {
+    /// The row at `point`, off or not; `nil` over a heading or a gap.
+    private func row(at point: NSPoint) -> Int? {
         let range = indices(from: point.y, to: point.y + 1)
         return range.first { items[$0].id != nil && itemRect($0).contains(point) }
     }
 
     override func resetCursorRects() {
         let visible = visibleRect
-        for index in indices(from: visible.minY, to: visible.maxY) where items[index].id != nil {
+        for index in indices(from: visible.minY, to: visible.maxY) where isPickable(index) {
             addPointingHand(over: itemRect(index))
         }
     }
 
+    private func isPickable(_ index: Int) -> Bool {
+        items[index].id != nil && items[index].isEnabled
+    }
+
     override func mouseDown(with event: NSEvent) {
-        pressedIndex = index(at: convert(event.locationInWindow, from: nil))
+        pressedIndex = row(at: convert(event.locationInWindow, from: nil)).flatMap { isPickable($0) ? $0 : nil }
     }
 
     override func mouseUp(with event: NSEvent) {
@@ -285,21 +321,34 @@ private final class DrawnListCanvas: NSView {
 
     override func accessibilityLabel() -> String? { label }
 
-    /// A ``DrawnRowElement`` a row, named by its label, made when VoiceOver first asks.
+    /// A text a heading and a ``DrawnRowElement`` a row, made when VoiceOver first asks.
     override func accessibilityChildren() -> [Any]? {
-        if let rowElements { return rowElements.map(\.element) }
-        let made = items.indices.compactMap { index -> (index: Int, element: DrawnRowElement)? in
-            guard let id = items[index].id else { return nil }
+        if let elements { return elements.map(\.element) }
+        let made = items.indices.map { index -> (index: Int, element: NSAccessibilityElement) in
+            let item = items[index]
+            guard let id = item.id else { return (index, heading(index)) }
             let element = DrawnRowElement(
-                label: items[index].label,
+                label: item.label,
                 frame: itemRect(index),
                 parent: self,
-                isSelected: id == selectedID
+                isSelected: id == selectedID,
+                isEnabled: item.isEnabled,
+                value: itemValue?(index),
+                help: item.toolTip
             ) { [weak self] in self?.pick(id) ?? false }
             return (index, element)
         }
-        rowElements = made
+        elements = made
         return made.map(\.element)
+    }
+
+    private func heading(_ index: Int) -> NSAccessibilityElement {
+        let element = NSAccessibilityElement()
+        element.setAccessibilityRole(.staticText)
+        element.setAccessibilityLabel(items[index].label)
+        element.setAccessibilityParent(self)
+        element.setAccessibilityFrameInParentSpace(itemRect(index))
+        return element
     }
 
     /// Picks the row `id` as a click does; false when the list no longer shows it.

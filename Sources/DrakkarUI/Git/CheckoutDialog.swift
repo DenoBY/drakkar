@@ -87,6 +87,7 @@ private final class CheckoutBody: FlippedView, DialogBody, NSTextFieldDelegate {
             self?.painter.draw(index, in: rect, isSelected: isSelected, view: view)
         }
         list.onPick = { [weak self] id in self?.pick(id) }
+        list.itemValue = { [weak self] index in self?.painter.spokenValue(index) }
         empty.isHidden = true
         noteBar.dividers = [.top, .bottom]
         noteBar.addSubview(note)
@@ -280,9 +281,9 @@ private final class CheckoutRowPainter {
         items.reserveCapacity(lines.count)
         for (index, line) in lines.enumerated() {
             switch line {
-            case .group:
+            case .group(let title):
                 let gap = index > 0 ? CheckoutMetrics.groupGap : 0
-                items.append(.heading(height: CheckoutMetrics.groupRow, gap: gap))
+                items.append(.heading(title, height: CheckoutMetrics.groupRow, gap: gap))
             case .target(let target):
                 let busy = "Checked out in a workspace; open its tab instead"
                 items.append(
@@ -290,7 +291,8 @@ private final class CheckoutRowPainter {
                         target.id,
                         height: GitMetrics.fileRow,
                         label: target.name,
-                        toolTip: target.isAvailable ? nil : busy
+                        toolTip: target.isAvailable ? nil : busy,
+                        isEnabled: target.isAvailable
                     )
                 )
                 targets[target.id] = target
@@ -298,6 +300,13 @@ private final class CheckoutRowPainter {
         }
         self.items = items
         self.targets = targets
+    }
+
+    /// The subject and the hash, kind or date of the match at `index`, as VoiceOver reads them after its
+    /// name: `Fix the order total · local`.
+    func spokenValue(_ index: Int) -> String? {
+        guard case .target(let target) = lines[index] else { return nil }
+        return [target.subject, metaText(target)].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     func draw(_ index: Int, in rect: NSRect, isSelected: Bool, view: NSView) {

@@ -5,9 +5,28 @@ import AppKit
 nonisolated final class DrawnRowElement: NSAccessibilityElement {
     private let press: @MainActor () -> Bool
 
-    /// Creates the row; `frame` is in the list's coordinates.
+    /// Creates the row.
+    ///
+    /// - Parameters:
+    ///   - label: The name VoiceOver reads first.
+    ///   - frame: The row in the list's coordinates.
+    ///   - parent: The list.
+    ///   - isSelected: True for the selected row.
+    ///   - isEnabled: False for a row a click does not pick; a press then does nothing.
+    ///   - value: What VoiceOver reads after the name, such as the row's other columns.
+    ///   - help: Why the row is off, or what its name leaves out.
+    ///   - press: Selects the row as a click does; false once the list no longer shows it.
     @MainActor
-    init(label: String, frame: NSRect, parent: NSView, isSelected: Bool, press: @escaping @MainActor () -> Bool) {
+    init(
+        label: String,
+        frame: NSRect,
+        parent: NSView,
+        isSelected: Bool,
+        isEnabled: Bool = true,
+        value: String? = nil,
+        help: String? = nil,
+        press: @escaping @MainActor () -> Bool
+    ) {
         self.press = press
         super.init()
         setAccessibilityRole(.button)
@@ -15,11 +34,14 @@ nonisolated final class DrawnRowElement: NSAccessibilityElement {
         setAccessibilityParent(parent)
         setAccessibilityFrameInParentSpace(frame)
         setAccessibilitySelected(isSelected)
-        setAccessibilityEnabled(true)
+        setAccessibilityEnabled(isEnabled)
+        if let value { setAccessibilityValue(value) }
+        if let help { setAccessibilityHelp(help) }
     }
 
-    /// Selects the row as a click does; false once the list no longer shows it.
+    /// Selects the row as a click does; false once the list no longer shows it or the row is off.
     override func accessibilityPerformPress() -> Bool {
+        guard isAccessibilityEnabled() else { return false }
         // AppKit asks accessibility elements for their actions on the main thread.
         let press = press
         return MainActor.assumeIsolated { press() }

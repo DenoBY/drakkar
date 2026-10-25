@@ -214,7 +214,7 @@ enum FilesEditorScenario {
             s.user.type("SHIPPING_FEE", in: window)
         } expect: {
             let panel = try s.found(s.ui.findInFiles(in: window), "the Find in files panel")
-            let names = s.ui.findHits(in: panel).map(\.name)
+            let names = (s.ui.drawnRows(inListLabeled: "Matches", in: window, inside: panel) ?? []).map(\.name)
             try s.check(names.count == 3, "three matches", got: names.joined(separator: " | "))
             try s.check(names.contains(hitName), "the match “\(hitName)”", got: names.joined(separator: " | "))
             _ = try s.ui.label("3 matches in 2 files", in: window)
@@ -225,11 +225,10 @@ enum FilesEditorScenario {
 
         try await s.step("Click the match in \(checkout)") {
             let panel = try s.found(s.ui.findInFiles(in: window), "the Find in files panel")
-            let hit = try s.found(s.ui.findHits(in: panel).first { $0.name == hitName }, "the match")
-            try s.user.press(hit)
+            try s.user.press(try s.ui.drawnRow(hitName, inListLabeled: "Matches", in: window, inside: panel))
         } expect: {
             let panel = try s.found(s.ui.findInFiles(in: window), "the Find in files panel")
-            let hit = try s.found(s.ui.findHits(in: panel).first { $0.name == hitName }, "the match")
+            let hit = try s.ui.drawnRow(hitName, inListLabeled: "Matches", in: window, inside: panel)
             try s.check(hit.object.isAccessibilitySelected?() == true, "the match selected", got: "another one")
             try requireFieldFocused(in: window, s: s)
         }

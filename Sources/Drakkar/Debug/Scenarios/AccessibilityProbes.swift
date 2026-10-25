@@ -123,6 +123,46 @@ extension UIProbe {
         return button
     }
 
+    /// The rows of the drawn list VoiceOver calls `label`, as it reads them: the Sessions list, the matches
+    /// of Find in files or of Checkout tag or revision.
+    ///
+    /// - Parameters:
+    ///   - label: The list's accessibility label.
+    ///   - window: The window it is in.
+    ///   - container: The view to look in, such as a panel or a dialog; the whole window when `nil`.
+    /// - Returns: The rows top to bottom, `nil` while no such list is on screen.
+    func drawnRows(
+        inListLabeled label: String,
+        in window: NSWindow,
+        inside container: NSView? = nil
+    ) -> [AccessibleElement]? {
+        let list = views(in: window).first { view in
+            view.accessibilityRole() == .list && view.accessibilityLabel() == label
+                && container.map { view.isDescendant(of: $0) } != false
+        }
+        guard let list else { return nil }
+        return (list.accessibilityChildren() ?? []).map { AccessibleElement(object: $0 as AnyObject, depth: 0) }
+            .filter { $0.role == .button }
+    }
+
+    /// The row named `name` of the drawn list VoiceOver calls `label` (``drawnRows(inListLabeled:in:inside:)``),
+    /// or a failure listing the rows there are.
+    func drawnRow(
+        _ name: String,
+        inListLabeled label: String,
+        in window: NSWindow,
+        inside container: NSView? = nil
+    ) throws(ScenarioCheckFailure) -> AccessibleElement {
+        let rows = drawnRows(inListLabeled: label, in: window, inside: container)
+        guard let row = rows?.first(where: { $0.name == name }) else {
+            throw ScenarioCheckFailure(
+                expected: "a “\(name)” row in \(label)",
+                actual: rows.map { "rows: \($0.map(\.name).joined(separator: " | "))" } ?? "no \(label) list"
+            )
+        }
+        return row
+    }
+
     /// True when some element of `window` reads exactly `text`.
     func showsText(_ text: String, in window: NSWindow) -> Bool {
         accessibleElements(in: window).contains { $0.name == text }

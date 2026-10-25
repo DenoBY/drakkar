@@ -75,7 +75,71 @@ struct CheckoutListTests {
     }
 
     private func rowsOf(_ shown: Shown) -> [NSAccessibilityElement] {
+        elementsOf(shown).filter { $0.accessibilityRole() == .button }
+    }
+
+    private func elementsOf(_ shown: Shown) -> [NSAccessibilityElement] {
         (shown.canvas?.accessibilityChildren() ?? []).compactMap { $0 as? NSAccessibilityElement }
+    }
+
+    @Test("The group labels read as text; a match reads its subject and kind after its name")
+    func spokenText() async throws {
+        let shown = try await show()
+        defer { shown.project.remove() }
+        await shown.type("order-1")
+        let elements = elementsOf(shown)
+        #expect(elements.map { $0.accessibilityRole() } == [.staticText, .button])
+        #expect(elements.first?.accessibilityLabel() == "BRANCHES")
+        let value = elements.last?.accessibilityValue() as? String
+        #expect(value?.hasSuffix(" · local") == true)
+        #expect(value?.hasPrefix("Fix the order total") == true)
+    }
+
+    @Test("A row that is off reads as off, says why, takes no press or click and shows no hand")
+    func offRow() throws {
+        let list = DrawnList(label: "Rows")
+        list.frame = NSRect(x: 0, y: 0, width: 400, height: 200)
+        let window = Bench.window(with: list, size: list.frame.size)
+        var picks: [String] = []
+        list.onPick = { picks.append($0) }
+        list.drawItem = { _, _, _, _ in }
+        let why = "Checked out in a workspace; open its tab instead"
+        list.show(
+            [
+                .row("free", height: 28, label: "main"),
+                .row("held", height: 28, label: "fix", toolTip: why, isEnabled: false),
+            ],
+            selectedID: "free"
+        )
+        Bench.settle(window)
+        let canvas = try #require(list.subviews.first.flatMap { ($0 as? NSScrollView)?.documentView?.subviews.last })
+        let rows = (canvas.accessibilityChildren() ?? []).compactMap { $0 as? NSAccessibilityElement }
+        #expect(rows.map { $0.isAccessibilityEnabled() } == [true, false])
+        #expect(rows.last?.accessibilityHelp() == why)
+        #expect(rows.last?.accessibilityPerformPress() == false)
+        let owner = try #require(canvas as? NSViewToolTipOwner)
+        let tip = owner.view(canvas, stringForToolTip: 0, point: NSPoint(x: 20, y: 40), userData: nil)
+        #expect(tip == why)
+        #expect(owner.view(canvas, stringForToolTip: 0, point: NSPoint(x: 20, y: 10), userData: nil).isEmpty)
+        let point = canvas.convert(NSPoint(x: 20, y: 40), to: nil)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let event = try #require(
+                NSEvent.mouseEvent(
+                    with: type,
+                    location: point,
+                    modifierFlags: [],
+                    timestamp: 0,
+                    windowNumber: window.windowNumber,
+                    context: nil,
+                    eventNumber: 0,
+                    clickCount: 1,
+                    pressure: 1
+                )
+            )
+            if type == .leftMouseDown { canvas.mouseDown(with: event) } else { canvas.mouseUp(with: event) }
+        }
+        #expect(picks.isEmpty)
+        withExtendedLifetime(window) {}
     }
 
     @Test("Typing filters the matches; each match is a button named by its tag, branch or short hash")
@@ -167,7 +231,7 @@ struct CheckoutListTests {
         var drawn: [Int] = []
         list.drawItem = { index, _, _, _ in drawn.append(index) }
         let items =
-            [DrawnListItem.heading(height: 26)]
+            [DrawnListItem.heading("ROWS", height: 26)]
             + (0..<8).map { DrawnListItem.row("r\($0)", height: 28, label: "Row \($0)") }
         list.show(items, selectedID: "r0")
         Bench.settle(window)
