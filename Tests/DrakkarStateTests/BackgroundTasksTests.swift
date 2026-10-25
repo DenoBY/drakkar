@@ -140,6 +140,34 @@ struct BackgroundTasksTests {
         #expect(await eventually { agent.posted == ["Finished"] })
     }
 
+    @Test("Claude Code's watches of a published artifact are not background tasks; the agent is done")
+    func artifactWatchNotCounted() async throws {
+        let watches = """
+            [{"id":"s1","type":"monitor","status":"running","description":"live updates for artifact canvas (running)"},
+            {"id":"s2","type":"monitor","status":"running","description":"presence on artifact canvas"}]
+            """
+        #expect(try HookEvent(json: Data(Payload.stop(watches).utf8)).backgroundTasks == [:])
+
+        let agent = try await agent()
+        try agent.post(Payload.prompt())
+        try agent.post(Payload.stop(watches))
+        #expect(agent.pane.status == .done)
+        #expect(await eventually { agent.posted == ["Finished"] })
+    }
+
+    @Test("Next to artifact watches, an MCP monitor, a websocket monitor and a shell are counted")
+    func artifactWatchWithRealTasks() throws {
+        let tasks = """
+            [{"id":"s1","type":"monitor","status":"running","description":"live updates for artifact canvas (running)"},
+            {"id":"m1","type":"monitor","status":"running","description":"live updates for artifact canvas",
+            "server":"logs","tool":"tail"},
+            {"id":"s2","type":"monitor","status":"running","description":"deploy events"},
+            {"id":"b1","type":"shell","status":"running","description":"checks","command":"make"}]
+            """
+        let stop = try HookEvent(json: Data(Payload.stop(tasks).utf8))
+        #expect(stop.backgroundTasks == ["m1": .monitor, "s2": .monitor, "b1": .shell])
+    }
+
     @Test("The user's prompt while a shell runs forgets it; the next Stop's list brings it back")
     func userPromptForgets() async throws {
         let agent = try await agent()
