@@ -132,8 +132,7 @@ struct PaneSubagents: Equatable {
     }
 
     /// The commands of the running shells to check for servers at `now`, by id: not found to serve, and
-    /// first checked less than `window` ago or not yet; monitors are left out. A subagent's shells are
-    /// checked too.
+    /// first checked less than `window` ago or not yet; monitors are left out, a subagent's shells are not.
     func shellsToProbe(at now: ContinuousClock.Instant, within window: Duration) -> [String: String] {
         commands.filter { id, _ in
             tasks[id] == .shell && !monitors.contains(id) && !servers.contains(id)

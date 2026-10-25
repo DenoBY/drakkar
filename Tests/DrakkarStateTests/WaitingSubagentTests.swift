@@ -5,9 +5,11 @@ import Testing
 
 @testable import DrakkarState
 
-/// A background subagent that ends its turn while its own shell runs, as Claude Code 2.1.310 reports it:
-/// its `SubagentStop` still lists it, the main agent's next `Stop` lists only the shell, and the shell's
-/// end starts the subagent again. Such a subagent works, and so does one `SendMessage` brought back.
+/// Background subagents that wait for their own shells, and ones `SendMessage` brought back, as working.
+///
+/// As Claude Code 2.1.310 reports a subagent that ends its turn while its own shell runs: its `SubagentStop`
+/// still lists it, the main agent's next `Stop` lists only the shell, and the shell's end starts the
+/// subagent again.
 @MainActor
 @Suite("Waiting subagents")
 struct WaitingSubagentTests {
@@ -228,7 +230,7 @@ private enum Hook {
             + #""tool_response":{"status":"async_launched","agentId":"\#(id)","description":"Fix it"}}"#
     }
 
-    /// Subagent `agent`'s `PostToolUse` of a `Bash` call that runs `command` in the background as task `id`.
+    /// The `PostToolUse` of subagent `agent` for a `Bash` call that runs `command` in the background as task `id`.
     static func backgroundShell(by agent: String, id: String, command: String) -> String {
         #"{"hook_event_name":"PostToolUse",\#(common),"agent_id":"\#(agent)","agent_type":"general-purpose","#
             + #""tool_name":"Bash","tool_input":{"command":"\#(command)","run_in_background":true},"#
@@ -236,14 +238,14 @@ private enum Hook {
             + #""noOutputExpected":false,"backgroundTaskId":"\#(id)"},"tool_use_id":"toolu_2"}"#
     }
 
-    /// Subagent `agent`'s `PostToolUse` of a `Monitor` call that follows `command` as task `id`.
+    /// The `PostToolUse` of subagent `agent` for a `Monitor` call that follows `command` as task `id`.
     static func monitor(by agent: String, id: String, command: String) -> String {
         #"{"hook_event_name":"PostToolUse",\#(common),"agent_id":"\#(agent)","agent_type":"general-purpose","#
             + #""tool_name":"Monitor","tool_input":{"command":"\#(command)","description":"log"},"#
             + #""tool_response":{"taskId":"\#(id)","timeoutMs":0,"persistent":true},"tool_use_id":"toolu_3"}"#
     }
 
-    /// The main agent's `PostToolUse` of the `Agent` call that returned subagent `id`'s answer.
+    /// The main agent's `PostToolUse` of the `Agent` call that returned the answer of subagent `id`.
     static func answered(_ id: String) -> String {
         #"{"hook_event_name":"PostToolUse",\#(common),"tool_name":"Agent","tool_input":{"prompt":"Fix it"},"#
             + #""tool_response":{"status":"completed","agentId":"\#(id)","content":[]}}"#
