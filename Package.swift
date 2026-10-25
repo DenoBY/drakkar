@@ -138,7 +138,11 @@ let package = Package(
             dependencies: ["DrakkarCore", "DrakkarTerminal"],
             swiftSettings: mainActor
         ),
-        .testTarget(name: "DrakkarUITests", dependencies: ["DrakkarCore", "DrakkarUI"], swiftSettings: mainActor),
+        .testTarget(
+            name: "DrakkarUITests",
+            dependencies: ["DrakkarCore", "DrakkarServices", "DrakkarState", "DrakkarTerminal", "DrakkarUI"],
+            swiftSettings: mainActor
+        ),
     ] + grammarTargets,
     swiftLanguageModes: [.v6]
 )
