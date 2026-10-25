@@ -445,6 +445,63 @@ struct WorkspaceSettingsTests {
         #expect(Set(harness.worktrees.setupRuns.withLock { $0 }) == [first.path, second.path])
         #expect(project.tab(for: second)?.agentPane != nil)
     }
+
+    @Test("Run on the question Run setup now asked starts no setup in a workspace whose removal began meanwhile")
+    func approvedWhileRemoved() async throws {
+        let harness = Harness(root: try repositoryFolder(config: #"{"setup": "make up"}"#))
+        let project = await harness.open()
+        let commands = try #require(project.workspaceSettings().repositoryCommands)
+        harness.worktrees.createSetup.withLock { $0 = .needsApproval(command: "make up", commands: commands) }
+        await project.newWorkspace(agent: .claude)
+        let workspace = try #require(project.workspaces.first)
+        project.skipSetup()
+        await project.runSkippedSetup(in: workspace.path)
+        let question = try #require(project.setupApproval)
+        // A setup waiting for the answer does not hold a Delete back.
+        #expect(!project.runsCommand(at: workspace.path))
+        project.removingWorktrees.insert(PathKey.normalized(workspace.path))
+
+        await project.approveSetup(hash: question.hash)
+        #expect(harness.worktrees.setupRuns.withLock { $0 }.isEmpty)
+        #expect(project.runningSetup(at: workspace.path) == nil && project.setupTasks.isEmpty)
+        #expect(project.setupApprovals.isEmpty)
+    }
+
+    @Test("Run on the question Run setup now asked starts no second setup where one started meanwhile")
+    func approvedWhileRunning() async throws {
+        let harness = Harness()
+        let project = await harness.open()
+        project.updatePreferences { entry in
+            entry.pendingCommands = PendingWorkspaceCommands(by: .agent(.claude), setup: "make up", teardown: nil)
+        }
+        let commands = try #require(project.workspaceSettings().approvable)
+        harness.worktrees.createSetup.withLock {
+            $0 = .needsApproval(command: "make up", commands: commands, origin: .agent(.claude))
+        }
+        await project.newWorkspace(agent: .claude)
+        let workspace = try #require(project.workspaces.first)
+        project.skipSetup()
+        await project.runSkippedSetup(in: workspace.path)
+        let question = try #require(project.setupApproval)
+
+        // Done makes the setup the user's own: Run setup now runs it at once while the question stays open.
+        project.updatePreferences { entry in
+            entry.pendingCommands = nil
+            entry.setupCommand = "make mine"
+        }
+        harness.worktrees.setupRunsUntilStopped.withLock { $0 = ("make mine", "") }
+        let running = Task { await project.runSkippedSetup(in: workspace.path) }
+        #expect(await eventually { !harness.worktrees.setupRuns.withLock { $0 }.isEmpty })
+        // A second setup, were one to start, ends at once rather than holding the test.
+        harness.worktrees.setupRunsUntilStopped.withLock { $0 = nil }
+
+        await project.approveSetup(hash: question.hash)
+        #expect(harness.worktrees.setupRuns.withLock { $0 } == [workspace.path])
+        #expect(project.runningSetup(at: workspace.path) == "make mine")
+        #expect(project.setupApprovals.isEmpty)
+        running.cancel()
+        await running.value
+    }
 }
 
 @Suite("Quit with agents' copies")

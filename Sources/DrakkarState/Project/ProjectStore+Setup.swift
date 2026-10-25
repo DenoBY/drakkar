@@ -358,6 +358,24 @@ extension ProjectStore {
         runningSetups[PathKey.normalized(path)]
     }
 
+    /// Shows the setup running in the workspace at `path` when it may start there now.
+    ///
+    /// Every start of a setup in a listed workspace goes through here before it awaits anything: from
+    /// then on a second start and a Delete of the workspace are refused, and one refused here runs
+    /// nothing. A strip still showing a run that ended asking "Run this setup?" does not refuse the answer.
+    ///
+    /// - Returns: False, with nothing shown, when the workspace is not listed, is being created or
+    ///   removed, or a setup or full setup runs there.
+    func markSetupRunning(at path: URL) -> Bool {
+        let key = PathKey.normalized(path)
+        guard let workspace = workspaces.first(where: { PathKey.normalized($0.path) == key }),
+            !isBeingCreated(workspace), !removingWorktrees.contains(key),
+            runningSetups[key] == nil, runningFullSetups[key] == nil
+        else { return false }
+        runningSetups[key] = Self.firstCommand(of: workspaceSettings().setup)
+        return true
+    }
+
     /// True while a setup, full setup or teardown runs in the workspace at `path`, one of its strips
     /// runs one, a removal of it is under way or it is still being created.
     func runsCommand(at path: URL) -> Bool {
@@ -480,6 +498,7 @@ extension ProjectStore {
             )
             return
         }
+        guard markSetupRunning(at: path) else { return }
         skipped.isRunning = true
         setSetupStatus(isReady ? .setupReady(skipped) : .skipped(skipped), at: path)
         await runSetup(in: path, agent: agent, agentRuns: true)
@@ -496,7 +515,9 @@ extension ProjectStore {
         default:
             break
         }
-        guard let failure = currentFailure(at: path), !runsCommand(at: path) else { return }
+        guard let failure = currentFailure(at: path), !runsCommand(at: path), markSetupRunning(at: path) else {
+            return
+        }
         markRunningAgain(failure, at: path)
         await runSetup(in: path, agent: failure.agent, agentRuns: failure.agentRuns)
     }
@@ -510,12 +531,10 @@ extension ProjectStore {
     /// Only if the scripts of `.drakkar/` change between the check and the run does "Run this setup?"
     /// ask the user, as on any run.
     ///
-    /// - Returns: The setup's task, whose value is the run, `nil` when the project has no setup or the
-    ///   workspace went meanwhile.
+    /// - Returns: The setup's task, whose value is the run, `nil` when the project has no setup, the
+    ///   workspace went meanwhile or it may not start there now (``markSetupRunning(at:)``).
     func startSetupAgain(in path: URL) -> Task<WorkspaceCommandRun?, Never> {
-        let key = PathKey.normalized(path)
-        guard workspaces.contains(where: { PathKey.normalized($0.path) == key }) else { return Task { nil } }
-        runningSetups[key] = Self.firstCommand(of: workspaceSettings().setup)
+        guard markSetupRunning(at: path) else { return Task { nil } }
         var agent = workspace(at: path)?.lastAgent ?? .claude
         var agentRuns = true
         switch setupStatus(at: path) {
