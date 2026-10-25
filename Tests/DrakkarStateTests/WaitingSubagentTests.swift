@@ -95,6 +95,51 @@ struct WaitingSubagentTests {
         try agent.post(Hook.stop("[]"))
         #expect(agent.pane.status == .done)
     }
+
+    @Test(
+        "A subagent waiting for its own shell may work in its copy past the Stop without it; done, it is free until resumed"
+    )
+    func copyWorksWhileSubagentAwaits() throws {
+        let marker = DrakkarWorktreeMarker(
+            id: UUID(),
+            projectRoot: "/tmp/shop",
+            name: "agent-a1",
+            branch: "drakkar/agent-a1",
+            base: "abc",
+            createdBy: .subagent,
+            agentName: "agent-a1",
+            sessionID: Self.session,
+            paneID: "pane-1"
+        )
+        let path = URL(filePath: "/tmp/shop-agents/agent-a1", directoryHint: .isDirectory)
+        var activity = SubagentActivity()
+        let record = { (json: String) in activity.record(try HookEvent(json: Data(json.utf8), agentID: "pane-1")) }
+        let mayWork = { activity.mayWork(in: marker, at: path, liveSessions: [Self.session]) }
+        let shell = Hook.shell("b1", "Scripts/check.sh")
+
+        try record(Hook.subagentStart("a1"))
+        try record(Hook.launched("a1"))
+        try record(Hook.backgroundShell(by: "a1", id: "b1", command: "Scripts/check.sh"))
+        try record(Hook.subagentStop("a1", tasks: "[\(Hook.subagent("a1")),\(shell)]"))
+        try record(Hook.wakeUp("a1"))
+        try record(Hook.stop("[\(shell)]"))
+        #expect(mayWork())
+
+        try record(Hook.subagentStart("a1"))
+        try record(Hook.subagentStop("a1", tasks: "[\(Hook.subagent("a1"))]"))
+        try record(Hook.wakeUp("a1"))
+        try record(Hook.stop("[]"))
+        #expect(!mayWork())
+
+        // SendMessage brings it back.
+        try record(Hook.subagentStart("a1"))
+        #expect(mayWork())
+        try record(Hook.stop("[\(Hook.subagent("a1"))]"))
+        #expect(mayWork())
+        try record(Hook.subagentStop("a1", tasks: "[\(Hook.subagent("a1"))]"))
+        try record(Hook.stop("[]"))
+        #expect(!mayWork())
+    }
 }
 
 /// Hook inputs as Claude Code 2.1.310 writes them.
