@@ -48,4 +48,47 @@ struct RunSetupIntroTests {
                 == "These commands come from .drakkar/workspace.json in the repository, not from you."
         )
     }
+
+    @Test("A full setup is named between the setup and the teardown, for a workspace and for a batch")
+    func namesFullSetup() {
+        let commands = WorkspaceCommands(setup: "make up", teardown: "make down", fullSetup: "make full")
+        let approval = SetupApproval(workspace: Self.workspace, command: "make up", commands: commands, agent: .claude)
+        #expect(
+            RunSetupDialog.runsText(for: approval, in: "ws-4")
+                == " Drakkar runs them in ws-4 before claude starts, the full setup only when you or claude ask,"
+                + " and the teardown before Delete."
+        )
+        #expect(
+            RunSetupDialog.runsText(for: approval, in: nil)
+                == " Drakkar runs them in each new workspace before its claude starts, the full setup only when you"
+                + " or claude ask, and the teardown before Delete."
+        )
+        let light = SetupApproval(workspace: Self.workspace, command: "make up", commands: Self.commands, agent: .claude)
+        #expect(
+            RunSetupDialog.runsText(for: light, in: "ws-4")
+                == " Drakkar runs them in ws-4 before claude starts, and the teardown before Delete."
+        )
+    }
+
+    @Test("Run full setup's question says the full setup runs now, and names the setup only when there is one")
+    func fullSetupQuestion() {
+        var approval = SetupApproval(
+            workspace: Self.workspace,
+            command: "make full",
+            commands: WorkspaceCommands(setup: "make up", teardown: nil, fullSetup: "make full"),
+            agent: .claude,
+            startsAgent: false,
+            runs: .fullSetup
+        )
+        #expect(
+            RunSetupDialog.runsText(for: approval, in: "ws-4")
+                == " Drakkar runs the full setup in ws-4 now, while claude runs, the setup before claude starts,"
+                + " and the teardown before Delete."
+        )
+        approval.commands.setup = nil
+        #expect(
+            RunSetupDialog.runsText(for: approval, in: "ws-4")
+                == " Drakkar runs the full setup in ws-4 now, while claude runs, and the teardown before Delete."
+        )
+    }
 }

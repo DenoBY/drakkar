@@ -35,7 +35,7 @@ struct WorkspaceCopyRow: Identifiable, Hashable {
     static func key(_ pattern: String) -> String { WorkspaceCopyList.normalizedPath(pattern) }
 }
 
-/// What the Workspace settings sheet edits: the project's setup, teardown and copy list.
+/// What the Workspace settings sheet edits: the project's setup, full setup, teardown and copy list.
 ///
 /// Stored in This Mac: Drakkar's own settings, saved by Done. Stored in Project:
 /// `.drakkar/workspace.json`, shown, not edited; only Committed / Kept local changes there. This Mac →
@@ -83,6 +83,11 @@ final class WorkspaceSettingsForm {
         set { draft.teardown = newValue }
     }
 
+    var fullSetup: String {
+        get { draft.fullSetup }
+        set { draft.fullSetup = newValue }
+    }
+
     /// True when the settings come from `.drakkar/workspace.json` and are read-only here.
     var isFromRepository: Bool { draft.isFromRepository }
 
@@ -96,7 +101,7 @@ final class WorkspaceSettingsForm {
     /// True when the copy list can be changed here.
     var canEditCopy: Bool { !isReadOnly && !snapshot.copyFromRepository }
 
-    /// True while setup or teardown is edited: Done makes the edited one the user's own, and Allow waits.
+    /// True while a command is edited: Done makes the edited one the user's own, and Allow waits.
     var areCommandsEdited: Bool { draft.areCommandsEdited }
 
     /// The lines of the copy list as shown (``copyRows(lines:removedPresets:disk:carriesDrakkarFolder:order:)``).
@@ -293,7 +298,7 @@ final class WorkspaceSettingsForm {
         guard
             project.saveWorkspaceSettings(
                 setup: setup,
-                fullSetup: draft.fullSetup,
+                fullSetup: fullSetup,
                 teardown: teardown,
                 list: draft.list,
                 shown: draft.snapshot

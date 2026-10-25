@@ -10,8 +10,8 @@ package enum BusyReason: Sendable, Hashable {
     case claudeLock(alive: Bool)
     /// A lock somebody else took, with its reason.
     case foreignLock(reason: String)
-    /// A workspace setup Drakkar runs there, by its first line; Delete stops it first.
-    case setup(command: String)
+    /// A workspace setup or full setup (`isFull`) Drakkar runs there, by its first line; Delete stops it first.
+    case setup(command: String, isFull: Bool = false)
 
     /// True when removing the worktree needs the user's say-so; a dead Claude lock does not.
     package var needsConfirmation: Bool {

@@ -18,7 +18,7 @@ enum WorkspaceSettingsMetrics {
     static let sharingHeight: CGFloat = 26
     static let fieldInsets = EdgeInsets(top: 7, leading: 10, bottom: 7, trailing: 10)
     static let fieldLine: CGFloat = 19
-    /// Setup and teardown start one line tall and grow with their text.
+    /// Setup, full setup and teardown start one line tall and grow with their text.
     static let fieldMinHeight: CGFloat = 28
     static let copyRowHeight: CGFloat = 28
     static let copyRowInsets = EdgeInsets(top: 0, leading: 10, bottom: 0, trailing: 8)
@@ -44,7 +44,7 @@ enum WorkspaceSettingsMetrics {
     static let teardownMenuWidth: CGFloat = 220
 }
 
-/// The Workspace settings card: where the settings are stored, setup, teardown, files to copy.
+/// The Workspace settings card: where the settings are stored, setup, full setup, teardown, files to copy.
 struct WorkspaceSettingsView: View {
     @Bindable var form: WorkspaceSettingsForm
     /// The body scrolls inside a card shorter than its content.
@@ -107,6 +107,12 @@ struct WorkspaceSettingsView: View {
                 )
                 portsNote
             }
+            field(
+                "Full setup",
+                note: "runs only when you or claude ask: real data, full stack",
+                text: $form.fullSetup,
+                placeholder: "bash .drakkar/db-from-main.sh"
+            )
             field(
                 "Teardown",
                 note: "runs when a deleted workspace is erased",
@@ -231,8 +237,8 @@ struct WorkspaceSettingsView: View {
     }
 
     /// `Waiting for Allow` over Setup, `Moved from .drakkar/workspace.json · waiting for Allow` when
-    /// every command that waits moved from the file, while either command waits: one Allow for the
-    /// pair, as "Run this setup?" asks about both.
+    /// every command that waits moved from the file, while any command waits: one Allow for all of
+    /// them, as "Run this setup?" asks about all.
     static func pendingText(_ pending: WorkspaceCommandsAwaitingAllow) -> String {
         switch pending.by {
         case .agent: "Waiting for Allow"
@@ -269,7 +275,8 @@ struct WorkspaceSettingsView: View {
         .foregroundStyle(Theme.Color.textMuted.color)
     }
 
-    private func field(_ label: String, note: String, text: Binding<String>) -> some View {
+    /// - Parameter placeholder: An example shown in the empty field while it can be edited.
+    private func field(_ label: String, note: String, text: Binding<String>, placeholder: String? = nil) -> some View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.s6) {
             header(label, note: note)
             Group {
@@ -284,6 +291,14 @@ struct WorkspaceSettingsView: View {
                         .scrollDisabled(true)
                         .padding(.horizontal, WorkspaceSettingsMetrics.fieldInsets.leading - DesignTokens.Space.s4)
                         .padding(.vertical, WorkspaceSettingsMetrics.fieldInsets.top)
+                        .overlay(alignment: .topLeading) {
+                            if let placeholder, text.wrappedValue.isEmpty {
+                                Text(placeholder)
+                                    .foregroundStyle(Theme.Color.textFaint.color)
+                                    .padding(WorkspaceSettingsMetrics.fieldInsets)
+                                    .allowsHitTesting(false)
+                            }
+                        }
                 }
             }
             .font(fonts.mono)
@@ -596,7 +611,7 @@ struct WorkspaceSettingsView: View {
         let base = Text("$DRAKKAR_PORT_BASE").font(mono).foregroundStyle(Theme.Color.textBody.color)
         // Ports come from the workspace's block (the line under Setup), not from its number.
         return Text(
-            "Setup and teardown get \(name) (ws-4), \(index) (4) and \(key) (ws_4) for database names; ports come from \(base)."
+            "Setup, full setup and teardown get \(name) (ws-4), \(index) (4) and \(key) (ws_4) for database names; ports come from \(base)."
         )
         .font(fonts.small)
         .foregroundStyle(Theme.Color.textMuted.color)

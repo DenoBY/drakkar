@@ -243,10 +243,10 @@ package final class PaneView: Surface {
                 guard let self, let project = self.project else { return }
                 self.hooks.openWorkspaceSettings?(project)
             },
-            showOutput: { [weak self] failure in
+            showOutput: { [weak self] failure, command in
                 guard let self, let window = self.window, let project = self.project, let path = path() else { return }
                 let name = project.workspace(at: path)?.name ?? path.lastPathComponent
-                RunSetupDialog.output(failure, workspace: name).show(in: window)
+                RunSetupDialog.output(failure, of: command, workspace: name).show(in: window)
             },
             dismiss: { [weak self] in
                 guard let path = path() else { return }

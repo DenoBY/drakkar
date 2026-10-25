@@ -466,6 +466,9 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         // The user's own stop, not an error; running again it reads "setting up · …".
         case .stopped(let stop) where !stop.isRunning:
             content.note = "setup stopped"
+        // Its agent's "needs you" comes first; running again it reads "full setup…".
+        case .fullSetupFailed(let failure) where !failure.isRunning && status != .needsYou:
+            content.noteColor = Theme.Color.statusError
         default:
             break
         }
@@ -747,23 +750,41 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         return item
     }
 
+    /// Run full setup, disabled with the reason on the right while it cannot run; none without a full
+    /// setup or while it runs.
+    private static func fullSetupItems(for path: URL, in project: ProjectStore) -> [MenuEntry] {
+        guard project.workspaceSettings().fullSetup != nil, !project.runsFullSetup(at: path) else { return [] }
+        var item = MenuItem("Run full setup", icon: .update) { [weak project] in
+            guard let project else { return }
+            Task { await project.runFullSetup(in: path) }
+        }
+        if let block = project.fullSetupBlock(at: path) {
+            item.isEnabled = false
+            item.note = block.reason
+        }
+        return [.item(item)]
+    }
+
     private func showMenu(for workspace: WorkspaceModel, at point: NSPoint) {
         guard let window, let project else { return }
         let hooks = self.hooks
         let mergeInto = project.mergeTarget(of: workspace).name
         let path = workspace.path
+        let stopTitle =
+            project.runningSetup(at: path) != nil ? "Stop setup" : project.runsFullSetup(at: path) ? "Stop full setup" : nil
         let stopSetup: [MenuEntry] =
-            project.runningSetup(at: path) == nil
-            ? []
-            : [
-                .item(
-                    MenuItem("Stop setup", icon: .close) { [weak project] in
-                        guard let project else { return }
-                        Task { await project.stopSetup(at: path) }
-                    }
-                ),
-                .divider,
-            ]
+            stopTitle.map { title in
+                [
+                    .item(
+                        MenuItem(title, icon: .close) { [weak project] in
+                            guard let project else { return }
+                            Task { await project.stopSetup(at: path) }
+                        }
+                    ),
+                    .divider,
+                ]
+            } ?? []
+        let fullSetup = Self.fullSetupItems(for: path, in: project)
         let entries: [MenuEntry] =
             stopSetup + [
                 .item(
@@ -778,6 +799,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                         hooks.review?(project, workspace)
                     }
                 ),
+            ] + fullSetup + [
                 .item(
                     Self.finishItem(
                         MenuItem("Merge into \(mergeInto)…", icon: .merge) { [weak project, weak workspace] in
@@ -828,8 +850,9 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                     }()
                 ),
             ]
-        // Room for a reason on the right of "Push and create PR…".
-        let blocked = workspace.mergeBlock != nil || workspace.pushBlock != nil
+        // Room for a reason on the right of "Push and create PR…" or "Run full setup".
+        let fullSetupBlocked = !fullSetup.isEmpty && project.fullSetupBlock(at: path) != nil
+        let blocked = workspace.mergeBlock != nil || workspace.pushBlock != nil || fullSetupBlocked
         let menu = PopupMenu(entries, width: Metrics.rowMenuWidth + (blocked ? 110 : 0))
         menu.show(in: window, anchor: nil, placement: .at(point))
     }

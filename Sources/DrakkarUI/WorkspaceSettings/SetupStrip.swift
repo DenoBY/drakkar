@@ -23,14 +23,15 @@ struct SetupStripActions {
     var runAgain: () -> Void
     var startAnyway: () -> Void
     var editSettings: () -> Void
-    var showOutput: (SetupFailure) -> Void
+    /// Shows what the setup or the full setup printed.
+    var showOutput: (SetupFailure, PendingWorkspaceCommands.Command) -> Void
     var dismiss: () -> Void
     var askClaude: () -> Void
     var dontShowAgain: () -> Void
 }
 
-/// The strip under a workspace's first pane after its setup was skipped, failed or stopped, or while
-/// `.env` points at main's database.
+/// The strip under a workspace's first pane after its setup was skipped, failed or stopped, after its
+/// full setup failed or was stopped, or while `.env` points at main's database.
 final class SetupStrip: Surface {
     static let height = SetupStripMetrics.height
 
@@ -57,8 +58,8 @@ final class SetupStrip: Surface {
         runSkipped.onPress = { [weak self] in self?.actions?.runSkipped() }
         close.onPress = { [weak self] in self?.actions?.dismiss() }
         showOutput.onPress = { [weak self] in
-            guard let self, let failure = self.status.flatMap(Self.failure(in:)) else { return }
-            self.actions?.showOutput(failure)
+            guard let self, let status = self.status, let failure = Self.failure(in: status) else { return }
+            self.actions?.showOutput(failure, Self.command(of: status))
         }
         edit.onPress = { [weak self] in self?.actions?.editSettings() }
         startAnyway.onPress = { [weak self] in self?.actions?.startAnyway() }
@@ -141,12 +142,20 @@ final class SetupStrip: Surface {
         needsLayout = true
     }
 
-    /// The setup a Setup failed or Setup stopped strip shows, `nil` for the other strips.
+    /// The run a Setup or Full setup failed or stopped strip shows, `nil` for the other strips.
     private static func failure(in status: WorkspaceSetupStatus) -> SetupFailure? {
         switch status {
         case .failed(let failure), .stopped(let failure), .fullSetupFailed(let failure), .fullSetupStopped(let failure):
             failure
         default: nil
+        }
+    }
+
+    /// The command a strip is about: the full setup on the Full setup strips, the setup on the others.
+    private static func command(of status: WorkspaceSetupStatus) -> PendingWorkspaceCommands.Command {
+        switch status {
+        case .fullSetupFailed, .fullSetupStopped: .fullSetup
+        default: .setup
         }
     }
 

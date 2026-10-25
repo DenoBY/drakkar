@@ -231,7 +231,11 @@ final class DeleteDialog {
             case .drakkarTab:
                 text.add(name, mono, Theme.Color.textPrimary)
                     .add(" is open in a tab — Delete anyway? Its programs stop first.", font, Theme.Color.textBody)
-            case .setup(let command):
+            case .setup(_, isFull: true):
+                text.add("Full setup runs in ", font, Theme.Color.textBody)
+                    .add(name, mono, Theme.Color.textPrimary)
+                    .add(" — Delete anyway? It is stopped first.", font, Theme.Color.textBody)
+            case .setup(let command, isFull: false):
                 text.add("Setup ", font, Theme.Color.textBody)
                 if !command.isEmpty {
                     text.add(command, mono, Theme.Color.textPrimary).add(" ", font, Theme.Color.textBody)
@@ -660,7 +664,8 @@ final class DeleteDialog {
         case .drakkarTab: "open in a tab"
         case .claudeLock: "claude · working"
         case .foreignLock(let why): "locked: \(why)"
-        case .setup(let command): command.isEmpty ? "setup · running" : "setup \(command) · running"
+        case .setup(_, isFull: true): "full setup · running"
+        case .setup(let command, isFull: false): command.isEmpty ? "setup · running" : "setup \(command) · running"
         }
     }
 

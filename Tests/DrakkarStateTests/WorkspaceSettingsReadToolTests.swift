@@ -443,7 +443,7 @@ struct WorkspaceSettingsReadToolTests {
         #expect(!FileManager.default.fileExists(atPath: marker.path(percentEncoded: false)))
     }
 
-    @Test("Delete during a full setup names it in the dialog, stops it first and deletes the workspace")
+    @Test("Delete during a full setup names it as one in the dialog, stops it first and deletes the workspace")
     func deleteStopsFullSetup() async throws {
         let fixture = try await fixture()
         setUp(fixture, setup: "echo ok")
@@ -458,7 +458,7 @@ struct WorkspaceSettingsReadToolTests {
         let review = fixture.disk.center.store(for: fixture.project)
         await review.beginDelete(workspace)
         let facts = try review.deleteDialog()
-        #expect(facts.removed.busy.contains(.setup(command: touch)))
+        #expect(facts.removed.busy.contains(.setup(command: touch, isFull: true)))
         var choice = facts.defaultChoice
         choice.confirmedBusy = true
         await review.runDelete(choice: choice)
