@@ -275,7 +275,7 @@ struct WorkspaceSettingsView: View {
         .foregroundStyle(Theme.Color.textMuted.color)
     }
 
-    /// - Parameter placeholder: An example shown in the empty field while it can be edited.
+    // `placeholder` is an example shown in the empty field while it can be edited.
     private func field(_ label: String, note: String, text: Binding<String>, placeholder: String? = nil) -> some View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.s6) {
             header(label, note: note)

@@ -197,7 +197,12 @@ enum RunSetupDialog {
                 workspace: workspace
             )
         }
-        return output(failure.output, title: "Setup output", emptyText: "The setup printed nothing.", workspace: workspace)
+        return output(
+            failure.output,
+            title: "Setup output",
+            emptyText: "The setup printed nothing.",
+            workspace: workspace
+        )
     }
 
     /// The end of what a setup or teardown printed, titled `title`, with the workspace on the right;

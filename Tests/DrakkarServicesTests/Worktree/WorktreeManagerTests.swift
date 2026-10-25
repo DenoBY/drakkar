@@ -499,7 +499,10 @@ struct WorktreeManagerTests {
     @Test("A full setup from .drakkar/workspace.json runs once approved with the setup; changed, it asks again")
     func fullSetupNeedsApproval() async throws {
         var project = try await project()
-        try project.repo.write(".drakkar/workspace.json", #"{"setup": "touch setup.txt", "fullSetup": "touch full.txt"}"#)
+        try project.repo.write(
+            ".drakkar/workspace.json",
+            #"{"setup": "touch setup.txt", "fullSetup": "touch full.txt"}"#
+        )
         try await project.repo.commitAll("workspace settings")
         let path = try await create(in: project).workspace.path
         let unapproved = await manager.fullSetup(path, in: project.url, preferences: project.preferences)
@@ -516,7 +519,10 @@ struct WorktreeManagerTests {
         #expect(project.repo.exists("full.txt", in: path))
         #expect(!project.repo.exists("setup.txt", in: path))
 
-        try project.repo.write(".drakkar/workspace.json", #"{"setup": "touch setup.txt", "fullSetup": "touch other.txt"}"#)
+        try project.repo.write(
+            ".drakkar/workspace.json",
+            #"{"setup": "touch setup.txt", "fullSetup": "touch other.txt"}"#
+        )
         let changed = await manager.fullSetup(path, in: project.url, preferences: project.preferences)
         guard case .needsApproval("touch other.txt", _, _) = changed else {
             Issue.record("expected a question")

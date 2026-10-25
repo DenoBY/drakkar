@@ -207,7 +207,8 @@ enum SettingsKey: String, CaseIterable {
                 "PROJECTS",
                 "Workspace settings",
                 words: [
-                    "Setup", "Full setup", "Teardown", "Copy into new workspaces", WorkspaceConfig.relativePath, "ports", "$PORT",
+                    "Setup", "Full setup", "Teardown", "Copy into new workspaces", WorkspaceConfig.relativePath,
+                    "ports", "$PORT",
                     "environment", "script",
                 ]
             )

@@ -146,8 +146,10 @@ extension ProjectStore {
 
     /// Runs the full setup in a workspace as Stop setup and Delete can stop it, and shows its outcome.
     ///
-    /// - Parameter asksApproval: True to ask "Run this setup?" when the commands turn out to need the
-    ///   user's approval, as the user's own run does; an agent's run is only refused.
+    /// - Parameters:
+    ///   - path: The workspace's folder.
+    ///   - asksApproval: True to ask "Run this setup?" when the commands turn out to need the
+    ///     user's approval, as the user's own run does; an agent's run is only refused.
     /// - Returns: The run, `nil` when the project has no full setup or the workspace went meanwhile.
     @discardableResult
     func runFullSetup(in path: URL, asksApproval: Bool) async -> WorkspaceCommandRun? {

@@ -771,7 +771,8 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         let mergeInto = project.mergeTarget(of: workspace).name
         let path = workspace.path
         let stopTitle =
-            project.runningSetup(at: path) != nil ? "Stop setup" : project.runsFullSetup(at: path) ? "Stop full setup" : nil
+            project.runningSetup(at: path) != nil
+            ? "Stop setup" : project.runsFullSetup(at: path) ? "Stop full setup" : nil
         let stopSetup: [MenuEntry] =
             stopTitle.map { title in
                 [

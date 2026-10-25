@@ -104,7 +104,8 @@ struct AgentWorkspaceBrokerTests {
         let setup = await open()
         let (broker, agent, store) = (setup.broker, setup.agent, setup.harness.store)
         let project = try #require(store.projects.first)
-        let line = "This workspace is set up light; the project's full setup (make db, make seed) brings it to the "
+        let line =
+            "This workspace is set up light; the project's full setup (make db, make seed) brings it to the "
             + "full stand — run it with run_workspace_setup full: true only when the user asks."
         #expect(await broker.instructions(forAgent: agent)?.contains("set up light") == false)
 
@@ -131,7 +132,13 @@ struct AgentWorkspaceBrokerTests {
 
         let workspace = project.workspaces[0]
         let started = Date(timeIntervalSince1970: 1_800_000_000)
-        let run = WorkspaceCommandRun(command: "make db", started: started, duration: 2, result: .failed(status: 1), output: "")
+        let run = WorkspaceCommandRun(
+            command: "make db",
+            started: started,
+            duration: 2,
+            result: .failed(status: 1),
+            output: ""
+        )
         project.services.workspaceRuns.record(run, as: .fullSetup, in: PathKey.normalized(workspace.path))
         instructions = try #require(await broker.instructions(forAgent: agent))
         let when = started.formatted(Date.ISO8601FormatStyle(timeZone: .current))

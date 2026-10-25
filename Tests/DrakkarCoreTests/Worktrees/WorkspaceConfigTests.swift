@@ -113,7 +113,12 @@ struct WorkspaceConfigTests {
         #expect(plain.hash == pairHash)
         let full = WorkspaceCommands(setup: "make up", teardown: "make down", fullSetup: "make full", files: files)
         #expect(full.hash != plain.hash)
-        let changed = WorkspaceCommands(setup: "make up", teardown: "make down", fullSetup: "make full -v", files: files)
+        let changed = WorkspaceCommands(
+            setup: "make up",
+            teardown: "make down",
+            fullSetup: "make full -v",
+            files: files
+        )
         #expect(changed.hash != full.hash)
         let moved = WorkspaceCommands(setup: "make full", teardown: "make down", fullSetup: "make up", files: files)
         #expect(moved.hash != full.hash)

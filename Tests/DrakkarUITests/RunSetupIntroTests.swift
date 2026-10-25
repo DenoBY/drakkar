@@ -63,7 +63,12 @@ struct RunSetupIntroTests {
                 == " Drakkar runs them in each new workspace before its claude starts, the full setup only when you"
                 + " or claude ask, and the teardown before Delete."
         )
-        let light = SetupApproval(workspace: Self.workspace, command: "make up", commands: Self.commands, agent: .claude)
+        let light = SetupApproval(
+            workspace: Self.workspace,
+            command: "make up",
+            commands: Self.commands,
+            agent: .claude
+        )
         #expect(
             RunSetupDialog.runsText(for: light, in: "ws-4")
                 == " Drakkar runs them in ws-4 before claude starts, and the teardown before Delete."

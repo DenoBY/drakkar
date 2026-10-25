@@ -124,7 +124,8 @@ struct AppStateStoreTests {
         let old = #"{"root": "file:///Users/dev/Projects/sundial/", "setupCommand": "uv sync"}"#
         let migrated = try JSONDecoder().decode(ProjectPreferences.self, from: Data(old.utf8))
         #expect(migrated.fullSetupCommand == nil && migrated.setupCommand == "uv sync")
-        let wrongType = #"{"root": "file:///Users/dev/Projects/sundial/", "setupCommand": "uv sync", "fullSetupCommand": 1}"#
+        let wrongType =
+            #"{"root": "file:///Users/dev/Projects/sundial/", "setupCommand": "uv sync", "fullSetupCommand": 1}"#
         let unreadable = try JSONDecoder().decode(ProjectPreferences.self, from: Data(wrongType.utf8))
         #expect(unreadable.fullSetupCommand == nil && unreadable.setupCommand == "uv sync")
     }
@@ -139,7 +140,9 @@ struct AppStateStoreTests {
         let entry = try JSONDecoder().decode(ProjectPreferences.self, from: Data(old.utf8))
         #expect(entry.approvedCommands == [WorkspaceConfig(setup: "make up", teardown: "make down").commands])
         #expect(entry.skippedCommands.contains(WorkspaceCommands(setup: "npm ci", teardown: nil)))
-        #expect(!entry.approvedCommands.contains(WorkspaceCommands(setup: "make up", teardown: "make down", fullSetup: "x")))
+        #expect(
+            !entry.approvedCommands.contains(WorkspaceCommands(setup: "make up", teardown: "make down", fullSetup: "x"))
+        )
     }
 
     @Test("A project's flow survives a save and load; entries without one use the default flow")

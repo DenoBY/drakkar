@@ -67,9 +67,10 @@ final class AgentWorkspaceBroker: MCPToolHandler {
         return lines.joined(separator: "\n")
     }
 
-    /// What the instructions say of the project's full setup in a workspace: that it is light and how to
-    /// bring it to the full setup, and how the last full setup there ended. Nothing in the main checkout,
-    /// nor without a full setup the user allowed.
+    /// What the instructions say of the project's full setup in a workspace.
+    ///
+    /// That it is light and how to bring it to the full setup, and how the last full setup there ended.
+    /// Nothing in the main checkout, nor without a full setup the user allowed.
     private func fullSetupLines(of workspace: WorkspaceModel, in project: ProjectStore) -> [String] {
         guard !workspace.isMain, let full = project.allowedFullSetup else { return [] }
         let command = SkippedSetup(command: full).summary
