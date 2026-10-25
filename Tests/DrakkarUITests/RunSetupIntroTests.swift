@@ -87,8 +87,8 @@ struct RunSetupIntroTests {
         )
         #expect(
             RunSetupDialog.runsText(for: approval, in: "ws-4")
-                == " Drakkar runs the full setup in ws-4 now, while claude runs, the setup before claude starts,"
-                + " and the teardown before Delete."
+                == " Drakkar runs the full setup in ws-4 now, while claude runs, the setup in each new"
+                + " workspace before its claude starts, and the teardown before Delete."
         )
         approval.commands.setup = nil
         #expect(

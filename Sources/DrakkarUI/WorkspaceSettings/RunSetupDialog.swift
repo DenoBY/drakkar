@@ -160,7 +160,9 @@ enum RunSetupDialog {
             return " Drakkar runs them in each new workspace before its claude starts,\(full) and \(teardown)"
         }
         if approval.runs == .fullSetup {
-            let setup = nonEmpty(approval.commands.setup) == nil ? "" : " the setup before claude starts,"
+            let setup =
+                nonEmpty(approval.commands.setup) == nil
+                ? "" : " the setup in each new workspace before its claude starts,"
             return " Drakkar runs the full setup in \(workspace) now, while claude runs,\(setup) and \(teardown)"
         }
         let when = approval.startsAgent ? "before claude starts" : "now, while claude runs"
