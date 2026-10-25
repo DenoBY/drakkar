@@ -28,7 +28,7 @@ struct SetupAssistantPromptTests {
         #expect(prompt.contains("Save them with Drakkar's \(WorkspaceSettingsMCPTools.saveWorkspaceSettings) tool"))
         #expect(prompt.contains("not by writing a file"))
         #expect(!prompt.contains("Write \(WorkspaceConfig.relativePath)"))
-        for key in ["setup", "teardown", "copy"] {
+        for key in ["setup", "full_setup", "teardown", "copy"] {
             #expect(prompt.contains("\"\(key)\""), "missing key \(key)")
         }
     }
@@ -64,12 +64,16 @@ struct SetupAssistantPromptTests {
         let object = try #require(try JSONSerialization.jsonObject(with: json) as? [String: Any])
         #expect(object["setup"] as? String == "npm ci")
         #expect(object["teardown"] is NSNull)
+        #expect(object["full_setup"] is NSNull)
         #expect(object["copy"] as? [String] == [".env*", "vendor/"])
 
         var synced = Self.settings(setup: nil, copy: [".env*"])
         synced.sync = ["notes"]
+        synced.fullSetup = "bash .drakkar/db-from-main.sh"
         let withSync = SetupAssistant.prompt(current: synced)
-        let expected = #"{"copy":[".env*",{"mode":"sync","path":"notes"}],"setup":null,"teardown":null}"#
+        let expected =
+            #"{"copy":[".env*",{"mode":"sync","path":"notes"}],"full_setup":"bash .drakkar/db-from-main.sh","#
+            + #""setup":null,"teardown":null}"#
         #expect(withSync.hasSuffix(expected))
     }
 
@@ -86,13 +90,33 @@ struct SetupAssistantPromptTests {
         #expect(!prompt.contains("create and fill them in setup"))
     }
 
-    @Test("The request keeps setup light: structure and reference data, real data in a separate .drakkar/ script")
+    @Test("The request keeps setup light and puts real data and the whole stack in full_setup, a .drakkar/ script")
     func lightSetup() {
         #expect(prompt.contains("Keep setup light: the structure (copied from the main checkout when that is faster"))
         #expect(prompt.contains("e.g. a schema-only dump) and reference data only"))
         #expect(prompt.contains("the test store gets the structure only, no data."))
-        #expect(prompt.contains("Put a copy of the main checkout's real data into a separate script in .drakkar/"))
-        #expect(prompt.contains("and say how to run it."))
+        #expect(
+            prompt.contains("\"full_setup\" (heavy steps a ready workspace runs only when the user or an agent asks)")
+        )
+        #expect(prompt.contains("Heavy steps go to \"full_setup\" as a script in .drakkar/"))
+        #expect(prompt.contains("a copy of the main checkout's real data, the whole stack for end-to-end tests."))
+        #expect(prompt.contains("it also removes what full setup made, whether or not it ran."))
+        #expect(!prompt.contains("separate script in .drakkar/"))
+    }
+
+    @Test("The request does the obvious and asks the user only at real forks, in one message, with a recommendation")
+    func questionsAtForks() {
+        #expect(prompt.contains("\nQuestions\n- Do what the project makes obvious without asking."))
+        #expect(
+            prompt.contains("Ask the user only at real forks, all in one message, each with the option you recommend")
+        )
+        for fork in [
+            "whether workspaces need the main checkout's real data",
+            "a separate stack when the shared one cannot be used",
+            "whether a workspace runs background workers", "code or config changes to isolate workspaces",
+        ] {
+            #expect(prompt.contains(fork), "missing fork \(fork)")
+        }
     }
 
     @Test("The request takes ports from the workspace's block, never from its index")
