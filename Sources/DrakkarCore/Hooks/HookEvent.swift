@@ -86,6 +86,9 @@ package struct HookEvent: Sendable, Hashable {
     package var toolAgentID: String?
     /// The background task a `Monitor` call started, from `tool_response.taskId` of its `PostToolUse`.
     package var monitorTaskID: String?
+    /// The background task a tool call started: `tool_response.backgroundTaskId` of a `Bash` call run in
+    /// the background, `taskId` of a `Monitor` call.
+    package var startedTaskID: String?
     /// `tool_response.status`: `completed` once an `Agent` call's subagent finished; a background
     /// one is still running when its call returns.
     package var toolStatus: String?
@@ -123,6 +126,7 @@ package struct HookEvent: Sendable, Hashable {
         toolWorktreePath: URL? = nil,
         toolAgentID: String? = nil,
         monitorTaskID: String? = nil,
+        startedTaskID: String? = nil,
         toolStatus: String? = nil,
         backgroundAgents: Set<String>? = nil,
         backgroundTasks: [String: BackgroundTaskKind]? = nil,
@@ -148,6 +152,7 @@ package struct HookEvent: Sendable, Hashable {
         self.toolWorktreePath = toolWorktreePath
         self.toolAgentID = toolAgentID
         self.monitorTaskID = monitorTaskID
+        self.startedTaskID = startedTaskID
         self.toolStatus = toolStatus
         self.backgroundAgents = backgroundAgents
         self.backgroundTasks = backgroundTasks
@@ -187,6 +192,8 @@ package struct HookEvent: Sendable, Hashable {
             toolWorktreePath: raw.response["worktreePath"].flatMap { URL(absolutePath: $0, isDirectory: true) },
             toolAgentID: raw.response["agentId"],
             monitorTaskID: raw.string("tool_name") == "Monitor" ? raw.response["taskId"] : nil,
+            startedTaskID: raw.response["backgroundTaskId"]
+                ?? (raw.string("tool_name") == "Monitor" ? raw.response["taskId"] : nil),
             toolStatus: raw.response["status"],
             backgroundAgents: raw.backgroundAgents,
             backgroundTasks: raw.backgroundTasks,

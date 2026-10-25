@@ -25,6 +25,7 @@ enum AgentStatusScenario {
             "Sources/DrakkarCore/Hooks/AgentAsk.swift",
             "Sources/DrakkarState/Agents/AppStore+ServerShells.swift",
             "Sources/DrakkarState/Tabs/PaneSubagents.swift",
+            "Sources/DrakkarState/Agents/BackgroundTaskOwners.swift",
             "Sources/DrakkarServices/Process/ServerProbe.swift",
         ).adding(Scenarios.tabs, Scenarios.agentNotices),
         summary:
