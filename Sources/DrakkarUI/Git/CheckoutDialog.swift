@@ -21,11 +21,6 @@ private enum CheckoutMetrics {
     static let notePadding: CGFloat = 9
 }
 
-private enum CheckoutKey {
-    static let down: UInt16 = 125
-    static let up: UInt16 = 126
-}
-
 /// Checkout tag or revision…: one field, matches grouped by kind, a note on what checkout does.
 @MainActor
 enum CheckoutDialog {
@@ -70,25 +65,32 @@ private final class CheckoutBody: FlippedView, DialogBody, NSTextFieldDelegate {
         iconSize: CheckoutMetrics.searchIcon,
         padding: DesignTokens.Space.s10
     )
-    private let scroll = ChromeScrollView()
-    private let content = FlippedView()
-    private var rows: [NSView] = []
+    /// The matches, drawn: the first letter typed matches well over a thousand.
+    private let list = DrawnList(label: "Matches")
+    private let empty = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
     private let noteBar = Surface(background: Theme.Color.surfaceSidebar)
     private let note = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textBody).wraps()
+    private let painter = CheckoutRowPainter()
     private var loop: ObservationLoop?
     private var shownSelection: String?
+    /// The groups and the search text the list shows: the same again only moves the selection.
+    private var shownGroups: [CheckoutGroup]?
+    private var shownNeedle = ""
+    /// The copies holding the shown branches, whose notes are read again on every render.
+    private var holders: Set<String> = []
 
     init(store: CheckoutStore) {
         self.store = store
         super.init(frame: .zero)
         field.field.delegate = self
-        scroll.drawsBackground = false
-        scroll.hasVerticalScroller = true
-        scroll.autohidesScrollers = true
-        scroll.documentView = content
+        list.drawItem = { [weak self] index, rect, isSelected, view in
+            self?.painter.draw(index, in: rect, isSelected: isSelected, view: view)
+        }
+        list.onPick = { [weak self] id in self?.pick(id) }
+        empty.isHidden = true
         noteBar.dividers = [.top, .bottom]
         noteBar.addSubview(note)
-        [field, scroll, noteBar].forEach(addSubview)
+        [field, list, empty, noteBar].forEach(addSubview)
         loop = ObservationLoop { [weak self] in self?.render() }
     }
 
@@ -103,36 +105,32 @@ private final class CheckoutBody: FlippedView, DialogBody, NSTextFieldDelegate {
         if field.field.stringValue != store.query { field.field.stringValue = store.query }
         field.note.stringValue =
             store.query.isEmpty ? "" : (store.matchCount == 1 ? "1 match" : "\(store.matchCount) matches")
-        rows.forEach { $0.removeFromSuperview() }
-        rows = []
         let needle = store.query.trimmingCharacters(in: .whitespaces)
-        for group in store.groups {
-            let label = TextLabel(group.title, style: DesignTokens.Text.labelCaps, color: Theme.Color.textMuted)
-            rows.append(label)
-            for target in group.targets {
-                let row = TargetRow(
-                    target: target,
-                    isSelected: target.id == store.selectedID,
-                    needle: needle,
-                    project: store.project
-                )
-                row.onClick = { [weak self] in
-                    self?.store.select(target)
-                }
-                rows.append(row)
+        let groups = store.groups
+        var redraw = false
+        if groups != shownGroups || needle != shownNeedle {
+            shownGroups = groups
+            shownNeedle = needle
+            holders = Self.holders(in: groups)
+            painter.lines = groups.flatMap { group in
+                [CheckoutLine.group(group.title)] + group.targets.map(CheckoutLine.target)
             }
+            painter.needle = needle
+            redraw = true
         }
-        if store.groups.isEmpty, !store.isLoading {
-            let empty = TextLabel(
-                store.error ?? "Nothing matches “\(store.query)”",
-                style: DesignTokens.Text.small,
-                color: store.error == nil ? Theme.Color.textMuted : Theme.Color.statusError
-            )
-            rows.append(empty)
+        let notes = Dictionary(uniqueKeysWithValues: holders.map { ($0, store.project.checkedOutNote(holder: $0)) })
+        if notes != painter.notes {
+            painter.notes = notes
+            redraw = true
         }
-        rows.forEach(content.addSubview)
+        list.show(painter.items, selectedID: store.selectedID, redraw: redraw)
+        empty.isHidden = !(groups.isEmpty && !store.isLoading)
+        if !empty.isHidden {
+            empty.stringValue = store.error ?? "Nothing matches “\(store.query)”"
+            empty.color = store.error == nil ? Theme.Color.textMuted : Theme.Color.statusError
+        }
         note.stringValue = noteText()
-        if let error = store.error, !store.groups.isEmpty {
+        if let error = store.error, !groups.isEmpty {
             note.stringValue = error
             note.color = Theme.Color.statusError
         } else {
@@ -142,8 +140,23 @@ private final class CheckoutBody: FlippedView, DialogBody, NSTextFieldDelegate {
         needsLayout = true
         if shownSelection != store.selectedID {
             shownSelection = store.selectedID
-            DispatchQueue.main.async { [weak self] in self?.scrollToSelection() }
+            DispatchQueue.main.async { [weak self] in self?.list.revealSelection() }
         }
+    }
+
+    private static func holders(in groups: [CheckoutGroup]) -> Set<String> {
+        var holders: Set<String> = []
+        for group in groups {
+            for target in group.targets {
+                if case .inWorkspace(let holder) = target.kind { holders.insert(holder) }
+            }
+        }
+        return holders
+    }
+
+    private func pick(_ id: String) {
+        guard let target = painter.target(id) else { return }
+        store.select(target)
     }
 
     private func noteText() -> String {
@@ -159,11 +172,6 @@ private final class CheckoutBody: FlippedView, DialogBody, NSTextFieldDelegate {
         case .inWorkspace(let workspace):
             return "\(target.name) is checked out \(store.project.checkedOutNote(holder: workspace))."
         }
-    }
-
-    private func scrollToSelection() {
-        guard let row = rows.first(where: { ($0 as? TargetRow)?.targetID == store.selectedID }) else { return }
-        content.scrollToVisible(row.frame)
     }
 
     func controlTextDidChange(_ notification: Notification) {
@@ -213,25 +221,20 @@ private final class CheckoutBody: FlippedView, DialogBody, NSTextFieldDelegate {
         // The matches take the room of a taller window.
         let listArea = CheckoutMetrics.listHeight + spareHeight
         let listHeight = listArea - CheckoutMetrics.listBottom
-        scroll.frame = NSRect(
+        list.frame = NSRect(
             x: CheckoutMetrics.listSide,
             y: listTop,
             width: width - CheckoutMetrics.listSide * 2,
             height: listHeight
         )
-        let rowWidth = scroll.frame.width
-        var y: CGFloat = 0
-        for (index, row) in rows.enumerated() {
-            if row is TargetRow {
-                row.frame = NSRect(x: 0, y: y, width: rowWidth, height: GitMetrics.fileRow)
-                y += GitMetrics.fileRow
-            } else {
-                if index > 0 { y += CheckoutMetrics.groupGap }
-                content.place(row, x: DesignTokens.Space.s8, top: y, height: CheckoutMetrics.groupRow, width: rowWidth)
-                y += CheckoutMetrics.groupRow
-            }
-        }
-        content.frame = NSRect(x: 0, y: 0, width: rowWidth, height: max(y, listHeight))
+        // Where the list would put a line of its own: the empty list shows the reason instead.
+        place(
+            empty,
+            x: CheckoutMetrics.listSide + DesignTokens.Space.s8,
+            top: listTop,
+            height: CheckoutMetrics.groupRow,
+            width: list.frame.width
+        )
         let noteTop = listTop + listArea
         let barHeight = noteHeight(width)
         noteBar.frame = NSRect(x: 0, y: noteTop, width: width, height: barHeight)
@@ -244,62 +247,118 @@ private final class CheckoutBody: FlippedView, DialogBody, NSTextFieldDelegate {
     }
 }
 
-/// A match: icon, name with the typed text marked, subject, and the hash, kind or date.
-private final class TargetRow: ClickableSurface {
-    let targetID: String
-    private let icon: GitIconView
-    private let name = TextLabel("", font: Typography.monoRow, color: Theme.Color.textPrimary)
-    private let subject = TextLabel("", font: Typography.row, color: Theme.Color.textMuted)
-    private let meta: TextLabel
+/// A line of the matches: a group label or a match.
+private enum CheckoutLine {
+    case group(String)
+    case target(CheckoutTarget)
+}
 
-    init(target: CheckoutTarget, isSelected: Bool, needle: String, project: ProjectStore) {
-        targetID = target.id
+/// Draws the lines of the matches: a group label, or a match with its icon, its name with the typed text
+/// marked, its subject, and the hash, kind or date.
+private final class CheckoutRowPainter {
+    var lines: [CheckoutLine] = [] {
+        didSet { makeItems() }
+    }
+    /// The trimmed search text, marked where it first appears in a name and a subject.
+    var needle = ""
+    /// The note of each copy holding a shown branch: `in workspace ring-buffer`.
+    var notes: [String: String] = [:]
+    private(set) var items: [DrawnListItem] = []
+    private var targets: [String: CheckoutTarget] = [:]
+    private let label = TextStamp(style: DesignTokens.Text.labelCaps)
+    private let name = TextStamp(font: Typography.monoRow)
+    private let subject = TextStamp(font: Typography.row)
+    private let meta = TextStamp(style: DesignTokens.Text.monoSmall)
+
+    func target(_ id: String) -> CheckoutTarget? {
+        targets[id]
+    }
+
+    private func makeItems() {
+        var items: [DrawnListItem] = []
+        var targets: [String: CheckoutTarget] = [:]
+        items.reserveCapacity(lines.count)
+        for (index, line) in lines.enumerated() {
+            switch line {
+            case .group:
+                let gap = index > 0 ? CheckoutMetrics.groupGap : 0
+                items.append(.heading(height: CheckoutMetrics.groupRow, gap: gap))
+            case .target(let target):
+                let busy = "Checked out in a workspace; open its tab instead"
+                items.append(
+                    .row(
+                        target.id,
+                        height: GitMetrics.fileRow,
+                        label: target.name,
+                        toolTip: target.isAvailable ? nil : busy
+                    )
+                )
+                targets[target.id] = target
+            }
+        }
+        self.items = items
+        self.targets = targets
+    }
+
+    func draw(_ index: Int, in rect: NSRect, isSelected: Bool, view: NSView) {
+        switch lines[index] {
+        case .group(let title):
+            label.set(title, color: Theme.Color.textMuted)
+            label.draw(
+                x: rect.minX + DesignTokens.Space.s8,
+                top: rect.minY,
+                height: rect.height,
+                width: rect.width,
+                in: view
+            )
+        case .target(let target):
+            drawTarget(target, in: rect, isSelected: isSelected, view: view)
+        }
+    }
+
+    private func drawTarget(_ target: CheckoutTarget, in rect: NSRect, isSelected: Bool, view: NSView) {
         let busy = !target.isAvailable
         let isRef = target.kind != .tag && target.kind != .commit
-        icon = GitIconView(
+        let size = CheckoutMetrics.icon
+        let gap = DesignTokens.Space.s10
+        let muted = isSelected ? Theme.Color.textBody : Theme.Color.textMuted
+        var x = rect.minX + DesignTokens.Space.s8
+        GitIconView.draw(
             target.kind == .tag ? .tag : (target.kind == .commit ? .commit : .branch),
-            color: isRef ? Theme.Color.statusRemote : (isSelected ? Theme.Color.textBody : Theme.Color.textMuted)
+            color: isRef ? Theme.Color.statusRemote : muted,
+            in: NSRect(x: x, y: rect.minY + (rect.height - size) / 2, width: size, height: size)
         )
-        let metaText: String =
-            switch target.kind {
-            case .tag: target.hash.map(GitText.short) ?? ""
-            case .local: "local"
-            case .remote: "remote"
-            case .inWorkspace(let holder): project.checkedOutNote(holder: holder)
-            case .commit: target.date.map { GitFormat.date($0) } ?? ""
-            }
-        meta = TextLabel(
-            metaText,
-            style: DesignTokens.Text.monoSmall,
-            color: busy ? Theme.Color.statusWaiting : (isSelected ? Theme.Color.textBody : Theme.Color.textMuted)
-        )
-        super.init(background: isSelected ? Theme.Color.surfaceSelected : nil, cornerRadius: DesignTokens.Radius.sm)
+        x += size + gap
+        meta.set(metaText(target), color: busy ? Theme.Color.statusWaiting : muted)
+        let metaWidth = meta.fittingWidth
+        let right = rect.maxX - DesignTokens.Space.s8
+        meta.draw(x: right - metaWidth, top: rect.minY, height: rect.height, width: metaWidth, in: view)
         let nameColor =
             busy
             ? Theme.Color.textMuted : (target.kind == .commit ? Theme.Color.statusWaiting : Theme.Color.textPrimary)
-        name.attributedStringValue = Self.marked(
-            target.name,
-            needle: needle,
-            font: Typography.monoRow,
-            color: nameColor
-        )
-        subject.attributedStringValue = Self.marked(
-            target.subject,
-            needle: needle,
-            font: Typography.row,
-            color: isSelected ? Theme.Color.textBody : Theme.Color.textMuted
-        )
-        if busy { toolTip = "Checked out in a workspace; open its tab instead" }
-        [icon, name, subject, meta].forEach(addSubview)
+        name.set(CheckoutText.marked(target.name, needle: needle, font: Typography.monoRow, color: nameColor))
+        let nameWidth = min(name.fittingWidth, right - metaWidth - x)
+        name.draw(x: x, top: rect.minY, height: rect.height, width: nameWidth, in: view)
+        x += nameWidth + gap
+        subject.set(CheckoutText.marked(target.subject, needle: needle, font: Typography.row, color: muted))
+        subject.draw(x: x, top: rect.minY, height: rect.height, width: max(0, right - metaWidth - gap - x), in: view)
     }
 
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
+    private func metaText(_ target: CheckoutTarget) -> String {
+        switch target.kind {
+        case .tag: target.hash.map(GitText.short) ?? ""
+        case .local: "local"
+        case .remote: "remote"
+        case .inWorkspace(let holder): notes[holder] ?? ""
+        case .commit: target.date.map { GitFormat.date($0) } ?? ""
+        }
     }
+}
 
+/// The text of a match in Checkout tag or revision.
+enum CheckoutText {
     /// `text` with the first hit of `needle` on the search-match fill.
-    private static func marked(_ text: String, needle: String, font: NSFont, color: RGBA) -> NSAttributedString {
+    static func marked(_ text: String, needle: String, font: NSFont, color: RGBA) -> NSAttributedString {
         let result = NSMutableAttributedString(attributedString: GitFormat.text(text, font, color))
         guard !needle.isEmpty, let range = text.range(of: needle, options: .caseInsensitive) else { return result }
         result.addAttributes(
@@ -310,22 +369,6 @@ private final class TargetRow: ClickableSurface {
             range: NSRange(range, in: text)
         )
         return result
-    }
-
-    override func layout() {
-        super.layout()
-        let size = CheckoutMetrics.icon
-        let gap = DesignTokens.Space.s10
-        var x = DesignTokens.Space.s8
-        icon.frame = NSRect(x: x, y: (bounds.height - size) / 2, width: size, height: size)
-        x += size + gap
-        let metaWidth = meta.fittingWidth
-        let right = bounds.width - DesignTokens.Space.s8
-        place(meta, x: right - metaWidth, height: bounds.height, width: metaWidth)
-        let nameWidth = min(name.fittingWidth, right - metaWidth - x)
-        place(name, x: x, height: bounds.height, width: nameWidth)
-        x += nameWidth + gap
-        place(subject, x: x, height: bounds.height, width: max(0, right - metaWidth - gap - x))
     }
 }
 

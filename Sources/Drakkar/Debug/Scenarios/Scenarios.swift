@@ -12,6 +12,7 @@ enum Scenarios {
         ("workspace", WorkspaceScenario.scenario),
         ("split-close", SplitCloseScenario.scenario),
         ("branch-switch", BranchSwitchScenario.scenario),
+        ("checkout-revision", CheckoutRevisionScenario.scenario),
         ("merge-in-progress", MergeInProgressScenario.scenario),
         ("rebase-in-progress", RebaseInProgressScenario.scenario),
         ("review-rollback", ReviewRollbackScenario.scenario),

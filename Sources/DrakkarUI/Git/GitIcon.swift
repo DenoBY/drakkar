@@ -72,11 +72,19 @@ final class GitIconView: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     override func draw(_ dirtyRect: NSRect) {
+        Self.draw(icon, color: color, fill: fill, in: bounds)
+    }
+
+    /// Draws `icon` centred in `rect` of the current flipped context, as the view shows it.
+    static func draw(_ icon: GitIcon, color: RGBA, fill: RGBA? = nil, in rect: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         let grid: CGFloat = 24
-        let scale = min(bounds.width, bounds.height) / grid
+        let scale = min(rect.width, rect.height) / grid
         context.saveGState()
-        context.translateBy(x: (bounds.width - grid * scale) / 2, y: (bounds.height - grid * scale) / 2)
+        context.translateBy(
+            x: rect.minX + (rect.width - grid * scale) / 2,
+            y: rect.minY + (rect.height - grid * scale) / 2
+        )
         context.scaleBy(x: scale, y: scale)
         if let fill {
             context.addPath(icon.path)

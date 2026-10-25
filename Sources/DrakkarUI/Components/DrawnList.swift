@@ -1,0 +1,311 @@
+import AppKit
+import DrakkarCore
+
+/// A row or a heading of a ``DrawnList``.
+struct DrawnListItem: Equatable {
+    /// The row's identity; `nil` for a heading, which a click passes by.
+    var id: String?
+    var height: CGFloat
+    /// Space above the item.
+    var gap: CGFloat = 0
+    /// The name VoiceOver reads for the row.
+    var label = ""
+    var toolTip: String?
+
+    /// A row a click picks.
+    static func row(_ id: String, height: CGFloat, label: String, toolTip: String? = nil) -> DrawnListItem {
+        DrawnListItem(id: id, height: height, label: label, toolTip: toolTip)
+    }
+
+    /// A heading between rows.
+    static func heading(height: CGFloat, gap: CGFloat = 0) -> DrawnListItem {
+        DrawnListItem(id: nil, height: height, gap: gap)
+    }
+}
+
+/// A scrolling list whose rows are drawn rather than made of views, for lists of thousands of rows.
+///
+/// Only the rows in view are drawn; another selection redraws two rows and moves the selected-row fill,
+/// a real ``Surface`` under the drawing. A click picks a row on mouse up, as ``ClickableSurface`` does,
+/// and leaves the keyboard where it was. To VoiceOver each row is a ``DrawnRowElement``.
+final class DrawnList: NSView {
+    /// Runs when a click or VoiceOver picks the row of that id.
+    var onPick: ((String) -> Void)? {
+        get { canvas.onPick }
+        set { canvas.onPick = newValue }
+    }
+    /// Draws the item at an index in its rectangle of the view it passes; true for the selected row.
+    var drawItem: ((Int, NSRect, Bool, NSView) -> Void)? {
+        get { canvas.drawItem }
+        set { canvas.drawItem = newValue }
+    }
+    private let scroll = ChromeScrollView()
+    private let document = FlippedView()
+    private let selection: Surface
+    private let canvas: DrawnListCanvas
+
+    /// Creates the list.
+    ///
+    /// - Parameters:
+    ///   - label: What VoiceOver calls the list.
+    ///   - selectionFill: The fill under the selected row.
+    ///   - selectionRadius: The corner radius of that fill.
+    init(
+        label: String,
+        selectionFill: RGBA = Theme.Color.surfaceSelected,
+        selectionRadius: CGFloat = DesignTokens.Radius.sm
+    ) {
+        selection = Surface(background: selectionFill, cornerRadius: selectionRadius)
+        canvas = DrawnListCanvas(label: label)
+        super.init(frame: .zero)
+        scroll.drawsBackground = false
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.documentView = document
+        selection.isHidden = true
+        document.addSubview(selection)
+        document.addSubview(canvas)
+        addSubview(scroll)
+        canvas.onSelectionRect = { [weak self] rect in self?.placeSelection(rect) }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    override var isFlipped: Bool { true }
+
+    /// The height of every item and gap together.
+    var contentHeight: CGFloat { canvas.contentHeight }
+
+    /// Shows `items` with the row `selectedID` selected.
+    ///
+    /// The same items with another selection redraw only the two rows; other items redraw what is in view.
+    /// - Parameters:
+    ///   - items: The rows and headings, top to bottom.
+    ///   - selectedID: The selected row, `nil` for none.
+    ///   - redraw: True when the drawing of the same items changed, such as the marked search text.
+    func show(_ items: [DrawnListItem], selectedID: String?, redraw: Bool = false) {
+        canvas.show(items, selectedID: selectedID, redraw: redraw)
+        resizeDocument()
+    }
+
+    /// The rectangle of the row `id` in the list's coordinates, as scrolled now; `nil` when it is not shown.
+    func rect(of id: String) -> NSRect? {
+        canvas.rect(of: id).map { convert($0, from: canvas) }
+    }
+
+    /// Scrolls so the selected row is in view.
+    func revealSelection() {
+        guard let rect = canvas.selectedRect else { return }
+        canvas.scrollToVisible(rect)
+    }
+
+    override func layout() {
+        super.layout()
+        scroll.frame = bounds
+        resizeDocument()
+    }
+
+    private func resizeDocument() {
+        let size = NSSize(width: scroll.frame.width, height: max(canvas.contentHeight, scroll.frame.height))
+        if document.frame.size != size { document.frame = NSRect(origin: .zero, size: size) }
+        if canvas.frame.size != size { canvas.frame = NSRect(origin: .zero, size: size) }
+        placeSelection(canvas.selectedRect)
+    }
+
+    private func placeSelection(_ rect: NSRect?) {
+        guard let rect else {
+            selection.isHidden = true
+            return
+        }
+        if selection.frame != rect { selection.frame = rect }
+        selection.isHidden = false
+    }
+}
+
+/// Draws the items of a ``DrawnList`` over its selected-row fill and stands in for them to VoiceOver.
+private final class DrawnListCanvas: NSView {
+    var onPick: ((String) -> Void)?
+    var drawItem: ((Int, NSRect, Bool, NSView) -> Void)?
+    var onSelectionRect: ((NSRect?) -> Void)?
+    private let label: String
+    private var items: [DrawnListItem] = []
+    private var tops: [CGFloat] = []
+    private var indexByID: [String: Int] = [:]
+    private var selectedID: String?
+    /// The row a mouse down landed on; mouse up there picks it.
+    private var pressedIndex: Int?
+    private(set) var contentHeight: CGFloat = 0
+    /// The rows to VoiceOver, kept while the items stay the same; `nil` until asked for.
+    private var rowElements: [(index: Int, element: DrawnRowElement)]?
+
+    init(label: String) {
+        self.label = label
+        super.init(frame: .zero)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    override var isFlipped: Bool { true }
+
+    func show(_ items: [DrawnListItem], selectedID: String?, redraw: Bool) {
+        let oldSelection = selectedRect
+        if items != self.items {
+            self.items = items
+            var tops: [CGFloat] = []
+            tops.reserveCapacity(items.count)
+            var indexByID: [String: Int] = [:]
+            var y: CGFloat = 0
+            for (index, item) in items.enumerated() {
+                y += item.gap
+                tops.append(y)
+                y += item.height
+                if let id = item.id, indexByID[id] == nil { indexByID[id] = index }
+            }
+            self.tops = tops
+            self.indexByID = indexByID
+            contentHeight = y
+            pressedIndex = nil
+            // Elements of the old rows would name and press other rows now: VoiceOver reads the list again.
+            rowElements = nil
+            NSAccessibility.post(element: self, notification: .layoutChanged)
+            self.selectedID = selectedID
+            needsDisplay = true
+            resetToolTips()
+            window?.invalidateCursorRects(for: self)
+        } else if selectedID != self.selectedID {
+            let wasSelected = self.selectedID.flatMap { indexByID[$0] }
+            let isSelected = selectedID.flatMap { indexByID[$0] }
+            if let rowElements {
+                for (index, element) in rowElements where index == wasSelected || index == isSelected {
+                    element.setAccessibilitySelected(index == isSelected)
+                }
+            }
+            self.selectedID = selectedID
+            if redraw {
+                needsDisplay = true
+            } else {
+                if let oldSelection { setNeedsDisplay(oldSelection) }
+                if let rect = selectedRect { setNeedsDisplay(rect) }
+            }
+        } else if redraw {
+            needsDisplay = true
+        }
+        onSelectionRect?(selectedRect)
+    }
+
+    private func itemRect(_ index: Int) -> NSRect {
+        NSRect(x: 0, y: tops[index], width: bounds.width, height: items[index].height)
+    }
+
+    func rect(of id: String) -> NSRect? {
+        indexByID[id].map(itemRect)
+    }
+
+    var selectedRect: NSRect? {
+        selectedID.flatMap { rect(of: $0) }
+    }
+
+    /// The items whose band crosses `minY...maxY`, found by halving: a list holds thousands.
+    private func indices(from minY: CGFloat, to maxY: CGFloat) -> Range<Int> {
+        var low = 0
+        var high = items.count
+        while low < high {
+            let mid = (low + high) / 2
+            if tops[mid] + items[mid].height <= minY { low = mid + 1 } else { high = mid }
+        }
+        var end = low
+        while end < items.count, tops[end] < maxY { end += 1 }
+        return low..<end
+    }
+
+    // MARK: - Drawing
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let drawItem else { return }
+        for index in indices(from: dirtyRect.minY, to: dirtyRect.maxY) {
+            let isSelected = items[index].id != nil && items[index].id == selectedID
+            drawItem(index, itemRect(index), isSelected, self)
+        }
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        let widthChanged = newSize.width != frame.width
+        super.setFrameSize(newSize)
+        guard widthChanged else { return }
+        resetToolTips()
+        if let rowElements {
+            for (index, element) in rowElements { element.setAccessibilityFrameInParentSpace(itemRect(index)) }
+        }
+    }
+
+    private func resetToolTips() {
+        removeAllToolTips()
+        for (index, item) in items.enumerated() {
+            if let toolTip = item.toolTip { addToolTip(itemRect(index), owner: toolTip as NSString, userData: nil) }
+        }
+    }
+
+    // MARK: - Mouse
+
+    private func index(at point: NSPoint) -> Int? {
+        let range = indices(from: point.y, to: point.y + 1)
+        return range.first { items[$0].id != nil && itemRect($0).contains(point) }
+    }
+
+    override func resetCursorRects() {
+        let visible = visibleRect
+        for index in indices(from: visible.minY, to: visible.maxY) where items[index].id != nil {
+            addPointingHand(over: itemRect(index))
+        }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        pressedIndex = index(at: convert(event.locationInWindow, from: nil))
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard let pressed = pressedIndex else { return }
+        pressedIndex = nil
+        guard itemRect(pressed).contains(convert(event.locationInWindow, from: nil)), let id = items[pressed].id
+        else { return }
+        onPick?(id)
+    }
+
+    // MARK: - Accessibility
+
+    override func isAccessibilityElement() -> Bool { true }
+
+    override func accessibilityRole() -> NSAccessibility.Role? { .list }
+
+    override func accessibilityLabel() -> String? { label }
+
+    /// A ``DrawnRowElement`` a row, named by its label, made when VoiceOver first asks.
+    override func accessibilityChildren() -> [Any]? {
+        if let rowElements { return rowElements.map(\.element) }
+        let made = items.indices.compactMap { index -> (index: Int, element: DrawnRowElement)? in
+            guard let id = items[index].id else { return nil }
+            let element = DrawnRowElement(
+                label: items[index].label,
+                frame: itemRect(index),
+                parent: self,
+                isSelected: id == selectedID
+            ) { [weak self] in self?.pick(id) ?? false }
+            return (index, element)
+        }
+        rowElements = made
+        return made.map(\.element)
+    }
+
+    /// Picks the row `id` as a click does; false when the list no longer shows it.
+    private func pick(_ id: String) -> Bool {
+        guard indexByID[id] != nil else { return false }
+        onPick?(id)
+        return true
+    }
+}

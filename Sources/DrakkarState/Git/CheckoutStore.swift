@@ -93,10 +93,8 @@ package final class CheckoutStore {
         GitText.remoteBranch(target.name, remotes: remotes)
     }
 
-    /// Every match that can be picked, top to bottom.
-    package var available: [CheckoutTarget] {
-        groups.flatMap(\.targets).filter(\.isAvailable)
-    }
+    /// Every match that can be picked, top to bottom; kept with ``groups``, as every key reads it.
+    package private(set) var available: [CheckoutTarget] = []
 
     /// The highlighted match.
     package var selected: CheckoutTarget? {
@@ -195,6 +193,7 @@ package final class CheckoutStore {
             CheckoutGroup(title: "BRANCHES", targets: targets.filter { $0.kind != .tag && matches($0) }),
             CheckoutGroup(title: needle.isEmpty ? "RECENT COMMITS" : "COMMITS", targets: shownCommits),
         ].filter { !$0.targets.isEmpty }
+        available = groups.flatMap(\.targets).filter(\.isAvailable)
         if selected == nil { selectedID = available.first?.id }
     }
 
