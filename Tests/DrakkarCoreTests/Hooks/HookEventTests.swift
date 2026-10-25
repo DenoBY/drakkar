@@ -101,6 +101,28 @@ struct HookEventTests {
         #expect(bash.toolAgentID == nil)
     }
 
+    @Test("PostToolUse of a background Bash or of Monitor names the task it started (claude 2.1.310)")
+    func startedTask() throws {
+        let shell = try event(
+            "PostToolUse",
+            #""agent_id":"a1","tool_name":"Bash","tool_input":{"command":"make","run_in_background":true},"#
+                + #""tool_response":{"stdout":"","interrupted":false,"backgroundTaskId":"b1"}"#
+        )
+        #expect(shell.startedTaskID == "b1")
+        #expect(shell.monitorTaskID == nil)
+        let monitor = try event(
+            "PostToolUse",
+            #""tool_name":"Monitor","tool_input":{"command":"tail -f app.log"},"#
+                + #""tool_response":{"taskId":"m1","timeoutMs":0,"persistent":true}"#
+        )
+        #expect(monitor.startedTaskID == "m1")
+        #expect(monitor.monitorTaskID == "m1")
+        // Another tool's `taskId` is not a task it started in the background.
+        let other = try event("PostToolUse", #""tool_name":"TaskCreate","tool_response":{"taskId":"7"}"#)
+        #expect(other.startedTaskID == nil)
+        #expect(try event("PostToolUse", #""tool_name":"Bash","tool_response":{"stdout":"ok"}"#).startedTaskID == nil)
+    }
+
     @Test("SubagentStart and SubagentStop carry the subagent's id and say nothing about the status")
     func subagentEvents() throws {
         let start = try event("SubagentStart", #""agent_id":"a69a147c9ee25803e","agent_type":"general-purpose""#)

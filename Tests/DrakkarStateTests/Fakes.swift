@@ -720,6 +720,7 @@ struct Harness {
     ///   - writeHookSettings: Writes the hook files for an endpoint; writes nothing by default.
     ///   - workspaceFiles: Tells what new workspaces miss; git on the disk by default.
     ///   - asksFirstWorkspaceSetup: Whether the first New workspace asks "Set up workspaces for …?".
+    ///   - probe: Finds servers among background shells instead of ``serverProbe``, such as the real one.
     init(
         repository: FakeRepository = FakeRepository(),
         root: URL? = nil,
@@ -733,7 +734,8 @@ struct Harness {
             HookFiles(settings: URL(filePath: "/hooks.json"))
         },
         workspaceFiles: (any WorkspaceFileTools)? = nil,
-        asksFirstWorkspaceSetup: Bool = false
+        asksFirstWorkspaceSetup: Bool = false,
+        probe: (any ServerProbe)? = nil
     ) {
         self.root = root ?? URL(filePath: "/projects/\(UUID().uuidString)/project", directoryHint: .isDirectory)
         files.add(self.root, .folder)
@@ -764,7 +766,7 @@ struct Harness {
                 flowPlugins: flowPlugins,
                 flowCommands: flowCommands,
                 commandLines: commandLines,
-                serverProbe: serverProbe,
+                serverProbe: probe ?? serverProbe,
                 workspaceFiles: workspaceFiles,
                 asksFirstWorkspaceSetup: asksFirstWorkspaceSetup
             )

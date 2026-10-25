@@ -53,9 +53,12 @@ struct SubagentActivity: Equatable {
     /// Subagents some `background_tasks` list named in flight, by `agent_id`: a later list of their
     /// session without them means they are over.
     private(set) var listed: Set<String> = []
+    /// The subagent that started each background task, when its hooks told.
+    private(set) var taskOwners = BackgroundTaskOwners()
 
     /// Takes what one hook event says.
     mutating func record(_ event: HookEvent) {
+        taskOwners.note(event)
         switch event.name {
         case .subagentStart:
             if let id = event.subagentID {
@@ -69,9 +72,10 @@ struct SubagentActivity: Equatable {
             }
         case .subagentStop:
             listed.formUnion(event.backgroundAgents ?? [])
-            // A subagent that waits for its own background subagent stops and starts again once that one
-            // is done; the list still has it as in flight meanwhile.
-            if let id = event.subagentID, event.backgroundAgents?.contains(id) != true { stop(id) }
+            // A subagent that waits for its own background subagent or shell stops and starts again once
+            // that one is done; the list still has it or its task in flight meanwhile.
+            if let id = event.subagentID, inFlight(of: event)?.contains(id) != true { stop(id) }
+            taskOwners.take(event)
         case .sessionStart, .sessionEnd:
             recordSession(event)
         case .postToolUse where event.toolAgentID != nil:
@@ -92,8 +96,12 @@ struct SubagentActivity: Equatable {
     /// A workflow's agents may be missing from the list while they run, so while a workflow runs only
     /// subagents a list or a launch showed in the background count; a workflow agent never does.
     private mutating func endTurn(_ event: HookEvent) {
+        let inFlight = inFlight(of: event)
+        // One `SendMessage` brought back runs in the background too.
+        for id in inFlight ?? [] { runners[id]?.inBackground = true }
         runners = runners.filter { $0.value.inBackground || $0.value.session != event.sessionID }
-        guard let inFlight = event.backgroundAgents else { return }
+        taskOwners.take(event)
+        guard let inFlight else { return }
         listed.formUnion(inFlight)
         let workflowRuns = event.backgroundTasks?.values.contains(.workflow) ?? true
         let workflow = Set(workflowAgents.values)
@@ -102,6 +110,13 @@ struct SubagentActivity: Equatable {
                 && (!workflowRuns || listed.contains(id) || launched.contains(id))
         }
         over.forEach { stop($0) }
+    }
+
+    /// The subagents the list of `event` shows in flight: listed themselves, or waiting out of the list for
+    /// a listed task they started; `nil` when the event has no list.
+    private func inFlight(of event: HookEvent) -> Set<String>? {
+        guard let agents = event.backgroundAgents else { return nil }
+        return agents.union(taskOwners.agents(of: event.backgroundTasks?.keys.map(\.self) ?? []))
     }
 
     /// Takes an event a subagent fired as a sign that it runs.
@@ -211,6 +226,8 @@ struct SubagentActivity: Equatable {
             return agentPanes[id] == pane
         }
         over.forEach { stop($0) }
+        let panes = agentPanes
+        taskOwners.forget { agent, session in sessions.contains(session) && panes[agent] == pane }
     }
 
     /// Ties a workflow agent's copy at `cwd` to the subagent `id` that started there, unless one did first.
@@ -296,8 +313,9 @@ struct SubagentRunner: Hashable {
     var session: String
     /// The Drakkar pane of that `claude`; `nil` for one Drakkar does not run.
     var pane: String?
-    /// True for a background `Agent` call's subagent and a workflow agent: they work while the pane
-    /// waits for a prompt.
+    /// True for a background `Agent` call's subagent, a workflow agent and a subagent a `background_tasks`
+    /// list shows in flight, such as one `SendMessage` brought back: they work while the pane waits for a
+    /// prompt.
     var inBackground = false
 }
 

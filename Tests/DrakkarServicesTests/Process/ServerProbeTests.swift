@@ -27,10 +27,23 @@ struct ServerProbeTests {
         kill(pid, SIGKILL)
     }
 
+    /// A dev server: listens on the first free port of 127.0.0.1 from 18000, below the temporary ports.
+    ///
+    /// Tests run side by side: each takes the first port no other has bound.
+    private static let listenOnFixedPort = """
+        /usr/bin/python3 -c 'import socket, time
+        s = socket.socket()
+        for p in range(18000, 19000):
+            try:
+                s.bind(("127.0.0.1", p)); break
+            except OSError:
+                pass
+        s.listen(); time.sleep(60)'
+        """
+
     @Test("A command whose process, or one it started, listens on a TCP port is a server; one that does not is not")
     func findsServers() async throws {
-        let server =
-            #"/usr/bin/python3 -c 'import socket, time; s = socket.socket(); s.bind(("127.0.0.1", 0)); s.listen(); time.sleep(60)'; echo "it's over""#
+        let server = Self.listenOnFixedPort + #"; echo "it's over""#
         let quiet = "sleep 60; echo 'done'"
         let shells = try [runInBackground(server), runInBackground(quiet)]
         defer { for shell in shells { end(shell.processIdentifier) } }
@@ -50,8 +63,7 @@ struct ServerProbeTests {
 
     @Test("A command does not take the shell of a longer one that holds it, nor a server for being one")
     func takesClosestProcess() async throws {
-        let listen =
-            #"/usr/bin/python3 -c 'import socket, time; s = socket.socket(); s.bind(("127.0.0.1", 0)); s.listen(); time.sleep(60)'"#
+        let listen = Self.listenOnFixedPort
         let tests = "sleep 61"
         let both = "\(tests) & \(listen)"
         let shells = try [runInBackground(tests), runInBackground(both)]
@@ -66,6 +78,35 @@ struct ServerProbeTests {
         #expect(found == ["both"])
         // Alone, it still takes its own shell, the one with the fewest other words.
         #expect(await probe.servers(among: ["tests": tests], under: getpid()).isEmpty)
+    }
+
+    @Test("Tests that listen on a port the system gave them run no server; next to a server's own port they do")
+    func temporaryPortIsNoServer() async throws {
+        let tests =
+            #"/usr/bin/python3 -c 'import socket, time; s = socket.socket(); s.bind(("127.0.0.1", 0)); s.listen(); time.sleep(60)'; echo tests"#
+        let both = "\(Self.listenOnFixedPort) & \(tests)"
+        let shells = try [runInBackground(tests), runInBackground(both)]
+        defer { for shell in shells { end(shell.processIdentifier) } }
+
+        let probe = SystemServerProbe()
+        var found: Set<String> = []
+        for _ in 0..<100 where found.isEmpty {
+            found = await probe.servers(among: ["tests": tests, "both": both], under: getpid())
+            if found.isEmpty { try await Task.sleep(for: .milliseconds(100)) }
+        }
+        #expect(found == ["both"])
+        // Its socket listens by now, on a port of the system's range.
+        for _ in 0..<5 {
+            #expect(await probe.servers(among: ["tests": tests], under: getpid()).isEmpty)
+            try await Task.sleep(for: .milliseconds(100))
+        }
+    }
+
+    @Test("The system's range for temporary ports is read, or the one macOS uses by default")
+    func temporaryPorts() {
+        let range = SystemServerProbe.temporaryPorts()
+        #expect(range.lowerBound > 1024)
+        #expect(range.upperBound <= 65535)
     }
 
     @Test("Words compare without quotes and backslashes, whole words only")
