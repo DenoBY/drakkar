@@ -15,13 +15,17 @@ extension SubagentCopiesTests {
         await fixture.project.refreshGit(.paths([ref.path(percentEncoded: false)]))
     }
 
-    /// Makes a subagent's copy under the main checkout with one commit, stops its subagent and checks it
-    /// stays `unmerged`; returns its path.
-    private func stoppedCopyWithCommit(_ fixture: Fixture, id: String, file: String = "feature.txt") async throws
-        -> String
-    {
+    /// Makes a subagent's copy under the main checkout with one commit, after `branchCommand` (such as
+    /// `branch -m perf/p2c`) when given, stops its subagent and checks it stays `unmerged`; returns its path.
+    private func stoppedCopyWithCommit(
+        _ fixture: Fixture,
+        id: String,
+        file: String = "feature.txt",
+        branchCommand: [String] = []
+    ) async throws -> String {
         send(fixture, .subagentStart, subagent: id)
         let path = try await makeCopy(fixture, name: "agent-\(id)")
+        if !branchCommand.isEmpty { try await fixture.disk.git(branchCommand, in: URL(filePath: path)) }
         try fixture.disk.write(file, "done\n", in: URL(filePath: path))
         try await fixture.disk.commitAll("subagent work", in: URL(filePath: path))
         await fixture.project.refreshGit()
@@ -161,5 +165,87 @@ extension SubagentCopiesTests {
         #expect(disk.exists(workspace.path))
         #expect(project.workspaces.contains { $0 === workspace })
         #expect(try await branchExists(fixture, "feature/kept"))
+    }
+
+    // MARK: - A branch the subagent renamed
+
+    /// The name the copy's sidebar row shows.
+    private func rowName(_ model: WorkspaceModel) -> String {
+        SubagentCopy.rowName(branch: model.branch, madeOn: model.markerBranch, folder: model.folderName)
+    }
+
+    @Test("A copy whose subagent renamed its branch goes with that branch once main fast-forwards to it")
+    func renamedThenMergedGoes() async throws {
+        let fixture = try await fixture()
+        let path = try await stoppedCopyWithCommit(fixture, id: "r1", branchCommand: ["branch", "-m", "perf/p2c"])
+
+        try await fixture.disk.git("merge", "--ff-only", "--quiet", "perf/p2c", in: fixture.disk.repo())
+        try await refreshAfterMove(of: "main", fixture)
+        #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: path)) })
+        #expect(await settled(fixture))
+        #expect(try await !branchExists(fixture, "perf/p2c"))
+    }
+
+    @Test("A copy whose renamed branch is cherry-picked into main is merged and goes with that branch")
+    func renamedThenCherryPickedGoes() async throws {
+        let fixture = try await fixture()
+        let repo = fixture.disk.repo()
+        try fixture.disk.write("other.txt", "main\n", in: repo)
+        try await fixture.disk.commitAll("main work", in: repo)
+        let path = try await stoppedCopyWithCommit(fixture, id: "r2", branchCommand: ["branch", "-m", "perf/p2d"])
+
+        try await fixture.disk.git("cherry-pick", "perf/p2d", in: repo)
+        try await refreshAfterMove(of: "main", fixture)
+        #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: path)) })
+        #expect(await settled(fixture))
+        #expect(try await !branchExists(fixture, "perf/p2d"))
+    }
+
+    @Test("A copy whose subagent renamed its branch and did not get merged stays, its row naming the new branch")
+    func renamedUnmergedStays() async throws {
+        let fixture = try await fixture()
+        let path = try await stoppedCopyWithCommit(fixture, id: "r3", branchCommand: ["branch", "-m", "perf/p2e"])
+        // Its stop's check took the renamed branch as the copy's own.
+        #expect(await eventuallyOnDisk { copy(fixture, at: path)?.markerBranch == "perf/p2e" })
+        #expect(await settled(fixture))
+        let model = try #require(copy(fixture, at: path))
+        #expect(rowName(model) == "perf/p2e")
+        guard case .unmerged = model.copyState else {
+            Issue.record("expected unmerged, got \(String(describing: model.copyState))")
+            return
+        }
+        #expect(fixture.disk.exists(URL(filePath: path)))
+        #expect(try await branchExists(fixture, "perf/p2e"))
+    }
+
+    @Test("A copy on a branch its subagent made with checkout -b stays after main takes its commit")
+    func newBranchStays() async throws {
+        let fixture = try await fixture()
+        let branchCommand = ["checkout", "-q", "-b", "fix/io"]
+        let path = try await stoppedCopyWithCommit(fixture, id: "r4", branchCommand: branchCommand)
+
+        try await fixture.disk.git("merge", "--ff-only", "--quiet", "fix/io", in: fixture.disk.repo())
+        try await refreshAfterMove(of: "main", fixture)
+        #expect(await settled(fixture))
+        #expect(fixture.disk.exists(URL(filePath: path)))
+        let model = try #require(copy(fixture, at: path))
+        #expect(model.markerBranch == "drakkar/agent-r4")
+        #expect(try await branchExists(fixture, "fix/io"))
+        #expect(try await branchExists(fixture, "drakkar/agent-r4"))
+    }
+
+    @Test("A copy on an existing branch its subagent checked out stays after main takes its commit, that branch kept")
+    func existingBranchStays() async throws {
+        let fixture = try await fixture()
+        let disk = fixture.disk
+        try await disk.git("branch", "develop", in: disk.repo())
+        let path = try await stoppedCopyWithCommit(fixture, id: "r5", branchCommand: ["checkout", "-q", "develop"])
+
+        try await disk.git("merge", "--ff-only", "--quiet", "develop", in: disk.repo())
+        try await refreshAfterMove(of: "main", fixture)
+        #expect(await settled(fixture))
+        #expect(disk.exists(URL(filePath: path)))
+        #expect(copy(fixture, at: path)?.markerBranch == "drakkar/agent-r5")
+        #expect(try await branchExists(fixture, "develop"))
     }
 }

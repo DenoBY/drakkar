@@ -515,11 +515,15 @@ extension ProjectStore {
     }
 
     /// Sends a subagent's copy a refresh just read to the removal check when it has no uncommitted files
-    /// or commits its parent lacks and it was not sent at these commits before: its parent's branch took its commits (a merge,
-    /// a fast-forward, a squash or a cherry-pick, by whoever), or its own commit or tree moved.
+    /// or commits its parent lacks and it was not sent at these commits before: its parent's branch took
+    /// its commits (a merge, a fast-forward, a squash or a cherry-pick, by whoever), or its own commit or
+    /// tree moved.
     ///
     /// Once per such move, so a refresh that finds nothing moved asks git nothing more. Its agent stopping,
-    /// a process exiting and its agent files being carried send it by themselves.
+    /// a process exiting and its agent files being carried send it by themselves. A check that read git
+    /// and still kept it, for a moment's reason such as a process of a Drakkar tab there or a carry
+    /// conflict, is not tried again on later refreshes: the next move or one of those events tries, and
+    /// Clean up takes it meanwhile.
     ///
     /// - Parameters:
     ///   - copy: An agent's copy whose work was just read; any other is left alone.
@@ -551,13 +555,22 @@ extension ProjectStore {
     /// Removes a subagent's copy that holds nothing its parent lacks, when nothing uses it.
     ///
     /// Only a copy on its own branch, the marker's, goes, and only that branch is deleted: one the
-    /// agent checked out there may be the user's.
+    /// agent checked out there may be the user's. A branch the agent renamed with `git branch -m` stays
+    /// its own (``adoptRenamedBranch(of:marker:)``).
+    ///
+    /// What uses it is Drakkar's own: a live subagent, a Drakkar tab, a process of Drakkar's tabs inside.
+    /// Clean up also counts every process of the user and Claude's live locks there; this check, run on
+    /// the hooks' events and refreshes, does not walk them.
     private func removeIfClean(_ copy: WorkspaceModel) async {
         guard let app, copy.availability == .present, tabs(for: copy).isEmpty,
-            let marker = subagentMarker(of: copy), copy.branch == marker.branch, !isOtherDrakkars(marker),
+            let marker = subagentMarker(of: copy), !isOtherDrakkars(marker),
             let entry = inventoryEntry(of: copy), !holdsCopies(copy),
             !app.subagentActivity.mayWork(in: marker, at: copy.path, liveSessions: app.liveClaudeSessions)
         else { return }
+        guard copy.branch == marker.branch else {
+            await adoptRenamedBranch(of: copy, marker: marker)
+            return
+        }
         let git = services.git
         // The copy it was made in may be gone: then it goes by the workspace it is shown under.
         let declared = marker.parent.map { URL(filePath: $0, directoryHint: .isDirectory) }
@@ -617,6 +630,35 @@ extension ProjectStore {
                 outer.removalCheckedAt = nil
             }
         }
+        scheduleRefresh()
+    }
+
+    /// Takes the branch `copy` is on as its own when the agent renamed the marker's branch to it
+    /// (`git branch -m`): writes the new name into the marker and refreshes, and the refresh sends the
+    /// copy to the removal check again.
+    ///
+    /// The branch's reflog tells, as it moves with the branch on a rename; without one the copy waits for
+    /// Clean up. A branch the agent switched to or made with `checkout -b` is never its own.
+    private func adoptRenamedBranch(of copy: WorkspaceModel, marker: DrakkarWorktreeMarker) async {
+        guard let branch = copy.branch else { return }
+        do {
+            guard try await services.git.formerNames(of: branch, in: copy.path).contains(marker.branch) else { return }
+            // Re-check after await: the copy may be gone or on another branch, or its marker rewritten.
+            guard agentWorktrees.values.joined().contains(where: { $0 === copy }), copy.branch == branch,
+                subagentMarker(of: copy) == marker
+            else { return }
+            // A git refresh that listed worktrees before the write would put the old name back.
+            workspaceGeneration += 1
+            try await services.worktrees.renameMarkerBranch(marker.branch, to: branch, of: copy.path)
+        } catch {
+            Self.log.error(
+                "Taking a subagent copy's renamed branch failed: \(String(describing: error), privacy: .private)"
+            )
+            return
+        }
+        Self.log.info("A subagent's copy took its renamed branch as its own")
+        workspaceGeneration += 1
+        copy.removalCheckedAt = nil
         scheduleRefresh()
     }
 

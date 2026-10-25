@@ -83,6 +83,28 @@ extension GitParser {
         return start.isEmpty ? nil : start
     }
 
+    /// Parses the reflog subjects of `branch` (`git log --walk-reflogs --format=%gs`, newest first) for the
+    /// names it had before `git branch -m`.
+    ///
+    /// Git writes `Branch: renamed refs/heads/<old> to refs/heads/<new>` untranslated, and the reflog moves
+    /// with the branch. Only a chain of renames that ends at `branch` counts; `Branch: copied …` does not:
+    /// the branch copied from lives on.
+    ///
+    /// - Returns: The former names, the latest first; empty when the reflog names none or is gone.
+    package static func formerNames(of branch: String, reflog output: String) -> [String] {
+        let prefix = "Branch: renamed refs/heads/"
+        let separator = " to refs/heads/"
+        var name = branch
+        var former: [String] = []
+        for subject in fields(output, separator: UInt8(ascii: "\n")) where subject.hasPrefix(prefix) {
+            let names = subject.dropFirst(prefix.count)
+            guard let split = names.range(of: separator), names[split.upperBound...] == name else { continue }
+            name = String(names[..<split.lowerBound])
+            former.append(name)
+        }
+        return former
+    }
+
     /// The remote to push a branch without an upstream to: `origin` when there is one, else the first.
     package static func defaultRemote(_ remotes: [String]) -> String? {
         remotes.contains("origin") ? "origin" : remotes.first

@@ -80,4 +80,22 @@ struct RemotesParserTests {
         #expect(GitParser.createdFrom("commit: b\ncommit: a\n") == nil)
         #expect(GitParser.createdFrom("") == nil)
     }
+
+    @Test("A branch's reflog names what it was renamed from, through a chain; a copy names nothing")
+    func formerNames() {
+        // Captured from git 2.45: `worktree add -b drakkar/agent-x`, `branch -m perf/p2c`, `branch -m perf/p2d`.
+        let reflog = """
+            Branch: renamed refs/heads/perf/p2c to refs/heads/perf/p2d
+            commit: work
+            Branch: renamed refs/heads/drakkar/agent-x to refs/heads/perf/p2c
+            branch: Created from HEAD
+
+            """
+        #expect(GitParser.formerNames(of: "perf/p2d", reflog: reflog) == ["perf/p2c", "drakkar/agent-x"])
+        #expect(GitParser.formerNames(of: "other", reflog: reflog).isEmpty)
+        // `branch -c`: the branch it was copied from lives on.
+        let copied = "Branch: copied refs/heads/drakkar/agent-x to refs/heads/copied\nbranch: Created from HEAD\n"
+        #expect(GitParser.formerNames(of: "copied", reflog: copied).isEmpty)
+        #expect(GitParser.formerNames(of: "perf/p2c", reflog: "").isEmpty)
+    }
 }

@@ -137,6 +137,8 @@ struct DrakkarWorktreeMarkerTests {
         #expect(name("drakkar/agent-a19", madeOn: "drakkar/agent-a19") == "agent-a19")
         #expect(name("drakkar/fix-login", madeOn: "drakkar/fix-login", folder: "fix-login") == "fix-login")
         #expect(name("drakkar/agent-a19", madeOn: "drakkar/fix-login") == "drakkar/agent-a19")
+        // Renamed by its agent: the marker follows the new name, which the row shows.
+        #expect(name("perf/p2c", madeOn: "perf/p2c") == "perf/p2c")
         #expect(name(nil, madeOn: "drakkar/agent-a19") == "agent-a19")
         #expect(name("", madeOn: nil) == "agent-a19")
         // Without one: the branches the hook and Claude Code make keep the folder.
