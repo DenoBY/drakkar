@@ -399,6 +399,75 @@ struct WorkspaceSettingsReadToolTests {
         #expect(!answer.isError && answer.text.contains("stopped by the user"), "\(answer.text)")
     }
 
+    @Test("full: true runs the full setup with the workspace's environment; workspace_settings shows it and its run")
+    func runsFullSetup() async throws {
+        let fixture = try await fixture()
+        setUp(fixture, setup: "echo light")
+        fixture.project.updatePreferences { $0.fullSetupCommand = #"echo "full $DRAKKAR_WORKSPACE_KEY $PORT""# }
+        let workspace = try await fixture.disk.newWorkspace(in: fixture.project)
+        let ports = try #require(workspace.ports)
+
+        let result = await fixture.call(
+            WorkspaceSettingsMCPTools.runWorkspaceSetup,
+            ["workspace": .string(workspace.name), "full": true]
+        )
+        #expect(!result.isError, "\(result.text)")
+        let answer = try JSONDecoder().decode(LSPAny.self, from: Data(result.text.utf8))
+        let key = workspace.folderName.replacingOccurrences(of: "-", with: "_")
+        #expect(answer["output"] == .string("full \(key) \(ports.base)"))
+        #expect(answer["result"] == "succeeded" && answer["full_setup"] == true)
+        #expect(fixture.project.runningFullSetups.isEmpty && fixture.project.setupStatus(at: workspace.path) == nil)
+
+        let read = try await fixture.read()
+        #expect(read["settings"]?["full_setup"] == .string(#"echo "full $DRAKKAR_WORKSPACE_KEY $PORT""#))
+        let runs = try #require(read["workspaces"]?.arrayValue?.first)
+        #expect(runs["full_setup"]?["output"] == answer["output"])
+        #expect(runs["setup"]?["output"] == "light")
+    }
+
+    @Test("full: true is refused after the workspace's setup failed; the full setup does not run")
+    func fullSetupAfterFailedSetup() async throws {
+        let fixture = try await fixture()
+        setUp(fixture, setup: "exit 4")
+        let marker = fixture.disk.base.appending(path: "full-\(UUID().uuidString)")
+        fixture.project.updatePreferences { $0.fullSetupCommand = "touch '\(marker.path(percentEncoded: false))'" }
+        let workspace = try await fixture.disk.newWorkspace(in: fixture.project)
+        let result = await fixture.call(
+            WorkspaceSettingsMCPTools.runWorkspaceSetup,
+            ["workspace": .string(workspace.name), "full": true]
+        )
+        #expect(result.isError && result.text.contains("setup failed"), "\(result.text)")
+        // After a restart only the log knows the setup failed.
+        fixture.project.dismissSetupStatus(at: workspace.path)
+        #expect(fixture.project.fullSetupBlock(at: workspace.path) == .setupFailed)
+        #expect(!FileManager.default.fileExists(atPath: marker.path(percentEncoded: false)))
+    }
+
+    @Test("Delete during a full setup names it in the dialog, stops it first and deletes the workspace")
+    func deleteStopsFullSetup() async throws {
+        let fixture = try await fixture()
+        setUp(fixture, setup: "echo ok")
+        let marker = fixture.disk.base.appending(path: "started-\(UUID().uuidString)")
+        let touch = "touch '\(marker.path(percentEncoded: false))'"
+        fixture.project.updatePreferences { $0.fullSetupCommand = "\(touch)\nsleep 60" }
+        let workspace = try await fixture.disk.newWorkspace(in: fixture.project)
+        let run = Task { await fixture.project.runFullSetup(in: workspace.path) }
+        #expect(await eventuallyOnDisk { FileManager.default.fileExists(atPath: marker.path(percentEncoded: false)) })
+        #expect(fixture.project.runsFullSetup(at: workspace.path))
+
+        let review = fixture.disk.center.store(for: fixture.project)
+        await review.beginDelete(workspace)
+        let facts = try review.deleteDialog()
+        #expect(facts.removed.busy.contains(.setup(command: touch)))
+        var choice = facts.defaultChoice
+        choice.confirmedBusy = true
+        await review.runDelete(choice: choice)
+        await run.value
+        #expect(!fixture.disk.exists(workspace.path))
+        #expect(!fixture.project.workspaces.contains { $0 === workspace })
+        #expect(fixture.project.runningFullSetups.isEmpty)
+    }
+
     @Test("A setup the user stops answers run_workspace_setup and workspace_settings with stopped by the user")
     func stoppedByUser() async throws {
         let fixture = try await fixture()

@@ -14,6 +14,10 @@ package enum WorkspaceSetupStatus: Sendable, Hashable {
     case sharedDatabase
     /// A setup appeared in the repository after the workspace was made without one.
     case setupReady(SkippedSetup)
+    /// The full setup failed or did not start; the agent runs on, the workspace stays light.
+    case fullSetupFailed(SetupFailure)
+    /// The user stopped the full setup; the agent runs on.
+    case fullSetupStopped(SetupFailure)
 }
 
 /// A repository setup the user skipped.
@@ -32,7 +36,7 @@ package struct SkippedSetup: Sendable, Hashable {
     }
 }
 
-/// A setup that exited with an error, did not start or was stopped.
+/// A setup or full setup that exited with an error, did not start or was stopped.
 package struct SetupFailure: Sendable, Hashable {
     /// The exit status; `nil` when the shell did not start or the setup was stopped.
     package var code: Int32?
@@ -45,7 +49,7 @@ package struct SetupFailure: Sendable, Hashable {
     package var agentRuns: Bool
     /// The shell pane that stands in for the agent until the setup passes or the user starts it anyway.
     package var shellPaneID: UUID?
-    /// True while Run again runs the setup.
+    /// True while Run again runs the setup, or the full setup.
     package var isRunning = false
 }
 
@@ -61,8 +65,8 @@ extension ProjectStore {
 
     /// The pane of `tab` that carries the setup strip, with the status it shows.
     ///
-    /// Only the workspace's first tab has the strip: under the agent after a skip, under the shell
-    /// that waits in its place after a failure.
+    /// Only the workspace's first tab has the strip: under the agent after a skip or a full setup,
+    /// under the shell that waits in its place after a failed setup.
     package func setupStrip(in tab: TabModel) -> (pane: PaneModel, status: WorkspaceSetupStatus)? {
         guard let status = setupStatus(at: tab.workspacePath),
             let workspace = workspace(at: tab.workspacePath), tabs(for: workspace).first === tab
@@ -70,7 +74,8 @@ extension ProjectStore {
         let panes = tab.orderedPanes
         let pane: PaneModel? =
             switch status {
-            case .skipped, .sharedDatabase, .setupReady: tab.agentPane ?? panes.first
+            case .skipped, .sharedDatabase, .setupReady, .fullSetupFailed, .fullSetupStopped:
+                tab.agentPane ?? panes.first
             case .failed(let failure), .stopped(let failure):
                 panes.first { $0.id == failure.shellPaneID } ?? panes.first
             }
@@ -82,8 +87,8 @@ extension ProjectStore {
     }
 
     /// Drops what is kept by path for a workspace that left the list, or before a new one takes its
-    /// path: its rename field, its agent's task, its setup strip and running setup, its last setup and
-    /// teardown runs, its place in "Run this setup?".
+    /// path: its rename field, its agent's task, its setup strip and running setup or full setup, its
+    /// last runs, its place in "Run this setup?".
     ///
     /// A `ws-N` path is used again once its folder is gone, so none of this may outlive the workspace.
     func forgetWorkspaceState(at path: URL) {
@@ -92,6 +97,7 @@ extension ProjectStore {
         agentTasks[key] = nil
         if setupStatuses[key] != nil { setupStatuses[key] = nil }
         if runningSetups[key] != nil { runningSetups[key] = nil }
+        if runningFullSetups[key] != nil { runningFullSetups[key] = nil }
         setupTasks[key] = nil
         services.workspaceRuns.forget(key)
         portsAsked.remove(key)
@@ -164,7 +170,7 @@ extension ProjectStore {
 
     /// What the Setup failed or Setup stopped strip shows for `outcome`, `nil` when the setup passed or
     /// did not run.
-    private static func failure(of outcome: SetupOutcome?) -> (code: Int32?, output: String)? {
+    static func failure(of outcome: SetupOutcome?) -> (code: Int32?, output: String)? {
         switch outcome {
         case .finished(let result) where !result.succeeded:
             (result.status, tail(result.stdoutText + result.stderrText))
@@ -202,6 +208,7 @@ extension ProjectStore {
                     commands: commands,
                     agent: waiter.agent,
                     startsAgent: waiter.startsAgent,
+                    runs: waiter.runs,
                     origin: origin,
                     changedFiles: changedFiles(of: commands)
                 )
@@ -213,10 +220,13 @@ extension ProjectStore {
         setupApprovals[index].alsoWaiting.append(waiter)
     }
 
-    /// True when the workspace at `path` waits for an answer to "Run this setup?".
+    /// True when the setup of the workspace at `path` waits for an answer to "Run this setup?"; a full
+    /// setup waiting for one does not count.
     func waitsForApproval(_ path: URL) -> Bool {
         let key = PathKey.normalized(path)
-        return setupApprovals.contains { $0.waiting.contains { PathKey.normalized($0.workspace) == key } }
+        return setupApprovals.contains {
+            $0.waiting.contains { $0.runs == .setup && PathKey.normalized($0.workspace) == key }
+        }
     }
 
     private func failSetup(
@@ -297,8 +307,17 @@ extension ProjectStore {
     /// - Returns: The run, `nil` when the project has no setup or the workspace went meanwhile.
     @discardableResult
     func runSetup(in path: URL, agent: AgentKind, agentRuns: Bool) async -> WorkspaceCommandRun? {
+        await stoppable(at: path) { [self] in await performSetup(in: path, agent: agent, agentRuns: agentRuns) }
+    }
+
+    /// Runs `body` as the workspace's command that Stop setup and Delete cancel (``setupTasks``) until it
+    /// ends; cancelling the caller cancels it too.
+    func stoppable(
+        at path: URL,
+        _ body: @escaping @MainActor () async -> WorkspaceCommandRun?
+    ) async -> WorkspaceCommandRun? {
         let key = PathKey.normalized(path)
-        let task = Task { await performSetup(in: path, agent: agent, agentRuns: agentRuns) }
+        let task = Task { await body() }
         setupTasks[key] = task
         let run = await withTaskCancellationHandler {
             await task.value
@@ -339,14 +358,17 @@ extension ProjectStore {
         runningSetups[PathKey.normalized(path)]
     }
 
-    /// True while a setup or teardown runs in the workspace at `path`, one of its strips runs one, a
-    /// removal of it is under way or it is still being created.
+    /// True while a setup, full setup or teardown runs in the workspace at `path`, one of its strips
+    /// runs one, a removal of it is under way or it is still being created.
     func runsCommand(at path: URL) -> Bool {
         let key = PathKey.normalized(path)
-        if runningSetups[key] != nil || removingWorktrees.contains(key) { return true }
+        if runningSetups[key] != nil || runningFullSetups[key] != nil || removingWorktrees.contains(key) {
+            return true
+        }
         if let workspace = workspace(at: path), isBeingCreated(workspace) { return true }
         switch setupStatus(at: path) {
-        case .failed(let failure), .stopped(let failure): return failure.isRunning
+        case .failed(let failure), .stopped(let failure), .fullSetupFailed(let failure), .fullSetupStopped(let failure):
+            return failure.isRunning
         case .skipped(let setup), .setupReady(let setup): return setup.isRunning
         case .sharedDatabase, nil: return false
         }
@@ -464,8 +486,16 @@ extension ProjectStore {
     }
 
     /// Run again on the Setup failed and Setup stopped strips: the same commands, then the agent when
-    /// they pass.
+    /// they pass; on the Full setup failed and Full setup stopped strips, the full setup
+    /// (``runFullSetup(in:)``).
     package func runFailedSetupAgain(in path: URL) async {
+        switch setupStatus(at: path) {
+        case .fullSetupFailed, .fullSetupStopped:
+            await runFullSetup(in: path)
+            return
+        default:
+            break
+        }
         guard let failure = currentFailure(at: path), !runsCommand(at: path) else { return }
         markRunningAgain(failure, at: path)
         await runSetup(in: path, agent: failure.agent, agentRuns: failure.agentRuns)
@@ -498,7 +528,8 @@ extension ProjectStore {
         case .setupReady(var skipped):
             skipped.isRunning = true
             setSetupStatus(.setupReady(skipped), at: path)
-        case .sharedDatabase, nil:
+        // A full setup's strip stays until the setup's outcome replaces it.
+        case .fullSetupFailed, .fullSetupStopped, .sharedDatabase, nil:
             break
         }
         // Unstructured: the setup must outlive the MCP request when it takes longer than the answer may wait.

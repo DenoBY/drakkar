@@ -33,6 +33,31 @@ struct WorkspaceSettingsDraftTests {
         )
     }
 
+    @Test("A full setup typed counts as a command edit and stays through a change on disk; an untouched one follows it")
+    func fullSetupEdits() {
+        var shown = Self.drakkar()
+        shown.fullSetup = "make full"
+        var draft = WorkspaceSettingsDraft(shown)
+        #expect(draft.fullSetup == "make full" && !draft.isEdited)
+
+        var fresh = shown
+        fresh.fullSetup = "make fuller"
+        draft.diskChanged(to: fresh)
+        #expect(draft.fullSetup == "make fuller" && !draft.areCommandsEdited)
+
+        draft.fullSetup = "make mine"
+        #expect(draft.areCommandsEdited && draft.isEdited)
+        fresh.fullSetup = nil
+        draft.diskChanged(to: fresh)
+        #expect(draft.fullSetup == "make mine")
+
+        var file = Self.file(setup: "make up")
+        file.fullSetup = "make from file"
+        draft.diskChanged(to: file)
+        draft.reloadFromFile()
+        #expect(draft.fullSetup == "make from file")
+    }
+
     @Test("A file that appears while edits wait keeps them in view, unsaved, until Reload shows the file")
     func fileTakesOverEdits() {
         var draft = WorkspaceSettingsDraft(Self.drakkar())

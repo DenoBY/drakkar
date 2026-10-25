@@ -450,6 +450,124 @@ extension WorkspaceSettingsTests {
         #expect(title == "Not moved")
     }
 
+    @Test("Done takes a typed full setup as the user's; one left as shown keeps waiting; Allow approves all three")
+    func doneWithFullSetup() async throws {
+        let harness = Harness(root: try projectFolder())
+        let project = await harness.open()
+        let root = project.project.root
+        project.updatePreferences { entry in
+            entry.setupCommand = "make up"
+            entry.pendingCommands = PendingWorkspaceCommands(
+                by: .agent(.claude),
+                setup: nil,
+                teardown: nil,
+                fullSetup: "make full",
+                waiting: [.fullSetup]
+            )
+        }
+        let shown = project.workspaceSettings()
+        #expect(shown.fullSetup == "make full" && shown.pending != nil)
+        var draft = WorkspaceSettingsDraft(shown)
+        #expect(draft.fullSetup == "make full" && !draft.areCommandsEdited)
+
+        // Done with the full setup as shown leaves it waiting.
+        draft.teardown = "make down"
+        #expect(
+            project.saveWorkspaceSettings(
+                setup: draft.setup,
+                fullSetup: draft.fullSetup,
+                teardown: draft.teardown,
+                list: draft.list,
+                shown: draft.snapshot
+            )
+        )
+        var saved = harness.store.preferences(for: root)
+        #expect(saved.pendingCommands?.waiting == [.fullSetup] && saved.fullSetupCommand == nil)
+        #expect(saved.teardownCommand == "make down")
+
+        let pending = try #require(project.workspaceSettings().pending)
+        #expect(pending.commands.fullSetup == "make full" && pending.commands.teardown == "make down")
+        #expect(await project.allowWorkspaceCommands(shown: pending.commands))
+        saved = harness.store.preferences(for: root)
+        #expect(saved.fullSetupCommand == "make full" && saved.pendingCommands == nil && saved.commandsCheckScripts)
+        #expect(saved.approvedCommands.contains(pending.commands))
+
+        // A full setup typed over an allowed one carries the approval over to the new three.
+        draft = WorkspaceSettingsDraft(project.workspaceSettings())
+        draft.fullSetup = "make fuller"
+        #expect(draft.areCommandsEdited)
+        #expect(
+            project.saveWorkspaceSettings(
+                setup: draft.setup,
+                fullSetup: draft.fullSetup,
+                teardown: draft.teardown,
+                list: draft.list,
+                shown: draft.snapshot
+            )
+        )
+        saved = harness.store.preferences(for: root)
+        #expect(saved.fullSetupCommand == "make fuller" && saved.commandsCheckScripts)
+        #expect(project.workspaceSettings().isApproved)
+
+        // Blank clears it.
+        draft = WorkspaceSettingsDraft(project.workspaceSettings())
+        draft.fullSetup = "  "
+        project.saveWorkspaceSettings(
+            setup: draft.setup,
+            fullSetup: draft.fullSetup,
+            teardown: draft.teardown,
+            list: draft.list,
+            shown: draft.snapshot
+        )
+        #expect(harness.store.preferences(for: root).fullSetupCommand == nil)
+    }
+
+    @Test("Save as… writes the full setup to the file and Move brings it back allowed as it was")
+    func fullSetupToFileAndBack() async throws {
+        let harness = Harness(root: try projectFolder())
+        let project = await harness.open()
+        let root = project.project.root
+        project.updatePreferences { entry in
+            entry.setupCommand = "make up"
+            entry.fullSetupCommand = "make full"
+        }
+        #expect(await project.saveWorkspaceFile())
+        let file = try WorkspaceConfig.decode(try Data(contentsOf: root.appending(path: WorkspaceConfig.relativePath)))
+        #expect(file.setup == "make up" && file.fullSetup == "make full")
+        var settings = project.workspaceSettings()
+        #expect(settings.source == .repoFile && settings.fullSetup == "make full" && settings.isApproved)
+
+        #expect(await project.moveWorkspaceSettingsToThisMac())
+        let saved = harness.store.preferences(for: root)
+        #expect(saved.setupCommand == "make up" && saved.fullSetupCommand == "make full")
+        #expect(saved.pendingCommands == nil && saved.commandsCheckScripts)
+        settings = project.workspaceSettings()
+        #expect(settings.source == .drakkar && settings.fullSetup == "make full" && settings.runsWithoutAsking)
+    }
+
+    @Test("Move to this Mac: a file with only an unapproved fullSetup leaves it waiting as moved from the file")
+    func moveOnlyFullSetup() async throws {
+        let harness = Harness(root: try projectFolder(config: #"{"fullSetup": "make full"}"#))
+        let project = await harness.open()
+        let root = project.project.root
+        #expect(project.workspaceSettings().fullSetup == "make full")
+        #expect(await project.moveWorkspaceSettingsToThisMac())
+        let saved = harness.store.preferences(for: root)
+        #expect(
+            saved.pendingCommands
+                == PendingWorkspaceCommands(
+                    by: .projectFile,
+                    setup: nil,
+                    teardown: nil,
+                    fullSetup: "make full",
+                    waiting: [.fullSetup]
+                )
+        )
+        #expect(saved.fullSetupCommand == nil)
+        let settings = project.workspaceSettings()
+        #expect(settings.fullSetup == "make full" && settings.pending?.by == .projectFile)
+    }
+
     // MARK: - Helpers
 
     /// A project folder with `.drakkar/workspace.json` when `config` is given and scripts in `.drakkar/`.

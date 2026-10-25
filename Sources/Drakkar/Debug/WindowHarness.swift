@@ -814,6 +814,7 @@ final class WindowHarness {
         if state != "synced-project" {
             drakkar.saveWorkspaceSettings(
                 setup: nil,
+                fullSetup: nil,
                 teardown: nil,
                 list: WorkspaceCopyList(copied: copy.copied, synced: copy.synced, removedPresets: copy.removed),
                 shown: drakkar.workspaceSettings()

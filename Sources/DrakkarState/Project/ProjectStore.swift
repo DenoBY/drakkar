@@ -86,7 +86,11 @@ package final class ProjectStore: Identifiable {
     package internal(set) var setupStatuses: [String: WorkspaceSetupStatus] = [:]
     /// The first command of each setup running after "Run this setup?", by normalized path.
     package internal(set) var runningSetups: [String: String] = [:]
-    /// Each running setup of a listed workspace, by normalized path; Stop setup and Delete cancel it.
+    /// The first command of each full setup running, by normalized path; apart from ``runningSetups``,
+    /// as a full setup neither keeps the workspace preparing nor holds the agent that made it.
+    package internal(set) var runningFullSetups: [String: String] = [:]
+    /// Each running setup or full setup of a listed workspace, by normalized path; Stop setup and
+    /// Delete cancel it.
     @ObservationIgnored var setupTasks: [String: Task<WorkspaceCommandRun?, Never>] = [:]
     /// The worktree service's part of each creation, by ``PendingWorkspace/id``; Stop setup cancels it
     /// once its setup started.
@@ -357,13 +361,7 @@ package final class ProjectStore: Identifiable {
     /// such as the other half of a linked workspace: `claude in backend · working`.
     package func noteNamingAgent(for workspace: WorkspaceModel) -> WorkspaceNote {
         let plain = { (text: String) in WorkspaceNote(agent: nil, text: text) }
-        if let creating = creatingWorkspaces.first(where: { $0.name == workspace.folderName }) {
-            return plain(creating.note)
-        }
-        let key = PathKey.normalized(workspace.path)
-        if let command = runningSetups[key] { return plain(command.isEmpty ? "setting up" : "setting up · \(command)") }
-        // Its agent starts after "Run this setup?"; until then the row reads as still being made.
-        if waitsForApproval(workspace.path), tabs(for: workspace).isEmpty { return plain("creating…") }
+        if let note = setupNote(for: workspace) { return plain(note) }
         let own = tabs(for: workspace)
         if own.count > 1 { return plain(note(forTabs: own, of: workspace)) }
         let noTab = plain(workspace.isMerged ? "No tab open · merged" : "No tab open · click to open")
@@ -378,6 +376,20 @@ package final class ProjectStore: Identifiable {
         // A finished agent's word gives way to "merged"; a busy one keeps it.
         let text = pane.displayStatus.isBusy ? "\(pane.statusWord) · merged" : "merged"
         return WorkspaceNote(agent: .claude, text: text)
+    }
+
+    /// The second line of a workspace row while it is made, set up or brought to the full setup: `creating…`,
+    /// `setting up · uv sync`, `full setup…`; `nil` otherwise.
+    private func setupNote(for workspace: WorkspaceModel) -> String? {
+        if let creating = creatingWorkspaces.first(where: { $0.name == workspace.folderName }) { return creating.note }
+        if let command = runningSetups[PathKey.normalized(workspace.path)] {
+            return command.isEmpty ? "setting up" : "setting up · \(command)"
+        }
+        // The agent runs on during a full setup: its "needs you" comes first.
+        if let full = fullSetupNote(at: workspace.path), status(of: workspace) != .needsYou { return full }
+        // Its agent starts after "Run this setup?"; until then the row reads as still being made.
+        if waitsForApproval(workspace.path), tabs(for: workspace).isEmpty { return "creating…" }
+        return nil
     }
 
     /// True while a workspace is still being made ready: its setup runs, or its agent waits for "Run this

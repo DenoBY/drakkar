@@ -1,0 +1,207 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+import Testing
+
+@testable import DrakkarState
+
+@Suite("Full setup")
+@MainActor
+struct FullSetupTests {
+    @Test("Run full setup is refused while the setup runs and after it failed, was stopped or skipped, with the reason")
+    func refusedBySetup() async throws {
+        let fixture = try await workspaceWithFullSetup()
+        let (harness, project, workspace) = (fixture.harness, fixture.project, fixture.workspace)
+        let path = workspace.path
+        let failure = SetupFailure(code: 1, date: Date(), output: "", agent: .claude, agentRuns: true)
+        let cases: [(WorkspaceSetupStatus, FullSetupBlock)] = [
+            (.failed(failure), .setupFailed),
+            (.stopped(failure), .setupStopped),
+            (.skipped(SkippedSetup(command: "make")), .setupSkipped),
+            (.setupReady(SkippedSetup(command: "make")), .setupSkipped),
+            (.skipped(SkippedSetup(command: "make", isRunning: true)), .setupRunning),
+        ]
+        for (status, block) in cases {
+            project.setSetupStatus(status, at: path)
+            #expect(project.fullSetupBlock(at: path) == block)
+            await project.runFullSetup(in: path)
+        }
+        #expect(
+            [FullSetupBlock.setupRunning, .setupFailed, .setupStopped, .setupSkipped].map(\.reason)
+                == ["setup running", "setup failed", "setup stopped", "setup skipped"]
+        )
+        project.setSetupStatus(nil, at: path)
+        project.runningSetups[PathKey.normalized(path)] = "make"
+        #expect(project.fullSetupBlock(at: path) == .setupRunning)
+        await project.runFullSetup(in: path)
+        project.runningSetups = [:]
+        #expect(harness.worktrees.fullSetupRuns.withLock { $0 }.isEmpty)
+        #expect(project.fullSetupBlock(at: path) == nil)
+    }
+
+    @Test("After a restart, without a strip, the setup's last run in the log refuses the full setup")
+    func refusedByLoggedSetup() async throws {
+        let fixture = try await workspaceWithFullSetup()
+        let (project, workspace) = (fixture.project, fixture.workspace)
+        let key = PathKey.normalized(workspace.path)
+        let results: [(WorkspaceCommandRun.Result, FullSetupBlock?)] = [
+            (.failed(status: 2), .setupFailed),
+            (.couldNotStart(reason: "no shell"), .setupFailed),
+            (.keptChanges(path: ".drakkar/setup.sh"), .setupFailed),
+            (.cancelled, .setupStopped),
+            (.notApproved, .setupSkipped),
+            (.succeeded, nil),
+        ]
+        for (result, block) in results {
+            let run = WorkspaceCommandRun(command: "make", started: Date(), duration: 1, result: result, output: "")
+            project.services.workspaceRuns.record(run, as: .setup, in: key)
+            #expect(project.setupStatus(at: workspace.path) == nil)
+            #expect(project.fullSetupBlock(at: workspace.path) == block, "\(result)")
+        }
+    }
+
+    @Test("A failed full setup leaves claude running with no shell tab; Run again runs it, as does a later Run")
+    func failedThenAgain() async throws {
+        let fixture = try await workspaceWithFullSetup()
+        let (harness, project, workspace) = (fixture.harness, fixture.project, fixture.workspace)
+        let path = workspace.path
+        let tab = try #require(project.tab(for: workspace))
+        harness.worktrees.fullSetupResult.withLock {
+            $0 = .finished(ProcessResult(status: 3, stderr: Data("no dump\n".utf8)))
+        }
+        await project.runFullSetup(in: path)
+        guard case .fullSetupFailed(let failure) = project.setupStatus(at: path) else {
+            Issue.record("expected Full setup failed, got \(String(describing: project.setupStatus(at: path)))")
+            return
+        }
+        #expect(failure.code == 3 && failure.output == "no dump" && failure.agentRuns && !failure.isRunning)
+        #expect(project.tabs(for: workspace).count == 1 && tab.orderedPanes.map(\.kind) == [.claude])
+        #expect(project.setupStrip(in: tab)?.pane === tab.agentPane)
+        #expect(project.note(for: workspace) == "full setup failed")
+        #expect(project.agentStage(of: workspace) == .agentStarted)
+        let logged = project.services.workspaceRuns.lastRuns(in: PathKey.normalized(path))
+        #expect(logged?.fullSetup?.result == .failed(status: 3) && logged?.setup == nil)
+        #expect(project.fullSetupBlock(at: path) == nil)
+
+        harness.worktrees.fullSetupResult.withLock { $0 = .finished(ProcessResult(status: 0)) }
+        await project.runFailedSetupAgain(in: path)
+        #expect(project.setupStatus(at: path) == nil)
+        await project.runFullSetup(in: path)
+        #expect(harness.worktrees.fullSetupRuns.withLock { $0.count } == 3)
+        #expect(harness.worktrees.setupRuns.withLock { $0 }.isEmpty)
+        #expect(tab.orderedPanes.map(\.kind) == [.claude])
+    }
+
+    @Test("Run full setup with commands not allowed asks Run this setup?; Run runs the full setup, Skip nothing")
+    func asksFirst() async throws {
+        let fixture = try await workspaceWithFullSetup()
+        let (harness, project, workspace) = (fixture.harness, fixture.project, fixture.workspace)
+        let path = workspace.path
+        project.updatePreferences { entry in
+            entry.fullSetupCommand = nil
+            entry.pendingCommands = PendingWorkspaceCommands(
+                by: .agent(.claude),
+                setup: nil,
+                teardown: nil,
+                fullSetup: "make full",
+                waiting: [.fullSetup]
+            )
+        }
+        await project.runFullSetup(in: path)
+        var question = try #require(project.setupApproval)
+        #expect(question.runs == .fullSetup && !question.startsAgent)
+        #expect(question.commands.fullSetup == "make full")
+        // The agent runs on: the row is not "creating…" and the agent that made it is not held.
+        #expect(!project.waitsForApproval(path) && !project.isPreparing(workspace))
+
+        project.skipSetup()
+        #expect(project.setupApprovals.isEmpty)
+        #expect(project.setupStatus(at: path) == nil)
+        #expect(harness.store.preferences(for: project.project.root).skippedCommands.isEmpty)
+        #expect(harness.worktrees.fullSetupRuns.withLock { $0 }.isEmpty)
+
+        harness.worktrees.fullSetupResult.withLock { $0 = .finished(ProcessResult(status: 0)) }
+        await project.runFullSetup(in: path)
+        question = try #require(project.setupApproval)
+        await project.approveSetup(hash: question.hash)
+        #expect(harness.worktrees.fullSetupRuns.withLock { $0 } == [path])
+        #expect(harness.worktrees.setupRuns.withLock { $0 }.isEmpty)
+        #expect(harness.store.preferences(for: project.project.root).approvedCommands.contains(question.commands))
+    }
+
+    @Test("A full setup that needs approval when it runs asks again and is not taken for a skipped setup")
+    func needsApprovalMeanwhile() async throws {
+        let fixture = try await workspaceWithFullSetup()
+        let (harness, project, workspace) = (fixture.harness, fixture.project, fixture.workspace)
+        let commands = WorkspaceCommands(setup: nil, teardown: nil, fullSetup: "make full")
+        harness.worktrees.fullSetupResult.withLock {
+            $0 = .needsApproval(command: "make full", commands: commands, origin: .repository)
+        }
+        await project.runFullSetup(in: workspace.path)
+        #expect(project.setupStatus(at: workspace.path) == nil)
+        #expect(project.setupApproval?.runs == .fullSetup && project.setupApproval?.commands == commands)
+        let logged = project.services.workspaceRuns.lastRuns(in: PathKey.normalized(workspace.path))
+        #expect(logged?.fullSetup?.result == .notApproved)
+    }
+
+    @Test("Stop full setup stops it with Full setup stopped; the row reads full setup… after needs you, no grey ring")
+    func stop() async throws {
+        let fixture = try await workspaceWithFullSetup()
+        let (harness, project, workspace) = (fixture.harness, fixture.project, fixture.workspace)
+        let path = workspace.path
+        let tab = try #require(project.tab(for: workspace))
+        harness.worktrees.fullSetupRunsUntilStopped.withLock { $0 = "copying\n" }
+        let run = Task { await project.runFullSetup(in: path) }
+        #expect(await eventually { project.setupTasks[PathKey.normalized(path)] != nil })
+        #expect(project.runsFullSetup(at: path) && project.runsCommand(at: path))
+        #expect(project.runningSetup(at: path) == nil && !project.isPreparing(workspace))
+        #expect(project.fullSetupBlock(at: path) == .running)
+        #expect(project.note(for: workspace) == "full setup…")
+        let pane = try #require(tab.agentPane)
+        pane.isStarting = false
+        pane.status = .needsYou
+        #expect(project.note(for: workspace) == "needs you")
+        pane.status = .idle
+
+        await project.stopSetup(at: path)
+        await run.value
+        guard case .fullSetupStopped(let stop) = project.setupStatus(at: path) else {
+            Issue.record("expected Full setup stopped, got \(String(describing: project.setupStatus(at: path)))")
+            return
+        }
+        #expect(stop.output == "copying" && stop.agentRuns)
+        #expect(!project.runsFullSetup(at: path) && !project.runsCommand(at: path))
+        #expect(project.note(for: workspace) == "full setup stopped")
+        #expect(tab.orderedPanes.map(\.kind) == [.claude])
+        let logged = project.services.workspaceRuns.lastRuns(in: PathKey.normalized(path))
+        #expect(logged?.fullSetup?.result == .cancelled)
+    }
+
+    @Test("A workspace that leaves the list forgets its running full setup")
+    func forgotten() async throws {
+        let fixture = try await workspaceWithFullSetup()
+        let (project, workspace) = (fixture.project, fixture.workspace)
+        project.runningFullSetups[PathKey.normalized(workspace.path)] = "make full"
+        project.forgetWorkspaceState(at: workspace.path)
+        #expect(!project.runsFullSetup(at: workspace.path))
+    }
+
+    // MARK: - Helpers
+
+    private struct Fixture {
+        let harness: Harness
+        let project: ProjectStore
+        let workspace: WorkspaceModel
+    }
+
+    /// A project whose own full setup is `make full`, with one workspace whose claude runs.
+    private func workspaceWithFullSetup() async throws -> Fixture {
+        let harness = Harness()
+        let project = await harness.open()
+        project.updatePreferences { $0.fullSetupCommand = "make full" }
+        await project.newWorkspace(agent: .claude)
+        let workspace = try #require(project.workspaces.first)
+        #expect(project.tab(for: workspace)?.orderedPanes.map(\.kind) == [.claude])
+        return Fixture(harness: harness, project: project, workspace: workspace)
+    }
+}

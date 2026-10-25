@@ -290,7 +290,14 @@ final class WorkspaceSettingsForm {
         guard !isOverridden else { return false }
         guard !isFromRepository, let project else { return true }
         guard draft.isEdited else { return true }
-        guard project.saveWorkspaceSettings(setup: setup, teardown: teardown, list: draft.list, shown: draft.snapshot)
+        guard
+            project.saveWorkspaceSettings(
+                setup: setup,
+                fullSetup: draft.fullSetup,
+                teardown: teardown,
+                list: draft.list,
+                shown: draft.snapshot
+            )
         else {
             // The file appeared before its change on disk reached the card.
             draft.diskChanged(to: project.workspaceSettings())

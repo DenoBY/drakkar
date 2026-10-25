@@ -111,10 +111,26 @@ final class SetupStrip: Surface {
                 ? "running again…" : failure.agentRuns ? "claude runs without it." : "claude was not started."
             startAnyway.isHidden = failure.agentRuns
             [runAgain, startAnyway, showOutput].forEach { $0.isEnabled = !failure.isRunning }
+        case .fullSetupFailed(let failure), .fullSetupStopped(let failure):
+            let time = failure.date.formatted(date: .omitted, time: .shortened)
+            if case .fullSetupStopped = status {
+                title.stringValue = "Full setup stopped"
+                meta.stringValue = time
+            } else {
+                title.stringValue = "Full setup failed"
+                meta.stringValue = failure.code.map { "(code \($0)) · \(time)" } ?? "(did not start) · \(time)"
+            }
+            detail.stringValue = failure.isRunning ? "running again…" : "the workspace stays light."
+            startAnyway.isHidden = true
+            [runAgain, showOutput].forEach { $0.isEnabled = !failure.isRunning }
         }
         let skipped = Self.failure(in: status) == nil
         // A stop is the user's own doing, not an error: the warning sign, as after a skip.
-        let isFailed = if case .failed = status { true } else { false }
+        let isFailed =
+            switch status {
+            case .failed, .fullSetupFailed: true
+            default: false
+            }
         sign.isHidden = isFailed
         runSkipped.isHidden = !skipped || isWarning
         close.isHidden = !skipped
@@ -128,7 +144,8 @@ final class SetupStrip: Surface {
     /// The setup a Setup failed or Setup stopped strip shows, `nil` for the other strips.
     private static func failure(in status: WorkspaceSetupStatus) -> SetupFailure? {
         switch status {
-        case .failed(let failure), .stopped(let failure): failure
+        case .failed(let failure), .stopped(let failure), .fullSetupFailed(let failure), .fullSetupStopped(let failure):
+            failure
         default: nil
         }
     }

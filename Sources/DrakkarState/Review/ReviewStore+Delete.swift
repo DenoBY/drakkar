@@ -167,7 +167,7 @@ struct RemovalContext {
     var preferences: ProjectPreferences
     /// Normalized paths of its worktrees that have Drakkar tabs.
     var tabPaths: Set<String>
-    /// The first line of each setup running in its workspaces, by normalized path.
+    /// The first line of each setup or full setup running in its workspaces, by normalized path.
     var runningSetups: [String: String] = [:]
     /// The branch work is measured against: commits not in it are lost with a deleted branch.
     var base: String
@@ -180,7 +180,8 @@ struct RemovalContext {
         settings = project.app?.settings ?? Settings()
         preferences = project.app?.preferences(for: root) ?? ProjectPreferences(root: root)
         tabPaths = Set(project.tabs.map { PathKey.normalized($0.workspacePath) })
-        runningSetups = project.runningSetups
+        // A full setup never runs beside the setup: Delete stops it the same way.
+        runningSetups = project.runningSetups.merging(project.runningFullSetups) { setup, _ in setup }
         self.base = base
     }
 

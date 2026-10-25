@@ -3,8 +3,8 @@ import DrakkarServices
 import Foundation
 
 extension WorkspaceSettingsToolBroker {
-    /// `workspace_settings`: the project's settings as Drakkar applies them, the last setup and teardown
-    /// run of each workspace and the guide of Ask claude to set up; nothing changes.
+    /// `workspace_settings`: the project's settings as Drakkar applies them, the last setup, full setup
+    /// and teardown run of each workspace and the guide of Ask claude to set up; nothing changes.
     func readSettings(app: AppStore, for caller: Caller) async -> MCPToolResult {
         let project = caller.project
         let folder = await project.drakkarFolder()
@@ -38,15 +38,20 @@ extension WorkspaceSettingsToolBroker {
         return MCPToolResult(text: AgentWorkspaceBroker.text(of: .object(json)))
     }
 
-    /// What one workspace's last setup and teardown came to, as the log keeps them.
+    /// What one workspace's last setup, full setup and teardown came to, as the log keeps them.
     private func lastRuns(of workspace: WorkspaceModel, in project: ProjectStore) -> [String: LSPAny] {
         let runs = project.services.workspaceRuns.lastRuns(in: PathKey.normalized(workspace.path))
         var object: [String: LSPAny] = [
             "workspace": .string(project.toolName(of: workspace)),
             "setup": runs?.setup.map { .object(Self.facts(ofSetup: $0)) } ?? "no run recorded",
         ]
+        if let full = runs?.fullSetup { object["full_setup"] = .object(Self.facts(ofSetup: full)) }
         if let teardown = runs?.teardown { object["teardown"] = .object(Self.facts(of: teardown)) }
-        if project.runsCommand(at: workspace.path) { object["now"] = "a setup or teardown is running" }
+        if project.runsFullSetup(at: workspace.path) {
+            object["now"] = "the full setup is running"
+        } else if project.runsCommand(at: workspace.path) {
+            object["now"] = "a setup or teardown is running"
+        }
         return object
     }
 
@@ -91,6 +96,7 @@ extension WorkspaceSettingsToolBroker {
         var object: [String: LSPAny] = [
             "stored_in": .string(storedIn(inFile: inFile, sharing: sharing)),
             "setup": settings.setup.map(LSPAny.string) ?? .null,
+            "full_setup": settings.fullSetup.map(LSPAny.string) ?? .null,
             "teardown": settings.teardown.map(LSPAny.string) ?? .null,
             "copy": .array(list.rows.map { entry(of: $0, lines: lines) }),
             "copy_read_from": .string(
@@ -113,7 +119,7 @@ extension WorkspaceSettingsToolBroker {
                     : waiting.contains($0)
             }
             object["waiting_for_allow"] = .object([
-                "commands": .array(names.map { .string($0.rawValue) }),
+                "commands": .array(names.map { .string(toolName(of: $0)) }),
                 "by": .string(author(pending.by)),
             ])
         }
@@ -173,7 +179,9 @@ extension WorkspaceSettingsToolBroker {
 
     /// Whether the commands run, for the agent.
     private static func commandsState(of settings: WorkspaceSettingsSnapshot, in project: ProjectStore) -> String {
-        guard settings.setup != nil || settings.teardown != nil else { return "none: no setup and no teardown" }
+        guard settings.setup != nil || settings.fullSetup != nil || settings.teardown != nil else {
+            return "none: no setup, no full setup and no teardown"
+        }
         guard let approvable = settings.approvable else { return "the user's own: they run without asking" }
         if settings.pending != nil {
             return "waiting for the user's Allow in Workspace settings: they do not run until then"
@@ -188,6 +196,11 @@ extension WorkspaceSettingsToolBroker {
                 + "Drakkar asks the user (Run this setup?) before the next run"
         }
         return "not allowed yet: Drakkar asks the user (Run this setup?) before they first run"
+    }
+
+    /// The command as the tools name it: `setup`, `full_setup`, `teardown`.
+    private static func toolName(of command: PendingWorkspaceCommands.Command) -> String {
+        command.pick(setup: "setup", teardown: "teardown", fullSetup: "full_setup")
     }
 
     private static func author(_ author: PendingWorkspaceCommands.Author) -> String {

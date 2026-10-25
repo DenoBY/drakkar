@@ -9,6 +9,7 @@ package struct WorkspaceSettingsDraft: Sendable, Hashable {
     /// The settings the card shows, as last read; the edits are compared with them.
     package private(set) var snapshot: WorkspaceSettingsSnapshot
     package var setup: String
+    package var fullSetup: String
     package var teardown: String
     /// The lines of the copy list with their modes, in the order they were read or added.
     ///
@@ -23,13 +24,14 @@ package struct WorkspaceSettingsDraft: Sendable, Hashable {
     package init(_ snapshot: WorkspaceSettingsSnapshot) {
         self.snapshot = snapshot
         setup = snapshot.setup ?? ""
+        fullSetup = snapshot.fullSetup ?? ""
         teardown = snapshot.teardown ?? ""
         rows = snapshot.copyList.rows
         removedPresets = snapshot.removedPresets
     }
 
     /// The copy list as edited, what Done saves
-    /// (``ProjectStore/saveWorkspaceSettings(setup:teardown:list:shown:)``).
+    /// (``ProjectStore/saveWorkspaceSettings(setup:fullSetup:teardown:list:shown:)``).
     package var list: WorkspaceCopyList { WorkspaceCopyList(rows: rows, removedPresets: removedPresets) }
 
     /// The copied lines as edited.
@@ -93,10 +95,11 @@ package struct WorkspaceSettingsDraft: Sendable, Hashable {
         areCommandsEdited || list != snapshot.copyList
     }
 
-    /// True when setup or teardown differs from the settings last read: Done makes the edited one the
-    /// user's own, so Allow would approve a pair no longer shown.
+    /// True when setup, full setup or teardown differs from the settings last read: Done makes the edited
+    /// one the user's own, so Allow would approve commands no longer shown.
     package var areCommandsEdited: Bool {
-        setup != (snapshot.setup ?? "") || teardown != (snapshot.teardown ?? "")
+        setup != (snapshot.setup ?? "") || fullSetup != (snapshot.fullSetup ?? "")
+            || teardown != (snapshot.teardown ?? "")
     }
 
     /// Takes the settings read again after a change on disk.
@@ -134,6 +137,7 @@ package struct WorkspaceSettingsDraft: Sendable, Hashable {
         fileTookOver = nil
         snapshot = file
         setup = file.setup ?? ""
+        fullSetup = file.fullSetup ?? ""
         teardown = file.teardown ?? ""
         rows = file.copyList.rows
         removedPresets = file.removedPresets
@@ -145,6 +149,7 @@ package struct WorkspaceSettingsDraft: Sendable, Hashable {
         snapshot = fresh
         let readOnly = fresh.source == .repoFile
         if readOnly || setup == (old.setup ?? "") { setup = fresh.setup ?? "" }
+        if readOnly || fullSetup == (old.fullSetup ?? "") { fullSetup = fresh.fullSetup ?? "" }
         if readOnly || teardown == (old.teardown ?? "") { teardown = fresh.teardown ?? "" }
         if readOnly || fresh.copyFromRepository || list == old.copyList {
             rows = fresh.copyList.rows
