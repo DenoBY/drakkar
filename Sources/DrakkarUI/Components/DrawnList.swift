@@ -36,12 +36,22 @@ struct DrawnListItem: Equatable {
 /// Only the rows in view are drawn; another selection redraws two rows and moves the selected-row fill,
 /// a real ``Surface`` under the drawing. A click picks a row on mouse up, as ``ClickableSurface`` does,
 /// and leaves the keyboard where it was. To VoiceOver each row is a ``DrawnRowElement`` and each heading
-/// a text.
+/// with text a text. A header and a footer, such as a search field, are views that scroll with the rows.
 final class DrawnList: NSView {
-    /// Runs when a click or VoiceOver picks the row of that id.
-    var onPick: ((String) -> Void)? {
+    /// Runs when a click or VoiceOver picks the row of that id, with where the click landed from the row's
+    /// left edge; `nil` when VoiceOver picks it.
+    var onPick: ((_ id: String, _ x: CGFloat?) -> Void)? {
         get { canvas.onPick }
         set { canvas.onPick = newValue }
+    }
+    /// A view above the rows that scrolls with them, and its height; set again, the same view keeps its place,
+    /// and the typing in it.
+    var header: (view: NSView, height: CGFloat)? {
+        didSet { swap(oldValue?.view, for: header?.view) }
+    }
+    /// A view below the rows that scrolls with them, and its height.
+    var footer: (view: NSView, height: CGFloat)? {
+        didSet { swap(oldValue?.view, for: footer?.view) }
     }
     /// Draws the item at an index in its rectangle of the view it passes; true for the selected row.
     var drawItem: ((Int, NSRect, Bool, NSView) -> Void)? {
@@ -54,6 +64,19 @@ final class DrawnList: NSView {
         get { canvas.itemValue }
         set { canvas.itemValue = newValue }
     }
+    /// What VoiceOver offers on the row at an index besides the press, such as `Expand`; asked only when
+    /// VoiceOver reads the list.
+    var itemActions: ((Int) -> [String])? {
+        get { canvas.itemActions }
+        set { canvas.itemActions = newValue }
+    }
+    /// Runs when VoiceOver performs the action of that name, one of ``itemActions``, on the row of that id.
+    var onAction: ((_ id: String, _ name: String) -> Void)? {
+        get { canvas.onAction }
+        set { canvas.onAction = newValue }
+    }
+    /// The width the rows, the header and the footer get: the list's, less a legacy scroller.
+    var rowWidth: CGFloat { scroll.contentSize.width }
     private let scroll = ChromeScrollView()
     private let document = FlippedView()
     private let selection: Surface
@@ -117,24 +140,53 @@ final class DrawnList: NSView {
         canvas.scrollToVisible(rect)
     }
 
+    /// The height of the header, the items and the footer together.
+    var contentHeight: CGFloat {
+        (header?.height ?? 0) + canvas.contentHeight + (footer?.height ?? 0)
+    }
+
     override func layout() {
         super.layout()
         scroll.frame = bounds
         resizeDocument()
     }
 
+    private func swap(_ old: NSView?, for new: NSView?) {
+        guard old !== new else {
+            resizeDocument()
+            return
+        }
+        old?.removeFromSuperview()
+        if let new {
+            // Follows the document's width as a legacy scroller comes and goes, as the canvas does.
+            new.autoresizingMask = .width
+            // Under the canvas, which stays the document's last view; the frames do not overlap.
+            document.addSubview(new, positioned: .below, relativeTo: canvas)
+        }
+        resizeDocument()
+    }
+
     private func resizeDocument() {
-        let size = NSSize(
-            width: scroll.contentSize.width,
-            height: max(canvas.contentHeight, scroll.contentSize.height)
-        )
-        if document.frame.size != size { document.frame = NSRect(origin: .zero, size: size) }
-        if canvas.frame.size != size { canvas.frame = NSRect(origin: .zero, size: size) }
+        let width = scroll.contentSize.width
+        let top = header?.height ?? 0
+        let height = max(contentHeight, scroll.contentSize.height)
+        if document.frame.size != NSSize(width: width, height: height) {
+            document.frame = NSRect(x: 0, y: 0, width: width, height: height)
+        }
+        header.map { setFrame(NSRect(x: 0, y: 0, width: width, height: $0.height), of: $0.view) }
+        // Without a footer the canvas runs to the bottom, as the list does.
+        let rows = footer == nil ? height - top : canvas.contentHeight
+        setFrame(NSRect(x: 0, y: top, width: width, height: rows), of: canvas)
+        footer.map { setFrame(NSRect(x: 0, y: top + rows, width: width, height: $0.height), of: $0.view) }
         placeSelection(canvas.selectedRect)
     }
 
+    private func setFrame(_ frame: NSRect, of view: NSView) {
+        if view.frame != frame { view.frame = frame }
+    }
+
     private func placeSelection(_ rect: NSRect?) {
-        guard let rect else {
+        guard let rect = rect?.offsetBy(dx: canvas.frame.minX, dy: canvas.frame.minY) else {
             selection.isHidden = true
             return
         }
@@ -145,9 +197,11 @@ final class DrawnList: NSView {
 
 /// Draws the items of a ``DrawnList`` over its selected-row fill and stands in for them to VoiceOver.
 private final class DrawnListCanvas: NSView, NSViewToolTipOwner {
-    var onPick: ((String) -> Void)?
+    var onPick: ((String, CGFloat?) -> Void)?
     var drawItem: ((Int, NSRect, Bool, NSView) -> Void)?
     var itemValue: ((Int) -> String?)?
+    var itemActions: ((Int) -> [String])?
+    var onAction: ((String, String) -> Void)?
     var onSelectionRect: ((NSRect?) -> Void)?
     private let label: String
     private var items: [DrawnListItem] = []
@@ -308,9 +362,9 @@ private final class DrawnListCanvas: NSView, NSViewToolTipOwner {
     override func mouseUp(with event: NSEvent) {
         guard let pressed = pressedIndex else { return }
         pressedIndex = nil
-        guard itemRect(pressed).contains(convert(event.locationInWindow, from: nil)), let id = items[pressed].id
-        else { return }
-        onPick?(id)
+        let point = convert(event.locationInWindow, from: nil)
+        guard itemRect(pressed).contains(point), let id = items[pressed].id else { return }
+        onPick?(id, point.x - itemRect(pressed).minX)
     }
 
     // MARK: - Accessibility
@@ -321,12 +375,13 @@ private final class DrawnListCanvas: NSView, NSViewToolTipOwner {
 
     override func accessibilityLabel() -> String? { label }
 
-    /// A text a heading and a ``DrawnRowElement`` a row, made when VoiceOver first asks.
+    /// A text a heading and a ``DrawnRowElement`` a row, made when VoiceOver first asks; a heading without
+    /// text, such as a divider, VoiceOver passes by.
     override func accessibilityChildren() -> [Any]? {
         if let elements { return elements.map(\.element) }
-        let made = items.indices.map { index -> (index: Int, element: NSAccessibilityElement) in
+        let made = items.indices.compactMap { index -> (index: Int, element: NSAccessibilityElement)? in
             let item = items[index]
-            guard let id = item.id else { return (index, heading(index)) }
+            guard let id = item.id else { return item.label.isEmpty ? nil : (index, heading(index)) }
             let element = DrawnRowElement(
                 label: item.label,
                 frame: itemRect(index),
@@ -334,7 +389,10 @@ private final class DrawnListCanvas: NSView, NSViewToolTipOwner {
                 isSelected: id == selectedID,
                 isEnabled: item.isEnabled,
                 value: itemValue?(index),
-                help: item.toolTip
+                help: item.toolTip,
+                actions: (itemActions?(index) ?? []).map { name in
+                    (name, { @MainActor [weak self] in self?.perform(name, on: id) ?? false })
+                }
             ) { [weak self] in self?.pick(id) ?? false }
             return (index, element)
         }
@@ -354,7 +412,14 @@ private final class DrawnListCanvas: NSView, NSViewToolTipOwner {
     /// Picks the row `id` as a click does; false when the list no longer shows it.
     private func pick(_ id: String) -> Bool {
         guard indexByID[id] != nil else { return false }
-        onPick?(id)
+        onPick?(id, nil)
+        return true
+    }
+
+    /// Runs the action `name` on the row `id`; false when the list no longer shows it.
+    private func perform(_ name: String, on id: String) -> Bool {
+        guard indexByID[id] != nil else { return false }
+        onAction?(id, name)
         return true
     }
 }

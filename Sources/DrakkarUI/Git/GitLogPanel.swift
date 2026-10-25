@@ -475,8 +475,9 @@ final class GitLogPanel: FlippedView {
         popover?.close()
         guard reopen else { return }
         if chip === pathsChip { Task { await store.loadTrackedFiles() } }
-        let made = FilterPopover(width: FilterPopover.width(paths: chip === pathsChip)) { [weak self] query in
-            self?.rows(for: chip, query: query) ?? []
+        let width = FilterPopover.width(paths: chip === pathsChip)
+        let made = FilterPopover(width: width, label: chip.name) { [weak self] query in
+            self?.content(for: chip, query: query) ?? PopoverContent(rows: [])
         }
         popover = made
         openChip = chip
@@ -490,12 +491,12 @@ final class GitLogPanel: FlippedView {
         render()
     }
 
-    private func rows(for chip: FilterChip, query: String) -> [PopoverRow] {
+    private func content(for chip: FilterChip, query: String) -> PopoverContent {
         switch chip {
-        case branchChip: branchRows(query)
-        case userChip: userRows(query)
-        case dateChip: dateRows()
-        default: pathRows(query)
+        case branchChip: branchContent(query)
+        case userChip: userContent(query)
+        case dateChip: dateContent()
+        default: pathContent(query)
         }
     }
 
@@ -503,10 +504,9 @@ final class GitLogPanel: FlippedView {
         query.isEmpty || text.localizedCaseInsensitiveContains(query)
     }
 
-    private func branchRows(_ query: String) -> [PopoverRow] {
+    private func branchContent(_ query: String) -> PopoverContent {
         let current = store.filters.branch
         var rows: [PopoverRow] = [
-            .search("Search branches"),
             .option(
                 title: "All branches",
                 icon: .list,
@@ -536,12 +536,12 @@ final class GitLogPanel: FlippedView {
                 )
             }
         }
-        return rows
+        return PopoverContent(search: "Search branches", rows: rows)
     }
 
-    private func userRows(_ query: String) -> [PopoverRow] {
+    private func userContent(_ query: String) -> PopoverContent {
         let current = store.filters.author
-        var rows: [PopoverRow] = [.search("Search authors")]
+        var rows: [PopoverRow] = []
         if let me = store.userName, matches("me \(me)", query) {
             let pickMe: () -> Void = { [weak self] in self?.store.filters.author = me }
             rows.append(
@@ -567,10 +567,10 @@ final class GitLogPanel: FlippedView {
                 ) { [weak self] in self?.store.filters.author = author.name }
             )
         }
-        return rows
+        return PopoverContent(search: "Search authors", rows: rows)
     }
 
-    private func dateRows() -> [PopoverRow] {
+    private func dateContent() -> PopoverContent {
         let current = store.filters.date
         let presets: [(String, LogDateFilter)] = [
             ("Last 24 hours", .last24Hours), ("Last 7 days", .last7Days), ("Last 30 days", .last30Days),
@@ -596,14 +596,11 @@ final class GitLogPanel: FlippedView {
         }
         rows.append(.divider)
         rows.append(selectRangeRow(isOn: isRange))
-        if rangeOpen || isRange {
-            rows.append(
-                .range(from: GitFormat.day(from), to: GitFormat.day(to)) { [weak self] start, end in
-                    self?.store.filters.date = .range(from: min(start, end), to: max(start, end))
-                }
-            )
+        guard rangeOpen || isRange else { return PopoverContent(rows: rows) }
+        let range = PopoverFooter.range(from: GitFormat.day(from), to: GitFormat.day(to)) { [weak self] start, end in
+            self?.store.filters.date = .range(from: min(start, end), to: max(start, end))
         }
-        return rows
+        return PopoverContent(rows: rows, footer: range)
     }
 
     /// `Select…`: shows the From and To fields without closing the popover.
@@ -616,13 +613,14 @@ final class GitLogPanel: FlippedView {
         ) { [weak self] in self?.rangeOpen.toggle() }
     }
 
-    private func pathRows(_ query: String) -> [PopoverRow] {
+    private func pathContent(_ query: String) -> PopoverContent {
+        let search = "Find a file or folder"
         guard let files = store.trackedFiles else {
-            return [.search("Find a file or folder"), .hint("Reading files…")]
+            return PopoverContent(search: search, rows: [], footer: .hint("Reading files…"))
         }
         let chosen = store.filters.paths
         let folders = foldersOfPaths(files)
-        var rows: [PopoverRow] = [.search("Find a file or folder")]
+        var rows: [PopoverRow] = []
         var budget = LogPanelMetrics.pathRowsLimit
         for (dir, inside) in folders where !dir.isEmpty && budget > 0 {
             let shown = query.isEmpty || matches(dir, query) ? inside : inside.filter { matches($0, query) }
@@ -664,8 +662,7 @@ final class GitLogPanel: FlippedView {
             rows.append(fileRow(file, folder: nil, siblings: [], folderOn: false, indent: 0))
             budget -= 1
         }
-        rows.append(.hint("Shows commits that touch any checked path"))
-        return rows
+        return PopoverContent(search: search, rows: rows, footer: .hint("Shows commits that touch any checked path"))
     }
 
     private func foldersOfPaths(_ files: [String]) -> [(dir: String, files: [String])] {

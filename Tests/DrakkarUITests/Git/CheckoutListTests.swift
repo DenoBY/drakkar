@@ -101,7 +101,7 @@ struct CheckoutListTests {
         list.frame = NSRect(x: 0, y: 0, width: 400, height: 200)
         let window = Bench.window(with: list, size: list.frame.size)
         var picks: [String] = []
-        list.onPick = { picks.append($0) }
+        list.onPick = { id, _ in picks.append(id) }
         list.drawItem = { _, _, _, _ in }
         let why = "Checked out in a workspace; open its tab instead"
         list.show(

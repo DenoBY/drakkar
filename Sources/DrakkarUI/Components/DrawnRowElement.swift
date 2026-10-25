@@ -15,6 +15,8 @@ nonisolated final class DrawnRowElement: NSAccessibilityElement {
     ///   - isEnabled: False for a row a click does not pick; a press then does nothing.
     ///   - value: What VoiceOver reads after the name, such as the row's other columns.
     ///   - help: Why the row is off, or what its name leaves out.
+    ///   - actions: What VoiceOver offers besides the press, such as `Expand`, each run by its closure;
+    ///     the closure is false once the list no longer shows the row.
     ///   - press: Selects the row as a click does; false once the list no longer shows it.
     @MainActor
     init(
@@ -25,6 +27,7 @@ nonisolated final class DrawnRowElement: NSAccessibilityElement {
         isEnabled: Bool = true,
         value: String? = nil,
         help: String? = nil,
+        actions: [(name: String, run: @MainActor () -> Bool)] = [],
         press: @escaping @MainActor () -> Bool
     ) {
         self.press = press
@@ -37,6 +40,15 @@ nonisolated final class DrawnRowElement: NSAccessibilityElement {
         setAccessibilityEnabled(isEnabled)
         if let value { setAccessibilityValue(value) }
         if let help { setAccessibilityHelp(help) }
+        if !actions.isEmpty {
+            setAccessibilityCustomActions(
+                actions.map { action in
+                    let run = action.run
+                    // AppKit runs custom actions on the main thread, as it asks for presses.
+                    return NSAccessibilityCustomAction(name: action.name) { MainActor.assumeIsolated { run() } }
+                }
+            )
+        }
     }
 
     /// Selects the row as a click does; false once the list no longer shows it or the row is off.

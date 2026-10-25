@@ -56,7 +56,10 @@ struct MenuShadowTests {
 
     @Test("Dropdown lists of other windows cast it too")
     func otherLists() {
-        #expect(FilterPopover(width: 240) { _ in [] }.dropShadow == DesignTokens.Shadow.menu)
+        #expect(
+            FilterPopover(width: 240, label: "Branch") { _ in PopoverContent(rows: []) }.dropShadow
+                == DesignTokens.Shadow.menu
+        )
     }
 
     /// The window of `view` drawn the way Core Animation puts it on screen.

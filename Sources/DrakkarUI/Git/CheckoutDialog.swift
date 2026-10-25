@@ -86,7 +86,7 @@ private final class CheckoutBody: FlippedView, DialogBody, NSTextFieldDelegate {
         list.drawItem = { [weak self] index, rect, isSelected, view in
             self?.painter.draw(index, in: rect, isSelected: isSelected, view: view)
         }
-        list.onPick = { [weak self] id in self?.pick(id) }
+        list.onPick = { [weak self] id, _ in self?.pick(id) }
         list.itemValue = { [weak self] index in self?.painter.spokenValue(index) }
         empty.isHidden = true
         noteBar.dividers = [.top, .bottom]

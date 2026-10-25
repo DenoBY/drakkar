@@ -345,8 +345,13 @@ final class GitTickBox: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     override func draw(_ dirtyRect: NSRect) {
+        Self.draw(state, in: bounds)
+    }
+
+    /// Draws the square in `state` filling `rect` of the current flipped context, as the view shows it.
+    static func draw(_ state: GroupCheck, in rect: NSRect) {
         let radius = DesignTokens.Radius.xs
-        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: radius, yRadius: radius)
+        let path = NSBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), xRadius: radius, yRadius: radius)
         guard state != .none else {
             Theme.Color.borderControl.nsColor.setStroke()
             path.lineWidth = 1
@@ -356,20 +361,17 @@ final class GitTickBox: NSView {
         Theme.Color.accent.nsColor.setFill()
         path.fill()
         let mark = NSBezierPath()
+        // Flipped context: the tick's fractions are measured from the top here.
+        func point(_ fraction: CGPoint) -> NSPoint {
+            NSPoint(x: rect.minX + rect.width * fraction.x, y: rect.minY + rect.height * (1 - fraction.y))
+        }
         if state == .all {
-            // Flipped view: the tick's fractions are measured from the top here.
-            mark.move(
-                to: NSPoint(x: bounds.width * GitMetrics.tickStart.x, y: bounds.height * (1 - GitMetrics.tickStart.y))
-            )
-            mark.line(
-                to: NSPoint(x: bounds.width * GitMetrics.tickCorner.x, y: bounds.height * (1 - GitMetrics.tickCorner.y))
-            )
-            mark.line(
-                to: NSPoint(x: bounds.width * GitMetrics.tickEnd.x, y: bounds.height * (1 - GitMetrics.tickEnd.y))
-            )
+            mark.move(to: point(GitMetrics.tickStart))
+            mark.line(to: point(GitMetrics.tickCorner))
+            mark.line(to: point(GitMetrics.tickEnd))
         } else {
-            mark.move(to: NSPoint(x: bounds.width * GitMetrics.dashInset, y: bounds.midY))
-            mark.line(to: NSPoint(x: bounds.width * (1 - GitMetrics.dashInset), y: bounds.midY))
+            mark.move(to: NSPoint(x: rect.minX + rect.width * GitMetrics.dashInset, y: rect.midY))
+            mark.line(to: NSPoint(x: rect.minX + rect.width * (1 - GitMetrics.dashInset), y: rect.midY))
         }
         mark.lineWidth = GitMetrics.tickWidth
         mark.lineCapStyle = .round
