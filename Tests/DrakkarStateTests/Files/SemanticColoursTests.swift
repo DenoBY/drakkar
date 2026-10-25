@@ -14,6 +14,9 @@ struct SemanticColoursTests {
 
     private func open(_ text: String, coloured: Bool) async -> (FilesStore, EditorDocument) {
         servers.coloursDocuments.withLock { $0 = coloured }
+        // Autosave would ask for colours once more when its delay passes, which a loaded machine reaches
+        // before the checks: the requests counted must come from typing and saves the test makes.
+        harness.settings.current.withLock { $0.autosave = false }
         let project = await harness.open()
         project.allowLanguageServers()
         let servers = servers
