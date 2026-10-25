@@ -836,6 +836,32 @@ struct WorktreeManagerTests {
         #expect(try await task.value.setup == .cancelled(output: "ready on :3000\n"))
     }
 
+    @Test("A setup keeps only the end of what it printed")
+    func setupOutputTail() async throws {
+        var project = try await project()
+        project.preferences.setupCommand = "npm run build"
+        let printed = (1...3_000).map { "line \($0)\n" }.joined()
+        let running = GitWorktreeManager(
+            git: TempRepository.client,
+            runner: EndlessSetupRunner(printing: printed, exit: 1),
+            shell: "/bin/sh"
+        )
+        let created = try await running.create(
+            WorkspaceOptions(),
+            in: project.url,
+            layout: project.layout,
+            preferences: project.preferences,
+            progress: nil
+        )
+        guard case .finished(let result) = created.setup else {
+            Issue.record("expected a finished setup, got \(String(describing: created.setup))")
+            return
+        }
+        let kept = result.stdoutText.split(separator: "\n")
+        #expect(kept.count == CommandOutputTail.lines)
+        #expect(kept.first == "line \(3_000 - CommandOutputTail.lines + 1)" && kept.last == "line 3000")
+    }
+
     @Test("Workspaces lists the main checkout first, then the worktrees")
     func workspaces() async throws {
         let project = try await project()
@@ -1023,15 +1049,17 @@ struct WorktreeManagerTests {
     }
 }
 
-/// Runs every command for real except the setup's script, which prints `output` and then runs until
-/// cancelled.
+/// Runs every command for real except the setup's script, which prints `output` and then exits with
+/// `exit`, or runs until cancelled without one.
 private final class EndlessSetupRunner: ProcessRunner {
     let output: String
+    let exit: Int32?
     /// True once the setup's script started.
     let started = Mutex(false)
 
-    init(printing output: String) {
+    init(printing output: String, exit: Int32? = nil) {
         self.output = output
+        self.exit = exit
     }
 
     func stream(_ request: ProcessRequest) -> AsyncThrowingStream<ProcessEvent, any Error> {
@@ -1039,7 +1067,15 @@ private final class EndlessSetupRunner: ProcessRunner {
         // Yielded before the setup reads the stream: it is buffered, so it reaches the setup even when
         // the cancel comes first.
         let (stream, continuation) = AsyncThrowingStream<ProcessEvent, any Error>.makeStream()
-        continuation.yield(.stdout(Data(output.utf8)))
+        // In chunks, as a pipe hands them over.
+        let bytes = Data(output.utf8)
+        for start in stride(from: 0, to: bytes.count, by: 4_096) {
+            continuation.yield(.stdout(bytes.subdata(in: start..<min(bytes.count, start + 4_096))))
+        }
+        if let exit {
+            continuation.yield(.exited(exit))
+            continuation.finish()
+        }
         started.withLock { $0 = true }
         return stream
     }

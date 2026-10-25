@@ -479,20 +479,21 @@ package struct GitWorktreeManager: WorktreeManager {
     }
 
     private static func outcome(of request: ProcessRequest, runner: any ProcessRunner) async -> SetupOutcome {
-        var result = ProcessResult(status: -1)
+        var (stdout, stderr) = (CommandOutputTail(), CommandOutputTail())
+        var status: Int32 = -1
         do {
             for try await event in runner.stream(request) {
                 switch event {
-                case .stdout(let data): result.stdout.append(data)
-                case .stderr(let data): result.stderr.append(data)
-                case .exited(let status): result.status = status
+                case .stdout(let data): stdout.append(data)
+                case .stderr(let data): stderr.append(data)
+                case .exited(let exit): status = exit
                 }
             }
             // A cancelled stream ends without an error; what it printed so far stays for Show output.
             try Task.checkCancellation()
-            return .finished(result)
+            return .finished(ProcessResult(status: status, stdout: stdout.kept, stderr: stderr.kept))
         } catch is CancellationError {
-            return .cancelled(output: result.stdoutText + result.stderrText)
+            return .cancelled(output: stdout.kept.lossyUTF8 + stderr.kept.lossyUTF8)
         } catch ProcessError.timedOut {
             return .timedOut
         } catch let ProcessError.launchFailed(_, reason) {
