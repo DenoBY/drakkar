@@ -14,6 +14,7 @@ enum Scenarios {
         ("branch-switch", BranchSwitchScenario.scenario),
         ("checkout-revision", CheckoutRevisionScenario.scenario),
         ("merge-in-progress", MergeInProgressScenario.scenario),
+        ("git-log-filters", GitLogFiltersScenario.scenario),
         ("rebase-in-progress", RebaseInProgressScenario.scenario),
         ("review-rollback", ReviewRollbackScenario.scenario),
         ("agent-files", AgentFilesScenario.scenario),

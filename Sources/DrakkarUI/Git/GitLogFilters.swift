@@ -121,9 +121,16 @@ package final class FilterChip: ClickableSurface {
     }
 }
 
-/// A row of a filter popover.
+/// What a filter popover shows: a search field on top, the rows, and a footer under them.
+struct PopoverContent {
+    /// The placeholder of the search field on top; `nil` for a popover without one.
+    var search: String?
+    var rows: [PopoverRow]
+    var footer: PopoverFooter?
+}
+
+/// A row of a filter popover, drawn.
 enum PopoverRow {
-    case search(String)
     case divider
     case label(String)
     /// A choice: check mark when on, icon, title, mono note.
@@ -140,41 +147,53 @@ enum PopoverRow {
         toggle: () -> Void,
         expand: () -> Void
     )
+}
+
+/// The end of a filter popover, made of views.
+enum PopoverFooter {
     /// From and To fields with Apply, for a range of days; Apply passes the two days once both read as days.
     case range(from: String, to: String, apply: (Date, Date) -> Void)
     case hint(String)
 }
 
-/// A popover under a filter chip; its rows come from `rows(query)` and are built again on demand.
+/// A popover under a filter chip; its content comes from `content(query)` and is read again on demand.
 package final class FilterPopover: Surface, NSTextFieldDelegate, OverlayMenu {
-    private let rowsFor: (String) -> [PopoverRow]
+    private let contentFor: (String) -> PopoverContent
     private let width: CGFloat
-    private let scroll = ChromeScrollView()
-    private let content = FlippedView()
-    private var views: [(NSView, CGFloat)] = []
+    /// The rows, drawn: the Branch filter lists hundreds of branches and tags.
+    private let list: DrawnList
+    private let painter: PopoverRowPainter
     private var query = ""
     private let searchField = NSTextField()
     private weak var host: OverlayHost?
     private var onClose: (() -> Void)?
     private var pendingRebuild: Task<Void, Never>?
-    /// How long typing in the search pauses before the rows are built: the Paths popover makes
-    /// up to hundreds of rows, too many to make again on every key.
+    /// How long typing in the search pauses before the rows are read again.
     private static let typingPause = Duration.milliseconds(100)
 
-    init(width: CGFloat, rows: @escaping (String) -> [PopoverRow]) {
-        rowsFor = rows
+    /// Creates the popover.
+    ///
+    /// - Parameters:
+    ///   - width: The popover's width.
+    ///   - label: What VoiceOver calls its rows, the name of the filter.
+    ///   - content: The search field, rows and footer for the typed search.
+    init(width: CGFloat, label: String, content: @escaping (String) -> PopoverContent) {
+        contentFor = content
         self.width = width
+        list = DrawnList(label: label)
+        painter = PopoverRowPainter()
         super.init(
             background: Theme.Color.surfaceChrome,
             border: Theme.Color.borderControl,
             cornerRadius: DesignTokens.Radius.lg
         )
         dropShadow = DesignTokens.Shadow.menu
-        scroll.drawsBackground = false
-        scroll.hasVerticalScroller = true
-        scroll.autohidesScrollers = true
-        scroll.documentView = content
-        addSubview(scroll)
+        list.drawItem = { [weak self] index, rect, isSelected, view in
+            self?.painter.draw(index, in: rect, isSelected: isSelected, view: view)
+        }
+        list.itemValue = { [weak self] index in self?.painter.spokenValue(index) }
+        list.onPick = { [weak self] id, x in self?.pick(id, x: x) }
+        addSubview(list)
         searchField.font = Typography.row
         searchField.textColor = Theme.Color.textPrimary.nsColor
         searchField.isBordered = false
@@ -200,7 +219,7 @@ package final class FilterPopover: Surface, NSTextFieldDelegate, OverlayMenu {
         self.onClose = onClose
         rebuild()
         let origin = host.convert(NSPoint(x: chip.bounds.minX, y: chip.bounds.minY), from: chip)
-        let height = min(FilterMetrics.popoverMaxHeight, contentHeight + FilterMetrics.popoverPadding * 2)
+        let height = min(FilterMetrics.popoverMaxHeight, list.contentHeight + FilterMetrics.popoverPadding * 2)
         var x = origin.x
         x = min(x, host.bounds.width - width - DesignTokens.Space.s8)
         var y = origin.y + FilterMetrics.popoverOffset
@@ -221,73 +240,49 @@ package final class FilterPopover: Surface, NSTextFieldDelegate, OverlayMenu {
         onClose = nil
     }
 
-    /// Builds the rows again, keeping the typed search.
+    /// Reads the content again, keeping the typed search; rows drawn the same as before are not drawn again.
     func rebuild() {
         pendingRebuild?.cancel()
-        // The search row stays in place: taking it out of the window would end the typing in it.
-        views.forEach { if $0.0 !== searchRow { $0.0.removeFromSuperview() } }
-        views = rowsFor(query).map(makeView)
-        views.forEach { if $0.0.superview !== content { content.addSubview($0.0) } }
+        let content = contentFor(query)
+        if let placeholder = content.search {
+            searchField.placeholderAttributedString = GitFormat.text(placeholder, Typography.row, Theme.Color.textMuted)
+            list.header = (searchRow, FilterMetrics.searchRow)
+        } else {
+            list.header = nil
+        }
+        list.footer = content.footer.map(makeFooter)
+        let redraw = painter.show(content.rows)
+        list.show(painter.items, selectedID: painter.selectedID, redraw: redraw)
         resizeToContent()
         needsLayout = true
     }
 
     private lazy var searchRow = SearchRow(field: searchField)
 
-    private var contentHeight: CGFloat {
-        views.reduce(0) { $0 + $1.1 }
+    private func pick(_ id: String, x: CGFloat?) {
+        switch painter.row(id) {
+        case .option(_, _, _, _, _, let action):
+            close()
+            action()
+        case .expander(_, _, _, _, let action):
+            action()
+            rebuild()
+        case .check(_, _, let indent, _, let isOpen, let toggle, let expand):
+            // A click on the chevron, or just short of it, opens the folder; VoiceOver checks it.
+            if isOpen != nil, let x, x < indent + FilterMetrics.checkMark + DesignTokens.Space.s4 {
+                expand()
+            } else {
+                toggle()
+            }
+            rebuild()
+        case .divider, .label, nil:
+            break
+        }
     }
 
-    private func makeView(_ row: PopoverRow) -> (NSView, CGFloat) {
+    private func makeFooter(_ footer: PopoverFooter) -> (view: NSView, height: CGFloat) {
         typealias Dims = FilterMetrics
-        switch row {
-        case .search(let placeholder):
-            searchField.placeholderAttributedString = GitFormat.text(placeholder, Typography.row, Theme.Color.textMuted)
-            return (searchRow, Dims.searchRow)
-        case .divider:
-            let line = Surface(background: Theme.Color.borderDivider)
-            let holder = FlippedView()
-            holder.addSubview(line)
-            line.frame = NSRect(
-                x: Dims.dividerMargin,
-                y: Dims.dividerMargin,
-                width: width - Dims.popoverPadding * 2 - Dims.dividerMargin * 2,
-                height: 1
-            )
-            return (holder, Dims.dividerMargin * 2 + 1)
-        case .label(let text):
-            let label = TextLabel(text, style: DesignTokens.Text.labelCaps, color: Theme.Color.textMuted)
-            let holder = FlippedView()
-            holder.addSubview(label)
-            holder.place(label, x: DesignTokens.Space.s8, height: Dims.labelRow, width: width)
-            return (holder, Dims.labelRow)
-        case .option(let title, let icon, let iconColor, let note, let isOn, let action):
-            let view = OptionRow(title: title, icon: icon, iconColor: iconColor, note: note, isOn: isOn)
-            view.onClick = { [weak self] in
-                self?.close()
-                action()
-            }
-            return (view, Dims.optionRow)
-        case .expander(let title, let icon, let note, let isOn, let action):
-            let view = OptionRow(title: title, icon: icon, iconColor: Theme.Color.textMuted, note: note, isOn: isOn)
-            view.onClick = { [weak self] in
-                action()
-                self?.rebuild()
-                self?.resizeToContent()
-            }
-            return (view, Dims.optionRow)
-        case .check(let title, let icon, let indent, let state, let isOpen, let toggle, let expand):
-            let view = CheckRow(title: title, icon: icon, indent: indent, state: state, isOpen: isOpen)
-            view.onToggle = { [weak self] in
-                toggle()
-                self?.rebuild()
-            }
-            view.onExpand = { [weak self] in
-                expand()
-                self?.rebuild()
-                self?.resizeToContent()
-            }
-            return (view, Dims.checkRow)
+        switch footer {
         case .range(let from, let to, let apply):
             let view = RangeRow(from: from, to: to)
             view.onApply = { [weak self] start, end in
@@ -308,7 +303,7 @@ package final class FilterPopover: Surface, NSTextFieldDelegate, OverlayMenu {
 
     private func resizeToContent() {
         guard let host else { return }
-        let height = min(FilterMetrics.popoverMaxHeight, contentHeight + FilterMetrics.popoverPadding * 2)
+        let height = min(FilterMetrics.popoverMaxHeight, list.contentHeight + FilterMetrics.popoverPadding * 2)
         let maxY = host.bounds.height - DesignTokens.Space.s8
         frame = NSRect(x: frame.minX, y: min(frame.minY, maxY - height), width: frame.width, height: height)
     }
@@ -316,14 +311,7 @@ package final class FilterPopover: Surface, NSTextFieldDelegate, OverlayMenu {
     override package func layout() {
         super.layout()
         let padding = FilterMetrics.popoverPadding
-        scroll.frame = bounds.insetBy(dx: padding, dy: padding)
-        let inner = scroll.frame.width
-        var y: CGFloat = 0
-        for (view, height) in views {
-            view.frame = NSRect(x: 0, y: y, width: inner, height: height)
-            y += height
-        }
-        content.frame = NSRect(x: 0, y: 0, width: inner, height: y)
+        list.frame = bounds.insetBy(dx: padding, dy: padding)
     }
 
     package func controlTextDidChange(_ notification: Notification) {
@@ -379,124 +367,181 @@ private final class SearchRow: FlippedView {
     }
 }
 
-/// `✓ ⎇ main  HEAD`: a choice of a popover.
-private final class OptionRow: ClickableSurface {
-    private let check = GitIconView(.check, color: Theme.Color.accent)
-    private let icon: GitIconView
-    private let title: TextLabel
-    private let note: TextLabel
+/// How a row of a filter popover looks, without what it does: rows that look the same are not drawn again.
+private enum PopoverLine: Equatable {
+    case divider
+    case label(String)
+    case option(OptionLook)
+    case check(CheckLook)
 
-    init(title: String, icon: GitIcon, iconColor: RGBA, note: String?, isOn: Bool) {
-        self.icon = GitIconView(icon, color: iconColor)
-        self.title = TextLabel(title, font: Typography.row, color: Theme.Color.textPrimary)
-        self.note = TextLabel(
-            note ?? "",
-            style: DesignTokens.Text.monoSmall,
-            color: isOn ? Theme.Color.textBody : Theme.Color.textMuted
-        )
-        super.init(background: isOn ? Theme.Color.surfaceSelected : nil, cornerRadius: DesignTokens.Radius.sm)
-        check.isHidden = !isOn
-        [check, self.icon, self.title, self.note].forEach(addSubview)
+    /// `✓ ⎇ main  HEAD`: a choice or an expander.
+    struct OptionLook: Equatable {
+        var title: String
+        var icon: GitIcon
+        var iconColor: RGBA
+        var note: String?
+        var isOn: Bool
     }
 
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
+    /// `› ☑ 📁 daemon/`: a path of the Paths filter.
+    struct CheckLook: Equatable {
+        var title: String
+        var icon: GitIcon
+        var indent: CGFloat
+        var state: GroupCheck
+        var isOpen: Bool?
     }
 
-    override func layout() {
-        super.layout()
-        typealias Dims = FilterMetrics
-        var x = DesignTokens.Space.s8
-        check.frame = NSRect(
-            x: x,
-            y: (bounds.height - Dims.checkMark) / 2,
-            width: Dims.checkMark,
-            height: Dims.checkMark
-        )
-        x += Dims.checkMark + DesignTokens.Space.s8
-        icon.frame = NSRect(x: x, y: (bounds.height - Dims.icon) / 2, width: Dims.icon, height: Dims.icon)
-        x += Dims.checkMark + DesignTokens.Space.s8
-        let noteWidth = note.stringValue.isEmpty ? 0 : note.fittingWidth
-        let right = bounds.width - DesignTokens.Space.s8
-        place(note, x: right - noteWidth, height: bounds.height, width: noteWidth)
-        place(title, x: x, height: bounds.height, width: max(0, right - noteWidth - DesignTokens.Space.s8 - x))
+    init(_ row: PopoverRow) {
+        switch row {
+        case .divider:
+            self = .divider
+        case .label(let text):
+            self = .label(text)
+        case .option(let title, let icon, let iconColor, let note, let isOn, _):
+            self = .option(OptionLook(title: title, icon: icon, iconColor: iconColor, note: note, isOn: isOn))
+        case .expander(let title, let icon, let note, let isOn, _):
+            self = .option(
+                OptionLook(title: title, icon: icon, iconColor: Theme.Color.textMuted, note: note, isOn: isOn)
+            )
+        case .check(let title, let icon, let indent, let state, let isOpen, _, _):
+            self = .check(CheckLook(title: title, icon: icon, indent: indent, state: state, isOpen: isOpen))
+        }
     }
 }
 
-/// `› ☑ 📁 daemon/`: a path of the Paths filter.
-private final class CheckRow: ClickableSurface {
-    var onToggle: (() -> Void)?
-    var onExpand: (() -> Void)?
-    private let chevron: IconView
-    private let box = GitTickBox()
-    private let icon: GitIconView
-    private let title: TextLabel
-    private let indent: CGFloat
-    private let expandable: Bool
+/// Draws the rows of a filter popover: a divider, a group label, a choice, or a path with a checkbox.
+private final class PopoverRowPainter {
+    private(set) var items: [DrawnListItem] = []
+    /// The first choice that is on: the list's selected-row fill is its fill.
+    private(set) var selectedID: String?
+    private var rows: [PopoverRow] = []
+    private var lines: [PopoverLine] = []
+    private var indexByID: [String: Int] = [:]
+    private let label = TextStamp(style: DesignTokens.Text.labelCaps)
+    private let title = TextStamp(font: Typography.row)
+    private let note = TextStamp(style: DesignTokens.Text.monoSmall)
 
-    init(title: String, icon: GitIcon, indent: CGFloat, state: GroupCheck, isOpen: Bool?) {
-        chevron = IconView(
-            isOpen == true ? .chevronDown : .chevronRight,
-            size: FilterMetrics.chevron,
-            color: Theme.Color.textMuted
-        )
-        self.icon = GitIconView(icon, color: Theme.Color.textMuted)
-        self.title = TextLabel(
-            title,
-            font: Typography.row,
-            color: icon == .folder ? Theme.Color.textPrimary : Theme.Color.textBody
-        )
-        self.indent = indent
-        expandable = isOpen != nil
-        super.init(cornerRadius: DesignTokens.Radius.sm)
-        box.state = state
-        chevron.isHidden = !expandable
-        [chevron, box, self.icon, self.title].forEach(addSubview)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
-    }
-
-    private var chevronColumn: CGFloat { FilterMetrics.checkMark }
-
-    override func layout() {
-        super.layout()
-        typealias Dims = FilterMetrics
-        var x = indent
-        chevron.frame = NSRect(
-            x: x + (chevronColumn - Dims.chevron) / 2,
-            y: (bounds.height - Dims.chevron) / 2,
-            width: Dims.chevron,
-            height: Dims.chevron
-        )
-        x += chevronColumn + DesignTokens.Space.s6
-        box.frame = NSRect(
-            x: x,
-            y: (bounds.height - GitMetrics.tickBox) / 2,
-            width: GitMetrics.tickBox,
-            height: GitMetrics.tickBox
-        )
-        x += GitMetrics.tickBox + DesignTokens.Space.s8
-        icon.frame = NSRect(x: x, y: (bounds.height - Dims.icon) / 2, width: Dims.icon, height: Dims.icon)
-        x += Dims.icon + DesignTokens.Space.s8
-        place(title, x: x, height: bounds.height, width: max(0, bounds.width - x - DesignTokens.Space.s8))
-    }
-
-    override func resetCursorRects() {
-        addPointingHand()
-    }
-
-    override func mouseUp(with event: NSEvent) {
-        let point = convert(event.locationInWindow, from: nil)
-        guard bounds.contains(point) else { return }
-        if expandable, point.x < indent + chevronColumn + DesignTokens.Space.s4 {
-            onExpand?()
-        } else {
-            onToggle?()
+    /// Takes the rows; true when they look different from the last ones.
+    func show(_ rows: [PopoverRow]) -> Bool {
+        self.rows = rows
+        let lines = rows.map(PopoverLine.init)
+        guard lines != self.lines else { return false }
+        self.lines = lines
+        var items: [DrawnListItem] = []
+        items.reserveCapacity(lines.count)
+        var indexByID: [String: Int] = [:]
+        selectedID = nil
+        for (index, line) in lines.enumerated() {
+            switch line {
+            case .divider:
+                items.append(.heading("", height: FilterMetrics.dividerMargin * 2 + 1))
+            case .label(let text):
+                items.append(.heading(text, height: FilterMetrics.labelRow))
+            case .option(let look):
+                // With the title, a VoiceOver element that outlived its row cannot press the row now there.
+                let id = "\(index):\(look.title)"
+                items.append(.row(id, height: FilterMetrics.optionRow, label: look.title))
+                indexByID[id] = index
+                if look.isOn, selectedID == nil { selectedID = id }
+            case .check(let look):
+                let id = "\(index):\(look.title)"
+                items.append(.row(id, height: FilterMetrics.checkRow, label: look.title))
+                indexByID[id] = index
+            }
         }
+        self.items = items
+        self.indexByID = indexByID
+        return true
+    }
+
+    func row(_ id: String) -> PopoverRow? {
+        indexByID[id].map { rows[$0] }
+    }
+
+    /// The note of a choice, or the state of a path, as VoiceOver reads it after the name.
+    func spokenValue(_ index: Int) -> String? {
+        switch lines[index] {
+        case .option(let look):
+            return look.note
+        case .check(let look):
+            let checked =
+                switch look.state {
+                case .all: "checked"
+                case .some: "partly checked"
+                case .none: "not checked"
+                }
+            guard let isOpen = look.isOpen else { return checked }
+            return "\(checked), \(isOpen ? "expanded" : "collapsed")"
+        case .divider, .label:
+            return nil
+        }
+    }
+
+    func draw(_ index: Int, in rect: NSRect, isSelected: Bool, view: NSView) {
+        let margin = FilterMetrics.dividerMargin
+        switch lines[index] {
+        case .divider:
+            Theme.Color.borderDivider.nsColor.setFill()
+            NSRect(x: rect.minX + margin, y: rect.minY + margin, width: rect.width - margin * 2, height: 1).fill()
+        case .label(let text):
+            label.set(text, color: Theme.Color.textMuted)
+            let x = rect.minX + DesignTokens.Space.s8
+            label.draw(x: x, top: rect.minY, height: rect.height, width: rect.maxX - x, in: view)
+        case .option(let look):
+            // A second choice that is on, such as a tag named as the chosen branch, gets its fill here.
+            if look.isOn, !isSelected {
+                let radius = DesignTokens.Radius.sm
+                Theme.Color.surfaceSelected.nsColor.setFill()
+                NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+            }
+            drawOption(look, in: rect, view: view)
+        case .check(let look):
+            drawCheck(look, in: rect, view: view)
+        }
+    }
+
+    private func drawOption(_ look: PopoverLine.OptionLook, in rect: NSRect, view: NSView) {
+        typealias Dims = FilterMetrics
+        var x = rect.minX + DesignTokens.Space.s8
+        if look.isOn {
+            GitIconView.draw(.check, color: Theme.Color.accent, in: Self.square(Dims.checkMark, x: x, in: rect))
+        }
+        x += Dims.checkMark + DesignTokens.Space.s8
+        GitIconView.draw(look.icon, color: look.iconColor, in: Self.square(Dims.icon, x: x, in: rect))
+        x += Dims.checkMark + DesignTokens.Space.s8
+        let right = rect.maxX - DesignTokens.Space.s8
+        var noteWidth: CGFloat = 0
+        if let text = look.note, !text.isEmpty {
+            note.set(text, color: look.isOn ? Theme.Color.textBody : Theme.Color.textMuted)
+            noteWidth = note.fittingWidth
+            note.draw(x: right - noteWidth, top: rect.minY, height: rect.height, width: noteWidth, in: view)
+        }
+        title.set(look.title, color: Theme.Color.textPrimary)
+        let titleWidth = max(0, right - noteWidth - DesignTokens.Space.s8 - x)
+        title.draw(x: x, top: rect.minY, height: rect.height, width: titleWidth, in: view)
+    }
+
+    private func drawCheck(_ look: PopoverLine.CheckLook, in rect: NSRect, view: NSView) {
+        typealias Dims = FilterMetrics
+        var x = rect.minX + look.indent
+        if let isOpen = look.isOpen {
+            let chevron = Self.square(Dims.chevron, x: x + (Dims.checkMark - Dims.chevron) / 2, in: rect)
+            IconView.draw(isOpen ? .chevronDown : .chevronRight, color: Theme.Color.textMuted, in: chevron)
+        }
+        x += Dims.checkMark + DesignTokens.Space.s6
+        GitTickBox.draw(look.state, in: Self.square(GitMetrics.tickBox, x: x, in: rect))
+        x += GitMetrics.tickBox + DesignTokens.Space.s8
+        GitIconView.draw(look.icon, color: Theme.Color.textMuted, in: Self.square(Dims.icon, x: x, in: rect))
+        x += Dims.icon + DesignTokens.Space.s8
+        title.set(look.title, color: look.icon == .folder ? Theme.Color.textPrimary : Theme.Color.textBody)
+        let titleWidth = max(0, rect.maxX - x - DesignTokens.Space.s8)
+        title.draw(x: x, top: rect.minY, height: rect.height, width: titleWidth, in: view)
+    }
+
+    /// A square of `size` at `x`, centred in the height of `rect`.
+    private static func square(_ size: CGFloat, x: CGFloat, in rect: NSRect) -> NSRect {
+        NSRect(x: x, y: rect.minY + (rect.height - size) / 2, width: size, height: size)
     }
 }
 

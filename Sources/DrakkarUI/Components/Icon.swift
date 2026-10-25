@@ -169,10 +169,15 @@ package final class IconView: NSView {
     override package func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     override package func draw(_ dirtyRect: NSRect) {
+        Self.draw(icon, color: color, fill: fill, in: bounds)
+    }
+
+    /// Draws `icon` centred in `rect` of the current flipped context, as the view shows it.
+    package static func draw(_ icon: Icon, color: RGBA, fill: RGBA? = nil, in rect: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
-        let scale = min(bounds.width, bounds.height) / 24
+        let scale = min(rect.width, rect.height) / 24
         context.saveGState()
-        context.translateBy(x: (bounds.width - 24 * scale) / 2, y: (bounds.height - 24 * scale) / 2)
+        context.translateBy(x: rect.minX + (rect.width - 24 * scale) / 2, y: rect.minY + (rect.height - 24 * scale) / 2)
         context.scaleBy(x: scale, y: scale)
         if let fill = fill ?? (icon.isSolid ? color : nil) {
             context.addPath(icon.path)
