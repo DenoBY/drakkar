@@ -281,9 +281,38 @@ package struct GitWorktreeManager: WorktreeManager {
 
     package func setup(_ workspace: URL, in project: URL, preferences: ProjectPreferences) async -> SetupOutcome? {
         let settings = ProjectWorkspaceSettings.read(project: project, preferences: preferences)
-        guard let command = settings.setup else {
+        return await rerun(
+            settings.setup,
+            settings: settings,
+            in: workspace,
+            project: project,
+            preferences: preferences
+        )
+    }
+
+    package func fullSetup(_ workspace: URL, in project: URL, preferences: ProjectPreferences) async -> SetupOutcome? {
+        let settings = ProjectWorkspaceSettings.read(project: project, preferences: preferences)
+        return await rerun(
+            settings.fullSetup,
+            settings: settings,
+            in: workspace,
+            project: project,
+            preferences: preferences
+        )
+    }
+
+    /// Runs the setup or the full setup `command` of an existing workspace; `nil` without one.
+    private func rerun(
+        _ command: String?,
+        settings: ProjectWorkspaceSettings,
+        in workspace: URL,
+        project: URL,
+        preferences: ProjectPreferences
+    ) async -> SetupOutcome? {
+        guard let command else {
             return nil
         }
+        // Both use `.setup`: a changed `.drakkar/` of the workspace stays, and the command does not run.
         return await run(
             command,
             settings: settings,

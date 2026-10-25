@@ -175,8 +175,8 @@ extension ProjectStore {
         )
         // Unapproved, a command is still the user's when it is their text: Save as… wrote it there.
         let own = PendingWorkspaceCommands.Command.allCases.filter { command in
-            let text = command.pick(setup: setup, teardown: teardown)
-            let kept = command.pick(setup: before.setupCommand, teardown: before.teardownCommand)
+            let text = command.pick(setup: setup, teardown: teardown, fullSetup: nil)
+            let kept = command.pick(setup: before.setupCommand, teardown: before.teardownCommand, fullSetup: nil)
             return text == nil || text == WorkspaceConfig.normalizedCommand(kept)
         }
         updatePreferences { entry in

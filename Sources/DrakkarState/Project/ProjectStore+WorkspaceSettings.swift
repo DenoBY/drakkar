@@ -221,8 +221,8 @@ extension ProjectStore {
         // Against what the card showed, not what is kept now: commands swapped since are not the user's.
         let typed = Set(
             PendingWorkspaceCommands.Command.allCases.filter { command in
-                let shownText = command.pick(setup: shown.setup, teardown: shown.teardown)
-                return !Self.sameText(command.pick(setup: setup, teardown: teardown), shownText)
+                let shownText = command.pick(setup: shown.setup, teardown: shown.teardown, fullSetup: nil)
+                return !Self.sameText(command.pick(setup: setup, teardown: teardown, fullSetup: nil), shownText)
             }
         )
         let editedPair = Self.allowedPair(current, shown: shown, typed: typed).map { allowed in
@@ -237,7 +237,11 @@ extension ProjectStore {
             if !typed.isEmpty {
                 // An allowed command left as it was is still checked, now beside the typed one.
                 let allowedLeft = PendingWorkspaceCommands.Command.allCases.contains { command in
-                    let own = command.pick(setup: entry.setupCommand, teardown: entry.teardownCommand)
+                    let own = command.pick(
+                        setup: entry.setupCommand,
+                        teardown: entry.teardownCommand,
+                        fullSetup: entry.fullSetupCommand
+                    )
                     return !typed.contains(command) && WorkspaceConfig.normalizedCommand(own) != nil
                 }
                 entry.commandsCheckScripts = entry.commandsCheckScripts && allowedLeft

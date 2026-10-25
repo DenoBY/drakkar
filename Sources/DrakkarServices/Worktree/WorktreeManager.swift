@@ -495,6 +495,12 @@ package protocol WorktreeManager: Sendable {
     /// - Returns: How the command ended, `nil` when the project has none.
     func setup(_ workspace: URL, in project: URL, preferences: ProjectPreferences) async -> SetupOutcome?
 
+    /// Runs the project's full setup command in an existing workspace, as `setup(_:in:preferences:)`
+    /// runs the setup: the same environment, `.drakkar/` and approval.
+    ///
+    /// - Returns: How the command ended, `nil` when the project has none.
+    func fullSetup(_ workspace: URL, in project: URL, preferences: ProjectPreferences) async -> SetupOutcome?
+
     /// Returns the main checkout first, then every worktree.
     func workspaces(in project: URL) async throws -> [Workspace]
 

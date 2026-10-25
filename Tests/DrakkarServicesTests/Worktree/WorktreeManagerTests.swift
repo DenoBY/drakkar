@@ -476,6 +476,60 @@ struct WorktreeManagerTests {
         #expect(project.repo.exists("ran.txt", in: first.workspace.path))
     }
 
+    @Test("The full setup runs only when asked, in the workspace with its key and ports; none without one")
+    func fullSetupEnvironment() async throws {
+        var project = try await project()
+        project.preferences.fullSetupCommand =
+            #"printf '%s %s %s' "$DRAKKAR_WORKSPACE_KEY" "$PORT" "$DRAKKAR_PORT_BASE" > full.txt"#
+        let created = try await create(in: project)
+        let path = created.workspace.path
+        #expect(created.setup == nil)
+        #expect(!project.repo.exists("full.txt", in: path))
+        let ports = try #require(created.ports)
+
+        let outcome = await manager.fullSetup(path, in: project.url, preferences: project.preferences)
+        #expect(outcome?.succeeded == true)
+        let key = try #require(WorkspaceEnvironment.variables(for: path)[WorkspaceEnvironment.key])
+        #expect(project.repo.read("full.txt", in: path) == "\(key) \(ports.base) \(ports.base)")
+
+        project.preferences.fullSetupCommand = nil
+        #expect(await manager.fullSetup(path, in: project.url, preferences: project.preferences) == nil)
+    }
+
+    @Test("A full setup from .drakkar/workspace.json runs once approved with the setup; changed, it asks again")
+    func fullSetupNeedsApproval() async throws {
+        var project = try await project()
+        try project.repo.write(".drakkar/workspace.json", #"{"setup": "touch setup.txt", "fullSetup": "touch full.txt"}"#)
+        try await project.repo.commitAll("workspace settings")
+        let path = try await create(in: project).workspace.path
+        let unapproved = await manager.fullSetup(path, in: project.url, preferences: project.preferences)
+        guard case .needsApproval("touch full.txt", let asked, _) = unapproved else {
+            Issue.record("expected a question")
+            return
+        }
+        #expect(asked == WorkspaceCommands(setup: "touch setup.txt", teardown: nil, fullSetup: "touch full.txt"))
+        #expect(!project.repo.exists("full.txt", in: path))
+
+        try approve(&project)
+        let approved = await manager.fullSetup(path, in: project.url, preferences: project.preferences)
+        #expect(approved?.succeeded == true)
+        #expect(project.repo.exists("full.txt", in: path))
+        #expect(!project.repo.exists("setup.txt", in: path))
+
+        try project.repo.write(".drakkar/workspace.json", #"{"setup": "touch setup.txt", "fullSetup": "touch other.txt"}"#)
+        let changed = await manager.fullSetup(path, in: project.url, preferences: project.preferences)
+        guard case .needsApproval("touch other.txt", _, _) = changed else {
+            Issue.record("expected a question")
+            return
+        }
+        #expect(!project.repo.exists("other.txt", in: path))
+        let setup = await manager.setup(path, in: project.url, preferences: project.preferences)
+        guard case .needsApproval = setup else {
+            Issue.record("expected a question")
+            return
+        }
+    }
+
     @Test("An approval covers the scripts in .drakkar/: a changed script asks again")
     func approvalCoversScripts() async throws {
         var project = try await project()

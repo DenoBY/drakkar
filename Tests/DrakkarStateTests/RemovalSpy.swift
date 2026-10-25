@@ -49,6 +49,10 @@ final class RemovalSpy: WorktreeManager {
         await inner.setup(workspace, in: project, preferences: preferences)
     }
 
+    func fullSetup(_ workspace: URL, in project: URL, preferences: ProjectPreferences) async -> SetupOutcome? {
+        await inner.fullSetup(workspace, in: project, preferences: preferences)
+    }
+
     func workspaces(in project: URL) async throws -> [Workspace] {
         try await inner.workspaces(in: project)
     }

@@ -105,7 +105,11 @@ extension WorkspaceSettingsToolBroker {
             let waiting = preferences.pendingCommands?.waiting ?? []
             let names = PendingWorkspaceCommands.Command.allCases.filter {
                 inFile
-                    ? $0.pick(setup: pending.commands.setup, teardown: pending.commands.teardown) != nil
+                    ? $0.pick(
+                        setup: pending.commands.setup,
+                        teardown: pending.commands.teardown,
+                        fullSetup: pending.commands.fullSetup
+                    ) != nil
                     : waiting.contains($0)
             }
             object["waiting_for_allow"] = .object([

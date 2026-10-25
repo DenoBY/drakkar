@@ -79,4 +79,72 @@ struct WorkspaceConfigTests {
         #expect(current.changedFiles(since: []).isEmpty)
         #expect(approved.changedFiles(since: [approved]).isEmpty)
     }
+
+    @Test("The full setup reads from its key leniently and is one of the commands the user approves")
+    func fullSetupKey() throws {
+        let config = try WorkspaceConfig.decode(Data(#"{"setup": "make up", "fullSetup": "make full"}"#.utf8))
+        #expect(config.fullSetup == "make full")
+        #expect(config.commands == WorkspaceCommands(setup: "make up", teardown: nil, fullSetup: "make full"))
+        let wrongType = try WorkspaceConfig.decode(Data(#"{"setup": "make up", "fullSetup": 1}"#.utf8))
+        #expect(wrongType == WorkspaceConfig(setup: "make up"))
+    }
+
+    @Test("An approval made before the full setup decodes without one and matches settings without one")
+    func approvalBeforeFullSetup() throws {
+        let old = #"{"setup": "make up", "teardown": "make down", "files": {".drakkar/up.sh": "aa"}}"#
+        let decoded = try JSONDecoder().decode(WorkspaceCommands.self, from: Data(old.utf8))
+        let current = WorkspaceCommands(setup: "make up", teardown: "make down", files: [".drakkar/up.sh": "aa"])
+        #expect(decoded.fullSetup == nil)
+        #expect(decoded == current)
+        #expect(decoded.hash == current.hash)
+        #expect(decoded != WorkspaceCommands(setup: "make up", teardown: "make down", fullSetup: "make full"))
+        let round = WorkspaceCommands(setup: "a", teardown: nil, fullSetup: "b", files: ["f": "1"])
+        #expect(try JSONDecoder().decode(WorkspaceCommands.self, from: JSONEncoder().encode(round)) == round)
+    }
+
+    @Test("Without a full setup the hash is the pair's as before; a changed or moved full setup changes it")
+    func fullSetupHash() {
+        let files = [".drakkar/b.sh": "2", ".drakkar/a.sh": "1"]
+        let plain = WorkspaceCommands(setup: "make up", teardown: "make down", files: files)
+        let pairHash = WorkspaceConfig.commandHash(
+            setup: "make up",
+            teardown: "make down\u{0}.drakkar/a.sh=1\n.drakkar/b.sh=2"
+        )
+        #expect(plain.hash == pairHash)
+        let full = WorkspaceCommands(setup: "make up", teardown: "make down", fullSetup: "make full", files: files)
+        #expect(full.hash != plain.hash)
+        let changed = WorkspaceCommands(setup: "make up", teardown: "make down", fullSetup: "make full -v", files: files)
+        #expect(changed.hash != full.hash)
+        let moved = WorkspaceCommands(setup: "make full", teardown: "make down", fullSetup: "make up", files: files)
+        #expect(moved.hash != full.hash)
+        let intoSetup = WorkspaceCommands(setup: "make full", teardown: nil)
+        #expect(intoSetup.hash != WorkspaceCommands(setup: nil, teardown: nil, fullSetup: "make full").hash)
+    }
+
+    @Test("Changed files are listed against the last approval with the same full setup too")
+    func changedFilesWithFullSetup() {
+        let withFull = WorkspaceCommands(setup: "s", teardown: nil, fullSetup: "f", files: ["a": "1"])
+        let withoutFull = WorkspaceCommands(setup: "s", teardown: nil, files: ["a": "2"])
+        #expect(withFull.changedFiles(since: [withFull, withoutFull]).isEmpty)
+        #expect(withoutFull.changedFiles(since: [withoutFull, withFull]).isEmpty)
+    }
+
+    @Test("A full setup waits for Allow on its own, keeps its author and survives a save and load")
+    func pendingFullSetup() throws {
+        let pending = PendingWorkspaceCommands.waiting(.fullSetup, as: "make full", by: .agent(.claude), besides: nil)
+        #expect(pending.waiting == [.fullSetup])
+        #expect(pending.fullSetup == "make full" && pending.setup == nil)
+        #expect(pending.command(.fullSetup, else: "mine") == "make full")
+        #expect(pending.command(.setup, else: "mine") == "mine")
+        let decoded = try JSONDecoder().decode(PendingWorkspaceCommands.self, from: JSONEncoder().encode(pending))
+        #expect(decoded == pending)
+
+        let both = PendingWorkspaceCommands.waiting(.setup, as: "make up", by: .projectFile, besides: pending)
+        #expect(both.authors == [.setup: .projectFile, .fullSetup: .agent(.claude)])
+        #expect(both.fullSetup == "make full" && both.by == .agent(.claude))
+        let left = try #require(both.without([.setup]))
+        #expect(left == pending)
+        #expect(left.without([.fullSetup]) == nil)
+        #expect(PendingWorkspaceCommands.Command.fullSetup.pick(setup: 1, teardown: 2, fullSetup: 3) == 3)
+    }
 }

@@ -66,6 +66,27 @@ struct WorkspaceRunLogTests {
         #expect(reloaded?.teardown?.result == .cancelled)
     }
 
+    @Test("A full setup is a third run beside the setup and teardown; it survives a reload and counts as latest")
+    func fullSetupRun() async throws {
+        let log = WorkspaceRunLog(file: file)
+        let start = Date(timeIntervalSince1970: 1_000_000)
+        log.record(run(.succeeded, at: start), as: .setup, in: key)
+        log.record(run(.failed(status: 2), at: start + 60), as: .fullSetup, in: key)
+        await log.saved()
+
+        let reloaded = try #require(await reload().lastRuns(in: key))
+        #expect(reloaded.setup?.result == .succeeded)
+        #expect(reloaded.fullSetup?.result == .failed(status: 2))
+        #expect(reloaded.teardown == nil)
+        #expect(reloaded.latest == start + 60)
+
+        let old = try JSONDecoder().decode(
+            WorkspaceLastRuns.self,
+            from: JSONEncoder().encode(WorkspaceLastRuns(setup: run(.succeeded, at: start)))
+        )
+        #expect(old.fullSetup == nil && old.latest == start)
+    }
+
     @Test("Forgetting a workspace removes its runs from the file too")
     func forgetGoesToFile() async {
         let log = WorkspaceRunLog(file: file)

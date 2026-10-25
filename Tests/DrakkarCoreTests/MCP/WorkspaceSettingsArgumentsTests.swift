@@ -29,6 +29,16 @@ struct WorkspaceSettingsArgumentsTests {
         #expect(try parsed(["teardown": ""]).teardown == .clear)
     }
 
+    @Test("full_setup is normalized like the others: set, blank clears it, left out or null keeps it")
+    func fullSetup() throws {
+        #expect(try parsed(["full_setup": " make full\n"]) == WorkspaceSettingsArguments(fullSetup: .set("make full")))
+        #expect(try parsed(["full_setup": ""]).fullSetup == .clear)
+        #expect(try parsed(["full_setup": " \n"]).fullSetup == .clear)
+        #expect(try parsed(["setup": "npm ci"]).fullSetup == .unchanged)
+        #expect(try parsed(["setup": "npm ci", "full_setup": .null]).fullSetup == .unchanged)
+        #expect(failure(["full_setup": .null]) == "Pass at least one of setup, full_setup, teardown or copy.")
+    }
+
     @Test("The copy list is trimmed and keeps its order without repeats; an empty list copies nothing")
     func copyList() throws {
         let arguments = try parsed(["copy": [" vendor/ ", ".env*", "vendor/", "storage/*.key"]])
@@ -52,9 +62,12 @@ struct WorkspaceSettingsArgumentsTests {
 
     @Test("Shape errors name the field in one sentence")
     func shapeErrors() {
-        #expect(failure([:]) == "Pass at least one of setup, teardown or copy.")
-        #expect(failure(["setup": .null]) == "Pass at least one of setup, teardown or copy.")
-        #expect(failure(["ports": 3]) == "`ports` is not a workspace setting: pass setup, teardown or copy.")
+        #expect(failure([:]) == "Pass at least one of setup, full_setup, teardown or copy.")
+        #expect(failure(["setup": .null]) == "Pass at least one of setup, full_setup, teardown or copy.")
+        #expect(
+            failure(["ports": 3]) == "`ports` is not a workspace setting: pass setup, full_setup, teardown or copy."
+        )
+        #expect(failure(["full_setup": true]) == "`full_setup` must be a string, \"\" for none.")
         #expect(failure(["setup": 1]) == "`setup` must be a string, \"\" for none.")
         #expect(failure(["teardown": ["make clean"]]) == "`teardown` must be a string, \"\" for none.")
         #expect(failure(["copy": ".env*"])?.hasPrefix("`copy` must be an array") == true)
@@ -101,6 +114,7 @@ struct WorkspaceSettingsArgumentsTests {
         #expect(tool.inputSchema["additionalProperties"] == false)
         #expect(tool.inputSchema.value(atPath: "properties.setup.type") == "string")
         #expect(tool.inputSchema.value(atPath: "properties.teardown.type") == "string")
+        #expect(tool.inputSchema.value(atPath: "properties.full_setup.type") == "string")
         let entries = tool.inputSchema.value(atPath: "properties.copy.items.anyOf")?.arrayValue ?? []
         #expect(entries.first?["type"] == "string")
         #expect(entries.last?.value(atPath: "properties.mode.enum") == ["copy", "sync"])
@@ -119,7 +133,7 @@ struct WorkspaceSettingsArgumentsTests {
         )
     }
 
-    @Test("workspace_settings is read-only and takes nothing; run_workspace_setup takes one workspace")
+    @Test("workspace_settings is read-only and takes nothing; run_workspace_setup takes a workspace and full")
     func readAndRunDefinitions() throws {
         let tools = Dictionary(uniqueKeysWithValues: WorkspaceSettingsMCPTools.definitions().map { ($0.name, $0) })
         let read = try #require(tools[WorkspaceSettingsMCPTools.workspaceSettings])
@@ -132,6 +146,7 @@ struct WorkspaceSettingsArgumentsTests {
         #expect(run.description.contains("fix or check the workspace setup"))
         #expect(run.description.contains("only a setup the user allowed"))
         #expect(run.inputSchema.value(atPath: "properties.workspace.type") == "string")
+        #expect(run.inputSchema.value(atPath: "properties.full.type") == "boolean")
         #expect(run.inputSchema["additionalProperties"] == false)
         let body = Data(
             #"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"workspace_settings","arguments":{}}}"#

@@ -1153,6 +1153,8 @@ private actor DemoWorktrees: WorktreeManager {
 
     func setup(_ workspace: URL, in project: URL, preferences: ProjectPreferences) async -> SetupOutcome? { nil }
 
+    func fullSetup(_ workspace: URL, in project: URL, preferences: ProjectPreferences) async -> SetupOutcome? { nil }
+
     func nextFreeLinkName(in members: [LinkedMemberOptions], excluding: Set<String>) async throws -> String {
         var number = 4 + created.count
         while excluding.contains("ws-\(number)") { number += 1 }

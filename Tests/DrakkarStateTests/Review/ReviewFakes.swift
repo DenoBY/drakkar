@@ -263,6 +263,8 @@ final class ReviewWorktrees: WorktreeManager, Sendable {
 
     func setup(_ workspace: URL, in project: URL, preferences: ProjectPreferences) async -> SetupOutcome? { nil }
 
+    func fullSetup(_ workspace: URL, in project: URL, preferences: ProjectPreferences) async -> SetupOutcome? { nil }
+
     func nextFreeLinkName(in members: [LinkedMemberOptions], excluding: Set<String>) async throws -> String {
         "ws-9"
     }

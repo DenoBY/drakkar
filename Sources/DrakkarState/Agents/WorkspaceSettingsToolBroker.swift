@@ -132,7 +132,11 @@ final class WorkspaceSettingsToolBroker {
         after.workspaceSetupAnswered = true
         for command in PendingWorkspaceCommands.Command.allCases {
             let own = WorkspaceConfig.normalizedCommand(
-                command.pick(setup: before.setupCommand, teardown: before.teardownCommand)
+                command.pick(
+                    setup: before.setupCommand,
+                    teardown: before.teardownCommand,
+                    fullSetup: before.fullSetupCommand
+                )
             )
             // The command in use now, as `ProjectWorkspaceSettings.read` picks it: one left out keeps
             // waiting or stays the user's.
@@ -140,7 +144,12 @@ final class WorkspaceSettingsToolBroker {
             if let pending = before.pendingCommands {
                 current = WorkspaceConfig.normalizedCommand(pending.command(command, else: own))
             }
-            let text = Self.applied(command.pick(setup: arguments.setup, teardown: arguments.teardown), to: current)
+            let change = command.pick(
+                setup: arguments.setup,
+                teardown: arguments.teardown,
+                fullSetup: arguments.fullSetup
+            )
+            let text = Self.applied(change, to: current)
             guard text != current else { continue }
             // Back to the user's own text the command no longer waits; any other text is the agent's.
             after.pendingCommands =
@@ -212,10 +221,10 @@ final class WorkspaceSettingsToolBroker {
         let pendingBefore = app.preferences(for: caller.root).pendingCommands
         var pendingWritten = pendingBefore
         for command in PendingWorkspaceCommands.Command.allCases {
-            let change = command.pick(setup: setup, teardown: teardown)
+            let change = command.pick(setup: setup, teardown: teardown, fullSetup: .unchanged)
             guard change != .unchanged else { continue }
             let current = WorkspaceConfig.normalizedCommand(
-                command.pick(setup: config.setup, teardown: config.teardown)
+                command.pick(setup: config.setup, teardown: config.teardown, fullSetup: config.fullSetup)
             )
             pendingWritten = .waiting(
                 command,
