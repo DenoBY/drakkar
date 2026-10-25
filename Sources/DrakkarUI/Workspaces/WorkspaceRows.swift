@@ -28,6 +28,9 @@ private enum RowMetrics {
     static let blockPadding: CGFloat = 4
     static let nameLine: CGFloat = 18
     static let linksGap: CGFloat = 2
+    /// The × that stops a running setup, in place of the chip: 22 square, a 12-point icon.
+    static let stopButton: CGFloat = 22
+    static let stopIcon: CGFloat = 12
 }
 
 /// The grid of the rows under a workspace or main: tabs, `⑂ N agent worktrees` and copies.
@@ -96,6 +99,8 @@ struct WorkspaceRowContent: Equatable {
     var elsewhere: String?
     /// `▬ 81%` on a line under the note: a claude of the row has half its context window or more in use.
     var context: ContextMeter?
+    /// The first line of the setup a × on the right stops while it runs; `nil` hides the ×.
+    var runningSetup: String?
 
     /// How far in the rows under a workspace at `depth` sit: as far as its own dot.
     static func indent(ofDepth depth: Int) -> CGFloat {
@@ -107,14 +112,17 @@ struct WorkspaceRowContent: Equatable {
             && lhs.isCurrent == rhs.isCurrent && lhs.diff?.additions == rhs.diff?.additions
             && lhs.diff?.deletions == rhs.diff?.deletions && lhs.hint == rhs.hint && lhs.ringColor == rhs.ringColor
             && lhs.isLocked == rhs.isLocked && lhs.link == rhs.link && lhs.depth == rhs.depth
-            && lhs.elsewhere == rhs.elsewhere && lhs.context == rhs.context
+            && lhs.elsewhere == rhs.elsewhere && lhs.context == rhs.context && lhs.runningSetup == rhs.runningSetup
     }
 }
 
-/// A row of YOUR BRANCH or WORKSPACES: dot, name, note, `+a −d` chip; the menu opens on right-click.
+/// A row of YOUR BRANCH or WORKSPACES: dot, name, note, `+a −d` chip, or × while its setup runs; the menu
+/// opens on right-click.
 package final class WorkspaceRowView: Surface {
     var onOpen: (() -> Void)?
     var onReview: (() -> Void)?
+    /// Stops the setup the row's × shows running.
+    var onStopSetup: (() -> Void)?
     /// Opens the row menu at a point in window coordinates.
     var onMenu: ((NSPoint) -> Void)?
     /// Opens the other project of a linked workspace, from the `⇄` chip.
@@ -127,6 +135,7 @@ package final class WorkspaceRowView: Surface {
     private let name = TextLabel("", font: DesignTokens.Text.bodyStrong.nsFont, color: Theme.Color.textBody)
     private let note = TextLabel("", style: DesignTokens.Text.caption, color: Theme.Color.textMuted)
     private let chip = DiffStatChip()
+    private let stopSetup = ChromeButton(icon: .close, style: .tabClose)
     private let lock = IconView(.lock, size: WorktreeRowMetrics.lockSize)
     private let linkChip = LinkChip()
     private let projectTag = ProjectTag()
@@ -143,12 +152,16 @@ package final class WorkspaceRowView: Surface {
         super.init(cornerRadius: DesignTokens.Radius.sm)
         showsPointingHand = true
         chip.onPress = { [weak self] in self?.onReview?() }
+        stopSetup.iconSize = RowMetrics.stopIcon
+        stopSetup.setAccessibilityLabel("Stop setup")
+        stopSetup.onPress = { [weak self] in self?.onStopSetup?() }
+        stopSetup.isHidden = true
         lock.isHidden = true
         linkChip.isHidden = true
         projectTag.isHidden = true
         contextMeter.isHidden = true
         links.isHidden = true
-        [dot, name, note, chip, lock, linkChip, projectTag, contextMeter, links].forEach(addSubview)
+        [dot, name, note, chip, stopSetup, lock, linkChip, projectTag, contextMeter, links].forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -203,6 +216,8 @@ package final class WorkspaceRowView: Surface {
         if let diff = content.diff {
             chip.show(additions: diff.additions, deletions: diff.deletions)
         }
+        stopSetup.isHidden = content.runningSetup == nil
+        stopSetup.toolTip = content.runningSetup.map { $0.isEmpty ? "Stop setup" : "Stop setup · \($0)" }
         toolTip = content.hint
         needsLayout = true
     }
@@ -231,10 +246,14 @@ package final class WorkspaceRowView: Surface {
         let dotY = hasLinks ? Dims.blockPadding + (Dims.nameLine - dotSize) / 2 : (height - dotSize) / 2
         dot.frame = NSRect(x: indent + Dims.padding, y: dotY, width: dotSize, height: dotSize)
         var right = bounds.width - DesignTokens.Space.s8
-        for view in [chip, projectTag] as [NSView] where !view.isHidden {
-            let isTag = view === projectTag
-            let width = isTag ? projectTag.fittingWidth : chip.fittingSize.width
-            let viewHeight = isTag ? Dims.tagHeight : Dims.chipHeight
+        for view in [stopSetup, chip, projectTag] as [NSView] where !view.isHidden {
+            let width: CGFloat
+            let viewHeight: CGFloat
+            switch view {
+            case projectTag: (width, viewHeight) = (projectTag.fittingWidth, Dims.tagHeight)
+            case stopSetup: (width, viewHeight) = (Dims.stopButton, Dims.stopButton)
+            default: (width, viewHeight) = (chip.fittingSize.width, Dims.chipHeight)
+            }
             view.frame = NSRect(x: right - width, y: (height - viewHeight) / 2, width: width, height: viewHeight)
             right -= width + DesignTokens.Space.s6
         }

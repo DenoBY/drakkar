@@ -6,11 +6,11 @@ import Foundation
 
 /// A setup that never ends, stopped from the row's menu and by Delete.
 ///
-/// shop's setup runs a server that does not exit. ⌘N shows ws-1 "creating…"; its right-click menu is
-/// Stop setup alone, which makes ws-1 with Setup stopped, claude not started and the row "setup stopped".
-/// Run again shows "setting up · …" with Stop setup first in the full menu; Stop setup stops it again.
-/// Run again once more, then Delete workspace… names the running setup and Delete anyway stops it and
-/// deletes the workspace.
+/// shop's setup runs a server that does not exit. ⌘N shows ws-1 "creating…" with a × that stops the
+/// setup and no right-click menu; the × makes ws-1 with Setup stopped, claude not started and the row
+/// "setup stopped". Run again shows "setting up · …" with the × and Stop setup first in the full menu;
+/// Stop setup stops it again. Run again once more, then Delete workspace… names the running setup and
+/// Delete anyway stops it and deletes the workspace.
 enum SetupStopScenario {
     static let command = "echo dev server ready on :$PORT; sleep 600"
 
@@ -22,9 +22,9 @@ enum SetupStopScenario {
             "Sources/DrakkarServices/Worktree/GitWorktreeManager.swift",
         ).adding(Scenarios.tabs, Scenarios.newWorkspace, Scenarios.deleteWorkspace),
         summary:
-            "shop's setup never ends: ws-1's creating… row offers only Stop setup, which makes it with Setup "
-            + "stopped and no claude; Run again shows setting up · … with Stop setup first in its menu; Delete "
-            + "workspace… during the setup names it, stops it and deletes ws-1"
+            "shop's setup never ends: ws-1's creating… row has a × and no menu; the × makes it with Setup "
+            + "stopped and no claude; Run again shows setting up · … with the × and Stop setup first in its menu; "
+            + "Delete workspace… during the setup names it, stops it and deletes ws-1"
     ) { s in
         let repo = try await s.prepare("Make the repository shop on main") {
             try await s.disk.makeRepository("shop")
@@ -48,21 +48,26 @@ enum SetupStopScenario {
             try s.check(pending.setupCommand == command, "its setup running", got: "\(pending.setupCommand ?? "files")")
             let row = try s.ui.workspaceRow(pending.name, in: window)
             try s.check(UIProbe.isOnScreen(row), "the \(pending.name) row laid out", got: "not yet")
+            let stop = try stopButton(in: row, s: s)
+            try s.check(UIProbe.isOnScreen(stop), "the × laid out", got: "not yet")
+            try s.check(
+                stop.toolTip == "Stop setup · \(command)",
+                "the × names the setup",
+                got: stop.toolTip ?? "no tooltip"
+            )
         }
         let name = try s.found(project.creatingWorkspaces.first?.name, "the creating workspace")
+        await s.shot("creating", of: window)
 
         try await s.step("Right-click the creating \(name) row") {
             try s.user.rightClick(try s.ui.workspaceRow(name, in: window))
         } expect: {
-            _ = try s.ui.menuItem("Stop setup", in: window)
-            let titles = s.ui.menuItems(in: window).compactMap { $0.accessibilityLabel() }
-            try s.check(titles == ["Stop setup"], "Stop setup alone", got: titles.joined(separator: ", "))
+            try s.check(s.ui.menuItems(in: window).isEmpty, "no menu", got: "a menu opened")
         }
-        await s.shot("creating-menu", of: window)
 
         var made: WorkspaceModel?
-        try await s.step("Click Stop setup", within: .seconds(30)) {
-            try s.user.press(try s.ui.menuItem("Stop setup", in: window))
+        try await s.step("Click the × on the \(name) row", within: .seconds(30)) {
+            try s.user.press(try stopButton(in: try s.ui.workspaceRow(name, in: window), s: s))
         } expect: {
             let workspace = try s.found(project.workspaces.first, "the new workspace")
             try requireStopped(workspace, project: project, window: window, s: s)
@@ -76,6 +81,8 @@ enum SetupStopScenario {
         } expect: {
             _ = try s.ui.label("running again…", in: window)
             _ = try s.ui.label("setting up · \(command)", in: window)
+            let stop = try stopButton(in: try s.ui.workspaceRow(name, in: window), s: s)
+            try s.check(UIProbe.isOnScreen(stop), "the × on the setting-up row", got: "not yet")
         }
 
         try await s.step("Right-click the \(name) row") {
@@ -129,6 +136,14 @@ enum SetupStopScenario {
         }
     }
 
+    /// The × of `row` that stops its setup, while it shows.
+    private static func stopButton(in row: WorkspaceRowView, s: ScenarioContext) throws -> ChromeButton {
+        let button = UIProbe.subtree(row).compactMap { $0 as? ChromeButton }.first {
+            $0.accessibilityLabel() == "Stop setup" && !$0.isHiddenOrHasHiddenAncestor
+        }
+        return try s.found(button, "the × that stops the setup")
+    }
+
     /// Fails unless `workspace`'s tab shows Setup stopped over a shell, claude not started, and its row
     /// reads "setup stopped".
     private static func requireStopped(
@@ -151,5 +166,7 @@ enum SetupStopScenario {
             _ = try s.ui.button(title, in: window)
         }
         _ = try s.ui.label("setup stopped", in: window)
+        let row = try s.ui.workspaceRow(workspace.name, in: window)
+        try s.check((try? stopButton(in: row, s: s)) == nil, "no × once stopped", got: "it is still there")
     }
 }

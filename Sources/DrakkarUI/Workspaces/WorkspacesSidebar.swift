@@ -284,6 +284,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             hint: nil
         )
         content.depth = depth
+        content.runningSetup = pending.setupCommand
         row.show(content)
         return Slot(row, Metrics.workspaceRowHeight, 0)
     }
@@ -456,6 +457,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             content.status = .idle
             content.diff = nil
         }
+        content.runningSetup = project.runningSetup(at: workspace.path)
         switch project.setupStatus(at: workspace.path) {
         case .failed:
             content.note = "setup failed"
@@ -498,7 +500,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
 
     private func makeCreatingRow(_ id: UUID) -> WorkspaceRowView {
         let row = WorkspaceRowView()
-        row.onMenu = { [weak self] point in self?.showCreatingMenu(id, at: point) }
+        row.onStopSetup = { [weak self] in self?.project?.stopSetup(ofCreating: id) }
         creatingRows[id] = row
         addSubview(row)
         return row
@@ -536,6 +538,10 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         row.onMenu = { [weak self] point in
             guard let self, let workspace = Self.workspace(at: path, in: self.project) else { return }
             self.showMenu(for: workspace, at: point)
+        }
+        row.onStopSetup = { [weak self] in
+            guard let project = self?.project else { return }
+            Task { await project.stopSetup(at: path) }
         }
         rows[path] = row
         addSubview(row)
@@ -738,14 +744,6 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         item.isEnabled = false
         item.note = block.reason
         return item
-    }
-
-    /// The menu of a "creating…" row: only Stop setup, while its setup runs; none while files are copied.
-    private func showCreatingMenu(_ id: PendingWorkspace.ID, at point: NSPoint) {
-        guard let window, let project, project.creatingWorkspaces.first(where: { $0.id == id })?.setupCommand != nil
-        else { return }
-        let stop = MenuItem("Stop setup", icon: .close) { [weak project] in project?.stopSetup(ofCreating: id) }
-        PopupMenu([.item(stop)], width: Metrics.rowMenuWidth).show(in: window, anchor: nil, placement: .at(point))
     }
 
     private func showMenu(for workspace: WorkspaceModel, at point: NSPoint) {
