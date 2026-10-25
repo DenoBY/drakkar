@@ -41,6 +41,8 @@ struct FetchSchedulerTests {
                     output: "fatal: unable to access remote\n"
                 )
         )
-        #expect(runner.requests.allSatisfy { $0.arguments.contains("fetch") && $0.timeout != nil })
+        let fetches = runner.requests.filter { $0.arguments.contains("fetch") }
+        #expect(fetches.allSatisfy { $0.timeout != nil })
+        #expect(reports[0].updated == false)
     }
 }

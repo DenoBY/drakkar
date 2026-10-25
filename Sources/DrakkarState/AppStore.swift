@@ -1010,7 +1010,8 @@ package final class AppStore {
             await self?.repositoryRoots() ?? []
         }
         fetchTask = Task { [weak self] in
-            for await report in reports {
+            // A fetch that moved no ref changes nothing a full pass would show.
+            for await report in reports where report.updated {
                 await self?.project(at: report.repository)?.refreshGit()
             }
         }
@@ -1019,16 +1020,20 @@ package final class AppStore {
     /// Fetches the repository of a window that just came to the front, so ↓ in the branch widget is current.
     ///
     /// Skipped when background fetch is off or the repository was fetched less than a minute ago.
-    /// A failure is only logged, like in the interval fetch.
-    package func fetchOnActivation(of window: WindowModel) {
+    /// A failure is only logged, like in the interval fetch; a fetch that moved no ref refreshes nothing.
+    ///
+    /// - Returns: The task that fetches and refreshes; `nil` when no fetch starts.
+    @discardableResult
+    package func fetchOnActivation(of window: WindowModel) -> Task<Void, Never>? {
         guard FetchScheduler.interval(from: settings) != nil,
             let project = window.selectedProject, project.repository.isGit
-        else { return }
+        else { return nil }
         let root = project.project.root
         let fetcher = services.fetcher
-        Task { [weak self] in
+        return Task { [weak self] in
             do {
-                guard try await fetcher.fetch(root, unlessFetchedWithin: Self.activationFetchAge) else { return }
+                let outcome = try await fetcher.fetch(root, unlessFetchedWithin: Self.activationFetchAge)
+                guard outcome == .updated else { return }
             } catch {
                 Self.log.error("Activation fetch failed: \(String(describing: error), privacy: .private)")
                 return
