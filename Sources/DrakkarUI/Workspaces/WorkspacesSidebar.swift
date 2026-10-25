@@ -456,9 +456,15 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             content.status = .idle
             content.diff = nil
         }
-        if case .failed = project.setupStatus(at: workspace.path) {
+        switch project.setupStatus(at: workspace.path) {
+        case .failed:
             content.note = "setup failed"
             content.noteColor = Theme.Color.statusError
+        // The user's own stop, not an error; running again it reads "setting up · …".
+        case .stopped(let stop) where !stop.isRunning:
+            content.note = "setup stopped"
+        default:
+            break
         }
         return content
     }
@@ -492,6 +498,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
 
     private func makeCreatingRow(_ id: UUID) -> WorkspaceRowView {
         let row = WorkspaceRowView()
+        row.onMenu = { [weak self] point in self?.showCreatingMenu(id, at: point) }
         creatingRows[id] = row
         addSubview(row)
         return row
@@ -733,12 +740,47 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         return item
     }
 
+    /// Opens the context menu of the "creating…" row for `folderName`, as a right click on it would; for
+    /// the harness.
+    package func showMenu(forCreating folderName: String) {
+        guard let pending = project?.creatingWorkspaces.first(where: { $0.name == folderName }),
+            let row = creatingRows[pending.id]
+        else { return }
+        showCreatingMenu(pending.id, at: row.convert(NSPoint(x: row.bounds.midX, y: row.bounds.midY), to: nil))
+    }
+
+    /// The menu of a "creating…" row: only Stop setup, while its setup runs; none while files are copied.
+    private func showCreatingMenu(_ id: PendingWorkspace.ID, at point: NSPoint) {
+        guard let window, let project,
+            let command = project.creatingWorkspaces.first(where: { $0.id == id })?.setupCommand
+        else { return }
+        let stop = Self.stopSetupItem(command: command) { [weak project] in project?.stopSetup(ofCreating: id) }
+        PopupMenu([.item(stop)], width: Metrics.rowMenuWidth).show(in: window, anchor: nil, placement: .at(point))
+    }
+
+    /// Stop setup with the setup's first line on the right.
+    private static func stopSetupItem(command: String, action: @escaping () -> Void) -> MenuItem {
+        var item = MenuItem("Stop setup", icon: .close, action: action)
+        item.note = command.isEmpty ? nil : command
+        item.keepsTitle = true
+        return item
+    }
+
     private func showMenu(for workspace: WorkspaceModel, at point: NSPoint) {
         guard let window, let project else { return }
         let hooks = self.hooks
         let mergeInto = project.mergeTarget(of: workspace).name
+        let setup = project.runningSetup(at: workspace.path)
+        let stopSetup: [MenuEntry] = setup.map { command in
+            let path = workspace.path
+            let stop = Self.stopSetupItem(command: command) { [weak project] in
+                guard let project else { return }
+                Task { await project.stopSetup(at: path) }
+            }
+            return [.item(stop), .divider]
+        } ?? []
         let entries: [MenuEntry] =
-            [
+            stopSetup + [
                 .item(
                     MenuItem("Open tab", icon: .terminal) { [weak project, weak workspace] in
                         guard let workspace else { return }
@@ -801,9 +843,9 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                     }()
                 ),
             ]
-        // Room for a reason on the right of "Push and create PR…".
-        let blocked = workspace.mergeBlock != nil || workspace.pushBlock != nil
-        let menu = PopupMenu(entries, width: Metrics.rowMenuWidth + (blocked ? 110 : 0))
+        // Room for a reason on the right of "Push and create PR…", or for the setup's command.
+        let wide = workspace.mergeBlock != nil || workspace.pushBlock != nil || setup != nil
+        let menu = PopupMenu(entries, width: Metrics.rowMenuWidth + (wide ? 110 : 0))
         menu.show(in: window, anchor: nil, placement: .at(point))
     }
 

@@ -71,6 +71,9 @@ package struct MenuItem {
     /// Note on the right in mono, coloured: `origin/main`, `in workspace ring-buffer`.
     package var note: String?
     package var noteColor: RGBA = Theme.Color.textMuted
+    /// True when a long note gives way to the whole title, as Stop setup's command does; otherwise the
+    /// the title keeps only a few letters.
+    package var keepsTitle = false
     /// A grey tag on the right, before the note: `claude` of a synced file Claude Code reads.
     package var tag: String?
     /// A ✓ column after the note: `true` shows the check, `false` keeps its room so notes line up.
@@ -1231,7 +1234,8 @@ final class MenuRowView: Surface {
             right -= MenuMetrics.moreColumn + DesignTokens.Space.s8
         }
         if let note {
-            let width = min(note.fittingWidth, max(0, right - x - MenuMetrics.titleReserve))
+            let reserve = item.keepsTitle ? title.fittingWidth + DesignTokens.Space.s8 : MenuMetrics.titleReserve
+            let width = min(note.fittingWidth, max(0, right - x - reserve))
             place(note, x: right - width, height: height, width: width)
             right -= width + DesignTokens.Space.s8
         }

@@ -131,11 +131,12 @@ extension AgentWorkspaceBroker {
         }
     }
 
-    /// `waiting_for_approval`, `running`, `failed`, `skipped`, `not_run` or `ok`.
+    /// `waiting_for_approval`, `running`, `failed`, `stopped` (by the user), `skipped`, `not_run` or `ok`.
     private static func setupState(of workspace: WorkspaceModel, in project: ProjectStore) -> String {
         if project.waitsForApproval(workspace.path) { return "waiting_for_approval" }
         switch project.setupStatus(at: workspace.path) {
         case .failed(let failure): return failure.isRunning ? "running" : "failed"
+        case .stopped(let failure): return failure.isRunning ? "running" : "stopped"
         case .skipped(let setup): return setup.isRunning ? "running" : "skipped"
         case .setupReady: return "not_run"
         case .sharedDatabase, nil: return "ok"

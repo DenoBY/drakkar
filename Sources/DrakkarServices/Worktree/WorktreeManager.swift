@@ -125,13 +125,18 @@ package struct CreationReports: Sendable {
     /// Called once with the workspace as soon as its worktree and marker are there, before anything
     /// is copied or run; not called when the creation fails before that.
     package var added: (@Sendable (Workspace) -> Void)?
+    /// Called with the setup command right before it starts, after the files are copied; not called
+    /// when there is none or it may not run.
+    package var setupStarted: (@Sendable (String) -> Void)?
 
     package init(
         progress: (@Sendable (CopyProgress) -> Void)? = nil,
-        added: (@Sendable (Workspace) -> Void)? = nil
+        added: (@Sendable (Workspace) -> Void)? = nil,
+        setupStarted: (@Sendable (String) -> Void)? = nil
     ) {
         self.progress = progress
         self.added = added
+        self.setupStarted = setupStarted
     }
 }
 
@@ -175,8 +180,10 @@ package enum SetupOrigin: Sendable, Hashable {
 package enum SetupOutcome: Sendable, Hashable {
     /// The command ran; its status may still be non-zero.
     case finished(ProcessResult)
-    /// The creating task was cancelled and the command was stopped.
-    case cancelled
+    /// The task was cancelled and the command was stopped with its process group.
+    ///
+    /// `output` is what it printed until then, stdout then stderr.
+    case cancelled(output: String = "")
     /// The command ran longer than it may and was stopped with its process group.
     case timedOut
     /// The shell could not be started.

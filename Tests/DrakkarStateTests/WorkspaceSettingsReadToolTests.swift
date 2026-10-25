@@ -352,23 +352,75 @@ struct WorkspaceSettingsReadToolTests {
         #expect(fixture.project.runningSetups.isEmpty)
     }
 
-    @Test("Delete keeps a workspace whose setup runs, and says so")
-    func deleteWaitsForSetup() async throws {
+    @Test("A setup that starts after the Delete dialog opened shows the dialog again with it; nothing goes")
+    func deleteSeesNewSetup() async throws {
         let fixture = try await fixture()
         setUp(fixture, setup: "echo ok")
         let workspace = try await fixture.disk.newWorkspace(in: fixture.project)
         let review = fixture.disk.center.store(for: fixture.project)
         await review.beginDelete(workspace)
-        let choice = try review.deleteDialog().defaultChoice
+        var choice = try review.deleteDialog().defaultChoice
+        choice.confirmedBusy = true
         fixture.project.runningSetups[PathKey.normalized(workspace.path)] = "echo ok"
         await review.runDelete(choice: choice)
         #expect(fixture.disk.exists(workspace.path))
         #expect(fixture.project.workspaces.contains { $0 === workspace })
-        guard case .failure(let title, let detail) = review.notice else {
+        #expect(try review.deleteDialog().removed.busy == [.setup(command: "echo ok")])
+        guard case .failure(let title, _) = review.notice else {
             Issue.record("expected a failure notice, got \(String(describing: review.notice))")
             return
         }
-        #expect(title == "\(workspace.name) not deleted" && detail.contains("Its setup is running"))
+        #expect(title == "\(workspace.name) not deleted: it changed")
+    }
+
+    @Test("Delete during a setup names it in the dialog, stops it first and deletes; the agent hears the user stopped it")
+    func deleteStopsSetup() async throws {
+        let fixture = try await fixture()
+        setUp(fixture, setup: "echo ok")
+        let workspace = try await fixture.disk.newWorkspace(in: fixture.project)
+        let marker = fixture.disk.base.appending(path: "started-\(UUID().uuidString)")
+        setUp(fixture, setup: "touch '\(marker.path(percentEncoded: false))'\nsleep 60")
+        let run = Task { await fixture.run(workspace.name) }
+        #expect(await eventuallyOnDisk { FileManager.default.fileExists(atPath: marker.path(percentEncoded: false)) })
+
+        let review = fixture.disk.center.store(for: fixture.project)
+        await review.beginDelete(workspace)
+        let facts = try review.deleteDialog()
+        #expect(facts.removed.busy.contains(.setup(command: "touch '\(marker.path(percentEncoded: false))'")))
+        var choice = facts.defaultChoice
+        choice.confirmedBusy = true
+        await review.runDelete(choice: choice)
+        #expect(!fixture.disk.exists(workspace.path))
+        #expect(!fixture.project.workspaces.contains { $0 === workspace })
+
+        let answer = await run.value
+        #expect(!answer.isError && answer.text.contains("stopped by the user"), "\(answer.text)")
+    }
+
+    @Test("A setup the user stops answers run_workspace_setup and workspace_settings with stopped by the user")
+    func stoppedByUser() async throws {
+        let fixture = try await fixture()
+        setUp(fixture, setup: "echo ok")
+        let workspace = try await fixture.disk.newWorkspace(in: fixture.project)
+        let marker = fixture.disk.base.appending(path: "printed-\(UUID().uuidString)")
+        setUp(fixture, setup: "echo partial; touch '\(marker.path(percentEncoded: false))'; sleep 60")
+        let run = Task { await fixture.run(workspace.name) }
+        #expect(await eventuallyOnDisk { FileManager.default.fileExists(atPath: marker.path(percentEncoded: false)) })
+        // The output reaches Drakkar through a pipe, a moment after the shell wrote it.
+        try await Task.sleep(for: .milliseconds(300))
+        await fixture.project.stopSetup(at: workspace.path)
+        let result = await run.value
+        #expect(!result.isError, "\(result.text)")
+        let answer = try JSONDecoder().decode(LSPAny.self, from: Data(result.text.utf8))
+        #expect(answer["result"] == "stopped by the user in Drakkar before it ended")
+        #expect(answer["output"] == "partial")
+        let recorded = try #require(try await fixture.read()["workspaces"]?.arrayValue?.first?["setup"])
+        #expect(recorded["result"] == "stopped by the user in Drakkar before it ended")
+        guard case .stopped(let stop) = fixture.project.setupStatus(at: workspace.path) else {
+            Issue.record("expected Setup stopped")
+            return
+        }
+        #expect(stop.output == "partial" && stop.agentRuns)
     }
 
     @Test("An agent in a folder that is no listed workspace is not taken for main's agent")

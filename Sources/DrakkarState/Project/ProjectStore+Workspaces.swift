@@ -135,17 +135,25 @@ extension ProjectStore {
             progress: { [weak self] copied in
                 Task { @MainActor in self?.noteCopyProgress(copied, of: pending.id) }
             },
-            added: Self.hop(onAdded)
+            added: Self.hop(onAdded),
+            setupStarted: { [weak self] command in
+                Task { @MainActor in self?.noteSetupStarted(command, of: pending.id) }
+            }
         )
+        let worktrees = services.worktrees
+        let root = project.root
+        let creation = Task {
+            try await worktrees.create(options, in: root, layout: layout, preferences: preferences, reports: reports)
+        }
+        creationTasks[pending.id] = creation
+        defer { creationTasks[pending.id] = nil }
         let created: CreatedWorkspace
         do {
-            created = try await services.worktrees.create(
-                options,
-                in: project.root,
-                layout: layout,
-                preferences: preferences,
-                reports: reports
-            )
+            created = try await withTaskCancellationHandler {
+                try await creation.value
+            } onCancel: {
+                creation.cancel()
+            }
         } catch {
             return .failure(.refused(Self.creationError(error, name: name, agent: request.agent, request: request)))
         }
@@ -260,6 +268,12 @@ extension ProjectStore {
             return
         }
         addTab(in: created.path, kind: agent, start: agent == .claude ? .new(sessionID: UUID()) : nil)
+    }
+
+    /// Shows the "creating…" row of `id` running its setup: from now on Stop setup stops only that.
+    func noteSetupStarted(_ command: String, of id: PendingWorkspace.ID) {
+        guard let index = creatingWorkspaces.firstIndex(where: { $0.id == id }) else { return }
+        creatingWorkspaces[index].setupCommand = Self.firstCommand(of: command)
     }
 
     /// Shows how far copying into the workspace being created as `id` has got.

@@ -32,7 +32,7 @@ extension WorkspaceSettingsToolBroker {
         case .ended(nil):
             return .error("\(id) went away while its setup ran.")
         case .ended(let run?):
-            var object = Self.facts(of: run)
+            var object = Self.facts(ofSetup: run)
             object["workspace"] = .string(id)
             return MCPToolResult(text: AgentWorkspaceBroker.text(of: .object(object)))
         case .stillRunning:

@@ -17,6 +17,8 @@ struct CommandPlace {
     /// Root of the main checkout, whose `.drakkar/` the command runs with.
     let project: URL
     let use: DrakkarFolderUse
+    /// Called right before the command starts, once nothing keeps it from running.
+    var starting: (@Sendable () -> Void)?
 }
 
 /// A setup or teardown command that was to run: how it ended, the run the log keeps, and where the

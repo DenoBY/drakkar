@@ -781,21 +781,25 @@ struct WorktreeManagerTests {
         #expect(FileManager.default.fileExists(atPath: created.workspace.path.path()))
     }
 
-    @Test("Cancelling during setup stops the command and still returns the workspace")
+    @Test("Cancelling during setup stops the command with its process group, keeps its output and the workspace")
     func setupCancelled() async throws {
         var project = try await project()
-        project.preferences.setupCommand = "touch started; sleep 60"
+        // The child in the background stands for a dev server the shell started.
+        project.preferences.setupCommand = "echo ready; (sleep 2; touch late) & touch started; sleep 60"
         let (url, layout, preferences) = (project.url, project.layout, project.preferences)
+        let reported = Mutex<String?>(nil)
+        let report: @Sendable (String) -> Void = { command in reported.withLock { $0 = command } }
         let task = Task { [manager] in
             try await manager.create(
                 WorkspaceOptions(),
                 in: url,
                 layout: layout,
                 preferences: preferences,
-                progress: nil
+                reports: CreationReports(setupStarted: report)
             )
         }
-        let marker = project.layout.workspacesFolder(project: project.url).appending(path: "ws-1/started")
+        let folder = project.layout.workspacesFolder(project: project.url).appending(path: "ws-1")
+        let marker = folder.appending(path: "started")
         // Cancelled before the setup runs, the creation itself is cancelled: wait until the command started.
         for _ in 0..<600 where !FileManager.default.fileExists(atPath: marker.path()) {
             try await Task.sleep(for: .milliseconds(50))
@@ -804,9 +808,12 @@ struct WorktreeManagerTests {
         let cancelled = ContinuousClock.now
         task.cancel()
         let created = try await task.value
-        #expect(created.setup == .cancelled)
+        #expect(created.setup == .cancelled(output: "ready\n"))
         #expect(created.workspace.name == "ws-1")
         #expect(ContinuousClock.now - cancelled < .seconds(30))
+        #expect(reported.withLock { $0 } == project.preferences.setupCommand)
+        try await Task.sleep(for: .seconds(3))
+        #expect(!FileManager.default.fileExists(atPath: folder.appending(path: "late").path()))
     }
 
     @Test("Workspaces lists the main checkout first, then the worktrees")
