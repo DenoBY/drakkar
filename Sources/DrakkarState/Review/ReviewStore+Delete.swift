@@ -132,12 +132,21 @@ struct RemovalSnapshot {
             {
                 return "\(member.name) got new commits."
             }
-            let busyBefore = Set(previous?.busy ?? [])
-            if member.busy.contains(where: { $0.needsConfirmation && !busyBefore.contains($0) }) {
+            let busyBefore = previous?.busy ?? []
+            if member.busy.contains(where: { reason in
+                reason.needsConfirmation && !busyBefore.contains { Self.sameHolder($0, reason) }
+            }) {
                 return "\(member.name) is in use now."
             }
         }
         return nil
+    }
+
+    /// True when both reasons are the same holder: a process by its pid, since the name read from its
+    /// arguments may change between two reads.
+    private static func sameHolder(_ one: BusyReason, _ other: BusyReason) -> Bool {
+        if case .process(let pid, _) = one, case .process(let otherPID, _) = other { return pid == otherPID }
+        return one == other
     }
 
     static func reason(_ error: WorktreeRemovalPlanError) -> String {
@@ -145,6 +154,58 @@ struct RemovalSnapshot {
         case .unknownTarget: "git no longer lists the worktree."
         case .mainCheckout: "The main checkout cannot be deleted."
         case .missingFacts: "A worktree inside it could not be read."
+        }
+    }
+
+    /// Returns why a removal planned with `choice` cannot run where no dialog asks the user: for each
+    /// worktree in the way what holds it or the work it would lose, or why it cannot be planned.
+    static func refusal(
+        of plan: Result<WorktreeRemovalPlan, WorktreeRemovalPlanError>,
+        choice: RemovalChoice
+    ) -> String {
+        switch plan {
+        case .success(.steps): somethingToConfirm
+        case .success(.needsConfirmation(let summary)):
+            refusal(summary, choice: choice) + " Delete it from Review to confirm."
+        case .failure(let error): reason(error)
+        }
+    }
+
+    private static let somethingToConfirm = "Something in it needs confirming."
+
+    /// The worktrees in the way, the target's own work left out: the caller agreed to lose it
+    /// (``DeleteFacts/confirmingOwnWork(_:)``).
+    private static func refusal(_ summary: RemovalSummary, choice: RemovalChoice) -> String {
+        var sentences: [String] = []
+        for entry in summary.entries {
+            let name = entry.worktree.lastPathComponent
+            if !choice.confirmedBusy, let busy = entry.busy.first(where: \.needsConfirmation) {
+                sentences.append(inUse(name, by: busy))
+                continue
+            }
+            guard !choice.confirmedLosingWork, !entry.isTarget else { continue }
+            var work: [String] = []
+            if entry.uncommittedFiles > 0 {
+                work.append(ReviewNaming.plural(entry.uncommittedFiles, "uncommitted file", "uncommitted files"))
+            }
+            if entry.lostCommits > 0 {
+                work.append(ReviewNaming.plural(entry.lostCommits, "commit", "commits") + " on no other branch")
+            }
+            if !work.isEmpty { sentences.append("\(name) has " + work.joined(separator: " and ") + ".") }
+        }
+        return sentences.isEmpty ? somethingToConfirm : sentences.joined(separator: " ")
+    }
+
+    private static func inUse(_ name: String, by reason: BusyReason) -> String {
+        switch reason {
+        case .process(let pid, let program):
+            "\(program.isEmpty ? "A program" : program) (pid \(pid)) runs in \(name)."
+        case .drakkarTab: "\(name) is open in a tab."
+        case .claudeLock: "An agent is working in \(name)."
+        case .foreignLock(let why): "\(name) is locked: \(why.hasSuffix(".") ? String(why.dropLast()) : why)."
+        case .setup(_, isFull: true): "Full setup runs in \(name)."
+        case .setup(let command, isFull: false):
+            command.isEmpty ? "Setup runs in \(name)." : "Setup \(command) runs in \(name)."
         }
     }
 }

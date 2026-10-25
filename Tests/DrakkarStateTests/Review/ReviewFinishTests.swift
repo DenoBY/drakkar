@@ -178,6 +178,57 @@ struct ReviewFinishTests {
         #expect(detail == "New uncommitted files: new.py Your changes stay in stash abcdef1.")
     }
 
+    @Test("Merge with a Delete that a copy inside keeps names the copy and what holds it")
+    func mergeKeptForCopyNamesIt() async throws {
+        let dirtyCopy: (inout ReviewRepository) -> Void = { $0.untrackedByCopy = ["agent-1": ["wip.py", "notes.md"]] }
+        struct Case {
+            let way: MergeWay
+            let change: (inout ReviewRepository) -> Void
+            let detail: String
+            init(_ way: MergeWay, _ change: @escaping (inout ReviewRepository) -> Void, _ detail: String) {
+                self.way = way
+                self.change = change
+                self.detail = detail
+            }
+        }
+        let cases: [Case] = [
+            Case(.mergeCommit, dirtyCopy, "agent-1 has 2 uncommitted files."),
+            Case(
+                .mergeCommit,
+                { $0.busy = ["agent-1": [.process(pid: 42, name: "node")]] },
+                "node (pid 42) runs in agent-1."
+            ),
+            Case(
+                .mergeCommit,
+                { $0.busy = ["agent-1": [.foreignLock(reason: "backup.")]] },
+                "agent-1 is locked: backup."
+            ),
+            // The workspace's own files the Merge dialog listed are agreed to go; only the copy's work is named.
+            Case(
+                .squash,
+                {
+                    dirtyCopy(&$0)
+                    $0.untrackedByCopy["fix"] = ["draft.txt"]
+                    $0.mergeOutcome = .merged(head: "merged", uncommitted: .keptInStash(commit: "abcdef123456"))
+                },
+                "agent-1 has 2 uncommitted files."
+            ),
+        ]
+        for item in cases {
+            let detail = item.detail
+            let opened = try await open(Self.withChild(item.change))
+            await opened.review.beginMerge(opened.workspace)
+            await opened.review.runMerge(item.way, deleteAfter: true)
+            #expect(removedFolders(opened).isEmpty)
+            guard case .failure(let title, let shown) = opened.review.notice else {
+                Issue.record("expected the notice that the workspace stays")
+                continue
+            }
+            #expect(title == "Merged; fix kept")
+            #expect(shown.hasPrefix(detail + " Delete it from Review to confirm."), "\(shown)")
+        }
+    }
+
     @Test("An unmerged branch stays unless the user agrees to lose its commits")
     func unmergedBranchKept() async throws {
         let opened = try await open(

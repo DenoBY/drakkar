@@ -380,6 +380,28 @@ struct WorktreeEdgeCaseTests {
         #expect(facts.outcome != .ready)
     }
 
+    @Test("Claude Code run as its version file in a workspace's tab is no reason to ask; a program left there is named")
+    func installedClaudeInTab() async throws {
+        let disk = try await DiskWorkspaces()
+        let project = await disk.open(disk.repo())
+        let workspace = try await disk.newWorkspace(in: project)
+        #expect(!project.tabs(for: workspace).isEmpty)
+        let claude = try await disk.startInstalledClaude(in: workspace.path)
+        defer { claude.terminate() }
+        let review = disk.center.store(for: project)
+        await review.beginDelete(workspace)
+        let facts = try review.deleteDialog()
+        #expect(facts.removed.busy.isEmpty)
+        #expect(facts.outcome == .ready)
+
+        let node = try await disk.startProcess(in: workspace.path, named: "node")
+        defer { disk.stopProcess(node) }
+        await review.beginDelete(workspace)
+        let busy = try review.deleteDialog()
+        #expect(busy.removed.busy == [.process(pid: node, name: "node")])
+        #expect(busy.outcome != .ready)
+    }
+
     @Test("A nested copy whose folder is gone goes with the workspace, git's entry for it too")
     func goneNestedCopy() async throws {
         let disk = try await DiskWorkspaces()

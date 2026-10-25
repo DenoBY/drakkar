@@ -55,6 +55,7 @@ package struct SystemWorktreeOccupancy: WorktreeOccupancy {
     private let runner: any ProcessRunner
     private let isAlive: @Sendable (Int32) -> Bool
     private let ownPID: Int32
+    private let commandLines: any ProcessCommandLines
 
     /// Creates the occupancy check.
     ///
@@ -62,14 +63,17 @@ package struct SystemWorktreeOccupancy: WorktreeOccupancy {
     ///   - runner: Runner for `ps`, which tells a reused pid from the process that took a lock.
     ///   - isAlive: Whether a process with the pid exists.
     ///   - ownPID: Drakkar's own pid: it is never reported, the processes descending from it only as asked.
+    ///   - commandLines: Where a busy process's name comes from: the command it was started as.
     package init(
         runner: any ProcessRunner,
         isAlive: @escaping @Sendable (Int32) -> Bool = ClaudeSessionStore.isProcessAlive,
-        ownPID: Int32 = getpid()
+        ownPID: Int32 = getpid(),
+        commandLines: any ProcessCommandLines = SystemProcessCommandLines()
     ) {
         self.runner = runner
         self.isAlive = isAlive
         self.ownPID = ownPID
+        self.commandLines = commandLines
     }
 
     package func busyReasons(of worktrees: [ClassifiedWorktree], own: DrakkarProcesses) async -> [URL: [BusyReason]] {
@@ -83,13 +87,15 @@ package struct SystemWorktreeOccupancy: WorktreeOccupancy {
             }
         }
         var lockAlive: [ClaudeLockKey: Bool] = [:]
+        // A process inside nested worktrees is found for each; its arguments are read once.
+        var names: [Int32: String] = [:]
         var reasons: [URL: [BusyReason]] = [:]
         for entry in worktrees {
             let folder = ClaudeHome.realPath(of: entry.worktree.path)
-            var found: [BusyReason] =
+            var found =
                 processes
                 .filter { $0.directory == folder || $0.directory.hasPrefix(folder + "/") }
-                .map { .process(pid: $0.pid, name: $0.name) }
+                .map { BusyReason.process(pid: $0.pid, name: name(of: $0, known: &names)) }
             switch entry.lock {
             case .claude(_, _, let pid, _) where own == .stoppedByQuit && !holds(pid, snapshot.parents):
                 break
@@ -191,8 +197,20 @@ package struct SystemWorktreeOccupancy: WorktreeOccupancy {
         return nil
     }
 
+    /// The name a busy process goes by: the command it was started as, read for the few found inside.
+    ///
+    /// The executable's file name (`proc_name`) is not it: Claude Code runs as its version file, such as
+    /// `2.1.310`, both as `claude` and as the `ugrep` its `grep` calls.
+    private func name(of process: ProcessDirectory, known: inout [Int32: String]) -> String {
+        if let name = known[process.pid] { return name }
+        let name = commandLines.arguments(of: process.pid).flatMap { ProcessArguments.programName($0) } ?? process.name
+        known[process.pid] = name
+        return name
+    }
+
     struct ProcessDirectory: Sendable, Hashable {
         var pid: Int32
+        /// The executable's file name, for a process whose arguments cannot be read.
         var name: String
         /// Real path of the working directory, without a trailing slash.
         var directory: String

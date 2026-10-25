@@ -362,13 +362,22 @@ final class DiskWorkspaces {
         return pid
     }
 
+    /// Starts `sleep` as `startProcess(in:)` does, under another name: `name` is its `argv[0]`, the
+    /// command a program such as `node` is started as.
+    func startProcess(in folder: URL, named name: String) async throws -> Int32 {
+        let pid = try Self.startOutside(in: folder, named: name)
+        processes.append(pid)
+        try await Self.waitUntilStarted(pid, as: name)
+        return pid
+    }
+
     /// Starts `sleep 300` in `folder` from a shell that exits at once, so launchd becomes its parent.
-    static func startOutside(in folder: URL) throws -> Int32 {
+    static func startOutside(in folder: URL, named name: String? = nil) throws -> Int32 {
         let shell = Process()
         shell.executableURL = URL(filePath: "/bin/sh")
         shell.arguments = [
-            "-c", #"cd "$1" || exit 1; /bin/sleep 300 </dev/null >/dev/null 2>&1 & echo $!"#, "sh",
-            folder.path(percentEncoded: false),
+            "-c", #"cd "$1" || exit 1; (exec -a "$2" /bin/sleep 300 </dev/null >/dev/null 2>&1) & echo $!"#, "sh",
+            folder.path(percentEncoded: false), name ?? "/bin/sleep",
         ]
         let output = Pipe()
         shell.standardOutput = output
@@ -379,6 +388,49 @@ final class DiskWorkspaces {
             throw CocoaError(.executableLoad)
         }
         return pid
+    }
+
+    /// Starts Claude Code as installed in `folder`, as this process's child as a tab's claude is
+    /// Drakkar's: its version file `2.1.310`, through a `claude` link, as a login shell runs it.
+    ///
+    /// - Returns: The process, stopped when the test ends.
+    func startInstalledClaude(in folder: URL) async throws -> Process {
+        let install = base.appending(path: "claude-install", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: install, withIntermediateDirectories: true)
+        let version = install.appending(path: "2.1.310", directoryHint: .notDirectory)
+        let link = install.appending(path: "claude", directoryHint: .notDirectory)
+        if !FileManager.default.fileExists(atPath: version.path(percentEncoded: false)) {
+            try FileManager.default.copyItem(at: URL(filePath: "/bin/sleep"), to: version)
+            // A copied system binary is killed at launch until it is signed again.
+            let signed = try await runner.run(
+                ProcessRequest(
+                    executable: "/usr/bin/codesign",
+                    arguments: ["--force", "-s", "-", version.path(percentEncoded: false)]
+                )
+            )
+            guard signed.succeeded else { throw CocoaError(.executableLoad) }
+            try FileManager.default.createSymbolicLink(at: link, withDestinationURL: version)
+        }
+        let argv0 = "-" + link.path(percentEncoded: false)
+        let claude = Process()
+        claude.executableURL = URL(filePath: "/bin/sh")
+        claude.arguments = [
+            "-c", #"cd "$1" || exit 1; exec -a "$2" "$3" 300"#, "sh",
+            folder.path(percentEncoded: false), argv0, link.path(percentEncoded: false),
+        ]
+        try claude.run()
+        processes.append(claude.processIdentifier)
+        try await Self.waitUntilStarted(claude.processIdentifier, as: argv0)
+        return claude
+    }
+
+    /// Waits until `pid` runs as `argv0`: the shell that starts it execs it a moment later.
+    private static func waitUntilStarted(_ pid: Int32, as argv0: String) async throws {
+        for _ in 0..<250 {
+            if SystemProcessCommandLines().arguments(of: pid)?.first == argv0 { return }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        throw CocoaError(.executableLoad)
     }
 
     /// Stops a process this harness started and waits until it is gone.

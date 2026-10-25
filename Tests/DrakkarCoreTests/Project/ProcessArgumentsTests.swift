@@ -41,6 +41,28 @@ struct ProcessArgumentsTests {
         #expect(ProcessArguments.commandLine([""]) == nil)
     }
 
+    @Test("The program name is argv[0] without its folder or a login shell's dash")
+    func programName() {
+        let claude = ["-/Users/me/.local/bin/claude", "--session-id", "1"]
+        #expect(ProcessArguments.programName(claude) == "claude")
+        #expect(ProcessArguments.programName(["ugrep", "-E", "FAIL"]) == "ugrep")
+        #expect(ProcessArguments.programName(["-zsh"]) == "zsh")
+        #expect(ProcessArguments.programName([]) == nil)
+        #expect(ProcessArguments.programName(["-"]) == nil)
+    }
+
+    @Test("A title written over argv[0] keeps its words on one line within the limit")
+    func programTitle() throws {
+        let npm = ["npm run dev -- --dir ./src/app"]
+        #expect(ProcessArguments.programName(npm) == "npm run dev -- --dir ./src/app")
+        #expect(ProcessArguments.programName(["/usr/local/bin/node server.js"]) == "node server.js")
+        #expect(ProcessArguments.programName(["worker\nqueue  mail"]) == "worker queue  mail")
+        let long = try #require(ProcessArguments.programName(["tsc " + String(repeating: "a", count: 100)]))
+        #expect(long.count == ProcessArguments.displayLimit)
+        #expect(long.hasPrefix("tsc aaa"))
+        #expect(long.hasSuffix("…"))
+    }
+
     @Test("A long command line ends in an ellipsis within the limit")
     func longCommandLine() throws {
         let line = try #require(ProcessArguments.commandLine(["/bin/tail", "-f", String(repeating: "a", count: 100)]))

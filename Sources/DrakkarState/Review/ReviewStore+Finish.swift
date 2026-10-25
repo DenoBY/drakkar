@@ -706,8 +706,9 @@ extension ReviewStore {
         }
         if let kept = keepForAgentFiles(removal) { return kept }
         let choice = removal.confirmingOwnWork(removal.defaultChoice)
-        guard case .success(.steps(let steps)) = removal.snapshot.plan(choice) else {
-            return keep(workspace, "Agent worktrees in it hold work or are in use. Delete it from Review to see them.")
+        let plan = removal.snapshot.plan(choice)
+        guard case .success(.steps(let steps)) = plan else {
+            return keep(workspace, RemovalSnapshot.refusal(of: plan, choice: choice))
         }
         if await executeRemoval(
             steps,
