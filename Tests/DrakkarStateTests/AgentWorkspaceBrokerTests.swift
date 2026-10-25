@@ -99,6 +99,57 @@ struct AgentWorkspaceBrokerTests {
         #expect(store.editScope(ofAgent: "stranger") == nil)
     }
 
+    @Test("The instructions of a workspace's agent tell of the full setup only when it is set and allowed; not main's")
+    func fullSetupLine() async throws {
+        let setup = await open()
+        let (broker, agent, store) = (setup.broker, setup.agent, setup.harness.store)
+        let project = try #require(store.projects.first)
+        let line =
+            "This workspace is set up light; the project's full setup (make db, make seed) brings it to the "
+            + "full stand — run it with run_workspace_setup full: true only when the user asks."
+        #expect(await broker.instructions(forAgent: agent)?.contains("set up light") == false)
+
+        project.updatePreferences { entry in
+            entry.pendingCommands = PendingWorkspaceCommands(
+                by: .agent(.claude),
+                setup: nil,
+                teardown: nil,
+                fullSetup: "make db\nmake seed",
+                waiting: [.fullSetup]
+            )
+        }
+        #expect(await broker.instructions(forAgent: agent)?.contains("set up light") == false)
+
+        project.updatePreferences { entry in
+            entry.pendingCommands = nil
+            entry.fullSetupCommand = "make db\nmake seed"
+        }
+        var instructions = try #require(await broker.instructions(forAgent: agent))
+        #expect(instructions.contains(line))
+        #expect(!instructions.contains("last ran"))
+        let main = project.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first
+        #expect(await broker.instructions(forAgent: try #require(main?.agentID))?.contains("set up light") == false)
+
+        let workspace = project.workspaces[0]
+        let started = Date(timeIntervalSince1970: 1_800_000_000)
+        let run = WorkspaceCommandRun(
+            command: "make db",
+            started: started,
+            duration: 2,
+            result: .failed(status: 1),
+            output: ""
+        )
+        project.services.workspaceRuns.record(run, as: .fullSetup, in: PathKey.normalized(workspace.path))
+        instructions = try #require(await broker.instructions(forAgent: agent))
+        let when = started.formatted(Date.ISO8601FormatStyle(timeZone: .current))
+        #expect(instructions.contains("The full setup last ran here at \(when): failed with exit status 1."))
+
+        let result = await broker.call(tool: DrakkarMCPTools.workspaceInfo, arguments: [:], agentID: agent)
+        let info = try JSONDecoder().decode(LSPAny.self, from: Data(result.text.utf8))
+        #expect(info["full_setup"]?["command"] == "make db\nmake seed")
+        #expect(info["full_setup"]?["last_run"]?["exit_status"]?.intValue == 1)
+    }
+
     @Test("create_workspaces without tasks answers with an error result")
     func noTasks() async {
         let setup = await open()

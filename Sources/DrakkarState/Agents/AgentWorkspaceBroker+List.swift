@@ -98,6 +98,7 @@ extension AgentWorkspaceBroker {
         ]
         if let branch = workspace.branch { object["branch"] = .string(branch) }
         if let task = workspace.task { object["task"] = .string(task) }
+        if let full = Self.fullSetupState(of: workspace, in: project) { object["full_setup"] = .string(full) }
         if let ports = workspace.ports { object["ports"] = .string(ports.label) }
         if let report = app?.readReport(of: workspace, in: project, by: info.pane) {
             object["result"] = ["outcome": .string(report.outcome.rawValue), "report": .string(report.text ?? "")]
@@ -144,7 +145,19 @@ extension AgentWorkspaceBroker {
         case .stopped(let failure): return failure.isRunning ? "running" : "stopped"
         case .skipped(let setup): return setup.isRunning ? "running" : "skipped"
         case .setupReady: return "not_run"
-        case .sharedDatabase, nil: return "ok"
+        // The full setup's own state is `full_setup`.
+        case .fullSetupFailed, .fullSetupStopped, .sharedDatabase, nil: return "ok"
+        }
+    }
+
+    /// `running`, `failed` or `stopped` (by the user) while the Full setup strip or the run shows it;
+    /// `nil` otherwise.
+    private static func fullSetupState(of workspace: WorkspaceModel, in project: ProjectStore) -> String? {
+        if project.runsFullSetup(at: workspace.path) { return "running" }
+        switch project.setupStatus(at: workspace.path) {
+        case .fullSetupFailed(let failure): return failure.isRunning ? "running" : "failed"
+        case .fullSetupStopped(let failure): return failure.isRunning ? "running" : "stopped"
+        default: return nil
         }
     }
 

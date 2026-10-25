@@ -58,6 +58,7 @@ package struct WorkspaceNotice: Identifiable, Sendable, Hashable {
 struct WorkspaceSettingsFields: Sendable, Hashable {
     var setupCommand: String?
     var teardownCommand: String?
+    var fullSetupCommand: String?
     var pendingCommands: PendingWorkspaceCommands?
     var copyPaths: [String]?
     var syncPaths: [String]?
@@ -67,6 +68,7 @@ struct WorkspaceSettingsFields: Sendable, Hashable {
     init(_ preferences: ProjectPreferences) {
         setupCommand = preferences.setupCommand
         teardownCommand = preferences.teardownCommand
+        fullSetupCommand = preferences.fullSetupCommand
         pendingCommands = preferences.pendingCommands
         copyPaths = preferences.copyPaths
         syncPaths = preferences.syncPaths
@@ -78,6 +80,7 @@ struct WorkspaceSettingsFields: Sendable, Hashable {
     func apply(to preferences: inout ProjectPreferences) {
         preferences.setupCommand = setupCommand
         preferences.teardownCommand = teardownCommand
+        preferences.fullSetupCommand = fullSetupCommand
         preferences.pendingCommands = pendingCommands
         preferences.copyPaths = copyPaths
         preferences.syncPaths = syncPaths

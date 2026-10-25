@@ -178,7 +178,8 @@ struct ProjectWorkspaceList: View {
     static func source(of settings: WorkspaceSettingsSnapshot) -> (text: String, color: RGBA) {
         if settings.source == .repoFile { return ("Project", Theme.Color.textBody) }
         let isEmpty =
-            settings.setup == nil && settings.teardown == nil && !settings.copyFromRepository
+            settings.setup == nil && settings.fullSetup == nil && settings.teardown == nil
+            && !settings.copyFromRepository
             && settings.copy == WorkspaceConfig.defaultCopy
         return isEmpty ? ("nothing set", Theme.Color.textMuted) : ("This Mac", Theme.Color.textBody)
     }

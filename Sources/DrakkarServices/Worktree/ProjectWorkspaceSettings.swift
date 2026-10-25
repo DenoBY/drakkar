@@ -4,12 +4,12 @@ import os
 
 /// The workspace settings a project uses: from the repository's files, else from Drakkar's preferences.
 package struct ProjectWorkspaceSettings: Sendable, Hashable {
-    /// Where the setup and teardown commands come from.
+    /// Where the setup, teardown and full setup commands come from.
     package enum CommandSource: Sendable, Hashable {
         /// `.drakkar/workspace.json`: the commands run only once the user approves exactly this text.
         case repository(WorkspaceCommands)
-        /// ``ProjectPreferences/pendingCommands``: one or both saved in Drakkar by someone else, the pair
-        /// runs only once the user approves exactly this text, as the repository's do.
+        /// ``ProjectPreferences/pendingCommands``: some saved in Drakkar by someone else, the commands
+        /// run only once the user approves exactly this text, as the repository's do.
         case awaitingAllow(WorkspaceCommands, by: PendingWorkspaceCommands.Author)
         /// Drakkar's own commands the user allowed rather than typed (``ProjectPreferences/commandsCheckScripts``):
         /// they run only with the scripts in `.drakkar/` they were approved with.
@@ -39,6 +39,8 @@ package struct ProjectWorkspaceSettings: Sendable, Hashable {
 
     package var setup: String?
     package var teardown: String?
+    /// The command that brings a workspace to the full setup when the user or the agent asks.
+    package var fullSetup: String?
     /// Patterns in gitignore syntax of the untracked files copied into a new workspace.
     package var copy: [String]
     /// Paths synced into new workspaces, normalized (``WorkspaceCopyList/synced``).
@@ -54,6 +56,7 @@ package struct ProjectWorkspaceSettings: Sendable, Hashable {
     package init(
         setup: String? = nil,
         teardown: String? = nil,
+        fullSetup: String? = nil,
         copy: [String] = WorkspaceConfig.defaultCopy,
         sync: [String] = [],
         removedPresets: [String] = [],
@@ -62,6 +65,7 @@ package struct ProjectWorkspaceSettings: Sendable, Hashable {
     ) {
         self.setup = setup
         self.teardown = teardown
+        self.fullSetup = fullSetup
         self.copy = copy
         self.sync = sync
         self.removedPresets = removedPresets
@@ -126,31 +130,38 @@ package struct ProjectWorkspaceSettings: Sendable, Hashable {
         if let config {
             settings.setup = nonEmpty(config.setup)
             settings.teardown = nonEmpty(config.teardown)
+            settings.fullSetup = nonEmpty(config.fullSetup)
             settings.commandSource = .repository(
                 WorkspaceCommands(
                     setup: config.setup,
                     teardown: config.teardown,
+                    fullSetup: config.fullSetup,
                     files: DrakkarFolder.fingerprints(in: project)
                 )
             )
         } else if let pending = preferences.pendingCommands {
-            // The command that does not wait is the user's, approved as one pair with the one that does.
+            // A command that does not wait is the user's, approved as one set with those that do.
             let commands = checkedCommands(
                 pending.command(.setup, else: preferences.setupCommand),
                 pending.command(.teardown, else: preferences.teardownCommand),
+                pending.command(.fullSetup, else: preferences.fullSetupCommand),
                 in: project
             )
-            settings.setup = commands.setup
-            settings.teardown = commands.teardown
+            settings.take(commands)
             settings.commandSource = .awaitingAllow(commands, by: pending.by)
         } else if preferences.commandsCheckScripts {
-            let commands = checkedCommands(preferences.setupCommand, preferences.teardownCommand, in: project)
-            settings.setup = commands.setup
-            settings.teardown = commands.teardown
+            let commands = checkedCommands(
+                preferences.setupCommand,
+                preferences.teardownCommand,
+                preferences.fullSetupCommand,
+                in: project
+            )
+            settings.take(commands)
             settings.commandSource = .checked(commands)
         } else {
             settings.setup = nonEmpty(preferences.setupCommand)
             settings.teardown = nonEmpty(preferences.teardownCommand)
+            settings.fullSetup = nonEmpty(preferences.fullSetupCommand)
         }
         return settings
     }
@@ -158,7 +169,7 @@ package struct ProjectWorkspaceSettings: Sendable, Hashable {
     /// Tells whether a project's workspaces are set up, so its first New workspace need not ask.
     ///
     /// They are with `.drakkar/workspace.json` or `.worktreeinclude` in the project, or with a setup, a
-    /// teardown, a copy list, approved commands or commands waiting for Allow kept in Drakkar, or once
+    /// teardown, a full setup, a copy list, approved commands or commands waiting for Allow kept in Drakkar, or once
     /// the user answered the question.
     ///
     /// - Parameters:
@@ -169,7 +180,7 @@ package struct ProjectWorkspaceSettings: Sendable, Hashable {
         if preferences.workspaceSetupAnswered || preferences.copyPaths != nil || preferences.syncPaths != nil
             || !preferences.removedPresets.isEmpty || preferences.pendingCommands != nil
             || !preferences.approvedCommands.isEmpty || nonEmpty(preferences.setupCommand) != nil
-            || nonEmpty(preferences.teardownCommand) != nil
+            || nonEmpty(preferences.teardownCommand) != nil || nonEmpty(preferences.fullSetupCommand) != nil
         {
             return true
         }
@@ -189,12 +200,24 @@ package struct ProjectWorkspaceSettings: Sendable, Hashable {
     }
 
     /// Drakkar's commands as an approval holds them: normalized, with the fingerprints of `.drakkar/`.
-    private static func checkedCommands(_ setup: String?, _ teardown: String?, in project: URL) -> WorkspaceCommands {
+    private static func checkedCommands(
+        _ setup: String?,
+        _ teardown: String?,
+        _ fullSetup: String?,
+        in project: URL
+    ) -> WorkspaceCommands {
         WorkspaceCommands(
             setup: WorkspaceConfig.normalizedCommand(setup),
             teardown: WorkspaceConfig.normalizedCommand(teardown),
+            fullSetup: WorkspaceConfig.normalizedCommand(fullSetup),
             files: DrakkarFolder.fingerprints(in: project)
         )
+    }
+
+    private mutating func take(_ commands: WorkspaceCommands) {
+        setup = commands.setup
+        teardown = commands.teardown
+        fullSetup = commands.fullSetup
     }
 
     private static func repositoryConfig(project: URL) -> WorkspaceConfig? {

@@ -33,7 +33,15 @@ struct SyncedFilesSettingsTests {
         #expect(draft.row("CLAUDE.local.md")?.mode == .sync)
         #expect(!draft.isEdited)
         draft.setup = "make"
-        #expect(project.saveWorkspaceSettings(setup: draft.setup, teardown: nil, list: draft.list, shown: shown))
+        #expect(
+            project.saveWorkspaceSettings(
+                setup: draft.setup,
+                fullSetup: nil,
+                teardown: nil,
+                list: draft.list,
+                shown: shown
+            )
+        )
         let saved = project.app?.preferences(for: project.project.root)
         #expect(saved?.copyPaths == [".env"] && saved?.syncPaths == ["CLAUDE.local.md"])
         #expect(project.workspaceSettings().copyList.syncedRoots == ["CLAUDE.local.md", "CLAUDE.md", ".claude"])
@@ -53,7 +61,15 @@ struct SyncedFilesSettingsTests {
         #expect(before.preset("CLAUDE.local.md")?.isAvailable == false)
 
         draft.removeRow(".claude")
-        #expect(project.saveWorkspaceSettings(setup: nil, teardown: nil, list: draft.list, shown: draft.snapshot))
+        #expect(
+            project.saveWorkspaceSettings(
+                setup: nil,
+                fullSetup: nil,
+                teardown: nil,
+                list: draft.list,
+                shown: draft.snapshot
+            )
+        )
         let saved = project.workspaceSettings()
         #expect(saved.removedPresets == [".claude"])
         #expect(saved.copyList.syncedRoots == ["CLAUDE.md", "CLAUDE.local.md"])
@@ -61,7 +77,15 @@ struct SyncedFilesSettingsTests {
         // Done with only a command edited keeps the preset out.
         var again = WorkspaceSettingsDraft(saved)
         again.setup = "make"
-        #expect(project.saveWorkspaceSettings(setup: again.setup, teardown: nil, list: again.list, shown: saved))
+        #expect(
+            project.saveWorkspaceSettings(
+                setup: again.setup,
+                fullSetup: nil,
+                teardown: nil,
+                list: again.list,
+                shown: saved
+            )
+        )
         #expect(project.workspaceSettings().removedPresets == [".claude"])
         let facts = await project.copyListFacts(for: again.rows.map(\.path))
         #expect(facts.suggestedPresets(for: again.list).map(\.path) == [".claude"])

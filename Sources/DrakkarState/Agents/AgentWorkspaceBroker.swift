@@ -55,6 +55,7 @@ final class AgentWorkspaceBroker: MCPToolHandler {
         if let ports = workspace.ports {
             lines.append("Its ports are \(ports.label): PORT=\(ports.base), DRAKKAR_PORT_BASE and DRAKKAR_PORT_COUNT.")
         }
+        lines += fullSetupLines(of: workspace, in: project)
         let others = openProjects(besides: project)
         if !others.isEmpty {
             lines.append("Other projects open in Drakkar (for also_in): \(others.joined(separator: ", ")).")
@@ -65,6 +66,24 @@ final class AgentWorkspaceBroker: MCPToolHandler {
                 + "back by itself as its agent finishes: Drakkar wakes you with that agent's final message."
         )
         return lines.joined(separator: "\n")
+    }
+
+    /// What the instructions say of the project's full setup in a workspace.
+    ///
+    /// That it is light and how to bring it to the full setup, and how the last full setup there ended.
+    /// Nothing in the main checkout, nor without a full setup the user allowed.
+    private func fullSetupLines(of workspace: WorkspaceModel, in project: ProjectStore) -> [String] {
+        guard !workspace.isMain, let full = project.allowedFullSetup else { return [] }
+        let command = SkippedSetup(command: full).summary
+        var lines = [
+            "This workspace is set up light; the project's full setup (\(command)) brings it to the full stand — "
+                + "run it with run_workspace_setup full: true only when the user asks."
+        ]
+        if let run = project.services.workspaceRuns.lastRuns(in: PathKey.normalized(workspace.path))?.fullSetup {
+            let started = run.started.formatted(Date.ISO8601FormatStyle(timeZone: .current))
+            lines.append("The full setup last ran here at \(started): \(run.summary).")
+        }
+        return lines
     }
 
     func call(tool: String, arguments: [String: LSPAny], agentID: String) async -> MCPToolResult {
@@ -199,9 +218,20 @@ final class AgentWorkspaceBroker: MCPToolHandler {
             let parent = info.project.parentWorkspace(of: info.workspace) ?? info.project.main
             object["parent"] = .string(info.project.toolName(of: parent))
             if let branch = parent.branch { object["parent_branch"] = .string(branch) }
+            if let full = fullSetupFacts(of: info) { object["full_setup"] = .object(full) }
         }
         object.merge(await agentFilesFacts(of: info), uniquingKeysWith: { _, read in read })
         return .object(object)
+    }
+
+    /// The project's full setup command and its last run in the caller's workspace; `nil` without one.
+    private func fullSetupFacts(of info: AgentInfo) -> [String: LSPAny]? {
+        guard let command = info.project.workspaceSettings().fullSetup else { return nil }
+        var object: [String: LSPAny] = ["command": .string(command)]
+        let runs = info.project.services.workspaceRuns.lastRuns(in: PathKey.normalized(info.workspace.path))
+        if let run = runs?.fullSetup { object["last_run"] = .object(WorkspaceSettingsToolBroker.facts(ofSetup: run)) }
+        if info.project.runsFullSetup(at: info.workspace.path) { object["now"] = "running" }
+        return object
     }
 
     /// What `workspace_info` says of the caller's agent files: the unreadable ones, or why none were compared.

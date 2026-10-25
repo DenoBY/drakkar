@@ -1,11 +1,11 @@
 import Foundation
 
 /// The workspace settings tools of Drakkar's MCP server: save what a new workspace runs and copies, read
-/// the settings with each workspace's last runs, and run a workspace's setup again.
+/// the settings with each workspace's last runs, and run a workspace's setup or full setup.
 ///
 /// The caller is the agent of a Drakkar pane, whichever agent it is; the settings are those of that
 /// pane's project. `save_workspace_settings` saves where the project keeps them now, on this Mac or in
-/// `.drakkar/workspace.json`. The copy list applies at once; setup and teardown are kept apart from
+/// `.drakkar/workspace.json`. The copy list applies at once; the commands are kept apart from
 /// the user's own commands and do not run until the user allows them in Drakkar. `workspace_settings`
 /// changes nothing; `run_workspace_setup` runs only a setup the user allowed.
 package enum WorkspaceSettingsMCPTools {
@@ -22,11 +22,12 @@ package enum WorkspaceSettingsMCPTools {
             MCPTool(
                 name: saveWorkspaceSettings,
                 description: "Save this project's Drakkar workspace settings: the setup command run in each new "
-                    + "workspace, the teardown command run a couple of minutes after a workspace is deleted, and the "
+                    + "workspace, the full setup command run in a workspace only on request, the teardown command "
+                    + "run a couple of minutes after a workspace is deleted, and the "
                     + "list of untracked files and folders new workspaces and agent copies get. Use only when "
                     + "the user asks you, the agent, to set up workspaces for this project, or Drakkar's workspace "
                     + "setup request does. Saves where the project keeps its workspace settings: on this Mac or in "
-                    + ".drakkar/workspace.json. The copy list applies at once; setup and teardown wait for the "
+                    + ".drakkar/workspace.json. The copy list applies at once; the commands wait for the "
                     + "user's Allow in Drakkar before they run. A field you leave out stays as it is.",
                 inputSchema: [
                     "type": "object",
@@ -36,6 +37,14 @@ package enum WorkspaceSettingsMCPTools {
                             "description": .string(
                                 "Shell command run in each new workspace's folder, such as `npm ci`; "
                                     + "\"\" for none."
+                            ),
+                        ],
+                        "full_setup": [
+                            "type": "string",
+                            "description": .string(
+                                "Shell command that brings a workspace made with the light setup to the full one, "
+                                    + "such as `bash .drakkar/db-from-main.sh`; it runs in the workspace's folder "
+                                    + "only when the user asks; \"\" for none."
                             ),
                         ],
                         "teardown": [
@@ -78,9 +87,9 @@ package enum WorkspaceSettingsMCPTools {
             MCPTool(
                 name: workspaceSettings,
                 description: "Read-only: this project's Drakkar workspace settings as Drakkar applies them (where "
-                    + "they are stored, setup, teardown, the copy list with each entry's mode, CLAUDE.md, .claude and "
+                    + "they are stored, setup, full setup, teardown, the copy list with each entry's mode, CLAUDE.md, .claude and "
                     + "CLAUDE.local.md synced without an entry or removed, what Drakkar brings into workspaces itself, commands waiting for "
-                    + "the user's Allow), the last setup and teardown run of each workspace "
+                    + "the user's Allow), the last setup, full setup and teardown run of each workspace "
                     + "(outcome, duration, the end of the output) and the guide to a good setup. Use when the user "
                     + "asks you, the agent, to check, review or diagnose the workspace setup. It changes nothing: "
                     + "tell the user what you would change before you fix it with save_workspace_settings or by "
@@ -104,7 +113,13 @@ package enum WorkspaceSettingsMCPTools {
                             "description": .string(
                                 "Workspace name as list_workspaces gives it, e.g. login-form; omit for your own workspace."
                             ),
-                        ]
+                        ],
+                        "full": [
+                            "type": "boolean",
+                            "description": .string(
+                                "true to run the project's full setup instead, only when the user asks for the full one."
+                            ),
+                        ],
                     ],
                     "additionalProperties": false,
                 ]
@@ -119,6 +134,8 @@ package struct WorkspaceSettingsArguments: Sendable, Hashable {
     package var setup: WorkspaceConfigChange<String>
     /// The teardown command, normalized as Drakkar keeps commands.
     package var teardown: WorkspaceConfigChange<String>
+    /// The full setup command, sent as `full_setup`, normalized as Drakkar keeps commands.
+    package var fullSetup: WorkspaceConfigChange<String>
     /// The new copied lines, trimmed, without repeats; never `.clear`.
     package var copy: WorkspaceConfigChange<[String]>
     /// The new synced lines, normalized, without repeats: sent with `copy` as `{"path", "mode":
@@ -128,11 +145,13 @@ package struct WorkspaceSettingsArguments: Sendable, Hashable {
     package init(
         setup: WorkspaceConfigChange<String> = .unchanged,
         teardown: WorkspaceConfigChange<String> = .unchanged,
+        fullSetup: WorkspaceConfigChange<String> = .unchanged,
         copy: WorkspaceConfigChange<[String]> = .unchanged,
         synced: [String] = []
     ) {
         self.setup = setup
         self.teardown = teardown
+        self.fullSetup = fullSetup
         self.copy = copy
         self.synced = synced
     }
@@ -148,25 +167,28 @@ package struct WorkspaceSettingsArguments: Sendable, Hashable {
 
     /// Reads the arguments of a `save_workspace_settings` call.
     ///
-    /// A field left out, or `null`, is `.unchanged`; a blank setup or teardown is `.clear`.
+    /// A field left out, or `null`, is `.unchanged`; a blank command is `.clear`.
     ///
     /// - Parameter arguments: The call's `arguments` as the agent sent them.
     /// - Returns: The changes, or what is wrong with them.
     package static func parse(_ arguments: [String: LSPAny]) -> Result<WorkspaceSettingsArguments, ParseError> {
-        let known: Set = ["setup", "teardown", "copy"]
+        let known: Set = ["setup", "full_setup", "teardown", "copy"]
         if let unknown = arguments.keys.sorted().first(where: { !known.contains($0) }) {
-            return .failure(ParseError("`\(unknown)` is not a workspace setting: pass setup, teardown or copy."))
+            return .failure(
+                ParseError("`\(unknown)` is not a workspace setting: pass setup, full_setup, teardown or copy.")
+            )
         }
         do {
             let list = try copyList(arguments["copy"])
             let parsed = WorkspaceSettingsArguments(
                 setup: try command("setup", in: arguments),
                 teardown: try command("teardown", in: arguments),
+                fullSetup: try command("full_setup", in: arguments),
                 copy: list.map { .set($0.copied) } ?? .unchanged,
                 synced: list?.synced ?? []
             )
             if parsed == WorkspaceSettingsArguments() {
-                return .failure(ParseError("Pass at least one of setup, teardown or copy."))
+                return .failure(ParseError("Pass at least one of setup, full_setup, teardown or copy."))
             }
             return .success(parsed)
         } catch {

@@ -157,6 +157,47 @@ struct WorkspaceFilesTests {
         }
     }
 
+    @Test("The full setup is written under fullSetup, read back, changed and cleared on its own")
+    func fullSetupInFile() async throws {
+        let project = try folder()
+        let config = WorkspaceConfig(setup: "make up", fullSetup: "bash .drakkar/db-from-main.sh")
+        try await WorkspaceFiles.createConfig(config, in: project)
+        let file = project.appending(path: WorkspaceConfig.relativePath)
+        let created = try Data(contentsOf: file)
+        let object = try #require(JSONSerialization.jsonObject(with: created) as? [String: Any])
+        #expect((object["fullSetup"] as? String) == "bash .drakkar/db-from-main.sh")
+        #expect(try WorkspaceConfig.decode(created) == config)
+
+        let changed = try await WorkspaceFiles.replaceConfig(
+            setup: .unchanged,
+            teardown: .unchanged,
+            fullSetup: .set("make full"),
+            copy: .unchanged,
+            in: project,
+            expecting: created
+        )
+        #expect(try WorkspaceConfig.decode(changed) == WorkspaceConfig(setup: "make up", fullSetup: "make full"))
+        let kept = try await WorkspaceFiles.replaceConfig(
+            setup: .set("npm ci"),
+            teardown: .unchanged,
+            copy: .unchanged,
+            in: project,
+            expecting: changed
+        )
+        #expect(try WorkspaceConfig.decode(kept).fullSetup == "make full")
+        let cleared = try await WorkspaceFiles.replaceConfig(
+            setup: .unchanged,
+            teardown: .unchanged,
+            fullSetup: .clear,
+            copy: .unchanged,
+            in: project,
+            expecting: kept
+        )
+        #expect(try WorkspaceConfig.decode(cleared) == WorkspaceConfig(setup: "npm ci"))
+        let settings = ProjectWorkspaceSettings.read(project: project, preferences: ProjectPreferences(root: project))
+        #expect(settings.fullSetup == nil)
+    }
+
     @Test("Replacing workspace.json changes only setup, teardown and copy, other keys stay")
     func replaceConfig() async throws {
         let project = try folder()

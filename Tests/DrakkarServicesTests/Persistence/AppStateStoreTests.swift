@@ -114,6 +114,37 @@ struct AppStateStoreTests {
         #expect(migrated.setupCommand == "uv sync")
     }
 
+    @Test("The full setup command survives a save and load; old entries and unreadable values have none")
+    func fullSetupCommand() throws {
+        let entry = ProjectPreferences(root: Self.root, fullSetupCommand: "make full")
+        #expect(!entry.isEmpty)
+        let decoded = try JSONDecoder().decode(ProjectPreferences.self, from: try JSONEncoder().encode(entry))
+        #expect(decoded == entry)
+
+        let old = #"{"root": "file:///Users/dev/Projects/sundial/", "setupCommand": "uv sync"}"#
+        let migrated = try JSONDecoder().decode(ProjectPreferences.self, from: Data(old.utf8))
+        #expect(migrated.fullSetupCommand == nil && migrated.setupCommand == "uv sync")
+        let wrongType =
+            #"{"root": "file:///Users/dev/Projects/sundial/", "setupCommand": "uv sync", "fullSetupCommand": 1}"#
+        let unreadable = try JSONDecoder().decode(ProjectPreferences.self, from: Data(wrongType.utf8))
+        #expect(unreadable.fullSetupCommand == nil && unreadable.setupCommand == "uv sync")
+    }
+
+    @Test("Approvals and skips saved before the full setup still hold for commands without one")
+    func approvalsBeforeFullSetup() throws {
+        let old = #"""
+            {"root": "file:///Users/dev/Projects/sundial/",
+             "approvedCommands": [{"setup": "make up", "teardown": "make down", "files": {}}],
+             "skippedCommands": [{"setup": "npm ci"}]}
+            """#
+        let entry = try JSONDecoder().decode(ProjectPreferences.self, from: Data(old.utf8))
+        #expect(entry.approvedCommands == [WorkspaceConfig(setup: "make up", teardown: "make down").commands])
+        #expect(entry.skippedCommands.contains(WorkspaceCommands(setup: "npm ci", teardown: nil)))
+        #expect(
+            !entry.approvedCommands.contains(WorkspaceCommands(setup: "make up", teardown: "make down", fullSetup: "x"))
+        )
+    }
+
     @Test("A project's flow survives a save and load; entries without one use the default flow")
     func projectFlow() throws {
         let entry = ProjectPreferences(root: Self.root, flow: "work")

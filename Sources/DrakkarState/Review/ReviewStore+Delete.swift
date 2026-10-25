@@ -167,8 +167,10 @@ struct RemovalContext {
     var preferences: ProjectPreferences
     /// Normalized paths of its worktrees that have Drakkar tabs.
     var tabPaths: Set<String>
-    /// The first line of each setup running in its workspaces, by normalized path.
+    /// The first line of each setup or full setup running in its workspaces, by normalized path.
     var runningSetups: [String: String] = [:]
+    /// Normalized paths of its workspaces whose full setup runs.
+    var runningFullSetups: Set<String> = []
     /// The branch work is measured against: commits not in it are lost with a deleted branch.
     var base: String
 
@@ -180,7 +182,9 @@ struct RemovalContext {
         settings = project.app?.settings ?? Settings()
         preferences = project.app?.preferences(for: root) ?? ProjectPreferences(root: root)
         tabPaths = Set(project.tabs.map { PathKey.normalized($0.workspacePath) })
-        runningSetups = project.runningSetups
+        // A full setup never runs beside the setup: Delete stops it the same way.
+        runningSetups = project.runningSetups.merging(project.runningFullSetups) { setup, _ in setup }
+        runningFullSetups = Set(project.runningFullSetups.keys).subtracting(project.runningSetups.keys)
         self.base = base
     }
 
@@ -241,8 +245,9 @@ struct RemovalContext {
             if !isTarget, context.tabPaths.contains(PathKey.normalized(entry.worktree.path)) {
                 reasons.append(.drakkarTab)
             }
-            if let command = context.runningSetups[PathKey.normalized(entry.worktree.path)] {
-                reasons.append(.setup(command: command))
+            let entryKey = PathKey.normalized(entry.worktree.path)
+            if let command = context.runningSetups[entryKey] {
+                reasons.append(.setup(command: command, isFull: context.runningFullSetups.contains(entryKey)))
             }
             members.append(
                 try await removedWorktree(

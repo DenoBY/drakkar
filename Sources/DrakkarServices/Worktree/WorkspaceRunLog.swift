@@ -3,13 +3,13 @@ import Foundation
 import Synchronization
 import os
 
-/// Keeps the last setup and the last teardown run of each workspace, and the last teardown of a workspace
-/// each project deleted.
+/// Keeps the last setup, teardown and full setup run of each workspace, and the last teardown of a
+/// workspace each project deleted.
 ///
 /// Workspaces and projects are named by their normalized path. Calls are synchronous and take effect at
 /// once, so a workspace forgotten before a new one records at its path never loses the new one's run.
 package protocol WorkspaceRunRecording: Sendable {
-    /// Keeps `run` as the last setup or teardown of the workspace at `workspace`.
+    /// Keeps `run` as the last setup, teardown or full setup of the workspace at `workspace`.
     func record(_ run: WorkspaceCommandRun, as command: PendingWorkspaceCommands.Command, in workspace: String)
     /// Keeps `run`, the teardown of a workspace that was then deleted, as the last one of `project`.
     func recordRemoved(_ run: RemovedWorkspaceRun, in project: String)
@@ -85,6 +85,7 @@ package final class WorkspaceRunLog: WorkspaceRunRecording {
             switch command {
             case .setup: entry.setup = run
             case .teardown: entry.teardown = run
+            case .fullSetup: entry.fullSetup = run
             }
             runs.workspaces[workspace] = entry
             Self.trim(&runs.workspaces, by: \.latest)

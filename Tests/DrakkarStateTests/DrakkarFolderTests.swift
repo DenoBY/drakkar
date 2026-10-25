@@ -193,7 +193,7 @@ struct DrakkarFolderTests {
         #expect(json["dropped"]?.arrayValue?.compactMap(\.stringValue) == [".drakkar/"])
         #expect(
             json["note"]?.stringValue
-                == "Saved on this Mac. The copy list applies now; setup and teardown wait for the user's Allow. "
+                == "Saved on this Mac. The copy list applies now; the commands wait for the user's Allow. "
                 + ".drakkar/ is kept out of git and copied into workspaces and agent copies by Drakkar."
         )
         #expect(fixture.app.preferences(for: fixture.root).copyPaths == [".env*"])
@@ -209,7 +209,7 @@ struct DrakkarFolderTests {
         #expect(committed["dropped"]?.arrayValue?.compactMap(\.stringValue) == [".drakkar"])
         #expect(
             committed["note"]?.stringValue
-                == "Saved to .drakkar/workspace.json. The copy list applies now; setup and teardown wait for the user's "
+                == "Saved to .drakkar/workspace.json. The copy list applies now; the commands wait for the user's "
                 + "Allow. The commands use the scripts in .drakkar/ (lib.sh, serve.sh, setup.sh, teardown.sh); they go "
                 + "to git with workspace.json (Committed). Do not commit them unless the user asks."
         )

@@ -57,7 +57,7 @@ struct WorkspaceSettingsToolTests {
         #expect(!result.isError, "\(result.text)")
         #expect(
             try json(result)["note"]?.stringValue
-                == "Saved on this Mac. The copy list applies now; setup and teardown wait for the user's Allow."
+                == "Saved on this Mac. The copy list applies now; the commands wait for the user's Allow."
         )
         #expect(try json(result)["dropped"] == nil)
 
@@ -95,7 +95,7 @@ struct WorkspaceSettingsToolTests {
         #expect(
             try json(result)["note"]?.stringValue
                 == "Saved on this Mac. The copy list is read from .worktreeinclude; edit that file to change it. "
-                + "Setup and teardown wait for the user's Allow."
+                + "The commands wait for the user's Allow."
         )
         #expect(fixture.preferences.copyPaths == [".env"])
         #expect(fixture.project.workspaceSettings().copy == ["vendor/"])
@@ -170,7 +170,7 @@ struct WorkspaceSettingsToolTests {
         #expect(!result.isError, "\(result.text)")
         #expect(
             try json(result)["note"]?.stringValue
-                == "Saved to .drakkar/workspace.json. The copy list applies now; setup and teardown wait for the "
+                == "Saved to .drakkar/workspace.json. The copy list applies now; the commands wait for the "
                 + "user's Allow."
         )
         let file = root.appending(path: WorkspaceConfig.relativePath)
@@ -359,6 +359,107 @@ struct WorkspaceSettingsToolTests {
         #expect(fixture.project.workspaceConfigRevision == revision + 1)
         let settings = fixture.project.workspaceSettings()
         #expect(settings.setup == "npm ci" && settings.pending?.by == .agent(.claude))
+    }
+
+    @Test("An agent's full_setup waits for Allow and does not run; Allow makes it the user's with the other two")
+    func fullSetupWaitsForAllow() async throws {
+        let fixture = try await fixture(root: try projectFolder())
+        let project = fixture.project
+        project.updatePreferences { $0.setupCommand = "make mine" }
+        await project.newWorkspace(agent: .claude)
+        let workspace = try #require(project.workspaces.first)
+        let runFull: [String: LSPAny] = ["workspace": .string(project.toolName(of: workspace)), "full": true]
+
+        _ = await fixture.save(["full_setup": "bash .drakkar/db.sh\n"])
+        #expect(
+            fixture.preferences.pendingCommands
+                == PendingWorkspaceCommands(
+                    by: .agent(.claude),
+                    setup: nil,
+                    teardown: nil,
+                    fullSetup: "bash .drakkar/db.sh",
+                    waiting: [.fullSetup]
+                )
+        )
+        #expect(fixture.preferences.fullSetupCommand == nil)
+        let settings = project.workspaceSettings()
+        #expect(settings.fullSetup == "bash .drakkar/db.sh" && settings.setup == "make mine")
+        #expect(settings.pending?.commands.fullSetup == "bash .drakkar/db.sh" && !settings.runsWithoutAsking)
+
+        // Undo takes the agent's full setup back.
+        await fixture.app.undoWorkspaceSettings(try #require(fixture.app.workspaceNotices.first))
+        #expect(fixture.preferences.pendingCommands == nil && project.workspaceSettings().fullSetup == nil)
+
+        _ = await fixture.save(["full_setup": "bash .drakkar/db.sh"])
+        let refused = await fixture.tools.call(
+            tool: WorkspaceSettingsMCPTools.runWorkspaceSetup,
+            arguments: runFull,
+            agentID: fixture.agent
+        )
+        #expect(refused.isError && refused.text.contains("waiting for the user's Allow"), "\(refused.text)")
+        #expect(project.setupApprovals.isEmpty)
+
+        let shown = try #require(project.workspaceSettings().pending)
+        #expect(await project.allowWorkspaceCommands(shown: shown.commands))
+        let allowed = fixture.preferences
+        #expect(allowed.pendingCommands == nil && allowed.commandsCheckScripts)
+        #expect(allowed.setupCommand == "make mine" && allowed.fullSetupCommand == "bash .drakkar/db.sh")
+        #expect(
+            allowed.approvedCommands.contains {
+                $0.setup == "make mine" && $0.fullSetup == "bash .drakkar/db.sh" && $0.teardown == nil
+            }
+        )
+        #expect(project.workspaceSettings().runsWithoutAsking)
+
+        fixture.harness.worktrees.fullSetupResult.withLock {
+            $0 = .finished(ProcessResult(status: 0, stdout: Data("copied\n".utf8)))
+        }
+        let ran = await fixture.tools.call(
+            tool: WorkspaceSettingsMCPTools.runWorkspaceSetup,
+            arguments: runFull,
+            agentID: fixture.agent
+        )
+        #expect(!ran.isError, "\(ran.text)")
+        #expect(try json(ran)["full_setup"] == true && json(ran)["result"] == "succeeded")
+        #expect(fixture.harness.worktrees.fullSetupRuns.withLock { $0 } == [workspace.path])
+        #expect(fixture.harness.worktrees.setupRuns.withLock { $0 }.isEmpty)
+    }
+
+    @Test("In the project's file full_setup is written as fullSetup and waits for Allow; other keys stay")
+    func fullSetupInFile() async throws {
+        let root = try projectFolder(config: "{\n  \"setup\": \"make up\"\n}\n")
+        let fixture = try await fixture(root: root)
+        let result = await fixture.save(["full_setup": "make full"])
+        #expect(!result.isError, "\(result.text)")
+        let file = root.appending(path: WorkspaceConfig.relativePath)
+        let written = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any]
+        #expect(written?["fullSetup"] as? String == "make full" && written?["setup"] as? String == "make up")
+        #expect(fixture.preferences.pendingCommands?.waiting == [.fullSetup])
+        let settings = fixture.project.workspaceSettings()
+        #expect(settings.source == .repoFile && settings.fullSetup == "make full")
+        #expect(settings.pending?.by == .agent(.claude))
+    }
+
+    @Test("run_workspace_setup takes full only as a boolean, and refuses a project without a full setup")
+    func fullArgument() async throws {
+        let fixture = try await fixture(root: try projectFolder())
+        await fixture.project.newWorkspace(agent: .claude)
+        let workspace = try #require(fixture.project.workspaces.first)
+        let name = LSPAny.string(fixture.project.toolName(of: workspace))
+        let call = { (arguments: [String: LSPAny]) in
+            await fixture.tools.call(
+                tool: WorkspaceSettingsMCPTools.runWorkspaceSetup,
+                arguments: arguments,
+                agentID: fixture.agent
+            )
+        }
+        let notBool = await call(["workspace": name, "full": "yes"])
+        #expect(notBool.isError && notBool.text.contains("`full` must be true or false"), "\(notBool.text)")
+        let unknown = await call(["workspace": name, "fast": true])
+        #expect(unknown.isError && unknown.text.contains("and full"), "\(unknown.text)")
+        let none = await call(["workspace": name, "full": true])
+        #expect(none.isError && none.text.contains("has no full setup command"), "\(none.text)")
+        #expect(fixture.harness.worktrees.fullSetupRuns.withLock { $0 }.isEmpty)
     }
 
     // MARK: - Helpers

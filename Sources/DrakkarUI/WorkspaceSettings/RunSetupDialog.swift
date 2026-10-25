@@ -58,21 +58,23 @@ final class RunSetupSheet {
 /// Builds "Run this setup?" for ``ProjectStore/setupApproval`` and the Show output window.
 @MainActor
 enum RunSetupDialog {
-    /// "Run this setup?": setup and teardown the user did not type (the repository's, an agent's,
-    /// moved from the repository's file, or allowed with scripts since changed), Run or Skip; one
-    /// question for every workspace of a batch.
+    /// "Run this setup?": setup, full setup and teardown the user did not type (the repository's, an
+    /// agent's, moved from the repository's file, or allowed with scripts since changed), Run or Skip;
+    /// one question for every workspace of a batch.
     static func make(_ approval: SetupApproval, project: ProjectStore) -> RunSetupSheet {
         let intro = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textBody).wraps()
         let batch = DialogBox(padding: RunSetupMetrics.batchInsets)
         let accessory = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textBody)
         fill(intro: intro, batch: batch, accessory: accessory, approval: approval, project: project)
-        let setup = LabeledCode(label: "Setup", code: approval.command)
-        var parts: [NSView] = [batch, intro, setup]
-        // The teardown Run approves, not one read later: the file may have changed since.
-        if let teardown = approval.commands.teardown, !teardown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        {
-            parts.append(LabeledCode(label: "Teardown", code: teardown))
-        }
+        // The commands Run approves, not ones read later: the file may have changed since. A question
+        // of Run full setup may have no setup.
+        let setupCommand = approval.commands.setup ?? (approval.runs == .setup ? approval.command : nil)
+        let codes = [
+            ("Setup", setupCommand), ("Full setup", approval.commands.fullSetup),
+            ("Teardown", approval.commands.teardown),
+        ]
+        .compactMap { label, code in Self.nonEmpty(code).map { LabeledCode(label: label, code: $0) } }
+        var parts: [NSView] = [batch, intro] + codes
         if !approval.changedFiles.isEmpty {
             parts.append(
                 TextLabel(
@@ -98,7 +100,7 @@ enum RunSetupDialog {
             title: "Run this setup?",
             accessory: accessory,
             width: RunSetupMetrics.width,
-            body: SetupDialogBody(parts, stretching: setup),
+            body: SetupDialogBody(parts, stretching: codes.first),
             hint: "↵ run · Esc skip",
             buttons: [skip, run],
             sizeKey: .runSetup
@@ -134,12 +136,7 @@ enum RunSetupDialog {
         let count = approval.workspaceCount
         let isBatch = count > 1
         let name = names.first ?? ""
-        let when = approval.startsAgent ? "before claude starts" : "now, while claude runs"
-        let runs =
-            isBatch
-            ? " Drakkar runs them in each new workspace before its claude starts, and the teardown before Delete."
-            : " Drakkar runs them in \(name) \(when), and the teardown before Delete."
-        intro.attributedStringValue = introText(for: approval, runs: runs)
+        intro.attributedStringValue = introText(for: approval, runs: runsText(for: approval, in: isBatch ? nil : name))
         accessory.stringValue = "\(project.project.name) · " + (isBatch ? "\(count) new workspaces" : name)
         accessory.font = DesignTokens.Text.monoSmall.resized(to: DesignTokens.Text.small.size)
         batch.isHidden = !isBatch
@@ -153,6 +150,32 @@ enum RunSetupDialog {
         batch.set([(line, RunSetupMetrics.batchRow)])
     }
 
+    /// The intro's sentence on when each command runs, after a space: in `workspace`, or in each new
+    /// workspace of a batch when `nil`; the full setup only when there is one.
+    static func runsText(for approval: SetupApproval, in workspace: String?) -> String {
+        let hasFull = nonEmpty(approval.commands.fullSetup) != nil
+        let teardown = "the teardown before Delete."
+        guard let workspace else {
+            let full = hasFull ? " the full setup only when you or claude ask," : ""
+            return " Drakkar runs them in each new workspace before its claude starts,\(full) and \(teardown)"
+        }
+        if approval.runs == .fullSetup {
+            let setup =
+                nonEmpty(approval.commands.setup) == nil
+                ? "" : " the setup in each new workspace before its claude starts,"
+            return " Drakkar runs the full setup in \(workspace) now, while claude runs,\(setup) and \(teardown)"
+        }
+        let when = approval.startsAgent ? "before claude starts" : "now, while claude runs"
+        let full = hasFull ? " the full setup only when you or claude ask," : ""
+        return " Drakkar runs them in \(workspace) \(when),\(full) and \(teardown)"
+    }
+
+    /// `command` without surrounding blanks, `nil` when nothing is left.
+    private static func nonEmpty(_ command: String?) -> String? {
+        let trimmed = command?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return trimmed.isEmpty ? nil : command
+    }
+
     /// The workspace the batch was made from, `ws-3`; `nil` when a person or an agent of the main
     /// checkout made it.
     private static func creator(of approval: SetupApproval, project: ProjectStore) -> String? {
@@ -162,9 +185,26 @@ enum RunSetupDialog {
         return creator
     }
 
-    /// Show output on the Setup failed strip: the end of what the setup printed.
-    static func output(_ failure: SetupFailure, workspace: String) -> DialogView {
-        output(failure.output, title: "Setup output", emptyText: "The setup printed nothing.", workspace: workspace)
+    /// Show output on the Setup failed and Full setup failed strips: the end of what `command` printed.
+    static func output(
+        _ failure: SetupFailure,
+        of command: PendingWorkspaceCommands.Command,
+        workspace: String
+    ) -> DialogView {
+        if command == .fullSetup {
+            return output(
+                failure.output,
+                title: "Full setup output",
+                emptyText: "The full setup printed nothing.",
+                workspace: workspace
+            )
+        }
+        return output(
+            failure.output,
+            title: "Setup output",
+            emptyText: "The setup printed nothing.",
+            workspace: workspace
+        )
     }
 
     /// The end of what a setup or teardown printed, titled `title`, with the workspace on the right;
@@ -270,7 +310,7 @@ private final class SetupDialogBody: FlippedView, DialogBody {
     }
 }
 
-/// `Setup` over its command in a read-only field.
+/// `Setup`, `Full setup` or `Teardown` over its command in a read-only field.
 private final class LabeledCode: FlippedView, DialogBody {
     private let label: TextLabel
     private let field = Surface(

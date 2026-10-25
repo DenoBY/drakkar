@@ -194,8 +194,8 @@ package enum WorkspaceFiles {
         }
     }
 
-    /// Changes the setup, teardown and copy list, both modes, of `.drakkar/workspace.json`, keeping every
-    /// other key.
+    /// Changes the setup, teardown, full setup and copy list, both modes, of `.drakkar/workspace.json`,
+    /// keeping every other key.
     ///
     /// The file is replaced atomically, and only while it still holds the bytes the caller read: an edit
     /// made since wins. Drakkar's changes of the file run one at a time, so of two that read the same
@@ -204,6 +204,7 @@ package enum WorkspaceFiles {
     /// - Parameters:
     ///   - setup: What to do with the `setup` key.
     ///   - teardown: What to do with the `teardown` key.
+    ///   - fullSetup: What to do with the `fullSetup` key.
     ///   - copy: What to do with the `copy` key.
     ///   - sync: What to do with the `sync` key.
     ///   - removedPresets: What to do with the `removedPresets` key.
@@ -217,6 +218,7 @@ package enum WorkspaceFiles {
     package static func replaceConfig(
         setup: WorkspaceConfigChange<String>,
         teardown: WorkspaceConfigChange<String>,
+        fullSetup: WorkspaceConfigChange<String> = .unchanged,
         copy: WorkspaceConfigChange<[String]>,
         sync: WorkspaceConfigChange<[String]> = .unchanged,
         removedPresets: WorkspaceConfigChange<[String]> = .unchanged,
@@ -238,6 +240,7 @@ package enum WorkspaceFiles {
             }
             apply(setup, to: "setup", of: &object)
             apply(teardown, to: "teardown", of: &object)
+            apply(fullSetup, to: "fullSetup", of: &object)
             apply(copy, to: "copy", of: &object)
             apply(sync, to: "sync", of: &object)
             apply(removedPresets, to: "removedPresets", of: &object)

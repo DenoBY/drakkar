@@ -23,14 +23,15 @@ struct SetupStripActions {
     var runAgain: () -> Void
     var startAnyway: () -> Void
     var editSettings: () -> Void
-    var showOutput: (SetupFailure) -> Void
+    /// Shows what the setup or the full setup printed.
+    var showOutput: (SetupFailure, PendingWorkspaceCommands.Command) -> Void
     var dismiss: () -> Void
     var askClaude: () -> Void
     var dontShowAgain: () -> Void
 }
 
-/// The strip under a workspace's first pane after its setup was skipped, failed or stopped, or while
-/// `.env` points at main's database.
+/// The strip under a workspace's first pane after its setup was skipped, failed or stopped, after its
+/// full setup failed or was stopped, or while `.env` points at main's database.
 final class SetupStrip: Surface {
     static let height = SetupStripMetrics.height
 
@@ -57,8 +58,8 @@ final class SetupStrip: Surface {
         runSkipped.onPress = { [weak self] in self?.actions?.runSkipped() }
         close.onPress = { [weak self] in self?.actions?.dismiss() }
         showOutput.onPress = { [weak self] in
-            guard let self, let failure = self.status.flatMap(Self.failure(in:)) else { return }
-            self.actions?.showOutput(failure)
+            guard let self, let status = self.status, let failure = Self.failure(in: status) else { return }
+            self.actions?.showOutput(failure, Self.command(of: status))
         }
         edit.onPress = { [weak self] in self?.actions?.editSettings() }
         startAnyway.onPress = { [weak self] in self?.actions?.startAnyway() }
@@ -111,10 +112,26 @@ final class SetupStrip: Surface {
                 ? "running again…" : failure.agentRuns ? "claude runs without it." : "claude was not started."
             startAnyway.isHidden = failure.agentRuns
             [runAgain, startAnyway, showOutput].forEach { $0.isEnabled = !failure.isRunning }
+        case .fullSetupFailed(let failure), .fullSetupStopped(let failure):
+            let time = failure.date.formatted(date: .omitted, time: .shortened)
+            if case .fullSetupStopped = status {
+                title.stringValue = "Full setup stopped"
+                meta.stringValue = time
+            } else {
+                title.stringValue = "Full setup failed"
+                meta.stringValue = failure.code.map { "(code \($0)) · \(time)" } ?? "(did not start) · \(time)"
+            }
+            detail.stringValue = failure.isRunning ? "running again…" : "the workspace stays light."
+            startAnyway.isHidden = true
+            [runAgain, showOutput].forEach { $0.isEnabled = !failure.isRunning }
         }
         let skipped = Self.failure(in: status) == nil
         // A stop is the user's own doing, not an error: the warning sign, as after a skip.
-        let isFailed = if case .failed = status { true } else { false }
+        let isFailed =
+            switch status {
+            case .failed, .fullSetupFailed: true
+            default: false
+            }
         sign.isHidden = isFailed
         runSkipped.isHidden = !skipped || isWarning
         close.isHidden = !skipped
@@ -125,11 +142,20 @@ final class SetupStrip: Surface {
         needsLayout = true
     }
 
-    /// The setup a Setup failed or Setup stopped strip shows, `nil` for the other strips.
+    /// The run a Setup or Full setup failed or stopped strip shows, `nil` for the other strips.
     private static func failure(in status: WorkspaceSetupStatus) -> SetupFailure? {
         switch status {
-        case .failed(let failure), .stopped(let failure): failure
+        case .failed(let failure), .stopped(let failure), .fullSetupFailed(let failure), .fullSetupStopped(let failure):
+            failure
         default: nil
+        }
+    }
+
+    /// The command a strip is about: the full setup on the Full setup strips, the setup on the others.
+    private static func command(of status: WorkspaceSetupStatus) -> PendingWorkspaceCommands.Command {
+        switch status {
+        case .fullSetupFailed, .fullSetupStopped: .fullSetup
+        default: .setup
         }
     }
 

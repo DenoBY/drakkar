@@ -25,7 +25,11 @@ import Foundation
 /// with This Mac pressed: Move settings back to this Mac?), setupquestion (⌘N in a project never set up
 /// with an ignored `vendor/`: Set up workspaces for drakkar?), notices-wssetup (claude's
 /// `create_workspaces` in that project, then its `save_workspace_settings`: both notices), runsetup,
-/// setupskipped, setupfailed, synced (Workspace settings of a project that keeps `CLAUDE.md` and `.claude/` out
+/// runsetup-full (the same with a full setup in the file), setupskipped, setupfailed, wssettings-full
+/// (wssettings with a full setup), fullsetup-menu (ring-buffer's row menu with Run full setup),
+/// fullsetup-menu-off (ws-4's after its setup failed: Run full setup off, "setup failed"),
+/// fullsetup-menu-stop (ring-buffer's while its full setup runs: Stop full setup), fullsetupfailed
+/// (ring-buffer's full setup exited with 1: the strip under its claude), synced (Workspace settings of a project that keeps `CLAUDE.md` and `.claude/` out
 /// of git, with a copied `Vendor/`), synced-docs (the same with `docs/` synced), synced-notignored (the same
 /// with `notes/`, which git does not ignore, copied), synced-add (both presets removed, the menu of Add file
 /// or folder open), synced-project (the list in `.drakkar/workspace.json`, read-only), shareddb-dialog and shareddb-strip (a `.env` that names a database, no setup),
@@ -670,8 +674,9 @@ final class WindowHarness {
         let json: String? =
             switch state {
             case "wssettings-repo": #"{"setup": "uv sync\ncp .env.example .env"}"#
-            case "runsetup", "setupskipped":
+            case "runsetup", "runsetup-full", "setupskipped":
                 #"{"setup": "uv sync\ncp .env.example .env", "#
+                    + (state == "runsetup-full" ? #""fullSetup": "\#(Self.fullSetup)", "# : "")
                     + #""teardown": "docker compose -p drakkar-$DRAKKAR_WORKSPACE_INDEX down"}"#
             case "wssettings-project", "wssettings-moveback":
                 Self.json(["setup": Self.backendSetup, "teardown": Self.backendTeardown, "copy": Self.backendCopy])
@@ -696,6 +701,7 @@ final class WindowHarness {
     /// Workspace settings, "Run this setup?" and the setup strips; false for other states.
     private func showSetup(_ drakkar: ProjectStore) async -> Bool {
         if await showWorkspaceSetup(drakkar) { return true }
+        if await showFullSetup(drakkar) { return true }
         switch state {
         case "wssettings", "wssettings-oneline", "wssettings-repo":
             if state != "wssettings-repo" {
@@ -711,7 +717,7 @@ final class WindowHarness {
             }
             guard let controller = coordinator.frontController ?? anyController() else { return true }
             controller.showWorkspaceSettings(for: drakkar)
-        case "runsetup", "setupskipped":
+        case "runsetup", "runsetup-full", "setupskipped":
             guard let commands = drakkar.workspaceSettings().repositoryCommands else { return true }
             await demo.setCreateSetup(.needsApproval(command: "uv sync\ncp .env.example .env", commands: commands))
             await drakkar.newWorkspace(agent: .claude)
@@ -720,18 +726,73 @@ final class WindowHarness {
                 await settle()
             }
         case "setupfailed":
-            let output =
-                "$ cp .env.example .env\n$ composer install\n"
-                + "Installing dependencies from lock file\n"
-                + "Your requirements could not be resolved to an installable set of packages.\n"
-                + "  Problem 1\n    - ext-redis * is missing from your system.\n"
-            await demo.setCreateSetup(.finished(ProcessResult(status: 2, stdout: Data(output.utf8))))
-            await drakkar.newWorkspace(agent: .claude)
-            await settle()
+            await makeWorkspaceWithFailedSetup(drakkar)
         default:
             return false
         }
         return true
+    }
+
+    /// Makes ws-4, whose setup fails with code 2.
+    private func makeWorkspaceWithFailedSetup(_ drakkar: ProjectStore) async {
+        let output =
+            "$ cp .env.example .env\n$ composer install\n"
+            + "Installing dependencies from lock file\n"
+            + "Your requirements could not be resolved to an installable set of packages.\n"
+            + "  Problem 1\n    - ext-redis * is missing from your system.\n"
+        await demo.setCreateSetup(.finished(ProcessResult(status: 2, stdout: Data(output.utf8))))
+        await drakkar.newWorkspace(agent: .claude)
+        await settle()
+    }
+
+    // MARK: - Full setup
+
+    /// The full setup of the demo project: real data from main.
+    private static let fullSetup = "bash .drakkar/db-from-main.sh"
+
+    private static let fullSetupStates: Set<String> = [
+        "wssettings-full", "fullsetup-menu", "fullsetup-menu-off", "fullsetup-menu-stop", "fullsetupfailed",
+    ]
+
+    /// The project's own setup, full setup and teardown, then what a full setup state shows: Workspace
+    /// settings, a workspace's row menu or the strip after a failed full setup; false for other states.
+    private func showFullSetup(_ drakkar: ProjectStore) async -> Bool {
+        guard Self.fullSetupStates.contains(state) else { return false }
+        drakkar.saveWorkspaceSettings(
+            setup: "cp .env.example .env\ncomposer install\n./vendor/bin/sail up -d",
+            teardown: "./vendor/bin/sail down -v",
+            fullSetup: .set(Self.fullSetup),
+            copy: WorkspaceConfig.defaultCopy + ["node_modules/"],
+            shown: drakkar.workspaceSettings()
+        )
+        guard let controller = coordinator.frontController ?? anyController(), let window = controller.window,
+            let ring = drakkar.workspaces.first(where: { $0.folderName == "ring-buffer" })
+        else { return true }
+        switch state {
+        case "wssettings-full":
+            controller.showWorkspaceSettings(for: drakkar)
+        case "fullsetup-menu-off":
+            await makeWorkspaceWithFailedSetup(drakkar)
+            showWorkspaceMenu(of: "ws-4", in: window)
+        case "fullsetup-menu-stop":
+            await demo.setFullSetup(nil, hangs: true)
+            Task { await drakkar.runFullSetup(in: ring.path) }
+            await settle()
+            showWorkspaceMenu(of: "ring-buffer", in: window)
+        case "fullsetupfailed":
+            let output = "$ bash .drakkar/db-from-main.sh\npg_dump: error: connection to server on socket failed\n"
+            await demo.setFullSetup(.finished(ProcessResult(status: 1, stdout: Data(output.utf8))), hangs: false)
+            if let tab = drakkar.tab(for: ring) { drakkar.activate(tab) }
+            await drakkar.runFullSetup(in: ring.path)
+        default:
+            showWorkspaceMenu(of: "ring-buffer", in: window)
+        }
+        return true
+    }
+
+    /// Opens the right-click menu of the workspace row `folderName`.
+    private func showWorkspaceMenu(of folderName: String, in window: NSWindow) {
+        views(of: WorkspacesSidebar.self, in: window.contentView).first?.showMenu(forWorkspace: folderName)
     }
 
     /// The sheet with an agent's commands or the project file, the first-workspace question and the
@@ -814,6 +875,7 @@ final class WindowHarness {
         if state != "synced-project" {
             drakkar.saveWorkspaceSettings(
                 setup: nil,
+                fullSetup: nil,
                 teardown: nil,
                 list: WorkspaceCopyList(copied: copy.copied, synced: copy.synced, removedPresets: copy.removed),
                 shown: drakkar.workspaceSettings()
@@ -937,6 +999,10 @@ private final class DemoServices: Sendable {
 
     func setCreateSetup(_ outcome: SetupOutcome?) async {
         await worktrees.setCreateSetup(outcome)
+    }
+
+    func setFullSetup(_ outcome: SetupOutcome?, hangs: Bool) async {
+        await worktrees.setFullSetup(outcome, hangs: hangs)
     }
 }
 
@@ -1141,6 +1207,15 @@ private actor DemoWorktrees: WorktreeManager {
 
     func setCreateSetup(_ outcome: SetupOutcome?) { createSetup = outcome }
 
+    private var fullSetupOutcome: SetupOutcome?
+    /// True to keep the full setup running until it is stopped.
+    private var fullSetupHangs = false
+
+    func setFullSetup(_ outcome: SetupOutcome?, hangs: Bool) {
+        fullSetupOutcome = outcome
+        fullSetupHangs = hangs
+    }
+
     func layout(for project: URL, settings: Settings) async throws -> WorktreeLayout {
         WorktreeLayout(root: nil, repoKey: project.lastPathComponent)
     }
@@ -1152,6 +1227,14 @@ private actor DemoWorktrees: WorktreeManager {
     }
 
     func setup(_ workspace: URL, in project: URL, preferences: ProjectPreferences) async -> SetupOutcome? { nil }
+
+    func fullSetup(_ workspace: URL, in project: URL, preferences: ProjectPreferences) async -> SetupOutcome? {
+        if fullSetupHangs {
+            try? await Task.sleep(for: .seconds(3600))
+            return .cancelled()
+        }
+        return fullSetupOutcome
+    }
 
     func nextFreeLinkName(in members: [LinkedMemberOptions], excluding: Set<String>) async throws -> String {
         var number = 4 + created.count

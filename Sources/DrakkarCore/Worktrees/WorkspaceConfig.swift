@@ -1,12 +1,16 @@
 import Foundation
 
-/// A project's workspace settings: what to run when a workspace is made and removed, what to copy into it.
+/// A project's workspace settings: what to run when a workspace is made, brought to the full setup and
+/// removed, what to copy into it.
 ///
 /// Read from `.drakkar/workspace.json`, plus `.worktreeinclude` for the copy list. Commands from the
 /// repository run only after the user approves them; ``WorkspaceCommands`` is what is remembered.
 package struct WorkspaceConfig: Sendable, Hashable, Codable {
     package var setup: String?
     package var teardown: String?
+    /// The command that brings a workspace made with the light ``setup`` to the full one, such as with
+    /// the main checkout's real data; it runs only when the user or the agent asks.
+    package var fullSetup: String?
     /// Paths and globs relative to the repository root, copied from the main checkout.
     package var copy: [String]?
     /// Paths relative to the repository root synced into workspaces (``CopyMode/sync``); `nil` in a
@@ -27,19 +31,21 @@ package struct WorkspaceConfig: Sendable, Hashable, Codable {
     package init(
         setup: String? = nil,
         teardown: String? = nil,
+        fullSetup: String? = nil,
         copy: [String]? = nil,
         sync: [String]? = nil,
         removedPresets: [String]? = nil
     ) {
         self.setup = setup
         self.teardown = teardown
+        self.fullSetup = fullSetup
         self.copy = copy
         self.sync = sync
         self.removedPresets = removedPresets
     }
 
     enum CodingKeys: String, CodingKey {
-        case setup, teardown, copy, sync, removedPresets
+        case setup, teardown, fullSetup, copy, sync, removedPresets
     }
 
     /// Decodes the file leniently: unknown keys are ignored and a value of the wrong type counts as missing.
@@ -50,6 +56,7 @@ package struct WorkspaceConfig: Sendable, Hashable, Codable {
         // A hand-edited file with one bad value keeps the others.
         setup = try? values.decodeIfPresent(String.self, forKey: .setup)
         teardown = try? values.decodeIfPresent(String.self, forKey: .teardown)
+        fullSetup = try? values.decodeIfPresent(String.self, forKey: .fullSetup)
         copy = try? values.decodeIfPresent([String].self, forKey: .copy)
         sync = try? values.decodeIfPresent([String].self, forKey: .sync)
         removedPresets = try? values.decodeIfPresent([String].self, forKey: .removedPresets)
@@ -88,12 +95,12 @@ package struct WorkspaceConfig: Sendable, Hashable, Codable {
             .filter { !$0.isEmpty && !$0.hasPrefix("#") }
     }
 
-    /// The setup and teardown pair as written in the file, the unit the user approves.
+    /// The setup, teardown and full setup as written in the file, the unit the user approves.
     package var commands: WorkspaceCommands {
-        WorkspaceCommands(setup: setup, teardown: teardown)
+        WorkspaceCommands(setup: setup, teardown: teardown, fullSetup: fullSetup)
     }
 
-    /// Returns a setup or teardown as Drakkar keeps and compares it: trimmed, `nil` when blank.
+    /// Returns a setup, teardown or full setup as Drakkar keeps and compares it: trimmed, `nil` when blank.
     ///
     /// Every command saved in Drakkar goes through it, so `"npm ci\n"` and `"npm ci"` are one command.
     package static func normalizedCommand(_ text: String?) -> String? {
@@ -120,7 +127,8 @@ package enum WorkspaceConfigChange<Value: Sendable & Hashable>: Sendable, Hashab
     case clear
 }
 
-/// The setup and teardown of `.drakkar/workspace.json` exactly as the user saw them in "Run this setup?".
+/// The setup, teardown and full setup of `.drakkar/workspace.json` exactly as the user saw them in "Run
+/// this setup?".
 ///
 /// Approvals keep the whole text and compare it exactly: a file changed by one byte asks again. The
 /// scripts the commands call live in `.drakkar/` next to the file, so their fingerprints are part of
@@ -128,42 +136,53 @@ package enum WorkspaceConfigChange<Value: Sendable & Hashable>: Sendable, Hashab
 package struct WorkspaceCommands: Sendable, Hashable, Codable {
     package var setup: String?
     package var teardown: String?
+    /// Approvals made before the full setup existed decode with none, so they still hold for settings
+    /// without one.
+    package var fullSetup: String?
     /// SHA-256 of each file under `.drakkar/` except `workspace.json`, by path from the repository root.
     ///
     /// Approvals made before fingerprints existed decode with none, so a repository that has such files
     /// asks again.
     package var files: [String: String]
 
-    package init(setup: String?, teardown: String?, files: [String: String] = [:]) {
+    package init(setup: String?, teardown: String?, fullSetup: String? = nil, files: [String: String] = [:]) {
         self.setup = setup
         self.teardown = teardown
+        self.fullSetup = fullSetup
         self.files = files
     }
 
     private enum CodingKeys: String, CodingKey {
-        case setup, teardown, files
+        case setup, teardown, fullSetup, files
     }
 
     package init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         setup = try values.decodeIfPresent(String.self, forKey: .setup)
         teardown = try values.decodeIfPresent(String.self, forKey: .teardown)
+        fullSetup = try values.decodeIfPresent(String.self, forKey: .fullSetup)
         files = try values.decodeIfPresent([String: String].self, forKey: .files) ?? [:]
     }
 
-    /// `WorkspaceConfig.commandHash` of the pair and its files, an id for the question, never a proof of
-    /// approval.
+    /// `WorkspaceConfig.commandHash` of the commands and their files, an id for the question, never a
+    /// proof of approval.
+    ///
+    /// Without a full setup it is the hash of the pair as before the full setup existed.
     package var hash: String {
         let listing = files.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: "\n")
-        return WorkspaceConfig.commandHash(setup: setup, teardown: (teardown ?? "") + "\u{0}" + listing)
+        // Length-prefixed as the setup is, so a text moved between commands hashes differently.
+        let full = fullSetup.map { "\u{0}\($0.utf8.count):\($0)" } ?? ""
+        return WorkspaceConfig.commandHash(setup: setup, teardown: (teardown ?? "") + "\u{0}" + listing + full)
     }
 
     /// The files whose content differs from what the user approved last, sorted; empty without an approval.
     ///
-    /// - Parameter approved: The approved commands, the pair with the same text first.
+    /// - Parameter approved: The approved commands, those with the same text first.
     /// - Returns: Paths from the repository root, added, removed and modified alike.
     package func changedFiles(since approved: [WorkspaceCommands]) -> [String] {
-        let previous = approved.last { $0.setup == setup && $0.teardown == teardown } ?? approved.last
+        let previous =
+            approved.last { $0.setup == setup && $0.teardown == teardown && $0.fullSetup == fullSetup }
+            ?? approved.last
         guard let previous else { return [] }
         return Set(files.keys).union(previous.files.keys)
             .filter { files[$0] != previous.files[$0] }
@@ -171,7 +190,7 @@ package struct WorkspaceCommands: Sendable, Hashable, Codable {
     }
 }
 
-/// A setup or teardown saved in Drakkar that the user did not type, waiting for the user's Allow.
+/// A setup, teardown or full setup saved in Drakkar that the user did not type, waiting for the user's Allow.
 ///
 /// Kept apart from the user's own commands, never in their place with a mark of the author: an entry
 /// that fails to read is then simply gone, and the user's commands run as before, while a lost mark
@@ -186,15 +205,16 @@ package struct PendingWorkspaceCommands: Sendable, Hashable, Codable {
         case projectFile
     }
 
-    /// One of the two commands of workspace settings.
+    /// One of the three commands of workspace settings.
     package enum Command: String, Sendable, Hashable, Codable, CaseIterable, CodingKeyRepresentable {
-        case setup, teardown
+        case setup, teardown, fullSetup
 
-        /// The value of `setup` or of `teardown`, whichever this command is.
-        package func pick<Value>(setup: Value, teardown: Value) -> Value {
+        /// The value of `setup`, `teardown` or `fullSetup`, whichever this command is.
+        package func pick<Value>(setup: Value, teardown: Value, fullSetup: Value) -> Value {
             switch self {
             case .setup: setup
             case .teardown: teardown
+            case .fullSetup: fullSetup
             }
         }
     }
@@ -205,40 +225,49 @@ package struct PendingWorkspaceCommands: Sendable, Hashable, Codable {
     package private(set) var setup: String?
     /// The teardown while it waits; `nil` both when it does not and when it clears the user's.
     package private(set) var teardown: String?
+    /// The full setup while it waits; `nil` both when it does not and when it clears the user's.
+    package private(set) var fullSetup: String?
 
     /// The commands that wait, never none.
     package var waiting: Set<Command> { Set(authors.keys) }
 
-    /// The author of the waiting pair as one, for questions about both: an agent when one wrote either
-    /// command, the project file only when every command that waits moved from it.
+    /// The author of the waiting commands as one, for questions about them all: an agent when one wrote
+    /// any command, the project file only when every command that waits moved from it.
     package var by: Author {
         Command.allCases.compactMap { authors[$0] }.first { $0 != .projectFile } ?? .projectFile
     }
 
-    /// Makes the commands that wait, both unless `waiting` says otherwise, all by one author.
+    /// Makes the commands that wait, setup and teardown unless `waiting` says otherwise, all by one author.
     ///
     /// - Returns: `nil` when `waiting` is empty: nothing waits.
-    package init?(by: Author, setup: String?, teardown: String?, waiting: Set<Command> = [.setup, .teardown]) {
+    package init?(
+        by: Author,
+        setup: String?,
+        teardown: String?,
+        fullSetup: String? = nil,
+        waiting: Set<Command> = [.setup, .teardown]
+    ) {
         let authors = Dictionary(uniqueKeysWithValues: waiting.map { ($0, by) })
-        self.init(authors: authors, setup: setup, teardown: teardown)
+        self.init(authors: authors, setup: setup, teardown: teardown, fullSetup: fullSetup)
     }
 
     /// Makes the commands that wait, each by its author in `authors`.
     ///
     /// - Returns: `nil` when `authors` is empty: nothing waits.
-    package init?(authors: [Command: Author], setup: String?, teardown: String?) {
+    package init?(authors: [Command: Author], setup: String?, teardown: String?, fullSetup: String? = nil) {
         guard !authors.isEmpty else { return nil }
-        self.init(nonEmpty: authors, setup: setup, teardown: teardown)
+        self.init(nonEmpty: authors, setup: setup, teardown: teardown, fullSetup: fullSetup)
     }
 
-    private init(nonEmpty authors: [Command: Author], setup: String?, teardown: String?) {
+    private init(nonEmpty authors: [Command: Author], setup: String?, teardown: String?, fullSetup: String?) {
         self.authors = authors
         self.setup = authors[.setup] == nil ? nil : setup
         self.teardown = authors[.teardown] == nil ? nil : teardown
+        self.fullSetup = authors[.fullSetup] == nil ? nil : fullSetup
     }
 
     private enum CodingKeys: String, CodingKey {
-        case authors, setup, teardown
+        case authors, setup, teardown, fullSetup
         // Written before each command had its own author: one author of all the commands that wait.
         case by, waiting
     }
@@ -257,7 +286,8 @@ package struct PendingWorkspaceCommands: Sendable, Hashable, Codable {
             let pending = PendingWorkspaceCommands(
                 authors: authors,
                 setup: try values.decodeIfPresent(String.self, forKey: .setup),
-                teardown: try values.decodeIfPresent(String.self, forKey: .teardown)
+                teardown: try values.decodeIfPresent(String.self, forKey: .teardown),
+                fullSetup: try values.decodeIfPresent(String.self, forKey: .fullSetup)
             )
         else {
             throw DecodingError.dataCorruptedError(forKey: .authors, in: values, debugDescription: "Nothing waits.")
@@ -270,6 +300,7 @@ package struct PendingWorkspaceCommands: Sendable, Hashable, Codable {
         try values.encode(authors, forKey: .authors)
         try values.encodeIfPresent(setup, forKey: .setup)
         try values.encodeIfPresent(teardown, forKey: .teardown)
+        try values.encodeIfPresent(fullSetup, forKey: .fullSetup)
     }
 
     /// True when `command` waits for Allow.
@@ -279,11 +310,11 @@ package struct PendingWorkspaceCommands: Sendable, Hashable, Codable {
 
     /// What stands for `command` now: its text while it waits, else `own`, the user's.
     package func command(_ command: Command, else own: String?) -> String? {
-        waits(command) ? command.pick(setup: setup, teardown: teardown) : own
+        waits(command) ? command.pick(setup: setup, teardown: teardown, fullSetup: fullSetup) : own
     }
 
-    /// `pending` with `command` waiting as `text`, now by `author`; the other command waits as it did,
-    /// by the author it had.
+    /// `pending` with `command` waiting as `text`, now by `author`; the other commands wait as they did,
+    /// by the authors they had.
     package static func waiting(
         _ command: Command,
         as text: String?,
@@ -295,7 +326,8 @@ package struct PendingWorkspaceCommands: Sendable, Hashable, Codable {
         return PendingWorkspaceCommands(
             nonEmpty: authors,
             setup: command == .setup ? text : pending?.setup,
-            teardown: command == .teardown ? text : pending?.teardown
+            teardown: command == .teardown ? text : pending?.teardown,
+            fullSetup: command == .fullSetup ? text : pending?.fullSetup
         )
     }
 
@@ -306,7 +338,8 @@ package struct PendingWorkspaceCommands: Sendable, Hashable, Codable {
         PendingWorkspaceCommands(
             authors: authors.filter { !commands.contains($0.key) },
             setup: setup,
-            teardown: teardown
+            teardown: teardown,
+            fullSetup: fullSetup
         )
     }
 }

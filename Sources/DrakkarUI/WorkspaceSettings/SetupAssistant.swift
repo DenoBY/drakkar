@@ -14,12 +14,13 @@ enum SetupAssistant {
         WorkspaceSetupGuide.request + "\n\nCurrent settings: " + settingsJSON(current)
     }
 
-    /// `{"copy":[".env*",{"mode":"sync","path":"notes"}],"setup":null,"teardown":null}`: the arguments
-    /// the tool takes, as they are now.
+    /// `{"copy":[".env*",{"mode":"sync","path":"notes"}],"full_setup":null,"setup":null,"teardown":null}`:
+    /// the arguments the tool takes, as they are now.
     private static func settingsJSON(_ current: WorkspaceSettingsSnapshot) -> String {
         let synced: [Any] = current.sync.map { ["path": $0, "mode": CopyMode.sync.rawValue] }
         let settings: [String: Any] = [
             "setup": current.setup ?? NSNull(),
+            "full_setup": current.fullSetup ?? NSNull(),
             "teardown": current.teardown ?? NSNull(),
             "copy": current.copy + synced,
         ]

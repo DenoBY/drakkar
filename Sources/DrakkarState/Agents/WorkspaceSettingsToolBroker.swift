@@ -6,7 +6,7 @@ import Foundation
 ///
 /// The caller is only the pane named by `X-Drakkar-Agent` (`AppStore.place(ofAgent:)`); an unknown
 /// pane gets an error result. The settings are those of that pane's project, saved where the project
-/// keeps them. An agent's setup and teardown never become the user's own commands: on this Mac they go
+/// keeps them. An agent's setup, full setup and teardown never become the user's own commands: on this Mac they go
 /// to ``ProjectPreferences/pendingCommands``, each on its own, while one the agent left out or sent as
 /// the user's text stays the user's; in `.drakkar/workspace.json` they run only once approved,
 /// as the file's always do; either way they wait for Allow in Workspace settings. The copy list applies
@@ -16,7 +16,8 @@ import Foundation
 /// for Undo and shown as a notice, unless Workspace settings of the project are open and show it.
 ///
 /// `workspace_settings` reads the settings, the last runs and the guide and changes nothing;
-/// `run_workspace_setup` runs a setup the user allowed again, as Run again on the Setup failed strip does.
+/// `run_workspace_setup` runs a setup the user allowed again, as Run again on the Setup failed strip does,
+/// or the full setup, as Run full setup does.
 @MainActor
 final class WorkspaceSettingsToolBroker {
     weak var app: AppStore?
@@ -132,7 +133,11 @@ final class WorkspaceSettingsToolBroker {
         after.workspaceSetupAnswered = true
         for command in PendingWorkspaceCommands.Command.allCases {
             let own = WorkspaceConfig.normalizedCommand(
-                command.pick(setup: before.setupCommand, teardown: before.teardownCommand)
+                command.pick(
+                    setup: before.setupCommand,
+                    teardown: before.teardownCommand,
+                    fullSetup: before.fullSetupCommand
+                )
             )
             // The command in use now, as `ProjectWorkspaceSettings.read` picks it: one left out keeps
             // waiting or stays the user's.
@@ -140,7 +145,12 @@ final class WorkspaceSettingsToolBroker {
             if let pending = before.pendingCommands {
                 current = WorkspaceConfig.normalizedCommand(pending.command(command, else: own))
             }
-            let text = Self.applied(command.pick(setup: arguments.setup, teardown: arguments.teardown), to: current)
+            let change = command.pick(
+                setup: arguments.setup,
+                teardown: arguments.teardown,
+                fullSetup: arguments.fullSetup
+            )
+            let text = Self.applied(change, to: current)
             guard text != current else { continue }
             // Back to the user's own text the command no longer waits; any other text is the agent's.
             after.pendingCommands =
@@ -181,6 +191,7 @@ final class WorkspaceSettingsToolBroker {
         // A command the file already has, newline aside, stays as written: its approval still holds.
         let setup = Self.change(arguments.setup, of: config.setup)
         let teardown = Self.change(arguments.teardown, of: config.teardown)
+        let fullSetup = Self.change(arguments.fullSetup, of: config.fullSetup)
         var copy = WorkspaceConfigChange<[String]>.unchanged
         var sync = WorkspaceConfigChange<[String]>.unchanged
         var removed = WorkspaceConfigChange<[String]>.unchanged
@@ -196,12 +207,15 @@ final class WorkspaceSettingsToolBroker {
                 removed = list.removedPresets.isEmpty ? .clear : .set(list.removedPresets)
             }
         }
-        if setup == .unchanged, teardown == .unchanged, copy == .unchanged, sync == .unchanged, removed == .unchanged {
+        if setup == .unchanged, teardown == .unchanged, fullSetup == .unchanged, copy == .unchanged,
+            sync == .unchanged, removed == .unchanged
+        {
             return Saved(undo: nil, note: Self.unchanged)
         }
         let written = try await WorkspaceFiles.replaceConfig(
             setup: setup,
             teardown: teardown,
+            fullSetup: fullSetup,
             copy: copy,
             sync: sync,
             removedPresets: removed,
@@ -212,10 +226,10 @@ final class WorkspaceSettingsToolBroker {
         let pendingBefore = app.preferences(for: caller.root).pendingCommands
         var pendingWritten = pendingBefore
         for command in PendingWorkspaceCommands.Command.allCases {
-            let change = command.pick(setup: setup, teardown: teardown)
+            let change = command.pick(setup: setup, teardown: teardown, fullSetup: fullSetup)
             guard change != .unchanged else { continue }
             let current = WorkspaceConfig.normalizedCommand(
-                command.pick(setup: config.setup, teardown: config.teardown)
+                command.pick(setup: config.setup, teardown: config.teardown, fullSetup: config.fullSetup)
             )
             pendingWritten = .waiting(
                 command,
@@ -286,12 +300,12 @@ final class WorkspaceSettingsToolBroker {
     }
 
     private static let savedOnThisMac =
-        "Saved on this Mac. The copy list applies now; setup and teardown wait for the user's Allow."
+        "Saved on this Mac. The copy list applies now; the commands wait for the user's Allow."
     private static let savedBesideWorktreeInclude =
         "Saved on this Mac. The copy list is read from \(WorkspaceConfig.worktreeIncludePath); edit that file to "
-        + "change it. Setup and teardown wait for the user's Allow."
+        + "change it. The commands wait for the user's Allow."
     private static let savedToFile =
-        "Saved to \(WorkspaceConfig.relativePath). The copy list applies now; setup and teardown wait for the "
+        "Saved to \(WorkspaceConfig.relativePath). The copy list applies now; the commands wait for the "
         + "user's Allow."
     private static let unchanged = "Nothing changed."
     private static let carriedOnThisMac =

@@ -89,15 +89,15 @@ extension ProjectStore {
         return await WorkspaceFiles.hasOwnDrakkarLine(excludeFile: exclude) ? .keptLocal : .committed
     }
 
-    /// Save as .drakkar/workspace.json…: writes Drakkar's setup, teardown and copy list to the
-    /// repository.
+    /// Save as .drakkar/workspace.json…: writes Drakkar's setup, full setup, teardown and copy list to
+    /// the repository.
     ///
     /// With `sharing`, `.drakkar/` is then kept out of git or let into it, as "Move settings to the
     /// project?" chose; without, `info/exclude` stays as it is.
     ///
     /// A command waiting for Allow goes to the file in place of the user's own and keeps waiting: the
-    /// preferences keep it and its author, and the file's pair, the user's other command included,
-    /// runs once allowed. Otherwise the commands are the user's own, so their text is approved at once
+    /// preferences keep it and its author, and the file's commands, the user's others included, run
+    /// once allowed. Otherwise the commands are the user's own, so their text is approved at once
     /// and the next workspace does not ask about them; allowed ones only while `.drakkar/`'s scripts
     /// are still the ones allowed.
     ///
@@ -109,6 +109,7 @@ extension ProjectStore {
         let config = WorkspaceConfig(
             setup: settings.setup,
             teardown: settings.teardown,
+            fullSetup: settings.fullSetup,
             copy: settings.copy,
             sync: settings.sync,
             removedPresets: settings.removedPresets.isEmpty ? nil : settings.removedPresets
@@ -131,6 +132,7 @@ extension ProjectStore {
         let commands = WorkspaceCommands(
             setup: config.setup,
             teardown: config.teardown,
+            fullSetup: config.fullSetup,
             files: DrakkarFolder.fingerprints(in: project.root)
         )
         // The scripts are read again after the write: allowed commands must still be what runs.
@@ -170,13 +172,18 @@ extension ProjectStore {
         let files = DrakkarFolder.fingerprints(in: project.root)
         let setup = WorkspaceConfig.normalizedCommand(config.setup)
         let teardown = WorkspaceConfig.normalizedCommand(config.teardown)
+        let fullSetup = WorkspaceConfig.normalizedCommand(config.fullSetup)
         let isApproved = before.approvedCommands.contains(
-            WorkspaceCommands(setup: config.setup, teardown: config.teardown, files: files)
+            WorkspaceCommands(setup: config.setup, teardown: config.teardown, fullSetup: config.fullSetup, files: files)
         )
         // Unapproved, a command is still the user's when it is their text: Save as… wrote it there.
         let own = PendingWorkspaceCommands.Command.allCases.filter { command in
-            let text = command.pick(setup: setup, teardown: teardown)
-            let kept = command.pick(setup: before.setupCommand, teardown: before.teardownCommand)
+            let text = command.pick(setup: setup, teardown: teardown, fullSetup: fullSetup)
+            let kept = command.pick(
+                setup: before.setupCommand,
+                teardown: before.teardownCommand,
+                fullSetup: before.fullSetupCommand
+            )
             return text == nil || text == WorkspaceConfig.normalizedCommand(kept)
         }
         updatePreferences { entry in
@@ -188,26 +195,35 @@ extension ProjectStore {
             }
             entry.setupCommand = nil
             entry.teardownCommand = nil
+            entry.fullSetupCommand = nil
             entry.pendingCommands = nil
             entry.commandsCheckScripts = false
-            guard setup != nil || teardown != nil else { return }
+            guard setup != nil || teardown != nil || fullSetup != nil else { return }
             if isApproved {
                 entry.setupCommand = setup
                 entry.teardownCommand = teardown
+                entry.fullSetupCommand = fullSetup
                 entry.commandsCheckScripts = true
                 // Approved as the file wrote them; Drakkar keeps them trimmed.
-                let kept = WorkspaceCommands(setup: setup, teardown: teardown, files: files)
+                let kept = WorkspaceCommands(setup: setup, teardown: teardown, fullSetup: fullSetup, files: files)
                 if !entry.approvedCommands.contains(kept) { entry.approvedCommands.append(kept) }
             } else {
-                if own.contains(.setup) { entry.setupCommand = setup }
-                if own.contains(.teardown) { entry.teardownCommand = teardown }
+                for command in own {
+                    entry[keyPath: Self.own(command)] = command.pick(
+                        setup: setup,
+                        teardown: teardown,
+                        fullSetup: fullSetup
+                    )
+                }
                 // Allowed rather than typed, the user's command is checked against the scripts as before.
                 entry.commandsCheckScripts =
-                    before.commandsCheckScripts && (entry.setupCommand != nil || entry.teardownCommand != nil)
+                    before.commandsCheckScripts
+                    && (entry.setupCommand != nil || entry.teardownCommand != nil || entry.fullSetupCommand != nil)
                 entry.pendingCommands = PendingWorkspaceCommands(
                     by: .projectFile,
                     setup: setup,
                     teardown: teardown,
+                    fullSetup: fullSetup,
                     waiting: Set(PendingWorkspaceCommands.Command.allCases).subtracting(own)
                 )
             }
@@ -221,6 +237,7 @@ extension ProjectStore {
                 entry.removedPresets = before.removedPresets
                 entry.setupCommand = before.setupCommand
                 entry.teardownCommand = before.teardownCommand
+                entry.fullSetupCommand = before.fullSetupCommand
                 entry.pendingCommands = before.pendingCommands
                 entry.commandsCheckScripts = before.commandsCheckScripts
                 entry.approvedCommands = before.approvedCommands

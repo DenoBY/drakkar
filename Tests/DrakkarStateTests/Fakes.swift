@@ -251,6 +251,12 @@ final class FakeWorktrees: WorktreeManager, Sendable {
     /// Makes `setup` and the setup of each creation run this command until cancelled, then end as
     /// `.cancelled` with the output; `nil` for `setupResult` and `createSetup`.
     let setupRunsUntilStopped = Mutex<(command: String, output: String)?>(nil)
+    /// The folders `fullSetup` ran in, and what it answers.
+    let fullSetupRuns = Mutex<[URL]>([])
+    let fullSetupResult = Mutex<SetupOutcome?>(nil)
+    /// Makes `fullSetup` run until cancelled, then end as `.cancelled` with this output; `nil` for
+    /// `fullSetupResult`.
+    let fullSetupRunsUntilStopped = Mutex<String?>(nil)
 
     init(git: FakeGit) {
         self.git = git
@@ -277,6 +283,12 @@ final class FakeWorktrees: WorktreeManager, Sendable {
         setupRuns.withLock { $0.append(workspace) }
         if let endless = setupRunsUntilStopped.withLock({ $0 }) { return await Self.runUntilStopped(endless.output) }
         return setupResult.withLock { $0 }
+    }
+
+    func fullSetup(_ workspace: URL, in project: URL, preferences: ProjectPreferences) async -> SetupOutcome? {
+        fullSetupRuns.withLock { $0.append(workspace) }
+        if let output = fullSetupRunsUntilStopped.withLock({ $0 }) { return await Self.runUntilStopped(output) }
+        return fullSetupResult.withLock { $0 }
     }
 
     private static func runUntilStopped(_ output: String) async -> SetupOutcome {

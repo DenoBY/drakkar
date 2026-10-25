@@ -94,18 +94,24 @@ package struct RemovedWorkspaceRun: Sendable, Hashable, Codable {
     }
 }
 
-/// The last setup and the last teardown Drakkar ran in one workspace.
+/// The last setup, teardown and full setup Drakkar ran in one workspace.
 package struct WorkspaceLastRuns: Sendable, Hashable, Codable {
     package var setup: WorkspaceCommandRun?
     package var teardown: WorkspaceCommandRun?
+    package var fullSetup: WorkspaceCommandRun?
 
-    package init(setup: WorkspaceCommandRun? = nil, teardown: WorkspaceCommandRun? = nil) {
+    package init(
+        setup: WorkspaceCommandRun? = nil,
+        teardown: WorkspaceCommandRun? = nil,
+        fullSetup: WorkspaceCommandRun? = nil
+    ) {
         self.setup = setup
         self.teardown = teardown
+        self.fullSetup = fullSetup
     }
 
-    /// When the later of the two started; `.distantPast` without either.
+    /// When the latest of the runs started; `.distantPast` without any.
     package var latest: Date {
-        [setup?.started, teardown?.started].compactMap(\.self).max() ?? .distantPast
+        [setup?.started, teardown?.started, fullSetup?.started].compactMap(\.self).max() ?? .distantPast
     }
 }
