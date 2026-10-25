@@ -187,6 +187,20 @@ struct MessageCounterTests {
         counter.finish()
         #expect(counter.count == 18)
     }
+
+    @Test("A counter rebuilt from the count and the cut line goes on as the first one would")
+    func resumed() {
+        let data = Fixture.sessionData
+        // Every cut: between lines, inside a line, at both ends.
+        for cut in 0...data.count {
+            var first = MessageCounter()
+            first.append(data.prefix(cut))
+            var resumed = MessageCounter(count: first.count, pendingLine: first.pendingLine)
+            resumed.append(data.dropFirst(cut))
+            resumed.finish()
+            #expect(resumed.count == 18, "cut at \(cut)")
+        }
+    }
 }
 
 @Suite("JSONL lines")

@@ -251,6 +251,7 @@ package final class AppStore {
         trash.stop()
         flows.stop()
         await save()
+        await services.sessions.saveIndex()
     }
 
     /// Starts the hook server, or takes its endpoint, and writes the hook files and flow plugins for it.

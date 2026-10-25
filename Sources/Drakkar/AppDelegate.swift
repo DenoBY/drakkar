@@ -468,7 +468,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             worktrees: environment.worktrees(git: git, runner: runner, shell: shell),
             claudeLocator: environment.claudeLocator(runner: runner),
             hookServer: LocalHookServer(version: version),
-            sessions: ClaudeSessionStore(home: environment.claudeHome, watcher: watcher),
+            sessions: ClaudeSessionStore(home: environment.claudeHome, watcher: watcher, index: .inside(folder)),
             settings: settings,
             appState: FileAppStateStore(folder: folder),
             notifier: environment.notifier(playSound: playAlert),

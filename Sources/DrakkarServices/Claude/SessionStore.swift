@@ -58,9 +58,14 @@ package protocol SessionStore: Sendable {
     /// Tells whether the transcript of a session is anywhere among the agent's sessions, whatever folder
     /// it ran in: `--resume` finds it in any of them. Reads only.
     func hasTranscript(ofSession sessionID: String) async -> Bool
+
+    /// Writes what the store keeps between launches now, not after its usual pause; called before quitting.
+    func saveIndex() async
 }
 
 extension SessionStore {
+    package func saveIndex() async {}
+
     /// Lists the sessions that ran in `directories`, without those of removed workspaces.
     package func sessions(in directories: [URL]) async -> [SessionSummary] {
         await sessions(in: SessionScope(directories: directories))
@@ -81,6 +86,9 @@ package enum SessionStoreError: Error, Sendable, Hashable {
 /// read again from the start: the message count resumes where it stopped, and only the head and
 /// the tail are read anew. Calls at once share the reading of a transcript they list with the same
 /// size and date; one that lists it changed reads it again.
+///
+/// With a `SessionIndexFile`, the cache outlives the launch: it starts from the file, read as the
+/// store is made, and changes are written to it after a pause and by `saveIndex()`.
 package actor ClaudeSessionStore: SessionStore {
     private static let log = Logger(subsystem: "dev.drakkar", category: "session")
     private static let watchLatency = Duration.milliseconds(300)
@@ -91,26 +99,43 @@ package actor ClaudeSessionStore: SessionStore {
     private let watcher: any FileWatcher
     private let isRunning: @Sendable (LiveSession) -> Bool
     private let willRead: @Sendable (URL) async -> Void
-    private var cache: [URL: IndexEntry] = [:]
+    private var cache: [URL: SessionIndexEntry] = [:]
     /// Transcripts being read, with the size and date they are read at.
     private var reading: [URL: Reading] = [:]
     private var nextBatch = 0
+    private let indexFile: SessionIndexFile?
+    private let indexWriter: SessionIndexWriter?
+    /// Reads the index file from the store's creation on; `nil` once the cache has it.
+    private var indexLoad: Task<[URL: SessionIndexEntry], Never>?
+    /// Entries from the index file whose folder no call has listed yet; those whose transcript is
+    /// gone leave the cache before the next write.
+    private var unlisted: Set<URL> = []
+    /// When the cache first changed since the last write; `nil` when the file has it all.
+    private var unsavedSince: ContinuousClock.Instant?
+    private var saveTask: Task<Void, Never>?
+    private var snapshots = 0
 
     /// Creates a store.
     ///
     /// - Parameters:
     ///   - home: Claude Code's folder.
     ///   - watcher: Watches transcripts and the registry.
+    ///   - index: Where the cache of summaries is kept between launches; `nil` keeps it in memory only.
     ///   - isRunning: Tells whether the process of a registry file still runs; replaced in tests.
     ///   - willRead: Runs before a transcript is read for the index; tests count and hold reads.
     package init(
         home: ClaudeHome,
         watcher: any FileWatcher,
+        index: SessionIndexFile? = nil,
         isRunning: @escaping @Sendable (LiveSession) -> Bool = ClaudeSessionStore.isRunning,
         willRead: @escaping @Sendable (URL) async -> Void = { _ in }
     ) {
         self.home = home
         self.watcher = watcher
+        indexFile = index
+        indexWriter = index.map(SessionIndexWriter.init)
+        // Read while the app starts, before the first call lists the transcripts.
+        indexLoad = index.map { file in Task { file.load() } }
         self.isRunning = isRunning
         self.willRead = willRead
     }
@@ -119,61 +144,82 @@ package actor ClaudeSessionStore: SessionStore {
 
     package func sessions(in scope: SessionScope) async -> [SessionSummary] {
         var summaries: [SessionSummary] = []
-        var stale: [(FileStamp, IndexEntry?)] = []
-        var batches: [Int: Task<[URL: IndexEntry], Never>] = [:]
-        var awaited: [URL] = []
+        var stale: [(FileStamp, SessionIndexEntry?)] = []
+        var batches: [Int: Task<[URL: SessionIndexEntry], Never>] = [:]
+        // Transcripts read by this call or one it joined, and whether their folder needs `filter`.
+        var awaited: [(url: URL, byPrefix: Bool)] = []
         let direct = directFolders(for: scope.directories)
         let byPrefix = workspaceFolders(inside: scope.workspacesFolders).filter { !direct.contains($0) }
         let folders = direct + byPrefix
         let filter = WorkspaceFilter(
-            folderNames: Set(byPrefix.map(\.lastPathComponent)),
             workspacesFolders: scope.workspacesFolders.flatMap(ClaudeHome.spellings(ofFolder:))
         )
-        let files = folders.flatMap(Self.transcripts)
-        let present = Set(files.map(\.url))
-        let names = Set(folders.map(\.lastPathComponent))
-        for url in cache.keys where names.contains(url.deletingLastPathComponent().lastPathComponent) {
-            if !present.contains(url) {
-                cache[url] = nil
-            }
-        }
-        for stamp in files {
-            let cached = cache[stamp.url]
-            if let cached, cached.size == stamp.size, cached.modified == stamp.modified {
-                summaries.append(contentsOf: filter.kept(cached.summaries, of: stamp.url))
-            } else if let shared = reading[stamp.url], shared.stamp == stamp {
-                batches[shared.batch] = shared.task
-                awaited.append(stamp.url)
-            } else {
-                stale.append((stamp, cached))
-                awaited.append(stamp.url)
+        let prefixed = Set(byPrefix)
+        let listed = folders.map { (byPrefix: prefixed.contains($0), stamps: Self.transcripts(in: $0)) }
+        await loadIndex()
+        forgetRemoved(present: Set(listed.flatMap { $0.stamps.map(\.url) }), in: Set(folders.map(\.lastPathComponent)))
+        for folder in listed {
+            for stamp in folder.stamps {
+                let cached = cache[stamp.url]
+                if let cached, cached.size == stamp.size, cached.modified == stamp.modified {
+                    summaries.append(contentsOf: filter.kept(cached.summaries, byPrefix: folder.byPrefix))
+                } else if let shared = reading[stamp.url], shared.stamp == stamp {
+                    batches[shared.batch] = shared.task
+                    awaited.append((stamp.url, folder.byPrefix))
+                } else {
+                    stale.append((stamp, cached))
+                    awaited.append((stamp.url, folder.byPrefix))
+                }
             }
         }
         if !stale.isEmpty {
             let (batch, task) = startReading(stale)
             batches[batch] = task
         }
-        var read: [URL: IndexEntry] = [:]
+        var read: [URL: SessionIndexEntry] = [:]
         for task in batches.values {
             // The read is its own task: a caller cancelled while waiting leaves it to the others.
             read.merge(await task.value) { first, _ in first }
         }
-        for url in awaited {
+        for (url, foundByPrefix) in awaited {
             // A transcript that could not be read is left out, whatever the cache holds.
             guard var entry = read[url] else { continue }
             // A concurrent call may have stored a newer entry while this one was waiting.
             if let current = cache[url], current.isNewer(than: entry) {
                 entry = current
             }
-            summaries.append(contentsOf: filter.kept(entry.summaries, of: url))
+            summaries.append(contentsOf: filter.kept(entry.summaries, byPrefix: foundByPrefix))
         }
-        return summaries.sorted { $0.updatedAt > $1.updatedAt }
+        // Sorting indices moves integers, not summaries.
+        let order = summaries.indices.sorted { summaries[$0].updatedAt > summaries[$1].updatedAt }
+        return order.map { summaries[$0] }
+    }
+
+    /// Drops the entries of transcripts gone from the folders `names`, which hold those of `present`.
+    private func forgetRemoved(present: Set<URL>, in names: Set<String>) {
+        // Cheap set lookups first: taking the folder of every cached URL costs more than listing.
+        var removed = false
+        for url in cache.keys where !present.contains(url) && names.contains(Self.folderName(of: url)) {
+            cache[url] = nil
+            removed = true
+        }
+        if !unlisted.isEmpty {
+            unlisted.subtract(present)
+            unlisted = unlisted.filter { !names.contains(Self.folderName(of: $0)) }
+        }
+        if removed {
+            indexChanged()
+        }
+    }
+
+    private static func folderName(of transcript: URL) -> String {
+        transcript.deletingLastPathComponent().lastPathComponent
     }
 
     /// Reads `stale` in a task of its own that later calls listing the same stamps wait for too.
     private func startReading(
-        _ stale: [(FileStamp, IndexEntry?)]
-    ) -> (batch: Int, task: Task<[URL: IndexEntry], Never>) {
+        _ stale: [(FileStamp, SessionIndexEntry?)]
+    ) -> (batch: Int, task: Task<[URL: SessionIndexEntry], Never>) {
         let batch = nextBatch
         nextBatch += 1
         let willRead = self.willRead
@@ -189,14 +235,84 @@ package actor ClaudeSessionStore: SessionStore {
     }
 
     /// Stores what `batch` read, unless a newer entry is there already, and stops sharing its reads.
-    private func finishReading(_ batch: Int, _ entries: [URL: IndexEntry]) {
+    private func finishReading(_ batch: Int, _ entries: [URL: SessionIndexEntry]) {
+        var stored = false
         for (url, entry) in entries {
             if let current = cache[url], current.isNewer(than: entry) {
                 continue
             }
             cache[url] = entry
+            stored = true
         }
         reading = reading.filter { $0.value.batch != batch }
+        if stored {
+            indexChanged()
+        }
+    }
+
+    // MARK: - Index file
+
+    /// Takes the index file into the cache, once, before any call touches the cache.
+    private func loadIndex() async {
+        guard let load = indexLoad else { return }
+        let entries = await load.value
+        // Re-check after await: a call waiting at the same time may have taken it in.
+        guard indexLoad != nil else { return }
+        indexLoad = nil
+        cache.merge(entries) { current, _ in current }
+        unlisted = Set(entries.keys)
+        if !unlisted.isEmpty, let indexFile {
+            scheduleSave(at: .now + indexFile.quiet)
+        }
+    }
+
+    /// Schedules a write after a quiet time, or after the longest wait while changes keep coming.
+    private func indexChanged() {
+        guard let indexFile else { return }
+        let now = ContinuousClock.now
+        let since = unsavedSince ?? now
+        unsavedSince = since
+        scheduleSave(at: min(now + indexFile.quiet, since + indexFile.longest))
+    }
+
+    private func scheduleSave(at deadline: ContinuousClock.Instant) {
+        saveTask?.cancel()
+        saveTask = Task {
+            try? await Task.sleep(until: deadline)
+            await writeScheduled()
+        }
+    }
+
+    private func writeScheduled() async {
+        // A change while this task woke up scheduled a later one.
+        guard !Task.isCancelled else { return }
+        saveTask = nil
+        await writeIndex()
+    }
+
+    package func saveIndex() async {
+        saveTask?.cancel()
+        saveTask = nil
+        await writeIndex()
+    }
+
+    /// Writes the cache to the index file when it changed since the last write.
+    private func writeIndex() async {
+        guard let indexWriter else { return }
+        if !unlisted.isEmpty {
+            let gone = unlisted.filter { !FileManager.default.fileExists(atPath: $0.path(percentEncoded: false)) }
+            unlisted = []
+            for url in gone {
+                cache[url] = nil
+            }
+            if !gone.isEmpty, unsavedSince == nil {
+                unsavedSince = .now
+            }
+        }
+        guard unsavedSince != nil else { return }
+        unsavedSince = nil
+        snapshots += 1
+        await indexWriter.write(cache, snapshot: snapshots)
     }
 
     /// Keeps sessions found by folder prefix only when they ran inside the workspaces folder.
@@ -204,15 +320,12 @@ package actor ClaudeSessionStore: SessionStore {
     /// The encoded name loses the difference between `/`, `.`, `-` and `_`, so `<root>--worktrees-x`
     /// may as well be `<root>/.worktrees-old/x` or `<root>/_worktrees/x`.
     private struct WorkspaceFilter {
-        /// Folders found by prefix; sessions in exact folders are not checked.
-        var folderNames: Set<String>
         /// Spellings of the workspaces folder, without a trailing slash.
         var workspacesFolders: [String]
 
-        func kept(_ summaries: [SessionSummary], of transcript: URL) -> [SessionSummary] {
-            guard folderNames.contains(transcript.deletingLastPathComponent().lastPathComponent) else {
-                return summaries
-            }
+        /// Keeps all `summaries` of an exact folder, and those that ran in a workspace of one found by prefix.
+        func kept(_ summaries: [SessionSummary], byPrefix: Bool) -> [SessionSummary] {
+            guard byPrefix else { return summaries }
             return summaries.filter { summary in
                 let cwd = ClaudeHome.plainPath(of: summary.cwd) + "/"
                 return workspacesFolders.contains { cwd.hasPrefix($0 + "/") }
@@ -305,27 +418,7 @@ package actor ClaudeSessionStore: SessionStore {
     private struct Reading: Sendable {
         var stamp: FileStamp
         var batch: Int
-        var task: Task<[URL: IndexEntry], Never>
-    }
-
-    /// The summary of a transcript and what is needed to update it after an append.
-    private struct IndexEntry: Sendable {
-        var size: UInt64
-        var modified: Date
-        /// Counter after exactly `size` bytes, before `finish()`, so it can resume.
-        var counter: MessageCounter
-        /// `nil` when no record says where the session ran.
-        var summary: SessionSummary?
-
-        var summaries: [SessionSummary] {
-            summary.map { [$0] } ?? []
-        }
-
-        /// True when this entry was read from a later state of the file: a later date, or a bigger
-        /// size at the same date.
-        func isNewer(than other: IndexEntry) -> Bool {
-            modified == other.modified ? size > other.size : modified > other.modified
-        }
+        var task: Task<[URL: SessionIndexEntry], Never>
     }
 
     /// The `.jsonl` files directly in `folder`; subfolders hold subagent transcripts.
@@ -352,11 +445,11 @@ package actor ClaudeSessionStore: SessionStore {
     /// Reads the stale transcripts a few at a time.
     @concurrent
     private static func read(
-        _ stale: [(FileStamp, IndexEntry?)],
+        _ stale: [(FileStamp, SessionIndexEntry?)],
         willRead: @escaping @Sendable (URL) async -> Void
-    ) async -> [(URL, IndexEntry)] {
-        await withTaskGroup(of: (URL, IndexEntry)?.self) { group in
-            var results: [(URL, IndexEntry)] = []
+    ) async -> [(URL, SessionIndexEntry)] {
+        await withTaskGroup(of: (URL, SessionIndexEntry)?.self) { group in
+            var results: [(URL, SessionIndexEntry)] = []
             var pending = stale.makeIterator()
             for _ in 0..<parallelReads {
                 guard let (stamp, previous) = pending.next() else { break }
@@ -380,12 +473,16 @@ package actor ClaudeSessionStore: SessionStore {
         }
     }
 
-    private static func readEntry(_ stamp: FileStamp, previous: IndexEntry?) -> (URL, IndexEntry)? {
+    private static func readEntry(_ stamp: FileStamp, previous: SessionIndexEntry?) -> (URL, SessionIndexEntry)? {
         do {
             let handle = try FileHandle(forReadingFrom: stamp.url)
             defer { close(handle) }
-            // An append-only transcript keeps its earlier bytes; a smaller one was rewritten.
-            let resume = previous.flatMap { $0.size <= stamp.size ? $0 : nil }
+            // An append-only transcript keeps its earlier bytes; a smaller one, or one whose bytes
+            // before the old end changed, was rewritten.
+            var resume = previous.flatMap { $0.size <= stamp.size ? $0 : nil }
+            if let kept = resume, try edge(of: handle, before: kept.size) != kept.edge {
+                resume = nil
+            }
             var counter = resume?.counter ?? MessageCounter()
             try handle.seek(toOffset: resume?.size ?? 0)
             var remaining = stamp.size - (resume?.size ?? 0)
@@ -414,15 +511,27 @@ package actor ClaudeSessionStore: SessionStore {
                 transcript: stamp.url,
                 modifiedAt: stamp.modified
             )
-            return (
-                stamp.url, IndexEntry(size: stamp.size, modified: stamp.modified, counter: counter, summary: summary)
+            let entry = SessionIndexEntry(
+                size: stamp.size,
+                modified: stamp.modified,
+                counter: counter,
+                edge: try edge(of: handle, before: stamp.size),
+                summary: summary
             )
+            return (stamp.url, entry)
         } catch {
             log.error(
                 "Cannot index \(stamp.url.path(percentEncoded: false), privacy: .private): \(ErrorKind.of(error), privacy: .public) \(error, privacy: .private)"
             )
             return nil
         }
+    }
+
+    /// The last `SessionIndexEntry.edgeBytes` bytes before `offset`.
+    private static func edge(of handle: FileHandle, before offset: UInt64) throws -> Data {
+        let count = min(offset, UInt64(SessionIndexEntry.edgeBytes))
+        try handle.seek(toOffset: offset - count)
+        return try handle.read(upToCount: Int(count)) ?? Data()
     }
 
     // MARK: - Transcripts

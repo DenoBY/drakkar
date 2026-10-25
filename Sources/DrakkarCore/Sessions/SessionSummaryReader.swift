@@ -107,6 +107,21 @@ package struct MessageCounter: Sendable {
 
     package init() {}
 
+    /// Creates a counter that resumes where another one stopped.
+    ///
+    /// - Parameters:
+    ///   - count: Records counted in the earlier bytes.
+    ///   - pendingLine: The start of a line the earlier bytes cut, from ``pendingLine``.
+    package init(count: Int, pendingLine: Data) {
+        self.count = count
+        splitter = JSONLineSplitter(pending: pendingLine)
+    }
+
+    /// The start of the last line, not counted until it ends or ``finish()`` runs.
+    package var pendingLine: Data {
+        splitter.pending
+    }
+
     /// Counts the records of a whole transcript.
     package static func count(in data: Data) -> Int {
         var counter = MessageCounter()

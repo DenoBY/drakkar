@@ -6,7 +6,7 @@ import Testing
 @testable import DrakkarState
 
 /// Times the first read of 2000 transcripts on disk, the way the Sessions list and the session count of
-/// a project read them after a launch.
+/// a project read them after a launch, without the index of a previous launch and with it.
 ///
 /// Run with `DRAKKAR_BENCH=1 swift test --filter SessionFilesBenchmarks`.
 @MainActor
@@ -40,11 +40,20 @@ struct SessionFilesBenchmarks {
         print("BENCH Transcripts: \(index) files, \(bytes / 1_048_576) MB")
         let scope = SessionScope(directories: [root])
 
-        let cold = ClaudeSessionStore(home: home, watcher: FakeWatcher())
+        let indexFile = SessionIndexFile(url: base.appending(path: "support/\(SessionIndexFile.fileName)"))
+        let cold = ClaudeSessionStore(home: home, watcher: FakeWatcher(), index: indexFile)
         var found = 0
         let first = await LoadSample.measure { found = await cold.sessions(in: scope).count }
         #expect(found == index)
         print("BENCH Sessions cold read, 2000 transcripts: \(first.line)")
+        let saved = await LoadSample.measure { await cold.saveIndex() }
+        let indexBytes = (try? indexFile.url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        print("BENCH Sessions index written, \(indexBytes / 1024) KB: \(saved.line)")
+        // A launch after the index was written: nothing changed since.
+        let indexed = ClaudeSessionStore(home: home, watcher: FakeWatcher(), index: indexFile)
+        let launch = await LoadSample.measure { found = await indexed.sessions(in: scope).count }
+        #expect(found == index)
+        print("BENCH Sessions cold start with the index, 2000 transcripts: \(launch.line)")
         let warm = await LoadSample.measure { found = await cold.sessions(in: scope).count }
         print("BENCH Sessions warm read, nothing changed, 2000 transcripts: \(warm.line)")
         let grown = transcripts.appending(path: "\(Self.sessionID(index - 1)).jsonl")
