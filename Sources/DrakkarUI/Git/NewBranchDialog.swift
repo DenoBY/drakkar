@@ -72,6 +72,8 @@ private final class NewBranchBody: FlippedView, DialogBody, NSTextFieldDelegate 
     private let listScroll = ChromeScrollView()
     private let listContent = FlippedView()
     private var listRows: [BaseRow] = []
+    /// What the rows of the From list show; nil until the list first opens.
+    private var builtRows: BaseRows?
     private let checkout = Checkbox("Checkout branch", isOn: true, font: DesignTokens.Text.small.nsFont)
     private let error = GitErrorView()
     private var shownError: String?
@@ -119,16 +121,9 @@ private final class NewBranchBody: FlippedView, DialogBody, NSTextFieldDelegate 
         field.isInvalid = store.check.tone == .error
         if let base = store.base { picker.show(base, isOpen: isListOpen) }
         list.isHidden = !isListOpen
-        listRows.forEach { $0.removeFromSuperview() }
-        listRows = store.bases.map { base in
-            let row = BaseRow(base: base, isSelected: base == store.base)
-            row.onClick = { [weak self] in
-                self?.store.base = base
-                self?.isListOpen = false
-            }
-            listContent.addSubview(row)
-            return row
-        }
+        // A typed letter changes neither: hundreds of rows are built only for the list on screen.
+        let rows = BaseRows(bases: store.bases, selected: store.base)
+        if isListOpen, rows != builtRows { build(rows) }
         error.show(store.error ?? "", output: store.errorOutput)
         error.isHidden = store.error == nil
         onRender?()
@@ -137,6 +132,20 @@ private final class NewBranchBody: FlippedView, DialogBody, NSTextFieldDelegate 
             if store.error != nil { enclosingDialog?.reveal(error) }
         }
         needsLayout = true
+    }
+
+    private func build(_ rows: BaseRows) {
+        builtRows = rows
+        listRows.forEach { $0.removeFromSuperview() }
+        listRows = rows.bases.map { base in
+            let row = BaseRow(base: base, isSelected: base == rows.selected)
+            row.onClick = { [weak self] in
+                self?.store.base = base
+                self?.isListOpen = false
+            }
+            listContent.addSubview(row)
+            return row
+        }
     }
 
     func controlTextDidChange(_ notification: Notification) {
@@ -232,6 +241,12 @@ private final class NewBranchBody: FlippedView, DialogBody, NSTextFieldDelegate 
             error.frame = NSRect(x: x, y: y, width: width, height: error.height(forWidth: width))
         }
     }
+}
+
+/// The bases of the From list and the one it lights.
+private struct BaseRows: Equatable {
+    var bases: [BranchBase]
+    var selected: BranchBase?
 }
 
 private enum BaseLook {
