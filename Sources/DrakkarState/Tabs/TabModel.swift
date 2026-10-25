@@ -69,14 +69,18 @@ package final class TabModel: Identifiable {
         AgentStatus.rollup(orderedPanes.map(\.displayStatus))
     }
 
-    /// True while an agent of the tab works or waits: for an answer, its subagents or the workspaces it
-    /// created.
+    /// True while an agent of the tab works or waits: for an answer, its subagents or its workspaces.
+    ///
+    /// Closing the tab asks first then: an agent closed while it waits for the workspaces it created misses
+    /// their reports, which Keep running keeps.
     package var isBusy: Bool {
         orderedPanes.contains { $0.kind == .claude && $0.displayStatus.isBusy }
     }
 
-    /// True when closing would interrupt an agent that works or waits for an answer or its subagents; one
-    /// that waits only for the workspaces it created loses nothing.
+    /// True when stopping an agent of the tab would interrupt work that is its own.
+    ///
+    /// It works or waits for an answer or its subagents. One that waits only for the workspaces it created
+    /// loses none, so Quit and closing the project do not count it: the workspaces' agents count themselves.
     package var closingInterrupts: Bool {
         orderedPanes.contains { $0.kind == .claude && $0.displayStatus.closingInterrupts }
     }

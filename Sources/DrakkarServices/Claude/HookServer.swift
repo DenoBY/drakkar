@@ -5,8 +5,28 @@ import Synchronization
 import os
 
 /// Text added to Claude's context when a session or a subagent starts in the pane `agentID`; `nil`
-/// adds nothing. `event` is `.sessionStart` or `.subagentStart`.
-package typealias SessionContextProvider = @Sendable (_ agentID: String, _ event: HookEvent.Name) async -> String?
+/// adds nothing. `event` is a `SessionStart` or `SubagentStart`.
+package typealias SessionContextProvider = @Sendable (_ agentID: String, _ event: HookEvent) async -> String?
+
+/// Waits for reports of the workspaces the agent in the pane `agentID` created and returns the answer that
+/// wakes it with them; `nil` when there are none to wait for, or the wait ended without one.
+///
+/// Cancelled when the hook's connection goes away.
+package typealias WorkspaceReportsProvider = @Sendable (_ agentID: String) async -> WorkspaceReportAnswer?
+
+/// Reports for a waiting `Stop` hook; they count as given only once the reply went out.
+package struct WorkspaceReportAnswer: Sendable {
+    /// The text that wakes the agent.
+    package var text: String
+    /// Called once: true when the reply was written to the hook's connection, false when it never was, such
+    /// as when the hook went away first.
+    package var settle: @Sendable (_ sent: Bool) -> Void
+
+    package init(text: String, settle: @escaping @Sendable (_ sent: Bool) -> Void) {
+        self.text = text
+        self.settle = settle
+    }
+}
 
 /// Takes what Claude Code passed to the status line of the pane `agentID` (`nil` when the request
 /// named none) and returns Drakkar's line for it, ANSI colours included.
@@ -120,6 +140,10 @@ package protocol HookServer: Sendable {
     /// Sets who gives the agents' copies posted to `/copy` their synced and copied files; until then the
     /// reply is 503 and the hook links the agent's own files itself.
     func provideAgentCopyFiles(_ provider: @escaping AgentCopyFilesProvider) async
+
+    /// Sets who answers the waits for workspace reports posted to `/reports`; until then the reply is
+    /// empty, and the agent is not woken.
+    func provideWorkspaceReports(_ provider: @escaping WorkspaceReportsProvider) async
 }
 
 extension HookServer {
@@ -139,6 +163,9 @@ extension HookServer {
 
     /// A server no agent's hooks reach, such as a fake in a harness, has no edits to refuse.
     package func provideEditScopes(_ provider: @escaping EditScopeProvider) async {}
+
+    /// A server no hook script reaches, such as a fake in a harness, wakes no agent.
+    package func provideWorkspaceReports(_ provider: @escaping WorkspaceReportsProvider) async {}
 }
 
 /// Why the hook server is not running.
@@ -169,6 +196,11 @@ package enum HookServerError: Error, Sendable, Hashable {
 /// before the hook's curl gives up, the copy stops and the reply is 202: the links come first, so the hook
 /// links nothing itself. Copying a large folder takes a while, so it shares the flow checks' pool, and it
 /// is not a hook event either.
+///
+/// `POST /reports` comes from the `Stop` hook that waits for reports of the workspaces the agent created
+/// (``HookSettings``): the reply, plain text, holds them once they are in, and is empty when there are none
+/// to wait for or the wait ends. It may wait for hours, so it takes a slot of a pool of its own, apart from
+/// the flow checks' and the status hooks'; a hook that goes away ends its wait.
 package actor LocalHookServer: HookServer {
     private static let log = Logger(subsystem: "dev.drakkar", category: "hooks")
 
@@ -182,12 +214,14 @@ package actor LocalHookServer: HookServer {
     private var token: String
     private let slots: ConnectionSlots
     private let longSlots: ConnectionSlots
+    private let reportSlots: ConnectionSlots
     private let contexts = SessionContextSource()
     private let editScopes = EditScopeSource()
     private let mcpTools = MCPToolSource()
     private let statusLines = StatusLineSource()
     private let flowChecks = FlowCheckSource()
     private let agentCopies = AgentCopySource()
+    private let workspaceReports = WorkspaceReportSource()
     private let timing: HookServerTiming
     private let version: String
     private let queue = DispatchQueue(label: "dev.drakkar.hooks")
@@ -202,12 +236,14 @@ package actor LocalHookServer: HookServer {
     ///   - maxConnections: Connections served at once; more are closed as they arrive.
     ///   - maxLongRequests: Flow checks and copies answered at once, apart from `maxConnections`; more
     ///     get 503.
+    ///   - maxReportWaits: Waits for workspace reports held at once, apart from both; more get 503.
     ///   - version: Drakkar's version, which the MCP server reports.
     ///   - timing: How long requests and answers may take.
     package init(
         token: String = LocalHookServer.makeToken(),
         maxConnections: Int = 32,
         maxLongRequests: Int = 16,
+        maxReportWaits: Int = 64,
         version: String = "0.0.0",
         timing: HookServerTiming = HookServerTiming()
     ) {
@@ -216,6 +252,7 @@ package actor LocalHookServer: HookServer {
         self.timing = timing
         slots = ConnectionSlots(limit: maxConnections)
         longSlots = ConnectionSlots(limit: maxLongRequests)
+        reportSlots = ConnectionSlots(limit: maxReportWaits)
         (events, continuation) = AsyncStream.makeStream(of: HookEvent.self, bufferingPolicy: .bufferingNewest(1024))
         (outages, outageSink) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
         (unexpandedMCPHeaders, unexpandedSink) = AsyncStream.makeStream(
@@ -300,18 +337,19 @@ package actor LocalHookServer: HookServer {
             statusLines: statusLines,
             flowChecks: flowChecks,
             agentCopies: agentCopies,
+            workspaceReports: workspaceReports,
             mcp: MCPResponder(tools: mcpTools, serverVersion: version),
             timing: timing
         )
         let queue = self.queue
         let slots = self.slots
-        let longSlots = self.longSlots
+        let pools = LongPools(requests: longSlots, reportWaits: reportSlots)
         listener.newConnectionHandler = { connection in
             guard slots.acquire() else {
                 connection.cancel()
                 return
             }
-            HookConnection(connection: connection, handler: handler, slot: HeldSlot(slots), longSlots: longSlots)
+            HookConnection(connection: connection, handler: handler, slot: HeldSlot(slots), pools: pools)
                 .start(on: queue)
         }
         return (listener, try await Self.waitUntilReady(listener, on: queue))
@@ -353,9 +391,19 @@ package actor LocalHookServer: HookServer {
         agentCopies.set(provider)
     }
 
+    // Async for the same reason.
+    package func provideWorkspaceReports(_ provider: @escaping WorkspaceReportsProvider) async {
+        workspaceReports.set(provider)
+    }
+
     /// Flow checks and copies being answered now.
     nonisolated var openLongRequests: Int {
         longSlots.count
+    }
+
+    /// Waits for workspace reports held now.
+    nonisolated var openReportWaits: Int {
+        reportSlots.count
     }
 
     package func stop() {
@@ -450,17 +498,28 @@ enum Route: String, Sendable {
     case statusLine = "/statusline"
     case flow = "/flow"
     case copy = "/copy"
+    case reports = "/reports"
 
     /// The route of a request target, the query left out; `nil` for any other path.
     init?(target: String) {
         let path = target.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false).first ?? ""
         self.init(rawValue: String(path))
     }
+}
 
-    /// Whether its answer may take minutes, so it holds a slot of the long requests' pool instead of
-    /// one status hooks need.
-    var waitsLong: Bool {
-        self == .flow || self == .copy
+/// The pools a request leaves the general one for once its head is read: flow checks and copies take
+/// minutes, waits for workspace reports hours.
+struct LongPools: Sendable {
+    let requests: ConnectionSlots
+    let reportWaits: ConnectionSlots
+
+    /// The pool of a request to `route`; `nil` for one that stays in the general pool.
+    func pool(of route: Route?) -> ConnectionSlots? {
+        switch route {
+        case .flow, .copy: requests
+        case .reports: reportWaits
+        default: nil
+        }
     }
 }
 
@@ -476,6 +535,7 @@ struct RequestHandler: Sendable {
     let statusLines: StatusLineSource
     let flowChecks: FlowCheckSource
     let agentCopies: AgentCopySource
+    let workspaceReports: WorkspaceReportSource
     let mcp: MCPResponder
     let timing: HookServerTiming
 
@@ -486,9 +546,12 @@ struct RequestHandler: Sendable {
         case flow(FlowCheckRequest, deadline: Duration)
         /// An agent's copy to give the copy list; the empty reply comes once it is copied, within `deadline`.
         case copy(AgentCopyRequest, deadline: Duration)
-        /// A session or subagent started in the pane `agentID` (`event` is `.sessionStart` or
-        /// `.subagentStart`); the reply may carry context for it.
-        case sessionStart(agentID: String, event: HookEvent.Name)
+        /// A wait for reports of the workspaces the agent in the pane `agentID` created; the reply holds
+        /// them, or is empty by `deadline`.
+        case reports(agentID: String, deadline: Duration)
+        /// A session or subagent started in the pane `agentID` (`event` is a `SessionStart` or
+        /// `SubagentStart`); the reply may carry context for it.
+        case sessionStart(agentID: String, event: HookEvent)
         /// A file-editing tool is about to run in the pane `agentID`; the reply may refuse it.
         case editGuard(agentID: String, body: Data)
         /// An MCP message; ``MCPResponder`` answers it, which may take as long as creating worktrees.
@@ -548,6 +611,11 @@ struct RequestHandler: Sendable {
                 deadline: timing.copyDeadline
             )
         }
+        if route == .reports {
+            // Not a hook event either: the agent's Stop came to `/hook` on its own.
+            guard let agent else { return .status(.ok) }
+            return .reports(agentID: agent, deadline: timing.reportWait)
+        }
         if route == .statusLine {
             guard let status = try? ClaudeStatusLine(json: request.body) else { return .status(.badRequest) }
             return .statusLine(agentID: agent, status: status)
@@ -569,7 +637,7 @@ struct RequestHandler: Sendable {
         guard let agent = event.agentID else { return .status(.ok) }
         switch event.name {
         case .sessionStart where contexts.isSet, .subagentStart where contexts.isSet:
-            return .sessionStart(agentID: agent, event: event.name)
+            return .sessionStart(agentID: agent, event: event)
         case .preToolUse where editScopes.isSet && EditGuard.checks(event):
             return .editGuard(agentID: agent, body: body)
         default:
@@ -614,11 +682,11 @@ struct RequestHandler: Sendable {
 
     /// The reply to a `SessionStart` or `SubagentStart` in the pane `agentID`: the context as the
     /// hook's JSON output, or an empty reply when there is none.
-    func sessionStartResponse(agentID: String, event: HookEvent.Name = .sessionStart) async -> Data {
+    func sessionStartResponse(agentID: String, event: HookEvent) async -> Data {
         guard let context = await contexts.context(for: agentID, event: event), !context.isEmpty else {
             return HTTPStatus.ok.response
         }
-        let name = event == .subagentStart ? "SubagentStart" : "SessionStart"
+        let name = event.name == .subagentStart ? "SubagentStart" : "SessionStart"
         return HTTPStatus.ok.response(json: Self.sessionStartOutput(context, hookEventName: name))
     }
 
@@ -700,6 +768,35 @@ final class AgentCopySource: Sendable {
     }
 }
 
+/// The provider of workspace reports, set once the app store is ready and read by every connection.
+final class WorkspaceReportSource: Sendable {
+    private let provider = Mutex<WorkspaceReportsProvider?>(nil)
+
+    func set(_ provider: @escaping WorkspaceReportsProvider) {
+        self.provider.withLock { $0 = provider }
+    }
+
+    /// The reports for the agent in the pane `agentID` as a plain-text reply once they are in, with what to
+    /// call once it is written or not; empty when there are none to wait for, and until a provider is set.
+    func response(agentID: String) async -> LongAnswer {
+        guard let provider = provider.withLock({ $0 }), let answer = await provider(agentID) else {
+            return LongAnswer(HTTPStatus.ok.response)
+        }
+        return LongAnswer(HTTPStatus.ok.response(text: answer.text), settle: answer.settle)
+    }
+}
+
+/// The reply of a long request, and what to call once it is written or never is.
+struct LongAnswer: Sendable {
+    let response: Data
+    let settle: (@Sendable (_ sent: Bool) -> Void)?
+
+    init(_ response: Data, settle: (@Sendable (_ sent: Bool) -> Void)? = nil) {
+        self.response = response
+        self.settle = settle
+    }
+}
+
 /// The provider of session context, set once the app store is ready and read by every connection.
 final class SessionContextSource: Sendable {
     private let provider = Mutex<SessionContextProvider?>(nil)
@@ -712,7 +809,7 @@ final class SessionContextSource: Sendable {
         provider.withLock { $0 != nil }
     }
 
-    func context(for agentID: String, event: HookEvent.Name) async -> String? {
+    func context(for agentID: String, event: HookEvent) async -> String? {
         guard let provider = provider.withLock({ $0 }) else { return nil }
         return await provider(agentID, event)
     }
@@ -796,6 +893,9 @@ package struct HookServerTiming: Sendable, Hashable {
     /// Then the copy stops, goes without the rest, and `worktree-create` gets 202 before its curl gives up
     /// (``WorktreeHooks``).
     package var copyDeadline: Duration
+    /// How long a wait for workspace reports may take; then the reply is empty, before the hook's curl
+    /// gives up.
+    package var reportWait: Duration
     /// Pauses before each try to bind the port of a failed listener again.
     package var relistenDelays: [Duration]
 
@@ -803,11 +903,13 @@ package struct HookServerTiming: Sendable, Hashable {
         requestTimeout: Duration = .seconds(10),
         flowCheckMargin: Duration = .seconds(5),
         copyDeadline: Duration = .seconds(300),
+        reportWait: Duration = .seconds(HookSettings.reportWaitSeconds),
         relistenDelays: [Duration] = [.milliseconds(250), .seconds(1), .seconds(4), .seconds(15)]
     ) {
         self.requestTimeout = requestTimeout
         self.flowCheckMargin = flowCheckMargin
         self.copyDeadline = copyDeadline
+        self.reportWait = reportWait
         self.relistenDelays = relistenDelays
     }
 }
@@ -822,13 +924,15 @@ private final class HookConnection: Sendable {
     private let handler: RequestHandler
     private let slot: HeldSlot
     private let reader: Mutex<HTTPRequestReader>
-    /// Set once an MCP request, a flow check or a copy is read, so the request timeout leaves its answer
-    /// to the deadline of its own.
+    /// Set once an MCP request, a flow check, a copy or a wait for workspace reports is read, so the request
+    /// timeout leaves its answer to the deadline of its own.
     private let answeringLong = Mutex(false)
     /// Set once a long answer is on its way, by its work or its deadline: the other sends nothing.
     private let answerClaimed = Mutex(false)
+    /// The work of a long answer, cancelled when the connection ends before it is done.
+    private let work = Mutex<Task<Void, Never>?>(nil)
 
-    init(connection: NWConnection, handler: RequestHandler, slot: HeldSlot, longSlots: ConnectionSlots) {
+    init(connection: NWConnection, handler: RequestHandler, slot: HeldSlot, pools: LongPools) {
         self.connection = connection
         self.handler = handler
         self.slot = slot
@@ -836,8 +940,8 @@ private final class HookConnection: Sendable {
             HTTPRequestReader(check: { head in
                 if let refused = handler.check(head) { return refused }
                 // Checked and authorised: a long request gives its general slot back for one of its pool.
-                guard Route(target: head.path)?.waitsLong == true else { return nil }
-                return slot.move(to: longSlots) ? nil : .serviceUnavailable
+                guard let pool = pools.pool(of: Route(target: head.path)) else { return nil }
+                return slot.move(to: pool) ? nil : .serviceUnavailable
             })
         )
     }
@@ -851,6 +955,7 @@ private final class HookConnection: Sendable {
             case .cancelled:
                 // Delivered once per connection, whatever ended it.
                 slot.release()
+                self?.work.withLock { $0 }?.cancel()
             default:
                 break
             }
@@ -922,28 +1027,54 @@ private final class HookConnection: Sendable {
             }
         case .flow(let request, let deadline):
             let source = handler.flowChecks
-            answerLong(within: deadline, on: queue) { await source.response(to: request) }
+            answerLong(within: deadline, on: queue) { LongAnswer(await source.response(to: request)) }
         case .copy(let request, let deadline):
             let source = handler.agentCopies
             answerLong(within: deadline, on: queue, atDeadline: HTTPStatus.accepted.response) {
-                await source.copy(request)
+                LongAnswer(await source.copy(request))
+            }
+        case .reports(let agentID, let deadline):
+            let source = handler.workspaceReports
+            answerLong(within: deadline, on: queue, atDeadline: HTTPStatus.ok.response) {
+                await source.response(agentID: agentID)
+            }
+            watchHangUp()
+        }
+    }
+
+    /// Ends the connection, and with it the work of its answer, when the caller goes away: the hook of an
+    /// agent whose claude quit.
+    private func watchHangUp() {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: Self.readSize) { _, _, isComplete, error in
+            if isComplete || error != nil {
+                self.connection.cancel()
+            } else {
+                // Bytes after the request mean nothing; the end of the stream does.
+                self.watchHangUp()
             }
         }
     }
 
     /// Answers with what `work` returns; past `deadline` cancels `work` and answers `atDeadline`, or drops
     /// the connection without one.
+    ///
+    /// The answer's `settle` learns whether it went out.
     private func answerLong(
         within deadline: Duration,
         on queue: DispatchQueue,
         atDeadline: Data? = nil,
-        _ work: @escaping @Sendable () async -> Data
+        _ work: @escaping @Sendable () async -> LongAnswer
     ) {
         answeringLong.withLock { $0 = true }
         let task = Task {
-            let response = await work()
-            if self.claimAnswer() { self.respond(response) }
+            let answer = await work()
+            if self.claimAnswer() {
+                self.respond(answer.response, settle: answer.settle)
+            } else {
+                answer.settle?(false)
+            }
         }
+        self.work.withLock { $0 = task }
         // Past the deadline the caller is about to give up, or waits only for `atDeadline`: stop the check's
         // command or the copy too.
         queue.asyncAfter(deadline: .now() + Self.dispatchInterval(deadline)) { [weak self] in
@@ -965,14 +1096,16 @@ private final class HookConnection: Sendable {
         }
     }
 
-    private func respond(_ response: Data) {
+    /// Sends `response` and closes; `settle` learns whether it was written, on a connection still open.
+    private func respond(_ response: Data, settle: (@Sendable (_ sent: Bool) -> Void)? = nil) {
         // Answered, the connection serves no one: its slot is free before the caller can open the
         // next one, not once the cancel reaches the hooks' queue, which a loaded machine runs late.
         slot.release()
         connection.send(
             content: response,
             isComplete: true,
-            completion: .contentProcessed { _ in
+            completion: .contentProcessed { error in
+                settle?(error == nil)
                 self.connection.cancel()
             }
         )

@@ -317,7 +317,7 @@ final class WindowHarness {
         await settle()
         for window in NSApp.windows {
             for area in views(of: WorkspacesArea.self, in: window.contentView) where !area.isHiddenOrHasHiddenAncestor {
-                area.tabStrip.previewTabDrag(of: claude, by: 110)
+                area.tabStrip.previewTabDrag(of: claude, by: 80)
             }
         }
     }

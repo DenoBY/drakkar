@@ -240,6 +240,11 @@ enum FakeClaude {
     static let editAllowed = "Edit allowed."
     /// The start of what `edit <tool> <path>` prints when Drakkar's hook refused the edit; the reason follows.
     static let editRefused = "Edit refused: Drakkar refused this edit:"
+    /// What `stop` prints when Drakkar's `Stop` command hook exits 2, as Claude Code wakes the agent; its
+    /// stderr follows.
+    static let woken = "Woken: "
+    /// What `stop` prints when that hook exits otherwise.
+    static let notWoken = "Not woken."
 }
 
 extension ScenarioContext {
