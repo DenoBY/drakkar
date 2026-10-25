@@ -86,6 +86,11 @@ package final class ProjectStore: Identifiable {
     package internal(set) var setupStatuses: [String: WorkspaceSetupStatus] = [:]
     /// The first command of each setup running after "Run this setup?", by normalized path.
     package internal(set) var runningSetups: [String: String] = [:]
+    /// Each running setup of a listed workspace, by normalized path; Stop setup and Delete cancel it.
+    @ObservationIgnored var setupTasks: [String: Task<WorkspaceCommandRun?, Never>] = [:]
+    /// The worktree service's part of each creation, by ``PendingWorkspace/id``; Stop setup cancels it
+    /// once its setup started.
+    @ObservationIgnored var creationTasks: [PendingWorkspace.ID: Task<CreatedWorkspace, any Error>] = [:]
     package internal(set) var workspaceError: WorkspaceCreationError?
     package internal(set) var dialog: ProjectDialog?
     /// True when the main checkout has uncommitted changes.

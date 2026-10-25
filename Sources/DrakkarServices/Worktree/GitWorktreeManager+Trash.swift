@@ -221,7 +221,7 @@ extension GitWorktreeManager {
         var kept = record
         guard ran.outcome.succeeded else {
             // A teardown stopped by quitting runs again at the next purge; a failed one waits for the user.
-            if ran.outcome != .cancelled {
+            if case .cancelled = ran.outcome {} else {
                 kept.failedTeardown = ran.run
                 save(kept, "Marking a failed teardown")
             }

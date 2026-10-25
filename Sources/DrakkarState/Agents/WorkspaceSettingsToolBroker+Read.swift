@@ -43,10 +43,18 @@ extension WorkspaceSettingsToolBroker {
         let runs = project.services.workspaceRuns.lastRuns(in: PathKey.normalized(workspace.path))
         var object: [String: LSPAny] = [
             "workspace": .string(project.toolName(of: workspace)),
-            "setup": runs?.setup.map { .object(Self.facts(of: $0)) } ?? "no run recorded",
+            "setup": runs?.setup.map { .object(Self.facts(ofSetup: $0)) } ?? "no run recorded",
         ]
         if let teardown = runs?.teardown { object["teardown"] = .object(Self.facts(of: teardown)) }
         if project.runsCommand(at: workspace.path) { object["now"] = "a setup or teardown is running" }
+        return object
+    }
+
+    /// One setup run for the agent, as ``facts(of:)`` gives it; a stopped setup says who stopped it.
+    static func facts(ofSetup run: WorkspaceCommandRun) -> [String: LSPAny] {
+        var object = facts(of: run)
+        // Nothing but the user stops a setup: Stop setup on its row, or Delete.
+        if run.result == .cancelled { object["result"] = "stopped by the user in Drakkar before it ended" }
         return object
     }
 

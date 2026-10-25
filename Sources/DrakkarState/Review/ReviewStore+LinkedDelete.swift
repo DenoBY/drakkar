@@ -87,11 +87,9 @@ extension ReviewStore {
         // Re-check after await: the dialog may have been closed or the workspace deleted meanwhile.
         guard dialogGeneration == generation, isCurrent(workspace) else { return }
         let change = Self.change(of: fresh, since: facts, choice: choice)
-        if refusesWhileRunning(fresh, project: project, app: app)
-            || refuses(fresh, since: facts, choice: choice, change: change)
-        {
-            return
-        }
+        guard !refuses(fresh, since: facts, choice: choice, change: change),
+            await stopsSetups(of: fresh, generation: generation, project: project, app: app)
+        else { return }
         let plans: [[RemovalStep]]
         switch Self.plans(of: fresh, choice: choice) {
         case .success(let steps):
@@ -155,8 +153,19 @@ extension ReviewStore {
         }
     }
 
+    /// Stops the setups the dialog showed running, then refuses as ``refusesWhileRunning(_:project:app:)``
+    /// does; false when Delete both goes no further.
+    private func stopsSetups(of fresh: DeleteFacts, generation: Int, project: ProjectStore, app: AppStore) async
+        -> Bool
+    {
+        await stopSetups(in: fresh)
+        // Re-check after await: the dialog may have been closed or the workspace deleted meanwhile.
+        guard dialogGeneration == generation, isCurrent(fresh.workspace) else { return false }
+        return !refusesWhileRunning(fresh, project: project, app: app)
+    }
+
     /// Refuses with a notice while a setup runs, or a removal is under way, in any worktree Delete both
-    /// would remove.
+    /// would remove: one the dialog did not show, so not stopped.
     ///
     /// - Returns: True when it refused.
     private func refusesWhileRunning(_ facts: DeleteFacts, project: ProjectStore, app: AppStore) -> Bool {

@@ -227,7 +227,10 @@ extension WorkspaceCommandRun {
                 output: output
             )
         // Stopped before it ended either way: "Did not finish".
-        case .cancelled, .timedOut:
+        case .cancelled(let output):
+            let output = output.trimmingCharacters(in: .newlines)
+            self.init(command: command, started: started, duration: seconds, result: .cancelled, output: output)
+        case .timedOut:
             self.init(command: command, started: started, duration: seconds, result: .cancelled, output: "")
         case .couldNotStart(let reason):
             self.init(

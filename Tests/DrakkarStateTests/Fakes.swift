@@ -248,6 +248,9 @@ final class FakeWorktrees: WorktreeManager, Sendable {
     /// The folders `setup` ran in, and what it answers.
     let setupRuns = Mutex<[URL]>([])
     let setupResult = Mutex<SetupOutcome?>(nil)
+    /// Makes `setup` and the setup of each creation run this command until cancelled, then end as
+    /// `.cancelled` with the output; `nil` for `setupResult` and `createSetup`.
+    let setupRunsUntilStopped = Mutex<(command: String, output: String)?>(nil)
 
     init(git: FakeGit) {
         self.git = git
@@ -272,7 +275,13 @@ final class FakeWorktrees: WorktreeManager, Sendable {
 
     func setup(_ workspace: URL, in project: URL, preferences: ProjectPreferences) async -> SetupOutcome? {
         setupRuns.withLock { $0.append(workspace) }
+        if let endless = setupRunsUntilStopped.withLock({ $0 }) { return await Self.runUntilStopped(endless.output) }
         return setupResult.withLock { $0 }
+    }
+
+    private static func runUntilStopped(_ output: String) async -> SetupOutcome {
+        while !Task.isCancelled { try? await Task.sleep(for: .seconds(60)) }
+        return .cancelled(output: output)
     }
 
     func nextFreeLinkName(in members: [LinkedMemberOptions], excluding: Set<String>) async throws -> String {
@@ -357,6 +366,11 @@ final class FakeWorktrees: WorktreeManager, Sendable {
         reports.added?(workspace(name, in: project))
         for step in progressSteps.withLock({ $0 }) { reports.progress?(step) }
         if let hook = duringCreate.withLock({ $0 }) { await hook() }
+        if let endless = setupRunsUntilStopped.withLock({ $0 }) {
+            reports.setupStarted?(endless.command)
+            let setup = await Self.runUntilStopped(endless.output)
+            return CreatedWorkspace(workspace: workspace(name, in: project), setup: setup)
+        }
         return CreatedWorkspace(workspace: workspace(name, in: project), setup: createSetup.withLock { $0 })
     }
 

@@ -167,6 +167,8 @@ struct RemovalContext {
     var preferences: ProjectPreferences
     /// Normalized paths of its worktrees that have Drakkar tabs.
     var tabPaths: Set<String>
+    /// The first line of each setup running in its workspaces, by normalized path.
+    var runningSetups: [String: String] = [:]
     /// The branch work is measured against: commits not in it are lost with a deleted branch.
     var base: String
 
@@ -178,6 +180,7 @@ struct RemovalContext {
         settings = project.app?.settings ?? Settings()
         preferences = project.app?.preferences(for: root) ?? ProjectPreferences(root: root)
         tabPaths = Set(project.tabs.map { PathKey.normalized($0.workspacePath) })
+        runningSetups = project.runningSetups
         self.base = base
     }
 
@@ -237,6 +240,9 @@ struct RemovalContext {
             // Delete closes the target's own tabs first; a tab in a copy inside it is another agent's work.
             if !isTarget, context.tabPaths.contains(PathKey.normalized(entry.worktree.path)) {
                 reasons.append(.drakkarTab)
+            }
+            if let command = context.runningSetups[PathKey.normalized(entry.worktree.path)] {
+                reasons.append(.setup(command: command))
             }
             members.append(
                 try await removedWorktree(
@@ -367,6 +373,7 @@ extension ReviewStore {
         switch fresh.snapshot.plan(choice) {
         case .success(.steps(let steps)):
             closeDialog()
+            await stopSetups(in: fresh)
             await executeRemoval(steps, of: workspace, snapshot: fresh.snapshot, choice: choice)
         case .success(.needsConfirmation):
             show(.delete(fresh))
@@ -399,6 +406,20 @@ extension ReviewStore {
             detail: "Confirm the work that would be lost and the worktrees in use first."
         )
         return true
+    }
+
+    /// Stops the setups `facts` found running, in whichever open project runs each, and returns once they
+    /// ended: the dialog said so and the user went on with Delete anyway.
+    func stopSetups(in facts: DeleteFacts) async {
+        let members = facts.snapshot.members + facts.linkedMembers.flatMap(\.snapshot.members)
+        let running = members.filter { member in
+            member.busy.contains { if case .setup = $0 { true } else { false } }
+        }
+        for member in running {
+            for store in project?.app?.projects ?? [] {
+                await store.stopSetup(at: member.path)
+            }
+        }
     }
 
     /// The notice when a Merge or Delete finds the workspace already being merged or removed, by the

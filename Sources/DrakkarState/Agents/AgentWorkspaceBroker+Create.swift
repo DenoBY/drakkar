@@ -195,8 +195,8 @@ extension AgentWorkspaceBroker {
         }
     }
 
-    /// `created`, `setting_up`, `waiting_for_setup_approval` or `setup_failed`, as the workspace is now:
-    /// a repeated call may come long after the child was made.
+    /// `created`, `setting_up`, `waiting_for_setup_approval`, `setup_failed` or `setup_stopped`, as the
+    /// workspace is now: a repeated call may come long after the child was made.
     private static func status(
         of workspace: WorkspaceModel,
         stage: ChildWorkspaceStage,
@@ -205,6 +205,7 @@ extension AgentWorkspaceBroker {
         switch stage {
         case .waitingForSetupApproval: return "waiting_for_setup_approval"
         case .setupFailed: return "setup_failed"
+        case .setupStopped: return "setup_stopped"
         case .agentStarted:
             switch store.setupStatus(at: workspace.path) {
             case .skipped(let setup) where setup.isRunning: return "setting_up"

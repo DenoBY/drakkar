@@ -781,21 +781,25 @@ struct WorktreeManagerTests {
         #expect(FileManager.default.fileExists(atPath: created.workspace.path.path()))
     }
 
-    @Test("Cancelling during setup stops the command and still returns the workspace")
+    @Test("Cancelling during setup stops the command with its process group and still returns the workspace")
     func setupCancelled() async throws {
         var project = try await project()
-        project.preferences.setupCommand = "touch started; sleep 60"
+        // The child in the background stands for a dev server the shell started.
+        project.preferences.setupCommand = "(sleep 2; touch late) & touch started; sleep 60"
         let (url, layout, preferences) = (project.url, project.layout, project.preferences)
+        let reported = Mutex<String?>(nil)
+        let report: @Sendable (String) -> Void = { command in reported.withLock { $0 = command } }
         let task = Task { [manager] in
             try await manager.create(
                 WorkspaceOptions(),
                 in: url,
                 layout: layout,
                 preferences: preferences,
-                progress: nil
+                reports: CreationReports(setupStarted: report)
             )
         }
-        let marker = project.layout.workspacesFolder(project: project.url).appending(path: "ws-1/started")
+        let folder = project.layout.workspacesFolder(project: project.url).appending(path: "ws-1")
+        let marker = folder.appending(path: "started")
         // Cancelled before the setup runs, the creation itself is cancelled: wait until the command started.
         for _ in 0..<600 where !FileManager.default.fileExists(atPath: marker.path()) {
             try await Task.sleep(for: .milliseconds(50))
@@ -804,9 +808,58 @@ struct WorktreeManagerTests {
         let cancelled = ContinuousClock.now
         task.cancel()
         let created = try await task.value
-        #expect(created.setup == .cancelled)
+        guard case .cancelled = created.setup else {
+            Issue.record("expected a cancelled setup, got \(String(describing: created.setup))")
+            return
+        }
         #expect(created.workspace.name == "ws-1")
         #expect(ContinuousClock.now - cancelled < .seconds(30))
+        #expect(reported.withLock { $0 } == project.preferences.setupCommand)
+        try await Task.sleep(for: .seconds(3))
+        #expect(!FileManager.default.fileExists(atPath: folder.appending(path: "late").path()))
+    }
+
+    @Test("A setup stopped while it runs keeps what it printed until then")
+    func setupCancelledKeepsOutput() async throws {
+        var project = try await project()
+        project.preferences.setupCommand = "npm run dev"
+        let runner = EndlessSetupRunner(printing: "ready on :3000\n")
+        let running = GitWorktreeManager(git: TempRepository.client, runner: runner, shell: "/bin/sh")
+        let (url, layout, preferences) = (project.url, project.layout, project.preferences)
+        let task = Task {
+            try await running.create(WorkspaceOptions(), in: url, layout: layout, preferences: preferences, progress: nil)
+        }
+        for _ in 0..<600 where !runner.started.withLock({ $0 }) {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        task.cancel()
+        #expect(try await task.value.setup == .cancelled(output: "ready on :3000\n"))
+    }
+
+    @Test("A setup keeps only the end of what it printed")
+    func setupOutputTail() async throws {
+        var project = try await project()
+        project.preferences.setupCommand = "npm run build"
+        let printed = (1...3_000).map { "line \($0)\n" }.joined()
+        let running = GitWorktreeManager(
+            git: TempRepository.client,
+            runner: EndlessSetupRunner(printing: printed, exit: 1),
+            shell: "/bin/sh"
+        )
+        let created = try await running.create(
+            WorkspaceOptions(),
+            in: project.url,
+            layout: project.layout,
+            preferences: project.preferences,
+            progress: nil
+        )
+        guard case .finished(let result) = created.setup else {
+            Issue.record("expected a finished setup, got \(String(describing: created.setup))")
+            return
+        }
+        let kept = result.stdoutText.split(separator: "\n")
+        #expect(kept.count == CommandOutputTail.lines)
+        #expect(kept.first == "line \(3_000 - CommandOutputTail.lines + 1)" && kept.last == "line 3000")
     }
 
     @Test("Workspaces lists the main checkout first, then the worktrees")
@@ -993,5 +1046,37 @@ struct WorktreeManagerTests {
         #expect(list.count == 1)
         let branches = try await TempRepository.client.refs(in: project.url).map(\.name)
         #expect(branches == ["main"])
+    }
+}
+
+/// Runs every command for real except the setup's script, which prints `output` and then exits with
+/// `exit`, or runs until cancelled without one.
+private final class EndlessSetupRunner: ProcessRunner {
+    let output: String
+    let exit: Int32?
+    /// True once the setup's script started.
+    let started = Mutex(false)
+
+    init(printing output: String, exit: Int32? = nil) {
+        self.output = output
+        self.exit = exit
+    }
+
+    func stream(_ request: ProcessRequest) -> AsyncThrowingStream<ProcessEvent, any Error> {
+        guard request.script != nil else { return TempRepository.runner.stream(request) }
+        // Yielded before the setup reads the stream: it is buffered, so it reaches the setup even when
+        // the cancel comes first.
+        let (stream, continuation) = AsyncThrowingStream<ProcessEvent, any Error>.makeStream()
+        // In chunks, as a pipe hands them over.
+        let bytes = Data(output.utf8)
+        for start in stride(from: 0, to: bytes.count, by: 4_096) {
+            continuation.yield(.stdout(bytes.subdata(in: start..<min(bytes.count, start + 4_096))))
+        }
+        if let exit {
+            continuation.yield(.exited(exit))
+            continuation.finish()
+        }
+        started.withLock { $0 = true }
+        return stream
     }
 }

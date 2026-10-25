@@ -258,6 +258,9 @@ package struct PendingWorkspace: Sendable, Hashable, Identifiable {
     package var createdBy: WorkspaceCreator
     /// The agent that asked for it, which waits for it.
     package var requester: AgentRequester
+    /// The first line of its setup while that runs, empty for a setup without one; `nil` while files
+    /// are copied.
+    package var setupCommand: String?
 
     package init(
         id: UUID = UUID(),

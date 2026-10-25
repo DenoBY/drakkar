@@ -284,6 +284,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             hint: nil
         )
         content.depth = depth
+        content.runningSetup = pending.setupCommand
         row.show(content)
         return Slot(row, Metrics.workspaceRowHeight, 0)
     }
@@ -456,9 +457,16 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             content.status = .idle
             content.diff = nil
         }
-        if case .failed = project.setupStatus(at: workspace.path) {
+        content.runningSetup = project.runningSetup(at: workspace.path)
+        switch project.setupStatus(at: workspace.path) {
+        case .failed:
             content.note = "setup failed"
             content.noteColor = Theme.Color.statusError
+        // The user's own stop, not an error; running again it reads "setting up · …".
+        case .stopped(let stop) where !stop.isRunning:
+            content.note = "setup stopped"
+        default:
+            break
         }
         return content
     }
@@ -492,6 +500,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
 
     private func makeCreatingRow(_ id: UUID) -> WorkspaceRowView {
         let row = WorkspaceRowView()
+        row.onStopSetup = { [weak self] in self?.project?.stopSetup(ofCreating: id) }
         creatingRows[id] = row
         addSubview(row)
         return row
@@ -529,6 +538,10 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         row.onMenu = { [weak self] point in
             guard let self, let workspace = Self.workspace(at: path, in: self.project) else { return }
             self.showMenu(for: workspace, at: point)
+        }
+        row.onStopSetup = { [weak self] in
+            guard let project = self?.project else { return }
+            Task { await project.stopSetup(at: path) }
         }
         rows[path] = row
         addSubview(row)
@@ -737,8 +750,21 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         guard let window, let project else { return }
         let hooks = self.hooks
         let mergeInto = project.mergeTarget(of: workspace).name
+        let path = workspace.path
+        let stopSetup: [MenuEntry] =
+            project.runningSetup(at: path) == nil
+            ? []
+            : [
+                .item(
+                    MenuItem("Stop setup", icon: .close) { [weak project] in
+                        guard let project else { return }
+                        Task { await project.stopSetup(at: path) }
+                    }
+                ),
+                .divider,
+            ]
         let entries: [MenuEntry] =
-            [
+            stopSetup + [
                 .item(
                     MenuItem("Open tab", icon: .terminal) { [weak project, weak workspace] in
                         guard let workspace else { return }

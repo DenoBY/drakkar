@@ -40,6 +40,7 @@ enum Scenarios {
         ("linked-finish", LinkedFinishScenario.scenario),
         ("teardown-at-purge", TeardownAtPurgeScenario.scenario),
         ("setup-skip", SetupSkipScenario.scenario),
+        ("setup-stop", SetupStopScenario.scenario),
         ("new-workspace-links", NewWorkspaceLinksScenario.scenario),
         ("merged-child-agent-files", MergedChildScenario.scenario),
         ("merge-safety", MergeSafetyScenario.scenario),

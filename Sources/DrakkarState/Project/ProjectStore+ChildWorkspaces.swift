@@ -115,6 +115,8 @@ package enum ChildWorkspaceStage: Sendable, Hashable {
     case waitingForSetupApproval
     /// The setup failed; a shell waits in place of the agent.
     case setupFailed
+    /// The user stopped the setup; a shell waits in place of the agent.
+    case setupStopped
 }
 
 /// A child workspace that was made.
@@ -533,8 +535,11 @@ extension ProjectStore {
     /// Where the agent of a workspace made with a task is: waiting for the setup, stopped by it, or running.
     package func agentStage(of workspace: WorkspaceModel) -> ChildWorkspaceStage {
         if waitsForApproval(workspace.path) { return .waitingForSetupApproval }
-        if case .failed = setupStatus(at: workspace.path) { return .setupFailed }
-        return .agentStarted
+        switch setupStatus(at: workspace.path) {
+        case .failed: return .setupFailed
+        case .stopped: return .setupStopped
+        default: return .agentStarted
+        }
     }
 
     /// The open project, other than this one, named `name`.

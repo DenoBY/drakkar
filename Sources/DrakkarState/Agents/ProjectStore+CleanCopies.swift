@@ -189,7 +189,7 @@ extension ProjectStore {
                 return "locked by claude"
             case .foreignLock(let text):
                 return text.isEmpty ? "locked" : "locked: \(text)"
-            case .process, .drakkarTab, .claudeLock(alive: false):
+            case .process, .drakkarTab, .claudeLock(alive: false), .setup:
                 continue
             }
         }

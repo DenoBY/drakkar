@@ -116,7 +116,8 @@ package struct GitWorktreeManager: WorktreeManager {
             in: project,
             agentFilesBase: options.parent,
             preferences: preferences,
-            progress: reports.progress
+            progress: reports.progress,
+            setupStarted: reports.setupStarted
         )
     }
 
@@ -224,6 +225,7 @@ package struct GitWorktreeManager: WorktreeManager {
     ///
     /// The workspace exists by then: failures go into the result, never into a throw. Setup sees the
     /// name `workspace` carries, a linked member's the link's, the `linked` other members and `ports`.
+    /// Cancelled once `setupStarted` was called, only the setup stops: it ends as `.cancelled`.
     func prepare(
         _ workspace: Workspace,
         ports: PortBlock?,
@@ -231,7 +233,8 @@ package struct GitWorktreeManager: WorktreeManager {
         in project: URL,
         agentFilesBase: URL? = nil,
         preferences: ProjectPreferences,
-        progress: (@Sendable (CopyProgress) -> Void)?
+        progress: (@Sendable (CopyProgress) -> Void)?,
+        setupStarted: (@Sendable (String) -> Void)? = nil
     ) async -> CreatedWorkspace {
         var created = CreatedWorkspace(workspace: workspace, ports: ports)
         let settings = ProjectWorkspaceSettings.read(project: project, preferences: preferences)
@@ -261,11 +264,13 @@ package struct GitWorktreeManager: WorktreeManager {
             created.failedCopies += failures
         }
         if let command = settings.setup {
+            var place = CommandPlace(workspace: workspace.path, project: project, use: .setup)
+            if let setupStarted { place.starting = { setupStarted(command) } }
             let ran = await run(
                 command,
                 settings: settings,
                 preferences: preferences,
-                in: CommandPlace(workspace: workspace.path, project: project, use: .setup),
+                in: place,
                 environment: Self.scriptEnvironment(name: workspace.name, linked: linked, ports: ports)
             )
             created.setup = ran.outcome
@@ -399,6 +404,7 @@ package struct GitWorktreeManager: WorktreeManager {
         if let refusal = ready.refusal {
             return (refusal, ready.setAside)
         }
+        place.starting?()
         return (await launch(command, in: place.workspace, environment: environment), ready.setAside)
     }
 
@@ -441,7 +447,7 @@ package struct GitWorktreeManager: WorktreeManager {
         // A script file, not `-c`: Foundation would hand the shell `й` decomposed.
         request.script = command
         // Its servers and watchers go with it, not only the shell.
-        request.stopsProcessGroup = limit != nil
+        request.stopsProcessGroup = true
         return await Self.outcome(of: request, runner: runner)
     }
 
@@ -473,10 +479,21 @@ package struct GitWorktreeManager: WorktreeManager {
     }
 
     private static func outcome(of request: ProcessRequest, runner: any ProcessRunner) async -> SetupOutcome {
+        var (stdout, stderr) = (CommandOutputTail(), CommandOutputTail())
+        var status: Int32 = -1
         do {
-            return .finished(try await runner.run(request))
+            for try await event in runner.stream(request) {
+                switch event {
+                case .stdout(let data): stdout.append(data)
+                case .stderr(let data): stderr.append(data)
+                case .exited(let exit): status = exit
+                }
+            }
+            // A cancelled stream ends without an error; what it printed so far stays for Show output.
+            try Task.checkCancellation()
+            return .finished(ProcessResult(status: status, stdout: stdout.kept, stderr: stderr.kept))
         } catch is CancellationError {
-            return .cancelled
+            return .cancelled(output: stdout.kept.lossyUTF8 + stderr.kept.lossyUTF8)
         } catch ProcessError.timedOut {
             return .timedOut
         } catch let ProcessError.launchFailed(_, reason) {

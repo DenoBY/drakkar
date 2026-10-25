@@ -29,8 +29,8 @@ struct SetupStripActions {
     var dontShowAgain: () -> Void
 }
 
-/// The strip under a workspace's first pane after its setup was skipped or failed, or while `.env` points
-/// at main's database.
+/// The strip under a workspace's first pane after its setup was skipped, failed or stopped, or while
+/// `.env` points at main's database.
 final class SetupStrip: Surface {
     static let height = SetupStripMetrics.height
 
@@ -57,7 +57,7 @@ final class SetupStrip: Surface {
         runSkipped.onPress = { [weak self] in self?.actions?.runSkipped() }
         close.onPress = { [weak self] in self?.actions?.dismiss() }
         showOutput.onPress = { [weak self] in
-            guard let self, case .failed(let failure) = self.status else { return }
+            guard let self, let failure = self.status.flatMap(Self.failure(in:)) else { return }
             self.actions?.showOutput(failure)
         }
         edit.onPress = { [weak self] in self?.actions?.editSettings() }
@@ -97,29 +97,40 @@ final class SetupStrip: Surface {
             meta.stringValue = WorkspaceConfig.relativePath
             detail.stringValue = skipped.isRunning ? "running…" : "\(skipped.summary) did not run."
             runSkipped.isEnabled = !skipped.isRunning
-        case .failed(let failure):
-            title.stringValue = "Setup failed"
+        case .failed(let failure), .stopped(let failure):
             let time = failure.date.formatted(date: .omitted, time: .shortened)
-            meta.stringValue = failure.code.map { "(code \($0)) · \(time)" } ?? "(did not start) · \(time)"
+            if case .stopped = status {
+                title.stringValue = "Setup stopped"
+                meta.stringValue = time
+            } else {
+                title.stringValue = "Setup failed"
+                meta.stringValue = failure.code.map { "(code \($0)) · \(time)" } ?? "(did not start) · \(time)"
+            }
             detail.stringValue =
                 failure.isRunning
                 ? "running again…" : failure.agentRuns ? "claude runs without it." : "claude was not started."
             startAnyway.isHidden = failure.agentRuns
             [runAgain, startAnyway, showOutput].forEach { $0.isEnabled = !failure.isRunning }
         }
-        let skipped =
-            switch status {
-            case .failed: false
-            default: true
-            }
-        sign.isHidden = !skipped
+        let skipped = Self.failure(in: status) == nil
+        // A stop is the user's own doing, not an error: the warning sign, as after a skip.
+        let isFailed = if case .failed = status { true } else { false }
+        sign.isHidden = isFailed
         runSkipped.isHidden = !skipped || isWarning
         close.isHidden = !skipped
-        dot.isHidden = skipped
+        dot.isHidden = !isFailed
         [askClaude, dontShow].forEach { $0.isHidden = !isWarning }
         [showOutput, edit, runAgain].forEach { $0.isHidden = skipped }
         if skipped { startAnyway.isHidden = true }
         needsLayout = true
+    }
+
+    /// The setup a Setup failed or Setup stopped strip shows, `nil` for the other strips.
+    private static func failure(in status: WorkspaceSetupStatus) -> SetupFailure? {
+        switch status {
+        case .failed(let failure), .stopped(let failure): failure
+        default: nil
+        }
     }
 
     override func layout() {
