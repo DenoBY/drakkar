@@ -6,6 +6,8 @@ import Foundation
 /// first prompt, cwd and start time are near the start; Claude Code re-appends the titles near
 /// the end, next to the last branch and time. Only the message count needs the whole file, and
 /// `MessageCounter` gets it without decoding JSON.
+///
+/// Summaries outlive the launch in the session index (`SessionIndexFile`), until the app's build changes.
 package enum SessionSummaryReader {
     /// Bytes to read from the start of a transcript.
     package static let headBytes = 64 * 1024
@@ -106,6 +108,21 @@ package struct MessageCounter: Sendable {
     private static let assistant = Data(#""type":"assistant""#.utf8)
 
     package init() {}
+
+    /// Creates a counter that resumes where another one stopped.
+    ///
+    /// - Parameters:
+    ///   - count: Records counted in the earlier bytes.
+    ///   - pendingLine: The start of a line the earlier bytes cut, from ``pendingLine``.
+    package init(count: Int, pendingLine: Data) {
+        self.count = count
+        splitter = JSONLineSplitter(pending: pendingLine)
+    }
+
+    /// The start of the last line, not counted until it ends or ``finish()`` runs.
+    package var pendingLine: Data {
+        splitter.pending
+    }
 
     /// Counts the records of a whole transcript.
     package static func count(in data: Data) -> Int {

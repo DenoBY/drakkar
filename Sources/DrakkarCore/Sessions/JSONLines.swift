@@ -4,9 +4,15 @@ import Foundation
 ///
 /// Lines end at `\n` only: U+2028 and other separators can appear inside JSON strings.
 package struct JSONLineSplitter: Sendable {
-    private var pending = Data()
+    /// Bytes after the last `\n`: the start of a line still being written.
+    package private(set) var pending = Data()
 
     package init() {}
+
+    /// Creates a splitter that resumes with `pending`, the start of a line from earlier bytes.
+    package init(pending: Data) {
+        self.pending = pending
+    }
 
     /// Appends `chunk` and returns the lines it completes, without their `\n`.
     package mutating func append(_ chunk: Data) -> [Data] {

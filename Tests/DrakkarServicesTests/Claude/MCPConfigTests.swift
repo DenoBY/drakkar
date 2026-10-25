@@ -36,4 +36,20 @@ struct MCPConfigTests {
         let attributes = try FileManager.default.attributesOfItem(atPath: file.path(percentEncoded: false))
         #expect((attributes[.posixPermissions] as? NSNumber)?.intValue == 0o600)
     }
+
+    @Test("A file others could read is replaced by an owner-only one, with nothing left beside it")
+    func replacesReadableFile() throws {
+        let folder = try TempFolder()
+        let old = try folder.write("{}", to: "claude-mcp.json")
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: old.path(percentEncoded: false))
+        let file = try MCPConfig.write(for: try endpoint(), in: AppSupportFolder(url: folder.url))
+        #expect(try Data(contentsOf: file) == MCPConfig.json(for: try endpoint()))
+        let attributes = try FileManager.default.attributesOfItem(atPath: file.path(percentEncoded: false))
+        #expect((attributes[.posixPermissions] as? NSNumber)?.intValue == 0o600)
+        #expect(
+            try FileManager.default.contentsOfDirectory(atPath: folder.url.path(percentEncoded: false)) == [
+                file.lastPathComponent
+            ]
+        )
+    }
 }

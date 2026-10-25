@@ -58,6 +58,30 @@ enum JSONFile {
         }
     }
 
+    /// Replaces `url` with `data` in one step, the file having `permissions` from its creation on.
+    ///
+    /// The data goes to a temporary file created with `permissions` next to `url`, which `rename(2)`
+    /// then puts in its place: `replaceItemAt` would give it the permissions of the file it replaces.
+    static func write(_ data: Data, to url: URL, permissions: mode_t) throws(PersistenceError) {
+        let folder = url.deletingLastPathComponent()
+        let temporary = folder.appending(path: ".\(url.lastPathComponent).\(UUID().uuidString).tmp")
+        let path = temporary.path(percentEncoded: false)
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let descriptor = open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, permissions)
+            guard descriptor >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+            let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+            try handle.write(contentsOf: data)
+            try handle.close()
+            guard rename(path, url.path(percentEncoded: false)) == 0 else {
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
+        } catch {
+            try? FileManager.default.removeItem(at: temporary)
+            throw .writeFailed(path: url.path(percentEncoded: false), reason: error.localizedDescription)
+        }
+    }
+
     /// Moves a file that cannot be read to `<name>.broken.<extension>` next to it, replacing an
     /// older one, so a save does not erase what may still be fixed by hand.
     ///
