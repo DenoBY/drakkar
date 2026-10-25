@@ -354,7 +354,9 @@ enum WorkspaceScenario {
                 "“missing · folder not found” on the row",
                 got: texts.joined(separator: ", ")
             )
-            let links = UIProbe.subtree(row).compactMap { $0 as? ChromeButton }.map(\.title)
+            // The row keeps its hidden Stop setup ×: only what shows counts.
+            let links = UIProbe.subtree(row).compactMap { $0 as? ChromeButton }
+                .filter { !$0.isHiddenOrHasHiddenAncestor }.map(\.title)
             try ScenarioCheckFailure.requireEqual(links, ["Forget", "Show where it was"], "the links in the block")
             let nameX = try s.found(nameLabel(name, in: row), "the name on the row").frame.minX
             let forget = try s.ui.button("Forget", in: window, inside: row)
