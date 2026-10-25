@@ -373,7 +373,9 @@ struct WorkspaceSettingsReadToolTests {
         #expect(title == "\(workspace.name) not deleted: it changed")
     }
 
-    @Test("Delete during a setup names it in the dialog, stops it first and deletes; the agent hears the user stopped it")
+    @Test(
+        "Delete during a setup names it in the dialog, stops it first and deletes; the agent hears the user stopped it"
+    )
     func deleteStopsSetup() async throws {
         let fixture = try await fixture()
         setUp(fixture, setup: "echo ok")

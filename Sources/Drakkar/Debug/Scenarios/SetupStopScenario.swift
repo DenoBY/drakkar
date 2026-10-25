@@ -94,6 +94,9 @@ enum SetupStopScenario {
                 "Stop setup first in the full menu",
                 got: titles.joined(separator: ", ")
             )
+            // The rows come into sight only on the menu's next layout pass: until then the next step
+            // would find nothing to click.
+            _ = try s.ui.menuItem("Stop setup", in: window)
         }
         await s.shot("row-menu", of: window)
 

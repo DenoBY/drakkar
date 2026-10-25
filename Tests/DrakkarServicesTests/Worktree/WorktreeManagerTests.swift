@@ -827,7 +827,13 @@ struct WorktreeManagerTests {
         let running = GitWorktreeManager(git: TempRepository.client, runner: runner, shell: "/bin/sh")
         let (url, layout, preferences) = (project.url, project.layout, project.preferences)
         let task = Task {
-            try await running.create(WorkspaceOptions(), in: url, layout: layout, preferences: preferences, progress: nil)
+            try await running.create(
+                WorkspaceOptions(),
+                in: url,
+                layout: layout,
+                preferences: preferences,
+                progress: nil
+            )
         }
         for _ in 0..<600 where !runner.started.withLock({ $0 }) {
             try await Task.sleep(for: .milliseconds(10))
