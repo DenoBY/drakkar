@@ -122,24 +122,19 @@ extension ProjectStore {
             )
             return
         }
-        markFullSetupRunning(at: path, command: command)
+        guard markFullSetupRunning(at: path) else { return }
         await runFullSetup(in: path, asksApproval: true)
     }
 
-    /// Starts the full setup for `run_workspace_setup`; the caller checked that it may run and that the
-    /// user allowed it.
+    /// Starts the full setup for `run_workspace_setup`; the caller checked that the user allowed it.
     ///
     /// The workspace counts as running it (``runsCommand(at:)``) as soon as this returns. Should the
     /// scripts of `.drakkar/` change between the check and the run, nothing runs and nothing is asked.
     ///
-    /// - Returns: The full setup's task, whose value is the run, `nil` when the project has none or the
-    ///   workspace went meanwhile.
+    /// - Returns: The full setup's task, whose value is the run, `nil` when the project has none or it may
+    ///   not run there now (``fullSetupBlock(at:)``).
     func startFullSetup(in path: URL) -> Task<WorkspaceCommandRun?, Never> {
-        let key = PathKey.normalized(path)
-        guard workspaces.contains(where: { PathKey.normalized($0.path) == key }),
-            let command = workspaceSettings().fullSetup
-        else { return Task { nil } }
-        markFullSetupRunning(at: path, command: command)
+        guard markFullSetupRunning(at: path) else { return Task { nil } }
         // Unstructured: the full setup must outlive the MCP request when it takes longer than the answer may wait.
         return Task { await runFullSetup(in: path, asksApproval: false) }
     }
@@ -226,9 +221,20 @@ extension ProjectStore {
         }
     }
 
-    /// Shows the full setup running on the row, and on the Full setup failed or stopped strip if one is shown.
-    private func markFullSetupRunning(at path: URL, command: String) {
-        runningFullSetups[PathKey.normalized(path)] = Self.firstCommand(of: command)
+    /// Shows the full setup running in the workspace at `path` when it may run there now, on the row and on
+    /// the Full setup failed or stopped strip if one is shown.
+    ///
+    /// Every start goes through here before it awaits anything: from then on a second start and a Delete
+    /// of the workspace are refused, and one refused here runs nothing.
+    ///
+    /// - Returns: False, with nothing shown, when the workspace is not listed, the project has no full
+    ///   setup or ``fullSetupBlock(at:)`` gives a reason.
+    func markFullSetupRunning(at path: URL) -> Bool {
+        let key = PathKey.normalized(path)
+        guard workspaces.contains(where: { PathKey.normalized($0.path) == key }), fullSetupBlock(at: path) == nil,
+            let command = workspaceSettings().fullSetup
+        else { return false }
+        runningFullSetups[key] = Self.firstCommand(of: command)
         switch setupStatus(at: path) {
         case .fullSetupFailed(var failure), .fullSetupStopped(var failure):
             failure.isRunning = true
@@ -236,6 +242,7 @@ extension ProjectStore {
         default:
             break
         }
+        return true
     }
 
     private func stopShowingFullSetupRunning(at path: URL) {

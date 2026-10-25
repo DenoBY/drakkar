@@ -97,16 +97,7 @@ struct FullSetupTests {
         let fixture = try await workspaceWithFullSetup()
         let (harness, project, workspace) = (fixture.harness, fixture.project, fixture.workspace)
         let path = workspace.path
-        project.updatePreferences { entry in
-            entry.fullSetupCommand = nil
-            entry.pendingCommands = PendingWorkspaceCommands(
-                by: .agent(.claude),
-                setup: nil,
-                teardown: nil,
-                fullSetup: "make full",
-                waiting: [.fullSetup]
-            )
-        }
+        askFirst(project)
         await project.runFullSetup(in: path)
         var question = try #require(project.setupApproval)
         #expect(question.runs == .fullSetup && !question.startsAgent)
@@ -127,6 +118,48 @@ struct FullSetupTests {
         #expect(harness.worktrees.fullSetupRuns.withLock { $0 } == [path])
         #expect(harness.worktrees.setupRuns.withLock { $0 }.isEmpty)
         #expect(harness.store.preferences(for: project.project.root).approvedCommands.contains(question.commands))
+    }
+
+    @Test("Run on Run this setup? starts no full setup in a workspace whose removal began while it asked")
+    func approvedWhileRemoved() async throws {
+        let fixture = try await workspaceWithFullSetup()
+        let (harness, project, workspace) = (fixture.harness, fixture.project, fixture.workspace)
+        let path = workspace.path
+        askFirst(project)
+        await project.runFullSetup(in: path)
+        let question = try #require(project.setupApproval)
+        // A full setup waiting for the answer does not hold a Delete back.
+        #expect(!project.runsCommand(at: path))
+        project.removingWorktrees.insert(PathKey.normalized(path))
+        await project.approveSetup(hash: question.hash)
+        #expect(harness.worktrees.fullSetupRuns.withLock { $0 }.isEmpty)
+        #expect(!project.runsFullSetup(at: path) && project.setupTasks.isEmpty)
+        #expect(project.setupApprovals.isEmpty)
+    }
+
+    @Test("Run on Run this setup? shows the full setup running at once; Run full setup and full: true start no second")
+    func approvedRunsOnce() async throws {
+        let fixture = try await workspaceWithFullSetup()
+        let (harness, project, workspace) = (fixture.harness, fixture.project, fixture.workspace)
+        let path = workspace.path
+        harness.worktrees.fullSetupRunsUntilStopped.withLock { $0 = "" }
+        askFirst(project)
+        await project.runFullSetup(in: path)
+        let question = try #require(project.setupApproval)
+        let run = Task { await project.approveSetup(hash: question.hash) }
+        // Checked as soon as Run is taken, before its task had a turn to start the full setup.
+        for _ in 0..<1000 where !project.setupApprovals.isEmpty { await Task.yield() }
+        #expect(project.setupApprovals.isEmpty)
+        #expect(project.runsFullSetup(at: path) && project.fullSetupBlock(at: path) == .running)
+        // A second full setup, were one to start, ends at once rather than holding the test.
+        harness.worktrees.fullSetupRunsUntilStopped.withLock { $0 = nil }
+        await project.runFullSetup(in: path)
+        #expect(await project.startFullSetup(in: path).value == nil)
+
+        await project.stopSetup(at: path)
+        await run.value
+        #expect(harness.worktrees.fullSetupRuns.withLock { $0 } == [path])
+        #expect(!project.runsFullSetup(at: path))
     }
 
     @Test("A full setup that needs approval when it runs asks again and is not taken for a skipped setup")
@@ -192,6 +225,20 @@ struct FullSetupTests {
         let harness: Harness
         let project: ProjectStore
         let workspace: WorkspaceModel
+    }
+
+    /// Makes the project's full setup `make full` from claude, waiting for "Run this setup?".
+    private func askFirst(_ project: ProjectStore) {
+        project.updatePreferences { entry in
+            entry.fullSetupCommand = nil
+            entry.pendingCommands = PendingWorkspaceCommands(
+                by: .agent(.claude),
+                setup: nil,
+                teardown: nil,
+                fullSetup: "make full",
+                waiting: [.fullSetup]
+            )
+        }
     }
 
     /// A project whose own full setup is `make full`, with one workspace whose claude runs.

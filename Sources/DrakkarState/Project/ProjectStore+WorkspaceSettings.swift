@@ -369,7 +369,7 @@ extension ProjectStore {
     ///
     /// The setup runs now in every workspace waiting on the question, side by side, and each one's
     /// agent starts once its setup passed; a workspace that asked with Run full setup runs its full
-    /// setup instead. The teardown of the same file may run from now on. An answer to a question no
+    /// setup instead, unless one may not run there now (``fullSetupBlock(at:)``). The teardown of the same file may run from now on. An answer to a question no
     /// longer pending approves nothing.
     ///
     /// - Parameter hash: ``SetupApproval/hash`` of the question answered.
@@ -383,6 +383,8 @@ extension ProjectStore {
         }
         await withTaskGroup(of: Void.self) { group in
             for waiter in pending.waiting {
+                // Marked before the task starts: a removal or a second run may have begun while the question waited.
+                if waiter.runs == .fullSetup, !markFullSetupRunning(at: waiter.workspace) { continue }
                 group.addTask { [self] in
                     if waiter.runs == .fullSetup {
                         await runFullSetup(in: waiter.workspace, asksApproval: true)
