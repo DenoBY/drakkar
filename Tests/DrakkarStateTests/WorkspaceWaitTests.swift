@@ -104,8 +104,10 @@ struct WorkspaceWaitTests {
         #expect(creator.pane.statusWord == "waiting · 1 workspace")
         #expect(creator.project.counts.waiting == 1)
         #expect(creator.project.unseenEvent(of: creator.tab) == nil)
-        // Closing it stops nothing: its child works in a tab of its own.
+        // Quit stops nothing of its own: its child works in a tab of its own. Closing its tab asks, as the
+        // child's report would miss it.
         #expect(!creator.tab.closingInterrupts)
+        #expect(creator.tab.isBusy)
         #expect(!creator.store.busyPlaces.contains { $0.name == creator.project.mainName })
 
         creator.send(.stop, session: "child-form", to: child)

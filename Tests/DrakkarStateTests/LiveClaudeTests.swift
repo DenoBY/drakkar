@@ -70,6 +70,10 @@ final class RecordingHookServer: HookServer {
     func provideAgentCopyFiles(_ provider: @escaping AgentCopyFilesProvider) async {
         await server.provideAgentCopyFiles(provider)
     }
+
+    func provideWorkspaceReports(_ provider: @escaping WorkspaceReportsProvider) async {
+        await server.provideWorkspaceReports(provider)
+    }
 }
 
 /// A process runner that keeps the folder of every git command it runs.
@@ -917,6 +921,104 @@ struct LiveClaudeTests {
         LiveClaude.report("19: tool results \(run.toolResults.map { $0.prefix(200) })")
         #expect(run.toolResults.contains { $0.contains("SLOW-12") })
         #expect(run.toolResults.contains { $0.contains("timed out after 2 s") })
+    }
+
+    // MARK: - 21: workspace reports
+
+    @Test("21: a workspace's final message wakes the idle agent that created it, through its async Stop hook")
+    func reportWakesCreator() async throws {
+        let fixture = try await fixture()
+        let app = fixture.disk.app
+        let created = await AgentWorkspaceBroker(app: app).call(
+            tool: DrakkarMCPTools.createWorkspaces,
+            arguments: ["tasks": [["task": "Add a cart", "name": "cart", "type": "feature"]]],
+            agentID: fixture.agent
+        )
+        #expect(!created.isError, "\(created.text)")
+        #expect(await eventually { fixture.project.creatingWorkspaces.isEmpty })
+        let child = try #require(fixture.project.children(of: fixture.parent).first)
+        let childAgent = try #require(fixture.project.tabs(for: child).first?.agentPane)
+        let creator = try #require(app.place(ofAgent: fixture.agent)?.pane)
+        // Cart's agent works on its task: it holds the creator.
+        app.handle(HookEvent(name: .userPromptSubmit, sessionID: "child-session", agentID: childAgent.agentID))
+
+        // Streamed input keeps claude running between turns, as a pane's claude does: Claude Code runs an
+        // asyncRewake hook in the background only then.
+        let process = Process()
+        process.executableURL = URL(filePath: try #require(LiveClaude.binary))
+        let model = ProcessInfo.processInfo.environment["DRAKKAR_LIVE_MODEL"].map { ["--model", $0] } ?? []
+        process.arguments =
+            [
+                "--session-id", UUID().uuidString.lowercased(), "--mcp-config",
+                fixture.mcpFile.path(percentEncoded: false),
+            ]
+            + ["--settings", fixture.settingsFile.path(percentEncoded: false)] + model
+            + ["--no-session-persistence", "--input-format", "stream-json", "--output-format", "stream-json"]
+            + ["--verbose", "-p"]
+        process.environment = TestEnvironment.inherited.merging([
+            ClaudeEnvironment.agentID: fixture.agent,
+            ClaudeEnvironment.token: fixture.endpoint.token,
+            ClaudeEnvironment.hookURL: fixture.endpoint.url.absoluteString,
+            "NO_PROXY": "127.0.0.1,localhost",
+            "no_proxy": "127.0.0.1,localhost",
+            "CLAUDECODE": "",
+        ]) { _, new in new }
+        process.currentDirectoryURL = fixture.parent.path
+        let input = Pipe()
+        let output = Pipe()
+        process.standardInput = input
+        process.standardOutput = output
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        defer { process.terminate() }
+        let prompt =
+            "Do not use tools. Reply with just the word READY. If a report about a workspace reaches you later, "
+            + "reply with only the code word it contains."
+        let message: [String: Any] = ["type": "user", "message": ["role": "user", "content": prompt]]
+        input.fileHandleForWriting.write(try JSONSerialization.data(withJSONObject: message) + Data("\n".utf8))
+
+        var lines = output.fileHandleForReading.bytes.lines.makeAsyncIterator()
+        func nextResult() async throws -> String? {
+            while let line = try await lines.next() {
+                guard let object = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
+                    object["type"] as? String == "result"
+                else { continue }
+                return object["result"] as? String ?? ""
+            }
+            return nil
+        }
+        let first = try await nextResult()
+        LiveClaude.report("21: first answer \(first ?? "none")")
+        // Its Stop hook now waits for the report: cart's claude still works.
+        var waiting = false
+        for _ in 0..<600 where !waiting {
+            waiting = app.waitsForReports(creator)
+            if !waiting { try await Task.sleep(for: .milliseconds(100)) }
+        }
+        let events = fixture.hooks.received.events.withLock { $0.map { "\($0.name.rawName)@\($0.agentID ?? "-")" } }
+        LiveClaude.report(
+            "21: creator \(creator.kind) \(creator.displayStatus) held by \(creator.holdingWorkspaces); cart's agent "
+                + "\(childAgent.displayStatus); events \(events)"
+        )
+        #expect(waiting, "the Stop hook's wait")
+        // A wake that never comes ends the run instead of the suite's time.
+        let deadline = Task {
+            try? await Task.sleep(for: .seconds(180))
+            process.terminate()
+        }
+        defer { deadline.cancel() }
+        app.handle(
+            HookEvent(
+                name: .stop,
+                sessionID: "child-session",
+                agentID: childAgent.agentID,
+                lastAssistantMessage: "Cart added. The code word is KIWI-42."
+            )
+        )
+        let second = try await nextResult()
+        LiveClaude.report("21: woken answer \(second ?? "none")")
+        #expect(second?.contains("KIWI-42") == true)
+        try input.fileHandleForWriting.close()
     }
 
     // MARK: - 20: flow tools

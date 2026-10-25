@@ -231,14 +231,30 @@ extension AppStore {
     ///
     /// A session (`SessionStart`) gets the Always rules of its project's flow; in a linked workspace
     /// both a session and a subagent (`SubagentStart`) get the other repositories of the task. The rules
-    /// stay out of subagents: a role has its own instructions.
+    /// stay out of subagents: a role has its own instructions. A session resumed, cleared or compacted
+    /// also gets the reports of the workspaces its agent created that it has not had yet
+    /// (``missedReports(for:session:source:)``).
     ///
+    /// - Parameters:
+    ///   - agentID: The pane.
+    ///   - event: `.sessionStart` or `.subagentStart`.
+    ///   - session: The session that starts, from the event.
+    ///   - source: Why the session starts, from the event.
     /// - Returns: `nil` when there is nothing to add.
-    func sessionStartContext(forAgent agentID: String, event: HookEvent.Name) async -> String? {
+    func sessionStartContext(
+        forAgent agentID: String,
+        event: HookEvent.Name,
+        session: String? = nil,
+        source: String? = nil
+    ) async -> String? {
         guard let place = place(ofAgent: agentID) else { return nil }
         let rules = event == .sessionStart ? flows.rulesContext(forProject: place.project.project.root) : nil
+        var reports: String?
+        if event == .sessionStart, let session {
+            reports = missedReports(for: place.pane, session: session, source: source)
+        }
         let linked = await linkedSessionContext(place)
-        let parts = [linked, rules].compactMap(\.self)
+        let parts = [linked, rules, reports].compactMap(\.self)
         return parts.isEmpty ? nil : parts.joined(separator: "\n\n")
     }
 

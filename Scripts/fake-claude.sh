@@ -12,12 +12,18 @@
 # tool to DRAKKAR_HOOK_URL, as claude's hook does, and prints `Edit allowed.`
 # or `Edit refused: <reason>`.
 #
+# A line `stop` runs the Stop command hook of the --settings file in the
+# background, as claude runs an async one, and prints `Woken: <its stderr>`
+# when it exits 2, as claude wakes the agent with it, or `Not woken.`.
+#
 # The scenarios look for these texts (FakeClaude in
 # Sources/Drakkar/Debug/Scenarios/Scenarios.swift); change both together.
 session=fake
+settings=
 previous=
 for argument in "$@"; do
     [ "$previous" = --session-id ] && session=$argument
+    [ "$previous" = --settings ] && settings=$argument
     previous=$argument
 done
 printf '\033[38;5;173m*\033[0m Fake claude is ready\n> '
@@ -37,6 +43,19 @@ while IFS= read -r line; do
         else
             printf 'Edit allowed.\n'
         fi
+        printf 'Fake claude: done.\n> '
+        ;;
+    stop)
+        command=$(/usr/bin/plutil -extract hooks.Stop.0.hooks.1.command raw -o - "$settings" 2>/dev/null)
+        (
+            woken=$(printf '{"hook_event_name":"Stop","session_id":"%s"}' "$session" |
+                /bin/sh -c "$command" 2>&1 >/dev/null)
+            if [ $? -eq 2 ]; then
+                printf '\nWoken: %s\n> ' "$woken"
+            else
+                printf '\nNot woken.\n> '
+            fi
+        ) &
         printf 'Fake claude: done.\n> '
         ;;
     "mcp "*)

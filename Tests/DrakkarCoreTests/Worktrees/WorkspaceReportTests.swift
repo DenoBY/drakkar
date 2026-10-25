@@ -1,0 +1,33 @@
+import Testing
+
+@testable import DrakkarCore
+
+@Suite("Workspace reports")
+struct WorkspaceReportTests {
+    @Test("Each outcome has its heading; reports go after the lead, a blank line apart")
+    func message() throws {
+        let done = WorkspaceReport(workspace: "cart", outcome: .done, text: "  Cart added.\n")
+        let failed = WorkspaceReport(workspace: "login-form", outcome: .error, text: "Error: rate_limit")
+        let setup = WorkspaceReport(workspace: "search", outcome: .setupFailed, text: "npm ERR! missing")
+        let silent = WorkspaceReport(workspace: "docs", outcome: .done, text: "\n")
+        #expect(done.message == "Workspace cart finished:\nCart added.")
+        #expect(failed.message == "Workspace login-form ended in error:\nError: rate_limit")
+        #expect(setup.message == "Workspace search's setup failed; its agent did not run:\nnpm ERR! missing")
+        #expect(silent.text == nil)
+        #expect(silent.message == "Workspace docs finished, with no final message.")
+        let text = try #require(WorkspaceReport.message([done, failed]))
+        #expect(
+            text == WorkspaceReport.lead + "\n\nWorkspace cart finished:\nCart added.\n\n"
+                + "Workspace login-form ended in error:\nError: rate_limit"
+        )
+        #expect(WorkspaceReport.message([]) == nil)
+    }
+
+    @Test("A long report is cut off with a note")
+    func cutOff() {
+        let report = WorkspaceReport(workspace: "cart", outcome: .done, text: String(repeating: "a", count: 30_000))
+        #expect(report.text?.hasPrefix(String(repeating: "a", count: WorkspaceReport.maxText)) == true)
+        #expect(report.text?.hasSuffix("\n[… cut off by Drakkar]") == true)
+        #expect(report.text?.count == WorkspaceReport.maxText + "\n[… cut off by Drakkar]".count)
+    }
+}

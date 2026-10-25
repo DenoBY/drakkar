@@ -7,18 +7,29 @@ import Foundation
 
 /// A claude that ends its turn while a workspace it created still works waits for it.
 ///
-/// After `create_workspaces` its row says `waiting · 1 workspace` with a blue ring, and no notice comes.
-/// A `/clear` of the creator moves the child's marker onto its new session, and the creator still waits.
-/// Once the child's claude is done, so is the creator: a ring on its row, still no "Finished" of its own.
-/// When the child's claude ends in error instead, the creator is an error: a red ring, no notice of its own.
+/// After `create_workspaces` its row says `waiting · 1 workspace` with a blue ring, and no notice comes;
+/// its `Stop` hook waits in the background for the child's report. A `/clear` of the creator moves the
+/// child's marker onto its new session, and the creator still waits. Once the child's claude is done, the
+/// creator's hook wakes it with the child's last message: it takes the report up as working, with no ring
+/// until that turn ends. Closing the waiting creator's tab asks with the close dialog, which names the workspace
+/// it waits for. When the child's claude ends in error instead, the creator is an error: a red ring, no
+/// notice of its own; its next `Stop` gets the error report at once, and `workspace_status` shows it as
+/// `result`.
 ///
-/// The stand-in claude makes the call itself (`mcp <tool> <arguments>` in `Scripts/fake-claude.sh`); its
-/// agents' events are sent as the hook server hands them over.
+/// The stand-in claude makes the call itself (`mcp <tool> <arguments>` in `Scripts/fake-claude.sh`) and
+/// runs Drakkar's `Stop` command hook (`stop`); its agents' events are sent as the hook server hands them
+/// over.
 enum WorkspaceWaitScenario {
     static let scenario = Scenario(
         block: .mcp,
         covers: ScenarioPaths(
             "Sources/DrakkarState/Agents/AppStore+WorkspaceHolds.swift",
+            "Sources/DrakkarState/Agents/AppStore+WorkspaceReports.swift",
+            "Sources/DrakkarState/Agents/AgentWorkspaceBroker+List.swift",
+            "Sources/DrakkarServices/Claude/HookSettings.swift",
+            "Sources/DrakkarServices/Claude/HookServer.swift",
+            "Sources/DrakkarUI/Dialogs/ProjectDialogs.swift",
+            "Scripts/fake-claude.sh",
             "Sources/DrakkarState/Agents/AgentWorkspaceBroker+Create.swift",
             "Sources/DrakkarState/Agents/CreationCall.swift",
             "Sources/DrakkarState/Project/ProjectStore+ChildWorkspaces.swift",
@@ -29,10 +40,15 @@ enum WorkspaceWaitScenario {
         ).adding(Scenarios.tabs, Scenarios.newWorkspace),
         summary:
             "claude in a workspace calls create_workspaces for cart and ends its turn while cart's claude works: "
-            + "its row says waiting · 1 workspace, no notice; the creator's /clear moves cart's marker onto its new "
-            + "session and it still says waiting · 1 workspace; cart's claude finishes — the creator is done with a "
-            + "ring on its row and no Finished of its own; next turn cart's claude fails (StopFailure) — the creator "
-            + "says error with a ring and no notice of its own"
+            + "its Stop hook waits for cart's report, its row says waiting · 1 workspace, no notice; the creator's "
+            + "/clear moves cart's marker onto its new session and it still says waiting · 1 workspace, its hook "
+            + "still waiting; cart's claude finishes — its hook wakes the creator with Workspace cart finished and "
+            + "cart's last message, the wake turns it working with no ring, and the end of that turn is done with a "
+            + "ring; next turn Close tab "
+            + "on the waiting creator asks: claude is waiting for 1 workspace (cart), Reports of its workspaces "
+            + "still reach it; Cancel; cart's claude fails (StopFailure) — the creator says error with a ring and no "
+            + "notice of its own; its next Stop hook wakes it at once with Workspace cart ended in error, and "
+            + "workspace_status shows the report as result"
     ) { s in
         let repo = try await s.prepare("Make the repository shop on main") {
             try await s.disk.makeGitRepository("shop")
@@ -72,6 +88,15 @@ enum WorkspaceWaitScenario {
         let cart = try s.found(child, "the child workspace cart")
         let (cartTab, cartAgent) = try s.found(made, "cart's tab and claude")
 
+        try await s.step("claude's turn ends: its Stop hook waits in the background for cart's report") {
+            try s.requireTyping(into: creator, in: window)
+            s.user.type("stop\n", in: window)
+        } expect: {
+            try s.check(s.app.store.waitsForReports(creator), "the creator's hook waiting", got: "not waiting")
+            let screen = try s.ui.screen(of: creator)
+            try s.check(!screen.contains(FakeClaude.notWoken), "the hook still running", got: "it ended: \(screen)")
+        }
+
         try await s.step("Click cart's tab in the tab strip") {
             try s.user.press(try AgentStatusScenario.stripTab(cartTab, of: project, in: window, s: s))
         } expect: {
@@ -108,6 +133,7 @@ enum WorkspaceWaitScenario {
             let marker = WorktreeMarkerStore.read(gitdir: URL(filePath: gitDir, directoryHint: .isDirectory))
             try ScenarioCheckFailure.requireEqual(marker?.sessionID, cleared, "the session in cart's marker")
             try ScenarioCheckFailure.requireEqual(marker?.paneID, creator.agentID, "the pane in cart's marker")
+            try s.check(s.app.store.waitsForReports(creator), "the creator's hook still waiting", got: "it ended")
             _ = try s.ui.label("waiting · 1 workspace", in: window)
             try ScenarioCheckFailure.requireEqual(
                 creator.displayStatus,
@@ -116,25 +142,65 @@ enum WorkspaceWaitScenario {
             )
         }
 
-        try await s.prepare("The user still looks at the window; cart's claude finishes its task (Stop)") {
+        try await s.prepare(
+            "The user still looks at the window; Claude Code takes its time to wake claude; cart's claude finishes "
+                + "its task (Stop)"
+        ) {
             AgentStatusScenario.look(at: project, s: s)
-            send(.stop, from: cartAgent, s: s)
+            // Longer than the steps below: until the wake prompt is sent, nothing else ends the creator's wait.
+            s.app.store.agentWakeGrace = .seconds(120)
+            send(.stop, from: cartAgent, message: "Cart added; 12 tests pass.", s: s)
+        }
+        try await s.step("Look at the creator's terminal") {
+        } expect: {
+            let screen = try s.ui.screen(of: creator)
+            try s.check(
+                screen.contains(FakeClaude.woken + "Drakkar:")
+                    && screen.contains("Workspace cart finished:") && screen.contains("Cart added; 12 tests pass."),
+                "the creator woken with cart's report",
+                got: screen
+            )
+            try s.check(!s.app.store.waitsForReports(creator), "the hook answered", got: "still waiting")
+            // cart no longer holds it, but the report is about to wake it: no done, no ring, no Finished.
+            _ = try s.ui.label("waiting · 1 workspace", in: window)
+            try ScenarioCheckFailure.requireEqual(
+                creator.displayStatus,
+                AgentStatus.waiting(agents: 0, workspaces: 1),
+                "the creator's status before the wake"
+            )
+            let unseen = project.unseenEvent(of: creatorTab)
+            try s.check(unseen == nil, "no ring before the wake", got: "\(String(describing: unseen))")
+            let own = s.app.store.notices.filter { $0.tabID == creatorTab.id }
+            try s.check(own.isEmpty, "no notice of the creator before the wake", got: "\(own.map(\.body))")
+        }
+        try await s.prepare("Claude Code wakes claude with the report (UserPromptSubmit of a task notification)") {
+            send(.userPromptSubmit, from: creator, prompt: wakePrompt, s: s)
         }
         try await s.step("Look at the creator's row") {
         } expect: {
-            try ScenarioCheckFailure.requireEqual(creator.displayStatus, AgentStatus.done, "the creator's status")
+            try ScenarioCheckFailure.requireEqual(creator.displayStatus, AgentStatus.working, "the creator's status")
+            try ScenarioCheckFailure.requireEqual(creator.holdingWorkspaces, 0, "workspaces holding the creator")
             try s.check(
                 s.ui.labels("waiting · 1 workspace", in: window).isEmpty,
                 "no waiting word",
                 got: "still there"
             )
+            let unseen = project.unseenEvent(of: creatorTab)
+            try s.check(unseen == nil, "no ring on the creator's row", got: "\(String(describing: unseen))")
+            let own = s.app.store.notices.filter { $0.tabID == creatorTab.id }
+            try s.check(own.isEmpty, "no notice of the creator", got: "\(own.map(\.body))")
+        }
+        try await s.prepare("claude ends the turn it took up the report in (Stop)") {
+            send(.stop, from: creator, s: s)
+        }
+        try await s.step("Look at the creator's row") {
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(creator.displayStatus, AgentStatus.done, "the creator's status")
             try ScenarioCheckFailure.requireEqual(
                 project.unseenEvent(of: creatorTab),
                 AgentStatus.done,
                 "the event of the creator's tab"
             )
-            let own = s.app.store.notices.filter { $0.tabID == creatorTab.id }
-            try s.check(own.isEmpty, "no notice of the creator", got: "\(own.map(\.body))")
         }
         await s.shot("done-after-workspace", of: window)
 
@@ -153,6 +219,7 @@ enum WorkspaceWaitScenario {
         } expect: {
             _ = try s.ui.label("waiting · 1 workspace", in: window)
         }
+        try await closeAsks(creatorTab, of: project, in: window, s: s)
         try await s.prepare("The user still looks at the window; cart's claude hits a rate limit (StopFailure)") {
             AgentStatusScenario.look(at: project, s: s)
             send(.stopFailure, from: cartAgent, error: "rate_limit", s: s)
@@ -175,10 +242,71 @@ enum WorkspaceWaitScenario {
             try s.check(own.isEmpty, "no notice of the creator", got: "\(own.map(\.body))")
         }
         await s.shot("error-after-workspace", of: window)
+
+        try await s.step("Click the creator's tab in the tab strip") {
+            try s.user.press(try AgentStatusScenario.stripTab(creatorTab, of: project, in: window, s: s))
+        } expect: {
+            try s.check(project.activeTab === creatorTab, "the creator's tab in front", got: "another tab")
+            try s.requireTyping(into: creator, in: window)
+        }
+        try await s.step("claude's next turn ends: its Stop hook gets cart's error report at once") {
+            s.user.type("stop\n", in: window)
+        } expect: {
+            let screen = try s.ui.screen(of: creator)
+            try s.check(
+                screen.contains("Workspace cart ended in error:") && screen.contains("Error: rate_limit"),
+                "the creator woken with cart's error report",
+                got: screen
+            )
+        }
+        try await s.step("claude calls workspace_status for cart") {
+            s.user.type(#"mcp \#(DrakkarMCPTools.workspaceStatus) {"workspace":"cart"}"# + "\n", in: window)
+        } expect: {
+            let screen = try s.ui.screen(of: creator)
+            try s.check(screen.contains(#""result":{"outcome":"error""#), "cart's report as result", got: screen)
+        }
     }
 
+    /// Asks to close the waiting creator's tab from its menu in the strip, checks the close dialog's words for
+    /// an agent that waits only for its workspaces, and cancels.
+    @MainActor
+    private static func closeAsks(_ tab: TabModel, of project: ProjectStore, in window: NSWindow, s: ScenarioContext)
+        async throws
+    {
+        try await s.step("Right-click the creator's tab in the tab strip") {
+            try s.user.rightClick(try AgentStatusScenario.stripTab(tab, of: project, in: window, s: s))
+        } expect: {
+            _ = try s.ui.menuItem("Close tab", in: window)
+        }
+        try await s.step("Click Close tab") {
+            try s.user.press(try s.ui.menuItem("Close tab", in: window))
+        } expect: {
+            let dialog = try s.ui.requireDialog("Close", in: window)
+            _ = try s.ui.label("claude is waiting for 1 workspace", in: window, inside: dialog)
+            _ = try s.ui.label("(cart)", in: window, inside: dialog)
+            let hint = UIProbe.subtree(dialog).compactMap { $0 as? NSTextField }.first {
+                $0.stringValue.hasSuffix("Reports of its workspaces still reach it.")
+            }
+            try s.check(hint != nil, "the hint that reports still reach it", got: s.ui.summary(of: window))
+            _ = try s.ui.button("Keep running in the background", in: window, inside: dialog)
+        }
+        await s.shot("close-waiting-creator", of: window)
+        try await s.step("Click Cancel") {
+            let dialog = try s.ui.requireDialog("Close", in: window)
+            try s.user.press(try s.ui.button("Cancel", in: window, inside: dialog))
+        } expect: {
+            try s.check(s.ui.dialog("Close", in: window) == nil, "the dialog closed", got: "still open")
+            try s.check(project.openTabs.contains { $0 === tab }, "the creator's tab open", got: "closed")
+        }
+    }
+
+    /// The prompt Claude Code wakes an agent with when its async `Stop` hook exits 2.
+    private static let wakePrompt =
+        "<task-notification>\n<summary>Stop hook feedback</summary>\n</task-notification>"
+
     /// Sends the hook event `name` from the claude of `pane`, as the hook server hands it over: on
-    /// `session`, the pane's own unless given, with the `source`, `reason` and `error` Claude Code gives.
+    /// `session`, the pane's own unless given, with the `source`, `reason`, `error`, last message and prompt
+    /// Claude Code gives.
     @MainActor
     private static func send(
         _ name: HookEvent.Name,
@@ -187,6 +315,8 @@ enum WorkspaceWaitScenario {
         source: String? = nil,
         reason: String? = nil,
         error: String? = nil,
+        message: String? = nil,
+        prompt: String? = nil,
         s: ScenarioContext
     ) {
         s.app.store.handle(
@@ -196,7 +326,9 @@ enum WorkspaceWaitScenario {
                 agentID: pane.agentID,
                 error: error,
                 source: source,
-                reason: reason
+                reason: reason,
+                prompt: prompt,
+                lastAssistantMessage: message
             )
         )
     }

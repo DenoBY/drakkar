@@ -61,7 +61,8 @@ final class AgentWorkspaceBroker: MCPToolHandler {
         }
         lines.append(
             "Drakkar's tools create workspaces, each with its own agent, when the user asks to split work or hand a "
-                + "task off, and show how each one gets on."
+                + "task off, and show how each one gets on. Once your turn ends, each workspace you created reports "
+                + "back by itself as its agent finishes: Drakkar wakes you with that agent's final message."
         )
         return lines.joined(separator: "\n")
     }

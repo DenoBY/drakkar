@@ -27,7 +27,7 @@ extension AgentWorkspaceBroker {
             listed += siblings.filter { $0 !== workspace }.map { ($0, .sibling) }
         }
         let entries = listed.map { model, relation in
-            var object = facts(of: model, in: project)
+            var object = facts(of: model, in: project, for: info)
             object["relation"] = .string(relation.rawValue)
             return LSPAny.object(object)
         }
@@ -52,7 +52,7 @@ extension AgentWorkspaceBroker {
             }
             return .error(Self.notFound(name, in: project))
         }
-        var object = facts(of: workspace, in: project)
+        var object = facts(of: workspace, in: project, for: info)
         let files = workspace.changedFiles == 1 ? "1 file" : "\(workspace.changedFiles) files"
         object["diff"] = .string("\(files), +\(workspace.additions) -\(workspace.deletions)")
         if case .failed(let failure) = project.setupStatus(at: workspace.path) {
@@ -84,8 +84,10 @@ extension AgentWorkspaceBroker {
     }
 
     /// What the models know of a workspace: branch, task, who made it, its agent, commits, changes,
-    /// setup and whether it is merged.
-    private func facts(of workspace: WorkspaceModel, in project: ProjectStore) -> [String: LSPAny] {
+    /// setup, whether it is merged and, once its work ended, its agent's last report; shown to the agent
+    /// that created the workspace, the report counts as given to it.
+    private func facts(of workspace: WorkspaceModel, in project: ProjectStore, for info: AgentInfo) -> [String: LSPAny]
+    {
         var object: [String: LSPAny] = [
             "workspace": .string(project.toolName(of: workspace)),
             "path": .string(WorkspaceEnvironment.path(of: workspace.path)),
@@ -97,6 +99,9 @@ extension AgentWorkspaceBroker {
         if let branch = workspace.branch { object["branch"] = .string(branch) }
         if let task = workspace.task { object["task"] = .string(task) }
         if let ports = workspace.ports { object["ports"] = .string(ports.label) }
+        if let report = app?.readReport(of: workspace, in: project, by: info.pane) {
+            object["result"] = ["outcome": .string(report.outcome.rawValue), "report": .string(report.text ?? "")]
+        }
         if !workspace.isMain, let ahead = workspace.commitsAhead { object["commits_ahead"] = .number(Double(ahead)) }
         if let uncommitted = workspace.isMain ? project.uncommittedCount : workspace.uncommittedCount {
             object["uncommitted_files"] = .number(Double(uncommitted))
@@ -144,7 +149,7 @@ extension AgentWorkspaceBroker {
     }
 
     /// The end of a setup's output, enough to see why it failed.
-    private static func lastLines(of output: String) -> String {
+    static func lastLines(of output: String) -> String {
         output.split(separator: "\n", omittingEmptySubsequences: false).suffix(20).joined(separator: "\n")
     }
 }

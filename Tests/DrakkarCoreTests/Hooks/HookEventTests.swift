@@ -56,6 +56,19 @@ struct HookEventTests {
         #expect(subagent.subagentID == "def456")
     }
 
+    @Test("Stop and StopFailure carry the agent's last message of the turn (claude 2.1.310)")
+    func lastAssistantMessage() throws {
+        let stop = try event(
+            "Stop",
+            #""stop_hook_active":false,"last_assistant_message":"Cart added.\n\nAll 12 tests pass.","background_tasks":[]"#
+        )
+        #expect(stop.lastAssistantMessage == "Cart added.\n\nAll 12 tests pass.")
+        let failure = try event("StopFailure", #""error":"rate_limit","last_assistant_message":"Half done.""#)
+        #expect(failure.lastAssistantMessage == "Half done.")
+        #expect(try event("Stop", #""stop_hook_active":false"#).lastAssistantMessage == nil)
+        #expect(try event("Stop", #""last_assistant_message":{"text":"x"}"#).lastAssistantMessage == nil)
+    }
+
     @Test(
         "Maps events to the agent status",
         arguments: [

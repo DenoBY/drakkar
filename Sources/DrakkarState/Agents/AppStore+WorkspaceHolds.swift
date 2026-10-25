@@ -21,6 +21,33 @@ struct WorkspaceHolds {
         var count = 0
         var holding: Set<String> = []
         var failed: Set<String> = []
+        /// The names of the children that hold it, as Drakkar's tools give them.
+        var names: [String] = []
+    }
+
+    /// One child workspace an agent created, whether or not that agent's pane is open.
+    struct ChildState {
+        /// The key of its folder name under its project's root.
+        let key: String
+        /// Its name as Drakkar's tools give it.
+        let name: String
+        let project: ProjectStore
+        /// `nil` while it is being created.
+        let workspace: WorkspaceModel?
+        /// True while it is made ready or a claude in its tabs is busy: while it would hold its agent.
+        let isBusy: Bool
+        /// True when its setup failed or its claude ended in failure.
+        let failed: Bool
+        let setupFailed: Bool
+        /// The claude panes of its tabs.
+        let agents: [PaneModel]
+    }
+
+    /// What one count reads: each agent's children by its pane's id, an agent without children left out,
+    /// and every child of an agent.
+    struct Reading {
+        var agents: [UUID: Agent] = [:]
+        var children: [ChildState] = []
     }
 
     /// One child workspace of an agent.
@@ -28,6 +55,11 @@ struct WorkspaceHolds {
         /// Its folder name, and its link's name, under its project's root: the same as its "creating…" entry
         /// had once named, so a child whose setup failed as it was created matches the entry that held.
         let keys: Set<String>
+        /// The key of its folder name, which names it among the keys.
+        let key: String
+        let name: String
+        let project: ProjectStore
+        let workspace: WorkspaceModel?
         /// True while it is created, its setup runs or waits for "Run this setup?".
         let isPreparing: Bool
         let setupFailed: Bool
@@ -37,25 +69,67 @@ struct WorkspaceHolds {
 
     /// The children of each agent, by its pane's id.
     private var children: [UUID: [Child]] = [:]
+    /// Every child, whether its agent's pane is open or not.
+    private var all: [Child] = []
     /// The children that hold each agent, by its pane's id, as counted so far.
     private var counted: [UUID: [Child]] = [:]
     /// Agents being counted: a child that names its own ancestor does not hold it twice over.
     private var counting: Set<UUID> = []
 
-    /// Reads the children of each agent of `projects`, the projects open in Drakkar, by its pane's id; an
-    /// agent without children is left out.
-    static func agents(in projects: [ProjectStore]) -> [UUID: Agent] {
+    /// Reads the children of each agent of `projects`, the projects open in Drakkar, by its pane's id, and
+    /// every child an agent created there, whose end makes its report (``AppStore/takeReports(of:)``).
+    static func read(in projects: [ProjectStore]) -> Reading {
         var holds = WorkspaceHolds(projects: projects)
-        var agents: [UUID: Agent] = [:]
+        var reading = Reading()
         for id in holds.children.keys {
             let holding = holds.holding(id)
-            agents[id] = Agent(
+            reading.agents[id] = Agent(
                 count: holding.count,
                 holding: Set(holding.flatMap(\.keys)),
-                failed: holds.failed(of: id)
+                failed: holds.failed(of: id),
+                names: holding.map(\.name)
             )
         }
-        return agents
+        for child in holds.all {
+            let isBusy = child.isPreparing || child.agents.contains { holds.isBusy($0) }
+            let failed = child.setupFailed || child.agents.contains { holds.endedInFailure($0) }
+            reading.children.append(
+                ChildState(
+                    key: child.key,
+                    name: child.name,
+                    project: child.project,
+                    workspace: child.workspace,
+                    isBusy: isBusy,
+                    failed: failed,
+                    setupFailed: child.setupFailed,
+                    agents: child.agents
+                )
+            )
+        }
+        return reading
+    }
+
+    /// The key of the child named `folder` under `root`, a normalized project root.
+    static func key(root: String, folder: String) -> String {
+        "\(root)/\(folder)"
+    }
+
+    /// The open agent pane that `requester` names: the pane with its pane id, else the one on its session.
+    ///
+    /// - Parameters:
+    ///   - requester: What a child's marker says of the agent that asked for it.
+    ///   - agents: The open claude panes.
+    ///   - starting: A pane starting on a session the panes may not show yet, with that session.
+    /// - Returns: `nil` when no open pane is that agent.
+    static func pane(
+        of requester: AgentRequester,
+        among agents: [PaneModel],
+        starting: (pane: PaneModel, session: String)? = nil
+    ) -> PaneModel? {
+        if let id = requester.pane, let pane = agents.first(where: { $0.agentID == id }) { return pane }
+        guard let session = requester.session else { return nil }
+        if let starting, starting.session == session { return starting.pane }
+        return agents.first { $0.sessionID == session }
     }
 
     /// Reads the children of the agents in `projects`.
@@ -63,6 +137,8 @@ struct WorkspaceHolds {
         let agents = projects.flatMap(\.tabs).flatMap(\.orderedPanes).filter {
             $0.kind == .claude && $0.retirement == nil
         }
+        // Read under the count's tracking: the end of an awaited wake releases the agent (`take`).
+        for agent in agents { _ = agent.awaitedReportWake }
         let byPane = Dictionary(agents.map { ($0.agentID, $0) }, uniquingKeysWith: { first, _ in first })
         let bySession = Dictionary(
             agents.compactMap { pane in pane.sessionID.map { ($0, pane) } },
@@ -74,16 +150,25 @@ struct WorkspaceHolds {
         for project in projects {
             let root = PathKey.normalized(project.project.root)
             for pending in project.creatingWorkspaces where pending.createdBy == .agent {
-                guard let holder = holder(of: pending.requester) else { continue }
                 // Not named yet: the next free `ws-N` has not come back.
-                let key = pending.name.isEmpty ? pending.id.uuidString : "\(root)/\(pending.name)"
-                children[holder.id, default: []].append(
-                    Child(keys: [key], isPreparing: true, setupFailed: false, agents: [])
+                let key = pending.name.isEmpty ? pending.id.uuidString : Self.key(root: root, folder: pending.name)
+                let child = Child(
+                    keys: [key],
+                    key: key,
+                    name: ProjectStore.toolName(of: pending),
+                    project: project,
+                    workspace: nil,
+                    isPreparing: true,
+                    setupFailed: false,
+                    agents: []
                 )
+                all.append(child)
+                guard let holder = holder(of: pending.requester) else { continue }
+                children[holder.id, default: []].append(child)
             }
             for workspace in project.workspaces where workspace.createdBy == .agent {
                 // Its "creating…" entry above holds already.
-                guard !project.isBeingCreated(workspace), let holder = holder(of: workspace.requester) else { continue }
+                guard !project.isBeingCreated(workspace) else { continue }
                 let isPreparing =
                     project.runningSetups[PathKey.normalized(workspace.path)] != nil
                     || project.waitsForApproval(workspace.path)
@@ -91,14 +176,19 @@ struct WorkspaceHolds {
                 if case .failed = project.setupStatus(at: workspace.path) { setupFailed = true }
                 let agents = project.tabs(for: workspace).flatMap(\.orderedPanes).filter { $0.kind == .claude }
                 let names = [workspace.folderName, project.app?.link(of: workspace)?.name].compactMap(\.self)
-                children[holder.id, default: []].append(
-                    Child(
-                        keys: Set(names.map { "\(root)/\($0)" }),
-                        isPreparing: isPreparing,
-                        setupFailed: setupFailed,
-                        agents: agents
-                    )
+                let child = Child(
+                    keys: Set(names.map { Self.key(root: root, folder: $0) }),
+                    key: Self.key(root: root, folder: workspace.folderName),
+                    name: project.toolName(of: workspace),
+                    project: project,
+                    workspace: workspace,
+                    isPreparing: isPreparing,
+                    setupFailed: setupFailed,
+                    agents: agents
                 )
+                all.append(child)
+                guard let holder = holder(of: workspace.requester) else { continue }
+                children[holder.id, default: []].append(child)
             }
         }
     }
@@ -150,12 +240,14 @@ extension AppStore {
     /// count reads changes: an agent's status, a tab, a creation, a setup or the workspaces of a project.
     func watchWorkspaceHolds() {
         // Counted inside the tracking: the statuses the count reads must be tracked too.
-        let agents = withObservationTracking {
-            WorkspaceHolds.agents(in: projects)
+        let reading = withObservationTracking {
+            WorkspaceHolds.read(in: projects)
         } onChange: { [weak self] in
             Task { @MainActor in self?.watchWorkspaceHolds() }
         }
-        take(agents)
+        // Reports first: one on its way to an agent keeps the release below from making it done.
+        takeReports(of: reading.children, holds: reading.agents)
+        take(reading.agents)
     }
 
     /// Gives each pane its count; an agent no child holds any more is done, or an error when a child that
@@ -168,8 +260,13 @@ extension AppStore {
             for tab in project.tabs {
                 for pane in tab.orderedPanes {
                     let count = agents[pane.id]?.count ?? 0
+                    let names = agents[pane.id]?.names ?? []
+                    if pane.holdingNames != names { pane.holdingNames = names }
                     pane.heldInWait.formUnion(agents[pane.id]?.holding ?? [])
                     guard pane.holdingWorkspaces != count else { continue }
+                    // Its last workspaces' reports are about to wake it: it waits until the wake turns it
+                    // working, or until it ends without one.
+                    if count == 0, pane.awaitedReportWake != nil { continue }
                     let before = pane.displayStatus
                     pane.holdingWorkspaces = count
                     guard count == 0 else { continue }

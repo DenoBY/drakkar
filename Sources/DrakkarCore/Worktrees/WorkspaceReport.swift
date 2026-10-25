@@ -1,0 +1,58 @@
+import Foundation
+
+/// How the agent of a workspace that an agent created ended its work, for the agent that created it.
+package struct WorkspaceReport: Sendable, Hashable {
+    /// How the workspace's work ended.
+    package enum Outcome: String, Sendable, Hashable {
+        /// Its agent finished its turn.
+        case done
+        /// Its agent ended in error, or exited.
+        case error
+        /// Its setup failed, so its agent never ran.
+        case setupFailed = "setup_failed"
+    }
+
+    /// The workspace's name as Drakkar's tools give it.
+    package var workspace: String
+    package var outcome: Outcome
+    /// The agent's last message, or what failed; `nil` when there is none.
+    package var text: String?
+
+    package init(workspace: String, outcome: Outcome, text: String?) {
+        self.workspace = workspace
+        self.outcome = outcome
+        let trimmed = text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        self.text = trimmed.isEmpty ? nil : Self.shortened(trimmed)
+    }
+
+    /// The line that opens the reports for the agent that created the workspaces.
+    package static let lead = "Drakkar: reports of the workspaces you created with create_workspaces."
+
+    /// Characters of a report the agent gets; the rest is cut off.
+    static let maxText = 20_000
+
+    /// The report as the agent that created the workspace reads it: `Workspace cart finished:` and the
+    /// agent's last message.
+    package var message: String {
+        let heading =
+            switch outcome {
+            case .done: "Workspace \(workspace) finished"
+            case .error: "Workspace \(workspace) ended in error"
+            case .setupFailed: "Workspace \(workspace)'s setup failed; its agent did not run"
+            }
+        guard let text else { return heading + ", with no final message." }
+        return heading + ":\n" + text
+    }
+
+    /// The text the agent that created the workspaces gets for `reports`: ``lead``, then each report; `nil`
+    /// for none.
+    package static func message(_ reports: [WorkspaceReport]) -> String? {
+        guard !reports.isEmpty else { return nil }
+        return ([lead] + reports.map(\.message)).joined(separator: "\n\n")
+    }
+
+    private static func shortened(_ text: String) -> String {
+        guard text.count > maxText else { return text }
+        return String(text.prefix(maxText)) + "\n[… cut off by Drakkar]"
+    }
+}
