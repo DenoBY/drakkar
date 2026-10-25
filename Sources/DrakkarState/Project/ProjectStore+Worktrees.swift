@@ -364,7 +364,7 @@ extension ProjectStore {
     /// worktrees against the main branch.
     ///
     /// One `git diff --numstat` per copy; agents' copies also get what they hold read again
-    /// (``refreshWork(of:refs:)``), what keeps them busy only by ``refreshBusy()``.
+    /// (``refreshWork(of:refs:)``), what keeps them busy only by ``refreshBusy(workRead:)``.
     ///
     /// - Returns: The agents' copies whose work it read.
     @discardableResult

@@ -78,6 +78,7 @@ extension ProjectStore {
             var chosen: Set<ObjectIdentifier> = []
             while let (copy, picked) = await group.next() {
                 if picked { chosen.insert(copy) }
+                guard !Task.isCancelled else { continue }
                 if let next = pending.next() { start(next) }
             }
             return chosen
