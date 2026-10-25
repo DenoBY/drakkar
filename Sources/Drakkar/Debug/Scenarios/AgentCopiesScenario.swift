@@ -386,8 +386,9 @@ enum AgentCopiesScenario {
         }
     }
 
-    /// Starts `sleep` in `folder` as a process an agent left there: launchd's child, not the app's, since what
-    /// descends from the app keeps no copy busy. It is one of the run's ``ScenarioChildren``.
+    /// Starts `sleep` in `folder` as a process an agent left there, one of the run's ``ScenarioChildren``.
+    ///
+    /// It is launchd's child, not the app's: what descends from the app keeps no copy busy.
     ///
     /// - Returns: Its pid.
     private static func startStray(in folder: URL, s: ScenarioContext) async throws -> pid_t {
