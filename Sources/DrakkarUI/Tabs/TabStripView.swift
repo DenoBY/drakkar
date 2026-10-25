@@ -137,10 +137,11 @@ package final class TabStripView: Surface {
 
     // MARK: - Dragging a tab
 
-    /// Follows a press on a tab: a move of more than a few points along the strip drags the tab to a
-    /// new place in its group, Esc puts it back; past the group's edge it pulls stiffly and springs
-    /// back, a tab alone in its group too. A press that does not move is the click that already
-    /// selected it.
+    /// Follows a press on a tab: a move of more than a few points along the strip drags the tab.
+    ///
+    /// It goes to a new place in its group, Esc puts it back; past the group's edge it pulls stiffly
+    /// and springs back, a tab alone in its group too. A press that does not move is the click that
+    /// already selected it.
     ///
     /// The press is kept in window coordinates: the strip may scroll the pressed tab into view under it.
     private func trackPress(on tab: TabModel, from mouseDown: NSEvent) {
