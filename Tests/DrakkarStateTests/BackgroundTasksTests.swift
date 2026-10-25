@@ -1,3 +1,4 @@
+import Darwin
 import DrakkarCore
 import DrakkarServices
 import Foundation
@@ -26,8 +27,9 @@ struct BackgroundTasksTests {
         var posted: [String] { harness.notifier.posted.withLock { $0.map(\.body) } }
     }
 
-    private func agent() async throws -> Agent {
-        let harness = Harness()
+    // `probe` finds servers in place of the fake that takes the commands it is told.
+    private func agent(probe: (any ServerProbe)? = nil) async throws -> Agent {
+        let harness = Harness(probe: probe)
         harness.store.agentWakeGrace = .milliseconds(50)
         harness.store.serverProbeInterval = .milliseconds(20)
         let project = await harness.open()
@@ -221,6 +223,65 @@ struct BackgroundTasksTests {
         #expect(await eventually { agent.posted == ["Finished"] })
     }
 
+    @Test("Tests that listen on a port the system gave them are no server: waiting · 1 shell, no Finished")
+    func testsListeningAreNoServer() async throws {
+        let agent = try await agent(probe: SystemServerProbe())
+        let tests =
+            #"/usr/bin/python3 -c 'import socket, time; s = socket.socket(); s.bind(("127.0.0.1", 0)); s.listen(); time.sleep(60)'; echo tests"#
+        let shell = try Self.runInBackground(tests)
+        defer { Self.end(shell.processIdentifier) }
+        agent.pane.processID = getpid()
+        try agent.post(Payload.prompt())
+        try agent.post(Payload.stop(try Payload.shellList("b1", tests)))
+        // Long enough for python to bind and for many checks.
+        try await Task.sleep(for: .milliseconds(1500))
+        #expect(agent.pane.statusWord == "waiting · 1 shell")
+        #expect(agent.pane.subagents.servers.isEmpty)
+        #expect(agent.posted.isEmpty)
+    }
+
+    @Test("A server on a port of its own, under the agent's process, is no wait: done with one Finished")
+    func serverOnItsPortIsDone() async throws {
+        let agent = try await agent(probe: SystemServerProbe())
+        // Takes the first port no other test has bound.
+        let server = """
+            /usr/bin/python3 -c 'import socket, time
+            s = socket.socket()
+            for p in range(19000, 20000):
+                try:
+                    s.bind(("127.0.0.1", p)); break
+                except OSError:
+                    pass
+            s.listen(); time.sleep(60)'
+            """
+        let shell = try Self.runInBackground(server)
+        defer { Self.end(shell.processIdentifier) }
+        agent.pane.processID = getpid()
+        try agent.post(Payload.prompt())
+        try agent.post(Payload.stop(try Payload.shellList("b1", server)))
+        #expect(await eventually { agent.pane.status == .done })
+        #expect(await eventually { agent.posted == ["Finished"] })
+    }
+
+    /// Runs `command` in the background as Claude Code's Bash tool does: in a shell whose `-c` script
+    /// `eval`s it single-quoted.
+    private static func runInBackground(_ command: String) throws -> Process {
+        let quoted = "'" + command.replacing("'", with: #"'"'"'"#) + "'"
+        let shell = Process()
+        shell.executableURL = URL(filePath: "/bin/zsh")
+        shell.arguments = ["-c", "eval \(quoted) < /dev/null && pwd -P >| /dev/null"]
+        try shell.run()
+        return shell
+    }
+
+    /// Ends `pid` and every process under it.
+    private static func end(_ pid: Int32) {
+        var buffer = [pid_t](repeating: 0, count: 64)
+        let count = buffer.withUnsafeMutableBytes { proc_listchildpids(pid, $0.baseAddress, Int32($0.count)) }
+        for child in buffer.prefix(Int(max(count, 0))) where child > 0 { end(child) }
+        kill(pid, SIGKILL)
+    }
+
     @Test("A server that binds after the Stop, of an agent the registry lists late, is found by a later check")
     func serverBindsLate() async throws {
         let agent = try await agent()
@@ -305,6 +366,12 @@ private enum Payload {
     /// The `background_tasks` entry of running shell `id`, which runs `command`.
     static func shell(_ id: String, _ command: String) -> String {
         #"{"id":"\#(id)","type":"shell","status":"running","description":"Task \#(id)","command":"\#(command)"}"#
+    }
+
+    /// A `background_tasks` list of running shell `id` alone, whose `command` may hold quotes and newlines.
+    static func shellList(_ id: String, _ command: String) throws -> String {
+        let entry = ["id": id, "type": "shell", "status": "running", "description": "Task \(id)", "command": command]
+        return String(bytes: try JSONSerialization.data(withJSONObject: [entry]), encoding: .utf8) ?? "[]"
     }
 
     /// A `Stop` whose `background_tasks` is `tasks`, or has none.

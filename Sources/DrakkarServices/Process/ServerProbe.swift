@@ -9,7 +9,8 @@ package protocol ServerProbe: Sendable {
     /// - Parameters:
     ///   - commands: Shell commands the agent runs in the background, by task id.
     ///   - pid: The agent's process, which started them.
-    /// - Returns: The ids of the commands whose process, or a process it started, listens on a TCP port.
+    /// - Returns: The ids of the commands whose process, or a process it started, listens on a TCP port of
+    ///   its own, outside the system's range for temporary ports.
     func servers(among commands: [String: String], under pid: Int32) async -> Set<String>
 }
 
@@ -22,6 +23,10 @@ package protocol ServerProbe: Sendable {
 /// and backslashes, word by word. A process goes to one command: the longest commands take theirs first,
 /// and of the processes that hold a command, the one with the fewest other words takes it, so `npm test`
 /// does not take the shell of `npm test && npm run dev`.
+///
+/// A server listens on the port it was told (`npm run dev` on 5173, `php artisan serve` on 8000); tests and
+/// builds that serve for a while bind port 0, and the system gives them one of its temporary ports. So only
+/// a listening socket outside that range (`net.inet.ip.portrange.first`…`last`) makes a server.
 package struct SystemServerProbe: ServerProbe {
     private let commandLines: any ProcessCommandLines
 
@@ -32,7 +37,7 @@ package struct SystemServerProbe: ServerProbe {
     @concurrent
     package func servers(among commands: [String: String], under pid: Int32) async -> Set<String> {
         guard pid > 0, !commands.isEmpty else { return [] }
-        var tree = ProcessTree(commandLines: commandLines)
+        var tree = ProcessTree(commandLines: commandLines, temporaryPorts: Self.temporaryPorts())
         var claimed: Set<Int32> = []
         var found: Set<String> = []
         let wanted = commands.map { (id: $0.key, words: Self.words($0.value)) }.filter { !$0.words.isEmpty }
@@ -55,17 +60,33 @@ package struct SystemServerProbe: ServerProbe {
         let words = bare.split(whereSeparator: \.isWhitespace)
         return words.isEmpty ? "" : " " + words.joined(separator: " ") + " "
     }
+
+    /// The ports the system gives a socket bound to port 0; macOS's default when they cannot be read.
+    static func temporaryPorts() -> ClosedRange<Int> {
+        func read(_ name: String) -> Int? {
+            var value: Int32 = 0
+            var size = MemoryLayout<Int32>.size
+            return sysctlbyname(name, &value, &size, nil, 0) == 0 ? Int(value) : nil
+        }
+        guard let first = read("net.inet.ip.portrange.first"), let last = read("net.inet.ip.portrange.last"),
+            0 < first, first <= last, last <= 65535
+        else { return 49152...65535 }
+        return first...last
+    }
 }
 
 /// The processes under one process, read from the kernel as they are asked for.
 private struct ProcessTree {
     let commandLines: any ProcessCommandLines
+    /// Ports of sockets that serve for a while, not a server's.
+    let temporaryPorts: ClosedRange<Int>
     private var children: [Int32: [Int32]] = [:]
     private var words: [Int32: String] = [:]
     private var listening: [Int32: Bool] = [:]
 
-    init(commandLines: any ProcessCommandLines) {
+    init(commandLines: any ProcessCommandLines, temporaryPorts: ClosedRange<Int>) {
         self.commandLines = commandLines
+        self.temporaryPorts = temporaryPorts
     }
 
     /// The topmost processes under `root` whose arguments hold `command`, both as
@@ -87,7 +108,7 @@ private struct ProcessTree {
         return found
     }
 
-    /// True when `root` or a process under it listens on a TCP port.
+    /// True when `root` or a process under it listens on a TCP port outside ``temporaryPorts``.
     mutating func listens(under root: Int32) -> Bool {
         var queue = [root]
         var seen: Set<Int32> = [root]
@@ -116,7 +137,7 @@ private struct ProcessTree {
 
     private mutating func listens(_ pid: Int32) -> Bool {
         if let known = listening[pid] { return known }
-        let read = Self.readListens(pid)
+        let read = Self.listeningPorts(of: pid).contains { !temporaryPorts.contains($0) }
         listening[pid] = read
         return read
     }
@@ -135,28 +156,30 @@ private struct ProcessTree {
         }
     }
 
-    /// True when a socket of `pid` is a TCP one in the LISTEN state.
-    private static func readListens(_ pid: Int32) -> Bool {
+    /// The local ports of the TCP sockets of `pid` in the LISTEN state.
+    private static func listeningPorts(of pid: Int32) -> [Int] {
         let size = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, nil, 0)
-        guard size > 0 else { return false }
+        guard size > 0 else { return [] }
         let stride = MemoryLayout<proc_fdinfo>.stride
         // Room for descriptors opened since the size was read.
         var descriptors = [proc_fdinfo](repeating: proc_fdinfo(), count: Int(size) / stride + 16)
         let read = descriptors.withUnsafeMutableBytes {
             proc_pidinfo(pid, PROC_PIDLISTFDS, 0, $0.baseAddress, Int32($0.count))
         }
-        guard read > 0 else { return false }
+        guard read > 0 else { return [] }
         let infoSize = Int32(MemoryLayout<socket_fdinfo>.size)
+        var ports: [Int] = []
         for descriptor in descriptors.prefix(Int(read) / stride)
         where descriptor.proc_fdtype == UInt32(PROX_FDTYPE_SOCKET) {
             var info = socket_fdinfo()
             guard proc_pidfdinfo(pid, descriptor.proc_fd, PROC_PIDFDSOCKETINFO, &info, infoSize) == infoSize else {
                 continue
             }
-            if info.psi.soi_kind == Int32(SOCKINFO_TCP), info.psi.soi_proto.pri_tcp.tcpsi_state == Int32(TSI_S_LISTEN) {
-                return true
-            }
+            let tcp = info.psi.soi_proto.pri_tcp
+            guard info.psi.soi_kind == Int32(SOCKINFO_TCP), tcp.tcpsi_state == Int32(TSI_S_LISTEN) else { continue }
+            // The port is in network byte order in the low 16 bits.
+            ports.append(Int(UInt16(bigEndian: UInt16(truncatingIfNeeded: tcp.tcpsi_ini.insi_lport))))
         }
-        return false
+        return ports
     }
 }
