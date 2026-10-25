@@ -162,6 +162,15 @@ package final class ProjectStore: Identifiable {
     /// What git's trial merges said about branches whose commits a parent lacks, by both commits:
     /// whether the parent has their changes anyway (``ProjectStore/hold(of:in:)``).
     @ObservationIgnored var heldChanges: [HeldChangesKey: Bool] = [:]
+    /// How a parent's commit holds a copy's commit, by both commits (``ProjectStore/hold(of:in:)``).
+    @ObservationIgnored var parentHolds: [HeldChangesKey: ParentHold] = [:]
+    /// The branches and remote branches as last read for the copies' work, and the number that names
+    /// that set of refs: it changes whenever a read finds them different.
+    @ObservationIgnored var branchTips: (tips: [String], generation: Int) = ([], 0)
+    /// Reads of the refs for the copies' work started so far; each one's number orders the work it reads.
+    @ObservationIgnored var refsReads = 0
+    /// Unique commits of branches, by branch, as counted with the refs of ``branchTips`` generation.
+    @ObservationIgnored var uniqueCommitCounts: (generation: Int, counts: [String: Int]) = (0, [:])
     /// Workspaces being merged or removed right now, by normalized path.
     ///
     /// The user's Merge or Delete from Review claims one, and so does Drakkar's removal of a merged

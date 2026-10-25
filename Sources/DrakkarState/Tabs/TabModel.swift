@@ -291,6 +291,9 @@ package final class WorkspaceModel: Identifiable {
     /// Agent files an agent's copy changed and did not carry into its parent, read with
     /// ``uncommittedCount``: they keep the copy like uncommitted files.
     package internal(set) var agentFileEdits = AgentFileEdits.none
+    /// The number of the refs read (``ProjectStore/refsReads``) the work shown above was read with: work
+    /// read with older refs does not replace it.
+    @ObservationIgnored var workRefsRead = 0
     /// True once a merge check saw the branch with commits its parent's branch lacked: its own work,
     /// so nothing ahead later means it was merged, even by a fast-forward.
     @ObservationIgnored private(set) var wasAhead = false
@@ -485,8 +488,12 @@ package final class WorkspaceModel: Identifiable {
         if self.uniqueCommits != uniqueCommits { self.uniqueCommits = uniqueCommits }
     }
 
-    func update(busy: [BusyReason], uncommitted: Int?, uniqueCommits: Int?) {
+    func update(busy: [BusyReason]) {
         if busyReasons != busy { busyReasons = busy }
+    }
+
+    func update(busy: [BusyReason], uncommitted: Int?, uniqueCommits: Int?) {
+        update(busy: busy)
         update(uncommitted: uncommitted)
         update(uniqueCommits: uniqueCommits)
     }

@@ -40,12 +40,16 @@ extension ProjectStore {
     /// only, or not.
     ///
     /// The trial merge runs only when the history lacks commits, and its verdict is kept by the commits
-    /// of both, so a refresh that finds them unchanged asks git once.
+    /// of both, so a refresh that finds them unchanged asks git once. Asked by two commits, the whole
+    /// answer is kept and git is not asked at all; asked by name, the history is read every time.
     ///
     /// The one rule for whether an agent's copy or child loses anything: Clean up, the removal of
     /// subagents' copies and of merged children all ask it; the trash purge asks git the same
     /// (`GitClient.holds`) before it deletes a branch removed as merged.
     func hold(of revision: String, in target: String) async throws -> ParentHold {
+        if Self.isCommit(target), Self.isCommit(revision) {
+            return try await hold(ofCommit: revision, inCommit: target)
+        }
         let git = services.git
         let root = project.root
         let missing = try await git.commitCount("\(target)..\(revision)", in: root)
@@ -53,23 +57,47 @@ extension ProjectStore {
         let refs = try await git.refs(in: root)
         guard let targetTip = Self.commit(of: target, refs: refs), let tip = Self.commit(of: revision, refs: refs)
         else { return .lacks(missing: missing) }
-        let key = HeldChangesKey(target: targetTip, revision: tip)
-        let held: Bool
-        if let known = heldChanges[key] {
-            held = known
-        } else {
-            // By commit, not by name: the verdict is kept for these two commits.
-            held = try await git.holdsChanges(targetTip, of: tip, in: root)
-            if heldChanges.count >= Self.heldChangesLimit { heldChanges.removeAll() }
-            heldChanges[key] = held
-        }
+        let held = try await holdsChanges(of: tip, in: targetTip)
         return held ? .changes(missing: missing, targetTip: targetTip) : .lacks(missing: missing)
     }
 
+    /// Reads how the commit `target` holds the commit `revision`; the answer is kept by both, as two
+    /// commits always give the same one.
+    private func hold(ofCommit revision: String, inCommit target: String) async throws -> ParentHold {
+        let key = HeldChangesKey(target: target, revision: revision)
+        if let known = parentHolds[key] { return known }
+        let missing = try await services.git.commitCount("\(target)..\(revision)", in: project.root)
+        let hold: ParentHold
+        if missing == 0 {
+            hold = .inHistory
+        } else {
+            let held = try await holdsChanges(of: revision, in: target)
+            hold = held ? .changes(missing: missing, targetTip: target) : .lacks(missing: missing)
+        }
+        if parentHolds.count >= Self.heldChangesLimit { parentHolds.removeAll() }
+        parentHolds[key] = hold
+        return hold
+    }
+
+    /// Whether merging the commit `tip` into the commit `targetTip` would change no file, by git's trial
+    /// merge or the verdict kept for these two commits.
+    private func holdsChanges(of tip: String, in targetTip: String) async throws -> Bool {
+        let key = HeldChangesKey(target: targetTip, revision: tip)
+        if let known = heldChanges[key] { return known }
+        let held = try await services.git.holdsChanges(targetTip, of: tip, in: project.root)
+        if heldChanges.count >= Self.heldChangesLimit { heldChanges.removeAll() }
+        heldChanges[key] = held
+        return held
+    }
+
     /// The commit `revision` names: a local branch's tip, or the commit itself; `nil` for anything else.
-    private static func commit(of revision: String, refs: [BranchRef]) -> String? {
+    static func commit(of revision: String, refs: [BranchRef]) -> String? {
         if let ref = refs.first(where: { $0.kind == .local && $0.name == revision }) { return ref.target }
-        let isCommit = revision.count >= 40 && revision.allSatisfy(\.isHexDigit)
-        return isCommit ? revision : nil
+        return isCommit(revision) ? revision : nil
+    }
+
+    /// True for a full commit id rather than a name.
+    static func isCommit(_ revision: String) -> Bool {
+        revision.count >= 40 && revision.allSatisfy(\.isHexDigit)
     }
 }

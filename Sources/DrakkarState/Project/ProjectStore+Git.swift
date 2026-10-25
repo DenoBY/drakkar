@@ -117,10 +117,9 @@ extension ProjectStore {
             scheduleMergeChecks(after: [main])
             scheduleAgentFileChecks(after: [main])
         }
-        for copy in copies where targets.copies.contains(GitRefreshRouter.key(PathKey.normalized(copy.path))) {
-            await refreshCounts(of: copy)
-            copy.gitRevision += 1
-        }
+        let touched = copies.filter { targets.copies.contains(GitRefreshRouter.key(PathKey.normalized($0.path))) }
+        await refreshCounts(of: touched)
+        for copy in touched { copy.gitRevision += 1 }
     }
 
     /// Reads the main checkout's branch, upstream counts and changes.
