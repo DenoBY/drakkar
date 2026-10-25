@@ -8,12 +8,14 @@ import Foundation
 ///
 /// An agent that ends its turn while its background subagents run waits for them: `waiting · N agents`
 /// with a blue ring, no notice; a subagent's question needs the user at once and its notice tells the
-/// question; a background shell keeps it waiting the same way (`waiting · 1 shell`); one "Finished" when
+/// question; a subagent waiting for its own background shell still counts as an agent, though only the shell
+/// is listed; a background shell keeps it waiting the same way (`waiting · 1 shell`); one "Finished" when
 /// the last is done. That finish rings the status dot of its tab in the
 /// strip, of its row and of the project tab until a click opens the tab; a failure does the same, and Go
 /// to tab takes its ring off. An agent in sight that asks to run a command shows only `needs you` in its
 /// pane's header, not the command. A failure out of sight whose agent works again loses its rings by itself.
-/// A background shell that listens on a TCP port is a server, which nobody waits for: the turn that ends
+/// A background shell that listens on a TCP port of its own, outside the temporary ports tests get, is a
+/// server, which nobody waits for: the turn that ends
 /// with only a server running is done at once, with one "Finished".
 ///
 /// The stand-in claude sends no hooks: its agents' events are sent as the hook server hands them over.
@@ -31,6 +33,8 @@ enum AgentStatusScenario {
         summary:
             "A claude tab out of sight stops with two background agents: waiting · 2 agents, a blue ring, ○ 1 waiting, "
             + "no notice; one agent asks three questions — needs you at once, the notice says Asks you · the first +2; "
+            + "it ends its turn waiting for its own tests in a background shell, and the agent stops with only that shell "
+            + "listed — waiting · 1 agent, no Finished; "
             + "the last one done, the agent stops with a background shell — waiting · 1 shell, a blue ring, "
             + "○ 1 waiting, no Finished; the shell done — one Finished that rings its tab in the strip, its row and the project tab, × keeps "
             + "the rings, a click on the tab takes them off; a failure gives Failed · rate limit, Go to tab takes its "
@@ -118,10 +122,29 @@ enum AgentStatusScenario {
         }
 
         try await s.prepare(
-            "a2 finishes; claude takes up the results, starts the checks in a background shell and stops "
-                + "(SubagentStop, UserPromptSubmit, Stop)"
+            "a2 runs its tests in a background shell and ends its turn; Claude Code wakes claude, which stops with only "
+                + "that shell listed (PostToolUse Bash, SubagentStop, UserPromptSubmit, Stop)"
         ) {
-            send(.subagentStop, subagent: "a2", running: ["a2"], from: agent, s: s)
+            send(.postToolUse, subagent: "a2", tool: "Bash", startedTask: "b2", from: agent, s: s)
+            send(.subagentStop, subagent: "a2", running: ["a2"], tasks: ["b2": .shell], from: agent, s: s)
+            send(.userPromptSubmit, prompt: wakeUp("a2"), from: agent, s: s)
+            send(.stop, running: [], tasks: ["b2": .shell], commands: ["b2": "swift test"], from: agent, s: s)
+        }
+        await waitForServerCheck()
+        try await s.step("Look at the tab row while a2 waits for its tests") {
+        } expect: {
+            _ = try s.ui.label("waiting · 1 agent", in: window)
+            try ScenarioCheckFailure.requireEqual(agent.status, AgentStatus.waiting(agents: 1), "the agent's status")
+            let finished = s.ui.labels("Finished", in: window)
+            try s.check(finished.isEmpty, "no Finished while a2 waits", got: "\(finished.count) notices")
+        }
+
+        try await s.prepare(
+            "a2's tests are done: it starts again and finishes; claude takes up the results, starts the checks in a "
+                + "background shell and stops (SubagentStart, SubagentStop, UserPromptSubmit, Stop)"
+        ) {
+            send(.subagentStart, subagent: "a2", from: agent, s: s)
+            send(.subagentStop, subagent: "a2", running: ["a2"], tasks: [:], from: agent, s: s)
             send(.userPromptSubmit, prompt: wakeUp("a2"), from: agent, s: s)
             send(.stop, running: [], tasks: ["b1": .shell], from: agent, s: s)
         }
@@ -438,6 +461,7 @@ enum AgentStatusScenario {
         tasks: [String: BackgroundTaskKind]? = nil,
         commands: [String: String]? = nil,
         prompt: String? = nil,
+        startedTask: String? = nil,
         from pane: PaneModel,
         s: ScenarioContext
     ) {
@@ -451,11 +475,17 @@ enum AgentStatusScenario {
                 toolInput: input,
                 error: error,
                 prompt: prompt,
+                startedTaskID: startedTask,
                 backgroundAgents: running,
                 backgroundTasks: tasks,
                 backgroundCommands: commands
             )
         )
+    }
+
+    /// Waits past the check for servers a Stop with a background shell starts at once.
+    private static func waitForServerCheck() async {
+        try? await Task.sleep(for: .seconds(1))
     }
 
     /// The prompt Claude Code wakes the agent with when its background agent or shell `id` finished.
