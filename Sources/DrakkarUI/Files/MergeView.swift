@@ -333,6 +333,8 @@ private final class MergeCanvas: FlippedView {
     }
 
     private var rows: [(row: Row, top: CGFloat)] = []
+    /// Top of each block's strip, in block order.
+    private var stripTops: [CGFloat] = []
     private var content: Content?
     /// The difference of each block, in order.
     private var blocks: [ThreeWayMerge.Difference] = []
@@ -360,28 +362,30 @@ private final class MergeCanvas: FlippedView {
     }
 
     func stripTop(of index: Int) -> CGFloat? {
-        rows.first { entry in
-            if case .strip(let block) = entry.row { return block == index }
-            return false
-        }?.top
+        stripTops.indices.contains(index) ? stripTops[index] : nil
     }
 
     func show(_ content: Content, path: String) {
         let structureChanged =
             self.content?.merge != content.merge || self.content?.conflictsOnly != content.conflictsOnly
+        let choicesChanged = self.content?.choices != content.choices
         self.content = content
         if structureChanged {
             language = SyntaxLanguage.forPath(path)
             build(content)
         }
         updateStrips(content)
-        prepare(content)
-        needsDisplay = true
+        // The block in focus is drawn by its strip alone: moving it lays out no lines.
+        if structureChanged || choicesChanged {
+            prepare(content)
+            needsDisplay = true
+        }
     }
 
     private func build(_ content: Content) {
         rows = []
         blocks = []
+        stripTops = []
         var y = DesignTokens.Space.s4
         var mineNumber = 1
         var theirsNumber = 1
@@ -403,6 +407,7 @@ private final class MergeCanvas: FlippedView {
                 let block = content.isBlock(difference) ? blocks.count : nil
                 if let block {
                     rows.append((.strip(block), y))
+                    stripTops.append(y)
                     y += FilesMetrics.mergeStrip
                     contexts[block] = Self.context(above: mineLines, at: mineNumber)
                     blocks.append(difference)
