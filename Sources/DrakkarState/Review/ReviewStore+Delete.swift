@@ -132,12 +132,21 @@ struct RemovalSnapshot {
             {
                 return "\(member.name) got new commits."
             }
-            let busyBefore = Set(previous?.busy ?? [])
-            if member.busy.contains(where: { $0.needsConfirmation && !busyBefore.contains($0) }) {
+            let busyBefore = previous?.busy ?? []
+            if member.busy.contains(where: { reason in
+                reason.needsConfirmation && !busyBefore.contains { Self.sameHolder($0, reason) }
+            }) {
                 return "\(member.name) is in use now."
             }
         }
         return nil
+    }
+
+    /// True when both reasons are the same holder: a process by its pid, since the name read from its
+    /// arguments may change between two reads.
+    private static func sameHolder(_ one: BusyReason, _ other: BusyReason) -> Bool {
+        if case .process(let pid, _) = one, case .process(let otherPID, _) = other { return pid == otherPID }
+        return one == other
     }
 
     static func reason(_ error: WorktreeRemovalPlanError) -> String {
@@ -155,13 +164,17 @@ struct RemovalSnapshot {
         choice: RemovalChoice
     ) -> String {
         switch plan {
-        case .success(.steps): "Nothing keeps it."
+        case .success(.steps): somethingToConfirm
         case .success(.needsConfirmation(let summary)):
             refusal(summary, choice: choice) + " Delete it from Review to confirm."
         case .failure(let error): reason(error)
         }
     }
 
+    private static let somethingToConfirm = "Something in it needs confirming."
+
+    /// The worktrees in the way, the target's own work left out: the caller agreed to lose it
+    /// (``DeleteFacts/confirmingOwnWork(_:)``).
     private static func refusal(_ summary: RemovalSummary, choice: RemovalChoice) -> String {
         var sentences: [String] = []
         for entry in summary.entries {
@@ -170,7 +183,7 @@ struct RemovalSnapshot {
                 sentences.append(inUse(name, by: busy))
                 continue
             }
-            guard !choice.confirmedLosingWork else { continue }
+            guard !choice.confirmedLosingWork, !entry.isTarget else { continue }
             var work: [String] = []
             if entry.uncommittedFiles > 0 {
                 work.append(ReviewNaming.plural(entry.uncommittedFiles, "uncommitted file", "uncommitted files"))
@@ -180,7 +193,7 @@ struct RemovalSnapshot {
             }
             if !work.isEmpty { sentences.append("\(name) has " + work.joined(separator: " and ") + ".") }
         }
-        return sentences.isEmpty ? "Something in it needs confirming." : sentences.joined(separator: " ")
+        return sentences.isEmpty ? somethingToConfirm : sentences.joined(separator: " ")
     }
 
     private static func inUse(_ name: String, by reason: BusyReason) -> String {
@@ -189,7 +202,7 @@ struct RemovalSnapshot {
             "\(program.isEmpty ? "A program" : program) (pid \(pid)) runs in \(name)."
         case .drakkarTab: "\(name) is open in a tab."
         case .claudeLock: "An agent is working in \(name)."
-        case .foreignLock(let why): "\(name) is locked: \(why)."
+        case .foreignLock(let why): "\(name) is locked: \(why.hasSuffix(".") ? String(why.dropLast()) : why)."
         case .setup(_, isFull: true): "Full setup runs in \(name)."
         case .setup(let command, isFull: false):
             command.isEmpty ? "Setup runs in \(name)." : "Setup \(command) runs in \(name)."

@@ -33,19 +33,30 @@ package enum ProcessArguments {
         return arguments.count == Int(count) ? arguments : nil
     }
 
-    /// The program a process runs, by the command it was started as: `argv[0]` without its folder and
-    /// without the `-` a login shell puts before it.
+    /// The program a process runs, by the command it was started as: `argv[0]` with its first word
+    /// shown without its folder or the `-` a login shell puts before it, on one line within `limit`.
     ///
     /// The executable's own file name can differ: Claude Code runs as its version file `2.1.310`, and
-    /// as `ugrep` when its `grep` is called.
+    /// as `ugrep` when its `grep` is called. A program may also write a title over `argv[0]`, such as
+    /// `npm run dev -- --dir ./src/app`.
     ///
-    /// - Parameter arguments: `argv` of the process.
+    /// - Parameters:
+    ///   - arguments: `argv` of the process.
+    ///   - limit: Characters kept before the rest becomes `…`.
     /// - Returns: The name, such as `claude` for `-/Users/me/.local/bin/claude`; `nil` without one.
-    package static func programName(_ arguments: [String]) -> String? {
+    package static func programName(_ arguments: [String], limit: Int = displayLimit) -> String? {
         guard let first = arguments.first else { return nil }
-        let name = first.split(separator: "/").last.map(String.init) ?? ""
-        let program = name.hasPrefix("-") ? String(name.dropFirst()) : name
-        return program.isEmpty ? nil : program
+        let line = first.split(whereSeparator: \.isNewline).joined(separator: " ")
+        let words = line.split(separator: " ", maxSplits: 1, omittingEmptySubsequences: false)
+        let path = words.first.map(String.init) ?? ""
+        let file = path.split(separator: "/").last.map(String.init) ?? ""
+        let program = file.hasPrefix("-") ? String(file.dropFirst()) : file
+        let name = ([program] + words.dropFirst().map(String.init))
+            .joined(separator: " ")
+            .trimmingCharacters(in: .whitespaces)
+        guard !name.isEmpty else { return nil }
+        guard name.count > limit else { return name }
+        return name.prefix(max(1, limit - 1)).trimmingCharacters(in: .whitespaces) + "…"
     }
 
     /// The command line a dialog names a program by: `argv[0]` without its folder, then the other

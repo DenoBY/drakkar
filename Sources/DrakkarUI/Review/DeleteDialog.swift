@@ -220,7 +220,8 @@ final class DeleteDialog {
             let name = first.worktree.lastPathComponent
             let reason = first.busy.first(where: \.needsConfirmation)
             switch reason {
-            case .process(_, let process) where !Self.runsAgent(process):
+            // Delete stops no program outside Drakkar's tabs, a claude among them.
+            case .process(_, let process):
                 text.add(process, mono, Theme.Color.textPrimary)
                     .add(" runs in ", font, Theme.Color.textBody)
                     .add(name, mono, Theme.Color.textPrimary)
