@@ -357,6 +357,32 @@ struct FilterPopoverTests {
         let hint = try #require(document.subviews.first { $0 !== search && $0 !== canvas && $0.frame.minY > 0 })
         #expect(hint.frame.minY == canvas.frame.maxY)
         #expect(shown.popover.frame.height == min(262, document.frame.height + 12))
+        // A legacy scroller that comes in narrows the document; the search and the hint narrow with it.
+        let scroll = try #require(document.enclosingScrollView)
+        let width = document.frame.width
+        scroll.scrollerStyle = .legacy
+        scroll.autohidesScrollers = false
+        scroll.tile()
+        #expect(document.frame.width < width)
+        #expect(search.frame.width == document.frame.width && hint.frame.width == document.frame.width)
+        withExtendedLifetime(shown.window) {}
+    }
+
+    @Test("Paths: VoiceOver opens and closes a folder with its own action; the press still checks")
+    func voiceOverExpand() throws {
+        let shown = try show("Paths", width: 280, content: Self.pathContent)
+        let folder = try #require(shown.element("src/"))
+        let expand = try #require(folder.accessibilityCustomActions()?.first)
+        #expect(folder.accessibilityCustomActions()?.map(\.name) == ["Expand"])
+        #expect(shown.element("README.md")?.accessibilityCustomActions()?.isEmpty != false)
+        #expect(expand.handler?() == true)
+        #expect(shown.labels == ["src/", "a.swift", "b.swift", "README.md"])
+        #expect(shown.choices.paths.isEmpty)
+        let opened = try #require(shown.element("src/"))
+        #expect(opened.accessibilityValue() as? String == "not checked, expanded")
+        #expect(opened.accessibilityCustomActions()?.map(\.name) == ["Collapse"])
+        #expect(opened.accessibilityCustomActions()?.first?.handler?() == true)
+        #expect(shown.labels == ["src/", "README.md"])
         withExtendedLifetime(shown.window) {}
     }
 
@@ -369,6 +395,20 @@ struct FilterPopoverTests {
         #expect(shown.choices.rangeOpen && shown.isOpen)
         #expect(shown.popover.frame.height > before)
         #expect(find(ChromeButton.self, in: shown.popover) != nil)
+        withExtendedLifetime(shown.window) {}
+    }
+
+    @Test("Date: a refresh while the range is open keeps the typed day in its field")
+    func rangeSurvivesRefresh() throws {
+        let shown = try show("Date", content: Self.dateContent)
+        try shown.click("Select…")
+        let field = try #require(find(FieldBox.self, in: shown.popover)?.field)
+        field.stringValue = "05.10.26"
+        // The Git log reads the content again on every render, as after a background git refresh.
+        shown.popover.rebuild()
+        shown.settle()
+        #expect(find(FieldBox.self, in: shown.popover)?.field === field)
+        #expect(field.stringValue == "05.10.26" && field.window === shown.window)
         withExtendedLifetime(shown.window) {}
     }
 }

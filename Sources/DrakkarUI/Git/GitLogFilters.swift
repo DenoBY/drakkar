@@ -168,6 +168,14 @@ package final class FilterPopover: Surface, NSTextFieldDelegate, OverlayMenu {
     private weak var host: OverlayHost?
     private var onClose: (() -> Void)?
     private var pendingRebuild: Task<Void, Never>?
+    /// The From and To fields shown under the rows, kept while their days stay the same.
+    private var range: ShownRange?
+
+    private struct ShownRange {
+        let from: String
+        let to: String
+        let view: RangeRow
+    }
     /// How long typing in the search pauses before the rows are read again.
     private static let typingPause = Duration.milliseconds(100)
 
@@ -193,6 +201,8 @@ package final class FilterPopover: Surface, NSTextFieldDelegate, OverlayMenu {
         }
         list.itemValue = { [weak self] index in self?.painter.spokenValue(index) }
         list.onPick = { [weak self] id, x in self?.pick(id, x: x) }
+        list.itemActions = { [weak self] index in self?.painter.actions(index) ?? [] }
+        list.onAction = { [weak self] id, _ in self?.disclose(id) }
         addSubview(list)
         searchField.font = Typography.row
         searchField.textColor = Theme.Color.textPrimary.nsColor
@@ -250,7 +260,7 @@ package final class FilterPopover: Surface, NSTextFieldDelegate, OverlayMenu {
         } else {
             list.header = nil
         }
-        list.footer = content.footer.map(makeFooter)
+        list.footer = makeFooter(content.footer)
         let redraw = painter.show(content.rows)
         list.show(painter.items, selectedID: painter.selectedID, redraw: redraw)
         resizeToContent()
@@ -267,37 +277,43 @@ package final class FilterPopover: Surface, NSTextFieldDelegate, OverlayMenu {
         case .expander(_, _, _, _, let action):
             action()
             rebuild()
-        case .check(_, _, let indent, _, let isOpen, let toggle, let expand):
-            // A click on the chevron, or just short of it, opens the folder; VoiceOver checks it.
-            if isOpen != nil, let x, x < indent + FilterMetrics.checkMark + DesignTokens.Space.s4 {
-                expand()
-            } else {
-                toggle()
-            }
+        case .check(_, _, _, _, _, let toggle, let expand):
+            // A click on the chevron opens the folder; VoiceOver opens it with its own action.
+            if let x, painter.isDisclosure(x: x, of: id) { expand() } else { toggle() }
             rebuild()
         case .divider, .label, nil:
             break
         }
     }
 
-    private func makeFooter(_ footer: PopoverFooter) -> (view: NSView, height: CGFloat) {
+    /// Opens or closes the folder `id` for VoiceOver's `Expand` or `Collapse`.
+    private func disclose(_ id: String) {
+        guard case .check(_, _, _, _, _, _, let expand) = painter.row(id) else { return }
+        expand()
+        rebuild()
+    }
+
+    private func makeFooter(_ footer: PopoverFooter?) -> (view: NSView, height: CGFloat)? {
         typealias Dims = FilterMetrics
         switch footer {
         case .range(let from, let to, let apply):
-            let view = RangeRow(from: from, to: to)
+            // The same days keep the fields, with what is typed there and the focus, through a git refresh.
+            let view = range.flatMap { $0.from == from && $0.to == to ? $0.view : nil } ?? RangeRow(from: from, to: to)
+            range = ShownRange(from: from, to: to, view: view)
             view.onApply = { [weak self] start, end in
                 self?.close()
                 apply(start, end)
             }
             return (view, Dims.rangeInsets.top + Dims.rangeLabel + Dims.rangeField.height + Dims.rangeInsets.bottom)
         case .hint(let text):
-            let label = TextLabel(text, style: DesignTokens.Text.caption, color: Theme.Color.textMuted).wraps()
-            let holder = FlippedView()
-            holder.addSubview(label)
-            let inner = width - Dims.popoverPadding * 2 - Dims.hintPadding.left - Dims.hintPadding.right
-            let height = label.fittingHeight(width: inner)
-            label.frame = NSRect(x: Dims.hintPadding.left, y: Dims.hintPadding.top, width: inner, height: height)
-            return (holder, Dims.hintPadding.top + height + Dims.hintPadding.bottom)
+            range = nil
+            let hint = HintRow(text)
+            // The list's own width, less a legacy scroller, once it is laid out.
+            let rowWidth = list.rowWidth > 0 ? list.rowWidth : width - Dims.popoverPadding * 2
+            return (hint, hint.height(forWidth: rowWidth))
+        case nil:
+            range = nil
+            return nil
         }
     }
 
@@ -363,6 +379,39 @@ private final class SearchRow: FlippedView {
             y: (bounds.height - height) / 2,
             width: bounds.width - x - DesignTokens.Space.s8,
             height: height
+        )
+    }
+}
+
+/// `Shows commits that touch any checked path` under the rows, wrapped to the width it is given.
+private final class HintRow: FlippedView {
+    private let label: TextLabel
+    private static let padding = FilterMetrics.hintPadding
+
+    init(_ text: String) {
+        label = TextLabel(text, style: DesignTokens.Text.caption, color: Theme.Color.textMuted).wraps()
+        super.init(frame: .zero)
+        addSubview(label)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    func height(forWidth width: CGFloat) -> CGFloat {
+        let padding = Self.padding
+        return padding.top + label.fittingHeight(width: width - padding.left - padding.right) + padding.bottom
+    }
+
+    override func layout() {
+        super.layout()
+        let padding = Self.padding
+        label.frame = NSRect(
+            x: padding.left,
+            y: padding.top,
+            width: bounds.width - padding.left - padding.right,
+            height: bounds.height - padding.top - padding.bottom
         )
     }
 }
@@ -522,14 +571,29 @@ private final class PopoverRowPainter {
         title.draw(x: x, top: rect.minY, height: rect.height, width: titleWidth, in: view)
     }
 
+    /// `Expand` or `Collapse` for a folder, which VoiceOver offers beside the press that checks it.
+    func actions(_ index: Int) -> [String] {
+        guard case .check(let look) = lines[index], let isOpen = look.isOpen else { return [] }
+        return [isOpen ? "Collapse" : "Expand"]
+    }
+
+    /// True when `x`, from the left edge of the row `id`, falls on the chevron of a folder or just past it.
+    func isDisclosure(x: CGFloat, of id: String) -> Bool {
+        guard let index = indexByID[id], case .check(let look) = lines[index], look.isOpen != nil else { return false }
+        return x < look.indent + Self.chevronColumn + DesignTokens.Space.s4
+    }
+
+    /// The column of a path row that holds a folder's chevron.
+    private static let chevronColumn = FilterMetrics.checkMark
+
     private func drawCheck(_ look: PopoverLine.CheckLook, in rect: NSRect, view: NSView) {
         typealias Dims = FilterMetrics
         var x = rect.minX + look.indent
         if let isOpen = look.isOpen {
-            let chevron = Self.square(Dims.chevron, x: x + (Dims.checkMark - Dims.chevron) / 2, in: rect)
+            let chevron = Self.square(Dims.chevron, x: x + (Self.chevronColumn - Dims.chevron) / 2, in: rect)
             IconView.draw(isOpen ? .chevronDown : .chevronRight, color: Theme.Color.textMuted, in: chevron)
         }
-        x += Dims.checkMark + DesignTokens.Space.s6
+        x += Self.chevronColumn + DesignTokens.Space.s6
         GitTickBox.draw(look.state, in: Self.square(GitMetrics.tickBox, x: x, in: rect))
         x += GitMetrics.tickBox + DesignTokens.Space.s8
         GitIconView.draw(look.icon, color: Theme.Color.textMuted, in: Self.square(Dims.icon, x: x, in: rect))

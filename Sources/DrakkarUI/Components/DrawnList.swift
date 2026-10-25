@@ -64,6 +64,19 @@ final class DrawnList: NSView {
         get { canvas.itemValue }
         set { canvas.itemValue = newValue }
     }
+    /// What VoiceOver offers on the row at an index besides the press, such as `Expand`; asked only when
+    /// VoiceOver reads the list.
+    var itemActions: ((Int) -> [String])? {
+        get { canvas.itemActions }
+        set { canvas.itemActions = newValue }
+    }
+    /// Runs when VoiceOver performs the action of that name, one of ``itemActions``, on the row of that id.
+    var onAction: ((_ id: String, _ name: String) -> Void)? {
+        get { canvas.onAction }
+        set { canvas.onAction = newValue }
+    }
+    /// The width the rows, the header and the footer get: the list's, less a legacy scroller.
+    var rowWidth: CGFloat { scroll.contentSize.width }
     private let scroll = ChromeScrollView()
     private let document = FlippedView()
     private let selection: Surface
@@ -144,8 +157,12 @@ final class DrawnList: NSView {
             return
         }
         old?.removeFromSuperview()
-        // Under the canvas, which stays the document's last view; the frames do not overlap.
-        if let new { document.addSubview(new, positioned: .below, relativeTo: canvas) }
+        if let new {
+            // Follows the document's width as a legacy scroller comes and goes, as the canvas does.
+            new.autoresizingMask = .width
+            // Under the canvas, which stays the document's last view; the frames do not overlap.
+            document.addSubview(new, positioned: .below, relativeTo: canvas)
+        }
         resizeDocument()
     }
 
@@ -183,6 +200,8 @@ private final class DrawnListCanvas: NSView, NSViewToolTipOwner {
     var onPick: ((String, CGFloat?) -> Void)?
     var drawItem: ((Int, NSRect, Bool, NSView) -> Void)?
     var itemValue: ((Int) -> String?)?
+    var itemActions: ((Int) -> [String])?
+    var onAction: ((String, String) -> Void)?
     var onSelectionRect: ((NSRect?) -> Void)?
     private let label: String
     private var items: [DrawnListItem] = []
@@ -370,7 +389,10 @@ private final class DrawnListCanvas: NSView, NSViewToolTipOwner {
                 isSelected: id == selectedID,
                 isEnabled: item.isEnabled,
                 value: itemValue?(index),
-                help: item.toolTip
+                help: item.toolTip,
+                actions: (itemActions?(index) ?? []).map { name in
+                    (name, { @MainActor [weak self] in self?.perform(name, on: id) ?? false })
+                }
             ) { [weak self] in self?.pick(id) ?? false }
             return (index, element)
         }
@@ -391,6 +413,13 @@ private final class DrawnListCanvas: NSView, NSViewToolTipOwner {
     private func pick(_ id: String) -> Bool {
         guard indexByID[id] != nil else { return false }
         onPick?(id, nil)
+        return true
+    }
+
+    /// Runs the action `name` on the row `id`; false when the list no longer shows it.
+    private func perform(_ name: String, on id: String) -> Bool {
+        guard indexByID[id] != nil else { return false }
+        onAction?(id, name)
         return true
     }
 }
