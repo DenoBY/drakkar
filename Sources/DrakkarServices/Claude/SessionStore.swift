@@ -79,7 +79,8 @@ package enum SessionStoreError: Error, Sendable, Hashable {
 ///
 /// Summaries are cached by file size and modification date. A transcript that only grew is not
 /// read again from the start: the message count resumes where it stopped, and only the head and
-/// the tail are read anew.
+/// the tail are read anew. Calls at once share the reading of a transcript they list with the same
+/// size and date; one that lists it changed reads it again.
 package actor ClaudeSessionStore: SessionStore {
     private static let log = Logger(subsystem: "dev.drakkar", category: "session")
     private static let watchLatency = Duration.milliseconds(300)
@@ -89,7 +90,11 @@ package actor ClaudeSessionStore: SessionStore {
     private let home: ClaudeHome
     private let watcher: any FileWatcher
     private let isRunning: @Sendable (LiveSession) -> Bool
+    private let willRead: @Sendable (URL) async -> Void
     private var cache: [URL: IndexEntry] = [:]
+    /// Transcripts being read, with the size and date they are read at.
+    private var reading: [URL: Reading] = [:]
+    private var nextBatch = 0
 
     /// Creates a store.
     ///
@@ -97,14 +102,17 @@ package actor ClaudeSessionStore: SessionStore {
     ///   - home: Claude Code's folder.
     ///   - watcher: Watches transcripts and the registry.
     ///   - isRunning: Tells whether the process of a registry file still runs; replaced in tests.
+    ///   - willRead: Runs before a transcript is read for the index; tests count and hold reads.
     package init(
         home: ClaudeHome,
         watcher: any FileWatcher,
-        isRunning: @escaping @Sendable (LiveSession) -> Bool = ClaudeSessionStore.isRunning
+        isRunning: @escaping @Sendable (LiveSession) -> Bool = ClaudeSessionStore.isRunning,
+        willRead: @escaping @Sendable (URL) async -> Void = { _ in }
     ) {
         self.home = home
         self.watcher = watcher
         self.isRunning = isRunning
+        self.willRead = willRead
     }
 
     // MARK: - Index
@@ -112,6 +120,8 @@ package actor ClaudeSessionStore: SessionStore {
     package func sessions(in scope: SessionScope) async -> [SessionSummary] {
         var summaries: [SessionSummary] = []
         var stale: [(FileStamp, IndexEntry?)] = []
+        var batches: [Int: Task<[URL: IndexEntry], Never>] = [:]
+        var awaited: [URL] = []
         let direct = directFolders(for: scope.directories)
         let byPrefix = workspaceFolders(inside: scope.workspacesFolders).filter { !direct.contains($0) }
         let folders = direct + byPrefix
@@ -131,20 +141,62 @@ package actor ClaudeSessionStore: SessionStore {
             let cached = cache[stamp.url]
             if let cached, cached.size == stamp.size, cached.modified == stamp.modified {
                 summaries.append(contentsOf: filter.kept(cached.summaries, of: stamp.url))
+            } else if let shared = reading[stamp.url], shared.stamp == stamp {
+                batches[shared.batch] = shared.task
+                awaited.append(stamp.url)
             } else {
                 stale.append((stamp, cached))
+                awaited.append(stamp.url)
             }
         }
-        for (url, entry) in await Self.read(stale) {
-            // A concurrent call may have stored a newer entry while this one was reading.
-            if let current = cache[url], current.modified > entry.modified {
-                summaries.append(contentsOf: filter.kept(current.summaries, of: url))
-                continue
+        if !stale.isEmpty {
+            let (batch, task) = startReading(stale)
+            batches[batch] = task
+        }
+        var read: [URL: IndexEntry] = [:]
+        for task in batches.values {
+            // The read is its own task: a caller cancelled while waiting leaves it to the others.
+            read.merge(await task.value) { first, _ in first }
+        }
+        for url in awaited {
+            // A transcript that could not be read is left out, whatever the cache holds.
+            guard var entry = read[url] else { continue }
+            // A concurrent call may have stored a newer entry while this one was waiting.
+            if let current = cache[url], current.isNewer(than: entry) {
+                entry = current
             }
-            cache[url] = entry
             summaries.append(contentsOf: filter.kept(entry.summaries, of: url))
         }
         return summaries.sorted { $0.updatedAt > $1.updatedAt }
+    }
+
+    /// Reads `stale` in a task of its own that later calls listing the same stamps wait for too.
+    private func startReading(
+        _ stale: [(FileStamp, IndexEntry?)]
+    ) -> (batch: Int, task: Task<[URL: IndexEntry], Never>) {
+        let batch = nextBatch
+        nextBatch += 1
+        let willRead = self.willRead
+        let task = Task {
+            let entries = Dictionary(await Self.read(stale, willRead: willRead)) { first, _ in first }
+            finishReading(batch, entries)
+            return entries
+        }
+        for (stamp, _) in stale {
+            reading[stamp.url] = Reading(stamp: stamp, batch: batch, task: task)
+        }
+        return (batch, task)
+    }
+
+    /// Stores what `batch` read, unless a newer entry is there already, and stops sharing its reads.
+    private func finishReading(_ batch: Int, _ entries: [URL: IndexEntry]) {
+        for (url, entry) in entries {
+            if let current = cache[url], current.isNewer(than: entry) {
+                continue
+            }
+            cache[url] = entry
+        }
+        reading = reading.filter { $0.value.batch != batch }
     }
 
     /// Keeps sessions found by folder prefix only when they ran inside the workspaces folder.
@@ -243,10 +295,17 @@ package actor ClaudeSessionStore: SessionStore {
     }
 
     /// Size and date of a transcript when it was listed.
-    private struct FileStamp: Sendable {
+    private struct FileStamp: Sendable, Equatable {
         var url: URL
         var size: UInt64
         var modified: Date
+    }
+
+    /// A transcript being read for the index, shared by the calls that list it with the same stamp.
+    private struct Reading: Sendable {
+        var stamp: FileStamp
+        var batch: Int
+        var task: Task<[URL: IndexEntry], Never>
     }
 
     /// The summary of a transcript and what is needed to update it after an append.
@@ -260,6 +319,12 @@ package actor ClaudeSessionStore: SessionStore {
 
         var summaries: [SessionSummary] {
             summary.map { [$0] } ?? []
+        }
+
+        /// True when this entry was read from a later state of the file: a later date, or a bigger
+        /// size at the same date.
+        func isNewer(than other: IndexEntry) -> Bool {
+            modified == other.modified ? size > other.size : modified > other.modified
         }
     }
 
@@ -286,20 +351,29 @@ package actor ClaudeSessionStore: SessionStore {
 
     /// Reads the stale transcripts a few at a time.
     @concurrent
-    private static func read(_ stale: [(FileStamp, IndexEntry?)]) async -> [(URL, IndexEntry)] {
+    private static func read(
+        _ stale: [(FileStamp, IndexEntry?)],
+        willRead: @escaping @Sendable (URL) async -> Void
+    ) async -> [(URL, IndexEntry)] {
         await withTaskGroup(of: (URL, IndexEntry)?.self) { group in
             var results: [(URL, IndexEntry)] = []
             var pending = stale.makeIterator()
             for _ in 0..<parallelReads {
                 guard let (stamp, previous) = pending.next() else { break }
-                group.addTask { readEntry(stamp, previous: previous) }
+                group.addTask {
+                    await willRead(stamp.url)
+                    return readEntry(stamp, previous: previous)
+                }
             }
             for await result in group {
                 if let result {
                     results.append(result)
                 }
                 if let (stamp, previous) = pending.next() {
-                    group.addTask { readEntry(stamp, previous: previous) }
+                    group.addTask {
+                        await willRead(stamp.url)
+                        return readEntry(stamp, previous: previous)
+                    }
                 }
             }
             return results

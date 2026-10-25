@@ -38,6 +38,33 @@ private struct Fixture {
     }
 }
 
+/// Records the transcripts a store reads for its index and holds the first `held` reads until released.
+private actor ReadGate {
+    private(set) var reads: [String] = []
+    /// Whether each held read found its task cancelled when released.
+    private(set) var cancelledHeld: [Bool] = []
+    private let held: Int
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+    private var released = false
+
+    init(holding held: Int) {
+        self.held = held
+    }
+
+    func read(_ file: URL) async {
+        reads.append(file.lastPathComponent)
+        guard !released, reads.count <= held else { return }
+        await withCheckedContinuation { waiting.append($0) }
+        cancelledHeld.append(Task.isCancelled)
+    }
+
+    func release() {
+        released = true
+        waiting.forEach { $0.resume() }
+        waiting = []
+    }
+}
+
 @Suite("Claude session store", .timeLimit(.minutes(1)))
 struct SessionStoreTests {
     @Test("ClaudeHome honours CLAUDE_CONFIG_DIR and falls back to ~/.claude")
@@ -206,6 +233,59 @@ struct SessionStoreTests {
         #expect(await store.sessions(in: [fixture.root]).count == 1)
         try FileManager.default.removeItem(at: file)
         #expect(await store.sessions(in: [fixture.root]).isEmpty)
+    }
+
+    @Test("Calls at once read each transcript once; cancelling the first leaves the read to the other")
+    func sharedRead() async throws {
+        let fixture = try Fixture()
+        for id in ["a", "b"] {
+            let lines = [Lines.user("u1", "Task \(id)", cwd: fixture.rootPath)]
+            try fixture.transcript(id, in: fixture.rootPath, lines: lines)
+        }
+        let gate = ReadGate(holding: 2)
+        let store = ClaudeSessionStore(home: fixture.home, watcher: fixture.watcher, willRead: gate.read)
+        let first = Task { await store.sessions(in: [fixture.root]) }
+        #expect(await eventually { await gate.reads.count == 2 })
+        try fixture.transcript("c", in: fixture.rootPath, lines: [Lines.user("u1", "Task c", cwd: fixture.rootPath)])
+        let second = Task { await store.sessions(in: [fixture.root]) }
+        // The second call lists the transcripts and joins the reads in one turn of the actor, so
+        // once it reads c, it waits for a and b already.
+        #expect(await eventually { await gate.reads.contains("c.jsonl") })
+        first.cancel()
+        await gate.release()
+
+        #expect(Set(await second.value.map(\.id)) == ["a", "b", "c"])
+        #expect(Set(await first.value.map(\.id)) == ["a", "b"])
+        #expect(await gate.reads.sorted() == ["a.jsonl", "b.jsonl", "c.jsonl"])
+        #expect(await gate.cancelledHeld == [false, false])
+        #expect(Set(await store.sessions(in: [fixture.root]).map(\.id)) == ["a", "b", "c"])
+        #expect(await gate.reads.count == 3)
+    }
+
+    @Test("A call after a transcript changed reads it anew, without waiting for a read started before the change")
+    func changedDuringRead() async throws {
+        let fixture = try Fixture()
+        let file = try fixture.transcript(
+            "s",
+            in: fixture.rootPath,
+            lines: [Lines.user("u1", "Start", cwd: fixture.rootPath)]
+        )
+        let gate = ReadGate(holding: 1)
+        let store = ClaudeSessionStore(home: fixture.home, watcher: fixture.watcher, willRead: gate.read)
+        let early = Task { await store.sessions(in: [fixture.root]) }
+        #expect(await eventually { await gate.reads.count == 1 })
+
+        let handle = try FileHandle(forWritingTo: file)
+        try handle.seekToEnd()
+        try handle.write(contentsOf: Data((#"{"type":"ai-title","aiTitle":"Named"}"# + "\n").utf8))
+        try handle.close()
+        #expect(await store.sessions(in: [fixture.root]).map(\.title) == ["Named"])
+
+        await gate.release()
+        // The read started first ends last: its call gets the newer entry, which its older one does not replace.
+        #expect(await early.value.map(\.title) == ["Named"])
+        #expect(await store.sessions(in: [fixture.root]).map(\.title) == ["Named"])
+        #expect(await gate.reads == ["s.jsonl", "s.jsonl"])
     }
 
     @Test("Rename appends a custom-title record, after a newline the file was missing")
