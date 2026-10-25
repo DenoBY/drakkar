@@ -457,9 +457,8 @@ package final class ProjectStore: Identifiable {
         if let app {
             let launch = app.subagentActivity.launchedAt
             let earlier = copies.filter { copy in
-                let made = inventory?.madeAt.first { PathKey.normalized($0.key) == PathKey.normalized(copy.path) }
                 // Without a date it may be this run's: kept rather than taken for over.
-                return made.map { $0.value < launch } ?? false
+                madeAt(of: copy).map { $0 < launch } ?? false
             }
             app.subagentActivity.noteEarlierCopies(earlier.map(\.path))
         }

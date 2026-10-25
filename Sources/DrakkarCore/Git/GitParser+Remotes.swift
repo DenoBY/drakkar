@@ -1,5 +1,18 @@
 import Foundation
 
+/// A `git branch -m` of a local branch, as its reflog records it.
+package struct BranchRename: Sendable, Hashable {
+    /// The name the branch had before.
+    package var from: String
+    /// When it was renamed, to the second.
+    package var at: Date
+
+    package init(from: String, at: Date) {
+        self.from = from
+        self.at = at
+    }
+}
+
 /// Where a local branch pushes and pulls: a remote and the branch there.
 package struct UpstreamRef: Sendable, Hashable {
     /// Remote name, such as `origin`; it may contain slashes.
@@ -81,6 +94,45 @@ extension GitParser {
         else { return nil }
         let start = oldest.dropFirst(prefix.count).trimmingCharacters(in: .whitespaces)
         return start.isEmpty ? nil : start
+    }
+
+    /// The arguments of `git log` that list the reflog of the local `branch` for ``renames(of:reflog:)``.
+    package static func renamesArguments(of branch: String) -> [String] {
+        ["log", "--walk-reflogs", "-z", "--date=unix", "--format=%gd%x00%gs", "refs/heads/\(branch)", "--"]
+    }
+
+    /// Parses the reflog of `branch` (``renamesArguments(of:)``, newest first) for the names it had before
+    /// `git branch -m`.
+    ///
+    /// Git writes `Branch: renamed refs/heads/<old> to refs/heads/<new>` untranslated, and the reflog moves
+    /// with the branch. Only a chain of renames that ends at `branch` counts; `Branch: copied …` does not:
+    /// the branch copied from lives on. Each entry is its selector (`<branch>@{<unix time>}`) and its
+    /// subject, NUL after each.
+    ///
+    /// - Returns: The renames, the latest first; empty when the reflog names none or is gone.
+    package static func renames(of branch: String, reflog output: String) -> [BranchRename] {
+        let prefix = "Branch: renamed refs/heads/"
+        let separator = " to refs/heads/"
+        let tokens = nulFields(output)
+        var name = branch
+        var renames: [BranchRename] = []
+        for index in stride(from: 0, to: tokens.count - 1, by: 2) {
+            let (selector, subject) = (tokens[index], tokens[index + 1])
+            guard subject.hasPrefix(prefix), let time = reflogTime(selector) else { continue }
+            let names = subject.dropFirst(prefix.count)
+            guard let split = names.range(of: separator), names[split.upperBound...] == name else { continue }
+            name = String(names[..<split.lowerBound])
+            renames.append(BranchRename(from: name, at: time))
+        }
+        return renames
+    }
+
+    /// The time in a reflog selector printed with `--date=unix`: `perf/p2c@{1792928779}`.
+    private static func reflogTime(_ selector: String) -> Date? {
+        guard selector.hasSuffix("}"), let open = selector.range(of: "@{", options: .backwards),
+            let seconds = TimeInterval(selector[open.upperBound..<selector.index(before: selector.endIndex)])
+        else { return nil }
+        return Date(timeIntervalSince1970: seconds)
     }
 
     /// The remote to push a branch without an upstream to: `origin` when there is one, else the first.

@@ -26,6 +26,7 @@ extension ProjectStore {
     /// folder is gone, turns missing while it has tabs, so its agents keep running until Forget; without
     /// tabs it leaves the list.
     func adopt(_ inventory: Inventory) {
+        let before = self.inventory
         self.inventory = inventory
         let projectKey = PathKey.normalized(project.root)
         let entries = inventory.entries.filter { entry in
@@ -59,6 +60,7 @@ extension ProjectStore {
         }
         lists.workspaces = keepingOrder(lists.workspaces)
         publish(lists)
+        recheckCopiesHolding(goneFrom: before, listed: listed)
         placeUnplacedLayouts(listed: listed)
         watchFilter = eventFilter(for: inventory)
         forgetGoneNames(savedNames, keeping: Set(workspaces.map { PathKey.normalized($0.path) }))
@@ -399,10 +401,9 @@ extension ProjectStore {
             await updateCounts(of: copy, base: countBase(of: parentPath))
             let shared: CopyRefs
             if let refs { shared = refs } else { shared = await readCopyRefs() }
-            await refreshWork(of: copy, refs: shared)
+            let commits = await refreshWork(of: copy, refs: shared)
             readWork = true
-            // A subagent's copy whose branch got merged into its parent is clean now.
-            scheduleSubagentCopyChecks(of: [copy])
+            if let commits { scheduleRemovalCheck(of: copy, at: commits) }
         } else if externalWorktrees.contains(where: { $0 === copy }) {
             await updateCounts(of: copy, base: main.branch ?? "HEAD")
         }
@@ -505,14 +506,14 @@ extension ProjectStore {
         let found = await services.occupancy.busyReasons(of: entries)
         let reasons = Dictionary(found.map { (PathKey.normalized($0.key), $0.value) }, uniquingKeysWith: +)
         let unread = checked.filter { !workRead.contains(ObjectIdentifier($0)) }
-        var works: [ObjectIdentifier: CopyWork] = [:]
+        var works: [ObjectIdentifier: (work: CopyWork, commits: CopyCommits?)] = [:]
         var refsRead = 0
         if !unread.isEmpty {
             let refs = await readCopyRefs()
             refsRead = refs.number
             for copy in unread {
                 // A failed read leaves the state to the line counts alone.
-                works[ObjectIdentifier(copy)] = await readWork(of: copy, refs: refs) ?? CopyWork()
+                works[ObjectIdentifier(copy)] = await readWork(of: copy, refs: refs) ?? (CopyWork(), nil)
             }
         }
         for copy in checked {
@@ -520,13 +521,15 @@ extension ProjectStore {
             guard copies.contains(where: { $0 === copy }) else { continue }
             var busy = reasons[PathKey.normalized(copy.path)] ?? []
             if !tabs(for: copy).isEmpty { busy.append(.drakkarTab) }
-            guard let work = works[ObjectIdentifier(copy)], refsRead >= copy.workRefsRead else {
+            guard let (work, commits) = works[ObjectIdentifier(copy)], refsRead >= copy.workRefsRead else {
                 copy.update(busy: busy)
                 continue
             }
             copy.workRefsRead = refsRead
             copy.update(busy: busy, uncommitted: work.uncommitted, uniqueCommits: work.uniqueCommits)
             if copy.copyState != nil { copy.update(agentWork: work) }
+            // This read may have overtaken a refresh's, which then sent nothing to the removal check.
+            if let commits { scheduleRemovalCheck(of: copy, at: commits) }
         }
     }
 
@@ -536,7 +539,7 @@ extension ProjectStore {
     ///
     /// A process exits without telling anyone, such as a test an agent left stopped in its copy and the
     /// user killed: its copy would say `working` until its row opened again.
-    private func watchBusyProcesses() {
+    func watchBusyProcesses() {
         guard busyProcessWatch == nil, !isClosed, !processBusyCopies.isEmpty else { return }
         busyProcessWatch = Task { [weak self] in
             // Pids already found gone: a copy that still names only these is not checked again for them.
@@ -583,14 +586,18 @@ extension ProjectStore {
     ///
     /// A failed read keeps what the last one found: it comes with every refresh. So does work read with
     /// refs listed before those of the work shown: overlapping refreshes may end in any order.
-    private func refreshWork(of copy: WorkspaceModel, refs: CopyRefs) async {
-        let work = await readWork(of: copy, refs: refs)
+    ///
+    /// - Returns: The commits of the copy and of its parent's branch the work was read at; `nil` when it
+    ///   kept what it had.
+    private func refreshWork(of copy: WorkspaceModel, refs: CopyRefs) async -> CopyCommits? {
+        let read = await readWork(of: copy, refs: refs)
         // Re-check after await: the copy may have been removed meanwhile.
-        guard let work, copies.contains(where: { $0 === copy }), refs.number >= copy.workRefsRead else { return }
+        guard let read, copies.contains(where: { $0 === copy }), refs.number >= copy.workRefsRead else { return nil }
         copy.workRefsRead = refs.number
-        copy.update(uncommitted: work.uncommitted)
-        copy.update(uniqueCommits: work.uniqueCommits)
-        copy.update(agentWork: work)
+        copy.update(uncommitted: read.work.uncommitted)
+        copy.update(uniqueCommits: read.work.uniqueCommits)
+        copy.update(agentWork: read.work)
+        return read.commits
     }
 
     /// Checks which agents' copies hold work that quitting Drakkar would stop: a process its tabs run
@@ -641,13 +648,17 @@ extension ProjectStore {
     /// The working tree is read every time: an edit changes neither a commit nor the index. The commit
     /// counts depend on commits alone, so they are kept by the copy's commit, its parent's and the
     /// refs (``hold(of:in:)``, ``uniqueCommits(of:in:refs:)``) and git is asked only once one moved.
-    private func readWork(of copy: WorkspaceModel, refs: CopyRefs) async -> CopyWork? {
+    ///
+    /// - Returns: The work, and the commits of the copy and of its parent's branch it was measured at:
+    ///   `nil` outside an agent's copy or for one without a commit.
+    private func readWork(of copy: WorkspaceModel, refs: CopyRefs) async -> (work: CopyWork, commits: CopyCommits?)? {
         let git = services.git
         var uncommitted: Int?
         var unique: Int?
         var ahead: Int?
         var changesInParent = false
         var agentFileEdits = AgentFileEdits.none
+        var commits: CopyCommits?
         do {
             let inside = inventory.map { nested(in: $0, of: copy.path) } ?? []
             let status = try await git.status(in: copy.path).excluding(nested: inside)
@@ -660,7 +671,9 @@ extension ProjectStore {
             {
                 // By commit when the refs name the parent's: the answer is kept for the two commits.
                 let base = countBase(of: parentPath)
-                let hold = try await hold(of: head, in: refs.commit(of: base) ?? base)
+                let parentTip = refs.commit(of: base) ?? base
+                commits = CopyCommits(head: head, parentTip: parentTip)
+                let hold = try await hold(of: head, in: parentTip)
                 ahead = hold.missing
                 changesInParent = hold.missing > 0 && hold.holdsAll
                 agentFileEdits = await uncarriedAgentFiles(of: copy)
@@ -669,13 +682,14 @@ extension ProjectStore {
             Self.log.error("Reading a copy's work failed: \(String(describing: error), privacy: .private)")
             return nil
         }
-        return CopyWork(
+        let work = CopyWork(
             uncommitted: uncommitted,
             uniqueCommits: unique,
             commitsAhead: ahead,
             changesInParent: changesInParent,
             agentFileEdits: agentFileEdits
         )
+        return (work, commits)
     }
 
     // MARK: - Missing

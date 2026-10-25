@@ -437,6 +437,12 @@ extension ProjectStore {
         markSeen(tab)
         app?.tabClosed(tab)
         app?.scheduleSave()
+        // Its last tab may have been all that kept a subagent's copy.
+        let key = PathKey.normalized(tab.workspacePath)
+        let freed = agentWorktrees.values.joined().filter { copy in
+            PathKey.normalized(copy.path) == key && tabs(for: copy).isEmpty
+        }
+        scheduleSubagentCopyChecks(of: freed)
         // Nothing busy is left to ask about, which is when Forget does not ask at all. After the
         // removal: Forget closes the copy's other tabs.
         if let forgetting, let copy = workspace(at: forgetting) { forgetMissing(copy) }

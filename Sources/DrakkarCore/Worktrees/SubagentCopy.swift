@@ -38,13 +38,13 @@ package enum SubagentCopy {
     ///   - branch: The branch the copy is on; `nil` on a detached HEAD.
     ///   - madeOn: The branch its marker says it was made on; `nil` without a marker.
     ///   - folder: The copy's folder name, such as `agent-a19`.
-    /// - Returns: `fix/io` for a branch other than the one it was made on; `folder` while it is still on
-    ///   that branch, which says no more than the folder, and on a detached HEAD. Without a marker, the
-    ///   branches the hook and Claude Code make count as that one: `drakkar/<folder>`,
-    ///   `worktree-<folder>`, `drakkar/agent-…`, `drakkar/wf_…`.
+    /// - Returns: `fix/io` for a branch other than the one it was made on, or for that one once its agent
+    ///   renamed it (the marker then names the new name); `folder` for a branch the hook or Claude Code
+    ///   made, which says no more than the folder: `drakkar/<folder>`, `worktree-<folder>`,
+    ///   `drakkar/agent-…`, `drakkar/wf_…`; `folder` on a detached HEAD too.
     package static func rowName(branch: String?, madeOn: String?, folder: String) -> String {
         guard let branch, !branch.isEmpty else { return folder }
-        if let madeOn { return branch == madeOn ? folder : branch }
+        if let madeOn, branch != madeOn { return branch }
         let made = [branchPrefix + folder, claudeBranchPrefix + folder]
         return made.contains(branch) || isCopyBranch(branch) ? folder : branch
     }

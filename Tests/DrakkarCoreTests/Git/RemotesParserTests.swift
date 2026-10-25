@@ -80,4 +80,29 @@ struct RemotesParserTests {
         #expect(GitParser.createdFrom("commit: b\ncommit: a\n") == nil)
         #expect(GitParser.createdFrom("") == nil)
     }
+
+    @Test("A branch's reflog names what it was renamed from and when, through a chain; a copy names nothing")
+    func renames() {
+        // Captured from git 2.45: `worktree add -b drakkar/agent-x`, `branch -m perf/p2c`, a commit,
+        // `branch -m perf/p2d`, read with `renamesArguments(of: "perf/p2d")`.
+        let entries = [
+            ("perf/p2d@{1792928790}", "Branch: renamed refs/heads/perf/p2c to refs/heads/perf/p2d"),
+            ("perf/p2d@{1792928785}", "commit: work"),
+            ("perf/p2d@{1792928779}", "Branch: renamed refs/heads/drakkar/agent-x to refs/heads/perf/p2c"),
+            ("perf/p2d@{1792928770}", "branch: Created from HEAD"),
+        ]
+        let reflog = entries.map { "\($0.0)\0\($0.1)\0" }.joined()
+        #expect(
+            GitParser.renames(of: "perf/p2d", reflog: reflog) == [
+                BranchRename(from: "perf/p2c", at: Date(timeIntervalSince1970: 1_792_928_790)),
+                BranchRename(from: "drakkar/agent-x", at: Date(timeIntervalSince1970: 1_792_928_779)),
+            ]
+        )
+        #expect(GitParser.renames(of: "other", reflog: reflog).isEmpty)
+        // `branch -c`: the branch it was copied from lives on.
+        let copied = "copied@{1792928779}\0Branch: copied refs/heads/drakkar/agent-x to refs/heads/copied\0"
+        #expect(GitParser.renames(of: "copied", reflog: copied).isEmpty)
+        #expect(GitParser.renames(of: "perf/p2c", reflog: "").isEmpty)
+        #expect(GitParser.renamesArguments(of: "perf/p2c").contains("-z"))
+    }
 }

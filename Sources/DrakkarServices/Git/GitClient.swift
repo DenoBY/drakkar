@@ -137,6 +137,10 @@ package protocol GitClient: Sendable {
     /// last is where it was made. Empty when the reflog is off.
     func reflogTips(of name: String, in repository: URL) async throws -> [String]
 
+    /// Returns the renames (`git branch -m`) that led to the local branch `name`, the latest first, as its
+    /// reflog records them; empty when it records none or the reflog is off or expired.
+    func renames(of name: String, in repository: URL) async throws -> [BranchRename]
+
     /// Returns HEAD's reflog of the worktree `repository`, newest first, up to `depth` entries; empty when
     /// it has none.
     func headReflog(depth: Int, in repository: URL) async throws -> [ReflogEntry]
@@ -325,6 +329,9 @@ extension GitClient {
 
     /// No reflog: clients without one, such as test fakes, never show a commit made in a copy.
     package func headReflog(depth: Int, in repository: URL) async throws -> [ReflogEntry] { [] }
+
+    /// No reflog: clients without one, such as test fakes, never saw a branch renamed.
+    package func renames(of name: String, in repository: URL) async throws -> [BranchRename] { [] }
 
     /// The commit of `name` as its merge base with itself: clients without a cheaper way, such as test fakes.
     package func revision(_ name: String, in repository: URL) async throws -> String? {

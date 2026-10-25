@@ -484,6 +484,12 @@ package struct CLIGitClient: GitClient {
         return output.split(whereSeparator: \.isNewline).map(String.init)
     }
 
+    package func renames(of name: String, in repository: URL) async throws -> [BranchRename] {
+        // Without a reflog git prints nothing and exits 0.
+        let arguments = GitParser.renamesArguments(of: name)
+        return GitParser.renames(of: name, reflog: try await git(arguments, in: repository).stdoutText)
+    }
+
     package func headReflog(depth: Int, in repository: URL) async throws -> [ReflogEntry] {
         // HEAD that never moved has no reflog: git exits 128.
         let result = try await git(GitParser.headReflogArguments(depth: depth), in: repository, accepting: [0, 128])

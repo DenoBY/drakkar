@@ -14,7 +14,9 @@ import Foundation
 /// it working until the user kills it; then the clean copy goes by itself. A `claude -w` copy, with no subagent, works
 /// while its claude lives and goes, clean, when the user closes that claude's tab, which sends no
 /// `SessionEnd`. A copy whose branch git merges into main from a terminal reads `clean` once the app sees
-/// main move.
+/// main move; one still on the branch the hook made goes by itself then, after its subagent stopped
+/// unmerged, without Clean up, and so does one whose subagent renamed that branch (`git branch -m`), its
+/// row naming the new branch.
 ///
 /// A copy made from a workspace gets the project's copy list from that workspace, without setup, with
 /// the workspace's `.drakkar/` that git does not see, and its `.claude/settings.local.json`, with no
@@ -58,7 +60,9 @@ enum AgentCopiesScenario {
             + "subagent left in its copy keeps it working until killed, then the clean copy goes by itself; "
             + "a claude -w copy works "
             + "while its claude lives and goes when ⌘W closes that claude's tab; a copy whose branch git "
-            + "merges into main from a terminal reads clean, not unmerged; a copy made by the real "
+            + "merges into main from a terminal reads clean, not unmerged, and one on the hook's branch goes by "
+            + "itself once main fast-forwards to it after its subagent stopped, as does one whose subagent "
+            + "renamed that branch, its row naming the new one; a copy made by the real "
             + "worktree-create hook from a workspace's claude gets vendor/ and .claude/settings.local.json of "
             + ".worktreeinclude and the .drakkar/ scripts git does not see from that workspace, without setup, and "
             + "no .claude link under a folder-only .claude/ pattern"
@@ -218,6 +222,8 @@ enum AgentCopiesScenario {
         try await strayProcess(repo: repo, window: window, project: project, pane: pane, s: s)
         try await closedWithItsTab(repo: repo, window: window, project: project, other: pane, s: s)
         try await mergedFromTerminal(repo: repo, window: window, project: project, pane: pane, s: s)
+        try await goneOnceMerged(repo: repo, window: window, project: project, pane: pane, s: s)
+        try await goneOnceRenamedMerged(repo: repo, window: window, project: project, pane: pane, s: s)
         try await filesFromWorkspace(repo: repo, window: window, project: project, s: s)
     }
 
@@ -536,6 +542,106 @@ enum AgentCopiesScenario {
             try s.check(s.disk.exists(copy), "the copy kept: it is on a branch of its own", got: "removed")
         }
         await s.shot("merged-from-terminal", of: window)
+    }
+
+    static let goneName = "agent-a22"
+
+    /// A copy on the branch the hook made, whose subagent stopped with a commit main lacks: once git in a
+    /// terminal takes that commit into main, the copy goes by itself, without Clean up.
+    private static func goneOnceMerged(
+        repo: URL,
+        window: NSWindow,
+        project: ProjectStore,
+        pane: PaneModel,
+        s: ScenarioContext
+    ) async throws {
+        let copy = try await s.prepare("Subagent a22 commits in its copy and stops") {
+            s.app.store.handle(
+                HookEvent(name: .subagentStart, sessionID: session, agentID: pane.agentID, subagentID: "a22")
+            )
+            let copy = try await makeHookCopy(goneName, of: repo, agentID: pane.agentID, s: s)
+            try await s.disk.commit("Add the receipt", writing: ["receipt.txt": "receipt\n"], in: copy)
+            s.app.store.handle(
+                HookEvent(name: .subagentStop, sessionID: session, agentID: pane.agentID, subagentID: "a22")
+            )
+            await project.refreshGit()
+            return copy
+        }
+
+        try await s.step("Look at \(goneName) under ⑂ 2 agent worktrees") {
+            let group = try s.ui.sidebarButton("2 agent worktrees", in: window)
+            if !group.isAccessibilityExpanded() { try s.user.press(group) }
+        } expect: {
+            _ = try s.ui.label("unmerged", in: window, inside: try s.ui.sidebarButton(goneName, in: window))
+        }
+
+        try await s.prepare("git in a terminal fast-forwards main to \(goneName)'s branch") {
+            _ = try await s.disk.git(["merge", "--ff-only", "--quiet", "drakkar/\(goneName)"], in: repo)
+        }
+
+        try await s.step("Look at the sidebar once main has its commit", within: .seconds(30)) {
+        } expect: {
+            try s.check(!s.disk.exists(copy), "the copy gone by itself", got: "it is still there")
+            try s.check(
+                (try? s.ui.sidebarButton(goneName, in: window)) == nil,
+                "no \(goneName) row",
+                got: "the row"
+            )
+            _ = try s.ui.sidebarButton("1 agent worktree", in: window)
+        }
+        await s.shot("gone-once-merged", of: window)
+    }
+
+    static let renamedName = "agent-a23"
+    static let renamedBranch = "perf/totals"
+
+    /// A copy whose subagent renamed the hook's branch with `git branch -m`: the row names the new branch,
+    /// and once git in a terminal takes its commit into main the copy goes by itself with that branch.
+    private static func goneOnceRenamedMerged(
+        repo: URL,
+        window: NSWindow,
+        project: ProjectStore,
+        pane: PaneModel,
+        s: ScenarioContext
+    ) async throws {
+        let copy = try await s.prepare("Subagent a23 renames its branch to \(renamedBranch), commits and stops") {
+            s.app.store.handle(
+                HookEvent(name: .subagentStart, sessionID: session, agentID: pane.agentID, subagentID: "a23")
+            )
+            let copy = try await makeHookCopy(renamedName, of: repo, agentID: pane.agentID, s: s)
+            _ = try await s.disk.git(["branch", "-m", renamedBranch], in: copy)
+            try await s.disk.commit("Add the totals", writing: ["totals.txt": "totals\n"], in: copy)
+            s.app.store.handle(
+                HookEvent(name: .subagentStop, sessionID: session, agentID: pane.agentID, subagentID: "a23")
+            )
+            await project.refreshGit()
+            return copy
+        }
+
+        try await s.step("Look at \(renamedBranch) under ⑂ 2 agent worktrees") {
+            let group = try s.ui.sidebarButton("2 agent worktrees", in: window)
+            if !group.isAccessibilityExpanded() { try s.user.press(group) }
+        } expect: {
+            _ = try s.ui.label("unmerged", in: window, inside: try s.ui.sidebarButton(renamedBranch, in: window))
+        }
+
+        try await s.prepare("git in a terminal fast-forwards main to \(renamedBranch)") {
+            _ = try await s.disk.git(["merge", "--ff-only", "--quiet", renamedBranch], in: repo)
+        }
+
+        try await s.step("Look at the sidebar once main has the renamed branch's commit", within: .seconds(30)) {
+        } expect: {
+            try s.check(!s.disk.exists(copy), "the copy gone by itself", got: "it is still there")
+            try s.check(
+                (try? s.ui.sidebarButton(renamedBranch, in: window)) == nil,
+                "no \(renamedBranch) row",
+                got: "the row"
+            )
+            let branches = try await s.disk.git(["branch", "--list", renamedBranch], in: repo)
+            try s.check(branches.isEmpty, "\(renamedBranch) deleted with the copy", got: branches)
+            _ = try s.ui.sidebarButton("1 agent worktree", in: window)
+        }
+        await s.shot("gone-once-renamed-merged", of: window)
     }
 
     // MARK: - Files from the workspace
