@@ -217,6 +217,21 @@ struct WorktreeServicesTests {
         #expect(await !occupancy.isClaudeLockAlive(pid: Int(Int32.max), start: nil))
     }
 
+    @Test("Of the pids asked about, only those of processes that still run come back")
+    func runningProcesses() async throws {
+        let sleeper = Process()
+        sleeper.executableURL = URL(filePath: "/bin/sleep")
+        sleeper.arguments = ["30"]
+        try sleeper.run()
+        let pid = sleeper.processIdentifier
+        let occupancy = SystemWorktreeOccupancy(runner: TempRepository.runner)
+        #expect(await occupancy.runningProcesses(among: [pid, Int32.max]) == [pid])
+
+        sleeper.terminate()
+        sleeper.waitUntilExit()
+        #expect(await occupancy.runningProcesses(among: [pid]).isEmpty)
+    }
+
     @Test("Dropping an entry refuses a live worktree and removes a stale one")
     func dropEntry() async throws {
         let fixture = try await WorktreeFixture()

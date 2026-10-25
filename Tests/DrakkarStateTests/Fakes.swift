@@ -504,11 +504,17 @@ final class FakeOccupancy: WorktreeOccupancy, Sendable {
     let drakkarWork = Mutex<[URL: [BusyReason]]>([:])
     /// The paths asked about, per call.
     let asked = Mutex<[[URL]]>([])
+    /// The pids of the processes that exited; any other runs.
+    let exited = Mutex<Set<Int32>>([])
 
     func busyReasons(of worktrees: [ClassifiedWorktree], own: DrakkarProcesses) async -> [URL: [BusyReason]] {
         let known = own == .stoppedByQuit ? drakkarWork.withLock { $0 } : reasons.withLock { $0 }
         asked.withLock { $0.append(worktrees.map(\.worktree.path)) }
         return Dictionary(uniqueKeysWithValues: worktrees.map { ($0.worktree.path, known[$0.worktree.path] ?? []) })
+    }
+
+    func runningProcesses(among pids: Set<Int32>) async -> Set<Int32> {
+        pids.subtracting(exited.withLock { $0 })
     }
 }
 

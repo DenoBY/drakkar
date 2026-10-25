@@ -80,6 +80,12 @@ nonisolated final class ScenarioChildren: Sendable {
         return status
     }
 
+    /// Lists `pid`, which runs `program` but is no child of the run: a process a child left behind on
+    /// purpose, such as one that must not descend from the app.
+    func adopt(_ pid: pid_t, program: String, root: URL) {
+        add(pid, program: program, root: root)
+    }
+
     /// Records `pid`, which runs `program`, in the list in `root`.
     private func add(_ pid: pid_t, program: String, root: URL) {
         state.withLock { state in

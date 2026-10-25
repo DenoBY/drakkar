@@ -419,6 +419,12 @@ extension AppStore {
 extension ProjectStore {
     // MARK: - Subagents' copies
 
+    /// True while subagents' copies wait for or go through the removal check: a copy kept meanwhile may
+    /// still go.
+    package var checksSubagentCopies: Bool {
+        subagentCheckTask != nil || !pendingSubagentChecks.isEmpty
+    }
+
     /// The agents' copies the `worktree-create` hook made, with their markers.
     func subagentCopies() -> [(copy: WorkspaceModel, marker: DrakkarWorktreeMarker)] {
         agentWorktrees.values.joined().compactMap { copy in

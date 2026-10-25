@@ -349,6 +349,10 @@ extension ReviewWorktrees: WorktreeOccupancy {
             uniquingKeysWith: { first, _ in first }
         )
     }
+
+    func runningProcesses(among pids: Set<Int32>) async -> Set<Int32> {
+        pids
+    }
 }
 
 extension ReviewWorktrees: WorktreeInventory {

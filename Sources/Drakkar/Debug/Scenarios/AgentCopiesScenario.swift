@@ -10,7 +10,8 @@ import Foundation
 ///
 /// A copy links main's agent files git ignores: its subagent's edits of them are main's at once, and the
 /// copy goes when its subagent stops. A copy whose `Agent` call was declined works until the main agent's
-/// Stop shows its subagent never started, then goes empty. A `claude -w` copy, with no subagent, works
+/// Stop shows its subagent never started, then goes empty. A process a stopped subagent left in its copy keeps
+/// it working until the user kills it; then the clean copy goes by itself. A `claude -w` copy, with no subagent, works
 /// while its claude lives and goes, clean, when the user closes that claude's tab, which sends no
 /// `SessionEnd`. A copy whose branch git merges into main from a terminal reads `clean` once the app sees
 /// main move.
@@ -43,6 +44,7 @@ enum AgentCopiesScenario {
             "Sources/DrakkarState/Agents/ProjectStore+CleanCopies.swift",
             "Sources/DrakkarState/Agents/ProjectStore+AgentFiles.swift",
             "Sources/DrakkarState/Project/AgentCopyState.swift",
+            "Sources/DrakkarState/Project/ProjectStore+Worktrees.swift",
             "Sources/DrakkarState/Review/ProjectStore+ReviewTargets.swift",
             "Sources/DrakkarUI/Review/ReviewView.swift",
             "Sources/DrakkarUI/Review/ReviewTargetMenu.swift",
@@ -52,7 +54,9 @@ enum AgentCopiesScenario {
             "A subagent's copy shows as ⑂ 1 agent worktree under YOUR BRANCH, working while its subagent runs; "
             + "its finish rings nothing; Delete… asks and moves it to the trash; "
             + "a copy's edits of agent files land in main through its links and the copy goes at its stop; "
-            + "a declined call's empty copy stops working and goes at the main agent's Stop; a claude -w copy works "
+            + "a declined call's empty copy stops working and goes at the main agent's Stop; a process a stopped "
+            + "subagent left in its copy keeps it working until killed, then the clean copy goes by itself; "
+            + "a claude -w copy works "
             + "while its claude lives and goes when ⌘W closes that claude's tab; a copy whose branch git "
             + "merges into main from a terminal reads clean, not unmerged; a copy made by the real "
             + "worktree-create hook from a workspace's claude gets vendor/ and .claude/settings.local.json of "
@@ -211,6 +215,7 @@ enum AgentCopiesScenario {
 
         try await agentFilesThroughLinks(repo: repo, window: window, project: project, pane: pane, s: s)
         try await declinedCall(repo: repo, window: window, project: project, pane: pane, s: s)
+        try await strayProcess(repo: repo, window: window, project: project, pane: pane, s: s)
         try await closedWithItsTab(repo: repo, window: window, project: project, other: pane, s: s)
         try await mergedFromTerminal(repo: repo, window: window, project: project, pane: pane, s: s)
         try await filesFromWorkspace(repo: repo, window: window, project: project, s: s)
@@ -327,6 +332,102 @@ enum AgentCopiesScenario {
                 got: "the row"
             )
         }
+    }
+
+    // MARK: - Stray process
+
+    static let strayName = "agent-a22"
+
+    /// A process the subagent left in its copy keeps it `working` after the subagent stopped; once the
+    /// user kills it, the row stops working by itself, without opening again, and the clean copy goes.
+    private static func strayProcess(
+        repo: URL,
+        window: NSWindow,
+        project: ProjectStore,
+        pane: PaneModel,
+        s: ScenarioContext
+    ) async throws {
+        let (copy, stray) = try await s.prepare(
+            "Subagent a22 leaves a sleep running in its copy \(strayName), then stops (SubagentStop)"
+        ) {
+            s.app.store.handle(
+                HookEvent(name: .subagentStart, sessionID: session, agentID: pane.agentID, subagentID: "a22")
+            )
+            let copy = try await makeHookCopy(strayName, of: repo, agentID: pane.agentID, s: s)
+            let stray = try await startStray(in: copy, s: s)
+            await project.refreshGit()
+            s.app.store.handle(
+                HookEvent(name: .subagentStop, sessionID: session, agentID: pane.agentID, subagentID: "a22")
+            )
+            return (copy, stray)
+        }
+
+        try await s.step("Look at \(strayName) under ⑂ 1 agent worktree") {
+            let group = try s.ui.sidebarButton("1 agent worktree", in: window)
+            if !group.isAccessibilityExpanded() { try s.user.press(group) }
+        } expect: {
+            _ = try s.ui.label("working", in: window, inside: try s.ui.sidebarButton(strayName, in: window))
+            try s.check(!project.checksSubagentCopies, "the check of its stop done", got: "still checking")
+            try s.check(s.disk.exists(copy), "the copy kept while the sleep runs in it", got: "removed")
+        }
+
+        try await s.prepare("The user kills the sleep in a terminal") {
+            try s.check(kill(stray, SIGKILL) == 0, "the sleep killed", got: String(cString: strerror(errno)))
+        }
+
+        try await s.step("Look at the sidebar once the sleep is gone", within: .seconds(30)) {
+        } expect: {
+            try s.check(!s.disk.exists(copy), "the clean copy gone once nothing works in it", got: "it is still there")
+            try s.check(
+                (try? s.ui.sidebarButton("1 agent worktree", in: window)) == nil,
+                "no ⑂ row in the sidebar",
+                got: "the row"
+            )
+        }
+    }
+
+    /// Starts `sleep` in `folder` as a process an agent left there, one of the run's ``ScenarioChildren``.
+    ///
+    /// It is launchd's child, not the app's: what descends from the app keeps no copy busy.
+    ///
+    /// - Returns: Its pid.
+    private static func startStray(in folder: URL, s: ScenarioContext) async throws -> pid_t {
+        let pidFile = s.root.url.appending(path: "stray.pid", directoryHint: .notDirectory)
+        // The subshell starts the sleep and exits at once, so the sleep's parent is launchd.
+        let script = #"cd "$1" && (/bin/sleep 600 </dev/null >/dev/null 2>&1 & echo $! > "$2")"#
+        let shell = try ScenarioChildren.shared.start(
+            ["/bin/sh", "-c", script, "sh", folder.path(percentEncoded: false), pidFile.path(percentEncoded: false)],
+            environment: ["PATH": "/usr/bin:/bin"],
+            root: s.root.url
+        ) { actions in
+            for target in Int32(0)...2 {
+                posix_spawn_file_actions_addopen(&actions, target, "/dev/null", target == 0 ? O_RDONLY : O_WRONLY, 0)
+            }
+        }
+        var stray: pid_t?
+        for _ in 0..<500 {
+            _ = ScenarioChildren.shared.reap(shell)
+            let text = (try? String(contentsOf: pidFile, encoding: .utf8)) ?? ""
+            if let pid = pid_t(text.trimmingCharacters(in: .whitespacesAndNewlines)) {
+                // Listed at once, so it ends with the run even if it never leaves the shell.
+                if stray == nil { ScenarioChildren.shared.adopt(pid, program: "/bin/sleep", root: s.root.url) }
+                stray = pid
+                if parent(of: pid) == 1 { return pid }
+            }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        throw ScenarioCheckFailure(
+            expected: "a sleep whose parent is launchd",
+            actual: stray.map { "pid \($0) with parent \(parent(of: $0).map(String.init) ?? "none")" } ?? "no pid"
+        )
+    }
+
+    /// The parent of process `pid`; `nil` when it is gone.
+    private static func parent(of pid: pid_t) -> pid_t? {
+        var info = proc_bsdshortinfo()
+        let size = Int32(MemoryLayout<proc_bsdshortinfo>.size)
+        guard proc_pidinfo(pid, PROC_PIDT_SHORTBSDINFO, 0, &info, size) == size else { return nil }
+        return pid_t(bitPattern: info.pbsi_ppid)
     }
 
     // MARK: - claude -w copy

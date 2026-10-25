@@ -1013,6 +1013,38 @@ struct SubagentCopiesTests {
         #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: outer)) })
     }
 
+    @Test("A clean copy a process left by its stopped subagent keeps goes once that process exits")
+    func strayProcessKeepsCopyUntilItExits() async throws {
+        let fixture = try await fixture()
+        fixture.disk.app.busyProcessCheckInterval = .milliseconds(50)
+        send(fixture, .subagentStart, subagent: "a67")
+        let path = try await makeCopy(fixture, name: "agent-a67")
+        let stray = try startStray(in: path)
+        defer { kill(stray, SIGKILL) }
+        await fixture.project.refreshGit()
+        send(fixture, .subagentStop, subagent: "a67")
+        #expect(await settled(fixture))
+        #expect(fixture.disk.exists(URL(filePath: path)))
+        let model = try #require(copy(fixture, at: path))
+        #expect(fixture.project.copyState(of: model) == .working)
+
+        kill(stray, SIGKILL)
+        #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: path)) })
+    }
+
+    /// Starts `sleep` in `folder` as a process left behind: launchd's child, not the test's.
+    private func startStray(in folder: String) throws -> pid_t {
+        let shell = Process()
+        shell.executableURL = URL(filePath: "/bin/sh")
+        shell.arguments = ["-c", #"cd "$1" && (/bin/sleep 600 </dev/null >/dev/null 2>&1 & echo $!)"#, "sh", folder]
+        let output = Pipe()
+        shell.standardOutput = output
+        try shell.run()
+        shell.waitUntilExit()
+        let text = String(bytes: output.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        return try #require(pid_t(text.trimmingCharacters(in: .whitespacesAndNewlines)))
+    }
+
     @Test("The main agent's Stop that no longer lists a running subagent ends it, and frees its copy")
     func stopListEndsSubagent() async throws {
         let fixture = try await fixture()
@@ -1064,6 +1096,76 @@ struct SubagentCopiesTests {
             )
         )
         #expect(activity.running == ["a28"])
+    }
+
+    @Test(
+        "A background subagent that reports while still listed is over at the next Stop; one awaiting its shell is not"
+    )
+    func reportedWhileListedEndsAtNextStop() {
+        func event(
+            _ name: HookEvent.Name,
+            _ subagent: String?,
+            _ agents: Set<String>?,
+            _ tasks: [String: BackgroundTaskKind]?
+        ) -> HookEvent {
+            HookEvent(
+                name: name,
+                sessionID: Self.session,
+                agentID: "pane-1",
+                subagentID: subagent,
+                backgroundAgents: agents,
+                backgroundTasks: tasks
+            )
+        }
+        let launch = { (id: String) in
+            HookEvent(
+                name: .postToolUse,
+                sessionID: Self.session,
+                agentID: "pane-1",
+                toolName: "Agent",
+                toolAgentID: id,
+                toolStatus: "async_launched"
+            )
+        }
+        let marker = { (id: String) in
+            DrakkarWorktreeMarker(
+                id: UUID(),
+                projectRoot: "/tmp/shop",
+                name: "agent-\(id)",
+                branch: "drakkar/agent-\(id)",
+                base: "abc",
+                createdBy: .subagent,
+                agentName: "agent-\(id)",
+                sessionID: Self.session,
+                paneID: "pane-1"
+            )
+        }
+        let mayWork = { (activity: SubagentActivity, id: String) in
+            let path = URL(filePath: "/tmp/shop-agents/agent-\(id)", directoryHint: .isDirectory)
+            return activity.mayWork(in: marker(id), at: path, liveSessions: [Self.session])
+        }
+        var activity = SubagentActivity()
+        for id in ["a65", "a66"] {
+            activity.record(event(.subagentStart, id, nil, nil))
+            activity.record(launch(id))
+        }
+        // a66 ends its turn with its own build still running: it wakes once the build is done.
+        activity.record(event(.subagentStop, "a66", ["a65", "a66"], ["b1": .shell]))
+        activity.record(event(.stop, nil, ["a65", "a66"], ["b1": .shell]))
+        #expect(mayWork(activity, "a66"))
+
+        activity.record(event(.subagentStart, "a66", nil, nil))
+        activity.record(event(.subagentStop, "a66", ["a65", "a66"], [:]))
+        activity.record(event(.stop, nil, ["a65"], [:]))
+        #expect(!mayWork(activity, "a66"))
+        #expect(mayWork(activity, "a65"))
+
+        // a65 reports with nothing of its own left running; its own SubagentStop still lists it.
+        activity.record(event(.subagentStop, "a65", ["a65"], [:]))
+        activity.record(event(.userPromptSubmit, nil, nil, nil))
+        activity.record(event(.stop, nil, [], [:]))
+        #expect(!mayWork(activity, "a65"))
+        #expect(activity.running.isEmpty)
     }
 
     @Test("A subagent still running when its claude really ends frees its copy")
