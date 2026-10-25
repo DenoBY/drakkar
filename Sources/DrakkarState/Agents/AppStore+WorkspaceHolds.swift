@@ -10,33 +10,52 @@ import Observation
 /// id and the resumed session the old one, or the one `/clear` or a fork moved the markers to
 /// (``AppStore/followSession(of:from:)``). Children the user made, and those made before markers named
 /// the agent, hold nobody; so do the agents' copies of subagents.
+///
+/// A child that holds no more ended in failure when its setup failed or its claude ended in error, a
+/// claude that a failed child of its own released included.
 @MainActor
 struct WorkspaceHolds {
+    /// The children of one agent: how many hold it, and those that hold it and those that ended in failure
+    /// by ``Child/keys``.
+    struct Agent {
+        var count = 0
+        var holding: Set<String> = []
+        var failed: Set<String> = []
+    }
+
     /// One child workspace of an agent.
     private struct Child {
+        /// Its folder name, and its link's name, under its project's root: the same as its "creating…" entry
+        /// had once named, so a child whose setup failed as it was created matches the entry that held.
+        let keys: Set<String>
         /// True while it is created, its setup runs or waits for "Run this setup?".
         let isPreparing: Bool
+        let setupFailed: Bool
         /// The claude panes of its tabs.
         let agents: [PaneModel]
     }
 
     /// The children of each agent, by its pane's id.
     private var children: [UUID: [Child]] = [:]
-    /// How many children hold each agent, by its pane's id, as counted so far.
-    private var counted: [UUID: Int] = [:]
+    /// The children that hold each agent, by its pane's id, as counted so far.
+    private var counted: [UUID: [Child]] = [:]
     /// Agents being counted: a child that names its own ancestor does not hold it twice over.
     private var counting: Set<UUID> = []
 
-    /// Counts the children that hold each agent of `projects`, the projects open in Drakkar, by its pane's
-    /// id; an agent no child holds is left out.
-    static func counts(in projects: [ProjectStore]) -> [UUID: Int] {
+    /// Reads the children of each agent of `projects`, the projects open in Drakkar, by its pane's id; an
+    /// agent without children is left out.
+    static func agents(in projects: [ProjectStore]) -> [UUID: Agent] {
         var holds = WorkspaceHolds(projects: projects)
-        var counts: [UUID: Int] = [:]
+        var agents: [UUID: Agent] = [:]
         for id in holds.children.keys {
-            let count = holds.count(of: id)
-            if count > 0 { counts[id] = count }
+            let holding = holds.holding(id)
+            agents[id] = Agent(
+                count: holding.count,
+                holding: Set(holding.flatMap(\.keys)),
+                failed: holds.failed(of: id)
+            )
         }
-        return counts
+        return agents
     }
 
     /// Reads the children of the agents in `projects`.
@@ -53,9 +72,14 @@ struct WorkspaceHolds {
             requester.pane.flatMap { byPane[$0] } ?? requester.session.flatMap { bySession[$0] }
         }
         for project in projects {
+            let root = PathKey.normalized(project.project.root)
             for pending in project.creatingWorkspaces where pending.createdBy == .agent {
                 guard let holder = holder(of: pending.requester) else { continue }
-                children[holder.id, default: []].append(Child(isPreparing: true, agents: []))
+                // Not named yet: the next free `ws-N` has not come back.
+                let key = pending.name.isEmpty ? pending.id.uuidString : "\(root)/\(pending.name)"
+                children[holder.id, default: []].append(
+                    Child(keys: [key], isPreparing: true, setupFailed: false, agents: [])
+                )
             }
             for workspace in project.workspaces where workspace.createdBy == .agent {
                 // Its "creating…" entry above holds already.
@@ -63,28 +87,61 @@ struct WorkspaceHolds {
                 let isPreparing =
                     project.runningSetups[PathKey.normalized(workspace.path)] != nil
                     || project.waitsForApproval(workspace.path)
+                var setupFailed = false
+                if case .failed = project.setupStatus(at: workspace.path) { setupFailed = true }
                 let agents = project.tabs(for: workspace).flatMap(\.orderedPanes).filter { $0.kind == .claude }
-                children[holder.id, default: []].append(Child(isPreparing: isPreparing, agents: agents))
+                let names = [workspace.folderName, project.app?.link(of: workspace)?.name].compactMap(\.self)
+                children[holder.id, default: []].append(
+                    Child(
+                        keys: Set(names.map { "\(root)/\($0)" }),
+                        isPreparing: isPreparing,
+                        setupFailed: setupFailed,
+                        agents: agents
+                    )
+                )
             }
         }
     }
 
-    private mutating func count(of id: UUID) -> Int {
+    private mutating func holding(_ id: UUID) -> [Child] {
         if let known = counted[id] { return known }
-        guard counting.insert(id).inserted else { return 0 }
+        guard counting.insert(id).inserted else { return [] }
         defer { counting.remove(id) }
-        var count = 0
+        var holding: [Child] = []
         for child in children[id] ?? [] where child.isPreparing || child.agents.contains(where: { isBusy($0) }) {
-            count += 1
+            holding.append(child)
         }
-        counted[id] = count
-        return count
+        counted[id] = holding
+        return holding
+    }
+
+    /// The children of agent `id` that hold it no more and ended in failure.
+    private mutating func failed(of id: UUID) -> Set<String> {
+        let holding = Set(holding(id).flatMap(\.keys))
+        var failed: Set<String> = []
+        for child in children[id] ?? [] where holding.isDisjoint(with: child.keys) {
+            if child.setupFailed || child.agents.contains(where: { endedInFailure($0) }) {
+                failed.formUnion(child.keys)
+            }
+        }
+        return failed
     }
 
     /// True when `pane` is busy, its own children holding it counted.
     private mutating func isBusy(_ pane: PaneModel) -> Bool {
         let own = pane.ownDisplayStatus
-        return own.isBusy || (own == .done && count(of: pane.id) > 0)
+        return own.isBusy || (own == .done && !holding(pane.id).isEmpty)
+    }
+
+    /// True when the claude of `pane` ended in error, or is done and about to be: the release by a failed
+    /// child that this count brings is taken after it.
+    private mutating func endedInFailure(_ pane: PaneModel) -> Bool {
+        let own = pane.ownDisplayStatus
+        if own == .error { return true }
+        guard own == .done, holding(pane.id).isEmpty, !pane.heldInWait.isEmpty, counting.insert(pane.id).inserted
+        else { return false }
+        defer { counting.remove(pane.id) }
+        return !pane.heldInWait.isDisjoint(with: failed(of: pane.id))
     }
 }
 
@@ -93,32 +150,68 @@ extension AppStore {
     /// count reads changes: an agent's status, a tab, a creation, a setup or the workspaces of a project.
     func watchWorkspaceHolds() {
         // Counted inside the tracking: the statuses the count reads must be tracked too.
-        let counts = withObservationTracking {
-            WorkspaceHolds.counts(in: projects)
+        let agents = withObservationTracking {
+            WorkspaceHolds.agents(in: projects)
         } onChange: { [weak self] in
             Task { @MainActor in self?.watchWorkspaceHolds() }
         }
-        take(counts)
+        take(agents)
     }
 
-    /// Gives each pane its count; an agent no child holds any more is done, with a ring on its tab when the
-    /// user did not see it but no notice: each child told of its own end.
-    private func take(_ counts: [UUID: Int]) {
+    /// Gives each pane its count; an agent no child holds any more is done, or an error when a child that
+    /// held it ended in failure (``endTurn(of:)``), with a ring on its tab when the user did not see it but no
+    /// notice: each child told of its own end.
+    ///
+    /// An agent that still waits for its own background work then keeps the failure for the end of its turn.
+    private func take(_ agents: [UUID: WorkspaceHolds.Agent]) {
         for project in projects {
             for tab in project.tabs {
-                for pane in tab.orderedPanes where pane.holdingWorkspaces != counts[pane.id] ?? 0 {
+                for pane in tab.orderedPanes {
+                    let count = agents[pane.id]?.count ?? 0
+                    pane.heldInWait.formUnion(agents[pane.id]?.holding ?? [])
+                    guard pane.holdingWorkspaces != count else { continue }
                     let before = pane.displayStatus
-                    pane.holdingWorkspaces = counts[pane.id] ?? 0
-                    guard before.isWaiting, pane.displayStatus == .done else { continue }
+                    pane.holdingWorkspaces = count
+                    guard count == 0 else { continue }
+                    let held = pane.heldInWait
+                    pane.heldInWait = []
+                    guard before.isWaiting else { continue }
+                    if !held.isDisjoint(with: agents[pane.id]?.failed ?? []) { pane.childFailedInTurn = true }
+                    guard pane.displayStatus == .done else { continue }
+                    let turnFailed = endTurn(of: pane)
                     pane.lastActivity = Date()
                     noteUnseen(of: pane, in: tab, of: project, from: before)
                     // An agent's child that stopped waiting may be merged into its parent already.
                     project.scheduleMergeChecks(after: [project.workspace(of: tab)])
-                    if let review = project.review, review.deferredDeletes[pane.agentID] != nil {
-                        Task { await review.runDeferredDelete(afterTurnOf: pane.agentID) }
-                    }
+                    Task { await endDeferredDelete(of: pane, in: project, turnFailed: turnFailed) }
                 }
             }
+        }
+    }
+
+    /// Ends the turn of the agent in `pane`, done just now, in error instead when a workspace that held it
+    /// after its Stop failed meanwhile; the next prompt clears the error as any other.
+    ///
+    /// Every end of a turn asks: the last workspace's release, the agent's Stop after it took up its
+    /// background work, the end of that work while it did not.
+    ///
+    /// - Returns: True when the turn ended in error so.
+    func endTurn(of pane: PaneModel) -> Bool {
+        guard pane.childFailedInTurn, pane.displayStatus == .done else { return false }
+        pane.childFailedInTurn = false
+        pane.status = .error
+        return true
+    }
+
+    /// Runs the Delete the agent in `pane` deferred to the end of its turn, which just ended, or drops it
+    /// when ``endTurn(of:)`` made that end an error: the agent's task is not finished, and the workspace it
+    /// merged stays for the user.
+    func endDeferredDelete(of pane: PaneModel, in project: ProjectStore, turnFailed: Bool) async {
+        guard let review = project.review, review.deferredDeletes[pane.agentID] != nil else { return }
+        if turnFailed {
+            review.dropDeferredDelete(of: pane.agentID)
+        } else {
+            await review.runDeferredDelete(afterTurnOf: pane.agentID)
         }
     }
 

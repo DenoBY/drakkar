@@ -38,12 +38,13 @@ extension AppStore {
         let before = pane.displayStatus
         let wasWaiting = pane.status.isWaiting
         pane.noteServers(servers)
+        let turnFailed = wasWaiting && endTurn(of: pane)
         statusChanged(of: pane, in: place.tab, of: place.project, from: before)
-        guard wasWaiting, pane.status == .done else { return true }
+        guard wasWaiting, pane.status == .done || turnFailed else { return true }
         // The turn is over, as at a Stop with nothing running.
         place.project.scheduleMergeChecks(after: [place.project.workspace(of: place.tab)])
-        if pane.holdingWorkspaces == 0, let review = place.project.review, review.deferredDeletes[agentID] != nil {
-            await review.runDeferredDelete(afterTurnOf: agentID)
+        if pane.holdingWorkspaces == 0 {
+            await endDeferredDelete(of: pane, in: place.project, turnFailed: turnFailed)
         }
         return false
     }

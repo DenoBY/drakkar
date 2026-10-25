@@ -667,13 +667,19 @@ package final class AppStore {
         // A hook that comes after the process ended, such as a permission request it never waited
         // for, must not cover "exited".
         if pane.exit == nil, pane.admit(event) { pane.apply(event) }
+        let newTurn = event.name == .sessionEnd || (event.name == .userPromptSubmit && !event.isInjectedPrompt)
+        if event.subagentID == nil, newTurn {
+            // Another turn: what failed in the last one is not its news.
+            pane.childFailedInTurn = false
+        }
+        let turnFailed = before.isBusy && endTurn(of: pane)
         if let sessionBefore, pane.sessionID != sessionBefore { followSession(of: pane, from: sessionBefore) }
         if event.name == .sessionStart, !event.sessionID.isEmpty {
             recordLinkedSession(event.sessionID, in: project.workspace(of: tab))
         }
         // An agent's child that stopped working may be merged into its parent already.
         if event.name == .stop { project.scheduleMergeChecks(after: [project.workspace(of: tab)]) }
-        followDeferredDelete(event, of: pane, in: project)
+        followDeferredDelete(event, of: pane, in: project, turnFailed: turnFailed)
         followSubagentCopies(event)
         watchServerShells(of: pane)
         if wasInShell != pane.isInShell { scheduleSave() }
@@ -686,8 +692,14 @@ package final class AppStore {
     /// The turn is over at Stop or StopFailure with no background subagent or other task it waits for
     /// running, and after a Stop once no workspace it created holds it; the user's new prompt or the end of
     /// the session first means the turn ended otherwise. Claude Code's prompt that wakes the agent with a background task's
-    /// result continues the turn.
-    private func followDeferredDelete(_ event: HookEvent, of pane: PaneModel, in project: ProjectStore) {
+    /// result continues the turn. A turn that a failed child made an error (``endTurn(of:)``) drops the
+    /// deletion instead.
+    private func followDeferredDelete(
+        _ event: HookEvent,
+        of pane: PaneModel,
+        in project: ProjectStore,
+        turnFailed: Bool
+    ) {
         let agentID = pane.agentID
         guard event.subagentID == nil, let review = project.review, review.deferredDeletes[agentID] != nil
         else { return }
@@ -701,7 +713,7 @@ package final class AppStore {
             // (``watchWorkspaceHolds()``).
             break
         case .stop, .stopFailure:
-            Task { await review.runDeferredDelete(afterTurnOf: agentID) }
+            Task { await endDeferredDelete(of: pane, in: project, turnFailed: turnFailed) }
         case .userPromptSubmit where !event.isInjectedPrompt, .sessionEnd:
             review.dropDeferredDelete(of: agentID)
         default:
@@ -711,7 +723,8 @@ package final class AppStore {
 
     /// Ends the turn of an agent whose last background subagent stopped, unless the agent takes up the
     /// result within ``agentWakeGrace``: Claude Code wakes it with an injected prompt, and its next
-    /// Stop ends the turn instead, with the one "Finished".
+    /// Stop ends the turn instead, with the one "Finished" — or "Failed" when a workspace it created failed
+    /// meanwhile (``endTurn(of:)``).
     private func awaitWake(of pane: PaneModel) {
         let agentID = pane.agentID
         // Every later status of the pane's hooks has a later date: this wait is over then.
@@ -725,12 +738,11 @@ package final class AppStore {
             else { return }
             let before = place.pane.displayStatus
             place.pane.finishWaiting()
+            let turnFailed = endTurn(of: place.pane)
             statusChanged(of: place.pane, in: place.tab, of: place.project, from: before)
             // While workspaces it created hold it, their release ends the turn.
-            if place.pane.holdingWorkspaces == 0, let review = place.project.review,
-                review.deferredDeletes[agentID] != nil
-            {
-                await review.runDeferredDelete(afterTurnOf: agentID)
+            if place.pane.holdingWorkspaces == 0 {
+                await endDeferredDelete(of: place.pane, in: place.project, turnFailed: turnFailed)
             }
         }
     }

@@ -6,7 +6,8 @@ import Testing
 @testable import DrakkarState
 
 /// An agent whose turn ends while the workspaces it created with `create_workspaces` still work:
-/// `waiting · N workspaces`, then done with a ring and no notice of its own.
+/// `waiting · N workspaces`, then done, or an error when one of them failed, with a ring and no notice of
+/// its own.
 @MainActor
 @Suite("Waiting for workspaces")
 struct WorkspaceWaitTests {
@@ -25,15 +26,36 @@ struct WorkspaceWaitTests {
             session: String = "s1",
             source: String? = nil,
             reason: String? = nil,
+            error: String? = nil,
             to pane: PaneModel? = nil
         ) {
             let agentID = (pane ?? self.pane).agentID
-            store.handle(HookEvent(name: name, sessionID: session, agentID: agentID, source: source, reason: reason))
+            store.handle(
+                HookEvent(
+                    name: name,
+                    sessionID: session,
+                    agentID: agentID,
+                    error: error,
+                    source: source,
+                    reason: reason
+                )
+            )
         }
 
         /// The tabs of the notifications posted so far.
         var notified: [String] {
             harness.notifier.posted.withLock { $0.filter { $0.kind != .workspacesCreated }.map(\.tabID) }
+        }
+
+        /// The kinds of the notifications of the creator's own status posted so far.
+        var notifiedOwn: [AgentNotification.Kind] {
+            harness.notifier.posted.withLock { posted in
+                posted.filter { $0.kind != .workspacesCreated && $0.tabID == tab.id.uuidString }.map(\.kind)
+            }
+        }
+
+        func sendSubagent(_ name: HookEvent.Name, _ id: String) {
+            store.handle(HookEvent(name: name, sessionID: "s1", agentID: pane.agentID, subagentID: id))
         }
     }
 
@@ -51,14 +73,16 @@ struct WorkspaceWaitTests {
         return creator
     }
 
-    /// Has the creator's agent make child `form` with `create_workspaces` and returns its agent's pane,
-    /// working on the task.
-    private func child(of creator: Creator, name: String = "form") async throws -> PaneModel {
+    /// Has the creator's agent, or `agent`, make child `form` with `create_workspaces` and returns its
+    /// agent's pane, working on the task.
+    private func child(of creator: Creator, name: String = "form", by agent: PaneModel? = nil) async throws
+        -> PaneModel
+    {
         let earlier = Set(creator.project.workspaces.map(\.path))
         let result = await AgentWorkspaceBroker(app: creator.store).call(
             tool: DrakkarMCPTools.createWorkspaces,
             arguments: ["tasks": [["task": .string("Build the \(name)"), "name": .string(name), "type": "feature"]]],
-            agentID: creator.pane.agentID
+            agentID: (agent ?? creator.pane).agentID
         )
         #expect(!result.isError, "\(result.text)")
         #expect(await eventually { creator.project.creatingWorkspaces.isEmpty })
@@ -92,6 +116,187 @@ struct WorkspaceWaitTests {
         #expect(await eventually { creator.notified == [childTab.id.uuidString] })
         try await Task.sleep(for: .milliseconds(100))
         #expect(creator.notified == [childTab.id.uuidString])
+    }
+
+    @Test(
+        "A child whose claude ends in error makes its waiting creator an error, with a ring only, until its next prompt"
+    )
+    func childErrorMakesCreatorError() async throws {
+        let creator = try await creator()
+        let child = try await child(of: creator)
+        creator.send(.stop)
+        #expect(await eventually { creator.pane.statusWord == "waiting · 1 workspace" })
+
+        creator.send(.stopFailure, session: "child-form", error: "rate_limit", to: child)
+        #expect(child.displayStatus == .error)
+        #expect(await eventually { creator.pane.displayStatus == .error })
+        #expect(creator.pane.statusWord == "error")
+        #expect(creator.pane.activity == nil)
+        #expect(creator.project.unseenEvent(of: creator.tab) == .error)
+        let childTab = try #require(creator.project.tabs.first { $0.panes[child.id] != nil })
+        #expect(await eventually { creator.notified == [childTab.id.uuidString] })
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(creator.notified == [childTab.id.uuidString])
+
+        creator.send(.userPromptSubmit, source: "user")
+        #expect(creator.pane.displayStatus == .working)
+        #expect(creator.project.unseenEvent(of: creator.tab) == nil)
+    }
+
+    @Test("Of two children one done and one in error: the creator's release is an error; both done, it is done")
+    func oneChildErrorAmongTwo() async throws {
+        let creator = try await creator()
+        let form = try await child(of: creator, name: "form")
+        let search = try await child(of: creator, name: "search")
+        creator.send(.stop)
+        #expect(await eventually { creator.pane.statusWord == "waiting · 2 workspaces" })
+        creator.send(.stopFailure, session: "child-form", error: "rate_limit", to: form)
+        #expect(await eventually { creator.pane.statusWord == "waiting · 1 workspace" })
+        creator.send(.stop, session: "child-search", to: search)
+        #expect(await eventually { creator.pane.displayStatus == .error })
+        #expect(creator.project.unseenEvent(of: creator.tab) == .error)
+
+        // The next turn's children both end well.
+        creator.send(.userPromptSubmit, source: "user")
+        creator.send(.userPromptSubmit, session: "child-form", source: "user", to: form)
+        creator.send(.userPromptSubmit, session: "child-search", source: "user", to: search)
+        creator.send(.stop)
+        #expect(await eventually { creator.pane.statusWord == "waiting · 2 workspaces" })
+        creator.send(.stop, session: "child-form", to: form)
+        creator.send(.stop, session: "child-search", to: search)
+        #expect(await eventually { creator.pane.displayStatus == .done })
+        #expect(creator.project.unseenEvent(of: creator.tab) == .done)
+    }
+
+    @Test("A child that ended in error before the wait does not make a later release an error")
+    func earlierChildErrorIgnored() async throws {
+        let creator = try await creator()
+        let form = try await child(of: creator, name: "form")
+        creator.send(.stopFailure, session: "child-form", error: "rate_limit", to: form)
+        #expect(await eventually { creator.pane.holdingWorkspaces == 0 })
+        let search = try await child(of: creator, name: "search")
+        creator.send(.stop)
+        #expect(await eventually { creator.pane.statusWord == "waiting · 1 workspace" })
+        creator.send(.stop, session: "child-search", to: search)
+        #expect(await eventually { creator.pane.displayStatus == .done })
+        #expect(form.displayStatus == .error)
+    }
+
+    @Test("A child whose setup fails as it is created makes its waiting creator an error")
+    func childSetupFailureMakesCreatorError() async throws {
+        let creator = try await creator()
+        creator.harness.worktrees.createSetup.withLock {
+            $0 = .finished(ProcessResult(status: 2, stdout: Data(), stderr: Data("bad\n".utf8)))
+        }
+        // The creator's turn ends while the child's setup runs.
+        creator.harness.worktrees.duringCreate.withLock {
+            $0 = { @MainActor in
+                creator.send(.stop)
+                #expect(await eventually { creator.pane.statusWord == "waiting · 1 workspace" })
+            }
+        }
+        let earlier = Set(creator.project.workspaces.map(\.path))
+        let result = await AgentWorkspaceBroker(app: creator.store).call(
+            tool: DrakkarMCPTools.createWorkspaces,
+            arguments: ["tasks": [["task": "Build the form", "name": "form", "type": "feature"]]],
+            agentID: creator.pane.agentID
+        )
+        #expect(!result.isError, "\(result.text)")
+        #expect(await eventually { creator.project.creatingWorkspaces.isEmpty })
+        let workspace = try #require(creator.project.workspaces.first { !earlier.contains($0.path) })
+        guard case .failed = creator.project.setupStatus(at: workspace.path) else {
+            Issue.record("expected a failed setup")
+            return
+        }
+        #expect(await eventually { creator.pane.displayStatus == .error })
+        #expect(creator.project.unseenEvent(of: creator.tab) == .error)
+    }
+
+    @Test("A grandchild in error makes its parent an error, and so the creator that waited for both")
+    func grandchildErrorReachesCreator() async throws {
+        let creator = try await creator()
+        let form = try await child(of: creator, name: "form")
+        let part = try await child(of: creator, name: "part", by: form)
+        creator.send(.stop)
+        creator.send(.stop, session: "child-form", to: form)
+        #expect(await eventually { form.statusWord == "waiting · 1 workspace" })
+        #expect(creator.pane.statusWord == "waiting · 1 workspace")
+
+        creator.send(.stopFailure, session: "child-part", error: "overloaded", to: part)
+        #expect(await eventually { form.displayStatus == .error })
+        #expect(await eventually { creator.pane.displayStatus == .error })
+    }
+
+    @Test("A creator still waiting for its subagent when a failed child releases it ends its turn in error")
+    func childErrorWhileSubagentRuns() async throws {
+        let creator = try await creator()
+        creator.store.agentWakeGrace = .milliseconds(50)
+        creator.sendSubagent(.subagentStart, "a1")
+        let child = try await child(of: creator)
+        creator.send(.stop)
+        #expect(await eventually { creator.pane.statusWord == "waiting · 1 agent · 1 workspace" })
+        creator.send(.stopFailure, session: "child-form", error: "rate_limit", to: child)
+        #expect(await eventually { creator.pane.statusWord == "waiting · 1 agent" })
+
+        creator.sendSubagent(.subagentStop, "a1")
+        #expect(await eventually { creator.pane.displayStatus == .error })
+        #expect(creator.project.unseenEvent(of: creator.tab) == .error)
+        // Its turn's own end is told as a failure, not "Finished".
+        #expect(await eventually { creator.notifiedOwn == [.failed] })
+    }
+
+    @Test("A creator woken by its subagent's result ends its next Stop in error after a failed child released it")
+    func childErrorThenWokenStop() async throws {
+        let creator = try await creator()
+        creator.sendSubagent(.subagentStart, "a1")
+        let child = try await child(of: creator)
+        creator.send(.stop)
+        creator.send(.stopFailure, session: "child-form", error: "rate_limit", to: child)
+        #expect(await eventually { creator.pane.statusWord == "waiting · 1 agent" })
+        creator.sendSubagent(.subagentStop, "a1")
+        creator.send(.userPromptSubmit, source: "system")
+        #expect(creator.pane.displayStatus == .working)
+        creator.send(.stop)
+        #expect(creator.pane.displayStatus == .error)
+        #expect(await eventually { creator.notifiedOwn == [.failed] })
+    }
+
+    @Test("A creator still waiting for a shell when a failed child releases it is an error once the shell serves")
+    func childErrorWhileShellRuns() async throws {
+        let creator = try await creator()
+        creator.store.serverProbeInterval = .milliseconds(20)
+        let child = try await child(of: creator)
+        creator.pane.processID = 4242
+        creator.store.handle(
+            HookEvent(
+                name: .stop,
+                sessionID: "s1",
+                agentID: creator.pane.agentID,
+                backgroundAgents: [],
+                backgroundTasks: ["b1": .shell],
+                backgroundCommands: ["b1": "npm run dev"]
+            )
+        )
+        #expect(await eventually { creator.pane.statusWord == "waiting · 1 shell · 1 workspace" })
+        creator.send(.stopFailure, session: "child-form", error: "rate_limit", to: child)
+        #expect(await eventually { creator.pane.statusWord == "waiting · 1 shell" })
+
+        creator.harness.serverProbe.serving.withLock { $0 = ["npm run dev"] }
+        #expect(await eventually { creator.pane.displayStatus == .error })
+        #expect(creator.project.unseenEvent(of: creator.tab) == .error)
+    }
+
+    @Test("The user's new prompt to a creator waiting for its subagent forgets the failed child that released it")
+    func newPromptForgetsChildError() async throws {
+        let creator = try await creator()
+        creator.sendSubagent(.subagentStart, "a1")
+        let child = try await child(of: creator)
+        creator.send(.stop)
+        creator.send(.stopFailure, session: "child-form", error: "rate_limit", to: child)
+        #expect(await eventually { creator.pane.statusWord == "waiting · 1 agent" })
+        creator.send(.userPromptSubmit, source: "user")
+        creator.send(.stop)
+        #expect(creator.pane.displayStatus == .done)
     }
 
     @Test("Two children and background subagents count in one word; each child held until it is done")

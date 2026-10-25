@@ -159,6 +159,12 @@ package final class PaneModel: Identifiable {
     /// How many of the workspaces the agent created are still being made ready or have a busy agent;
     /// ``AppStore/watchWorkspaceHolds()`` keeps it.
     package internal(set) var holdingWorkspaces = 0
+    /// The workspaces that held the agent since ``holdingWorkspaces`` was last zero, by their keys in
+    /// ``WorkspaceHolds``: only their failure makes its release an error.
+    @ObservationIgnored var heldInWait: Set<String> = []
+    /// Set when a workspace that held the agent after its Stop failed while the agent still waited for its own
+    /// background work: the end of its turn is an error then (``AppStore/endTurn(of:)``).
+    @ObservationIgnored var childFailedInTurn = false
 
     package init(id: UUID = UUID(), kind: AgentKind, directory: URL) {
         self.id = id

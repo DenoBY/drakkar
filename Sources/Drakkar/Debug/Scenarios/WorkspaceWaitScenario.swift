@@ -10,6 +10,7 @@ import Foundation
 /// After `create_workspaces` its row says `waiting · 1 workspace` with a blue ring, and no notice comes.
 /// A `/clear` of the creator moves the child's marker onto its new session, and the creator still waits.
 /// Once the child's claude is done, so is the creator: a ring on its row, still no "Finished" of its own.
+/// When the child's claude ends in error instead, the creator is an error: a red ring, no notice of its own.
 ///
 /// The stand-in claude makes the call itself (`mcp <tool> <arguments>` in `Scripts/fake-claude.sh`); its
 /// agents' events are sent as the hook server hands them over.
@@ -30,7 +31,8 @@ enum WorkspaceWaitScenario {
             "claude in a workspace calls create_workspaces for cart and ends its turn while cart's claude works: "
             + "its row says waiting · 1 workspace, no notice; the creator's /clear moves cart's marker onto its new "
             + "session and it still says waiting · 1 workspace; cart's claude finishes — the creator is done with a "
-            + "ring on its row and no Finished of its own"
+            + "ring on its row and no Finished of its own; next turn cart's claude fails (StopFailure) — the creator "
+            + "says error with a ring and no notice of its own"
     ) { s in
         let repo = try await s.prepare("Make the repository shop on main") {
             try await s.disk.makeGitRepository("shop")
@@ -135,10 +137,48 @@ enum WorkspaceWaitScenario {
             try s.check(own.isEmpty, "no notice of the creator", got: "\(own.map(\.body))")
         }
         await s.shot("done-after-workspace", of: window)
+
+        try await s.prepare("The user gives claude and cart's claude another task (UserPromptSubmit)") {
+            send(.userPromptSubmit, from: creator, s: s)
+            send(.userPromptSubmit, from: cartAgent, s: s)
+        }
+        try await s.step("Look at the creator's row") {
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(creator.holdingWorkspaces, 1, "workspaces holding the creator")
+        }
+        try await s.prepare("claude ends its turn while cart's claude works (Stop)") {
+            send(.stop, from: creator, s: s)
+        }
+        try await s.step("Look at the creator's row") {
+        } expect: {
+            _ = try s.ui.label("waiting · 1 workspace", in: window)
+        }
+        try await s.prepare("The user still looks at the window; cart's claude hits a rate limit (StopFailure)") {
+            AgentStatusScenario.look(at: project, s: s)
+            send(.stopFailure, from: cartAgent, error: "rate_limit", s: s)
+        }
+        try await s.step("Look at the creator's row") {
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(creator.displayStatus, AgentStatus.error, "the creator's status")
+            try ScenarioCheckFailure.requireEqual(creator.statusWord, "error", "the creator's word")
+            try s.check(
+                s.ui.labels("waiting · 1 workspace", in: window).isEmpty,
+                "no waiting word",
+                got: "still there"
+            )
+            try ScenarioCheckFailure.requireEqual(
+                project.unseenEvent(of: creatorTab),
+                AgentStatus.error,
+                "the event of the creator's tab"
+            )
+            let own = s.app.store.notices.filter { $0.tabID == creatorTab.id }
+            try s.check(own.isEmpty, "no notice of the creator", got: "\(own.map(\.body))")
+        }
+        await s.shot("error-after-workspace", of: window)
     }
 
     /// Sends the hook event `name` from the claude of `pane`, as the hook server hands it over: on
-    /// `session`, the pane's own unless given, with the `source` and `reason` Claude Code gives.
+    /// `session`, the pane's own unless given, with the `source`, `reason` and `error` Claude Code gives.
     @MainActor
     private static func send(
         _ name: HookEvent.Name,
@@ -146,6 +186,7 @@ enum WorkspaceWaitScenario {
         session: String? = nil,
         source: String? = nil,
         reason: String? = nil,
+        error: String? = nil,
         s: ScenarioContext
     ) {
         s.app.store.handle(
@@ -153,6 +194,7 @@ enum WorkspaceWaitScenario {
                 name: name,
                 sessionID: session ?? pane.sessionID ?? "session",
                 agentID: pane.agentID,
+                error: error,
                 source: source,
                 reason: reason
             )

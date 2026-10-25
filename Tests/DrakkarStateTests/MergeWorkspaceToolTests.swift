@@ -320,6 +320,54 @@ struct MergeWorkspaceToolTests {
         #expect(await eventuallyOnDisk { !fixture.disk.exists(fixture.workspace.path) })
     }
 
+    @Test("Deleting its own workspace is dropped when a workspace its agent created ends in error; a notice says so")
+    func ownDeleteDroppedAfterChildError() async throws {
+        let fixture = try await fixture()
+        let child = try await workingChild(fixture)
+        let result = await merge(fixture, ["delete": true], by: fixture.ownAgent)
+        #expect(result.text.contains("Deleted when this turn ends."), "\(result.text)")
+        fixture.disk.app.handle(HookEvent(name: .stop, sessionID: "ws", agentID: fixture.ownAgent))
+        fixture.disk.app.handle(
+            HookEvent(name: .stopFailure, sessionID: "form", agentID: child.agentID, error: "rate_limit")
+        )
+        let own = try #require(fixture.disk.app.place(ofAgent: fixture.ownAgent)?.pane)
+        #expect(await eventuallyOnDisk { own.displayStatus == .error })
+        #expect(fixture.review.deferredDeletes[fixture.ownAgent] == nil)
+        #expect(
+            fixture.review.notice
+                == .failure(
+                    title: "Merged; \(fixture.workspace.name) kept",
+                    detail: "Its claude's turn ended without finishing. Delete it from Review."
+                )
+        )
+        // Longer than the turn's settle: a deletion would have run by now.
+        try await Task.sleep(for: ReviewStore.turnSettle + .milliseconds(500))
+        #expect(fixture.disk.exists(fixture.workspace.path))
+    }
+
+    @Test("Deleting its own workspace is dropped when a child failed while its agent waited for its subagent")
+    func ownDeleteDroppedAfterChildErrorAndSubagent() async throws {
+        let fixture = try await fixture()
+        let app = fixture.disk.app
+        app.agentWakeGrace = .milliseconds(50)
+        let child = try await workingChild(fixture)
+        app.handle(HookEvent(name: .subagentStart, sessionID: "ws", agentID: fixture.ownAgent, subagentID: "a1"))
+        let result = await merge(fixture, ["delete": true], by: fixture.ownAgent)
+        #expect(result.text.contains("Deleted when this turn ends."), "\(result.text)")
+        app.handle(HookEvent(name: .stop, sessionID: "ws", agentID: fixture.ownAgent))
+        app.handle(HookEvent(name: .stopFailure, sessionID: "form", agentID: child.agentID, error: "rate_limit"))
+        let own = try #require(app.place(ofAgent: fixture.ownAgent)?.pane)
+        #expect(await eventuallyOnDisk { own.statusWord == "waiting · 1 agent" })
+        #expect(fixture.review.deferredDeletes[fixture.ownAgent] != nil)
+
+        app.handle(HookEvent(name: .subagentStop, sessionID: "ws", agentID: fixture.ownAgent, subagentID: "a1"))
+        #expect(await eventuallyOnDisk { own.displayStatus == .error })
+        #expect(await eventuallyOnDisk { fixture.review.deferredDeletes[fixture.ownAgent] == nil })
+        // Longer than the turn's settle: a deletion would have run by now.
+        try await Task.sleep(for: ReviewStore.turnSettle + .milliseconds(500))
+        #expect(fixture.disk.exists(fixture.workspace.path))
+    }
+
     @Test(
         "Deleting its own workspace waits for the agent's turn; then the row goes, the tab stays with its last answer"
     )

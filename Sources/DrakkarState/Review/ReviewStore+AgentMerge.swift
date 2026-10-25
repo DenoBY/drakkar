@@ -494,7 +494,8 @@ extension ReviewStore {
     }
 
     /// Forgets the deletion waiting for the turn of `paneID` to end: the turn ended otherwise (a new
-    /// prompt after Esc, the session or the pane ended, Restart), and a later Stop is another turn's.
+    /// prompt after Esc, the session or the pane ended, Restart, or in error because a workspace the agent
+    /// created failed), and a later Stop is another turn's.
     ///
     /// The workspace stays merged; a notice says so unless its tab went too.
     ///
