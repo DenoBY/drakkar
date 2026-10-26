@@ -138,7 +138,6 @@ final class GitLogPanel: FlippedView {
         detailsScroll.documentView = details
         detailsScroll.tracksContentWidth = true
         tree.onPick = { [weak self] ref in self?.toggleBranch(ref) }
-        tree.onToggleFavourite = { [weak self] branch in self?.project?.toggleFavourite(branch) }
         tree.onMenu = { [weak self] branch in self?.showMenu(of: branch) }
         tree.onToggleGroup = { [weak self] group in
             guard let self else { return }
@@ -939,15 +938,13 @@ final class BranchTree: FlippedView, ClipWidthDocument {
         /// Folders are keyed `Local/feature`, `Remote/origin`.
         var group: String?
         var isOpen = true
-        /// The branch of a branch row, which a star or the right click can make a favourite.
+        /// The branch of a branch row, which the right click can make a favourite.
         var branch: BranchRef?
         var isFavourite = false
     }
 
     var onPick: ((String) -> Void)?
     var onToggleGroup: ((String) -> Void)?
-    /// A click on a branch row's star.
-    var onToggleFavourite: ((BranchRef) -> Void)?
     /// A right click on a branch row.
     var onMenu: ((BranchRef) -> Void)?
     private var views: [TreeRowView] = []
@@ -975,7 +972,6 @@ final class BranchTree: FlippedView, ClipWidthDocument {
                 if let ref = row.ref { self?.onPick?(ref) }
             }
             if let branch = row.branch {
-                view.onStar = { [weak self] in self?.onToggleFavourite?(branch) }
                 view.onMenu = { [weak self] in self?.onMenu?(branch) }
             }
             addSubview(view)
@@ -1000,11 +996,8 @@ final class BranchTree: FlippedView, ClipWidthDocument {
 
 /// A row of the branches column: `☆ main`, `▾ Local`, `📁 origin`.
 ///
-/// A branch row's icon is its star: lit on a favourite, offered under the pointer, and a click on it
-/// toggles the star instead of filtering.
+/// A favourite's icon is a lit star; the right click adds or removes it.
 private final class TreeRowView: ClickableSurface {
-    /// A click on the star.
-    var onStar: (() -> Void)?
     /// A right click, or a ⌃-click.
     var onMenu: (() -> Void)?
     private let row: BranchTree.Row
@@ -1013,9 +1006,6 @@ private final class TreeRowView: ClickableSurface {
     private let title: TextLabel
     /// The ⌃-click opened the menu; its mouse-up must not filter.
     private var isMenuClick = false
-    private var isHovered = false {
-        didSet { showStar() }
-    }
 
     init(row: BranchTree.Row, isSelected: Bool) {
         self.row = row
@@ -1050,49 +1040,11 @@ private final class TreeRowView: ClickableSurface {
             icon.icon = .star
             icon.color = Theme.Color.accentText
             icon.fill = branch.isCurrent ? Theme.Color.accentText : nil
-        } else if isHovered {
-            icon.icon = .star
-            icon.color = Theme.Color.textBody
-            icon.fill = nil
         } else {
             icon.icon = row.icon ?? .branch
             icon.color = Theme.Color.textMuted
             icon.fill = nil
         }
-    }
-
-    /// Where a click toggles the star: the icon, a little wider, the row's full height.
-    private var starArea: NSRect? {
-        guard row.branch != nil, let icon else { return nil }
-        let slack = DesignTokens.Space.s4
-        return NSRect(x: icon.frame.minX - slack, y: 0, width: icon.frame.width + slack * 2, height: bounds.height)
-    }
-
-    override func updateTrackingAreas() {
-        trackingAreas.forEach(removeTrackingArea)
-        if row.branch != nil {
-            // A star click rebuilds the rows and a scroll moves them under a resting pointer: the row
-            // there gets no mouseEntered, and only `.assumeInside` brings its mouseExited.
-            let inside = isPointerInside
-            var options: NSTrackingArea.Options = [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect]
-            if inside { options.insert(.assumeInside) }
-            addTrackingArea(NSTrackingArea(rect: .zero, options: options, owner: self))
-            isHovered = inside
-        }
-        super.updateTrackingAreas()
-    }
-
-    private var isPointerInside: Bool {
-        guard let window, window.isKeyWindow else { return false }
-        return visibleRect.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil))
-    }
-
-    override func mouseEntered(with event: NSEvent) {
-        isHovered = true
-    }
-
-    override func mouseExited(with event: NSEvent) {
-        isHovered = false
     }
 
     // ⌃-click is the Mac's right click: open the menu on the way down and swallow the mouse-up.
@@ -1104,10 +1056,6 @@ private final class TreeRowView: ClickableSurface {
     override func mouseUp(with event: NSEvent) {
         if isMenuClick {
             isMenuClick = false
-            return
-        }
-        if let onStar, starArea?.contains(convert(event.locationInWindow, from: nil)) == true {
-            onStar()
             return
         }
         super.mouseUp(with: event)
@@ -1137,20 +1085,8 @@ private final class TreeRowView: ClickableSurface {
             x += size + DesignTokens.Space.s6
         }
         place(title, x: x, height: bounds.height, width: max(0, bounds.width - x - DesignTokens.Space.s8))
-        // Two tooltip areas: the star says what a click on it does, the rest of the row what it filters.
         removeAllToolTips()
-        guard row.ref != nil else { return }
-        if let star = starArea {
-            addToolTip(star, owner: self, userData: nil)
-            addToolTip(
-                NSRect(x: star.maxX, y: 0, width: max(0, bounds.width - star.maxX), height: bounds.height),
-                owner: self,
-                userData: nil
-            )
-            addToolTip(NSRect(x: 0, y: 0, width: star.minX, height: bounds.height), owner: self, userData: nil)
-        } else {
-            addToolTip(bounds, owner: self, userData: nil)
-        }
+        if row.ref != nil { addToolTip(bounds, owner: self, userData: nil) }
     }
 }
 
@@ -1161,9 +1097,6 @@ extension TreeRowView: NSViewToolTipOwner {
         point: NSPoint,
         userData data: UnsafeMutableRawPointer?
     ) -> String {
-        if starArea?.contains(point) == true {
-            return row.isFavourite ? "Remove from favourites" : "Add to favourites"
-        }
         return row.ref.map { "Show commits of \($0)" } ?? ""
     }
 }
