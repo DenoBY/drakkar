@@ -164,9 +164,11 @@ private final class PushBody: FlippedView, DialogBody {
         commits.addSubview(commitsHeader)
         commitScroll.drawsBackground = false
         commitScroll.hasVerticalScroller = true
+        commitScroll.tracksContentWidth = true
         commitScroll.documentView = commitList
         commitList.addSubview(message)
         commitList.onStep = { [weak self] step in self?.step(step) }
+        commitList.onResize = { [weak self] in self?.needsLayout = true }
         commits.addSubview(commitScroll)
         filesHeader.dividers = [.bottom]
         [filesHash, filesCount, filesTotals].forEach(filesHeader.addSubview)
@@ -388,9 +390,12 @@ private final class PushBody: FlippedView, DialogBody {
 }
 
 /// The rows of the Push list; ↑ and ↓ move the selection while it has the keyboard.
-private final class CommitList: FlippedView {
+private final class CommitList: FlippedView, ClipWidthDocument {
     /// Runs with -1 for ↑ and 1 for ↓.
     var onStep: ((Int) -> Void)?
+    /// Runs when the clip view narrows or widens after the dialog laid the rows out, as when the
+    /// scroller starts taking room: the dialog lays them out again.
+    var onResize: (() -> Void)?
 
     private enum Key {
         static let down: UInt16 = 125
@@ -398,6 +403,11 @@ private final class CommitList: FlippedView {
     }
 
     override var acceptsFirstResponder: Bool { true }
+
+    func resize(width: CGFloat) {
+        setFrameSize(NSSize(width: width, height: frame.height))
+        onResize?()
+    }
 
     override func keyDown(with event: NSEvent) {
         switch event.keyCode {
