@@ -55,7 +55,7 @@ struct FlowTreeView: View {
             for child in node.children {
                 switch child.item {
                 case .file: add(child, level: level, place: .file)
-                case .pluginItem: add(child, level: level + 1, place: .pluginItem)
+                case .pluginItem: add(child, level: level, place: .pluginItem)
                 case .line where node.item.isLine: add(child, level: level, place: .roleChild)
                 default: add(child, level: level + 1, place: .row)
                 }
@@ -178,7 +178,7 @@ struct FlowTreeRowModel {
     enum Place {
         /// A set, plugin or line, `level` steps in.
         case row
-        /// A plugin's entry: no checkbox, its icon under the checkboxes' column.
+        /// A plugin's entry: no checkbox, its icon under the plugin's name, as a skill's file.
         case pluginItem
         /// A role's finish line: its checkbox under the role's icon.
         case roleChild
@@ -211,9 +211,6 @@ private struct FlowTreeRow: View {
                     .frame(width: FlowsSettingsMetrics.chevron)
                     .padding(.trailing, FlowsSettingsMetrics.chevronGap)
             }
-            if row.place == .pluginItem {
-                Color.clear.frame(width: FlowsSettingsMetrics.noCheckbox, height: 1)
-            }
             if let check = node.check {
                 FlowCheckbox(check: check, waitingHelp: waitingHelp) { toggle() }
                     .padding(.trailing, FlowsSettingsMetrics.iconGap)
@@ -241,9 +238,9 @@ private struct FlowTreeRow: View {
     private var leading: CGFloat {
         let base = FlowsSettingsMetrics.rowLeading + FlowsSettingsMetrics.levelStep * CGFloat(row.level)
         switch row.place {
-        case .row, .pluginItem: return base
+        case .row: return base
         case .roleChild: return base + FlowsSettingsMetrics.roleChildIndent
-        case .file: return base + FlowsSettingsMetrics.fileIndent
+        case .file, .pluginItem: return base + FlowsSettingsMetrics.fileIndent
         }
     }
 

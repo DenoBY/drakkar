@@ -25,4 +25,31 @@ struct FlowRowMenuTests {
         #expect(view.hitTest(NSPoint(x: 10, y: 10)) == nil)
         #expect(!view.accessibilityPerformShowMenu())
     }
+
+    @Test("A menu opens below the pointer, above it when it does not fit, and keeps inside the page")
+    func menuStaysOnPage() {
+        let page = CGSize(width: 800, height: 600)
+        let menu = CGSize(width: 220, height: 160)
+        let edge = FlowsSettingsMetrics.menuEdge
+        #expect(
+            SettingsFlowsPage.contextOrigin(at: CGPoint(x: 100, y: 100), size: menu, in: page)
+                == CGSize(width: 100, height: 100)
+        )
+        // The bottom row: up from the pointer.
+        #expect(
+            SettingsFlowsPage.contextOrigin(at: CGPoint(x: 100, y: 560), size: menu, in: page)
+                == CGSize(width: 100, height: 400)
+        )
+        // Near the right edge: shifted left.
+        #expect(
+            SettingsFlowsPage.contextOrigin(at: CGPoint(x: 700, y: 100), size: menu, in: page)
+                == CGSize(width: 800 - 220 - edge, height: 100)
+        )
+        // Too tall either way: from the top edge.
+        let tall = CGSize(width: 220, height: 590)
+        #expect(
+            SettingsFlowsPage.contextOrigin(at: CGPoint(x: 100, y: 300), size: tall, in: page)
+                == CGSize(width: 100, height: edge)
+        )
+    }
 }

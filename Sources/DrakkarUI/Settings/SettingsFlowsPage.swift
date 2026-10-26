@@ -12,6 +12,8 @@ import os
 struct SettingsFlowsPage: View {
     var model: SettingsModel
     @State private var ui: FlowsPageUI
+    /// The height of the menu at the pointer, to open it upward when it does not fit below.
+    @State private var contextHeight: CGFloat = 0
     @Environment(\.settingsFonts) private var fonts
 
     init(model: SettingsModel) {
@@ -111,8 +113,8 @@ struct SettingsFlowsPage: View {
         if let deletion = state.lastDeletion, deletion.flow == ui.shownFlow?.slug {
             FlowUndoNotice(deletion: deletion, undo: ui.undoDeletion) { ui.dismissDeletion(deletion) }
                 .padding(.trailing, FlowsSettingsMetrics.noticeRight)
-                // 42 from the window's bottom, the status bar under the page included.
-                .padding(.bottom, FlowsSettingsMetrics.noticeBottom - AppChromeMetrics.statusBarHeight)
+                // Above the footers, clear of their buttons.
+                .padding(.bottom, FlowsSettingsMetrics.noticeBottom)
         }
     }
 
@@ -128,15 +130,32 @@ struct SettingsFlowsPage: View {
                     pickContext(id, menu.target, in: flow)
                 }
                 .fixedSize()
+                .onGeometryChange(for: CGFloat.self) {
+                    $0.size.height
+                } action: {
+                    contextHeight = $0
+                }
+                .opacity(contextHeight > 0 ? 1 : 0)
                 .offset(
-                    x: min(
-                        max(menu.point.x, FlowsSettingsMetrics.menuEdge),
-                        page.size.width - width - FlowsSettingsMetrics.menuEdge
-                    ),
-                    y: menu.point.y
+                    Self.contextOrigin(
+                        at: menu.point,
+                        size: CGSize(width: width, height: contextHeight),
+                        in: page.size
+                    )
                 )
             }
         }
+    }
+
+    /// Where a menu opened at `point` goes: below and to the right of the pointer, above it when it
+    /// does not fit below, and kept `menuEdge` inside the page either way.
+    static func contextOrigin(at point: CGPoint, size: CGSize, in page: CGSize) -> CGSize {
+        let edge = FlowsSettingsMetrics.menuEdge
+        let x = min(max(point.x, edge), page.width - size.width - edge)
+        var y = point.y
+        if y + size.height + edge > page.height { y = point.y - size.height }
+        y = max(edge, min(y, page.height - size.height - edge))
+        return CGSize(width: max(edge, x), height: y)
     }
 
     private func contextMenuID(_ target: FlowContextMenu.Target) -> String {

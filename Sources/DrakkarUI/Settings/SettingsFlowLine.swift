@@ -237,6 +237,8 @@ struct FlowPropertyRow<Control: View>: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        // As tall as its control and caption: the editor under the properties takes what is left.
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -655,15 +657,22 @@ private struct FlowFileTabs: View {
                     color: Theme.Color.textMuted.color,
                     lineWidth: Icon.terminal.strokeWidth
                 )
-            Text(path).font(fonts.monoSmall).foregroundStyle(Theme.Color.textBody.color)
+            Text(path)
+                .font(fonts.monoSmall)
+                .foregroundStyle(Theme.Color.textBody.color)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .layoutPriority(1)
+            // Wraps rather than cuts off: “wait for Allow” is what the bar is for.
             Text("runs as a command; claude’s changes to it wait for Allow")
                 .font(fonts.font(DesignTokens.Text.caption, size: FlowsSettingsMetrics.captionSize))
                 .foregroundStyle(Theme.Color.textMuted.color)
-            Spacer(minLength: 0)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .lineLimit(1)
         .padding(.horizontal, DesignTokens.Space.s12)
-        .frame(height: FlowsSettingsMetrics.scriptBarHeight)
+        .padding(.vertical, DesignTokens.Space.s4)
+        .frame(minHeight: FlowsSettingsMetrics.scriptBarHeight)
         .background(Theme.Color.surfaceTerminal.color)
         .overlay(alignment: .bottom) { Theme.Color.borderDivider.color.frame(height: 1) }
     }

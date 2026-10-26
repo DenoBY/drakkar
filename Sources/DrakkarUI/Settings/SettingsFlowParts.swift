@@ -8,12 +8,13 @@ import SwiftUI
 /// The head `padding: 16px 28px 14px` with a 250-point flow select; the tree 220–460 wide
 /// (`padding: 6px 8px`), rows 26 tall and lines 38 (`gap: 1px` between name and when), each level
 /// 16 further in after 6, a 10-point chevron slot and 6 after it, a 14-point checkbox and icon, 8
-/// after each; a role's finish lines 38 in, a skill's files 60; 42-point footers (`padding: 0 16px`)
-/// with 28-point bordered buttons (`padding: 0 10px`); the right side's head `padding: 14px 20px
-/// 10px`, a 74-point label column with `gap: 8px 12px`, `padding: 2px 20px 14px`; 32-point tabs
-/// (`padding: 0 12px`, `gap: 6px`, up to 240 wide, a 2-point accent line on the current one, a
-/// 30-point +); a 26-point script bar; the Allow box `margin: 0 20px 12px`, `padding: 9px 10px 9px
-/// 12px`; the Undo notice 400 wide, 16 from the right and 42 from the window's bottom.
+/// after each; a role's finish lines 38 in, a skill's files and a plugin's entries 60; 42-point
+/// footers (`padding: 0 16px`) with 28-point bordered buttons (`padding: 0 10px`); the right side's
+/// head `padding: 14px 20px 10px`, a 74-point label column with `gap: 8px 12px`, `padding: 2px 20px
+/// 14px`; 32-point tabs (`padding: 0 12px`, `gap: 6px`, up to 240 wide, a 2-point accent line on
+/// the current one, a 30-point +); a 26-point script bar; the Allow box `margin: 0 20px 12px`,
+/// `padding: 9px 10px 9px 12px`; the Undo notice 400 wide, 16 from the right and 42 from the
+/// bottom, above the footers.
 enum FlowsSettingsMetrics {
     static let headInsets = EdgeInsets(
         top: Scale.length(16),
@@ -43,11 +44,9 @@ enum FlowsSettingsMetrics {
     /// The + of `+ Add ▾` and of the file tabs, the icon of a menu button and of the script bar.
     static let smallIcon: CGFloat = 12
     static let iconGap = Scale.length(8)
-    /// The checkbox gap of a plugin's entry, which has none.
-    static let noCheckbox: CGFloat = checkbox + iconGap
     /// A role's finish line: its checkbox under the role's icon.
     static let roleChildIndent: CGFloat = levelStep + checkbox + iconGap
-    /// A file of a skill folder: its icon under the skill's name.
+    /// A file of a skill folder or an entry of a plugin: its icon under the parent's name.
     static let fileIndent: CGFloat = roleChildIndent + icon + iconGap
     static let nameGap = Scale.length(1)
     static let tagInsets = EdgeInsets(top: 0, leading: Scale.length(5), bottom: 0, trailing: Scale.length(5))
@@ -121,7 +120,7 @@ enum FlowsSettingsMetrics {
         trailing: Scale.length(8)
     )
     static let noticeRight = Scale.length(16)
-    static let noticeBottom = Scale.length(42)
+    static let noticeBottom = footerHeight
     static let noticeDot: CGFloat = 8
     static let noticeClose: CGFloat = 22
     static let noticeIcon: CGFloat = 12
@@ -380,9 +379,22 @@ struct FlowInlineField: View {
         TextField("", text: $text, axis: lines > 1 ? .vertical : .horizontal)
             .textFieldStyle(.plain)
             .font(font)
-            .foregroundStyle(color.color)
+            // Not typed in, the text is drawn over the field: a field cuts a long one off mid-letter,
+            // the label ends it with “…”.
+            .foregroundStyle(focused ? color.color : .clear)
             .lineLimit(focused ? nil : lines)
             .focused($focused)
+            .overlay(alignment: .topLeading) {
+                if !focused {
+                    Text(text)
+                        .font(font)
+                        .foregroundStyle(color.color)
+                        .lineLimit(lines)
+                        .truncationMode(.tail)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
             // Its own placeholder: a vertical field draws the prompt in the text's colour.
             .background(alignment: .topLeading) {
                 if text.isEmpty {
@@ -466,16 +478,22 @@ struct FlowCaptionText: View {
     @Environment(\.settingsFonts) private var fonts
 
     var body: some View {
-        HStack(spacing: 0) {
-            ForEach(Array(caption.parts.enumerated()), id: \.offset) { index, part in
-                if index > 0 { Text(" · ") }
-                Text(part.text).font(part.isTechnical ? fonts.monoSmall : captionFont)
-            }
+        // One text, so a long caption wraps under the control instead of losing its end.
+        Text(text)
+            .font(captionFont)
+            .foregroundStyle(color.color)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var text: AttributedString {
+        var text = AttributedString()
+        for (index, part) in caption.parts.enumerated() {
+            if index > 0 { text += AttributedString(" · ") }
+            var piece = AttributedString(part.text)
+            if part.isTechnical { piece.font = fonts.monoSmall }
+            text += piece
         }
-        .font(captionFont)
-        .foregroundStyle(color.color)
-        .lineLimit(1)
-        .truncationMode(.tail)
+        return text
     }
 
     private var captionFont: Font {

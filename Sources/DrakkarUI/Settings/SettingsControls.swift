@@ -308,11 +308,15 @@ struct SettingsSegmented: View {
                         if let mark = option.mark {
                             Text(mark).foregroundStyle(option.markColor.color)
                         }
-                        Text(option.label).foregroundStyle(
-                            (option.isEnabled
-                                ? (isOn ? Theme.Color.textPrimary : Theme.Color.textBody) : Theme.Color.textDisabled)
-                                .color
-                        )
+                        // A segment is as wide as its label: cut off, the choices cannot be told apart.
+                        Text(option.label)
+                            .foregroundStyle(
+                                (option.isEnabled
+                                    ? (isOn ? Theme.Color.textPrimary : Theme.Color.textBody)
+                                    : Theme.Color.textDisabled)
+                                    .color
+                            )
+                            .fixedSize()
                     }
                     .font(compact ? fonts.small : fonts.field)
                     .padding(.horizontal, DesignTokens.Space.s10)

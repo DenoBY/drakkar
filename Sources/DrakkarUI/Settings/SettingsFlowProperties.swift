@@ -14,7 +14,12 @@ struct FlowLineProperties: View {
     var body: some View {
         VStack(alignment: .leading, spacing: FlowsSettingsMetrics.propRowGap) {
             ForEach(FlowsPage.paneRows(of: line), id: \.self) { row in
-                FlowPropertyRow(label: label(row), caption: caption(row)) {
+                FlowPropertyRow(
+                    label: label(row),
+                    caption: FlowsPage.caption(for: row, of: line, in: flow),
+                    // The set row's only caption says its set is off.
+                    captionColor: row == .set ? Theme.Color.statusWaiting : Theme.Color.textMuted
+                ) {
                     control(row)
                 }
                 .zIndex(model.openMenu == FlowMenu.select(menuName(row)) ? 1 : 0)
@@ -39,11 +44,6 @@ struct FlowLineProperties: View {
 
     private func menuName(_ row: FlowPaneRow) -> String {
         label(row).lowercased().replacingOccurrences(of: " ", with: "-")
-    }
-
-    private func caption(_ row: FlowPaneRow) -> FlowCaption? {
-        // The set row says its set is off right of the select.
-        row == .set ? nil : FlowsPage.caption(for: row, of: line, in: flow)
     }
 
     // MARK: - Controls
@@ -208,7 +208,21 @@ struct FlowLineProperties: View {
         text.split(whereSeparator: \.isNewline).joined(separator: " ").trimmingCharacters(in: .whitespaces)
     }
 
-    @ViewBuilder private var runsRow: some View {
+    /// The choice and the time limit on one line, the limit under the choice when they do not fit.
+    private var runsRow: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: FlowsSettingsMetrics.controlGap) {
+                runsChoice
+                timeLimit
+            }
+            VStack(alignment: .leading, spacing: FlowsSettingsMetrics.propRowGap) {
+                runsChoice
+                HStack(spacing: FlowsSettingsMetrics.controlGap) { timeLimit }
+            }
+        }
+    }
+
+    @ViewBuilder private var runsChoice: some View {
         if case .toolCheck(let check) = line.kind {
             let isCommand = if case .command = check.action { true } else { false }
             SettingsSegmented(
@@ -228,7 +242,6 @@ struct FlowLineProperties: View {
             }
             .padding(.trailing, DesignTokens.Space.s8)
         }
-        timeLimit
     }
 
     /// `Time limit [600] s`: seconds, from 1 to the longest a line may set.
@@ -346,12 +359,8 @@ struct FlowLineProperties: View {
 
     @ViewBuilder private var callItForRow: some View {
         if case .role(let role) = line.kind {
-            SettingsTextField(
-                value: role.callItFor,
-                placeholder: "When claude should hand work to it",
-                width: nil,
-                mono: false
-            ) { text in
+            // Two lines, as Loads when: what a role is called for is often a sentence.
+            FlowTextBox(value: role.callItFor, placeholder: "When claude should hand work to it") { text in
                 change { line in
                     guard case .role(var edited) = line.kind else { return }
                     edited.callItFor = Self.oneLine(text)
@@ -458,9 +467,6 @@ struct FlowLineProperties: View {
             width: FlowsSettingsMetrics.setWidth
         ) { id in
             change { $0.set = id == Self.noSet ? nil : id }
-        }
-        if let caption = FlowsPage.caption(for: .set, of: line, in: flow) {
-            Text(caption.text).font(fonts.small).foregroundStyle(Theme.Color.statusWaiting.color)
         }
     }
 
