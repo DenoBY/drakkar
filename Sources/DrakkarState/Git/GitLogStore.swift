@@ -93,6 +93,11 @@ package final class GitLogStore {
     package private(set) var selectedHash: String?
     /// Files of the selected commit.
     package private(set) var selectedFiles: [GitFileEntry] = []
+    /// The selected commit's message without its subject, the first paragraph; empty until read or without one.
+    package private(set) var selectedBody = ""
+    /// Branches that hold the selected commit: `HEAD` first when it does, then the default branch; empty until
+    /// read.
+    package private(set) var selectedBranches: [String] = []
     /// Authors of the log, most commits first.
     package private(set) var authors: [AuthorCount] = []
     /// `user.name` of the repository, for the `me` choice.
@@ -107,8 +112,12 @@ package final class GitLogStore {
     @ObservationIgnored private let services: GitScreenServices
     @ObservationIgnored private var loaded: [Commit] = []
     @ObservationIgnored private var generation = 0
-    @ObservationIgnored private var filesGeneration = 0
-    @ObservationIgnored private var filesTask: Task<Void, Never>?
+    /// Counts selections, so a read for a commit selected before is dropped.
+    @ObservationIgnored private var selectionGeneration = 0
+    /// Reads the files, the message and the branches of the selected commit.
+    @ObservationIgnored private var selectionTask: Task<Void, Never>?
+    /// Reads the message and the branches of the selected commit again after a reload.
+    @ObservationIgnored private var rereadTask: Task<Void, Never>?
 
     /// Commits read per query; the log says when there are more.
     package static let limit = 1000
@@ -132,6 +141,9 @@ package final class GitLogStore {
         generation += 1
         let current = generation
         guard let project else { return }
+        // A reload that keeps the selection reads its branches again: a commit or a fetch moves them.
+        let selection = selectionGeneration
+        defer { if current == generation { rereadSelection(since: selection) } }
         let root = project.project.root
         let git = project.services.git
         do {
@@ -223,21 +235,114 @@ package final class GitLogStore {
         guard hash != selectedHash || (hash != nil && selectedFiles.isEmpty) else { return }
         selectedHash = hash
         selectedFiles = []
-        filesGeneration += 1
-        // Stops git reading the files of the commit selected before.
-        filesTask?.cancel()
+        selectedBody = ""
+        selectedBranches = []
+        selectionGeneration += 1
+        // Stops git reading what belongs to the commit selected before.
+        selectionTask?.cancel()
+        rereadTask?.cancel()
         guard let hash else { return }
-        let current = filesGeneration
-        filesTask = Task {
+        let current = selectionGeneration
+        selectionTask = Task {
             if delay > .zero {
                 try? await Task.sleep(for: delay)
                 guard !Task.isCancelled else { return }
             }
-            let files = await loadFiles(of: hash)
-            // Re-check after await: another commit may have been selected meanwhile.
-            guard current == filesGeneration else { return }
-            selectedFiles = files
+            // Each part shows as soon as it is read: the branches of an old commit take longest.
+            async let files: Void = showFiles(of: hash, selection: current)
+            async let body: Void = showBody(of: hash, selection: current)
+            async let branches: Void = showBranches(of: hash, selection: current)
+            _ = await (files, body, branches)
         }
+    }
+
+    /// Reads the message and the branches of the selected commit again, unless another commit was selected
+    /// since `selection`, which reads them itself.
+    private func rereadSelection(since selection: Int) {
+        guard let hash = selectedHash, selection == selectionGeneration else { return }
+        rereadTask?.cancel()
+        rereadTask = Task {
+            async let body: Void = showBody(of: hash, selection: selection)
+            async let branches: Void = showBranches(of: hash, selection: selection)
+            _ = await (body, branches)
+        }
+    }
+
+    private func showFiles(of hash: String, selection: Int) async {
+        let files = await loadFiles(of: hash)
+        // Re-check after await, here and below: another commit may have been selected meanwhile.
+        guard selection == selectionGeneration, !Task.isCancelled else { return }
+        selectedFiles = files
+    }
+
+    private func showBody(of hash: String, selection: Int) async {
+        let body = await read("Message of a commit") { try await $0.commitMessage(of: hash, in: $1) }
+        guard selection == selectionGeneration, !Task.isCancelled else { return }
+        selectedBody = body.map(Self.body(of:)) ?? ""
+    }
+
+    private func showBranches(of hash: String, selection: Int) async {
+        let branches = await read("Branches of a commit") { try await $0.branches(containing: hash, in: $1) }
+        guard selection == selectionGeneration, !Task.isCancelled else { return }
+        selectedBranches = Self.ordered(branches ?? [], defaultBranch: project?.defaultBranch)
+    }
+
+    /// Runs a read of the details on the repository; `nil` when the project is gone, the read was cancelled or
+    /// git failed, which is logged.
+    private func read<Value: Sendable>(
+        _ what: String,
+        _ body: @Sendable (any GitDetails, URL) async throws -> Value
+    ) async -> Value? {
+        guard let project else { return nil }
+        do {
+            return try await body(services.details, project.project.root)
+        } catch is CancellationError {
+            return nil
+        } catch {
+            gitLog.error("\(what, privacy: .public) unreadable: \(String(describing: error), privacy: .private)")
+            return nil
+        }
+    }
+
+    /// The message without its subject, the first paragraph: the rest from the first blank line on, with the
+    /// lines of each paragraph joined into one, so they wrap to the column.
+    ///
+    /// List items (`-`, `*`, `•`, `1.`, `1)`), trailers such as `Co-authored-by: …` and blank lines stay as in
+    /// the commit.
+    package static func body(of message: String) -> String {
+        // `\r\n` is one character, a newline too.
+        let lines = message.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+        let isBlank: (Substring) -> Bool = { $0.allSatisfy(\.isWhitespace) }
+        guard let gap = lines.firstIndex(where: isBlank) else { return "" }
+        var joined: [String] = []
+        for line in lines[gap...].drop(while: isBlank) {
+            if let last = joined.last, !isBlank(line), !isBlank(Substring(last)), !startsOwnLine(line) {
+                joined[joined.count - 1] = last + " " + line.trimmingCharacters(in: .whitespaces)
+            } else {
+                joined.append(String(line))
+            }
+        }
+        while let last = joined.last, isBlank(Substring(last)) { joined.removeLast() }
+        return joined.joined(separator: "\n")
+    }
+
+    /// True for a list item or a trailer, which keep their own line.
+    private static func startsOwnLine(_ line: Substring) -> Bool {
+        let text = line.drop(while: \.isWhitespace)
+        if ["- ", "* ", "• "].contains(where: { text.hasPrefix($0) }) { return true }
+        let digits = text.prefix(while: \.isNumber)
+        if !digits.isEmpty, [". ", ") "].contains(where: { text.dropFirst(digits.count).hasPrefix($0) }) {
+            return true
+        }
+        guard let colon = line.firstRange(of: ": ") else { return false }
+        let key = line[..<colon.lowerBound]
+        return !key.isEmpty && key.allSatisfy { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }
+    }
+
+    /// `branches` with `HEAD` and then `defaultBranch` first, the rest in git's order.
+    package static func ordered(_ branches: [String], defaultBranch: String?) -> [String] {
+        let first = ["HEAD", defaultBranch].compactMap(\.self).filter(branches.contains)
+        return first + branches.filter { !first.contains($0) }
     }
 
     private func loadFiles(of hash: String) async -> [GitFileEntry] {

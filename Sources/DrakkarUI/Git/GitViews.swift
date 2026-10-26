@@ -113,6 +113,12 @@ enum GitFormat {
         return "\(day(date, calendar: calendar)), \(time)"
     }
 
+    /// `11.10.26 at 20:53`, whatever the locale.
+    static func dayAndTime(_ date: Date, calendar: Calendar = .current) -> String {
+        let parts = calendar.dateComponents([.hour, .minute], from: date)
+        return "\(day(date, calendar: calendar)) at " + String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
+    }
+
     /// `11.10.26`, or `11.10` without the year, whatever the locale.
     static func day(_ date: Date, withYear: Bool = true, calendar: Calendar = .current) -> String {
         let parts = calendar.dateComponents([.day, .month, .year], from: date)

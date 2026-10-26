@@ -487,6 +487,23 @@ struct ProjectStoreTests {
         #expect(again.store.snapshot().panels == PanelSizes(gitLogHeight: 200))
     }
 
+    @Test("The share of a commit's files in the Git log details is saved, restored, and reset to the default")
+    func commitFilesShare() async throws {
+        let harness = Harness()
+        await harness.store.start(launchDirectory: nil)
+        harness.store.resizeGitCommitFiles(to: 0.6)
+        let state = harness.store.snapshot()
+        #expect(state.panels == PanelSizes(gitCommitFilesShare: 0.6))
+
+        let again = Harness()
+        again.appState.saved.withLock { $0 = state }
+        await again.store.start(launchDirectory: nil)
+        #expect(again.store.gitCommitFilesShare == 0.6)
+
+        again.store.resizeGitCommitFiles(to: nil)
+        #expect(again.store.snapshot().panels == PanelSizes())
+    }
+
     @Test("Dragged dialog sizes are saved by dialog, restored, and forgotten on reset")
     func dialogSizes() async throws {
         let harness = Harness()
