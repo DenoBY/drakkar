@@ -246,6 +246,21 @@ extension UIProbe {
         return row
     }
 
+    /// The Carry synced files link of the SYNCED FILES row, by the name VoiceOver reads: the row titles it
+    /// `Carry` when the whole title does not fit its width.
+    func carrySyncedFiles(in window: NSWindow) throws(ScenarioCheckFailure) -> ChromeButton {
+        let row = try agentFilesRow(in: window)
+        let buttons = UIProbe.subtree(row).compactMap { $0 as? ChromeButton }.filter(Self.isOnScreen)
+        guard let carry = buttons.first(where: { $0.accessibilityLabel() == "Carry synced files" }) else {
+            let titles = buttons.map(\.title).joined(separator: ", ")
+            throw ScenarioCheckFailure(
+                expected: "Carry synced files on the SYNCED FILES row",
+                actual: titles.isEmpty ? "no link" : titles
+            )
+        }
+        return carry
+    }
+
     /// The diff on screen in `window`.
     func diffView(in window: NSWindow) throws(ScenarioCheckFailure) -> DiffView {
         guard let diff = views(in: window).compactMap({ $0 as? DiffView }).first else {

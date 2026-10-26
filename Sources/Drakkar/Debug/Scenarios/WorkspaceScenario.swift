@@ -505,7 +505,9 @@ enum WorkspaceScenario {
                 nameX,
                 "the links' left edge, the name's"
             )
-            try ScenarioCheckFailure.requireEqual(row.frame.height, 62, "the height of the block")
+            // 4 above, the 18-point name line, the 16-point note, 2 apart from the 18-point links line, 4 under.
+            let block = [4, 18, 16, 2, 18, 4].map(Scale.length).reduce(0, +)
+            try ScenarioCheckFailure.requireEqual(row.frame.height, block, "the height of the block")
             try s.check(project.tab(for: workspace) != nil, "its tab still open", got: "closed")
             let tabRows = s.ui.views(in: window).filter { $0 is TabRowView }
             try s.check(tabRows.isEmpty, "no tab rows in the sidebar", got: "\(tabRows.count)")

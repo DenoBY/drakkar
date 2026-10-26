@@ -107,6 +107,10 @@ struct WorkspaceRowContent: Equatable {
         CGFloat(depth) * RowMetrics.childIndent
     }
 
+    /// Left edge of the name and the note in a row at depth 0, past the padding, the dot's column and
+    /// the gap: the links under the row start here too, so both take this one sum of scaled lengths.
+    static let textX = RowMetrics.padding * 2 + RowMetrics.dotGap
+
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.name == rhs.name && lhs.note == rhs.note && lhs.status == rhs.status && lhs.noteColor == rhs.noteColor
             && lhs.isCurrent == rhs.isCurrent && lhs.diff?.additions == rhs.diff?.additions
@@ -257,7 +261,7 @@ package final class WorkspaceRowView: Surface {
             view.frame = NSRect(x: right - width, y: (height - viewHeight) / 2, width: width, height: viewHeight)
             right -= width + DesignTokens.Space.s6
         }
-        let textX = indent + Dims.padding * 2 + Dims.dotGap
+        let textX = indent + WorkspaceRowContent.textX
         let textWidth = max(0, right - textX)
         let nameHeight = name.fittingSize.height
         let noteHeight = Dims.noteHeight
@@ -572,7 +576,7 @@ package final class WorkspaceRenameRow: Surface, DepthIndented {
         fatalError("init(coder:) is not supported")
     }
 
-    private var textX: CGFloat { depthIndent + RowMetrics.padding * 2 + RowMetrics.dotGap }
+    private var textX: CGFloat { depthIndent + WorkspaceRowContent.textX }
 
     func height(forWidth width: CGFloat) -> CGFloat {
         RowMetrics.renameTop + field.height(forWidth: width - textX - RowMetrics.padding) + RowMetrics.renameBottom

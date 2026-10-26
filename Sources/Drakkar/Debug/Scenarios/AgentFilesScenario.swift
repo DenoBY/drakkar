@@ -86,7 +86,7 @@ enum AgentFilesScenario {
         } expect: {
             try s.check(project.mode == .review, "the Review mode", got: "\(project.mode)")
             _ = try s.ui.label("SYNCED FILES", in: window)
-            _ = try s.ui.button("Carry synced files", in: window)
+            _ = try s.ui.carrySyncedFiles(in: window)
             _ = try s.ui.changedFileRow(file, in: window)
             let diff = try s.ui.diffView(in: window)
             let shown = try s.found(diff.document, "a file in the diff")
@@ -97,7 +97,7 @@ enum AgentFilesScenario {
 
         var sawNotice = false
         try await s.step("Click Carry synced files") {
-            try s.user.press(try s.ui.button("Carry synced files", in: window))
+            try s.user.press(try s.ui.carrySyncedFiles(in: window))
         } expect: {
             if !s.ui.labels("Synced files updated: 1", in: window).isEmpty { sawNotice = true }
             try ScenarioCheckFailure.requireEqual(try s.disk.read(file, in: repo), edited, "main's \(file)")
@@ -135,7 +135,7 @@ enum AgentFilesScenario {
             _ = try s.ui.changedFileRow(ignore, in: window)
             let row = try s.ui.agentFilesRow(in: window)
             try ScenarioCheckFailure.requireEqual(row.accessibilityValue() as? String, "closed", "SYNCED FILES")
-            _ = try s.ui.button("Carry synced files", in: window)
+            _ = try s.ui.carrySyncedFiles(in: window)
             try s.check((try? s.ui.changedFileRow(file, in: window)) == nil, "no \(file) row", got: "listed")
         }
         await s.shot("agent-files-closed", of: window)
@@ -302,7 +302,7 @@ enum AgentFilesScenario {
 
         var sawNotice = false
         try await s.step("Click Carry synced files") {
-            try s.user.press(try s.ui.button("Carry synced files", in: window))
+            try s.user.press(try s.ui.carrySyncedFiles(in: window))
         } expect: {
             if !s.ui.labels("Synced files updated: 1", in: window).isEmpty { sawNotice = true }
             try ScenarioCheckFailure.requireEqual(try s.disk.read(file, in: repo), settled, "main's \(file)")

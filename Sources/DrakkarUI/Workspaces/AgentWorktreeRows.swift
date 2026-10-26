@@ -21,7 +21,7 @@ enum WorktreeRowMetrics {
     static let actionBottom = Scale.length(4)
     /// Left edge of the links: under a copy's name, or under a workspace's name.
     static let copyActionIndent = Scale.length(70)
-    static let workspaceActionIndent = Scale.length(30)
+    static let workspaceActionIndent = WorkspaceRowContent.textX
     /// EXTERNAL's chevron sits left of the label (`margin-left: -14px` on `padding: 0 10px`), pulled in
     /// to stay inside the sidebar's clip.
     static let externalChevronX: CGFloat = -2
