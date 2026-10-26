@@ -41,17 +41,10 @@ struct FlowWaitReasonTests {
             changedBy: .agent(.claude)
         )
 
-        let texts = ["imported", "found", "script", "edited", "tests", "say"].map {
-            FlowsPage.waitingText(flows.waitReason(of: $0, in: "default"))
+        let reasons = ["imported", "found", "script", "edited", "tests", "say"].map {
+            flows.waitReason(of: $0, in: "default")
         }
-        #expect(
-            texts == [
-                "imported · waiting for Allow", "runs a command · waiting for Allow",
-                "runs a script · waiting for Allow",
-                "changed outside Drakkar · waiting for Allow", "changed outside Drakkar · waiting for Allow",
-                "waiting for Allow",
-            ]
-        )
+        #expect(reasons == [.imported, .runsCommand, .runsScript, .outside, .outside, .added(.claude)])
         #expect(FlowsPage.waitingSwitchHelp(.runsCommand) == "Allow it first: it runs a command")
         #expect(FlowsPage.waitingSwitchHelp(.added(.claude)) == "Allow it first")
     }

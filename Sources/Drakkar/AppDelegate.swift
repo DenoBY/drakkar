@@ -510,7 +510,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             inventory: environment.inventory(git: git),
             occupancy: SystemWorktreeOccupancy(runner: runner),
             ownStatusLine: environment.ownStatusLine,
-            flowStore: FileFlowStore(folder: folder, watcher: watcher, trash: FileFlowStore.systemTrash),
+            flowStore: FileFlowStore(folder: folder, watcher: watcher, trash: environment.flowTrash),
             flowPlugins: FlowPluginWriter(folder: folder),
             flowImports: FlowPluginImporter(folder: folder, git: git, claudeHome: environment.claudeHome.root),
             asksFirstWorkspaceSetup: true,

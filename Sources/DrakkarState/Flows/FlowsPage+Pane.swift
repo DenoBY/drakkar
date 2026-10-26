@@ -51,6 +51,36 @@ extension FlowsPage {
             : "The update changed what it runs. It loads after you allow it:"
     }
 
+    /// What the yellow box of a plugin waiting for Allow shows it runs, one thing a line.
+    ///
+    /// Such as `PostToolUse · Edit|Write → ./lint.sh` or `bin/lint`; for an update, only what the
+    /// copy allowed before (`before`) did not run, and `isNew` then. All it runs when nothing is
+    /// new, a script changed in place.
+    package static func pluginRuns(
+        _ contents: FlowPluginContents,
+        before: FlowPluginContents?
+    ) -> (runs: String, isNew: Bool) {
+        let all = runLines(of: contents)
+        guard let before else { return (all.joined(separator: "\n"), false) }
+        let old = Set(runLines(of: before))
+        let new = all.filter { !old.contains($0) }
+        return new.isEmpty ? (all.joined(separator: "\n"), false) : (new.joined(separator: "\n"), true)
+    }
+
+    private static func runLines(of contents: FlowPluginContents) -> [String] {
+        let hooks = contents.hooks.map { hook in
+            (hook.matcher.isEmpty ? hook.event : "\(hook.event) · \(hook.matcher)") + " → " + hook.handler
+        }
+        let servers = contents.servers.map { "\($0.kind == .mcp ? "MCP" : "LSP") server \($0.name): \($0.launch)" }
+        return hooks + contents.binFiles.map { "bin/" + $0 } + servers + contents.runningFiles
+    }
+
+    /// What the plugin copy `folder` holds, `nil` when it can't be read.
+    @concurrent
+    package static func contents(ofCopy folder: URL) async -> FlowPluginContents? {
+        try? FlowPluginImporter.contents(of: folder)
+    }
+
     // MARK: - History
 
     /// The note right of each History entry, newest first: `by you`, `by claude`, `changed outside`;

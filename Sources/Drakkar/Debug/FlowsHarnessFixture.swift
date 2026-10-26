@@ -4,10 +4,21 @@ import Foundation
 
 /// Sample flows for Settings › Flows, written as files.
 ///
-/// Mine (the default, its swift test waiting for Allow), Strict review with every group, a Swift set
-/// of two lines and a plan check before approving a plan, and Fast. Some lines have an About, some
-/// do not.
+/// Mine (the default, its swift test waiting for Allow), Strict review with every kind of line, a
+/// Swift set of two lines, a plan check before approving a plan, its swift test waiting for Allow
+/// too and an imported plugin, and Fast. Some lines have an About, some do not.
 enum FlowsHarnessFixture {
+    /// The imported plugin's copy.
+    enum PluginCopy {
+        /// Read and allowed.
+        case allowed
+        /// Its `plugin.json` is not JSON.
+        case broken
+        /// Updated from git: the copy allowed before still loads, the newer one adds a hook and waits
+        /// for Allow.
+        case updated
+    }
+
     /// The flows by folder: the name, then each line's file name and text, in order.
     private struct Fixture {
         var slug: String
@@ -127,10 +138,10 @@ enum FlowsHarnessFixture {
         Fixture("fast", "Fast", [("plan", rule("Plan before big changes", planText))]),
     ]
 
-    /// Lines the user allowed; Mine's swift test is left waiting.
+    /// Lines the user allowed; the swift tests of Mine and Strict review are left waiting.
     private static let allowed = [
         ("mine", "worker-done"), ("strict-review", "status"), ("strict-review", "worker-done"),
-        ("strict-review", "tests"), ("strict-review", "format"), ("strict-review", "plan-gate"),
+        ("strict-review", "format"), ("strict-review", "plan-gate"),
         ("strict-review", "precompact"), ("strict-review", "release-notes"),
     ]
 
@@ -142,10 +153,9 @@ enum FlowsHarnessFixture {
         ]
     ]
 
-    /// Writes the flows into `folder`, the support folder's `flows/`; skills as folders.
-    ///
-    /// With `brokenPlugin`, the imported plugin's `plugin.json` is not JSON.
-    static func write(into folder: URL, brokenPlugin: Bool = false) {
+    /// Writes the flows into `folder`, the support folder's `flows/`, skills as folders, and the
+    /// imported plugin's copy as `plugin` says.
+    static func write(into folder: URL, plugin: PluginCopy = .allowed) {
         let manager = FileManager.default
         for flow in flows {
             let directory = folder.appending(path: flow.slug, directoryHint: .isDirectory)
@@ -190,29 +200,52 @@ enum FlowsHarnessFixture {
         }
         writePlugin(
             into: folder.deletingLastPathComponent().appending(path: "flow-plugins", directoryHint: .isDirectory),
-            broken: brokenPlugin
+            copy: plugin
         )
     }
 
-    /// An imported plugin, team-conventions from git: 4 skills, 1 agent, hooks.
-    private static func writePlugin(into plugins: URL, broken: Bool) {
-        let root = plugins.appending(path: "imported/team-conventions", directoryHint: .isDirectory)
-        let files = [
+    /// An imported plugin, team-conventions from git: 4 skills, 1 agent, hooks; an update keeps the
+    /// copy before them without the hooks.
+    private static func writePlugin(into plugins: URL, copy: PluginCopy) {
+        let imported = plugins.appending(path: "imported", directoryHint: .isDirectory)
+        let source = #""git": "https://github.com/acme/claude-conventions.git""#
+        let record =
+            copy == .updated
+            ? #"{"source": {\#(source)}, "current": "team-conventions@1.1.0", "loaded": "team-conventions@1.0.0"}"#
+            : "{\(source)}"
+        write(["imported.json": #"{"plugins": {"team-conventions": \#(record)}}"#], into: plugins)
+        guard copy == .updated else {
+            write(pluginFiles(broken: copy == .broken, hooks: true), into: imported.appending(path: "team-conventions"))
+            return
+        }
+        write(pluginFiles(broken: false, hooks: false), into: imported.appending(path: "team-conventions@1.0.0"))
+        write(
+            pluginFiles(broken: false, hooks: true, version: "1.1.0"),
+            into: imported.appending(path: "team-conventions@1.1.0")
+        )
+    }
+
+    private static func pluginFiles(broken: Bool, hooks: Bool, version: String = "1.0.0") -> [String: String] {
+        var files = [
             ".claude-plugin/plugin.json": broken
-                ? "{\n  \"name\": \"team-conventions\",,\n  \"version\": \"1.0.0\"\n}"
-                : #"{"name": "team-conventions", "version": "1.0.0"}"#,
+                ? "{\n  \"name\": \"team-conventions\",,\n  \"version\": \"\(version)\"\n}"
+                : #"{"name": "team-conventions", "version": "\#(version)"}"#,
             "skills/commits/SKILL.md": "---\nname: commits\ndescription: Writing commits\n---\nConventional commits.",
             "skills/reviews/SKILL.md": "---\nname: reviews\ndescription: Reviewing\n---\nBe kind.",
             "skills/naming/SKILL.md": "---\nname: naming\ndescription: Naming\n---\nSay what it is.",
             "skills/docs/SKILL.md": "---\nname: docs\ndescription: Writing docs\n---\nShort.",
             "agents/linter.md": "---\nname: linter\ndescription: Linting\n---\nLint.",
-            "hooks/hooks.json":
-                #"{"hooks": {"PostToolUse": [{"matcher": "Edit|Write", "hooks": [{"type": "command", "command": "./lint.sh"}]}]}}"#,
-            "../../imported.json":
-                #"{"plugins": {"team-conventions": {"git": "https://github.com/acme/claude-conventions.git"}}}"#,
         ]
+        if hooks {
+            files["hooks/hooks.json"] =
+                #"{"hooks": {"PostToolUse": [{"matcher": "Edit|Write", "hooks": [{"type": "command", "command": "./lint.sh"}]}]}}"#
+        }
+        return files
+    }
+
+    private static func write(_ files: [String: String], into root: URL) {
         for (path, text) in files {
-            let file = root.appending(path: path, directoryHint: .notDirectory).standardizedFileURL
+            let file = root.appending(path: path, directoryHint: .notDirectory)
             try? FileManager.default.createDirectory(
                 at: file.deletingLastPathComponent(),
                 withIntermediateDirectories: true
@@ -221,19 +254,25 @@ enum FlowsHarnessFixture {
         }
     }
 
-    /// Allows the lines listed in `allowed`, and puts drakkar on Strict review.
+    /// Allows the lines listed in `allowed` and, unless it is `.updated`, the plugin; puts drakkar on
+    /// Strict review.
     @MainActor
-    static func settle(_ store: AppStore, projects: URL) async {
+    static func settle(_ store: AppStore, projects: URL, plugin: PluginCopy = .allowed) async {
         for (flow, line) in allowed {
             guard let shown = store.flows.flow(flow)?.line(line) else { continue }
             try? await store.flows.approveLine(line, in: flow, as: shown)
         }
-        for plugin in store.flows.importedPlugins {
-            try? await store.flows.allowPlugin(plugin)
+        if plugin != .updated {
+            for imported in store.flows.importedPlugins {
+                try? await store.flows.allowPlugin(imported)
+            }
         }
-        // claude added Mine's swift test through the flow tools: the page names it.
-        if let waiting = store.flows.flow("mine")?.lines.first(where: { $0.title == "Run swift test" }) {
-            try? await store.flows.saveLine(waiting, in: "mine", approvedByUser: false, changedBy: .agent(.claude))
+        // claude added the swift tests through the flow tools: the page names it.
+        for flow in ["mine", "strict-review"] {
+            guard let waiting = store.flows.flow(flow)?.lines.first(where: { $0.title == "Run swift test" }) else {
+                continue
+            }
+            try? await store.flows.saveLine(waiting, in: flow, approvedByUser: false, changedBy: .agent(.claude))
         }
         store.flows.setFlow(
             "strict-review",

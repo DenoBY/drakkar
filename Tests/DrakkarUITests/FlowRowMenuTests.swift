@@ -6,7 +6,7 @@ import Testing
 @MainActor
 @Suite("The menu of a row of Settings › Flows without a mouse")
 struct FlowRowMenuTests {
-    @Test("VoiceOver's Show Menu opens the row's menu at its middle and names the row")
+    @Test("VoiceOver's Show Menu opens the row's menu near its bottom left and names the row")
     func showMenu() {
         let view = FlowRowMenuView(frame: NSRect(x: 0, y: 0, width: 200, height: 38))
         view.label = "Menu for Run swift test"
@@ -15,7 +15,7 @@ struct FlowRowMenuTests {
         #expect(view.isAccessibilityElement())
         #expect(view.accessibilityLabel() == "Menu for Run swift test")
         #expect(view.accessibilityPerformShowMenu())
-        #expect(opened == [CGPoint(x: 100, y: 19)])
+        #expect(opened == [CGPoint(x: 40, y: 34)])
     }
 
     @Test("A left click passes to the row under it; nothing to open without a menu")

@@ -47,11 +47,17 @@ struct SettingsFlowsPage: View {
         .coordinateSpace(.named(Self.space))
         .background(Theme.Color.surfaceChrome.color)
         .background(
-            // ⌘D duplicates the selected line, as its menu says.
-            Button("") { duplicateSelection() }
-                .keyboardShortcut("d", modifiers: .command)
-                .disabled(model.isDialogShown || state.openLine == nil)
-                .hidden()
+            // ⌘D duplicates the selected line and ⌫ deletes what is selected, as the menus say.
+            ZStack {
+                Button("") { duplicateSelection() }
+                    .keyboardShortcut("d", modifiers: .command)
+                    .disabled(model.isDialogShown || state.openLine == nil)
+                // The Delete key types U+007F, which SwiftUI's `.delete` (U+0008) does not match.
+                Button("") { deleteSelection() }
+                    .keyboardShortcut(KeyEquivalent("\u{7F}"), modifiers: [])
+                    .disabled(model.isDialogShown || state.selection == nil)
+            }
+            .hidden()
         )
         .sheet(
             isPresented: Binding(
@@ -88,13 +94,25 @@ struct SettingsFlowsPage: View {
         ui.duplicate(id, in: slug)
     }
 
+    /// ⌫ deletes the selection with Undo, as Delete in its menu does; typed in a field or the
+    /// editor, it deletes text there instead.
+    private func deleteSelection() {
+        if let text = NSApp.keyWindow?.firstResponder as? NSText {
+            text.deleteBackward(nil)
+            return
+        }
+        guard let selection = state.selection, let slug = ui.shownFlow?.slug else { return }
+        ui.delete(selection, in: slug)
+    }
+
     // MARK: - Undo notice
 
     @ViewBuilder private var notice: some View {
         if let deletion = state.lastDeletion, deletion.flow == ui.shownFlow?.slug {
             FlowUndoNotice(deletion: deletion, undo: ui.undoDeletion, close: ui.dismissDeletion)
                 .padding(.trailing, FlowsSettingsMetrics.noticeRight)
-                .padding(.bottom, FlowsSettingsMetrics.footerHeight)
+                // 42 from the window's bottom, the status bar under the page included.
+                .padding(.bottom, FlowsSettingsMetrics.noticeBottom - AppChromeMetrics.statusBarHeight)
         }
     }
 
@@ -143,7 +161,7 @@ struct SettingsFlowsPage: View {
             return [
                 SettingsMenuItem(id: "rename", label: "Rename", icon: Icon.pencil.pathData),
                 SettingsMenuItem(id: "duplicate", label: "Duplicate", note: "⌘D", icon: Icon.copy.pathData),
-                SettingsMenuItem(id: "reveal", label: "Reveal in Finder", icon: Icon.reveal.pathData),
+                SettingsMenuItem(id: "reveal", label: "Reveal in Finder", icon: FlowIcon.reveal),
                 SettingsMenuItem(
                     id: "delete",
                     label: "Delete",
@@ -189,7 +207,7 @@ struct SettingsFlowsPage: View {
                     isEnabled: !isMain,
                     icon: Icon.pencil.pathData
                 ),
-                SettingsMenuItem(id: "reveal", label: "Reveal in Finder", icon: Icon.reveal.pathData),
+                SettingsMenuItem(id: "reveal", label: "Reveal in Finder", icon: FlowIcon.reveal),
                 SettingsMenuItem(
                     id: "delete",
                     label: "Delete file",
@@ -319,6 +337,8 @@ private struct FlowsPageHead: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 flowSelect
             }
+            // The flow select's menus hang over the words under it.
+            .zIndex(1)
             Text(
                 "How claude works in a project: what it always keeps in mind, who it hands work to, what must pass "
                     + "before it finishes. Each project starts claude with one flow."
@@ -331,7 +351,8 @@ private struct FlowsPageHead: View {
         }
         .padding(FlowsSettingsMetrics.headInsets)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .overlay(alignment: .bottom) { Theme.Color.borderDivider.color.frame(height: 1) }
+        // Under the head's content: the flow select's menus hang over it.
+        .background(alignment: .bottom) { Theme.Color.borderDivider.color.frame(height: 1) }
     }
 
     // MARK: - Flow select

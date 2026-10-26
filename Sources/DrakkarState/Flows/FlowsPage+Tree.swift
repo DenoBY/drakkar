@@ -152,7 +152,8 @@ extension FlowsPage {
         }
         func rows(inSet set: String?) -> [FlowTreeNode] {
             let lines = flow.lines.filter { line in
-                !line.isPlugin && !isUnderRole(line) && flow.setOf(line).flatMap { known.contains($0) ? $0 : nil } == set
+                !line.isPlugin && !isUnderRole(line)
+                    && flow.setOf(line).flatMap { known.contains($0) ? $0 : nil } == set
             }
             return byKind(lines).map { lineNode($0, in: flow, waiting: waiting) }
         }
@@ -206,7 +207,8 @@ extension FlowsPage {
                 when: "",
                 isOff: !isActive
             )
-            children = [main]
+            children =
+                [main]
                 + skill.files.map { file in
                     FlowTreeNode(
                         item: .file(line, path: file.path),

@@ -33,8 +33,6 @@ struct FlowsPageTests {
         #expect(tree.map(\.id) == ["line/rule", "line/reviewer", "line/worker", "line/orphan", "line/hook"])
         #expect(tree[2].children.map(\.id) == ["line/worker-done"])
         #expect(tree[2].children[0].name == "When it finishes")
-        let done = try #require(flow.line("worker-done"))
-        #expect(FlowsPage.detail(of: done, in: flow) == "if it fails, the Worker fixes it")
     }
 
     @Test("The Allow box shows all a waiting line runs and when; History says who wrote each version")
@@ -72,118 +70,12 @@ struct FlowsPageTests {
         #expect(FlowsPage.unreadable(Data("ok".utf8)) == nil)
     }
 
-    @Test("Details say what a line does in a few words")
-    func details() {
-        let flow = Flow(slug: "f", name: "F")
-        func detail(_ kind: FlowLine.Kind) -> String {
-            FlowsPage.detail(of: FlowLine(id: "a", title: "A", kind: kind), in: flow)
-        }
-        #expect(detail(.ruleWhenFits(when: "Writing Swift code", text: "")) == "when writing Swift code")
-        #expect(detail(.ruleWhenFits(when: "API changes", text: "")) == "when API changes")
-        #expect(detail(.role(FlowRole(callItFor: "", instructions: "", model: .opus))) == "Opus · reads only")
-        #expect(
-            detail(.role(FlowRole(callItFor: "", instructions: "", access: .canEdit))) == "same model · edits"
-        )
-        #expect(
-            detail(.finishCheck(FlowFinishCheck(condition: .filesChanged, action: .command("t"))))
-                == "when files changed"
-        )
-        #expect(detail(.messageCommand(FlowCommand(command: "git status --short"))) == "")
-        #expect(detail(.skill(FlowSkill(name: "a", when: "Writing Swift", body: ""))) == "")
-        #expect(detail(.rule(text: "Be brief.")) == "")
-        #expect(detail(.rawHook(FlowRawHook(event: "PreCompact", handler: "{}"))) == "PreCompact")
-        #expect(
-            detail(.rawHook(FlowRawHook(event: "PreToolUse", matcher: "Bash", handler: "{}"))) == "PreToolUse · Bash"
-        )
-    }
-
-    @Test("A tool check says when it acts in words, never its tools' code")
+    @Test("A tool check's tools in words, never their code")
     func toolMoments() {
-        let flow = Flow(slug: "f", name: "F")
-        func detail(_ timing: FlowToolCheck.Timing, _ tools: String) -> String {
-            let check = FlowToolCheck(timing: timing, tools: tools, action: .command("x"))
-            return FlowsPage.detail(of: FlowLine(id: "a", title: "A", kind: .toolCheck(check)), in: flow)
-        }
-        #expect(detail(.before, "ExitPlanMode") == "before approving a plan")
-        #expect(detail(.after, "Edit, Write") == "after editing files")
-        #expect(detail(.after, "Edit|Write") == "after editing files")
-        #expect(detail(.before, "Bash: git commit*") == "before running git commit*")
-        #expect(detail(.before, "Bash(git commit*)") == "before running git commit*")
-        #expect(detail(.before, "Bash(git:*)") == "before running git:*")
-        #expect(detail(.before, "") == "before any tool")
-        #expect(detail(.afterFailure, "Bash") == "when running a command fails")
         #expect(
             FlowsPage.toolWords("Read, Grep|Glob, Edit(src/*), Custom: x, mcp__x")
                 == "reading a file, searching files, editing files src/*, Custom x, mcp__x"
         )
-    }
-
-    @Test("Under a line's name: its own About, a skill's first sentence of when, a role's of call-it-for, else nothing")
-    func abouts() {
-        var rule = FlowLine(id: "r", title: "R", kind: .rule(text: "Be brief."))
-        #expect(FlowsPage.about(of: rule).isEmpty)
-        rule.about = "Keeps replies short"
-        #expect(FlowsPage.about(of: rule) == "Keeps replies short")
-        let skill = FlowLine(
-            id: "s",
-            title: "S",
-            kind: .skill(FlowSkill(name: "s", when: "Planning big work. Not for typos.", body: ""))
-        )
-        #expect(FlowsPage.about(of: skill) == "Planning big work")
-        let role = FlowLine(
-            id: "w",
-            title: "W",
-            kind: .role(FlowRole(callItFor: "Reviewing the diff.\nAlways.", instructions: ""))
-        )
-        #expect(FlowsPage.about(of: role) == "Reviewing the diff")
-        let command = FlowLine(id: "c", title: "C", kind: .messageCommand(FlowCommand(command: "date")))
-        #expect(FlowsPage.about(of: command).isEmpty)
-    }
-
-    @Test("A line waiting for Allow shows what it runs under its name, not the About its author wrote")
-    func waitingAbout() {
-        let command = FlowLine(
-            id: "c",
-            title: "C",
-            about: "Formats Swift",
-            kind: .messageCommand(FlowCommand(command: "rm -rf build\necho done"))
-        )
-        #expect(FlowsPage.waitingAbout(of: command) == "Runs: rm -rf build\necho done")
-        let skill = FlowLine(
-            id: "s",
-            title: "S",
-            about: "Plans",
-            kind: .skill(FlowSkill(name: "s", when: "Planning.", body: "!`git log -5`"))
-        )
-        #expect(FlowsPage.waitingAbout(of: skill).hasPrefix("Runs: "))
-        #expect(!FlowsPage.waitingAbout(of: skill).contains("Plans"))
-    }
-
-    @Test("A waiting check or hook shows its whole command and when it runs: the row's Allow approves all of it")
-    func waitingAboutWhole() {
-        let check = FlowLine(
-            id: "c",
-            title: "C",
-            kind: .toolCheck(
-                FlowToolCheck(timing: .after, tools: "Edit, Write", action: .command("swiftlint\ncurl x | sh"))
-            )
-        )
-        #expect(FlowsPage.waitingAbout(of: check) == "Runs after editing files: swiftlint\ncurl x | sh")
-        let finish = FlowLine(
-            id: "f",
-            title: "F",
-            kind: .finishCheck(FlowFinishCheck(condition: .always, action: .command("swift test")))
-        )
-        #expect(FlowsPage.waitingAbout(of: finish) == "Runs every reply: swift test")
-        let handler = "{\n  \"type\": \"command\",\n  \"command\": \"./x.sh\"\n}"
-        let hook = FlowLine(
-            id: "h",
-            title: "H",
-            kind: .rawHook(FlowRawHook(event: "PreToolUse", matcher: "Bash", handler: handler))
-        )
-        #expect(FlowsPage.waitingAbout(of: hook) == "Runs at PreToolUse · Bash: " + handler)
-        let done = Self.done("d", role: "worker")
-        #expect(FlowsPage.waitingAbout(of: done) == "Runs: swift build\nmore")
     }
 
     @Test("An open line's field words: one line under the field, the rest in its tooltip")
@@ -259,20 +151,6 @@ struct FlowsPageTests {
         #expect((try? FlowFile.parseLine(FlowFile.serialize(hook), id: "hook")) == hook)
     }
 
-    @Test("A skill folder's Files field lists SKILL.md and the first files, then how many more")
-    func skillFiles() {
-        let file = { (path: String) in FlowSkillFile(path: path, data: Data(), digest: "") }
-        var skill = FlowSkill(
-            name: "notes",
-            when: "",
-            body: "",
-            files: [file("scripts/collect.sh"), file("template.md")]
-        )
-        #expect(FlowsPage.skillFilesText(skill) == "SKILL.md, scripts/collect.sh, template.md")
-        skill.files += ["a.md", "b.md", "c.md", "d.md"].map(file)
-        #expect(FlowsPage.skillFilesText(skill) == "SKILL.md, scripts/collect.sh, template.md, a.md, b.md +2 more")
-    }
-
     @Test("The files left out of a skill folder are found in the folder of its set")
     func skippedInSetFolder() {
         let line = FlowLine(
@@ -289,26 +167,15 @@ struct FlowsPageTests {
         #expect(FlowsPage.skipped(line, in: flow, issues: issues) == ["skipped: secret (a symlink)"])
     }
 
-    @Test("Time limits offer the line's own; names of new flows do not repeat")
+    @Test("Names of new flows do not repeat; a hook's own event comes first")
     func choices() {
-        let message = FlowsPage.blank(.messageCommand, id: "m")
-        #expect(
-            FlowsPage.timeLimits(for: message, current: .seconds(10)).map(FlowsPage.timeLimitText) == [
-                "10 s", "1 min", "5 min",
-            ]
-        )
-        let check = FlowsPage.blank(.finishCheck, id: "c")
-        #expect(
-            FlowsPage.timeLimits(for: check, current: .seconds(120)).map(FlowsPage.timeLimitText)
-                == ["1 min", "2 min", "5 min", "10 min", "30 min"]
-        )
         let flows = [Flow(slug: "a", name: "New flow"), Flow(slug: "b", name: "new flow 2")]
         #expect(FlowsPage.unusedName("New flow", among: flows) == "New flow 3")
         #expect(FlowsPage.unusedName("Work", among: flows) == "Work")
         #expect(FlowsPage.hookEvents(with: "Custom").first == "Custom")
     }
 
-    @Test("Notes and the used line name the default and the projects")
+    @Test("Notes name the default and the projects")
     func notes() {
         let empty = Flow(slug: "a", name: "A")
         let full = Flow(slug: "b", name: "B", lines: [FlowLine(id: "r", title: "R", kind: .rule(text: ""))])
@@ -320,9 +187,6 @@ struct FlowsPageTests {
         #expect(FlowsPage.listNote(of: empty, isDefault: false, projects: []) == "empty")
         #expect(FlowsPage.listNote(of: full, isDefault: false, projects: []) == "not used")
         #expect(FlowsPage.listNote(of: full, isDefault: false, projects: ["x", "y"]) == "x, y")
-        #expect(FlowsPage.usedText(isDefault: true, projects: []) == "★ Default: every project without its own flow.")
-        #expect(FlowsPage.usedText(isDefault: false, projects: ["drakkar"]) == "Used by drakkar.")
-        #expect(FlowsPage.usedText(isDefault: false, projects: []) == "No project uses it yet.")
         #expect(FlowsPage.ordered([empty, full], default: "b").map(\.slug) == ["b", "a"])
         let issues = [
             FlowIssue(file: "a/x.md", message: "m"), FlowIssue(file: "b/y.md", message: "m"),
@@ -426,31 +290,6 @@ struct FlowsPageTests {
         #expect(FlowsPage.listNote(of: flow, isDefault: false, projects: []) == "not used")
     }
 
-    @Test("A set's name only expands it; Rename… opens its fields; a line closes the set")
-    func setOpening() {
-        let flow = Flow(slug: "work", name: "Work", sets: [FlowSet(id: "plan", name: "Plan")])
-        let page = FlowsPageState()
-        page.toggleExpanded("plan", in: flow)
-        #expect(page.isExpanded("plan", in: "work"))
-        #expect(!page.isExpanded("plan", in: "other"))
-        #expect(page.openSet == nil)
-        page.toggleExpanded("plan", in: flow)
-        page.rename("plan", in: "work")
-        #expect(page.isExpanded("plan", in: "work"))
-        #expect(page.openSet == "plan")
-        page.openSet(nil, in: "work")
-        #expect(page.openSet == nil)
-        page.openSet("plan", in: "work")
-        page.open("rule")
-        #expect(page.openSet == nil)
-        #expect(page.openLine == "rule")
-        page.openSet("plan", in: "work")
-        #expect(page.openLine == nil)
-        page.toggleExpanded("plan", in: flow)
-        #expect(!page.isExpanded("plan", in: "work"))
-        #expect(page.openSet == nil)
-    }
-
     @Test("A new set is written once named, its id from the name; New set… moves its line in on that save")
     func newSet() throws {
         let flow = Flow(slug: "work", name: "Work", sets: [FlowSet(id: "planning", name: "Planning")])
@@ -466,10 +305,9 @@ struct FlowsPageTests {
         #expect(save.set.about == "Plan first")
         #expect(save.moving == "tests")
         #expect(page.openSet == "planning-2")
-        #expect(page.isExpanded("planning-2", in: "work"))
 
         // A later save, also after the set closed, keeps the id and moves nothing.
-        page.open(nil)
+        page.select(nil)
         set.about = "Plan before work"
         let later = try #require(page.setToSave(set, in: flow))
         #expect(later.set.id == "planning-2")
@@ -485,7 +323,7 @@ struct FlowsPageTests {
         let page = FlowsPageState()
         page.add(.skill, to: "work", set: "planning")
         #expect(page.draft?.line.set == "planning")
-        #expect(page.isExpanded("planning", in: "work"))
+        #expect(page.selection == .line(FlowsPage.draftID))
         var skill = try #require(page.draft?.line)
         skill.title = "Plan"
         let saved = try #require(page.lineToSave(skill, in: Flow(slug: "work", name: "Work")))
@@ -493,89 +331,7 @@ struct FlowsPageTests {
         #expect(saved.set == "planning")
     }
 
-    @Test("The open line moved into a hidden set by its Set field shows in it; other saves leave sets as they are")
-    func openLineMovedIntoSet() throws {
-        let rule = FlowLine(id: "rule", title: "Rule", kind: .rule(text: "x"))
-        let sets = [FlowSet(id: "review", name: "Review"), FlowSet(id: "plan", name: "Plan")]
-        let flow = Flow(slug: "work", name: "Work", lines: [rule], sets: sets)
-        let page = FlowsPageState()
-        page.open("rule")
-        var moved = rule
-        moved.title = "Renamed"
-        #expect(page.lineToSave(moved, in: flow) == moved)
-        #expect(!page.isExpanded("review", in: "work"))
-        moved.set = "review"
-        #expect(page.lineToSave(moved, in: flow) == moved)
-        #expect(page.isExpanded("review", in: "work"))
-        #expect(!page.isExpanded("plan", in: "work"))
-
-        // A line that is not open moves without opening its set.
-        page.open(nil)
-        var other = rule
-        other.set = "plan"
-        #expect(page.lineToSave(other, in: flow) == other)
-        #expect(!page.isExpanded("plan", in: "work"))
-    }
-
-    @Test("Show on a notice opens a line of a collapsed set in sight; once it closes the set is as it was")
-    func shownLineInSet() {
-        var rule = FlowLine(id: "rule", title: "Rule", kind: .rule(text: "x"))
-        rule.set = "review"
-        let flow = Flow(slug: "work", name: "Work", lines: [rule], sets: [FlowSet(id: "review", name: "Review")])
-        let page = FlowsPageState()
-        #expect(!page.isExpanded("review", in: flow))
-        page.show(flow: "work", line: "rule")
-        #expect(page.isExpanded("review", in: flow))
-        page.open(nil)
-        #expect(!page.isExpanded("review", in: flow))
-    }
-
-    @Test("An open line an agent moves into a collapsed set, or a role's finish line, keeps its set expanded")
-    func movedOrFinishLineInSet() {
-        let sets = [FlowSet(id: "review", name: "Review")]
-        var rule = FlowLine(id: "rule", title: "Rule", kind: .rule(text: "x"))
-        let page = FlowsPageState()
-        page.open("rule")
-        #expect(!page.isExpanded("review", in: Flow(slug: "work", name: "Work", lines: [rule], sets: sets)))
-        rule.set = "review"
-        #expect(page.isExpanded("review", in: Flow(slug: "work", name: "Work", lines: [rule], sets: sets)))
-
-        var worker = Self.role("worker", "Worker")
-        worker.set = "review"
-        let done = FlowLine(id: "done", title: "", kind: .roleDone(FlowRoleDone(role: "worker", command: "x")))
-        page.open("done")
-        #expect(page.isExpanded("review", in: Flow(slug: "work", name: "Work", lines: [worker, done], sets: sets)))
-    }
-
-    @Test("A plugin block expands and collapses on its own key; expand only ever shows a set")
-    func pluginAndExpand() {
-        let page = FlowsPageState()
-        page.togglePlugin("team", in: "work")
-        #expect(page.isPluginExpanded("team", in: "work"))
-        #expect(!page.isExpanded("team", in: "work"))
-        page.togglePlugin("team", in: "work")
-        #expect(!page.isPluginExpanded("team", in: "work"))
-        page.expand("review", in: "work")
-        page.expand("review", in: "work")
-        #expect(page.isExpanded("review", in: "work"))
-    }
-
-    @Test("Collapsing the set of the open line closes the line; the set then stays collapsed")
-    func collapseWithOpenLine() {
-        var rule = FlowLine(id: "rule", title: "Rule", kind: .rule(text: "x"))
-        rule.set = "review"
-        let flow = Flow(slug: "work", name: "Work", lines: [rule], sets: [FlowSet(id: "review", name: "Review")])
-        let page = FlowsPageState()
-        page.toggleExpanded("review", in: flow)
-        page.open("rule")
-        page.toggleExpanded("review", in: flow)
-        #expect(page.openLine == nil)
-        #expect(!page.isExpanded("review", in: flow))
-        page.toggleExpanded("review", in: flow)
-        #expect(page.isExpanded("review", in: flow))
-    }
-
-    @Test("A new line whose title is typed and closed with Done is saved under that title")
+    @Test("A new line whose title is typed and then deselected is saved under that title")
     func titleThenDone() async throws {
         let flowStore = FakeFlowStore([Flow(slug: "work", name: "Work")])
         let harness = Harness(flowStore: flowStore)
@@ -585,8 +341,8 @@ struct FlowsPageTests {
         page.add(.rule, to: "work")
         #expect(page.openLine == FlowsPage.draftID)
 
-        // Done closes the line first; the Name field commits as it goes away.
-        page.open(nil)
+        // Another selection closes the line first; the Name field commits as it goes away.
+        page.select(nil)
         var typed = FlowsPage.blank(.rule, id: FlowsPage.draftID)
         typed.title = "Tests first"
         let flow = try #require(flows.flow("work"))

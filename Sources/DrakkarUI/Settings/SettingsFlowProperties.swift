@@ -494,5 +494,6 @@ struct FlowLineProperties: View {
             pick: pick
         )
         .accessibilityLabel(name.capitalized)
+        .accessibilityValue(options.first { $0.id == selected }?.label ?? "")
     }
 }

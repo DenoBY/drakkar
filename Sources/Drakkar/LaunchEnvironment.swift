@@ -25,6 +25,9 @@ struct LaunchEnvironment {
     /// Variables set on the app's process before the shell environment is read, so the resolving shell
     /// and every pane's shell inherit them; empty for the user's launch.
     var processVariables: [String: String] = [:]
+    /// Where a file deleted from a skill on Settings › Flows goes: the Finder's Trash, or a scenario's
+    /// own folder, so it never lands in the user's.
+    var flowTrash: FlowTrash = FileFlowStore.systemTrash
 
     /// The user's launch on the data folder `folder`.
     static func user(folder: AppSupportFolder) -> LaunchEnvironment {
@@ -45,7 +48,8 @@ struct LaunchEnvironment {
             activatesApp: false,
             // zsh reads its startup files and history from `ZDOTDIR`, the rest of the shell from `HOME`:
             // neither the user's rc files nor their history are touched.
-            processVariables: ["HOME": homePath, "ZDOTDIR": homePath]
+            processVariables: ["HOME": homePath, "ZDOTDIR": homePath],
+            flowTrash: FileFlowStore.trash(into: root.appending(path: "Trash", directoryHint: .isDirectory))
         )
     }
 

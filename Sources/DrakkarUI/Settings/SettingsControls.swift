@@ -364,12 +364,15 @@ struct SettingsSelect: View {
     var height: CGFloat = DesignTokens.Size.control
     /// 12.5-point text, as in the fields of a flow line.
     var compact = false
-    /// The current choice as Settings › Flows marks it: a ✓ and a semibold label, no background.
+    /// The current choice as Settings › Flows marks it: a ✓ and a semibold label, no background; the
+    /// closed field without its note; details wrap.
     var ticksCurrent = false
     /// Labels in the mono font, such as hook events.
     var monoLabels = false
     @Binding var isOpen: Bool
     var pick: (String) -> Void
+    /// The height of the open list's rows as laid out, for its scroll view.
+    @State private var listHeight: CGFloat?
     @Environment(\.settingsFonts) private var fonts
 
     private var current: SettingsOption? {
@@ -386,7 +389,8 @@ struct SettingsSelect: View {
                     .foregroundStyle(Theme.Color.textPrimary.color)
                     .lineLimit(1)
                 Spacer(minLength: 0)
-                if let note = current?.note {
+                // Settings › Flows shows a choice's note only in the list.
+                if !ticksCurrent, let note = current?.note {
                     Text(note).font(fonts.monoSmall).foregroundStyle(Theme.Color.textMuted.color)
                 }
                 SettingsIcon(data: Icon.chevronDown.pathData)
@@ -444,7 +448,8 @@ struct SettingsSelect: View {
                                                 )
                                             )
                                             .foregroundStyle(Theme.Color.textMuted.color)
-                                            .lineLimit(1)
+                                            .lineLimit(ticksCurrent ? nil : 1)
+                                            .fixedSize(horizontal: false, vertical: ticksCurrent)
                                     }
                                 }
                                 Spacer(minLength: 0)
@@ -455,7 +460,11 @@ struct SettingsSelect: View {
                                 }
                             }
                             .padding(.horizontal, DesignTokens.Space.s8)
-                            .frame(height: Self.rowHeight(option))
+                            .padding(.vertical, ticksCurrent && option.detail != nil ? DesignTokens.Space.s6 : 0)
+                            .frame(
+                                minHeight: Self.rowHeight(option, wraps: ticksCurrent),
+                                maxHeight: ticksCurrent ? nil : Self.rowHeight(option)
+                            )
                             .background(
                                 RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
                                     .fill(isOn && !ticksCurrent ? Theme.Color.surfaceSelected.color : Color.clear)
@@ -466,8 +475,18 @@ struct SettingsSelect: View {
                         .disabled(!option.isEnabled)
                     }
                 }
+                .onGeometryChange(for: CGFloat.self) {
+                    $0.size.height
+                } action: {
+                    listHeight = $0
+                }
             }
-            .frame(height: min(SettingsMetrics.menuMaxHeight, options.map(Self.rowHeight).reduce(0, +)))
+            .frame(
+                height: min(
+                    SettingsMetrics.menuMaxHeight,
+                    listHeight ?? options.map { Self.rowHeight($0) }.reduce(0, +)
+                )
+            )
             if let footnote {
                 Text(footnote)
                     .font(fonts.small)
@@ -498,8 +517,10 @@ struct SettingsSelect: View {
         ticksCurrent ? Theme.Color.textBody : Theme.Color.accentText
     }
 
-    private static func rowHeight(_ option: SettingsOption) -> CGFloat {
-        option.detail == nil ? Metrics.menuRowHeight : SettingsMetrics.menuDetailRowHeight
+    /// The height of a row; one whose detail `wraps` grows from this, the height of one line of it.
+    private static func rowHeight(_ option: SettingsOption, wraps: Bool = false) -> CGFloat {
+        guard option.detail != nil else { return Metrics.menuRowHeight }
+        return wraps ? Metrics.menuRowHeight : SettingsMetrics.menuDetailRowHeight
     }
 }
 

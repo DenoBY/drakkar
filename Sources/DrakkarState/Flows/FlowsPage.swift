@@ -108,34 +108,6 @@ package enum FlowsPage {
         }
     }
 
-    /// The line under a closed line's name: its own About, else for a skill the first sentence of its
-    /// `when` and for a role the first sentence of its call-it-for; empty for any other line.
-    package static func about(of line: FlowLine) -> String {
-        let own = line.about.trimmingCharacters(in: .whitespaces)
-        guard own.isEmpty else { return own }
-        switch line.kind {
-        case .skill(let skill): return firstSentence(skill.when)
-        case .role(let role): return firstSentence(role.callItFor)
-        default: return ""
-        }
-    }
-
-    /// The line under the name of a line waiting for Allow: what Allow lets run, never an About —
-    /// the agent that added the line wrote that, and Allow must not rest on its words.
-    ///
-    /// The whole command or hook, every line of it, with when it runs where the row's note would
-    /// say it: the row's own Allow approves all of that.
-    package static func waitingAbout(of line: FlowLine) -> String {
-        if let runs = runsText(of: line) { return runs }
-        guard let command = command(of: line) else { return "Runs: " + summary(of: line) }
-        switch line.kind {
-        case .toolCheck(let check): return "Runs \(toolMoment(check)): \(command)"
-        case .finishCheck(let check): return "Runs \(finishMoment(check)): \(command)"
-        case .rawHook(let hook): return "Runs at \(hookMoment(hook)): \(command)"
-        default: return "Runs: " + command
-        }
-    }
-
     /// The command or hook of a line, whole, as its one field holds it; `nil` for a line without one.
     static func command(of line: FlowLine) -> String? {
         switch line.kind {
@@ -156,58 +128,6 @@ package enum FlowsPage {
         case .skill(let skill): skill.files.contains(where: \.executable) ? nil : skill.body
         case .ruleWhenFits(_, let text): text
         default: command(of: line)
-        }
-    }
-
-    /// `text` up to its first `. `, line break or closing period.
-    private static func firstSentence(_ text: String) -> String {
-        var sentence = firstLine(text)
-        if let stop = sentence.range(of: ". ") {
-            sentence = String(sentence[..<stop.lowerBound])
-        }
-        if sentence.hasSuffix(".") {
-            sentence.removeLast()
-        }
-        return sentence.trimmingCharacters(in: .whitespaces)
-    }
-
-    /// The short note on the right of a line, such as `Opus · reads only` or `after editing files`;
-    /// never a command, which the user reads in the open line.
-    package static func detail(of line: FlowLine, in flow: Flow) -> String {
-        switch line.kind {
-        case .rule, .skill, .messageCommand, .plugin:
-            return ""
-        case .ruleWhenFits(let when, _):
-            return whenPhrase(when)
-        case .role(let role):
-            return modelName(role.model, inSentence: true) + " · " + (role.access == .readOnly ? "reads only" : "edits")
-        case .roleDone(let done):
-            return "if it fails, the \(roleTitle(done.role, in: flow)) fixes it"
-        case .toolCheck(let check):
-            return toolMoment(check)
-        case .finishCheck(let check):
-            return finishMoment(check)
-        case .rawHook(let hook):
-            return hookMoment(hook)
-        }
-    }
-
-    private static func finishMoment(_ check: FlowFinishCheck) -> String {
-        check.condition == .filesChanged ? "when files changed" : "every reply"
-    }
-
-    private static func hookMoment(_ hook: FlowRawHook) -> String {
-        hook.matcher.isEmpty ? hook.event : "\(hook.event) · \(hook.matcher)"
-    }
-
-    /// When a tool check acts, in words: `before approving a plan`, `after editing files`, `when
-    /// running a command fails`.
-    package static func toolMoment(_ check: FlowToolCheck) -> String {
-        let words = toolWords(check.tools)
-        return switch check.timing {
-        case .before: "before \(words)"
-        case .after: "after \(words)"
-        case .afterFailure: "when \(words) fails"
         }
     }
 
@@ -251,10 +171,10 @@ package enum FlowsPage {
         }
     }
 
-    /// The name of a role line's model in the Model menu; mid-sentence `same model`.
-    package static func modelName(_ model: FlowRole.Model, inSentence: Bool = false) -> String {
+    /// The name of a role line's model in the Model menu.
+    package static func modelName(_ model: FlowRole.Model) -> String {
         switch model {
-        case .sameAsMain: inSentence ? "same model" : "Same as main"
+        case .sameAsMain: "Same as main"
         case .opus: "Opus"
         case .sonnet: "Sonnet"
         case .haiku: "Haiku"
@@ -265,16 +185,6 @@ package enum FlowsPage {
     package static func roleTitle(_ id: String, in flow: Flow) -> String {
         guard let line = flow.line(id), !line.title.isEmpty else { return id }
         return line.title
-    }
-
-    /// `when writing Swift` from `Writing Swift`.
-    private static func whenPhrase(_ when: String) -> String {
-        let text = firstLine(when)
-        guard let first = text.first else { return "" }
-        let second = text.dropFirst().first
-        // An acronym such as "API changes" keeps its capitals.
-        let lowered = second?.isUppercase == true ? String(first) : first.lowercased()
-        return "when " + lowered + text.dropFirst()
     }
 
     private static func firstLine(_ text: String) -> String {
@@ -431,23 +341,6 @@ package enum FlowsPage {
 
     // MARK: - Fields
 
-    /// `10 s`, `1 min`, `90 s`.
-    package static func timeLimitText(_ limit: Duration) -> String {
-        let seconds = limit.components.seconds
-        return seconds >= 60 && seconds % 60 == 0 ? "\(seconds / 60) min" : "\(seconds) s"
-    }
-
-    /// The time limits the line's menu offers, its own among them.
-    package static func timeLimits(for line: FlowLine, current: Duration) -> [Duration] {
-        let offered: [Duration] =
-            if case .messageCommand = line.kind {
-                [.seconds(10), .seconds(60), .seconds(300)]
-            } else {
-                [.seconds(60), .seconds(300), .seconds(600), .seconds(1800)]
-            }
-        return offered.contains(current) ? offered : (offered + [current]).sorted()
-    }
-
     /// Every Claude Code hook event, for Other hooks; `event` comes first when it is not among them.
     package static func hookEvents(with event: String) -> [String] {
         hookEvents.contains(event) || event.isEmpty ? hookEvents : [event] + hookEvents
@@ -522,24 +415,6 @@ package enum FlowsPage {
         return flow.lines.contains(where: flow.isActive) ? "not used" : "empty"
     }
 
-    /// The detail of a line waiting for Allow: `waiting for Allow` for one an agent added, who added it
-    /// not being shown, or `imported · …`, `runs a command · …`, `changed outside Drakkar · …`.
-    ///
-    /// - Parameter reason: Why it waits, from ``FlowsStore/waitReason(of:in:)``.
-    /// - Returns: The detail shown right of the line.
-    package static func waitingText(_ reason: FlowWaitReason) -> String {
-        let waiting = "waiting for Allow"
-        let why =
-            switch reason {
-            case .added: ""
-            case .imported: "imported"
-            case .runsCommand: "runs a command"
-            case .runsScript: "runs a script"
-            case .outside: "changed outside Drakkar"
-            }
-        return why.isEmpty ? waiting : why + " · " + waiting
-    }
-
     /// The files left out of the skill folder of `line` in `flow`, wherever the folder is:
     /// `skipped: notes.md (a symlink)`.
     package static func skipped(_ line: FlowLine, in flow: Flow, issues: [FlowIssue]) -> [String] {
@@ -552,14 +427,6 @@ package enum FlowsPage {
     package static func runsText(of line: FlowLine) -> String? {
         let runs = line.runsByItself
         return runs.isEmpty ? nil : "Runs: " + runs.joined(separator: " · ")
-    }
-
-    /// The files of a skill folder for its Files field: `SKILL.md, scripts/collect.sh, template.md`,
-    /// the first `limit` of them, then `+N more`.
-    package static func skillFilesText(_ skill: FlowSkill, limit: Int = 5) -> String {
-        let paths = [FlowFile.skillFileName] + skill.files.map(\.path)
-        let shown = paths.prefix(limit).joined(separator: ", ")
-        return paths.count > limit ? "\(shown) +\(paths.count - limit) more" : shown
     }
 
     /// The tooltip of a waiting line's switch: `Allow it first` for one an agent added, who added it not
@@ -581,15 +448,6 @@ package enum FlowsPage {
         isDefault
             ? "Default reaches every project without its own flow. A tick here takes a project back from its own flow."
             : "A project has one flow. Ticked — it uses this one; unticked — back to the default."
-    }
-
-    /// Where the flow is used, under its name.
-    package static func usedText(isDefault: Bool, projects: [String]) -> String {
-        if isDefault {
-            let own = projects.isEmpty ? "" : ", and " + projects.joined(separator: ", ")
-            return "★ Default: every project without its own flow\(own)."
-        }
-        return projects.isEmpty ? "No project uses it yet." : "Used by \(projects.joined(separator: ", "))."
     }
 
     /// The broken files shown under the head of `flow`: its own and those of no flow at all.

@@ -30,6 +30,11 @@ struct FlowTreeView: View {
                     guard let selection else { return }
                     scroller.scrollTo(selection.key)
                 }
+                .onAppear {
+                    guard let selection = state.selection else { return }
+                    // After the first layout, which has no rows to scroll to yet.
+                    Task { scroller.scrollTo(selection.key) }
+                }
             }
             FlowFooter {
                 addButton
@@ -224,6 +229,7 @@ private struct FlowTreeRow: View {
                 .fill(isSelected ? Theme.Color.surfaceSelected.color : Color.clear)
         )
         .contentShape(Rectangle())
+        .pointerStyle(.link)
         .onTapGesture { select() }
         .overlay { menuArea }
         .accessibilityElement(children: .contain)
@@ -296,7 +302,8 @@ private struct FlowTreeRow: View {
 
     private var words: some View {
         VStack(alignment: .leading, spacing: FlowsSettingsMetrics.nameGap) {
-            HStack(spacing: DesignTokens.Space.s6) {
+            // A space after the name, as the count follows it; the tag stands 6 further.
+            HStack(spacing: DesignTokens.Space.s4) {
                 Text(node.name.isEmpty ? placeholderName : node.name)
                     .font(fonts.field)
                     .fontWeight(isBlock ? .medium : nil)
@@ -318,6 +325,7 @@ private struct FlowTreeRow: View {
                                 .strokeBorder(Theme.Color.borderControl.color)
                         )
                         .fixedSize()
+                        .padding(.leading, DesignTokens.Space.s6)
                 }
             }
             if !node.when.isEmpty, height == FlowsSettingsMetrics.lineRowHeight {

@@ -290,7 +290,10 @@ extension FlowsPageState {
         do throws(FlowStoreError) {
             let removal = try await flows.removePlugin(line: id, in: slug)
             selectFirst(in: slug, flows: flows)
-            await offer(FlowDeletion(action: .plugin(removal), title: "Removed \(name) from \(flow.name)"), flows: flows)
+            await offer(
+                FlowDeletion(action: .plugin(removal), title: "Removed \(name) from \(flow.name)"),
+                flows: flows
+            )
         } catch {
             if self.selection == nil { select(before) }
             throw error
@@ -338,7 +341,9 @@ extension FlowsPageState {
                 flows: flows
             )
         } catch {
-            if case .skill(let skill) = flows.flow(slug)?.line(line)?.kind, skill.files.contains(where: { $0.path == path }) {
+            if case .skill(let skill) = flows.flow(slug)?.line(line)?.kind,
+                skill.files.contains(where: { $0.path == path })
+            {
                 removedFiles.remove(address)
             }
             if self.selection == main {

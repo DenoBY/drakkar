@@ -126,12 +126,22 @@ extension FlowsPageTests {
                     id: "tests",
                     title: "Run swift test",
                     kind: .finishCheck(
-                        FlowFinishCheck(condition: .filesChanged, action: .command("swift test"), timeLimit: .seconds(600))
+                        FlowFinishCheck(
+                            condition: .filesChanged,
+                            action: .command("swift test"),
+                            timeLimit: .seconds(600)
+                        )
                     )
                 ),
                 check("format", "After each edit: swift format", .after, "Edit, Write", set: "swift"),
                 check("plan-gate", "Plan check before approval", .before, "ExitPlanMode"),
-                check("commit", "Before git commit: remind the commit style", .before, "Bash: git commit", .reminder("x")),
+                check(
+                    "commit",
+                    "Before git commit: remind the commit style",
+                    .before,
+                    "Bash: git commit",
+                    .reminder("x")
+                ),
                 FlowLine(
                     id: "precompact",
                     title: "PreCompact · ./scripts/save-notes.sh",
@@ -150,7 +160,9 @@ extension FlowsPageTests {
             source: .git("https://github.com/acme/claude-conventions.git"),
             contents: FlowPluginContents(
                 name: "team-conventions",
-                skills: ["commits", "reviews", "naming", "docs"].map { FlowPluginItem(name: $0, description: "About \($0)") },
+                skills: ["commits", "reviews", "naming", "docs"].map {
+                    FlowPluginItem(name: $0, description: "About \($0)")
+                },
                 agents: [FlowPluginItem(name: "linter", description: "Linting")],
                 hooks: [FlowPluginHook(event: "PostToolUse", matcher: "Edit|Write", handler: "./lint.sh")]
             ),
@@ -214,7 +226,11 @@ extension FlowsPageTests {
         #expect(plugin.when == "updated · waits for Allow")
         #expect(plugin.isWaiting && plugin.check == .waiting)
         #expect(!plugin.expandsByDefault && tree[0].expandsByDefault)
-        #expect(plugin.children.map(\.name) == ["commits", "reviews", "naming", "docs", "linter", "PostToolUse · Edit|Write"])
+        #expect(
+            plugin.children.map(\.name) == [
+                "commits", "reviews", "naming", "docs", "linter", "PostToolUse · Edit|Write",
+            ]
+        )
         #expect(plugin.children.last?.when == "after Edit, Write: ./lint.sh")
         #expect(plugin.children.last?.selection == .pluginItem(plugin: "team", item: "hook:0"))
         #expect(plugin.children.allSatisfy { $0.check == nil })
@@ -242,7 +258,9 @@ extension FlowsPageTests {
         #expect(allowed[1].when.isEmpty && allowed[1].check == .on)
         var fresh = Self.teamPlugin(waiting: true)
         fresh.loadedFolder = nil
-        #expect(FlowsPage.tree(of: Self.strictFlow, plugins: ["team": .waitingForAllow(fresh)])[1].when == "waits for Allow")
+        #expect(
+            FlowsPage.tree(of: Self.strictFlow, plugins: ["team": .waitingForAllow(fresh)])[1].when == "waits for Allow"
+        )
         #expect(FlowsPage.tree(of: Self.strictFlow, plugins: ["team": .missing])[1].when == "not imported on this Mac")
     }
 
@@ -263,7 +281,11 @@ extension FlowsPageTests {
             sets: [FlowSet(id: "review", name: "Review")]
         )
         let tree = FlowsPage.tree(of: flow)
-        #expect(tree.map(\.id) == ["set/review", "line/rule", "line/reviewer", "line/orphan", "line/not-a-role", "line/status"])
+        #expect(
+            tree.map(\.id) == [
+                "set/review", "line/rule", "line/reviewer", "line/orphan", "line/not-a-role", "line/status",
+            ]
+        )
         #expect(tree[0].children.map(\.id) == ["line/worker"])
         #expect(tree[0].children[0].children.map(\.id) == ["line/worker-done"])
         #expect(tree[3].name == "When it finishes")
@@ -271,7 +293,9 @@ extension FlowsPageTests {
         #expect(tree[3].isOff && tree[3].check == .held)
     }
 
-    @Test("A set that is off greys its lines and holds their ticks; a line off stays off; a missing set's line is greyed on top")
+    @Test(
+        "A set that is off greys its lines and holds their ticks; a line off stays off; a missing set's line is greyed on top"
+    )
     func setOffGreysLines() {
         var flow = Self.defaultFlow
         flow.sets[0].enabled = false
@@ -307,8 +331,11 @@ extension FlowsPageTests {
         #expect(FlowsPage.path(of: try line("keep-clean", in: flow), in: flow) == "keep-clean.md")
         #expect(FlowsPage.kindLabel(of: try line("worker-done", in: strict)) == "Command when it finishes")
 
-        let technical = ["ctx", "swift", "release-notes", "worker", "worker-done", "status", "plan-gate", "format", "tests", "precompact"]
-            .map { id in strict.line(id).map(FlowsPage.technical(of:)) }
+        let technical = [
+            "ctx", "swift", "release-notes", "worker", "worker-done", "status", "plan-gate", "format", "tests",
+            "precompact",
+        ]
+        .map { id in strict.line(id).map(FlowsPage.technical(of:)) }
         #expect(
             technical == [
                 "SessionStart · in context", "read on demand", "Skill · drakkar:release-notes", "subagent · worker",
@@ -327,15 +354,30 @@ extension FlowsPageTests {
         #expect(try caption(.callItFor, "worker", in: strict) == "subagent · worker")
         #expect(try caption(.access, "worker", in: strict) == "It may change files in the tab’s folder")
         #expect(try caption(.access, "reviewer", in: strict) == "It reads and reports; it changes no files")
-        #expect(try caption(.runs, "plan-gate", in: strict) == "The tool call comes on stdin as JSON; exit 1 stops claude")
-        #expect(try caption(.runs, "commit", in: strict) == "Claude gets this text before using the tool; nothing is stopped")
-        #expect(try caption(.runs, "worker-done", in: strict) == "If it fails, the Worker gets the output and keeps working")
+        #expect(
+            try caption(.runs, "plan-gate", in: strict) == "The tool call comes on stdin as JSON; exit 1 stops claude"
+        )
+        #expect(
+            try caption(.runs, "commit", in: strict)
+                == "Claude gets this text before using the tool; nothing is stopped"
+        )
+        #expect(
+            try caption(.runs, "worker-done", in: strict) == "If it fails, the Worker gets the output and keeps working"
+        )
         #expect(try caption(.runs, "tests", in: strict) == "If it fails, claude gets the output and keeps working")
         #expect(try caption(.runs, "status", in: strict) == "What it prints is added to your message for claude")
-        #expect(try caption(.role, "review", in: strict) == "Runs on the changed files once per reply; claude fixes what it finds")
+        #expect(
+            try caption(.role, "review", in: strict)
+                == "Runs on the changed files once per reply; claude fixes what it finds"
+        )
         #expect(try caption(.does, "review", in: strict) == nil)
-        #expect(try caption(.event, "end-hook", in: flow) == "at session end · the JSON below goes to Claude Code as is")
-        #expect(try caption(.matcher, "precompact", in: strict) == "A tool name, auto or manual for compaction…; empty — always")
+        #expect(
+            try caption(.event, "end-hook", in: flow) == "at session end · the JSON below goes to Claude Code as is"
+        )
+        #expect(
+            try caption(.matcher, "precompact", in: strict)
+                == "A tool name, auto or manual for compaction…; empty — always"
+        )
         #expect(try caption(.model, "worker", in: strict) == nil)
         #expect(try caption(.set, "plan", in: flow) == nil)
         var off = flow
@@ -349,9 +391,14 @@ extension FlowsPageTests {
 
         let entries = FlowsPage.pluginEntries(Self.teamPlugin().contents)
         #expect(entries.map(FlowsPage.when(of:)).first == "Claude loads it")
-        #expect(entries.map { FlowsPage.technical(of: $0, plugin: "team-conventions") }.first == "Skill · team-conventions:commits")
+        #expect(
+            entries.map { FlowsPage.technical(of: $0, plugin: "team-conventions") }.first
+                == "Skill · team-conventions:commits"
+        )
         #expect(entries.last.map(FlowsPage.when(of:)) == "after Edit, Write")
-        #expect(entries.last.map { FlowsPage.technical(of: $0, plugin: "team-conventions") } == "PostToolUse · Edit|Write")
+        #expect(
+            entries.last.map { FlowsPage.technical(of: $0, plugin: "team-conventions") } == "PostToolUse · Edit|Write"
+        )
         #expect(entries[4].kind == .role && FlowsPage.when(of: entries[4]) == "claude hands work to it")
     }
 
@@ -364,7 +411,10 @@ extension FlowsPageTests {
             #expect(FlowsPage.editorText(of: edited) == text + " more")
             #expect(edited.kind != line.kind)
         }
-        #expect(FlowsPage.editorText(of: try #require(Self.strictFlow.line("review"))) == "Review the changes of this reply.")
+        #expect(
+            FlowsPage.editorText(of: try #require(Self.strictFlow.line("review")))
+                == "Review the changes of this reply."
+        )
         #expect(FlowsPage.editorText(of: Self.file("a.md", "# A")) == "# A")
         #expect(FlowsPage.editorText(of: FlowSkillFolder.file(path: "a.bin", data: Data([0x41, 0, 0x42]))) == nil)
         #expect(FlowsPage.editorText(of: FlowSkillFolder.file(path: "a.txt", data: Data([0xFF, 0xFE, 0x41]))) == nil)
@@ -373,7 +423,9 @@ extension FlowsPageTests {
 
     // MARK: - Selection
 
-    @Test("A skill's file row opens its tab and follows it; another line opens its own text; the editor's address follows")
+    @Test(
+        "A skill's file row opens its tab and follows it; another line opens its own text; the editor's address follows"
+    )
     func selectionAndTabs() throws {
         let flow = Self.strictFlow
         let page = FlowsPageState()
@@ -408,7 +460,9 @@ extension FlowsPageTests {
         #expect(page.treeWidth == 333)
     }
 
-    @Test("Show selects the line and expands the rows above it until the user collapses one; collapsing selects the row")
+    @Test(
+        "Show selects the line and expands the rows above it until the user collapses one; collapsing selects the row"
+    )
     func showAndCollapse() throws {
         let flow = Self.defaultFlow
         let page = FlowsPageState()
@@ -460,11 +514,21 @@ extension FlowsPageTests {
         #expect(tree[0].children[1].name == "Untitled")
         let address = try #require(page.editorAddress(in: flow))
         #expect(address.line == FlowsPage.draftID)
-        try await page.saveText("Plan first.", at: address, shown: FlowsPage.blank(.rule, id: FlowsPage.draftID), flows: flows)
+        try await page.saveText(
+            "Plan first.",
+            at: address,
+            shown: FlowsPage.blank(.rule, id: FlowsPage.draftID),
+            flows: flows
+        )
         #expect(flows.flow("default")?.line("rule")?.kind == .rule(text: "Plan first."))
         #expect(flows.flow("default")?.line("rule")?.set == "planning")
         #expect(page.selection == .line("rule"))
-        try await page.saveText("Plan first, always.", at: address, shown: FlowsPage.blank(.rule, id: FlowsPage.draftID), flows: flows)
+        try await page.saveText(
+            "Plan first, always.",
+            at: address,
+            shown: FlowsPage.blank(.rule, id: FlowsPage.draftID),
+            flows: flows
+        )
         #expect(flows.flow("default")?.line("rule")?.kind == .rule(text: "Plan first, always."))
         #expect(flows.flow("default")?.lines.count == Self.defaultFlow.lines.count + 1)
     }
@@ -526,7 +590,9 @@ extension FlowsPageTests {
         #expect(page.lastDeletion == nil)
     }
 
-    @Test("Delete file selects SKILL.md and drops the file's late saves; Undo brings it back from the Trash and opens it")
+    @Test(
+        "Delete file selects SKILL.md and drops the file's late saves; Undo brings it back from the Trash and opens it"
+    )
     func deleteAndUndoFile() async throws {
         let flows = FlowsStore(store: FakeFlowStore([Self.defaultFlow]), plugins: nil)
         await flows.start()
@@ -576,7 +642,9 @@ extension FlowsPageTests {
         #expect(page.setToSave(FlowSet(id: "planning", name: "P"), in: try #require(flows.flow("default"))) != nil)
     }
 
-    @Test("A removed plugin keeps its copy while its Undo is offered; Undo brings it back, a later deletion or closing the notice drops the copy")
+    @Test(
+        "A removed plugin keeps its copy while its Undo is offered; Undo brings it back, a later deletion or closing the notice drops the copy"
+    )
     func removeAndUndoPlugin() async throws {
         let imports = FakeFlowImports([Self.teamPlugin()])
         let flows = FlowsStore(store: FakeFlowStore([Self.strictFlow]), plugins: nil, imports: imports)
@@ -627,7 +695,12 @@ extension FlowsPageTests {
 
         // Another selection since: each still writes its own place.
         page.select(.line("split-work"))
-        try await page.saveText("Hand work out, always.", at: rule, shown: try #require(flow.line("keep-clean")), flows: flows)
+        try await page.saveText(
+            "Hand work out, always.",
+            at: rule,
+            shown: try #require(flow.line("keep-clean")),
+            flows: flows
+        )
         try await page.saveText("# Intent", at: file, shown: skill, flows: flows)
         flow = try #require(flows.flow("default"))
         #expect(flow.line("keep-clean")?.kind == .rule(text: "Hand work out, always."))
@@ -638,7 +711,12 @@ extension FlowsPageTests {
         page.select(.file(line: "plan", path: "critic-intent.md"))
         try await page.renameFile("critic-intent.md", to: "intent.md", of: "plan", in: "default", flows: flows)
         #expect(page.selection == .file(line: "plan", path: "intent.md"))
-        try await page.saveText("# Lost", at: file, shown: try #require(flows.flow("default")?.line("plan")), flows: flows)
+        try await page.saveText(
+            "# Lost",
+            at: file,
+            shown: try #require(flows.flow("default")?.line("plan")),
+            flows: flows
+        )
         #expect(Self.files(of: "plan", in: flows) == ["critic-code.md", "intent.md"])
         try await page.createFile("notes.md", of: "plan", in: "default", flows: flows)
         #expect(page.tab == "notes.md")
@@ -672,5 +750,15 @@ extension FlowsPageTests {
             let file = skill.files.first(where: { $0.path == path })
         else { return nil }
         return String(data: file.data, encoding: .utf8)
+    }
+
+    @Test("The note of an agent tab stays while the page first selects in the default flow, and goes with another flow")
+    func agentNote() {
+        let page = FlowsPageState()
+        page.agentOpened = FlowsPageState.AgentTab(flow: "mine", agent: .claude, project: "drakkar", tabID: UUID())
+        page.show(.line("ctx"), in: "mine")
+        #expect(page.agentOpened != nil)
+        page.show(.line("ctx"), in: "other")
+        #expect(page.agentOpened == nil)
     }
 }

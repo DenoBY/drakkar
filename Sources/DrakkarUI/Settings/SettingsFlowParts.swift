@@ -13,7 +13,7 @@ import SwiftUI
 /// 10px`, a 74-point label column with `gap: 8px 12px`, `padding: 2px 20px 14px`; 32-point tabs
 /// (`padding: 0 12px`, `gap: 6px`, up to 240 wide, a 2-point accent line on the current one, a
 /// 30-point +); a 26-point script bar; the Allow box `margin: 0 20px 12px`, `padding: 9px 10px 9px
-/// 12px`; the Undo notice 400 wide, 16 from the right and 42 from the bottom.
+/// 12px`; the Undo notice 400 wide, 16 from the right and 42 from the window's bottom.
 enum FlowsSettingsMetrics {
     static let headInsets = EdgeInsets(top: 16, leading: 28, bottom: 14, trailing: 28)
     static let flowSelectWidth: CGFloat = 250
@@ -76,6 +76,7 @@ enum FlowsSettingsMetrics {
     static let noticeWidth: CGFloat = 400
     static let noticeInsets = EdgeInsets(top: 10, leading: 14, bottom: 10, trailing: 8)
     static let noticeRight: CGFloat = 16
+    static let noticeBottom: CGFloat = 42
     static let noticeDot: CGFloat = 8
     static let noticeClose: CGFloat = 22
     static let noticeIcon: CGFloat = 12
@@ -120,6 +121,8 @@ enum FlowIcon {
     static let importing = "M12 3v12M7 10l5 5 5-5M5 21h14"
     static let exporting = "M12 15V3M7 8l5-5 5 5M5 21h14"
     static let history = "M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 3"
+    /// A folder with an arrow into it: Reveal in Finder.
+    static let reveal = "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM12 10v6M9 13l3 3 3-3"
 
     /// The icon of a line by its kind.
     static func of(_ line: FlowLine) -> String {
@@ -329,40 +332,48 @@ struct FlowInlineField: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        TextField(
-            "",
-            text: $text,
-            prompt: Text(placeholder).foregroundStyle(Theme.Color.textFaint.color),
-            axis: lines > 1 ? .vertical : .horizontal
-        )
-        .textFieldStyle(.plain)
-        .font(font)
-        .foregroundStyle(color.color)
-        .lineLimit(focused ? nil : lines)
-        .focused($focused)
-        .padding(.horizontal, FlowsSettingsMetrics.inlineInset)
-        .background(
-            RoundedRectangle(cornerRadius: DesignTokens.Radius.xs)
-                .fill(focused ? Theme.Color.surfaceTerminal.color : Color.clear)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: DesignTokens.Radius.xs)
-                .strokeBorder(focused ? Theme.Color.accent.color : isHovered ? Theme.Color.borderControl.color : .clear)
-        )
-        .padding(.horizontal, -FlowsSettingsMetrics.inlineInset)
-        .onHover { isHovered = $0 }
-        .onAppear {
-            text = value
-            if focusRequest { focused = true }
-        }
-        .onChange(of: focusRequest) { _, asked in if asked { focused = true } }
-        .onChange(of: value) { _, new in if !focused { text = new } }
-        .onChange(of: focused) { _, isFocused in if !isFocused, text != value { commit(text) } }
-        .onSubmit {
-            focused = false
-            if text != value { commit(text) }
-        }
-        .onDisappear { if text != value { commit(text) } }
+        TextField("", text: $text, axis: lines > 1 ? .vertical : .horizontal)
+            .textFieldStyle(.plain)
+            .font(font)
+            .foregroundStyle(color.color)
+            .lineLimit(focused ? nil : lines)
+            .focused($focused)
+            // Its own placeholder: a vertical field draws the prompt in the text's colour.
+            .background(alignment: .topLeading) {
+                if text.isEmpty {
+                    Text(placeholder)
+                        .font(font)
+                        .foregroundStyle(Theme.Color.textFaint.color)
+                        .lineLimit(1)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
+            .padding(.horizontal, FlowsSettingsMetrics.inlineInset)
+            .background(
+                RoundedRectangle(cornerRadius: DesignTokens.Radius.xs)
+                    .fill(focused ? Theme.Color.surfaceTerminal.color : Color.clear)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: DesignTokens.Radius.xs)
+                    .strokeBorder(
+                        focused ? Theme.Color.accent.color : isHovered ? Theme.Color.borderControl.color : .clear
+                    )
+            )
+            .padding(.horizontal, -FlowsSettingsMetrics.inlineInset)
+            .onHover { isHovered = $0 }
+            .onAppear {
+                text = value
+                if focusRequest { focused = true }
+            }
+            .onChange(of: focusRequest) { _, asked in if asked { focused = true } }
+            .onChange(of: value) { _, new in if !focused { text = new } }
+            .onChange(of: focused) { _, isFocused in if !isFocused, text != value { commit(text) } }
+            .onSubmit {
+                focused = false
+                if text != value { commit(text) }
+            }
+            .onDisappear { if text != value { commit(text) } }
     }
 }
 
@@ -456,8 +467,8 @@ struct FlowFileIcon: View {
 
 /// Lays a right click (or ⌃-click) over a row of Settings › Flows, for its menu at the pointer.
 ///
-/// Other clicks pass to the row under it. VoiceOver's Show Menu, and scenarios, open the menu at
-/// the row's middle.
+/// Other clicks pass to the row under it. VoiceOver's Show Menu, and scenarios, open the menu near
+/// the row's bottom left.
 struct FlowRowMenuArea: NSViewRepresentable {
     /// Names the row, such as `Menu for Run swift test`.
     var label: String
@@ -509,9 +520,13 @@ package final class FlowRowMenuView: NSView {
 
     override package func accessibilityPerformShowMenu() -> Bool {
         guard let open else { return false }
-        open(CGPoint(x: bounds.midX, y: bounds.midY))
+        // Where a right click near the row's start would open it: the menu leaves the name in sight.
+        open(CGPoint(x: min(Self.showMenuInset.width, bounds.midX), y: max(bounds.maxY - Self.showMenuInset.height, 0)))
         return true
     }
+
+    /// Where Show Menu opens the menu: this far from the row's leading and bottom edges.
+    static let showMenuInset = CGSize(width: 40, height: 4)
 }
 
 /// Runs the page's writes one after another, so each builds on what the one before wrote: a name

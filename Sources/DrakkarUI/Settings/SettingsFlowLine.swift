@@ -549,6 +549,7 @@ private struct FlowFileTabs: View {
             .overlay(alignment: .trailing) { Theme.Color.borderDivider.color.frame(width: 1) }
             .fixedSize(horizontal: true, vertical: false)
             .contentShape(Rectangle())
+            .pointerStyle(skill != nil ? .link : nil)
             .onTapGesture { open(path) }
             .overlay {
                 if skill != nil {

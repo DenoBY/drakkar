@@ -165,12 +165,15 @@ struct SettingsMenu: View {
         .help(item.help ?? "")
     }
 
-    /// The ✓ of the current item, else its icon.
+    /// The ✓ of the current item, else its icon, else nothing.
     @ViewBuilder private func leading(_ item: SettingsMenuItem) -> some View {
         if item.isCurrent {
             Text("✓").font(fonts.small).foregroundStyle(Theme.Color.textBody.color)
         } else if let icon = item.icon {
             SettingsIcon(data: icon).icon(size: SettingsMenuMetrics.icon, color: iconColor(item).color)
+        } else {
+            // Empty, the slot still keeps the label in the column of the others.
+            Color.clear.frame(height: 1)
         }
     }
 

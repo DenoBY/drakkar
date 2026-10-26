@@ -3,7 +3,7 @@ import DrakkarCore
 import SwiftUI
 
 /// The editor of Settings › Flows: a file of a line or skill with line numbers and syntax colours,
-/// greyed `placeholder` while empty.
+/// long lines wrapped, greyed `placeholder` while empty.
 ///
 /// It saves its text through `save` as it loses focus and as it goes (another selection or tab, the
 /// page closing), never while typing; the caller gives it an `.id` per file, so a save always
@@ -91,7 +91,6 @@ private final class FlowCodeView: NSView, NSTextViewDelegate {
         scroll.drawsBackground = true
         scroll.backgroundColor = Theme.Color.surfaceTerminal.nsColor
         scroll.hasVerticalScroller = true
-        scroll.hasHorizontalScroller = true
         scroll.autohidesScrollers = true
         scroll.borderType = .noBorder
         scroll.documentView = textView
@@ -101,6 +100,10 @@ private final class FlowCodeView: NSView, NSTextViewDelegate {
         scroll.rulersVisible = true
         super.init(frame: .zero)
         addSubview(scroll)
+        // Lines wrap at the editor's width: rules and instructions are prose. A wrapped line keeps one
+        // number in the gutter, at its first row.
+        textView.isHorizontallyResizable = false
+        textView.textContainer?.widthTracksTextView = true
         textView.delegate = self
     }
 
@@ -115,9 +118,10 @@ private final class FlowCodeView: NSView, NSTextViewDelegate {
         fitCodeView()
     }
 
-    /// Shows `text` as the file's own, with nothing to undo.
+    /// Shows `text` as the file's own, with nothing to undo and the caret at its start.
     func load(_ text: String) {
         textView.string = text
+        textView.setSelectedRange(NSRange(location: 0, length: 0))
         known = text
         undo.removeAllActions()
         recolor()
@@ -148,7 +152,7 @@ private final class FlowCodeView: NSView, NSTextViewDelegate {
         save?(text)
     }
 
-    /// Sizes the text view to the visible area, wider only for a longer line, as the Files editor does.
+    /// Sizes the text view to the visible area's width, its lines wrapping there.
     private func fitCodeView() {
         scroll.tile()
         let content = scroll.contentSize
@@ -157,8 +161,7 @@ private final class FlowCodeView: NSView, NSTextViewDelegate {
             height: content.height
         )
         textView.minSize = visible
-        let lineWidth = textView.textLayoutManager.map { ceil($0.usageBoundsForTextContainer.maxX) } ?? 0
-        let size = NSSize(width: max(visible.width, lineWidth), height: max(textView.frame.height, visible.height))
+        let size = NSSize(width: visible.width, height: max(textView.frame.height, visible.height))
         if textView.frame.size != size { textView.setFrameSize(size) }
     }
 

@@ -84,6 +84,8 @@ struct FlowPluginPane: View {
     var ui: FlowsPageUI
     var flow: Flow
     var line: FlowLine
+    /// What the copy allowed before holds, while an update waits for Allow.
+    @State private var before: FlowPluginContents?
     @Environment(\.settingsFonts) private var fonts
 
     private var status: FlowPluginStatus? { model.app.flows.pluginStatuses(of: flow)[line.id] }
@@ -104,7 +106,12 @@ struct FlowPluginPane: View {
                 isReadOnly: true
             )
             if let plugin = waitingPlugin {
-                FlowAllowBox(head: FlowsPage.pluginAllowHead(plugin), runs: plugin.contents.runsText, when: nil) {
+                let runs = FlowsPage.pluginRuns(plugin.contents, before: before)
+                FlowAllowBox(
+                    head: FlowsPage.pluginAllowHead(plugin),
+                    runs: runs.runs,
+                    when: runs.isNew ? "new since the last version" : nil
+                ) {
                     ui.allowPlugin(plugin, line: line.id, in: flow.slug)
                 }
             }
@@ -123,7 +130,7 @@ struct FlowPluginPane: View {
                         .font(fonts.monoSmall)
                         .foregroundStyle(Theme.Color.textBody.color)
                         .lineLimit(1)
-                        .truncationMode(.middle)
+                        .truncationMode(.tail)
                         .textSelection(.enabled)
                 }
                 FlowPropertyRow(
@@ -131,9 +138,10 @@ struct FlowPluginPane: View {
                     caption: contentsCaption,
                     captionColor: waitingPlugin != nil ? Theme.Color.statusWaiting : Theme.Color.statusError
                 ) {
+                    // Without a copy to read, the summary is why, in red, with no line under it.
                     Text(status.map(FlowsPage.pluginSummary) ?? "")
                         .font(fonts.field)
-                        .foregroundStyle(Theme.Color.textBody.color)
+                        .foregroundStyle((status?.plugin == nil ? Theme.Color.statusError : Theme.Color.textBody).color)
                         .help(status.flatMap(FlowsPage.pluginProblem) ?? "")
                 }
                 if let copy = status?.plugin?.loadedFolder ?? status?.plugin?.currentFolder {
@@ -142,7 +150,7 @@ struct FlowPluginPane: View {
                             .font(fonts.monoSmall)
                             .foregroundStyle(Theme.Color.textMuted.color)
                             .lineLimit(1)
-                            .truncationMode(.middle)
+                            .truncationMode(.tail)
                             .textSelection(.enabled)
                     }
                 }
@@ -164,6 +172,11 @@ struct FlowPluginPane: View {
                     .help("Its copy goes too when no flow loads it")
             }
         }
+        .task(id: waitingPlugin?.loadedFolder) {
+            before = nil
+            guard let folder = waitingPlugin?.loadedFolder else { return }
+            before = await FlowsPage.contents(ofCopy: folder)
+        }
     }
 
     private var onText: String {
@@ -176,8 +189,13 @@ struct FlowPluginPane: View {
         return false
     }
 
+    /// The repository URL or the folder, as imported; the caption says which.
     private var sourceText: String? {
-        status?.source?.text(home: FlowPluginsHome.path)
+        switch status?.source {
+        case .git(let url): url
+        case .folder(let path): FlowPluginSource.shown(path, home: FlowPluginsHome.path)
+        case nil: nil
+        }
     }
 
     private var sourceCaption: FlowCaption? {
@@ -187,6 +205,7 @@ struct FlowPluginPane: View {
     }
 
     private var contentsCaption: FlowCaption? {
+        guard status?.plugin != nil else { return nil }
         let text: String? =
             switch status {
             case .waitingForAllow(let plugin):

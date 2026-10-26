@@ -161,4 +161,20 @@ struct FlowsPagePluginTests {
         #expect(entries.map(\.name) == ["commits", "docs", "linter", "PostToolUse · Edit|Write"])
         #expect(entries.map(\.detail) == ["Writing commits", "", "Linting", "after Edit, Write: ./lint.sh"])
     }
+
+    @Test("The Allow box of an update shows only what the copy before did not run; else all it runs")
+    func pluginRuns() {
+        let lint = FlowPluginHook(event: "PostToolUse", matcher: "Edit|Write", handler: "./lint.sh")
+        let start = FlowPluginHook(event: "SessionStart", matcher: "", handler: "./hello.sh")
+        let before = FlowPluginContents(name: "team", hooks: [start])
+        let after = FlowPluginContents(name: "team", hooks: [start, lint], binFiles: ["tool"])
+        let update = FlowsPage.pluginRuns(after, before: before)
+        #expect(update.runs == "PostToolUse · Edit|Write → ./lint.sh\nbin/tool")
+        #expect(update.isNew)
+        let first = FlowsPage.pluginRuns(after, before: nil)
+        #expect(first.runs == "SessionStart → ./hello.sh\nPostToolUse · Edit|Write → ./lint.sh\nbin/tool")
+        #expect(!first.isNew)
+        // A script changed in place adds no line: all of it shows.
+        #expect(FlowsPage.pluginRuns(before, before: before) == ("SessionStart → ./hello.sh", false))
+    }
 }
