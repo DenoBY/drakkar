@@ -261,6 +261,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         footer.show(store: store, project: project, target: target, notes: notes, drafts: drafts.count)
         footer.isHidden = !store.showsFooter
         diffView.rollsBackBlocks = store.rollsBackBlocks
+        diffView.rollbackRefusal = store.blockRollbackRefusal
         showNotes(notes.filter { $0.note.path == selection?.file.path })
         updateEmptyState(target: target, isEmpty: store.groups.tracked.isEmpty && selection == nil && !store.isLoading)
         reloadWhenChanged(project, target)
