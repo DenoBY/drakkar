@@ -371,6 +371,11 @@ struct FlowsPageTests {
         page.add(.rule, to: "work")
         page.remove(FlowsPage.draftID, in: "work")
         #expect(page.lineToSave(FlowsPage.blank(.rule, id: FlowsPage.draftID), in: flow) == nil)
+        // The next new line saves, the one deleted before it holding nothing back.
+        page.add(.rule, to: "work")
+        var next = FlowsPage.blank(.rule, id: FlowsPage.draftID)
+        next.title = "Next"
+        #expect(page.lineToSave(next, in: flow)?.id == "next")
         page.remove("rule", in: "work")
         #expect(page.lineToSave(FlowLine(id: "rule", title: "x", kind: .rule(text: "")), in: flow) == nil)
         #expect(page.lineToSave(FlowLine(id: "other", title: "x", kind: .rule(text: "")), in: flow)?.id == "other")

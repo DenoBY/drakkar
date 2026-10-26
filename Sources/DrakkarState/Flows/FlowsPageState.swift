@@ -235,6 +235,8 @@ package final class FlowsPageState {
         var line = FlowsPage.blank(addition, id: FlowsPage.draftID)
         line.set = set
         draft = Draft(flow: flow, addition: addition, line: line)
+        // A new line deleted before keeps no hold on this one.
+        removed.remove(FlowLineRef(flow: flow, line: FlowsPage.draftID))
         show(.line(FlowsPage.draftID), in: flow)
     }
 
@@ -279,6 +281,7 @@ package final class FlowsPageState {
     package func addSet(to flow: String, moving line: String? = nil) {
         select(nil)
         setDraft = SetDraft(flow: flow, set: FlowSet(id: FlowsPage.draftID, name: ""), moving: line)
+        removedSets.remove(FlowSetRef(flow: flow, set: FlowsPage.draftID))
         show(.set(FlowsPage.draftID), in: flow)
     }
 

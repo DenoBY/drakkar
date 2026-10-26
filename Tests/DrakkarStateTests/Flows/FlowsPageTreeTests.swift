@@ -678,6 +678,23 @@ extension FlowsPageTests {
         #expect(imports.removed.withLock { $0 } == ["team-conventions", "team-conventions"])
     }
 
+    @Test("A plugin removed from two flows one after the other keeps its copy while the second Undo is offered")
+    func removePluginFromTwoFlows() async throws {
+        var other = Self.strictFlow
+        other.slug = "other"
+        other.name = "Other"
+        let imports = FakeFlowImports([Self.teamPlugin()])
+        let flows = FlowsStore(store: FakeFlowStore([Self.strictFlow, other]), plugins: nil, imports: imports)
+        await flows.start()
+        let page = FlowsPageState()
+        try await page.delete(.plugin("team"), in: "strict-review", flows: flows)
+        try await page.delete(.plugin("team"), in: "other", flows: flows)
+        #expect(imports.removed.withLock { $0 }.isEmpty)
+        try await page.undoDeletion(flows: flows)
+        #expect(flows.flow("other")?.line("team") != nil)
+        #expect(flows.importedPlugins.count == 1)
+    }
+
     // MARK: - Editor saves
 
     @Test("An editor writes where it opened; a save to a line or file deleted, renamed or gone since is dropped")

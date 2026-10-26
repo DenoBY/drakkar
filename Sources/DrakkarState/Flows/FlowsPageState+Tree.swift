@@ -284,7 +284,7 @@ extension FlowsPageState {
         let name = flows.pluginStatuses(of: flow)[id]?.plugin?.contents.name ?? line.title
         let before = selection
         switch selection {
-        case .plugin(id), .pluginItem(id, _): select(nil)
+        case .plugin(id), .pluginItem(id, _), .line(id): select(nil)
         default: break
         }
         do throws(FlowStoreError) {
@@ -362,11 +362,14 @@ extension FlowsPageState {
         show(first, in: slug)
     }
 
-    /// Offers Undo of `deletion` in place of the one before; a plugin no longer offered loses its copy.
+    /// Offers Undo of `deletion` in place of the one before; a plugin no longer offered loses its copy,
+    /// unless `deletion` removes the same plugin from another flow: its own Undo still needs the copy.
     private func offer(_ deletion: FlowDeletion, flows: FlowsStore) async {
         let replaced = lastDeletion
         lastDeletion = deletion
-        if case .plugin(let removal) = replaced?.action { await flows.finishRemoval(removal) }
+        guard case .plugin(let removal) = replaced?.action else { return }
+        if case .plugin(let next) = deletion.action, next.plugin == removal.plugin { return }
+        await flows.finishRemoval(removal)
     }
 
     /// Takes the Undo offer down, as its notice is closed or goes; a removed plugin then loses its
