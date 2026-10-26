@@ -7,7 +7,8 @@ extension AppStore {
     ///
     /// A server binds its port a few seconds after it starts, often after the agent's `Stop`, so the check
     /// repeats every ``serverProbeInterval`` until the agent works again, no shell is left to check (each
-    /// is checked for ``serverBindWindow``), or its tab closes.
+    /// is checked for ``serverBindWindow``, and while it listens), or its tab closes. A shell serves once it
+    /// has listened for ``serverSettle``: tests under a check that is no server listen for a moment.
     func watchServerShells(of pane: PaneModel) {
         guard !shellsToProbe(of: pane).isEmpty, serverProbedPanes.insert(pane.id).inserted else { return }
         let agentID = pane.agentID
@@ -31,10 +32,12 @@ extension AppStore {
         // The registry has not listed the agent's process yet.
         guard let pid = place.pane.processID else { return true }
         place.pane.subagents.noteProbed(shells.keys, at: .now)
-        let servers = await services.serverProbe.servers(among: shells, under: pid)
+        let listening = await services.serverProbe.servers(among: shells, under: pid)
         // Re-check after the probe: the agent may work again, its tab may have closed.
-        guard !servers.isEmpty, let place = self.place(ofAgent: agentID) else { return true }
+        guard let place = self.place(ofAgent: agentID) else { return true }
         let pane = place.pane
+        let servers = pane.subagents.noteListening(listening, among: shells.keys, at: .now, settle: serverSettle)
+        guard !servers.isEmpty else { return true }
         let before = pane.displayStatus
         let wasWaiting = pane.status.isWaiting
         pane.noteServers(servers)

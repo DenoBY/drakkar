@@ -36,6 +36,8 @@ struct WorkspaceHolds {
         let workspace: WorkspaceModel?
         /// True while it is made ready or a claude in its tabs is busy: while it would hold its agent.
         let isBusy: Bool
+        /// True while it is created, its setup runs or waits for "Run this setup?".
+        let isPreparing: Bool
         /// True when its setup failed or its claude ended in failure.
         let failed: Bool
         let setupFailed: Bool
@@ -100,6 +102,7 @@ struct WorkspaceHolds {
                     project: child.project,
                     workspace: child.workspace,
                     isBusy: isBusy,
+                    isPreparing: child.isPreparing,
                     failed: failed,
                     setupFailed: child.setupFailed,
                     agents: child.agents

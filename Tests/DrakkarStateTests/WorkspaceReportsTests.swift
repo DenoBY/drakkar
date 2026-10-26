@@ -27,6 +27,7 @@ struct WorkspaceReportsTests {
             reason: String? = nil,
             message: String? = nil,
             error: String? = nil,
+            shells: [String: String]? = nil,
             to pane: PaneModel? = nil
         ) {
             store.handle(
@@ -39,7 +40,10 @@ struct WorkspaceReportsTests {
                     errorDetails: error.map { "\($0) details" },
                     source: source,
                     reason: reason,
-                    lastAssistantMessage: message
+                    lastAssistantMessage: message,
+                    backgroundAgents: shells.map { _ in [] },
+                    backgroundTasks: shells?.mapValues { _ in .shell },
+                    backgroundCommands: shells
                 )
             )
         }
@@ -95,6 +99,165 @@ struct WorkspaceReportsTests {
 
     private func report(_ text: String) -> String {
         WorkspaceReport.lead + "\n\n" + text
+    }
+
+    /// The report of a child that paused for its background work, with `text`, its last message.
+    private func paused(_ child: Child, _ text: String) -> String {
+        report(
+            "Workspace \(child.name) is not finished: its agent ended its turn but waits for its background work, "
+                + "and you get another report when it finishes:\n\(text)"
+        )
+    }
+
+    /// Wakes the creator with what its Stop hook was sent and ends its turn: its next Stop waits again.
+    private func takeUp(_ creator: Creator) async -> Task<WorkspaceReportAnswer?, Never> {
+        creator.send(.userPromptSubmit, source: "system")
+        creator.send(.stop)
+        return await creator.waitForReports()
+    }
+
+    @Test("A child that pauses for its background work reports that turn at once and holds until its final one")
+    func pausedChildHolds() async throws {
+        let creator = try await creator()
+        let child = try await child(of: creator)
+        creator.send(.stop)
+        let wait = await creator.waitForReports()
+
+        creator.send(
+            .stop,
+            session: "child-form",
+            message: "I'll go on once check.sh ends.",
+            shells: ["b1": "Scripts/check.sh"],
+            to: child.pane
+        )
+        #expect(child.pane.statusWord == "waiting · 1 shell")
+        #expect(creator.sent(await wait.value) == paused(child, "I'll go on once check.sh ends."))
+        let entry = try #require(creator.store.workspaceReports.values.first)
+        #expect(entry.report.outcome == .waiting)
+        // Still held, as by a child at work: the sidebar says the same.
+        #expect(creator.pane.statusWord == "waiting · 1 workspace")
+
+        let next = await takeUp(creator)
+        #expect(creator.pane.statusWord == "waiting · 1 workspace")
+        // The shell ended: Claude Code wakes the child, which finishes.
+        creator.send(.userPromptSubmit, session: "child-form", source: "system", to: child.pane)
+        #expect(creator.pane.statusWord == "waiting · 1 workspace")
+        creator.send(.stop, session: "child-form", message: "All checks pass.", shells: [:], to: child.pane)
+        #expect(creator.sent(await next.value) == report("Workspace \(child.name) finished:\nAll checks pass."))
+        creator.send(.userPromptSubmit, source: "system")
+        creator.send(.stop)
+        #expect(await eventually { creator.pane.displayStatus == .done })
+    }
+
+    @Test("A pause report that came while the creator worked goes out at its Stop at once; the child still holds")
+    func pausedWhileCreatorWorks() async throws {
+        let creator = try await creator()
+        let child = try await child(of: creator)
+        creator.send(
+            .stop,
+            session: "child-form",
+            message: "Waiting for the build.",
+            shells: ["b1": "make"],
+            to: child.pane
+        )
+        #expect(await eventually { creator.store.workspaceReports.count == 1 })
+
+        creator.send(.stop)
+        let answer = await creator.store.waitForReports(ofAgent: creator.pane.agentID)
+        #expect(creator.sent(answer) == paused(child, "Waiting for the build."))
+        let next = await takeUp(creator)
+        // Paused again after its wake: each turn it ends so is reported once.
+        creator.send(.userPromptSubmit, session: "child-form", source: "system", to: child.pane)
+        creator.send(.stop, session: "child-form", message: "Build is slow.", shells: ["b1": "make"], to: child.pane)
+        #expect(creator.sent(await next.value) == paused(child, "Build is slow."))
+        #expect(creator.pane.holdingWorkspaces == 1)
+    }
+
+    @Test("A paused child whose claude exits without another turn releases its creator with an error")
+    func pausedChildExits() async throws {
+        let creator = try await creator()
+        let child = try await child(of: creator)
+        #expect(await eventually { child.pane.command != nil })
+        creator.send(.stop)
+        let wait = await creator.waitForReports()
+        creator.send(.stop, session: "child-form", message: "Paused.", shells: ["b1": "make"], to: child.pane)
+        #expect(creator.sent(await wait.value) == paused(child, "Paused."))
+        let next = await takeUp(creator)
+
+        creator.project.paneExited(child.pane, code: 1)
+        #expect(
+            creator.sent(await next.value) == report("Workspace \(child.name) ended in error, with no final message.")
+        )
+        // Woken with the error, it waits for nothing more.
+        creator.send(.userPromptSubmit, source: "system")
+        creator.send(.stop)
+        #expect(await eventually { creator.pane.displayStatus == .done })
+    }
+
+    @Test("A paused child whose tab is closed releases its creator with its stop")
+    func pausedChildClosed() async throws {
+        let creator = try await creator()
+        let child = try await child(of: creator)
+        creator.send(.stop)
+        let wait = await creator.waitForReports()
+        creator.send(.stop, session: "child-form", message: "Paused.", shells: ["b1": "make"], to: child.pane)
+        #expect(creator.sent(await wait.value) == paused(child, "Paused."))
+        let next = await takeUp(creator)
+
+        let tab = try #require(creator.project.tabs.first { $0.panes[child.pane.id] != nil })
+        creator.project.removeTab(tab)
+        #expect(
+            creator.sent(await next.value) == report("Workspace \(child.name) ended in error:\n\(AppStore.stoppedNote)")
+        )
+    }
+
+    @Test("A paused child whose shell turns out to serve finishes without another turn, with a final report")
+    func pausedChildServes() async throws {
+        let creator = try await creator()
+        creator.store.serverProbeInterval = .milliseconds(20)
+        let child = try await child(of: creator)
+        child.pane.processID = 4242
+        creator.send(.stop)
+        let wait = await creator.waitForReports()
+        creator.send(.stop, session: "child-form", message: "Paused.", shells: ["b1": "npm run dev"], to: child.pane)
+        #expect(creator.sent(await wait.value) == paused(child, "Paused."))
+        let next = await takeUp(creator)
+
+        creator.harness.serverProbe.serving.withLock { $0 = ["npm run dev"] }
+        #expect(creator.sent(await next.value) == report("Workspace \(child.name) finished, with no final message."))
+        #expect(creator.store.workspaceReports.values.first?.report.outcome == .done)
+    }
+
+    @Test("A child whose check listens on a port for a moment, as its tests do, still holds its creator")
+    func checkWithTestServer() async throws {
+        let creator = try await creator()
+        creator.store.serverProbeInterval = .milliseconds(20)
+        creator.store.serverSettle = .seconds(1)
+        let child = try await child(of: creator)
+        child.pane.processID = 4242
+        creator.send(.stop)
+        let wait = await creator.waitForReports()
+        let probe = creator.harness.serverProbe
+        probe.serving.withLock { $0 = ["Scripts/check.sh"] }
+        creator.send(
+            .stop,
+            session: "child-form",
+            message: "I'll go on once check.sh ends.",
+            shells: ["b1": "Scripts/check.sh"],
+            to: child.pane
+        )
+        #expect(creator.sent(await wait.value) == paused(child, "I'll go on once check.sh ends."))
+        let next = await takeUp(creator)
+        #expect(await eventually { child.pane.subagents.listeningSince["b1"] != nil })
+        probe.serving.withLock { $0 = [] }
+        #expect(await eventually { child.pane.subagents.listeningSince["b1"] == nil })
+        try await Task.sleep(for: .milliseconds(1200))
+        #expect(child.pane.statusWord == "waiting · 1 shell")
+        #expect(creator.store.reportWaits[creator.pane.id] != nil)
+
+        creator.send(.userPromptSubmit, session: "child-form", source: "system", to: child.pane)
+        creator.send(.stop, session: "child-form", message: "All checks pass.", shells: [:], to: child.pane)
+        #expect(creator.sent(await next.value) == report("Workspace \(child.name) finished:\nAll checks pass."))
     }
 
     @Test("The waiting Stop hook gets the child's last message once it finishes, and nothing more after it")

@@ -6,7 +6,7 @@ import Foundation
 struct WorkspaceReportEntry {
     var report: WorkspaceReport
     let workspace: WorkspaceModel
-    /// When its work ended.
+    /// When its work ended or paused.
     let date: Date
     var delivery = Delivery.pending
 
@@ -23,6 +23,22 @@ struct WorkspaceReportEntry {
     var delivered: Bool { delivery == .delivered }
 }
 
+/// A workspace an agent created whose work goes on.
+struct BusyChild {
+    /// When its work began.
+    let since: Date
+    /// The end of its claude's last turn that was reported while its background work went on.
+    var reported: Date?
+
+    /// The end of a turn in `agents` not reported yet: the latest, `nil` when there is none.
+    func newTurnEnd(of agents: [PaneModel]) -> TurnEnd? {
+        let ends = agents.compactMap(\.lastTurnEnd).filter { end in
+            end.date >= since && reported.map { end.date > $0 } ?? true
+        }
+        return ends.max { $0.date < $1.date }
+    }
+}
+
 /// The `Stop` hook of an agent waiting for reports of the workspaces it created.
 struct ReportWait {
     let id: UUID
@@ -33,7 +49,9 @@ extension AppStore {
     /// Makes the report of each child whose work just ended, then answers the waits that it decides.
     ///
     /// Its work ended when it held its agent, or would if that agent's pane were open, and holds no more; a
-    /// child that waits for the user still holds.
+    /// child that waits for the user still holds. A child whose claude ended its turn but waits for its
+    /// background work reports that turn and still holds: the work wakes its claude, and the agent waits for
+    /// the report of the next turn.
     ///
     /// - Parameters:
     ///   - children: Every child an agent created.
@@ -43,11 +61,19 @@ extension AppStore {
         for child in children {
             present.insert(child.key)
             if child.isBusy {
-                if busyChildren[child.key] == nil { busyChildren[child.key] = Date() }
+                var busy = busyChildren[child.key] ?? BusyChild(since: Date())
+                if let workspace = child.workspace, let report = interimReport(of: child, busy: &busy) {
+                    workspaceReports[child.key] = WorkspaceReportEntry(
+                        report: report,
+                        workspace: workspace,
+                        date: Date()
+                    )
+                }
+                busyChildren[child.key] = busy
                 continue
             }
-            guard let since = busyChildren.removeValue(forKey: child.key), let workspace = child.workspace,
-                let report = report(of: child, workingSince: since)
+            guard let busy = busyChildren.removeValue(forKey: child.key), let workspace = child.workspace,
+                let report = report(of: child, busy: busy)
             else { continue }
             workspaceReports[child.key] = WorkspaceReportEntry(report: report, workspace: workspace, date: Date())
         }
@@ -56,9 +82,20 @@ extension AppStore {
         serveReportWaits(holds: holds)
     }
 
-    /// The report of `child`, whose work began at `since` and just ended; `nil` when its claude went idle
-    /// without ending a turn, such as a restored one or one the user interrupted.
-    private func report(of child: WorkspaceHolds.ChildState, workingSince since: Date) -> WorkspaceReport? {
+    /// The report of `child`, still busy, whose claude ended a turn not reported yet and waits for its
+    /// background work, which then counts as reported; `nil` otherwise.
+    private func interimReport(of child: WorkspaceHolds.ChildState, busy: inout BusyChild) -> WorkspaceReport? {
+        let statuses = child.agents.map(\.ownDisplayStatus)
+        guard !child.isPreparing, statuses.contains(where: \.isWaiting),
+            statuses.allSatisfy({ $0.isWaiting || !$0.isBusy }), let end = busy.newTurnEnd(of: child.agents)
+        else { return nil }
+        busy.reported = end.date
+        return WorkspaceReport(workspace: child.name, outcome: .waiting, text: end.message)
+    }
+
+    /// The report of `child`, whose work `busy` just ended; `nil` when its claude went idle without ending a
+    /// turn, such as a restored one or one the user interrupted.
+    private func report(of child: WorkspaceHolds.ChildState, busy: BusyChild) -> WorkspaceReport? {
         if child.setupFailed, let path = child.workspace?.path,
             case .failed(let failure) = child.project.setupStatus(at: path)
         {
@@ -72,11 +109,11 @@ extension AppStore {
         guard !child.agents.isEmpty else {
             return WorkspaceReport(workspace: child.name, outcome: .error, text: Self.stoppedNote)
         }
-        // The end of this work only: a claude that quit without a Stop has an older one.
-        let ends = child.agents.compactMap(\.lastTurnEnd).filter { $0.date >= since }
-        let end = ends.max { $0.date < $1.date }
+        // The end of this work only, not reported yet: a claude that quit without a Stop has an older one.
+        let end = busy.newTurnEnd(of: child.agents)
         let failed = child.failed || child.agents.contains { $0.ownDisplayStatus.isFailure }
-        guard end != nil || failed else { return nil }
+        // A paused child promised another report: its work ended without a turn, such as when its shell serves.
+        guard end != nil || failed || busy.reported != nil else { return nil }
         let text = [end?.message, end?.failure.map { "Error: \($0)" }].compactMap(\.self).joined(separator: "\n\n")
         return WorkspaceReport(workspace: child.name, outcome: failed ? .error : .done, text: text)
     }
@@ -209,7 +246,7 @@ extension AppStore {
         pane.awaitedReportWake = nil
     }
 
-    /// The last report of `workspace` in `project`, `nil` before its work first ended; shown to `caller`,
+    /// The last report of `workspace` in `project`, `nil` before its work first ended or paused; shown to `caller`,
     /// it counts as given when `caller` is the agent that created the workspace.
     func readReport(of workspace: WorkspaceModel, in project: ProjectStore, by caller: PaneModel) -> WorkspaceReport? {
         let key = WorkspaceHolds.key(root: PathKey.normalized(project.project.root), folder: workspace.folderName)

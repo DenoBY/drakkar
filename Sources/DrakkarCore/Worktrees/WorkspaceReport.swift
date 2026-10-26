@@ -1,11 +1,13 @@
 import Foundation
 
-/// How the agent of a workspace that an agent created ended its work, for the agent that created it.
+/// How the agent of a workspace that an agent created ended or paused its work, for the agent that created it.
 package struct WorkspaceReport: Sendable, Hashable {
-    /// How the workspace's work ended.
+    /// How the workspace's work ended or paused.
     package enum Outcome: String, Sendable, Hashable {
         /// Its agent finished its turn.
         case done
+        /// Its agent ended its turn but waits for its background work, which wakes it: another report follows.
+        case waiting
         /// Its agent ended in error, or exited.
         case error
         /// Its setup failed, so its agent never ran.
@@ -37,10 +39,13 @@ package struct WorkspaceReport: Sendable, Hashable {
         let heading =
             switch outcome {
             case .done: "Workspace \(workspace) finished"
+            case .waiting:
+                "Workspace \(workspace) is not finished: its agent ended its turn but waits for its background work,"
+                    + " and you get another report when it finishes"
             case .error: "Workspace \(workspace) ended in error"
             case .setupFailed: "Workspace \(workspace)'s setup failed; its agent did not run"
             }
-        guard let text else { return heading + ", with no final message." }
+        guard let text else { return heading + (outcome == .waiting ? "." : ", with no final message.") }
         return heading + ":\n" + text
     }
 
