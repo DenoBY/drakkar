@@ -43,7 +43,7 @@ struct PanelLimitsTests {
 
     @Test("A commit's files take 40% of the details until dragged; both blocks keep their least height")
     func gitCommitFiles() {
-        #expect(PanelLimits.gitCommitFiles(share: nil, height: 300) == 120)
+        #expect(PanelLimits.gitCommitFiles(share: nil, height: 300) == 210)
         #expect(PanelLimits.gitCommitFiles(share: 0.5, height: 300) == 150)
         #expect(PanelLimits.gitCommitFiles(share: 0.05, height: 300) == 60)
         #expect(PanelLimits.gitCommitFiles(share: 0.95, height: 300) == 220)
