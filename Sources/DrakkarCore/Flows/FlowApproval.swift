@@ -122,6 +122,37 @@ package enum FlowChange: Sendable, Hashable {
     }
 }
 
+/// Who wrote a version of a flow file, as its history remembers it; it only names the version in
+/// History, it never approves anything.
+package enum FlowVersionAuthor: Sendable, Hashable {
+    /// The user, in Drakkar's own interface.
+    case user
+    /// An agent's tool call.
+    case agent(AgentKind)
+    /// An edit outside Drakkar: by hand or by an agent's own file tools.
+    case outside
+
+    /// Reads a stored mark: `user`, `outside` or an agent's raw value; `nil` for anything else.
+    package init?(mark: String) {
+        switch mark {
+        case "user": self = .user
+        case "outside": self = .outside
+        default:
+            guard let agent = AgentKind(rawValue: mark) else { return nil }
+            self = .agent(agent)
+        }
+    }
+
+    /// The value kept in the history.
+    package var mark: String {
+        switch self {
+        case .user: "user"
+        case .agent(let agent): agent.rawValue
+        case .outside: "outside"
+        }
+    }
+}
+
 /// A line of a flow, by the flow's slug and the line's id.
 package struct FlowLineRef: Sendable, Hashable {
     package var flow: String

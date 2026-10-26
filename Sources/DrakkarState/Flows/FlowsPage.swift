@@ -148,6 +148,18 @@ package struct FlowHistoryEntry: Sendable, Hashable {
     package var line: FlowLine?
     /// When it was replaced.
     package var date: Date?
+    /// Who wrote it; `nil` for a version kept before Drakkar noted it.
+    package var changedBy: FlowVersionAuthor?
+}
+
+/// An earlier version of a file of a skill folder, as the History menu lists it.
+package struct FlowFileHistoryEntry: Sendable, Hashable {
+    /// The file's text then.
+    package var text: String
+    /// When it was replaced.
+    package var date: Date?
+    /// Who wrote it; `nil` when Drakkar did not note it.
+    package var changedBy: FlowVersionAuthor?
 }
 
 /// A project in the Projects… list of a flow.
@@ -572,9 +584,20 @@ package enum FlowsPage {
             message = reason
             file = URL(filePath: path)
         case .changedSince: message = "it changed since it was shown; look at it again"
+        case .invalidFilePath, .fileTaken, .noSuchFile: message = fileProblem(error)
         case nil: message = error.localizedDescription
         }
         return FlowProblem(line: id, text: "Couldn’t \(action): \(message)", file: file)
+    }
+
+    /// A failed change of a file of a skill folder, in words.
+    private static func fileProblem(_ error: any Error) -> String {
+        switch error as? FlowStoreError {
+        case .invalidFilePath(let path): "“\(path)” cannot be a file of the skill"
+        case .fileTaken(let path): "the skill already has \(path)"
+        case .noSuchFile(_, _, let path): "\(path) is no longer in the skill"
+        default: error.localizedDescription
+        }
     }
 
     // MARK: - Fields
@@ -616,8 +639,14 @@ package enum FlowsPage {
     static func entry(_ version: FlowLineVersion, id: String) -> FlowHistoryEntry {
         FlowHistoryEntry(
             line: try? FlowFile.parseLine(version.text, id: id),
-            date: stampFormat.date(from: version.stamp)
+            date: stampFormat.date(from: version.stamp),
+            changedBy: version.changedBy
         )
+    }
+
+    /// The History entry of an earlier text of a file of a skill folder.
+    static func fileEntry(_ version: FlowLineVersion) -> FlowFileHistoryEntry {
+        FlowFileHistoryEntry(text: version.text, date: stampFormat.date(from: version.stamp), changedBy: version.changedBy)
     }
 
     private static let stampFormat: DateFormatter = {

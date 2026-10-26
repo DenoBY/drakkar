@@ -2,6 +2,14 @@ import DrakkarCore
 import DrakkarServices
 import Foundation
 
+/// A plugin line taken out of a flow while its Undo is offered.
+package struct FlowPluginRemoval: Sendable, Hashable {
+    package var line: FlowRemovedLine
+    /// The plugin the line loaded, whose copy goes once the Undo is no longer offered; `nil` for
+    /// a line that was no plugin.
+    package var plugin: String?
+}
+
 /// Import (a plugin from a folder or git, agents and skills of `~/.claude`) and Export.
 extension FlowsStore {
     /// The status of every plugin line of `flow`, by line id.
@@ -87,23 +95,41 @@ extension FlowsStore {
         await reloadImports()
     }
 
-    /// Removes plugin line `id` from `flow`, and the plugin's copy when no flow loads it any more.
+    /// Removes plugin line `id` from `flow`; the plugin's record and copy stay until
+    /// ``finishRemoval(_:)``, so Undo brings the plugin back as it was.
     ///
+    /// - Returns: What ``undoRemoval(_:)`` brings back and ``finishRemoval(_:)`` finishes, once the
+    ///   Undo is no longer offered.
     /// - Throws: `FlowStoreError`.
-    package func removePlugin(line id: String, in flow: String) async throws {
-        guard case .plugin(let slug) = self.flow(flow)?.line(id)?.kind else {
-            try await deleteLine(id, in: flow)
-            return
+    @discardableResult
+    package func removePlugin(line id: String, in flow: String) async throws(FlowStoreError) -> FlowPluginRemoval {
+        var plugin: String?
+        if case .plugin(let slug) = self.flow(flow)?.line(id)?.kind {
+            plugin = slug
         }
-        try await deleteLine(id, in: flow)
+        return FlowPluginRemoval(line: try await deleteLine(id, in: flow), plugin: plugin)
+    }
+
+    /// Deletes the plugin's copy of a removed plugin line when no flow loads it any more.
+    package func finishRemoval(_ removal: FlowPluginRemoval) async {
+        guard let slug = removal.plugin, let imports else { return }
         let used = flows.contains { flow in
             flow.lines.contains { line in
                 if case .plugin(let name) = line.kind { return name == slug }
                 return false
             }
         }
-        guard !used, let imports else { return }
+        guard !used else { return }
         await imports.remove(slug)
+        await reloadImports()
+    }
+
+    /// The user's Undo of a removed plugin line: the line comes back at its place, with the
+    /// plugin's record and copy it kept.
+    ///
+    /// - Throws: `FlowStoreError`.
+    package func undoRemoval(_ removal: FlowPluginRemoval) async throws(FlowStoreError) {
+        try await restoreLine(removal.line)
         await reloadImports()
     }
 

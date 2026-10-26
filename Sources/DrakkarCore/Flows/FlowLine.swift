@@ -142,7 +142,7 @@ package struct FlowSkill: Sendable, Hashable {
     /// The other files of the skill's folder, sorted by path; empty for a skill kept as one file.
     ///
     /// Read from disk; a save writes only `SKILL.md`. Creating the skill (from the page, an import, an
-    /// Undo), duplicating its flow and deleting it are what write or remove them.
+    /// Undo), duplicating its flow, deleting it and the page's own file edits write or remove them.
     package var files: [FlowSkillFile]
     /// Whether the skill is a folder; `false` for a skill written as one `<id>.md` file before skills
     /// were folders, which is still read and saved where it is.

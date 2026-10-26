@@ -90,7 +90,7 @@ package enum FlowSkillFolder {
     }
 
     /// Whether the file `path` inside `folder`, or a folder on its way, is a symlink.
-    private static func passesSymlink(_ path: String, in folder: URL) -> Bool {
+    static func passesSymlink(_ path: String, in folder: URL) -> Bool {
         var url = folder
         for part in path.split(separator: "/") {
             url = url.appending(path: String(part))
