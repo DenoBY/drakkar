@@ -224,7 +224,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if environment.checksForUpdates { updates.start() }
         }
         hooks.activateApp()
-        return LaunchedApp(store: store, pool: pool, coordinator: coordinator, files: filesProvider)
+        return LaunchedApp(
+            store: store,
+            pool: pool,
+            terminalApp: terminalApp,
+            coordinator: coordinator,
+            files: filesProvider
+        )
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {

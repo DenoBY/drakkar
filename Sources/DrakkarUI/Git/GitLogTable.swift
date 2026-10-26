@@ -218,6 +218,8 @@ final class GitLogTable: NSView {
     private var chips: [[ChipForms]] = []
     private var remotes: [String] = []
     private var selectedHash: String?
+    /// The rows as VoiceOver gets them, `nil` until it asks for the commits shown.
+    private var rowElements: [DrawnRowElement]?
 
     override var isFlipped: Bool { true }
 
@@ -226,6 +228,7 @@ final class GitLogTable: NSView {
     /// Shows commits; `graph` is empty when the filters cut the history and only dots are drawn.
     func show(commits: [Commit], graph: [GraphRow], remotes: [String], selected: String?) {
         let changed = commits != self.commits || graph != self.graph || remotes != self.remotes
+        if commits != self.commits || selected != selectedHash { rowElements = nil }
         self.commits = commits
         self.graph = graph
         self.remotes = remotes
@@ -464,5 +467,44 @@ final class GitLogTable: NSView {
         let next = max(0, min(commits.count - 1, current + (event.keyCode == down ? 1 : -1)))
         onSelect?(commits[next].hash)
         scrollToVisible(rowRect(next))
+    }
+
+    // MARK: - Accessibility
+
+    override func isAccessibilityElement() -> Bool { true }
+
+    override func accessibilityRole() -> NSAccessibility.Role? { .list }
+
+    override func accessibilityLabel() -> String? { "Commits" }
+
+    override func accessibilityChildren() -> [Any]? {
+        if let rowElements { return rowElements }
+        // Made once per list of commits and selection, when VoiceOver first asks: the log reads up to a thousand.
+        let made = commits.indices.map { index in
+            let commit = commits[index]
+            let hash = commit.hash
+            return DrawnRowElement(
+                label: commit.subject,
+                frame: rowRect(index),
+                parent: self,
+                isSelected: hash == selectedHash,
+                value: "\(commit.author), \(GitFormat.date(commit.date))"
+            ) { [weak self] in self?.pick(hash) ?? false }
+        }
+        rowElements = made
+        return made
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        guard let rowElements else { return }
+        for (index, element) in rowElements.enumerated() { element.setAccessibilityFrameInParentSpace(rowRect(index)) }
+    }
+
+    /// Selects the commit `hash` as a click does; false when the log no longer shows it.
+    private func pick(_ hash: String) -> Bool {
+        guard commits.contains(where: { $0.hash == hash }) else { return false }
+        onSelect?(hash)
+        return true
     }
 }

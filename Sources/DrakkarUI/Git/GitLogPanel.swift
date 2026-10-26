@@ -953,7 +953,7 @@ extension GitLogPanel: NSTextFieldDelegate {
 }
 
 /// The branches column: Local and Remote, folders, branches; a click filters the log.
-final class BranchTree: FlippedView, ClipWidthDocument {
+package final class BranchTree: FlippedView, ClipWidthDocument {
     struct Row: Equatable {
         var title: String
         var depth: Int
@@ -1386,7 +1386,8 @@ private final class CommitBranchesLine: FlippedView {
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        container.lineFragmentPadding = 0
+        // A label's cell insets its text by 2, so the line starts where the message and the meta above start.
+        container.lineFragmentPadding = 2
         layoutManager.addTextContainer(container)
         storage.addLayoutManager(layoutManager)
         setAccessibilityElement(true)

@@ -26,6 +26,8 @@ package final class TerminalApp {
     /// behind the user's apps; the app itself stops drawing them. libghostty reports where the screen is in the
     /// scrollback, and searches new output, only as it draws.
     package var drawsCoveredWindows = false
+    /// The configuration libghostty loaded last, in Ghostty's file syntax: what the terminals run with.
+    package private(set) var loadedConfig: String
     private static let log = Logger(subsystem: "dev.drakkar", category: "terminal")
 
     /// Starts libghostty with a configuration built by Drakkar.
@@ -65,6 +67,7 @@ package final class TerminalApp {
 
         guard let handle = ghostty_app_new(&runtime, config) else { throw .appCreationFailed }
         self.handle = handle
+        loadedConfig = configuration.ghosttyConfig
         token.app = self
         ghostty_app_set_focus(handle, NSApp.isActive)
         ghostty_app_set_color_scheme(handle, GHOSTTY_COLOR_SCHEME_DARK)
@@ -86,6 +89,7 @@ package final class TerminalApp {
         // The app and its surfaces copy what they need during the update.
         defer { ghostty_config_free(config) }
         ghostty_app_update_config(handle, config)
+        loadedConfig = configuration.ghosttyConfig
     }
 
     func tick() {
