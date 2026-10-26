@@ -5,7 +5,10 @@ import DrakkarCore
 enum DialogMetrics {
     static let footerPadding = Scale.length(14)
     static let bodyInsets = NSEdgeInsets(
-        top: Scale.length(14), left: Scale.length(16), bottom: 0, right: Scale.length(16)
+        top: Scale.length(14),
+        left: Scale.length(16),
+        bottom: 0,
+        right: Scale.length(16)
     )
     /// The card keeps half of this to the window on each side, across and up and down.
     static let windowMargin: CGFloat = 64

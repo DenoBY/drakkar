@@ -193,7 +193,12 @@ package final class TerminalScroller: NSView {
         let geometry = self.geometry
         let inset = DesignTokens.Size.scrollerInset
         let width = look == .wide ? DesignTokens.Size.scrollerKnobHover : DesignTokens.Size.scrollerKnob
-        return NSRect(x: bounds.maxX - inset - width, y: inset + geometry.knobTop, width: width, height: geometry.knobLength)
+        return NSRect(
+            x: bounds.maxX - inset - width,
+            y: inset + geometry.knobTop,
+            width: width,
+            height: geometry.knobLength
+        )
     }
 
     // MARK: - Drawing
