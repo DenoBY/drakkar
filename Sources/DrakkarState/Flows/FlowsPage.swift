@@ -471,13 +471,13 @@ package enum FlowsPage {
         return summary.isEmpty ? line.title : summary
     }
 
-    private static func text(of action: FlowCheckAction) -> String {
+    static func text(of action: FlowCheckAction) -> String {
         switch action {
         case .command(let text), .reminder(let text): text
         }
     }
 
-    private static func text(of action: FlowFinishCheck.Action) -> String {
+    static func text(of action: FlowFinishCheck.Action) -> String {
         switch action {
         case .command(let text), .reminder(let text), .handTo(_, let text): text
         }

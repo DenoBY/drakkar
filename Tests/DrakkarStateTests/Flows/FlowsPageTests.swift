@@ -7,11 +7,11 @@ import Testing
 @Suite("Settings › Flows page")
 @MainActor
 struct FlowsPageTests {
-    private static func role(_ id: String, _ title: String, model: FlowRole.Model = .sameAsMain) -> FlowLine {
+    static func role(_ id: String, _ title: String, model: FlowRole.Model = .sameAsMain) -> FlowLine {
         FlowLine(id: id, title: title, kind: .role(FlowRole(callItFor: "x", instructions: "", model: model)))
     }
 
-    private static func done(_ id: String, role: String) -> FlowLine {
+    static func done(_ id: String, role: String) -> FlowLine {
         FlowLine(id: id, title: "", kind: .roleDone(FlowRoleDone(role: role, command: "swift build\nmore")))
     }
 

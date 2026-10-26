@@ -46,12 +46,14 @@ package enum FlowsDialog: Sendable, Hashable {
     case gitImport(String)
 }
 
-/// What Settings › Flows shows besides the flows: the flow picked, the open line or set, a new line
-/// or set, the expanded sets, the dialogs, the last failed change.
+/// What Settings › Flows shows besides the flows: the flow picked, what is selected in its tree and
+/// which file of it is open, a new line or set, the expanded rows, the last deletion to undo, the
+/// dialogs, the last failed change.
 ///
-/// Fields save on their own, also as they close (Done, another line, another flow), so a save can
-/// arrive after its line closed; ``lineToSave(_:in:)`` and ``setToSave(_:in:)`` still name a new
-/// line or set then, and drop a save for one just deleted.
+/// Fields and editors save on their own, also as they close (another selection, another tab, the
+/// page going), so a save can arrive after its line was deselected; ``lineToSave(_:in:)``,
+/// ``setToSave(_:in:)`` and ``mayWrite(_:)`` still name a new line or set then, and drop a save for
+/// one just deleted.
 @Observable
 package final class FlowsPageState {
     /// A line + Add opened; it is written once one of its fields is saved.
@@ -79,13 +81,14 @@ package final class FlowsPageState {
 
     /// The flow shown, by slug; `nil` or a gone flow shows the default one.
     package var flow: String?
-    /// The open line by id; ``FlowsPage/draftID`` for a new line not saved yet.
-    package private(set) var openLine: String?
-    /// The new line while it is open.
+    /// What the tree has selected; ``FlowsPage/draftID`` names a new line or set not saved yet.
+    package private(set) var selection: FlowSelection?
+    /// The file of the selected line open in the editor: a skill's file path, `SKILL.md` for its own
+    /// text and for any other line.
+    package private(set) var tab = FlowFile.skillFileName
+    /// The new line while it is selected.
     package private(set) var draft: Draft?
-    /// The set whose Name and About are open, by id; ``FlowsPage/draftID`` for a new set not saved yet.
-    package private(set) var openSet: String?
-    /// The new set while it is open.
+    /// The new set while it is selected.
     package private(set) var setDraft: SetDraft?
     /// Sets shown with their lines, as `flow/set`.
     package private(set) var expandedSets: Set<String> = []
@@ -115,6 +118,10 @@ package final class FlowsPageState {
     /// What an import, update or export is doing or why it or a change of the flow failed, under the
     /// flow's head.
     package var importNote: ImportNote?
+    /// The last deletion the page offers to undo.
+    package internal(set) var lastDeletion: FlowDeletion?
+    /// Width of the tree in points, within ``treeWidths``.
+    package internal(set) var treeWidth = FlowsPageState.defaultTreeWidth
 
     /// A line under the flow's head about an import, an update, an export, or why a change of the
     /// flow (create, rename, duplicate, delete) failed.
@@ -148,45 +155,90 @@ package final class FlowsPageState {
             self.tabID = tabID
         }
     }
+
     /// A new line that closed; the saves its fields make as they close still belong to it.
-    @ObservationIgnored private var closedDraft: Draft?
-    /// A line deleted from the page; the saves its fields make as they close are dropped.
-    @ObservationIgnored private var removed: (flow: String, line: String)?
+    @ObservationIgnored var closedDraft: Draft?
+    /// Lines deleted from the page; the saves their fields and editors make as they close are dropped.
+    @ObservationIgnored var removed: Set<FlowLineRef> = []
+    /// Files of skill folders deleted or renamed from the page; their editors' saves are dropped.
+    @ObservationIgnored var removedFiles: Set<FlowEditorAddress> = []
     /// A new set that closed; the saves its fields make as they close still belong to it.
     @ObservationIgnored private var closedSetDraft: SetDraft?
-    /// A set ungrouped or deleted from the page; the saves its fields make as they close are dropped.
-    @ObservationIgnored private var removedSet: (flow: String, set: String)?
+    /// Sets ungrouped or deleted from the page; the saves their fields make as they close are dropped.
+    @ObservationIgnored var removedSets: Set<FlowSetRef> = []
+    /// Tree rows the user expanded or collapsed against ``FlowTreeNode/expandsByDefault``, as
+    /// `flow/row`.
+    var toggledRows: Set<String> = []
+    /// Rows selected without the tree (Show on a notice, an Undo, the pick after a delete): the rows
+    /// above them stay expanded until the user collapses one.
+    var revealed: Set<ShownRow> = []
 
     package init() {}
 
-    /// Opens line `id`, or closes the open one for `nil`; an open set closes either way.
-    package func open(_ id: String?) {
-        if let draft, id != draft.line.id {
+    /// The selected line by id, a new one included, also when one of its files is selected.
+    package var openLine: String? { selection?.line }
+
+    /// The selected set by id.
+    package var openSet: String? {
+        if case .set(let id) = selection { return id }
+        return nil
+    }
+
+    /// Selects `selection` in the tree, or nothing for `nil`.
+    ///
+    /// A new line or set not selected any more closes; its late saves still belong to it. Selecting a
+    /// skill's file opens it; selecting another line opens its own text.
+    package func select(_ selection: FlowSelection?) {
+        if let draft, selection?.line != draft.line.id {
             closedDraft = draft
             self.draft = nil
         }
-        closeSet()
-        if id != nil { removed = nil }
-        openLine = id
+        if let setDraft, selection != .set(setDraft.set.id) {
+            closedSetDraft = setDraft
+            self.setDraft = nil
+        }
+        switch selection {
+        case .file(_, let path): tab = path
+        case .line(let id) where id == self.selection?.line: break
+        default: tab = FlowFile.skillFileName
+        }
+        self.selection = selection
         history = []
         problem = nil
     }
 
-    /// Shows `flow` with line `line` open, as Show on a flow notice does.
+    /// Opens the file `path` of the selected line in the editor; a selected file row follows it.
+    package func selectTab(_ path: String) {
+        if case .file(let line, _) = selection { selection = .file(line: line, path: path) }
+        tab = path
+    }
+
+    /// Opens line `id`, or closes the open one for `nil`; an open set closes either way.
+    package func open(_ id: String?) {
+        select(id.map(FlowSelection.line))
+    }
+
+    /// Shows `flow` with line `line` selected and the rows above it expanded, as Show on a flow
+    /// notice does.
     package func show(flow: String, line: String?) {
+        show(line.map(FlowSelection.line), in: flow)
+    }
+
+    /// Shows `flow` with `selection` selected and the rows above it expanded.
+    package func show(_ selection: FlowSelection?, in flow: String) {
         if self.flow != flow { agentOpened = nil }
         self.flow = flow
-        open(line)
+        select(selection)
+        if let selection { revealed.insert(ShownRow(flow: flow, key: selection.key)) }
     }
 
     /// Opens an empty line of `addition` in `flow`, inside set `set` when one is given.
     package func add(_ addition: FlowAddition, to flow: String, set: String? = nil) {
-        open(nil)
-        removed = nil
+        select(nil)
         var line = FlowsPage.blank(addition, id: FlowsPage.draftID)
         line.set = set
         draft = Draft(flow: flow, addition: addition, line: line)
-        openLine = FlowsPage.draftID
+        show(.line(FlowsPage.draftID), in: flow)
         if let set { expandedSets.insert(Self.key(set, in: flow)) }
     }
 
@@ -291,28 +343,22 @@ package final class FlowsPageState {
         openSet(id, in: flow)
     }
 
-    /// Opens the Name and About of set `id` of `flow`, or closes the open set for `nil`; an open line
-    /// closes.
+    /// Selects set `id` of `flow`, or nothing for `nil`.
     package func openSet(_ id: String?, in flow: String) {
-        let keep = setDraft.map { $0.flow == flow && $0.set.id == id } ?? false
-        let draft = keep ? setDraft : nil
-        open(nil)
-        if keep {
-            setDraft = draft
-            closedSetDraft = nil
+        if let draft = setDraft, draft.flow != flow || draft.set.id != id {
+            closedSetDraft = draft
+            setDraft = nil
         }
+        select(id.map(FlowSelection.set))
         guard let id else { return }
-        removedSet = nil
-        openSet = id
         expandedSets.insert(Self.key(id, in: flow))
     }
 
     /// Opens a new, empty set in `flow`; `moving` is the line New set… was picked in.
     package func addSet(to flow: String, moving line: String? = nil) {
-        open(nil)
-        removedSet = nil
+        select(nil)
         setDraft = SetDraft(flow: flow, set: FlowSet(id: FlowsPage.draftID, name: ""), moving: line)
-        openSet = FlowsPage.draftID
+        show(.set(FlowsPage.draftID), in: flow)
     }
 
     /// Closes set `id` of `flow` as it is ungrouped or deleted; a new set is dropped, never saved.
@@ -321,7 +367,7 @@ package final class FlowsPageState {
         setDraft = nil
         if closedSetDraft?.set.id == id || id == FlowsPage.draftID { closedSetDraft = nil }
         expandedSets.remove(Self.key(id, in: flow))
-        removedSet = (flow, id)
+        removedSets.insert(FlowSetRef(flow: flow, set: id))
     }
 
     /// The set to write for a save made on the page, `nil` when it must not be written.
@@ -330,7 +376,7 @@ package final class FlowsPageState {
     /// its fields saved; later saves keep that id. The first write carries the line New set… was
     /// picked in, to move into it.
     package func setToSave(_ set: FlowSet, in flow: Flow) -> SetSave? {
-        if let removedSet, removedSet.flow == flow.slug, removedSet.set == set.id { return nil }
+        if removedSets.contains(FlowSetRef(flow: flow.slug, set: set.id)) { return nil }
         if let draft = setDraft, draft.flow == flow.slug, draft.set.id == set.id || set.id == FlowsPage.draftID {
             guard let saved = named(set, as: draft, in: flow) else {
                 setDraft?.set = set
@@ -338,7 +384,9 @@ package final class FlowsPageState {
             }
             setDraft?.set = saved
             setDraft?.moving = nil
-            if openSet == FlowsPage.draftID { openSet = saved.id }
+            removedSets.remove(FlowSetRef(flow: flow.slug, set: saved.id))
+            if selection == .set(FlowsPage.draftID) { selection = .set(saved.id) }
+            renameShown(.set(FlowsPage.draftID), to: .set(saved.id), in: flow.slug)
             expandedSets.insert(Self.key(saved.id, in: flow.slug))
             return SetSave(set: saved, moving: draft.set.id == FlowsPage.draftID ? draft.moving : nil)
         }
@@ -364,14 +412,6 @@ package final class FlowsPageState {
         return set
     }
 
-    private func closeSet() {
-        if let setDraft {
-            closedSetDraft = setDraft
-            self.setDraft = nil
-        }
-        openSet = nil
-    }
-
     private static func key(_ set: String, in flow: String) -> String {
         "\(flow)/\(set)"
     }
@@ -380,7 +420,7 @@ package final class FlowsPageState {
     package func remove(_ id: String, in flow: String) {
         open(nil)
         if closedDraft?.line.id == id || id == FlowsPage.draftID { closedDraft = nil }
-        removed = (flow, id)
+        removed.insert(FlowLineRef(flow: flow, line: id))
     }
 
     /// The line to write for a save made on the page, `nil` when it must not be written.
@@ -397,11 +437,13 @@ package final class FlowsPageState {
     }
 
     private func resolved(_ line: FlowLine, in flow: Flow) -> FlowLine? {
-        if let removed, removed.flow == flow.slug, removed.line == line.id { return nil }
+        if removed.contains(FlowLineRef(flow: flow.slug, line: line.id)) { return nil }
         if let draft, draft.flow == flow.slug, draft.line.id == line.id || line.id == FlowsPage.draftID {
             let saved = named(line, as: draft, in: flow)
             self.draft?.line = saved
-            if openLine == FlowsPage.draftID { openLine = saved.id }
+            removed.remove(FlowLineRef(flow: flow.slug, line: saved.id))
+            selection = selection?.renaming(line: FlowsPage.draftID, to: saved.id)
+            renameShown(.line(FlowsPage.draftID), to: .line(saved.id), in: flow.slug)
             return saved
         }
         if let closed = closedDraft, closed.flow == flow.slug, line.id == FlowsPage.draftID || closed.line.id == line.id
