@@ -120,14 +120,25 @@ package struct FlowTrashedFile: Sendable, Hashable {
     /// comes back waiting for Allow.
     package var digest: String
     package var executable: Bool
+    /// Whether the skill waited for Allow just before: Undo never allows what it waited on.
+    package var wasWaiting: Bool
 
-    package init(flow: String, line: String, path: String, trashed: URL, digest: String, executable: Bool) {
+    package init(
+        flow: String,
+        line: String,
+        path: String,
+        trashed: URL,
+        digest: String,
+        executable: Bool,
+        wasWaiting: Bool
+    ) {
         self.flow = flow
         self.line = line
         self.path = path
         self.trashed = trashed
         self.digest = digest
         self.executable = executable
+        self.wasWaiting = wasWaiting
     }
 }
 
@@ -395,6 +406,16 @@ package actor FileFlowStore: FlowStore {
         try FileManager.default.trashItem(at: item, resultingItemURL: &result)
         guard let result else { throw CocoaError(.fileNoSuchFile) }
         return result as URL
+    }
+
+    /// A Trash of its own, the folder `bin`, for a harness or scenario: they never touch the user's.
+    package static func trash(into bin: URL) -> FlowTrash {
+        { item in
+            let target = bin.appending(path: "\(UUID().uuidString)-\(item.lastPathComponent)")
+            try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+            try FileManager.default.moveItem(at: item, to: target)
+            return target
+        }
     }
 
     // MARK: - Reading
@@ -1070,7 +1091,9 @@ package actor FileFlowStore: FlowStore {
         manifest.lines.insert(id, at: min(removed.index, manifest.lines.count))
         try writeManifest(manifest, flow: flow)
         guard let stored else { return }
-        known[flow]?.put(stored)
+        // What was deleted, not what came back: `refresh()` then withdraws Allow from a kept copy
+        // switched on, or taken out of a set that is off, since it was deleted.
+        if let line = removed.line { known[flow]?.put(line) }
         guard approvedByUser, let approval = FlowApprovals.key(for: stored, inFlow: flow) else { return }
         // A kept folder changed since it was deleted is not what the user saw.
         if let line = removed.line, approval == FlowApprovals.key(for: line, inFlow: flow) {
@@ -1172,9 +1195,20 @@ package actor FileFlowStore: FlowStore {
         try checkSize(of: change, adding: data.count, files: 1)
         defer { refresh() }
         try makeFolders(to: path, in: change.item)
-        try write(data, to: change.url(of: path), key: key(flow, change.path(of: path)), makingFolders: false, exclusive: true)
+        try write(
+            data,
+            to: change.url(of: path),
+            key: key(flow, change.path(of: path)),
+            makingFolders: false,
+            exclusive: true
+        )
         noteAuthor(of: data, by: .user, in: fileHistoryFolder(flow: flow, line: shown.id, path: path))
-        try settle(change, files: change.skill.files + [FlowSkillFolder.file(path: path, data: data)], approvedByUser: true, in: flow)
+        try settle(
+            change,
+            files: change.skill.files + [FlowSkillFolder.file(path: path, data: data)],
+            approvedByUser: true,
+            in: flow
+        )
     }
 
     package func renameSkillFile(_ path: String, to newPath: String, of shown: FlowLine, in flow: String)
@@ -1233,7 +1267,8 @@ package actor FileFlowStore: FlowStore {
             path: path,
             trashed: trashed,
             digest: file.digest,
-            executable: file.executable
+            executable: file.executable,
+            wasWaiting: !change.approves
         )
     }
 
@@ -1259,7 +1294,7 @@ package actor FileFlowStore: FlowStore {
         }
         let file = FlowSkillFolder.file(path: trashed.path, data: data, executable: executable)
         let unchanged = file.digest == trashed.digest && executable == trashed.executable
-        change.approves = change.approves && unchanged
+        change.approves = change.approves && unchanged && !trashed.wasWaiting
         ownWrites[key(flow, change.path(of: trashed.path))] = file.digest
         noteAuthor(
             of: data,
@@ -1327,9 +1362,12 @@ package actor FileFlowStore: FlowStore {
     private func settle(_ change: SkillChange, files: [FlowSkillFile], approvedByUser: Bool, in flow: String)
         throws(FlowStoreError)
     {
-        var skill = change.skill
+        // From what the store knew, not from the disk just read: an edit of SKILL.md's header that
+        // landed before the watcher saw it stays an outside change for `refresh()`.
+        var after = known[flow]?.line(change.item.id) ?? change.before
+        var skill: FlowSkill
+        if case .skill(let known) = after.kind { skill = known } else { skill = change.skill }
         skill.files = files.sorted { $0.path < $1.path }
-        var after = change.before
         after.kind = .skill(skill)
         known[flow]?.put(after)
         guard approvedByUser, let approval = FlowApprovals.key(for: after, inFlow: flow) else { return }

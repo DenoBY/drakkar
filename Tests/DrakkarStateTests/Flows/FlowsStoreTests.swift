@@ -205,7 +205,8 @@ final class FakeFlowStore: FlowStore, Sendable {
     func saveSkillFile(_ path: String, data: Data, of shown: FlowLine, in flow: String, approvedByUser: Bool)
         async throws(FlowStoreError)
     {
-        try changeFiles(of: shown, in: flow, approving: approvedByUser) { (files: inout [FlowSkillFile]) throws(FlowStoreError) in
+        let yes = approvedByUser
+        try changeFiles(of: shown, in: flow, approving: yes) { (files: inout [FlowSkillFile]) throws(FlowStoreError) in
             guard let index = files.firstIndex(where: { $0.path == path }) else {
                 throw .noSuchFile(flow: flow, line: shown.id, path: path)
             }
@@ -253,7 +254,8 @@ final class FakeFlowStore: FlowStore, Sendable {
             path: path,
             trashed: url,
             digest: file.digest,
-            executable: file.executable
+            executable: file.executable,
+            wasWaiting: false
         )
     }
 
@@ -659,7 +661,9 @@ struct FlowsStoreTests {
         #expect(flows.flow("default")?.line("plan-first")?.enabled == true)
     }
 
-    @Test("A removed plugin keeps its record and copy until its Undo is gone; Undo brings it back, Update from git and all")
+    @Test(
+        "A removed plugin keeps its record and copy until its Undo is gone; Undo brings it back, Update from git and all"
+    )
     func undoPlugin() async throws {
         let source = FlowPluginSource.git("https://example.com/team.git")
         let imports = FakeFlowImports([
