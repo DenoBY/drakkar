@@ -84,15 +84,15 @@ struct CoveredMouseTests {
         let canvas = TranscriptCanvas(document: document, style: TranscriptStyle())
         canvas.frame = content.bounds
         content.addSubview(canvas)
-        NSCursor.iBeam.set()
+        NSCursor.arrow.set()
         canvas.mouseMoved(with: try moved(to: NSPoint(x: 300, y: 200)))
-        #expect(NSCursor.current == NSCursor.arrow)
+        #expect(NSCursor.current == NSCursor.iBeam)
         let host = try #require(OverlayHost.of(window))
         let dialog = NSView(frame: NSRect(x: 200, y: 150, width: 200, height: 100))
         host.present(dialog, scrim: true, dismissOnOutsideClick: nil)
-        NSCursor.iBeam.set()
+        NSCursor.arrow.set()
         canvas.mouseMoved(with: try moved(to: NSPoint(x: 300, y: 200)))
-        #expect(NSCursor.current == NSCursor.iBeam)
+        #expect(NSCursor.current == NSCursor.arrow)
     }
 
     @Test("A move in a diff under a dialog reaches it as the mouse leaving")

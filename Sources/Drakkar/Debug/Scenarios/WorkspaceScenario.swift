@@ -191,7 +191,8 @@ enum WorkspaceScenario {
             strip.previewTabDrag(of: workspaceTab, by: -120)
             strip.cancelTabDrag()
         } expect: {
-            // It springs back in an animation, and the drag ends after it.
+            // It springs back, and the drag ends at once: nothing waits for the slide, which a window off
+            // the current Space never plays.
             try requirePlaces(places[1], "the \(name) tab back in its place")
             try ScenarioCheckFailure.requireEqual(project.openTabs.map(\.id), order, "the order of the tabs")
         }

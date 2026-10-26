@@ -49,8 +49,12 @@ private struct TabDrag {
     var x: CGFloat
     /// The place in the strip it would drop at.
     var target: Int
-    /// True once the mouse is up and the tab slides into its place.
-    var isSettling = false
+}
+
+/// A tab just dropped and where every tab was seen as it was let go, for the slide into their places.
+private struct TabLanding {
+    let tab: TabModel
+    let shown: [UUID: CGFloat]
 }
 
 /// The tabs of a project above its panes: tab buttons, "+" for a new tab and split buttons.
@@ -74,6 +78,7 @@ package final class TabStripView: Surface {
     private var hoverProgress: (tab: UUID, fraction: CGFloat)?
     private let dropMarker = PaneDropMarker()
     private var tabDrag: TabDrag?
+    private var landing: TabLanding?
     private var loop: ObservationLoop?
 
     init(project: ProjectStore, pool: TerminalPool, hooks: WindowHooks) {
@@ -128,7 +133,7 @@ package final class TabStripView: Surface {
         splitRightButton.isEnabled = hasPanes
         splitDownButton.isEnabled = hasPanes
         applyPaneDrag()
-        if let tabDrag, let button = tabButtons.first(where: { $0.tab === tabDrag.tab }) {
+        if let raised = tabDrag?.tab ?? landing?.tab, let button = tabButtons.first(where: { $0.tab === raised }) {
             // Above the others it slides over; the buttons are made again on every change.
             scroller.addSubview(button)
         }
@@ -208,7 +213,7 @@ package final class TabStripView: Surface {
     /// and keeps the tab under the mouse.
     private func followEdge(_ mouse: CGFloat) {
         // A tab alone in its group has nowhere to go: the strip stays.
-        guard let drag = tabDrag, !drag.isSettling, let span = project?.stripSpan(of: drag.tab), span.count > 1
+        guard let drag = tabDrag, let span = project?.stripSpan(of: drag.tab), span.count > 1
         else { return }
         let visible = contentX(ofWindowX: mouse) - scroller.bounds.minX
         let zone = TabOverflowMetrics.edgeZone
@@ -267,26 +272,38 @@ package final class TabStripView: Surface {
         return overshoot < 0 ? -pull : pull
     }
 
-    /// Ends the drag: the tab slides into the place it is dropped at, or back where it was, and the
-    /// new order goes to the project once it is there.
+    /// Ends the drag at once: the new order goes to the project and the tabs take their places, the
+    /// dropped one where it is dropped or back where it was; they only look as if they slide there.
+    ///
+    /// Nothing waits for the slide: in a window off the current Space or on a sleeping display its
+    /// animation never runs.
     private func settleTabDrag(commit: Bool) {
-        guard var drag = tabDrag else { return }
-        if !commit { drag.target = drag.origin }
-        drag.isSettling = true
-        tabDrag = drag
-        let frames = tabFrames()
-        let tab = drag.tab
-        let target = drag.target
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = StripMetrics.slideDuration
-            for (button, frame) in zip(tabButtons, frames) { button.animator().frame = frame }
-        } completionHandler: { [weak self] in
-            Task { @MainActor in
-                guard let self, let current = self.tabDrag, current.tab === tab, current.isSettling else { return }
-                self.tabDrag = nil
-                self.project?.moveTab(tab, to: target)
-                self.needsLayout = true
-            }
+        guard let drag = tabDrag else { return }
+        landing = TabLanding(
+            tab: drag.tab,
+            shown: Dictionary(uniqueKeysWithValues: tabButtons.map { ($0.tab.id, $0.frame.minX) })
+        )
+        tabDrag = nil
+        project?.moveTab(drag.tab, to: commit ? drag.target : drag.origin)
+        // The buttons in the new order and in their places now, not on the next turns.
+        loop?.renderNow()
+        layoutSubtreeIfNeeded()
+    }
+
+    /// Slides the tabs of a drag that just ended from where they were seen into their places, where
+    /// their frames already are.
+    private func slideLandedTabs() {
+        guard let landing else { return }
+        self.landing = nil
+        for button in tabButtons {
+            guard let shown = landing.shown[button.tab.id], shown != button.frame.minX else { continue }
+            let slide = CABasicAnimation(keyPath: "position.x")
+            slide.isAdditive = true
+            slide.fromValue = shown - button.frame.minX
+            slide.toValue = 0
+            slide.duration = StripMetrics.slideDuration
+            slide.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            button.layer?.add(slide, forKey: "slide")
         }
     }
 
@@ -317,8 +334,8 @@ package final class TabStripView: Surface {
         }
     }
 
-    /// Frames of the tab buttons: during a drag the dragged one where the mouse holds it (or, settling,
-    /// in its new place) and the others in order around its place.
+    /// Frames of the tab buttons: during a drag the dragged one where the mouse holds it and the others
+    /// in order around its place.
     private func tabFrames() -> [NSRect] {
         let natural = naturalTabFrames()
         guard let drag = tabDrag, let index = tabButtons.firstIndex(where: { $0.tab === drag.tab }),
@@ -333,7 +350,7 @@ package final class TabStripView: Surface {
             frames[slot].origin.x = x
             x += natural[slot].width
         }
-        if !drag.isSettling { frames[index].origin.x = drag.x }
+        frames[index].origin.x = drag.x
         return frames
     }
 
@@ -507,6 +524,7 @@ package final class TabStripView: Surface {
             layoutOverflow(natural: natural, height: height)
         }
         placeDropMarker()
+        slideLandedTabs()
     }
 
     private var activeTabIndex: Int? {
