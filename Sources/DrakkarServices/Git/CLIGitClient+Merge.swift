@@ -196,13 +196,14 @@ extension CLIGitClient {
                 try await git(["commit", "--quiet", "--file=-"], in: repository, input: Data(message.utf8))
             }
         case .rebase(let worktree):
-            // No `--autostash`: git refuses a worktree with uncommitted changes rather than set them aside,
-            // where a conflict putting them back would leave them.
+            // `--no-autostash`, whatever `rebase.autoStash` says: git refuses a worktree with uncommitted
+            // changes rather than set them aside in the shared stash, where a conflict putting them back
+            // would leave them.
             var stopped: [String] = []
             do {
                 try await undoing(["rebase", "--abort"], in: worktree) {
                     do {
-                        try await git(["rebase", "--quiet", target], in: worktree)
+                        try await git(["rebase", "--no-autostash", "--quiet", target], in: worktree)
                     } catch {
                         // Commits can conflict one by one where the whole branch merges cleanly: such a stop
                         // is a conflict, read before the abort undoes it.

@@ -146,9 +146,13 @@ extension GitOperationTests {
         #expect(repo.read("main.txt") == "my own\n")
     }
 
-    @Test("A rebase over uncommitted changes is refused with git's text, nothing set aside")
-    func startRebaseRefusedByUncommitted() async throws {
+    @Test(
+        "A rebase over uncommitted changes is refused with git's text, nothing set aside, rebase.autoStash or not",
+        arguments: [false, true]
+    )
+    func startRebaseRefusedByUncommitted(autoStash: Bool) async throws {
         let repo = try await featureOverMain()
+        try await repo.git("config", "rebase.autoStash", String(autoStash))
         try repo.write("one.txt", "draft\n")
         await #expect(throws: GitError.self) { try await git.startRebase(onto: "main", in: repo.url) }
         #expect(try await git.operationInProgress(in: repo.url) == nil)
