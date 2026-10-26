@@ -168,17 +168,19 @@ package final class AppStore {
     /// How long after its first check a background shell may still turn out a server: servers bind within
     /// seconds, and a long check or a watcher is not checked for ever.
     @ObservationIgnored var serverBindWindow = Duration.seconds(60)
+    /// How long a background shell listens on a port of its own before it counts as a server: a check that runs
+    /// tests listens for a moment, such as for a test of servers, and still ends.
+    @ObservationIgnored package var serverSettle = Duration.seconds(10)
     /// How often the processes that keep agents' copies and external worktrees busy are checked for
     /// having exited (``ProjectStore/refreshBusy(workRead:)``).
     @ObservationIgnored var busyProcessCheckInterval = Duration.seconds(5)
     /// The agent panes whose background shells are being checked for servers.
     @ObservationIgnored var serverProbedPanes: Set<UUID> = []
-    /// The last report of each workspace an agent created whose work ended, by its key in
+    /// The last report of each workspace an agent created whose work ended or paused, by its key in
     /// ``WorkspaceHolds``; in memory only.
     @ObservationIgnored var workspaceReports: [String: WorkspaceReportEntry] = [:]
-    /// The workspaces an agent created whose work goes on, by their keys in ``WorkspaceHolds``, with when it
-    /// began.
-    @ObservationIgnored var busyChildren: [String: Date] = [:]
+    /// The workspaces an agent created whose work goes on, by their keys in ``WorkspaceHolds``.
+    @ObservationIgnored var busyChildren: [String: BusyChild] = [:]
     /// The `Stop` hooks waiting for reports of the workspaces their agent created, by the agent's pane.
     @ObservationIgnored var reportWaits: [UUID: ReportWait] = [:]
 

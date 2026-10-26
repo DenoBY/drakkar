@@ -203,6 +203,29 @@ struct BackgroundTasksTests {
         #expect(agent.harness.store.serverProbedPanes.isEmpty)
     }
 
+    @Test(
+        "A shell serves once it listens through serverSettle; one that listens for a moment, as tests do, is waited for"
+    )
+    func serverSettles() async throws {
+        let agent = try await agent()
+        agent.harness.store.serverSettle = .seconds(1)
+        let probe = agent.harness.serverProbe
+        probe.serving.withLock { $0 = ["Scripts/check.sh"] }
+        agent.pane.processID = 4242
+        try agent.post(Payload.prompt())
+        try agent.post(Payload.stop("[\(Payload.shell("b1", "Scripts/check.sh"))]"))
+        #expect(await eventually { agent.pane.subagents.listeningSince["b1"] != nil })
+        probe.serving.withLock { $0 = [] }
+        #expect(await eventually { agent.pane.subagents.listeningSince["b1"] == nil })
+        try await Task.sleep(for: .milliseconds(1200))
+        #expect(agent.pane.statusWord == "waiting · 1 shell")
+        #expect(agent.posted.isEmpty)
+
+        probe.serving.withLock { $0 = ["Scripts/check.sh"] }
+        #expect(await eventually { agent.pane.status == .done })
+        #expect(await eventually { agent.posted == ["Finished"] })
+    }
+
     @Test("A server with a shell that is not one: waiting · 1 shell until Claude Code wakes the agent with its result")
     func serverAndShell() async throws {
         let agent = try await agent()

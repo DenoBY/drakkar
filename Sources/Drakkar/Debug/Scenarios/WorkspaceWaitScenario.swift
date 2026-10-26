@@ -14,7 +14,8 @@ import Foundation
 /// until that turn ends. Closing the waiting creator's tab asks with the close dialog, which names the workspace
 /// it waits for. When the child's claude ends in error instead, the creator is an error: a red ring, no
 /// notice of its own; its next `Stop` gets the error report at once, and `workspace_status` shows it as
-/// `result`.
+/// `result`. A child whose claude ends its turn while its check runs in the background wakes the creator with
+/// that turn's message at once and still holds it: the creator's next `Stop` waits again, for its final report.
 ///
 /// The stand-in claude makes the call itself (`mcp <tool> <arguments>` in `Scripts/fake-claude.sh`) and
 /// runs Drakkar's `Stop` command hook (`stop`); its agents' events are sent as the hook server hands them
@@ -48,7 +49,10 @@ enum WorkspaceWaitScenario {
             + "on the waiting creator asks: claude is waiting for 1 workspace (cart), Reports of its workspaces "
             + "still reach it; Cancel; cart's claude fails (StopFailure) — the creator says error with a ring and no "
             + "notice of its own; its next Stop hook wakes it at once with Workspace cart ended in error, and "
-            + "workspace_status shows the report as result"
+            + "workspace_status shows the report as result; cart's claude ends its next turn while check.sh runs in "
+            + "the background — the creator's hook wakes it at once with Workspace cart is not finished and that "
+            + "message, its next Stop hook waits again with waiting · 1 workspace, and cart's final turn wakes it "
+            + "with Workspace cart finished"
     ) { s in
         let repo = try await s.prepare("Make the repository shop on main") {
             try await s.disk.makeGitRepository("shop")
@@ -265,6 +269,75 @@ enum WorkspaceWaitScenario {
             let screen = try s.ui.screen(of: creator)
             try s.check(screen.contains(#""result":{"outcome":"error""#), "cart's report as result", got: screen)
         }
+        try await pausedChild(cartAgent, creator: creator, in: window, s: s)
+    }
+
+    /// Has the child's claude pause for its check in the background: the creator is woken with that turn's
+    /// message, waits again, and is woken with the child's final report.
+    @MainActor
+    private static func pausedChild(
+        _ child: PaneModel,
+        creator: PaneModel,
+        in window: NSWindow,
+        s: ScenarioContext
+    ) async throws {
+        try await s.prepare(
+            "claude takes up cart's error report and ends that turn; the user gives cart's claude another task "
+                + "(UserPromptSubmit, Stop, UserPromptSubmit)"
+        ) {
+            send(.userPromptSubmit, from: creator, prompt: wakePrompt, s: s)
+            send(.stop, from: creator, s: s)
+            send(.userPromptSubmit, from: child, s: s)
+        }
+        try await s.step("claude's Stop hook waits for cart's report") {
+            s.user.type("stop\n", in: window)
+        } expect: {
+            try s.check(s.app.store.waitsForReports(creator), "the creator's hook waiting", got: "not waiting")
+            _ = try s.ui.label("waiting · 1 workspace", in: window)
+        }
+        try await s.prepare("cart's claude ends its turn while check.sh runs in the background (Stop with a shell)") {
+            send(
+                .stop,
+                from: child,
+                message: "I'll go on once check.sh ends.",
+                shells: ["b1": "Scripts/check.sh"],
+                s: s
+            )
+        }
+        try await s.step("Look at the creator's terminal") {
+        } expect: {
+            let screen = try s.ui.screen(of: creator)
+            try s.check(
+                screen.contains("Workspace cart is not finished:") && screen.contains("I'll go on once check.sh ends."),
+                "the creator woken with cart's pause",
+                got: screen
+            )
+            try ScenarioCheckFailure.requireEqual(child.statusWord, "waiting · 1 shell", "cart's word")
+            try ScenarioCheckFailure.requireEqual(creator.holdingWorkspaces, 1, "workspaces holding the creator")
+        }
+        try await s.prepare("Claude Code wakes claude with the report; it ends that turn (UserPromptSubmit, Stop)") {
+            send(.userPromptSubmit, from: creator, prompt: wakePrompt, s: s)
+            send(.stop, from: creator, s: s)
+        }
+        try await s.step("claude's Stop hook waits again for cart's report") {
+            s.user.type("stop\n", in: window)
+        } expect: {
+            try s.check(s.app.store.waitsForReports(creator), "the creator's hook waiting", got: "not waiting")
+            _ = try s.ui.label("waiting · 1 workspace", in: window)
+        }
+        try await s.prepare(
+            "check.sh ends: Claude Code wakes cart's claude, which finishes (UserPromptSubmit of a task notification, "
+                + "Stop)"
+        ) {
+            send(.userPromptSubmit, from: child, prompt: "<task-notification>\n<task-id>b1</task-id>", s: s)
+            send(.stop, from: child, message: "All checks pass.", shells: [:], s: s)
+        }
+        try await s.step("Look at the creator's terminal") {
+        } expect: {
+            let screen = try s.ui.screen(of: creator)
+            try s.check(screen.contains("All checks pass."), "the creator woken with cart's final report", got: screen)
+            try s.check(!s.app.store.waitsForReports(creator), "the hook answered", got: "still waiting")
+        }
     }
 
     /// Asks to close the waiting creator's tab from its menu in the strip, checks the close dialog's words for
@@ -305,8 +378,8 @@ enum WorkspaceWaitScenario {
         "<task-notification>\n<summary>Stop hook feedback</summary>\n</task-notification>"
 
     /// Sends the hook event `name` from the claude of `pane`, as the hook server hands it over: on
-    /// `session`, the pane's own unless given, with the `source`, `reason`, `error`, last message and prompt
-    /// Claude Code gives.
+    /// `session`, the pane's own unless given, with the `source`, `reason`, `error`, last message, prompt and
+    /// running background shells (commands by id) Claude Code gives.
     @MainActor
     private static func send(
         _ name: HookEvent.Name,
@@ -317,6 +390,7 @@ enum WorkspaceWaitScenario {
         error: String? = nil,
         message: String? = nil,
         prompt: String? = nil,
+        shells: [String: String]? = nil,
         s: ScenarioContext
     ) {
         s.app.store.handle(
@@ -328,7 +402,10 @@ enum WorkspaceWaitScenario {
                 source: source,
                 reason: reason,
                 prompt: prompt,
-                lastAssistantMessage: message
+                lastAssistantMessage: message,
+                backgroundAgents: shells.map { _ in [] },
+                backgroundTasks: shells?.mapValues { _ in .shell },
+                backgroundCommands: shells
             )
         )
     }

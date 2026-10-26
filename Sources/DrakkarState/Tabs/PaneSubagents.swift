@@ -19,7 +19,8 @@ import Foundation
 ///
 /// A shell that serves (listens on a TCP port, such as `npm run dev`) never ends on its own: it is not
 /// waited for once found. A server binds within seconds of its start, so a shell that has not within
-/// ``AppStore/serverBindWindow`` of its first check is not checked again.
+/// ``AppStore/serverBindWindow`` of its first check is not checked again. It serves once it listens through
+/// ``AppStore/serverSettle``: a test run's server listens for a moment and the run goes on.
 struct PaneSubagents: Equatable {
     /// Subagents that started (`SubagentStart`) or asked and have not stopped, by `agent_id`.
     private(set) var running: Set<String> = []
@@ -35,6 +36,8 @@ struct PaneSubagents: Equatable {
     private(set) var owners = BackgroundTaskOwners()
     /// When each shell was first checked for a server.
     private(set) var probeStarts: [String: ContinuousClock.Instant] = [:]
+    /// When each shell that listens on a port of its own was first found to, in checks with no break.
+    private(set) var listeningSince: [String: ContinuousClock.Instant] = [:]
     /// The subagent whose question or permission prompt is up.
     private(set) var asking: String?
     /// The pane's status under that question: what it goes back to once the question is answered.
@@ -66,6 +69,7 @@ struct PaneSubagents: Equatable {
         monitors.formIntersection(list.keys)
         servers.formIntersection(list.keys)
         probeStarts = probeStarts.filter { list[$0.key] != nil }
+        listeningSince = listeningSince.filter { list[$0.key] != nil }
         owners.take(event)
     }
 
@@ -89,6 +93,20 @@ struct PaneSubagents: Equatable {
         for id in ids where probeStarts[id] == nil { probeStarts[id] = now }
     }
 
+    /// Takes a check at `now` of the shells `probed`, of which `listening` listen on a port of their own.
+    ///
+    /// - Returns: The shells that have listened for `settle` since the check that first found them: they serve.
+    mutating func noteListening(
+        _ listening: Set<String>,
+        among probed: some Sequence<String>,
+        at now: ContinuousClock.Instant,
+        settle: Duration
+    ) -> Set<String> {
+        for id in probed where !listening.contains(id) { listeningSince[id] = nil }
+        for id in listening where listeningSince[id] == nil { listeningSince[id] = now }
+        return listening.filter { id in listeningSince[id].map { now - $0 >= settle } ?? false }
+    }
+
     /// Notes that the shells `ids` serve.
     mutating func noteServers(_ ids: Set<String>) {
         servers.formUnion(ids.intersection(tasks.keys))
@@ -102,6 +120,7 @@ struct PaneSubagents: Equatable {
         fresh.owners = owners
         fresh.servers = servers
         fresh.probeStarts = probeStarts
+        fresh.listeningSince = listeningSince
         return fresh
     }
 
@@ -132,11 +151,12 @@ struct PaneSubagents: Equatable {
     }
 
     /// The commands of the running shells to check for servers at `now`, by id: not found to serve, and
-    /// first checked less than `window` ago or not yet; monitors are left out, a subagent's shells are not.
+    /// first checked less than `window` ago, not yet, or found to listen; monitors are left out, a subagent's
+    /// shells are not.
     func shellsToProbe(at now: ContinuousClock.Instant, within window: Duration) -> [String: String] {
         commands.filter { id, _ in
             tasks[id] == .shell && !monitors.contains(id) && !servers.contains(id)
-                && probeStarts[id].map { now - $0 < window } ?? true
+                && (probeStarts[id].map { now - $0 < window } ?? true || listeningSince[id] != nil)
         }
     }
 

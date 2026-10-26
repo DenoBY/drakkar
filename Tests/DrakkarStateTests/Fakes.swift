@@ -860,6 +860,8 @@ struct Harness {
                 asksFirstWorkspaceSetup: asksFirstWorkspaceSetup
             )
         )
+        // A shell serves as soon as it is found to listen; the tests of the wait before that set it.
+        store.serverSettle = .zero
     }
 
     /// Starts the store and opens the project folder.

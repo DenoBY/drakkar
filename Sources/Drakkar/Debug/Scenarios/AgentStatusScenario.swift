@@ -15,8 +15,8 @@ import Foundation
 /// to tab takes its ring off. An agent in sight that asks to run a command shows only `needs you` in its
 /// pane's header, not the command. A failure out of sight whose agent works again loses its rings by itself.
 /// A background shell that listens on a TCP port of its own, outside the temporary ports tests get, is a
-/// server, which nobody waits for: the turn that ends
-/// with only a server running is done at once, with one "Finished".
+/// server, which nobody waits for, once it has listened for a while: the turn that ends with only a server
+/// running is done then, with one "Finished".
 ///
 /// The stand-in claude sends no hooks: its agents' events are sent as the hook server hands them over.
 enum AgentStatusScenario {

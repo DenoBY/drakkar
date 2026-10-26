@@ -52,14 +52,14 @@ package enum DrakkarMCPTools {
                 name: listWorkspaces,
                 description: "List this workspace, its parent, its child workspaces and their siblings: branch, task, "
                     + "whether the agent is working, commits ahead, uncommitted files, setup, whether it is merged and, "
-                    + "once its agent finished, its final report (result).",
+                    + "once its agent finished or paused for its background work, its last report (result).",
                 inputSchema: emptySchema
             ),
             MCPTool(
                 name: workspaceStatus,
                 description: "Get the status of one workspace: whether its agent is working, idle or waiting for "
                     + "input, commits, changed files, setup errors, whether it is merged and, once its agent "
-                    + "finished, its final report (result).",
+                    + "finished or paused for its background work, its last report (result).",
                 inputSchema: [
                     "type": "object",
                     "properties": [
