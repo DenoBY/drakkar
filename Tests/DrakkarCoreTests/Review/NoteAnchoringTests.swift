@@ -190,7 +190,9 @@ struct NoteAnchoringTests {
 
     @Test("An outdated note quotes its line with its number then, a range its rows, without their shared indent")
     func writtenCode() {
-        #expect(note(on: 53, code: "        return x").writtenCode == [LineNote.QuotedLine(number: 53, text: "return x")])
+        #expect(
+            note(on: 53, code: "        return x").writtenCode == [LineNote.QuotedLine(number: 53, text: "return x")]
+        )
         #expect(note(on: 53, code: "").writtenCode.isEmpty)
         #expect(note(on: 53, code: "x").changeWording == "line changed")
         let range = rangeNote(47...49, code: ["    if a:", "        b()", ""])

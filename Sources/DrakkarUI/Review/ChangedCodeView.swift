@@ -57,7 +57,10 @@ package final class ChangedCodeView: FlippedView {
         caption = TextLabel(note.changeWording, font: ReviewType.noteLines, color: Theme.Color.textMuted)
         let lines = note.writtenCode
         let font = ReviewType.mono12
-        let digits = max(ReviewMetrics.quoteNumberDigits, lines.compactMap(\.number).map { String($0).count }.max() ?? 0)
+        let digits = max(
+            ReviewMetrics.quoteNumberDigits,
+            lines.compactMap(\.number).map { String($0).count }.max() ?? 0
+        )
         let advance = ("0" as NSString).size(withAttributes: [.font: font]).width
         numberWidth = ceil(CGFloat(digits) * advance) + ReviewMetrics.quoteNumberSlack
         super.init(frame: .zero)

@@ -589,7 +589,10 @@ final class WindowHarness {
             return
         }
         terminal.tryToPerform(#selector(EditorMenuCommands.findInFile(_:)), with: nil)
-        (window.firstResponder as? NSTextView)?.insertText("reattach", replacementRange: NSRange(location: NSNotFound, length: 0))
+        (window.firstResponder as? NSTextView)?.insertText(
+            "reattach",
+            replacementRange: NSRange(location: NSNotFound, length: 0)
+        )
         await settle(0.6)
         terminal.moveSearch(.older)
         terminal.moveSearch(.older)

@@ -49,7 +49,10 @@ extension TerminalView {
         guard ghostty_surface_read_selection(surface, &text) else { return nil }
         defer { ghostty_surface_free_text(surface, &text) }
         guard let bytes = text.text, text.text_len > 0,
-            let selection = String(bytes: UnsafeRawBufferPointer(start: bytes, count: Int(text.text_len)), encoding: .utf8)
+            let selection = String(
+                bytes: UnsafeRawBufferPointer(start: bytes, count: Int(text.text_len)),
+                encoding: .utf8
+            )
         else { return nil }
         let trimmed = selection.trimmingCharacters(in: .whitespaces)
         return trimmed.isEmpty || trimmed.contains(where: \.isNewline) ? nil : trimmed
