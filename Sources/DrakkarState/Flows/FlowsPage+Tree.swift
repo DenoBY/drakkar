@@ -103,12 +103,6 @@ package struct FlowTreeNode: Sendable, Hashable, Identifiable {
 
     package var id: String { selection.key }
 
-    /// Whether it shows its rows until the user collapses it: everything but a plugin does.
-    package var expandsByDefault: Bool {
-        if case .plugin = item { return false }
-        return true
-    }
-
     /// Whether the row with ``FlowSelection/key`` `key` is under it, at any depth.
     package func holds(_ key: String) -> Bool {
         children.contains { $0.id == key || $0.holds(key) }

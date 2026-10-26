@@ -83,10 +83,11 @@ extension FlowsPageState {
         return FlowsPage.tree(of: shown, waiting: waiting, plugins: flows.pluginStatuses(of: flow))
     }
 
-    /// Whether `node` of the tree of `flow` shows its rows: as the user left it, else as
-    /// ``FlowTreeNode/expandsByDefault``; always while a row selected without the tree is under it.
+    /// Whether `node` of the tree of `flow` shows its rows: collapsed until the user expands it;
+    /// always while the selected row, or a row selected without the tree, is under it.
     package func isExpanded(_ node: FlowTreeNode, in flow: String) -> Bool {
-        isExpandedByUser(node, in: flow) || revealed.contains { $0.flow == flow && node.holds($0.key) }
+        isExpandedByUser(node, in: flow) || selection.map { node.holds($0.key) } == true
+            || revealed.contains { $0.flow == flow && node.holds($0.key) }
     }
 
     /// Shows or hides the rows of `node`; hiding the selected row selects `node` instead.
@@ -107,7 +108,7 @@ extension FlowsPageState {
     }
 
     private func isExpandedByUser(_ node: FlowTreeNode, in flow: String) -> Bool {
-        node.expandsByDefault != toggledRows.contains(Self.rowKey(node.id, in: flow))
+        toggledRows.contains(Self.rowKey(node.id, in: flow))
     }
 
     private static func rowKey(_ row: String, in flow: String) -> String {

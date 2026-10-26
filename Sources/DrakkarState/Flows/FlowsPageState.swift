@@ -167,8 +167,7 @@ package final class FlowsPageState {
     @ObservationIgnored private var closedSetDraft: SetDraft?
     /// Sets ungrouped or deleted from the page; the saves their fields make as they close are dropped.
     @ObservationIgnored var removedSets: Set<FlowSetRef> = []
-    /// Tree rows the user expanded or collapsed against ``FlowTreeNode/expandsByDefault``, as
-    /// `flow/row`.
+    /// Tree rows the user expanded, as `flow/row`; the others stay collapsed.
     var toggledRows: Set<String> = []
     /// Rows selected without the tree (Show on a notice, an Undo, the pick after a delete): the rows
     /// above them stay expanded until the user collapses one.

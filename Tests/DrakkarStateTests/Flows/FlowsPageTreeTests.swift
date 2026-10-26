@@ -225,7 +225,6 @@ extension FlowsPageTests {
         #expect(plugin.tag == "plugin · git")
         #expect(plugin.when == "updated · waits for Allow")
         #expect(plugin.isWaiting && plugin.check == .waiting)
-        #expect(!plugin.expandsByDefault && tree[0].expandsByDefault)
         #expect(
             plugin.children.map(\.name) == [
                 "commits", "reviews", "naming", "docs", "linter", "PostToolUse · Edit|Write",
@@ -469,9 +468,12 @@ extension FlowsPageTests {
         var tree = FlowsPage.tree(of: flow)
         let planning = tree[0]
         let plan = try #require(Self.node("line/plan", in: tree))
+        // Collapsed until the user expands them, or a row under them is selected, as a line the Set
+        // field just moved into one.
+        #expect(!page.isExpanded(planning, in: "default"))
+        page.select(.line("plan-gate"))
         #expect(page.isExpanded(planning, in: "default"))
-        page.toggle(planning, in: "default")
-        page.toggle(plan, in: "default")
+        page.select(nil)
         #expect(!page.isExpanded(planning, in: "default"))
         #expect(!page.isExpanded(plan, in: "default"))
 
