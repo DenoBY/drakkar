@@ -217,6 +217,14 @@ private struct FlowTreeRow: View {
             }
             icon.padding(.trailing, FlowsSettingsMetrics.iconGap)
             words
+            // A set's count stands at the row's right edge, as a folder's in Review: next to the
+            // name it read as part of it.
+            if case .set = node.item {
+                Spacer(minLength: DesignTokens.Space.s8)
+                Text("\(node.children.count)")
+                    .font(fonts.monoSmall)
+                    .foregroundStyle(faded(isSelected ? Theme.Color.textBody : Theme.Color.textMuted).color)
+            }
         }
         .padding(.leading, leading)
         .padding(.trailing, FlowsSettingsMetrics.rowTrailing)
@@ -299,7 +307,7 @@ private struct FlowTreeRow: View {
 
     private var words: some View {
         VStack(alignment: .leading, spacing: FlowsSettingsMetrics.nameGap) {
-            // A space after the name, as the count follows it; the tag stands 6 further.
+            // The tag stands 6 after the name.
             HStack(spacing: DesignTokens.Space.s4) {
                 Text(node.name.isEmpty ? placeholderName : node.name)
                     .font(fonts.field)
@@ -307,11 +315,6 @@ private struct FlowTreeRow: View {
                     .foregroundStyle((node.name.isEmpty ? Theme.Color.textFaint : faded(Theme.Color.textBody)).color)
                     .lineLimit(1)
                     .truncationMode(.tail)
-                if case .set = node.item {
-                    Text("\(node.children.count)")
-                        .font(fonts.monoSmall)
-                        .foregroundStyle(faded(isSelected ? Theme.Color.textBody : Theme.Color.textMuted).color)
-                }
                 if let tag = node.tag {
                     Text(tag)
                         .font(fonts.font(DesignTokens.Text.monoTiny))
