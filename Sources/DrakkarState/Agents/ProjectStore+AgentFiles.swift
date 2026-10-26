@@ -224,6 +224,26 @@ extension ProjectStore {
         }
     }
 
+    /// Writes what the user chose for the agent files a merge of `copy` stops on, right before that merge:
+    /// each into the copy, with the base's version as the agreed one, so the carry after it takes the copy's.
+    ///
+    /// - Returns: The paths whose copy or base changed since the choice, with nothing written; none when
+    ///   every choice was written.
+    /// - Throws: `AgentFilesError`; `.notSynced` when the copy has no base.
+    func resolveAgentFilesForMerge(_ resolutions: [AgentFileResolution], of copy: WorkspaceModel)
+        async throws(AgentFilesError) -> [String]
+    {
+        guard !resolutions.isEmpty else { return [] }
+        guard let base = agentFilesBase(of: copy) else { throw .notSynced }
+        let changed = try await services.agentFiles.resolveForMerge(resolutions, copy: copy.path, base: base)
+        let written = Set(resolutions.map(\.path))
+        // Re-check after await: the copy may have been removed meanwhile.
+        if changed.isEmpty, copies.contains(where: { $0 === copy }) {
+            copy.agentFileConflicts.removeAll { written.contains($0.path) }
+        }
+        return changed
+    }
+
     /// The copy's and its base's agent-file changes since they last agreed, and the files a side could
     /// not read, for Review.
     package func agentFilesSummary(of copy: WorkspaceModel) async -> AgentFilesReading {

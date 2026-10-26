@@ -92,6 +92,9 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
     }
     /// Indentation inserted by ⇥ and kept by ↵.
     var indentUnit = "    "
+    /// Paints under the text, over the background and the caret line band, in the dirty rectangle given:
+    /// the strips of the Merge… editor's result.
+    var underlay: ((NSRect) -> Void)?
     /// The ⌘-hover link: an identifier with a definition, in the link colour, underlined, under
     /// the pointing hand.
     var definitionLink: NSRange? {
@@ -272,6 +275,7 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
             Theme.Color.surfaceChrome.nsColor.setFill()
             band.fill()
         }
+        underlay?(rect)
         Theme.Color.searchMatch.nsColor.setFill()
         for match in Self.ranges(matches, meeting: characterRange(in: rect)) where match != currentMatch {
             rects(for: match).forEach(fillMatch)

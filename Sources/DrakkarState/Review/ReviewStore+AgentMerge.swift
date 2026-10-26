@@ -222,13 +222,14 @@ extension ReviewStore {
         return tasks.total == 1 ? "a background \(noun)" : "\(tasks.total) background \(noun)s"
     }
 
-    /// The Review dialog open about `workspace`, `Merge` or `Delete`; `nil` when none is.
+    /// The Review dialog open about `workspace`, `Merge`, `Conflicts` or `Delete`; `nil` when none is.
     ///
     /// A merge under it would leave the dialog showing what is no longer so.
     func openDialogName(of workspace: WorkspaceModel) -> String? {
         switch dialog {
         case .merge(let facts) where facts.workspace === workspace: "Merge"
         case .conflict(let facts) where facts.workspace === workspace: "Merge"
+        case .conflicts(let facts) where facts.workspace === workspace: "Conflicts"
         case .delete(let facts) where facts.workspace === workspace: "Delete"
         default: nil
         }
@@ -251,6 +252,11 @@ extension ReviewStore {
         let facts: MergeFacts
         let uncommitted: [String]
         do {
+            // Before its uncommitted files: the agent told to commit them would commit the user's unfinished
+            // merge, and a rebase stopped there has no branch checked out.
+            if let stopped = try await project?.services.git.operationInProgress(in: workspace.path) {
+                return refuse(&report, Self.stoppedRefusal(of: workspace, stopped))
+            }
             guard let read = try await mergeFacts(of: workspace) else {
                 return refuse(&report, "\(workspace.name) has no branch checked out.")
             }
@@ -323,6 +329,13 @@ extension ReviewStore {
         let nested = project.inventory.map { project.nested(in: $0, of: workspace.path) } ?? []
         return try await project.services.git.status(in: workspace.path).excluding(nested: nested).changes
             .map(\.path).sorted()
+    }
+
+    /// Why `merge_workspace` leaves `workspace` alone while `stopped` waits there for the user.
+    static func stoppedRefusal(of workspace: WorkspaceModel, _ stopped: GitOperation) -> String {
+        let what = stopped.isMerge ? "A merge of \(stopped.incoming)" : "A rebase onto \(stopped.incoming)"
+        return "\(what) is stopped halfway in \(workspace.name): the user finishes or aborts it in Review. "
+            + "Try again once it is done."
     }
 
     /// Returns why an agent's merge does not run: a parent with uncommitted changes, uncommitted changes

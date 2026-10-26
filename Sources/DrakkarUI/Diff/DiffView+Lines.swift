@@ -488,7 +488,17 @@ extension DiffView {
         }
         if !pickedBlocks().isEmpty {
             entries.append(.divider)
-            entries.append(menuItem("Rollback this change", .rollback, key: "⌥⌘Z") { $0.rollBackPicked() })
+            entries.append(
+                menuItem(
+                    "Rollback this change",
+                    .rollback,
+                    key: "⌥⌘Z",
+                    hint: rollbackRefusal,
+                    isEnabled: rollbackRefusal == nil
+                ) {
+                    $0.rollBackPicked()
+                }
+            )
         }
         entries.append(.divider)
         entries.append(menuItem("Clear selection", .close, key: "Esc") { $0.clearSelection() })
@@ -502,9 +512,12 @@ extension DiffView {
         _ icon: Icon,
         key: String,
         hint: String? = nil,
+        isEnabled: Bool = true,
         action: @escaping (DiffView) -> Void
     ) -> MenuEntry {
-        .item(MenuItem(title, icon: icon, key: key, hint: hint) { [weak self] in self.map(action) })
+        var item = MenuItem(title, icon: icon, key: key, hint: hint) { [weak self] in self.map(action) }
+        item.isEnabled = isEnabled
+        return .item(item)
     }
 
     /// Under the last picked row, a little into the code.

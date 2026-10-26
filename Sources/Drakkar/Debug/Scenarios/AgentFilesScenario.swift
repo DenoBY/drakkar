@@ -682,8 +682,9 @@ enum AgentFilesScenario {
             _ = try s.ui.label(lead, in: window, inside: dialog)
             _ = try s.ui.label("synced file", in: window, inside: dialog)
             let note =
-                "Drakkar writes \(main)'s lines into the synced files between conflict markers for ✻ claude to settle. "
-                + "You check them in Review, then Merge into \(main) goes through cleanly."
+                "Ask ✻ claude: Drakkar writes \(main)’s lines into the synced files between conflict markers for it "
+                + "to settle. Resolve myself: Drakkar opens Conflicts, file by file. Either way \(main) stays "
+                + "untouched until Merge into \(main)."
             _ = try s.ui.label(note, in: window, inside: dialog)
             let ask = try s.ui.button("Ask ✻ claude to resolve", in: window, inside: dialog)
             try s.check(ask.isEnabled, "Ask claude to resolve enabled", got: "disabled")

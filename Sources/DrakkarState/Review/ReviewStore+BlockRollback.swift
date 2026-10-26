@@ -16,6 +16,16 @@ extension ReviewStore {
         return selection.file.kind == .modified || selection.file.kind == .renamed
     }
 
+    /// Why the blocks of the shown file do not roll back although ``rollsBackBlocks``, `nil` when they do:
+    /// the file is still in conflict in a merge or rebase stopped in the target.
+    ///
+    /// git gives such a file's diff in the combined form, which the rollback does not read.
+    package var blockRollbackRefusal: String? {
+        guard let target, let path = selection?.file.path else { return nil }
+        let stopped = target.isMain ? project?.inProgress : target.stoppedOperation
+        return stopped?.unmergedPaths.contains(path) == true ? "Resolve the conflict first" : nil
+    }
+
     /// What notices say a block went back to.
     private static let head = "HEAD"
 
@@ -26,7 +36,8 @@ extension ReviewStore {
     /// commit that changed the lines the diff started from, leaves it alone and the diff reloads.
     /// - Parameter blocks: Blocks of the shown file's diff.
     package func rollBack(_ blocks: [ChangeBlock]) async {
-        guard let workspace = target, let selection, rollsBackBlocks, !blocks.isEmpty, !isRunning,
+        guard let workspace = target, let selection, rollsBackBlocks, blockRollbackRefusal == nil, !blocks.isEmpty,
+            !isRunning,
             let rollBackBlocks = services?.rollBackBlocks, let lines = selection.newFileLines,
             let head = targetFacts?.status.head
         else { return }

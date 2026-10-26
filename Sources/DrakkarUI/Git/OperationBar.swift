@@ -19,20 +19,33 @@ private enum OperationMetrics {
 }
 
 /// The yellow bar of a merge or rebase stopped halfway: what goes on, Abort, Skip (a rebase only) and
-/// Continue.
+/// Continue; over Review, Abort and Resolve… alone.
 ///
 /// The Commit window shows it above its files, the Git log under its header; Continue stays grey while
-/// a file still holds conflict markers, Skip while there is no commit to leave out.
+/// a file still holds conflict markers, Skip while there is no commit to leave out. Review shows it over a
+/// workspace's files while a merge or rebase of its target waits there, Resolve… opening Conflicts.
 final class OperationBar: Surface {
+    /// What the bar's last button does.
+    enum Finish {
+        /// Continue: the stop is finished here.
+        case proceed
+        /// Resolve…: the files are resolved elsewhere, and Skip is theirs too.
+        case resolve
+    }
+
     var onAbort: (() -> Void)?
     var onSkip: (() -> Void)?
+    /// Continue, or Resolve… of a bar that resolves.
     var onContinue: (() -> Void)?
+    private let finish: Finish
     private let message = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textPrimary).wraps()
     private let abort = ChromeButton("Abort merge", style: .outline)
     private let skip = ChromeButton("Skip", style: .outline)
-    private let proceed = ChromeButton("Continue", style: .outline)
+    private let proceed: ChromeButton
 
-    init() {
+    init(_ finish: Finish = .proceed) {
+        self.finish = finish
+        proceed = ChromeButton(finish == .resolve ? "Resolve…" : "Continue", style: .outline)
         super.init(background: Theme.Color.promptFill)
         dividers = [.bottom]
         dividerColor = Theme.Color.promptBorder
@@ -83,11 +96,17 @@ final class OperationBar: Surface {
         abort.toolTip = OperationText.abortHint(operation)
         abort.isEnabled = !isBusy
         // Skip needs no resolved conflict: the commit it leaves out takes its conflicts with it.
-        skip.isHidden = operation.isMerge
+        skip.isHidden = operation.isMerge || finish == .resolve
         skip.isEnabled = !isBusy && operation.canSkip
         skip.toolTip = OperationText.skipHint(operation)
-        proceed.isEnabled = !isBusy && !operation.hasConflicts
-        proceed.toolTip = OperationText.continueHint(operation)
+        switch finish {
+        case .proceed:
+            proceed.isEnabled = !isBusy && !operation.hasConflicts
+            proceed.toolTip = OperationText.continueHint(operation)
+        case .resolve:
+            proceed.isEnabled = !isBusy
+            proceed.toolTip = OperationText.resolveBarHint(operation)
+        }
         needsLayout = true
     }
 

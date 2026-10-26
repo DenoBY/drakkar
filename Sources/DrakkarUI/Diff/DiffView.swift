@@ -166,6 +166,12 @@ package final class DiffView: NSView {
         didSet { if rollsBackBlocks != oldValue { updateRollbackHover() } }
     }
 
+    /// Why the blocks do not roll back now although ``rollsBackBlocks``, such as a file still in conflict:
+    /// no ↶, and Rollback this change stays in the menu, off, with this as its tooltip.
+    package var rollbackRefusal: String? {
+        didSet { if rollbackRefusal != oldValue { updateRollbackHover() } }
+    }
+
     /// Counts documents shown, so colours highlighted for an earlier one are dropped.
     package private(set) var documentGeneration = 0
 

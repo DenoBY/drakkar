@@ -339,6 +339,12 @@ package final class WorkspaceModel: Identifiable {
     package internal(set) var agentFilesElsewhere = false
     /// Agent files a carry could not write because both sides changed them, as the last check found.
     package internal(set) var agentFileConflicts: [AgentFileConflict] = []
+    /// The merge or rebase stopped halfway in the workspace, as its last count read it; `nil` when none is,
+    /// and for any copy other than a workspace.
+    ///
+    /// The sidebar row says it in yellow (``ProjectStore/note(for:)``), Merge, Push and pull request wait for
+    /// it (``mergeBlock``); the agent's status (``ProjectStore/status(of:)``) does not change for it.
+    package internal(set) var stoppedOperation: GitOperation?
     /// Counts the git reads of the copy that a change on disk or a git action asked for.
     ///
     /// Review reads its changes again when it moves: a new file, a commit or an edit that leaves the
@@ -365,7 +371,10 @@ package final class WorkspaceModel: Identifiable {
     }
 
     private var branchTitle: String? {
-        guard kind == .workspace, let branch, let slash = branch.firstIndex(of: "/") else { return nil }
+        // A rebase stopped in it detaches HEAD: the name stays the branch it replays.
+        guard kind == .workspace, let branch = workingBranch, let slash = branch.firstIndex(of: "/") else {
+            return nil
+        }
         let title = branch[branch.index(after: slash)...]
         return title.isEmpty ? nil : String(title)
     }
@@ -489,6 +498,17 @@ package final class WorkspaceModel: Identifiable {
 
     func update(uncommitted: Int?) {
         if uncommittedCount != uncommitted { uncommittedCount = uncommitted }
+    }
+
+    func update(operation: GitOperation?) {
+        if stoppedOperation != operation { stoppedOperation = operation }
+    }
+
+    /// The branch the workspace works on: the one checked out, or while a rebase stopped in it the one
+    /// that rebase replays, which git has no longer checked out.
+    package var workingBranch: String? {
+        guard branch == nil, let stopped = stoppedOperation, !stopped.isMerge else { return branch }
+        return stopped.branch
     }
 
     func update(uniqueCommits: Int?) {

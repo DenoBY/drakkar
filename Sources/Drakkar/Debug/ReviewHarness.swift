@@ -30,7 +30,14 @@ import os
 /// deleted, its unmerged branch kept: the notice), copyreview (the agent copy reviewed against its parent),
 /// wsmenu (the context menu of a workspace without commits),
 /// external (an external worktree reviewed against main), pushname (Push branch of the unnamed ws-5),
-/// prname (Create PR of ws-5), prtaken (the same with its proposed name already on origin). Git runs for real (a bare `origin` sits next to the project); claude is a
+/// prname (Create PR of ws-5), prtaken (the same with its proposed name already on origin); the Merge… editor on a
+/// sample file with five changes, two of them conflicts: merge-editor, merge-editor-all (after »« All, unchanged
+/// lines unfolded), merge-editor-ask (after »« All, the question Apply asks); resolving a conflict yourself, on
+/// daemon/conn.py, daemon/helper.py (deleted on main) and a binary assets/Drakkar.icns: resolve (Can't merge
+/// cleanly with Resolve myself), conflicts (Conflicts on the merge of main into fix-reattach), conflicts-rebase (on
+/// the rebase onto main), conflicts-done (every file resolved); Conflicts closed halfway: stopped (the bar over
+/// Review and a grey Merge), stopped-rebase (the same for a rebase), stopped-menu (the menu of Merge),
+/// stopped-sidebar (the workspace's yellow row in the Workspaces sidebar). Git runs for real (a bare `origin` sits next to the project); claude is a
 /// stand-in script, `gh` a fake that `DRAKKAR_GH` (ready, signedout, missing) sets up.
 @MainActor
 final class ReviewHarness {
@@ -278,9 +285,9 @@ final class ReviewHarness {
             await settle(0.4)
             press { $0.title == "Squash" }
             press { $0.title == "Delete workspace after merge" }
-        case "conflict":
-            await reviewStore.beginMerge(fix)
-            await reviewStore.runMerge(.mergeCommit, deleteAfter: false)
+        case "conflict", "resolve", "conflicts", "conflicts-rebase", "conflicts-done", "stopped", "stopped-rebase",
+            "stopped-menu", "stopped-sidebar":
+            await resolveMyself(state, store: reviewStore, fix: fix, project: project)
         case "merged", "mergeddeleted":
             guard let docs = workspace("docs-update", in: project) else { return true }
             await reviewStore.beginMerge(docs)
@@ -313,9 +320,74 @@ final class ReviewHarness {
             await firstPush(state, store: reviewStore, project: project)
         default:
             return reviewCopy(state, store: reviewStore, project: project) || runNavigation(state, store: reviewStore)
+                || showMergeEditor(state)
         }
         return true
     }
+
+    /// The conflict states: Can't merge cleanly, with Resolve myself once main has no changes of its own;
+    /// Conflicts on the merge of main into fix-reattach, on the rebase onto main, and with every file resolved;
+    /// the `stopped` states, Conflicts closed halfway.
+    private func resolveMyself(
+        _ state: String,
+        store reviewStore: ReviewStore,
+        fix: WorkspaceModel,
+        project: ProjectStore
+    ) async {
+        guard !state.hasPrefix("stopped") else {
+            await leaveStopped(state, store: reviewStore, fix: fix, project: project)
+            return
+        }
+        await reviewStore.beginMerge(fix)
+        await reviewStore.runMerge(state == "conflicts-rebase" ? .rebase : .mergeCommit, deleteAfter: false)
+        guard state != "conflict", state != "resolve" else { return }
+        // Its claude waits for a permission here: going on anyway, as after the question.
+        await reviewStore.resolveMyself(anyway: true)
+        guard state == "conflicts-done" else { return }
+        await reviewStore.acceptConflicts(.incoming, paths: ["daemon/helper.py"])
+        await reviewStore.acceptConflicts(.branch, paths: ["assets/Drakkar.icns"])
+        await reviewStore.openMergeEditor("daemon/conn.py")
+        guard case .conflicts(let facts) = reviewStore.dialog, let input = facts.editor else { return }
+        await reviewStore.applyMerge(input.left.joined(separator: "\n"))
+    }
+
+    /// The states of a workspace left with a merge or rebase stopped halfway: Conflicts closed, Review with the
+    /// bar and a grey Merge (`stopped`, `stopped-rebase`), the menu of its Merge (`stopped-menu`), its yellow row
+    /// in the Workspaces sidebar (`stopped-sidebar`).
+    private func leaveStopped(
+        _ state: String,
+        store reviewStore: ReviewStore,
+        fix: WorkspaceModel,
+        project: ProjectStore
+    ) async {
+        await reviewStore.beginMerge(fix)
+        await reviewStore.runMerge(state == "stopped-rebase" ? .rebase : .mergeCommit, deleteAfter: false)
+        await reviewStore.resolveMyself(anyway: true)
+        await reviewStore.acceptConflicts(.incoming, paths: ["daemon/helper.py"])
+        reviewStore.closeDialog()
+        await settle(0.4)
+        switch state {
+        case "stopped-menu": pressSplitMore()
+        case "stopped-sidebar": project.show(.workspaces)
+        default: break
+        }
+    }
+
+    /// The `merge-editor` states: the Merge… editor over the window, on a sample file; false for any other state.
+    private func showMergeEditor(_ state: String) -> Bool {
+        guard let presses = Self.mergeEditorPresses[state] else { return false }
+        if let window = NSApp.windows.first(where: { $0.windowController is ProjectWindowController }) {
+            MergeEditorSample.show(in: window, pressing: presses)
+        }
+        return true
+    }
+
+    /// The buttons each Merge… editor state presses after opening it.
+    private static let mergeEditorPresses: [String: [String]] = [
+        "merge-editor": [],
+        "merge-editor-all": ["»« All", "Expand unchanged"],
+        "merge-editor-ask": ["»« All", "Apply"],
+    ]
 
     /// Reviews the agent's copy with work or the external worktree; false for any other state.
     private func reviewCopy(_ state: String, store reviewStore: ReviewStore, project: ProjectStore) -> Bool {
@@ -471,8 +543,10 @@ final class ReviewHarness {
             send(.sessionStart)
             send(.userPromptSubmit)
             switch name {
-            case "fix-reattach": send(.permissionRequest, tool: "Bash: python3 -m pytest")
-            case "docs-update": send(.stop)
+            // A rebase is refused while the workspace's agent works: its turn has ended for conflicts-rebase.
+            case "fix-reattach" where state != "conflicts-rebase" && state != "stopped-rebase":
+                send(.permissionRequest, tool: "Bash: python3 -m pytest")
+            case "fix-reattach", "docs-update": send(.stop)
             default: break
             }
         }
@@ -592,6 +666,8 @@ final class ReviewHarness {
     /// Builds `$DEMO/drakkar` with an `origin`, three workspaces and uncommitted changes in main.
     private static let script = #"""
         set -e
+        RESOLVE=0
+        case "$STATE" in resolve|conflicts*|stopped*) RESOLVE=1;; esac
         # Only a folder this script made, or an empty one: DRAKKAR_DEMO_ROOT may name a real repository.
         if [ -n "$(ls -A "$DEMO" 2>/dev/null)" ] && [ ! -e "$DEMO/.drakkar-harness" ]; then
           echo "Not a harness folder, left as is: $DEMO" >&2; exit 1
@@ -644,6 +720,7 @@ final class ReviewHarness {
           done
           printf '<?php\n\nclass Kernel\n{\n}\n' > app/Http/Kernel.php
         fi
+        if [ $RESOLVE = 1 ]; then mkdir -p assets; printf 'icns\x00\x01\x02base' > assets/Drakkar.icns; fi
         git add -A; git commit -qm 'Initial daemon'
         git remote add origin "$DEMO/origin.git"; git push -q -u origin main; git remote set-head origin main
         for ws in fix-reattach ring-buffer docs-update; do
@@ -669,6 +746,10 @@ final class ReviewHarness {
         s = s.replace("    def attach(self, session_id: str) -> Session:\n", "    def attach(self, session_id: str) -> Session:\n        if session_id in self._attached:\n            return self._attached[session_id]\n")
         open(p, 'w').write(s)
         EOF
+        if [ $RESOLVE = 1 ]; then
+          printf 'def helper():\n    return 3\n' > daemon/helper.py
+          printf 'icns\x00\x01\x02reattach' > assets/Drakkar.icns
+        fi
         git commit -qam 'fix(conn): reattach to live sessions after ssh drop'
         printf '\n\ndef test_reattach_returns_same_session():\n    c = Connection("h")\n    assert c.attach("s") is c.attach("s")\n' >> tests/test_daemon.py
         printf 'from daemon.conn import Connection\n' > daemon/session.py
@@ -676,7 +757,7 @@ final class ReviewHarness {
         if [ "$STATE" = mergemany ] || [ "$STATE" = mergemanyall ]; then
           for i in {1..38}; do git commit -q --allow-empty -m "Reattach step $i: keep the session after a drop"; done
         fi
-        echo 'print("scratch")' > scratch.py
+        if [ $RESOLVE = 0 ]; then echo 'print("scratch")' > scratch.py; fi
         cd ../ring-buffer
         { for i in {1..62}; do echo "# ring buffer line $i"; done } > daemon/ring_buffer.py
         git add -A; git commit -qm 'feat(daemon): ring buffer for pane output'
@@ -687,6 +768,10 @@ final class ReviewHarness {
         git commit -qam 'docs: plan for remote workspaces'
         cd ../..
         sed -i '' 's/        self._proc = None/        self._proc: subprocess.Popen | None = None/' daemon/conn.py
+        if [ $RESOLVE = 1 ]; then
+          rm daemon/helper.py
+          printf 'icns\x00\x01\x02main' > assets/Drakkar.icns
+        fi
         git commit -qam 'conn: type the helper process'
         if [ "$STATE" = deletecopy ] || [ "$STATE" = deletebusy ] || [ "$STATE" = copyreview ]; then
           ( cd .worktrees/fix-reattach
@@ -698,7 +783,7 @@ final class ReviewHarness {
             echo 'draft' > notes.txt
             if [ "$STATE" = deletebusy ]; then nohup sleep 120 >/dev/null 2>&1 & echo $! > "$DEMO/busy.pid"; fi )
         fi
-        if [ "$STATE" != empty ]; then
+        if [ "$STATE" != empty ] && [ $RESOLVE = 0 ]; then
           printf 'class Session:\n    pass\n' > daemon/session.py
           printf 'def helper():\n    return 2\n' > daemon/helper.py
           echo 'VERSION = 1' > daemon/__init__.py

@@ -7,12 +7,16 @@ import Foundation
 /// A merge stopped on a conflict: `main · merging` in the title bar, the yellow bar in the Git log with Continue grey while the conflict
 /// stays; Abort merge asks and puts main back; a second merge resolved and staged goes on with Continue.
 ///
+/// A third one opens Merge… from the bar over the file in Files, where Cancel writes nothing, and from Resolve… in
+/// Commit, where » and Apply resolve and stage the file and Continue commits the merge.
+///
 /// Drakkar starts no merge that conflicts (Merge and Update project stop before), so git starts it.
 enum MergeInProgressScenario {
     static let file = "README.md"
     static let conflicted = "Merge of topic in progress · 1 file with conflicts"
     static let resolved = "Merge of topic in progress · conflicts resolved"
     static let staged = "Merge of topic in progress"
+    static let hotfix = "# shop from hotfix\n"
 
     static let scenario = Scenario(
         block: .git,
@@ -28,11 +32,27 @@ enum MergeInProgressScenario {
             "Sources/DrakkarState/Git/GitLogStore.swift",
             "Sources/DrakkarState/Git/GitScreenServices.swift",
             "Sources/DrakkarState/Project/ProjectStore+GitOperation.swift",
+            "Sources/DrakkarUI/Git/CommitDialog.swift",
+            "Sources/DrakkarUI/Review/CheckTree.swift",
+            "Sources/DrakkarUI/Files/ConflictBars.swift",
+            "Sources/DrakkarUI/Files/FilesWorkArea.swift",
+            "Sources/DrakkarUI/Files/MergeEditor.swift",
+            "Sources/DrakkarUI/Files/MergeEditorLayout.swift",
+            "Sources/DrakkarState/Files/FilesStore+Conflicts.swift",
+            "Sources/DrakkarState/Files/ConflictMerge.swift",
+            "Sources/DrakkarState/Files/MergeEditorModel.swift",
+            "Sources/DrakkarState/Git/CommitStore.swift",
         ),
-        summary: "A merge stopped on a conflict: main · merging, the bar, Abort merge; then resolved and Continue"
+        summary:
+            "A merge stopped on a conflict: main · merging, the bar, Abort merge; then resolved and Continue; "
+            + "Merge… over the file in Files, Cancel writes nothing; Resolve… in Commit opens Merge…, », Apply "
+            + "stages the file, Continue commits the merge"
     ) { s in
-        let repo = try await s.prepare("Make shop with branches main and topic that change one line apart") {
+        let repo = try await s.prepare("Make shop with branches main, topic and hotfix that change one line apart") {
             let repo = try await s.disk.makeGitRepository("shop")
+            try await s.disk.git(["switch", "-q", "-c", "hotfix"], in: repo)
+            try await s.disk.commit("Hotfix title", writing: [file: hotfix], in: repo)
+            try await s.disk.git(["switch", "-q", "main"], in: repo)
             try await s.disk.git(["switch", "-q", "-c", "topic"], in: repo)
             try await s.disk.commit("Topic title", writing: [file: "# shop from topic\n"], in: repo)
             try await s.disk.git(["switch", "-q", "main"], in: repo)
@@ -139,6 +159,147 @@ enum MergeInProgressScenario {
             try ScenarioCheckFailure.requireEqual(try s.ui.titleBranch(in: window).text, "main", "the title bar")
         }
         await s.shot("merged", of: window)
+        try await mergeInFiles(repo: repo, window: window, project: project, s: s)
+        try await mergeInCommit(repo: repo, window: window, s: s)
+    }
+
+    static let mergedText = "# shop from main and topic\n"
+    static let hotfixBar = "Merge of hotfix in progress · 1 file with conflicts"
+
+    /// A third merge stops on the file: Files shows the bar over it, whose Merge… opens the editor; Cancel
+    /// closes it and writes nothing.
+    private static func mergeInFiles(repo: URL, window: NSWindow, project: ProjectStore, s: ScenarioContext)
+        async throws
+    {
+        try await s.prepare("Start git merge hotfix; it stops on \(file)") {
+            try await s.disk.stopOnConflict(["merge", "hotfix"], leaving: "MERGE_HEAD", in: repo)
+        }
+        try await s.step("Press ⌘4 (Files)") {
+            try s.user.press("4", .command, in: window)
+        } expect: {
+            try s.check(project.mode == .files, "the Files mode", got: "\(project.mode)")
+            _ = try treeRow(file, in: window, s: s)
+        }
+        let files = try s.ui.files(of: project)
+        try await s.step("Click \(file) in the tree") {
+            try s.user.press(try treeRow(file, in: window, s: s))
+        } expect: {
+            let active = try s.found(files.active, "a file open in the editor")
+            try ScenarioCheckFailure.requireEqual(active.path, file, "the open file")
+            let editor = try s.ui.editorText(in: window)
+            try s.check(ConflictMarkers.wholeConflict(in: editor.string), "conflict markers", got: editor.string)
+            _ = try s.ui.button("Merge…", in: window)
+        }
+        await s.shot("files-conflict-bar", of: window)
+
+        try await s.step("Click Merge… over the file", within: .seconds(30)) {
+            try s.user.press(try s.ui.button("Merge…", in: window))
+        } expect: {
+            let editor = try s.ui.requireDialog("Merge \(file)", in: window)
+            _ = try s.ui.label("1 change · 1 conflict", in: window, inside: editor)
+        }
+        await s.shot("files-merge-editor", of: window)
+
+        try await s.step("Click Cancel") {
+            let editor = try s.ui.requireDialog("Merge \(file)", in: window)
+            try s.user.press(try s.ui.button("Cancel", in: window, inside: editor))
+        } expect: {
+            try s.check(s.ui.dialog("Merge \(file)", in: window) == nil, "Merge… closed", got: "still open")
+            let text = try s.disk.read(file, in: repo)
+            try s.check(ConflictMarkers.wholeConflict(in: text), "\(file) left with its markers", got: text)
+            let unmerged = try await s.disk.git(["diff", "--name-only", "--diff-filter=U"], in: repo)
+            try ScenarioCheckFailure.requireEqual(unmerged, file, "the files git still waits on")
+        }
+    }
+
+    /// Resolve… of the file in Commit opens Merge… over the window; » takes main's line, Apply writes and
+    /// stages the file, and Continue of the bar commits the merge.
+    private static func mergeInCommit(repo: URL, window: NSWindow, s: ScenarioContext) async throws {
+        let before = try await s.disk.hash(in: repo)
+        try await s.step("Press ⌘K (Commit…)") {
+            try s.user.press("k", .command, in: window)
+        } expect: {
+            let dialog = try s.ui.requireDialog("Commit to", in: window)
+            _ = try bar(hotfixBar, in: dialog, s: s)
+            _ = try s.ui.label("Resolve…", in: window, inside: dialog)
+        }
+
+        var take: NSView?
+        try await s.step("Click Resolve… of \(file)", within: .seconds(30)) {
+            let dialog = try s.ui.requireDialog("Commit to", in: window)
+            let resolve = try s.ui.label("Resolve…", in: window, inside: dialog)
+            try UIProbe.requireWhole(resolve, "Resolve…")
+            try s.user.click(
+                at: resolve.convert(NSPoint(x: resolve.bounds.midX, y: resolve.bounds.midY), to: nil),
+                in: window
+            )
+        } expect: {
+            let editor = try s.ui.requireDialog("Merge \(file)", in: window)
+            _ = try s.ui.label("1 change · 1 conflict", in: window, inside: editor)
+            // The gutters are laid out on the next pass after the editor shows.
+            let takes = UIProbe.subtree(editor).filter { view in
+                view is NSControl && UIProbe.isOnScreen(view) && view.accessibilityLabel() == "Accept into Result"
+            }
+            try s.check(takes.count == 2, "» and « of the conflict laid out", got: "\(takes.count) of them")
+            take = takes.min { $0.convert($0.bounds, to: nil).minX < $1.convert($1.bounds, to: nil).minX }
+        }
+        await s.shot("commit-merge-editor", of: window)
+
+        try await s.step("Click » of the conflict") {
+            try s.user.press(try s.found(take, "» of the conflict"))
+        } expect: {
+            let editor = try s.ui.requireDialog("Merge \(file)", in: window)
+            _ = try s.ui.label("All changes resolved", in: window, inside: editor)
+        }
+
+        try await s.step("Click Apply", within: .seconds(30)) {
+            let editor = try s.ui.requireDialog("Merge \(file)", in: window)
+            try s.user.press(try s.ui.button("Apply", in: window, inside: editor))
+        } expect: {
+            try s.check(s.ui.dialog("Merge \(file)", in: window) == nil, "Merge… closed", got: "still open")
+            try ScenarioCheckFailure.requireEqual(try s.disk.read(file, in: repo), mergedText, "the resolved \(file)")
+            let unmerged = try await s.disk.git(["diff", "--name-only", "--diff-filter=U"], in: repo)
+            try ScenarioCheckFailure.requireEqual(unmerged, "", "the files git still waits on")
+            // Staged as resolved: one entry at stage 0, main's own text, so nothing differs from HEAD.
+            let index = try await s.disk.git(["ls-files", "--stage", "--", file], in: repo)
+            try s.check(index.hasSuffix(" 0\t\(file)"), "\(file) staged as resolved", got: index)
+            let dialog = try s.ui.requireDialog("Commit to", in: window)
+            let shown = try bar("Merge of hotfix in progress", in: dialog, s: s)
+            let proceed = try s.ui.button("Continue", in: window, inside: shown)
+            try s.check(proceed.isEnabled, "Continue enabled", got: "grey")
+        }
+
+        try await s.step("Click Continue", within: .seconds(30)) {
+            let dialog = try s.ui.requireDialog("Commit to", in: window)
+            let shown = try bar("Merge of hotfix in progress", in: dialog, s: s)
+            try s.user.press(try s.ui.button("Continue", in: window, inside: shown))
+        } expect: {
+            try s.check(!(try await s.disk.hasGitPath("MERGE_HEAD", in: repo)), "no MERGE_HEAD", got: "still there")
+            let parents = try await s.disk.parents(in: repo)
+            let hotfixHead = try await s.disk.hash(of: "hotfix", in: repo)
+            try s.check(
+                parents == [before, hotfixHead],
+                "a merge commit of main and hotfix",
+                got: "HEAD with parents \(parents.map { String($0.prefix(7)) })"
+            )
+            try ScenarioCheckFailure.requireEqual(try s.disk.read(file, in: repo), mergedText, "the merged \(file)")
+        }
+        await s.shot("commit-merged", of: window)
+    }
+
+    /// The tree row of `name`, whatever status follows its name.
+    private static func treeRow(_ name: String, in window: NSWindow, s: ScenarioContext) throws -> NSView {
+        let rows = s.ui.treeRows(in: window)
+        let row = rows.first { $0.accessibilityLabel()?.hasPrefix(name) == true }
+        return try s.found(row, "a tree row \(name)", got: s.ui.treeRowNames(in: window).joined(separator: " | "))
+    }
+
+    /// The operation bar inside `dialog` that reads `text`.
+    private static func bar(_ text: String, in dialog: NSView, s: ScenarioContext) throws -> NSView {
+        let labels = UIProbe.subtree(dialog).compactMap { $0 as? NSTextField }.filter(UIProbe.isOnScreen)
+        let label = labels.first { $0.stringValue == text }
+        let leads = labels.map(\.stringValue).filter { $0.hasPrefix("Merge of") }
+        return try s.found(label?.superview, "the bar “\(text)” in the window", got: leads.joined(separator: " | "))
     }
 
     /// Fails unless the bar reads `text`, its Abort merge enabled and Continue as `continueEnabled`.

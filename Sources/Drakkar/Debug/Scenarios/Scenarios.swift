@@ -47,6 +47,7 @@ enum Scenarios {
         ("new-workspace-links", NewWorkspaceLinksScenario.scenario),
         ("merged-child-agent-files", MergedChildScenario.scenario),
         ("merge-safety", MergeSafetyScenario.scenario),
+        ("resolve-myself", ResolveMyselfScenario.scenario),
     ])
 
     /// Code every scenario goes through: a change here runs them all on `--changed`.

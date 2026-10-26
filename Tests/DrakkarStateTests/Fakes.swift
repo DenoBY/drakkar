@@ -44,6 +44,15 @@ struct FakeRepository: Sendable {
     var operationCalls: [String] = []
     /// What `changesSinceStop` answers.
     var changesSinceStop: [String] = []
+    /// What a merge or rebase started in a folder stops on; `nil` when it goes through.
+    var operationAfterStart: GitOperation?
+    /// What each unmerged file's sides did, by path; both modified for a path not set.
+    var unmergedFiles: [String: UnmergedFile] = [:]
+    /// The contents `resolve` wrote, by path.
+    var resolvedContents: [String: Data] = [:]
+    /// The work tree's files as `workTreeContents` reads them, by path; `resolve` writes only over the bytes
+    /// the caller read.
+    var workTree: [String: Data] = [:]
 }
 
 /// Git that answers from a ``FakeRepository``; workspaces live in `<root>/.worktrees`.
@@ -208,6 +217,70 @@ final class FakeGit: GitClient, Sendable {
             }
             state.operation = state.operationAfterSkip
             return state.operation
+        }
+    }
+
+    func startMerge(_ target: String, in repository: URL) async throws -> OperationStart {
+        try start("merge \(target)")
+    }
+
+    func startRebase(onto target: String, in repository: URL) async throws -> OperationStart {
+        try start("rebase \(target)")
+    }
+
+    private func start(_ call: String) throws -> OperationStart {
+        try repository.withLock { state throws(GitError) in
+            state.operationCalls.append(call)
+            if let current = state.operation {
+                throw current.isMerge ? GitError.mergeInProgress : GitError.rebaseInProgress
+            }
+            state.operation = state.operationAfterStart
+            return state.operation.map(OperationStart.stopped) ?? .finished
+        }
+    }
+
+    func unmergedFiles(of operation: GitOperation, in repository: URL) async throws -> [UnmergedFile] {
+        self.repository.withLock { state in
+            (state.operation?.unmergedPaths ?? []).map {
+                state.unmergedFiles[$0] ?? UnmergedFile(path: $0, branch: .modified, incoming: .modified)
+            }
+        }
+    }
+
+    func accept(_ side: ConflictSide, paths: [String], of operation: GitOperation, in repository: URL) async throws {
+        try resolving(paths, of: operation, call: "accept \(side) \(paths.joined(separator: ","))")
+    }
+
+    func workTreeContents(_ path: String, in repository: URL) async -> Data? {
+        self.repository.withLock { $0.workTree[path.hasPrefix("./") ? String(path.dropFirst(2)) : path] }
+    }
+
+    func resolve(
+        _ path: String,
+        with contents: Data,
+        replacing onDisk: Data?,
+        of operation: GitOperation,
+        in repository: URL
+    ) async throws {
+        if self.repository.withLock({ $0.workTree[path] }) != onDisk { throw GitError.changedOnDisk(path: path) }
+        try resolving([path], of: operation, call: "resolve \(path)")
+        self.repository.withLock {
+            $0.resolvedContents[path] = contents
+            $0.workTree[path] = contents
+        }
+    }
+
+    /// Takes `paths` out of the stop's unmerged ones, as resolving them does.
+    private func resolving(_ paths: [String], of operation: GitOperation, call: String) throws {
+        try repository.withLock { state throws(GitError) in
+            state.operationCalls.append(call)
+            guard var current = state.operation, current.isSameStop(as: operation) else {
+                throw GitError.operationChanged(isMerge: operation.isMerge)
+            }
+            current.unmergedPaths.removeAll(where: paths.contains)
+            current.conflictedPaths.removeAll(where: paths.contains)
+            current.terminalPaths.removeAll(where: paths.contains)
+            state.operation = current
         }
     }
 

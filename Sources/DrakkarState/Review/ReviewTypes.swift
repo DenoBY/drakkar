@@ -494,6 +494,15 @@ package struct ConflictFacts {
     package var withUncommittedChanges: Bool
     /// The folder the merge ran in: the main checkout or the parent workspace.
     package var folder: URL
+    /// The way the Merge dialog chose; Resolve myself rebases for Rebase and merges otherwise.
+    package var way = MergeWay.mergeCommit
+    /// Delete workspace after merge, as the Merge dialog left it.
+    package var deleteAfter = false
+    /// The Merge dialog's messages, which the merge after Resolve myself keeps.
+    var message = ""
+    var squashMessage = ""
+    /// What Resolve myself asks before it starts, `nil` while it asks nothing.
+    package var resolveFirst: ResolveFirst?
 }
 
 /// The agent-file edits a Delete loses with one worktree, not carried to its base: git holds none of
@@ -817,6 +826,8 @@ package nonisolated enum PushNameCheck: Sendable, Hashable {
 package enum ReviewDialog {
     case merge(MergeFacts)
     case conflict(ConflictFacts)
+    /// The files a merge or rebase of the target into the workspace stopped on, resolved one by one.
+    case conflicts(ConflictsFacts)
     case delete(DeleteFacts)
     case rollback(RollbackFacts)
     case trash(TrashFacts)

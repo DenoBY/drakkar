@@ -61,6 +61,13 @@ package enum OperationText {
         "Puts \(branch(operation)) back as before the \(operation.isMerge ? "merge" : "rebase")"
     }
 
+    /// The tooltip of Resolve… on the bar over Review: where the files are resolved.
+    package static func resolveBarHint(_ operation: GitOperation) -> String {
+        operation.isMerge
+            ? "Opens Conflicts: accept a side or merge each file, then commit and merge"
+            : "Opens Conflicts: accept a side or merge each file of this commit, then continue"
+    }
+
     /// The tooltip of Continue: what is left to resolve; `nil` when nothing is.
     package static func continueHint(_ operation: GitOperation) -> String? {
         let conflicts = operation.conflictedPaths.count
@@ -155,7 +162,7 @@ package enum OperationText {
         return parts.joined(separator: " ")
     }
 
-    // MARK: - Compare HEAD | incoming
+    // MARK: - A file in conflict
 
     /// The bar over a file with conflict markers: `Rebase stopped at commit 2 of 5 · 2 conflicts in this file`.
     package static func fileBar(_ operation: GitOperation, conflicts: Int) -> String {
@@ -168,51 +175,30 @@ package enum OperationText {
         return lead + " · " + conflictCount(conflicts)
     }
 
-    /// The bar over the comparison: the bar's sentence with the conflicts of this file in place of the
-    /// files with conflicts.
-    package static func compareBar(_ operation: GitOperation, conflicts: Int) -> Summary {
-        var stop = operation
-        stop.unmergedPaths = []
-        stop.conflictedPaths = []
-        var parts = summary(stop)
-        parts.tail += " · " + conflictCount(conflicts)
-        return parts
+    /// How Merge… names one side of a file a merge or rebase stopped on: the branch or ref, and what that
+    /// version is to the user.
+    package struct MergeSide: Sendable, Hashable {
+        package var name: String
+        package var role: String
     }
 
-    /// What stands over one side of the comparison: `Incoming` `a1b2c3d` `(commit 2 of 5: Retry attach…)`.
-    package struct SideTitle: Sendable, Hashable {
-        package var title: String
-        /// A short hash set in mono; empty when the side names no single commit.
-        package var hash = ""
-        package var note: String
+    /// The left side of Merge…: the branch the merge runs on, or the branch's commit a rebase replays.
+    ///
+    /// `main` `current`; `fix-reattach` `commit 2 of 5`.
+    package static func mergeLeft(_ operation: GitOperation) -> MergeSide {
+        MergeSide(name: branch(operation), role: operation.isMerge ? "current" : commit(operation))
     }
 
-    /// The left side's title: `HEAD (origin/main + commit 1)` for a rebase, `HEAD (main)` for a merge.
-    package static func compareHead(_ operation: GitOperation) -> SideTitle {
-        switch operation.kind {
-        case .merge:
-            return SideTitle(title: "HEAD", note: operation.branch.map { "(\($0))" } ?? "")
-        case .rebase:
-            let replayed =
-                switch replayedSoFar(operation) {
-                case nil, 0: ""
-                case 1: " + commit 1"
-                case let count?: " + commits 1–\(count)"
-                }
-            return SideTitle(title: "HEAD", note: "(\(operation.incoming)\(replayed))")
-        }
+    /// The right side of Merge…: what comes in, or what the rebase replays onto.
+    ///
+    /// `origin/main` `incoming`; `main` `onto`.
+    package static func mergeRight(_ operation: GitOperation) -> MergeSide {
+        MergeSide(name: operation.incoming, role: operation.isMerge ? "incoming" : "onto")
     }
 
-    /// The right side's title: the replayed commit of a rebase, `Incoming (origin/main)` for a merge.
-    package static func compareIncoming(_ operation: GitOperation) -> SideTitle {
-        guard !operation.isMerge, let replayed = operation.replayed else {
-            return SideTitle(title: "Incoming", note: "(\(operation.incoming))")
-        }
-        return SideTitle(
-            title: "Incoming",
-            hash: GitText.short(replayed.hash),
-            note: "(\(commit(operation)): \(replayed.subject))"
-        )
+    /// What Merge…'s result is: `main after the merge`, `fix-reattach after the rebase`.
+    package static func mergeResult(_ operation: GitOperation) -> String {
+        "\(branch(operation)) after the \(operation.isMerge ? "merge" : "rebase")"
     }
 
     /// `1 conflict in this file`, `2 conflicts in this file`.
@@ -244,7 +230,7 @@ package enum OperationText {
     /// The tooltip of Resolve… on `path`, a conflicted file of `operation`.
     package static func resolveHint(_ path: String, of operation: GitOperation) -> String {
         operation.terminalPaths.contains(path)
-            ? "Resolve it in a terminal: git add or git rm" : "Opens the file in Files with its conflict markers"
+            ? "Resolve it in a terminal: git add or git rm" : "Opens Merge…: both versions beside the result"
     }
 
     private static func branch(_ operation: GitOperation) -> String {

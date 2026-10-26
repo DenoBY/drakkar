@@ -26,6 +26,8 @@ package nonisolated enum MergeRefusal: Sendable, Hashable {
     /// The branch adds a symbolic link at an agent root, such as `.claude`, that the target does not
     /// have: git would put it in place of the target's own ignored files there, which would be lost.
     case addsAgentFileLink(path: String, target: String)
+    /// A merge or rebase stopped halfway in the parent workspace `parent`: git would merge into it unfinished.
+    case parentStopped(parent: String, isMerge: Bool)
 
     /// The reason shown in the Merge dialog and its notice.
     package var reason: String {
@@ -34,6 +36,17 @@ package nonisolated enum MergeRefusal: Sendable, Hashable {
         case .addsAgentFileLink(let path, let target):
             "The branch adds \(path) as a link — merging it would replace \(target)'s own \(path) and lose "
                 + "its files. Remove the link from the branch first"
+        case .parentStopped(let parent, let isMerge):
+            "\(parent) is in the middle of a \(isMerge ? "merge" : "rebase") — finish or abort it first"
+        }
+    }
+
+    /// The short reason on the right of the Merge row of Review's menu.
+    package var note: String {
+        switch self {
+        case .parentHasUncommittedChanges: "Commit parent first"
+        case .addsAgentFileLink: "Remove the link first"
+        case .parentStopped(_, let isMerge): isMerge ? "Parent is merging" : "Parent is rebasing"
         }
     }
 }
@@ -54,9 +67,10 @@ extension ProjectStore {
     /// Where Merge of `workspace` goes.
     ///
     /// It is the branch checked out in its parent workspace, else the main checkout's. A parent on a
-    /// detached HEAD has no branch to merge into, so main takes its place.
+    /// detached HEAD has no branch to merge into, so main takes its place; one detached by a rebase stopped
+    /// in it keeps the branch that rebase replays.
     package func mergeTarget(of workspace: WorkspaceModel) -> MergeTarget {
-        if let parent = mergeParent(of: workspace), let branch = parent.branch {
+        if let parent = mergeParent(of: workspace), let branch = parent.workingBranch {
             return MergeTarget(branch: branch, folder: parent.path, isParent: true)
         }
         return MergeTarget(branch: main.branch ?? "HEAD", folder: project.root, isParent: false)

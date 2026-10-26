@@ -15,7 +15,7 @@ import Foundation
 /// ignored ticked), find, findempty, findbar, replace, conflict, deleted, diff, savefailed, gitlog, gitlog-nosidebar, editormenu, endline, findclose (Esc after
 /// findbar), selection (a selection made backwards), treemenu (the tree
 /// focused, a folder's menu open), mdsplit, mdpreview (README.md in Split or Preview), markers,
-/// markers-compare (the worktree stopped in a rebase with conflicts in conn.py: the bar over it, the comparison),
+/// markers-merge (the worktree stopped in a rebase with conflicts in conn.py: Merge… of the bar over it, open),
 /// serveroff (the project's language servers not allowed yet: the question under the tabs),
 /// serversettings (Workspace settings once they are allowed: the Revoke line).
 /// `DRAKKAR_WINDOW_WIDTH=<points>` sets the window's width, for the narrow status bar.
@@ -157,20 +157,29 @@ final class FilesHarness {
             await makeConflict(files: files)
             if state == "diff", let active = files.active { files.compareWithDisk(active) }
         default:
-            await showMarkdownOrMarkers(files: files)
+            await showMarkdownOrMarkers(files: files, window: window)
         }
     }
 
     /// README.md in Split or Preview; for `markers`, the bar over conn.py with its conflict markers, and for
-    /// `markers-compare` the comparison it opens.
-    private func showMarkdownOrMarkers(files: FilesStore) async {
+    /// `markers-merge` Merge… its button opens.
+    private func showMarkdownOrMarkers(files: FilesStore, window: NSWindow) async {
         guard state.hasPrefix("markers"), let active = files.active else {
             showMarkdown(files: files)
             return
         }
         // The demo worktree is a rebase stopped on conn.py: its status is read before the bar shows.
         await files.refresh(active.copy)
-        if state == "markers-compare" { await files.compareConflicts(active) }
+        guard state == "markers-merge" else { return }
+        await settle(0.4)
+        views(of: ChromeButton.self, in: window.contentView)
+            .first { !$0.isHiddenOrHasHiddenAncestor && $0.title == "Merge…" }?
+            .onPress?()
+    }
+
+    private func views<T: NSView>(of type: T.Type, in root: NSView?) -> [T] {
+        guard let root else { return [] }
+        return ((root as? T).map { [$0] } ?? []) + root.subviews.flatMap { views(of: type, in: $0) }
     }
 
     /// README.md in Split or Preview for the `mdsplit` and `mdpreview` states.

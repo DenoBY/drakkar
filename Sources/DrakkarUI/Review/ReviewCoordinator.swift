@@ -119,15 +119,12 @@ package final class ReviewCoordinator {
         )
     }
 
-    /// Commit… of the conflict dialog: uncommitted changes of the folder the merge ran in stand in its
-    /// way, the main checkout's or a parent workspace's.
-    fileprivate func commit(_ project: ProjectStore, folder: URL) {
+    /// Commit… of the conflict dialog: uncommitted changes stand in the way of the merge, in the folder it ran
+    /// in (the main checkout's or a parent workspace's) or in the workspace Resolve myself starts in.
+    fileprivate func commit(_ project: ProjectStore, folder: URL, completion: @escaping (Bool) -> Void) {
         let copy = project.workspace(at: folder) ?? project.main
-        hooks?.commit?(project, CommitRequest(copy: copy, allFiles: false, message: nil) { _ in })
-    }
-
-    fileprivate func openFile(_ project: ProjectStore, _ url: URL) {
-        hooks?.openFileInEditor?(project, url, nil)
+        guard let commit = hooks?.commit else { return completion(false) }
+        commit(project, CommitRequest(copy: copy, allFiles: false, message: nil, completion: completion))
     }
 
     /// Merge into main… / Push branch / Push and create PR…, opening upward from the split button.
@@ -138,14 +135,14 @@ package final class ReviewCoordinator {
             Task { await store.beginMerge(workspace) }
         }
         merge.note = "local"
+        // The short reason on the right, the full one in the hint.
         if let block = workspace.mergeBlock {
             merge.isEnabled = false
-            merge.note = block.reason
+            merge.note = block.note
             merge.hint = block.reason
         } else if let refusal = store.targetMergeRefusal {
-            // The parent has uncommitted changes: the short reason on the right, the full one in the hint.
             merge.isEnabled = false
-            merge.note = "Commit parent first"
+            merge.note = refusal.note
             merge.hint = refusal.reason
         }
         let facts = store.targetFacts
@@ -173,11 +170,11 @@ package final class ReviewCoordinator {
             ?? "Push as \(remote) and open a pull request into \(main)"
         if let block = workspace.pushBlock {
             push.isEnabled = false
-            push.note = block.reason
+            push.note = block.note
             push.hint = block.reason
             if existing == nil {
                 pullRequest.isEnabled = false
-                pullRequest.note = block.reason
+                pullRequest.note = block.note
                 pullRequest.hint = block.reason
             }
         } else if upToDate {
@@ -304,13 +301,9 @@ private final class Presenter {
 
     private func links(_ project: ProjectStore) -> ReviewDialogs.Links {
         ReviewDialogs.Links(
-            openFile: { [weak coordinator, weak project] url in
-                guard let project else { return }
-                coordinator?.openFile(project, url)
-            },
-            commit: { [weak coordinator, weak project] folder in
-                guard let project else { return }
-                coordinator?.commit(project, folder: folder)
+            commit: { [weak coordinator, weak project] folder, completion in
+                guard let project, let coordinator else { return completion(false) }
+                coordinator.commit(project, folder: folder, completion: completion)
             }
         )
     }

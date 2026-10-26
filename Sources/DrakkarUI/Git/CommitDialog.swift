@@ -76,7 +76,8 @@ enum CommitDialog {
     ///
     /// - Parameters:
     ///   - store: The loaded model.
-    ///   - onResolve: Opens a file of a stopped merge or rebase in Files, after the window closed.
+    ///   - onResolve: Opens a file of a stopped merge or rebase in Files, after the window closed: one Merge…
+    ///     does not open.
     ///   - onDone: Runs after a commit (`true`) or when the window closes without one; `push`
     ///     asks for the Push window next.
     /// - Returns: The window and the message field, which takes focus.
@@ -124,9 +125,22 @@ enum CommitDialog {
         }
         cancel.onPress = { finish(false, false) }
         dialog.onCancel = { finish(false, false) }
-        body.onResolve = { path in
-            finish(false, false)
-            onResolve(path)
+        body.onResolve = { [weak dialog] path in
+            // A text conflict opens Merge… over the window; any other is resolved in the file or a terminal.
+            guard store.opensMerge(path) else {
+                finish(false, false)
+                onResolve(path)
+                return
+            }
+            Task {
+                guard let merge = await store.openMerge(path), let window = dialog?.window else { return }
+                MergeEditor.show(
+                    MergeEditorInput(merge),
+                    in: window,
+                    onApply: { text in Task { await store.applyMerge(merge, text: text) } },
+                    onCancel: {}
+                )
+            }
         }
         body.onAbort = { [weak dialog] operation, changes in
             guard let window = dialog?.window else { return }
