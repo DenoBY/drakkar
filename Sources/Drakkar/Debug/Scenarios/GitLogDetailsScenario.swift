@@ -68,7 +68,7 @@ enum GitLogDetailsScenario {
             try ScenarioCheckFailure.requireEqual(rows.map(\.name), [newer, subject, "Start shop"], "the commits")
             try s.check(rows.first?.isSelected == true, "the newest commit selected", got: names(rows))
             let heights = try treeRowHeights(in: window, s: s)
-            // The approved height at Interface font size 14, the default: 24 at 13, scaled.
+            // The height at Interface font size 14, the default: 24 at 13, scaled.
             try s.check(
                 !heights.isEmpty && heights.allSatisfy { $0 == 26 },
                 "the branch tree's rows 26 tall",

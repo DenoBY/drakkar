@@ -44,7 +44,7 @@ enum SessionListMetrics {
     static let rowPadding = Scale.length(10)
     static let columnGap = Scale.length(12)
     /// Columns `16px … auto 150px 96px 100px 84px`.
-    static let glyphColumn: CGFloat = 16
+    static let glyphColumn = Scale.length(16)
     static let branchColumn = Scale.length(150)
     static let messagesColumn = Scale.length(96)
     static let statusColumn = Scale.length(100)

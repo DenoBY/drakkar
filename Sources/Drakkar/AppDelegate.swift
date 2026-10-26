@@ -114,7 +114,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// Draws the interface of this run at `fontSize`, or at `DRAKKAR_INTERFACE_FONT_SIZE` in a debug
-    /// build, so harnesses and scenarios can show any size; neither leaves it at the base size.
+    /// build, so harnesses can show any size; a harness without the variable draws at the base size.
     private static func scaleInterface(fontSize: Double?) {
         #if DEBUG
             if let raw = ProcessInfo.processInfo.environment["DRAKKAR_INTERFACE_FONT_SIZE"], let size = Double(raw) {

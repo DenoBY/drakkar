@@ -258,7 +258,7 @@ final class WorktreeGroupRow: Surface, DepthIndented {
         let chevronX = indent + Grid.chevronX(level: 1)
         chevron.frame = NSRect(x: chevronX, y: chevronTop, width: Dims.chevronSize, height: Dims.chevronSize)
         let iconTop = (height - Dims.iconSize) / 2
-        let iconX = indent + Grid.iconX(level: 1) + ((Grid.iconColumn - Dims.iconSize) / 2).rounded()
+        let iconX = indent + Grid.iconX(level: 1) + (Grid.iconColumn - Dims.iconSize) / 2
         icon.frame = NSRect(x: iconX, y: iconTop, width: Dims.iconSize, height: Dims.iconSize)
         let titleX = indent + Grid.nameX(level: 1)
         var right = bounds.width - Dims.rightPadding
@@ -390,7 +390,7 @@ final class AgentCopyRow: Surface, DepthIndented {
         // In the sidebar level 2, one step in from its group; level 3 under a tab.
         let indent = depthIndent + tabIndent
         icon.frame = NSRect(
-            x: indent + Grid.iconX(level: level) + ((Grid.iconColumn - Dims.iconSize) / 2).rounded(),
+            x: indent + Grid.iconX(level: level) + (Grid.iconColumn - Dims.iconSize) / 2,
             y: (height - Dims.iconSize) / 2,
             width: Dims.iconSize,
             height: Dims.iconSize

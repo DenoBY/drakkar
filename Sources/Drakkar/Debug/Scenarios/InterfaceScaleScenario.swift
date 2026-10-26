@@ -47,7 +47,7 @@ enum InterfaceScaleScenario {
                 "the branch tree"
             )
             let heights = tree.subviews.filter(UIProbe.isOnScreen).map(\.frame.height)
-            // The approved height at Interface font size 15: 24 at 13, scaled.
+            // The height at Interface font size 15: 24 at 13, scaled.
             try s.check(
                 !heights.isEmpty && heights.allSatisfy { $0 == 28 },
                 "the branch tree's rows 28 tall",
