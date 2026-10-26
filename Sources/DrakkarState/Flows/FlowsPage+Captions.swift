@@ -32,18 +32,29 @@ package struct FlowCaption: Sendable, Hashable {
         package var text: String
         /// True for Claude Code's own words (an event, tool names), shown monospaced.
         package var isTechnical: Bool
+
+        package init(text: String, isTechnical: Bool) {
+            self.text = text
+            self.isTechnical = isTechnical
+        }
     }
 
     package var parts: [Part]
 
+    package init(parts: [Part]) {
+        self.parts = parts
+    }
+
     /// The line as plain text.
     package var text: String { parts.map(\.text).joined(separator: " · ") }
 
-    static func words(_ text: String) -> FlowCaption {
+    /// A line of plain words.
+    package static func words(_ text: String) -> FlowCaption {
         FlowCaption(parts: [Part(text: text, isTechnical: false)])
     }
 
-    static func technical(_ text: String) -> FlowCaption {
+    /// A line of Claude Code's own words.
+    package static func technical(_ text: String) -> FlowCaption {
         FlowCaption(parts: [Part(text: text, isTechnical: true)])
     }
 }
@@ -83,7 +94,8 @@ extension FlowsPage {
         case .role: "subagent · \(line.id)"
         case .roleDone(let done): "SubagentStop · \(done.role)"
         case .messageCommand: "UserPromptSubmit"
-        case .toolCheck(let check): check.tools.isEmpty ? toolEvent(check.timing) : "\(toolEvent(check.timing)) · \(check.tools)"
+        case .toolCheck(let check):
+            check.tools.isEmpty ? toolEvent(check.timing) : "\(toolEvent(check.timing)) · \(check.tools)"
         case .finishCheck(let check): check.condition == .filesChanged ? "Stop · when files changed" : "Stop"
         case .rawHook(let hook): hook.matcher.isEmpty ? hook.event : "\(hook.event) · \(hook.matcher)"
         case .plugin: ""
@@ -95,6 +107,7 @@ extension FlowsPage {
     /// - Parameters:
     ///   - entry: The skill, agent or hook.
     ///   - plugin: The plugin's name, which Claude Code puts before its skills and agents.
+    /// - Returns: Its kind and full name; a hook's event and matcher.
     package static func technical(of entry: FlowPluginEntry, plugin: String) -> String {
         switch entry.kind {
         case .skill: "Skill · \(plugin):\(entry.name)"
@@ -163,7 +176,8 @@ extension FlowsPage {
             ])
         case .finishCheck:
             FlowCaption(parts: [
-                .init(text: "Stop", isTechnical: true), .init(text: "before claude finishes a reply", isTechnical: false),
+                .init(text: "Stop", isTechnical: true),
+                .init(text: "before claude finishes a reply", isTechnical: false),
             ])
         case .rule, .ruleWhenFits, .skill, .roleDone, .messageCommand:
             .technical(technical(of: line))
@@ -200,7 +214,9 @@ extension FlowsPage {
     private static func runsCaption(of line: FlowLine, in flow: Flow) -> String? {
         switch line.kind {
         case .toolCheck(let check):
-            if case .reminder = check.action { return "Claude gets this text before using the tool; nothing is stopped" }
+            if case .reminder = check.action {
+                return "Claude gets this text before using the tool; nothing is stopped"
+            }
             return "The tool call comes on stdin as JSON; exit 1 stops claude"
         case .roleDone(let done):
             return "If it fails, the \(roleTitle(done.role, in: flow)) gets the output and keeps working"

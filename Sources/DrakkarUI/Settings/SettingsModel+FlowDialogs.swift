@@ -44,7 +44,7 @@ extension SettingsModel {
         state.removeSet(ref.set, in: ref.flow)
         guard app.flows.flow(ref.flow)?.set(ref.set) != nil else { return }
         let flows = app.flows
-        let problemID = FlowSetActions.problemID(ref.set)
+        let problemID = FlowProblem.setLine(ref.set)
         let folder = flowsFolder
         Task {
             do {

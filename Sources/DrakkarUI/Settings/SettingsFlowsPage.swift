@@ -1,284 +1,58 @@
 import AppKit
 import DrakkarCore
 import DrakkarState
-import Observation
 import SwiftUI
 import os
 
-/// Sizes of Settings › Flows: a 180-point flow list
-/// 20 points from the flow, list items `padding: 6px 10px`, New flow 30 tall; 26-point head buttons,
-/// groups 18 apart; lines 34 tall in a `28px 1fr auto` grid (`column-gap: 12px`), nested 50 in; an
-/// open line's fields 50 in (90 nested) with a 96-point label column, selects 220 wide, hints up to 540.
+/// Settings › Flows: the flow picked in the head, its tree on the left, what is selected in it on
+/// the right.
 ///
-/// Flow sets: rows 36 tall; expanded, their lines 24 in right of a dashed line,
-/// rows `padding-left: 26px`, group names 10.5 points at `padding: 6px 10px 2px 50px`; the ⋯ 24 × 22,
-/// its menu 280 wide; a plugin's tag `padding: 1px 6px`.
-enum FlowsSettingsMetrics {
-    static let listWidth = Scale.length(180)
-    static let columnGap = Scale.length(20)
-    static let listItemInsets = EdgeInsets(
-        top: Scale.length(6),
-        leading: Scale.length(10),
-        bottom: Scale.length(6),
-        trailing: Scale.length(10)
-    )
-    /// The name and the note under it: `gap: 1px`.
-    static let listItemGap = Scale.length(1)
-    static let listNoteSize = Scale.font(11.5)
-    static let newFlowHeight = Scale.length(30)
-    static let plusIcon: CGFloat = 11
-    static let chevron: CGFloat = 10
-    static let moreIcon: CGFloat = 14
-    static let headGap = Scale.length(18)
-    /// Wide enough for the longest group name on the right, `When claude sees it fits`.
-    static let addMenuWidth = Scale.length(340)
-    static let flowMenuWidth = Scale.length(250)
-    static let importMenuWidth = Scale.length(330)
-    static let projectsWidth = Scale.length(320)
-    static let historyWidth = Scale.length(360)
-    static let linesPadding = Scale.length(4)
-    static let switchColumn: CGFloat = 28
-    static let rowMinHeight = Scale.length(34)
-    /// A closed line's name and its About under it: 18-point lines `gap: 1px`, the About on 17.
-    static let nameLineHeight = Scale.length(18)
-    static let aboutLineHeight = Scale.length(17)
-    static let aboutGap = Scale.length(1)
-    /// An open line inside a set keeps this off the group name above it.
-    static let openInSetTop: CGFloat = DesignTokens.Space.s4
-    static let rowLeading = Scale.length(10)
-    /// A switch and the gap after it: a nested line, and an open line's fields, start this further in.
-    static let nestStep: CGFloat = switchColumn + DesignTokens.Space.s12
-    static let fieldLabelWidth = Scale.length(96)
-    static let selectWidth = Scale.length(220)
-    /// The list of a tool check's When, wide enough for what each choice means.
-    static let whenListWidth = Scale.length(350)
-    /// Between the fields of an open line; the line between its two groups has as much again
-    /// around it less this.
-    static let fieldGap: CGFloat = DesignTokens.Space.s8
-    static let fieldGroupRule: CGFloat = DesignTokens.Space.s4
-    static let hintWidth = Scale.length(540)
-    static let actionHeight = Scale.length(24)
-    static let emptyPadding = Scale.length(18)
-    static let emptyDash: [CGFloat] = [4, 3]
-    static let setRowMinHeight = Scale.length(36)
-    static let setIndent: CGFloat = DesignTokens.Space.s24
-    /// Between the dashed line of a set and its lines, where an open line's background starts.
-    ///
-    /// That is 10 before the line's switch: the rows' own leading and the group names' are less by
-    /// as much, so switches, titles and group names stay 26 and 50 right of the dashed line.
-    static let setRuleGap: CGFloat = DesignTokens.Space.s16
-    /// A set's About under its name: lined up with the name, past the switch and the chevron.
-    static let setAboutLeading: CGFloat =
-        rowLeading + switchColumn + DesignTokens.Space.s12 + chevron
-        + DesignTokens.Space.s8
-    static let setRowLeading = Scale.length(26) - setRuleGap
-    static let subgroupSize = Scale.font(10.5)
-    static let subgroupInsets = EdgeInsets(
-        top: Scale.length(6),
-        leading: Scale.length(50) - setRuleGap,
-        bottom: Scale.length(2),
-        trailing: Scale.length(10)
-    )
-    static let moreSize = CGSize(width: 24, height: 22)
-    static let setMenuWidth = Scale.length(280)
-    static let tagInsets = EdgeInsets(
-        top: Scale.length(1),
-        leading: Scale.length(6),
-        bottom: Scale.length(1),
-        trailing: Scale.length(6)
-    )
-    /// The switch of a line that is on but does nothing, as in a set that is off.
-    static let idleSwitchOpacity: Double = 0.5
-
-    /// Where a line's switch starts: inside an expanded set, right of its dashed line.
-    static func rowLeading(inSet: Bool) -> CGFloat {
-        inSet ? setRowLeading : rowLeading
-    }
-}
-
-/// Settings › Flows: the flows on the left, the one picked on the right as sentences in groups.
+/// It fills the page itself, outside the scroll view of the other pages: the head stays, the tree and
+/// the right side run to the window's bottom with their footers pinned.
 struct SettingsFlowsPage: View {
     var model: SettingsModel
+    @State private var ui: FlowsPageUI
     @Environment(\.settingsFonts) private var fonts
+
+    init(model: SettingsModel) {
+        self.model = model
+        _ui = State(initialValue: FlowsPageUI(model: model))
+    }
 
     private var flows: FlowsStore { model.app.flows }
     private var state: FlowsPageState { model.flowsPage }
 
-    var body: some View {
-        HStack(alignment: .top, spacing: FlowsSettingsMetrics.columnGap) {
-            list
-                .frame(width: FlowsSettingsMetrics.listWidth)
-                .id(SettingsKey.flowList.rawValue)
-            if let flow = shownFlow {
-                FlowDetail(model: model, flow: flow)
-            }
-        }
-    }
-
-    private var shownFlow: Flow? {
-        state.flow.flatMap(flows.flow(_:)) ?? flows.defaultFlow
-    }
-
-    // MARK: - List
-
-    private var list: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
-            let defaultSlug = flows.defaultFlow?.slug
-            ForEach(FlowsPage.ordered(flows.flows, default: defaultSlug)) { flow in
-                listItem(flow, isDefault: flow.slug == defaultSlug)
-            }
-            Button(action: newFlow) {
-                HStack(spacing: DesignTokens.Space.s6) {
-                    SettingsIcon(data: Icon.plus.pathData)
-                        .icon(
-                            size: FlowsSettingsMetrics.plusIcon,
-                            color: Theme.Color.textMuted.color,
-                            lineWidth: Icon.plus.strokeWidth
-                        )
-                    Text("New flow")
-                        .font(fonts.field)
-                        .foregroundStyle(Theme.Color.textMuted.color)
-                        .background(model.isHighlighted(.flowList) ? Theme.Color.searchMatch.color : Color.clear)
-                }
-                .padding(.horizontal, DesignTokens.Space.s10)
-                .frame(maxWidth: .infinity, minHeight: FlowsSettingsMetrics.newFlowHeight, alignment: .leading)
-                .contentShape(Rectangle())
-            }
-            .settingsButtonStyle()
-        }
-    }
-
-    private func listItem(_ flow: Flow, isDefault: Bool) -> some View {
-        let isCurrent = flow.slug == shownFlow?.slug
-        return Button {
-            state.flow = flow.slug
-            state.open(nil)
-            model.openMenu = nil
-        } label: {
-            VStack(alignment: .leading, spacing: FlowsSettingsMetrics.listItemGap) {
-                HStack(spacing: DesignTokens.Space.s6) {
-                    Text(flow.name)
-                        .font(fonts.body)
-                        .foregroundStyle((isCurrent ? Theme.Color.textPrimary : Theme.Color.textBody).color)
-                        .lineLimit(1)
-                    if isDefault {
-                        Text("★")
-                            .font(fonts.font(DesignTokens.Text.caption))
-                            .foregroundStyle(Theme.Color.statusWaiting.color)
-                            .help("Default flow")
-                    }
-                }
-                Text(
-                    FlowsPage.listNote(
-                        of: flow,
-                        isDefault: isDefault,
-                        projects: flows.projectNames(following: flow.slug),
-                        elsewhere: isDefault
-                            ? flows.flows.filter { $0.slug != flow.slug }.flatMap {
-                                flows.projectNames(following: $0.slug)
-                            }
-                            : []
-                    )
-                )
-                .font(fonts.font(DesignTokens.Text.caption, size: FlowsSettingsMetrics.listNoteSize))
-                .foregroundStyle(Theme.Color.textMuted.color)
-                .lineLimit(1)
-                .truncationMode(.tail)
-            }
-            .padding(FlowsSettingsMetrics.listItemInsets)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
-                    .fill(isCurrent ? Theme.Color.surfaceSelected.color : Color.clear)
-            )
-            .contentShape(Rectangle())
-        }
-        .settingsButtonStyle()
-        .accessibilityAddTraits(isCurrent ? .isSelected : [])
-    }
-
-    // MARK: - Flow actions
-
-    private func newFlow() {
-        let name = FlowsPage.unusedName("New flow", among: flows.flows)
-        model.performFlowChange("create", noteIn: shownFlow?.slug) { [state, flows] in
-            let slug = try await flows.createFlow(named: name)
-            state.flow = slug
-            state.open(nil)
-        }
-    }
-}
-
-/// The flow picked: its head with where it is used and its menus, broken files, then its lines.
-private struct FlowDetail: View {
-    var model: SettingsModel
-    var flow: Flow
-    @Environment(\.settingsFonts) private var fonts
-
-    private var flows: FlowsStore { model.app.flows }
-    private var state: FlowsPageState { model.flowsPage }
-    private var isDefault: Bool { flow.slug == flows.defaultFlow?.slug }
-
-    private static let log = Logger(subsystem: "dev.drakkar", category: "flows")
+    /// The page's coordinate space, for menus opened at the pointer.
+    static let space = "flows.page"
 
     var body: some View {
-        VStack(alignment: .leading, spacing: FlowsSettingsMetrics.headGap) {
-            head.zIndex(
-                isOpen(Menu.add) || isOpen(Menu.imports) || isOpen(Menu.actions) || isOpen(Menu.projects) ? 1 : 0
-            )
-            if let opened = state.agentOpened, opened.flow == flow.slug {
-                agentOpenedLine(opened)
-            }
-            if let note = state.importNote, note.flow == flow.slug {
-                Text(note.text)
-                    .font(fonts.small)
-                    .foregroundStyle((note.isProblem ? Theme.Color.statusError : Theme.Color.textMuted).color)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            let issues = FlowsPage.issues(flows.issues, of: flow.slug, flows: flows.flows)
-            if !issues.isEmpty {
-                VStack(alignment: .leading, spacing: DesignTokens.Space.s4) {
-                    ForEach(issues, id: \.self) { issue in
-                        issueLine(issue)
-                    }
+        VStack(spacing: 0) {
+            FlowsPageHead(model: model, ui: ui, flow: ui.shownFlow)
+                .zIndex(isHeadMenuOpen ? 2 : 0)
+            if let flow = ui.shownFlow {
+                HStack(spacing: 0) {
+                    FlowTreeView(model: model, ui: ui, flow: flow)
+                        .frame(width: state.treeWidth)
+                        .zIndex(model.openMenu == FlowMenu.add ? 1 : 0)
+                    FlowPane(model: model, ui: ui, flow: flow)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-            }
-            let layout = FlowsPage.layout(of: shownLines)
-            if layout.hasSets {
-                setsGroup(layout)
-            }
-            ForEach(layout.sections) { section in
-                SettingsGroup(title: section.group.title, spacing: DesignTokens.Space.s6) {
-                    VStack(spacing: DesignTokens.Space.s2) {
-                        ForEach(keyedRows(section), id: \.key) { keyed in
-                            FlowLineRow(model: model, flow: flow, row: keyed.row, actions: lineActions)
-                                .zIndex(state.openLine == keyed.row.line.id ? 1 : 0)
-                        }
-                    }
-                    .flowLinesBox()
-                }
-                .zIndex(section.rows.contains { $0.line.id == state.openLine } ? 1 : 0)
-            }
-            if layout.isEmpty {
-                Text(
-                    "Nothing here yet: claude works as it does without Drakkar. Talk it through with ✻ Edit with claude, or use + Add or Import."
-                )
-                .font(fonts.field)
-                .lineSpacing(SettingsMetrics.editorLine - DesignTokens.Text.small.lineHeight)
-                .foregroundStyle(Theme.Color.textMuted.color)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(FlowsSettingsMetrics.emptyPadding)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .overlay(
-                    RoundedRectangle(cornerRadius: DesignTokens.Radius.md)
-                        .strokeBorder(
-                            Theme.Color.borderControl.color,
-                            style: StrokeStyle(lineWidth: 1, dash: FlowsSettingsMetrics.emptyDash)
-                        )
-                )
+                .frame(maxHeight: .infinity)
+                .overlay(alignment: .bottomTrailing) { notice }
+            } else {
+                Spacer(minLength: 0)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(alignment: .topLeading) { contextMenu }
+        .coordinateSpace(.named(Self.space))
+        .background(Theme.Color.surfaceChrome.color)
+        .background(
+            // ⌘D duplicates the selected line, as its menu says.
+            Button("") { duplicateSelection() }
+                .keyboardShortcut("d", modifiers: .command)
+                .disabled(model.isDialogShown || state.openLine == nil)
+                .hidden()
+        )
         .sheet(
             isPresented: Binding(
                 get: { state.homeItems != nil },
@@ -286,294 +60,457 @@ private struct FlowDetail: View {
             )
         ) {
             ClaudeHomeSheet(
-                flowName: flow.name,
+                flowName: ui.shownFlow?.name ?? "",
                 items: state.homeItems ?? [],
                 picked: Bindable(state).homePicked,
-                add: addPickedHomeItems,
+                add: { FlowsPageHead.addPickedHomeItems(model: model, flow: ui.shownFlow) },
                 cancel: { state.homeItems = nil }
             )
             .environment(\.settingsFonts, fonts)
         }
+        .onAppear(perform: selectFirstIfNone)
+        .onChange(of: ui.shownFlow?.slug) { _, _ in selectFirstIfNone() }
+        .onDisappear { ui.dismissDeletion() }
     }
 
-    /// The flow's lines and sets with the new line or set + Add opened, until the flow has it.
-    private var shownLines: Flow {
-        var shown = flow
-        if let draft = state.draft, draft.flow == flow.slug, flow.line(draft.line.id) == nil {
-            shown.lines.append(draft.line)
+    private var isHeadMenuOpen: Bool {
+        [FlowMenu.flow, FlowMenu.imports, FlowMenu.projects].contains(model.openMenu)
+    }
+
+    /// A flow shown with nothing selected selects its first skill, else its first line.
+    private func selectFirstIfNone() {
+        guard state.selection == nil, let flow = ui.shownFlow else { return }
+        state.showFlow(flow)
+    }
+
+    private func duplicateSelection() {
+        guard let id = state.openLine, let slug = ui.shownFlow?.slug else { return }
+        ui.duplicate(id, in: slug)
+    }
+
+    // MARK: - Undo notice
+
+    @ViewBuilder private var notice: some View {
+        if let deletion = state.lastDeletion, deletion.flow == ui.shownFlow?.slug {
+            FlowUndoNotice(deletion: deletion, undo: ui.undoDeletion, close: ui.dismissDeletion)
+                .padding(.trailing, FlowsSettingsMetrics.noticeRight)
+                .padding(.bottom, FlowsSettingsMetrics.footerHeight)
         }
-        if let draft = state.setDraft, draft.flow == flow.slug, flow.set(draft.set.id) == nil {
-            shown.sets.append(draft.set)
-        }
-        return shown
     }
 
-    private func keyedRows(_ section: FlowSection) -> [FlowKeyedRow] {
-        section.rows.map { FlowKeyedRow(row: $0, flow: flow.slug, state: state) }
-    }
+    // MARK: - Menu at the pointer
 
-    private var lineActions: FlowLineActions {
-        FlowLineActions(save: save, allow: allow, remove: remove, revert: revert, restore: restore)
-    }
-
-    /// SETS: the sets, then the imported plugins, in one box.
-    private func setsGroup(_ layout: FlowLayout) -> some View {
-        let setActions = FlowSetActions(
-            save: saveSet,
-            ungroup: ungroupSet,
-            delete: { state.deletingSet = FlowSetRef(flow: flow.slug, set: $0.id) },
-            export: exportSet
-        )
-        let lines = layout.sets.flatMap(\.lines).map(\.id)
-        let isRaised =
-            state.openSet != nil || state.openLine.map(lines.contains) == true
-            || model.openMenu?.hasPrefix(FlowBlockMenu.prefix) == true
-        return SettingsGroup(title: "SETS", spacing: DesignTokens.Space.s6) {
-            VStack(spacing: DesignTokens.Space.s2) {
-                ForEach(layout.sets.map { (key: setKey($0.set), block: $0) }, id: \.key) { keyed in
-                    FlowSetBlockView(
-                        model: model,
-                        flow: flow,
-                        block: keyed.block,
-                        actions: lineActions,
-                        setActions: setActions
-                    )
-                    .zIndex(isBlockRaised(keyed.block.set.id, lines: keyed.block.lines) ? 1 : 0)
+    @ViewBuilder private var contextMenu: some View {
+        if let menu = ui.contextMenu, let flow = ui.shownFlow, let items = contextItems(menu, in: flow),
+            model.openMenu == contextMenuID(menu.target)
+        {
+            GeometryReader { page in
+                let width = contextWidth(menu.target)
+                SettingsMenu(items: items, width: width, leadingSlot: true) { id in
+                    pickContext(id, menu.target, in: flow)
                 }
-                ForEach(layout.plugins) { block in
-                    FlowPluginBlockView(model: model, flow: flow, block: block, actions: lineActions)
-                        .zIndex(model.openMenu == FlowBlockMenu.prefix + "plugin:" + block.line.id ? 1 : 0)
+                .fixedSize()
+                .offset(
+                    x: min(
+                        max(menu.point.x, FlowsSettingsMetrics.menuEdge),
+                        page.size.width - width - FlowsSettingsMetrics.menuEdge
+                    ),
+                    y: menu.point.y
+                )
+            }
+        }
+    }
+
+    private func contextMenuID(_ target: FlowContextMenu.Target) -> String {
+        switch target {
+        case .line: FlowMenu.lineContext
+        case .set: FlowMenu.setContext
+        case .file: FlowMenu.fileContext
+        }
+    }
+
+    private func contextWidth(_ target: FlowContextMenu.Target) -> CGFloat {
+        switch target {
+        case .line: FlowsSettingsMetrics.lineMenuWidth
+        case .set: FlowsSettingsMetrics.setMenuWidth
+        case .file: FlowsSettingsMetrics.fileMenuWidth
+        }
+    }
+
+    private func contextItems(_ menu: FlowContextMenu, in flow: Flow) -> [SettingsMenuItem]? {
+        switch menu.target {
+        case .line:
+            return [
+                SettingsMenuItem(id: "rename", label: "Rename", icon: Icon.pencil.pathData),
+                SettingsMenuItem(id: "duplicate", label: "Duplicate", note: "⌘D", icon: Icon.copy.pathData),
+                SettingsMenuItem(id: "reveal", label: "Reveal in Finder", icon: Icon.reveal.pathData),
+                SettingsMenuItem(
+                    id: "delete",
+                    label: "Delete",
+                    note: "⌫",
+                    isDanger: true,
+                    startsSection: true,
+                    icon: Icon.trash.pathData
+                ),
+            ]
+        case .set(let id):
+            let name = flow.set(id)?.name ?? ""
+            return [
+                SettingsMenuItem(id: "rename", label: "Rename", icon: Icon.pencil.pathData),
+                SettingsMenuItem(
+                    id: "add",
+                    label: "Add to \(name.isEmpty ? "the set" : name)",
+                    icon: Icon.plus.pathData
+                ),
+                SettingsMenuItem(id: "export", label: "Export as Claude plugin…", icon: FlowIcon.exporting),
+                SettingsMenuItem(
+                    id: "delete",
+                    label: "Delete set",
+                    note: "lines stay",
+                    isDanger: true,
+                    startsSection: true,
+                    icon: Icon.trash.pathData
+                ),
+                SettingsMenuItem(
+                    id: "deleteAll",
+                    label: "Delete set and its lines…",
+                    isDanger: true,
+                    icon: Icon.trash.pathData
+                ),
+            ]
+        case .file(_, let path):
+            let isMain = path == FlowFile.skillFileName
+            let note = isMain ? "the skill itself" : nil
+            return [
+                SettingsMenuItem(
+                    id: "rename",
+                    label: "Rename…",
+                    note: note,
+                    isEnabled: !isMain,
+                    icon: Icon.pencil.pathData
+                ),
+                SettingsMenuItem(id: "reveal", label: "Reveal in Finder", icon: Icon.reveal.pathData),
+                SettingsMenuItem(
+                    id: "delete",
+                    label: "Delete file",
+                    note: note,
+                    isEnabled: !isMain,
+                    isDanger: true,
+                    startsSection: true,
+                    icon: Icon.trash.pathData
+                ),
+            ]
+        }
+    }
+
+    private func pickContext(_ id: String, _ target: FlowContextMenu.Target, in flow: Flow) {
+        model.openMenu = nil
+        ui.contextMenu = nil
+        switch target {
+        case .line(let line): pickLine(id, line, in: flow)
+        case .set(let set): pickSet(id, set, in: flow)
+        case .file(let line, let path): pickFile(id, path, of: line, in: flow)
+        }
+    }
+
+    private func pickLine(_ id: String, _ line: String, in flow: Flow) {
+        switch id {
+        case "rename": ui.renaming = .line(line)
+        case "duplicate": ui.duplicate(line, in: flow.slug)
+        case "reveal": ui.reveal(.line(line), in: flow)
+        case "delete": ui.delete(.line(line), in: flow.slug)
+        default: break
+        }
+    }
+
+    private func pickSet(_ id: String, _ set: String, in flow: Flow) {
+        switch id {
+        case "rename": ui.renaming = .set(set)
+        case "add":
+            ui.addTarget = set
+            model.openMenu = FlowMenu.add
+        case "export": FlowsPageHead.exportSet(set, model: model, flow: flow)
+        case "delete": ui.delete(.set(set), in: flow.slug)
+        case "deleteAll": state.deletingSet = FlowSetRef(flow: flow.slug, set: set)
+        default: break
+        }
+    }
+
+    private func pickFile(_ id: String, _ path: String, of line: String, in flow: Flow) {
+        switch id {
+        case "rename": ui.fileNaming = FlowFileNaming(line: line, path: path)
+        case "reveal": ui.reveal(.file(line: line, path: path), in: flow)
+        case "delete": ui.delete(.file(line: line, path: path), in: flow.slug)
+        default: break
+        }
+    }
+}
+
+/// `Deleted “Run swift test”` with Undo, over the bottom right of the page until closed or replaced.
+private struct FlowUndoNotice: View {
+    var deletion: FlowDeletion
+    var undo: () -> Void
+    var close: () -> Void
+    @Environment(\.settingsFonts) private var fonts
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
+            HStack(spacing: DesignTokens.Space.s8) {
+                Circle()
+                    .fill(Theme.Color.statusDone.color)
+                    .frame(width: FlowsSettingsMetrics.noticeDot, height: FlowsSettingsMetrics.noticeDot)
+                Text(deletion.title)
+                    .font(fonts.body)
+                    .fontWeight(.medium)
+                    .foregroundStyle(Theme.Color.textPrimary.color)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Button(action: close) {
+                    SettingsIcon(data: Icon.close.pathData)
+                        .icon(
+                            size: FlowsSettingsMetrics.noticeIcon,
+                            color: Theme.Color.textMuted.color,
+                            lineWidth: Icon.close.strokeWidth
+                        )
+                        .frame(width: FlowsSettingsMetrics.noticeClose, height: FlowsSettingsMetrics.noticeClose)
+                        .contentShape(Rectangle())
+                }
+                .settingsButtonStyle()
+                .accessibilityLabel("Close")
+            }
+            HStack(spacing: DesignTokens.Space.s4) {
+                if let detail = deletion.detail {
+                    Text(detail).foregroundStyle(Theme.Color.textMuted.color)
+                }
+                SettingsLink(title: "Undo", action: undo)
+            }
+            .font(fonts.small)
+            .padding(.leading, FlowsSettingsMetrics.noticeDot + DesignTokens.Space.s8)
+        }
+        .padding(FlowsSettingsMetrics.noticeInsets)
+        .frame(width: FlowsSettingsMetrics.noticeWidth, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: DesignTokens.Radius.lg).fill(Theme.Color.surfaceChrome.color))
+        .overlay(RoundedRectangle(cornerRadius: DesignTokens.Radius.lg).strokeBorder(Theme.Color.borderControl.color))
+        .settingsMenuShadow()
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Undo notice")
+    }
+}
+
+/// The page's head: `Flows` with the flow select and its menu, what the page is for, then notes
+/// about the flow: the tab Edit with claude opened, an import or export, broken files.
+private struct FlowsPageHead: View {
+    var model: SettingsModel
+    var ui: FlowsPageUI
+    var flow: Flow?
+    @Environment(\.settingsFonts) private var fonts
+
+    private var flows: FlowsStore { model.app.flows }
+    private var state: FlowsPageState { model.flowsPage }
+    private static let log = Logger(subsystem: "dev.drakkar", category: "flows")
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Space.s4) {
+            HStack(spacing: DesignTokens.Space.s12) {
+                Text(SettingsPage.flows.title)
+                    .font(fonts.title)
+                    .foregroundStyle(Theme.Color.textPrimary.color)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                flowSelect
+            }
+            Text(
+                "How claude works in a project: what it always keeps in mind, who it hands work to, what must pass "
+                    + "before it finishes. Each project starts claude with one flow."
+            )
+            .font(fonts.field)
+            .foregroundStyle(Theme.Color.textMuted.color)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: SettingsMetrics.leadWidth, alignment: .leading)
+            if let flow { notes(flow) }
+        }
+        .padding(FlowsSettingsMetrics.headInsets)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(alignment: .bottom) { Theme.Color.borderDivider.color.frame(height: 1) }
+    }
+
+    // MARK: - Flow select
+
+    private var isDefault: Bool { flow?.slug == flows.defaultFlow?.slug }
+
+    private var flowSelect: some View {
+        Button {
+            toggle(FlowMenu.flow)
+        } label: {
+            HStack(spacing: DesignTokens.Space.s6) {
+                Text(flow?.name ?? "No flow")
+                    .font(fonts.field)
+                    .foregroundStyle(Theme.Color.textPrimary.color)
+                    .lineLimit(1)
+                    .layoutPriority(1)
+                if isDefault {
+                    Text("★").font(fonts.font(DesignTokens.Text.caption)).foregroundStyle(Theme.Color.accentText.color)
+                }
+                if let flow {
+                    Text("· " + listNote(of: flow))
+                        .font(fonts.small)
+                        .foregroundStyle(Theme.Color.textMuted.color)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+                Spacer(minLength: 0)
+                FlowChevronDown()
+            }
+            .padding(.horizontal, DesignTokens.Space.s10)
+            .frame(width: FlowsSettingsMetrics.flowSelectWidth, height: DesignTokens.Size.control)
+            .background(
+                RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
+                    .fill(selectFill.color)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).strokeBorder(Theme.Color.borderControl.color)
+            )
+            .contentShape(Rectangle())
+        }
+        .settingsButtonStyle()
+        .accessibilityLabel("Flow")
+        .accessibilityValue(flow?.name ?? "")
+        .settingsMenu(isOpen: isOpen(FlowMenu.flow), alignment: .topTrailing, below: DesignTokens.Size.control) {
+            SettingsMenu(
+                items: flowItems,
+                width: FlowsSettingsMetrics.flowMenuWidth,
+                leadingSlot: true,
+                pick: pickFlowItem
+            )
+        }
+        .settingsMenu(isOpen: isOpen(FlowMenu.imports), alignment: .topTrailing, below: DesignTokens.Size.control) {
+            SettingsMenu(items: importItems, width: FlowsSettingsMetrics.importMenuWidth, pick: importFrom)
+        }
+        .settingsMenu(isOpen: isOpen(FlowMenu.projects), alignment: .topTrailing, below: DesignTokens.Size.control) {
+            if let flow {
+                SettingsMenu(
+                    items: projectItems(flow),
+                    width: FlowsSettingsMetrics.projectsWidth,
+                    footnote: FlowsPage.projectsFootnote(isDefault: isDefault)
+                ) { id in
+                    guard let choice = flows.projectChoices(for: flow.slug).first(where: { $0.id == id }),
+                        choice.canToggle
+                    else { return }
+                    flows.toggleProject(choice.root, in: flow.slug)
                 }
             }
-            .flowLinesBox()
         }
-        .zIndex(isRaised ? 1 : 0)
+        .id(SettingsKey.flowList.rawValue)
+        .background(Color.clear.id(SettingsKey.flowProjects.rawValue))
     }
 
-    private func isBlockRaised(_ set: String, lines: [FlowLine]) -> Bool {
-        state.openSet == set || lines.contains { $0.id == state.openLine }
-            || model.openMenu?.hasPrefix(FlowBlockMenu.prefix + set) == true
-    }
-
-    /// The set's identity: a new set keeps its block once saved, so the Name field keeps focus.
-    private func setKey(_ set: FlowSet) -> String {
-        guard let draft = state.setDraft, draft.flow == flow.slug, draft.set.id == set.id else { return set.id }
-        return FlowsPage.draftID
-    }
-
-    // MARK: - Head
-
-    private enum Menu {
-        static let add = "flows.add"
-        static let imports = "flows.import"
-        static let actions = "flows.actions"
-        static let projects = "flows.projects"
+    private var selectFill: RGBA {
+        if isOpen(FlowMenu.flow) { return Theme.Color.surfaceSelected }
+        return model.isHighlighted(.flowList) || model.isHighlighted(.flowProjects)
+            ? Theme.Color.searchMatch : Theme.Color.surfaceTerminal
     }
 
     private func isOpen(_ menu: String) -> Bool { model.openMenu == menu }
 
     private func toggle(_ menu: String) {
+        ui.endEditing()
         model.openMenu = isOpen(menu) ? nil : menu
     }
 
-    private var head: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.Space.s10) {
-            HStack(spacing: DesignTokens.Space.s8) {
-                Text(flow.name).font(fonts.title).foregroundStyle(Theme.Color.textPrimary.color).lineLimit(1)
-                Spacer(minLength: DesignTokens.Space.s8)
-                editWithAgentButton
-                headButton(Menu.add, highlighted: model.isHighlighted(.flowLines)) {
-                    HStack(spacing: DesignTokens.Space.s6) {
-                        Text("+ Add").font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
-                        chevron
-                    }
-                    .padding(.horizontal, DesignTokens.Space.s10)
-                }
-                .settingsMenu(isOpen: isOpen(Menu.add), alignment: .topTrailing, below: DesignTokens.Size.controlSm) {
-                    SettingsMenu(items: addItems, width: FlowsSettingsMetrics.addMenuWidth, pick: add)
-                }
-                .id(SettingsKey.flowLines.rawValue)
-                headButton(Menu.imports, highlighted: false) {
-                    HStack(spacing: DesignTokens.Space.s6) {
-                        Text("Import").font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
-                        chevron
-                    }
-                    .padding(.horizontal, DesignTokens.Space.s10)
-                }
-                .settingsMenu(
-                    isOpen: isOpen(Menu.imports),
-                    alignment: .topTrailing,
-                    below: DesignTokens.Size.controlSm
-                ) {
-                    SettingsMenu(items: importItems, width: FlowsSettingsMetrics.importMenuWidth, pick: importFrom)
-                }
-                headButton(Menu.actions, highlighted: false) {
-                    SettingsIcon(data: Icon.more.pathData)
-                        .icon(
-                            size: FlowsSettingsMetrics.moreIcon,
-                            color: Theme.Color.textBody.color,
-                            lineWidth: Icon.more.strokeWidth
-                        )
-                        .frame(width: DesignTokens.Size.controlSm)
-                }
-                .help("Rename, duplicate, default, export, delete")
-                .accessibilityLabel(FlowMoreButton.label(of: flow.name))
-                .settingsMenu(
-                    isOpen: isOpen(Menu.actions),
-                    alignment: .topTrailing,
-                    below: DesignTokens.Size.controlSm
-                ) {
-                    SettingsMenu(items: actionItems, width: FlowsSettingsMetrics.flowMenuWidth, pick: act)
-                }
-            }
-            // The head's menus hang over the Projects… line below.
-            .zIndex(isOpen(Menu.add) || isOpen(Menu.imports) || isOpen(Menu.actions) ? 1 : 0)
-            HStack(spacing: DesignTokens.Space.s10) {
-                Text(FlowsPage.usedText(isDefault: isDefault, projects: flows.projectNames(following: flow.slug)))
-                    .foregroundStyle(Theme.Color.textMuted.color)
-                Button {
-                    toggle(Menu.projects)
-                } label: {
-                    Text("Projects…")
-                        .foregroundStyle(Theme.Color.accentText.color)
-                        .background(model.isHighlighted(.flowProjects) ? Theme.Color.searchMatch.color : Color.clear)
-                }
-                .settingsButtonStyle()
-                .settingsMenu(
-                    isOpen: isOpen(Menu.projects),
-                    below: DesignTokens.Text.small.lineHeight,
-                    gap: DesignTokens.Space.s6
-                ) {
-                    SettingsMenu(
-                        items: projectItems,
-                        width: FlowsSettingsMetrics.projectsWidth,
-                        footnote: FlowsPage.projectsFootnote(isDefault: isDefault)
-                    ) { id in
-                        guard let choice = flows.projectChoices(for: flow.slug).first(where: { $0.id == id }),
-                            choice.canToggle
-                        else { return }
-                        flows.toggleProject(choice.root, in: flow.slug)
-                    }
-                }
-            }
-            .font(fonts.small)
-            .id(SettingsKey.flowProjects.rawValue)
-        }
+    private func listNote(of flow: Flow) -> String {
+        let isDefault = flow.slug == flows.defaultFlow?.slug
+        return FlowsPage.listNote(
+            of: flow,
+            isDefault: isDefault,
+            projects: flows.projectNames(following: flow.slug),
+            elsewhere: isDefault
+                ? flows.flows.filter { $0.slug != flow.slug }.flatMap { flows.projectNames(following: $0.slug) } : []
+        )
     }
 
-    /// `✻ Edit with claude`: the accent button of the head, built from the agent it opens; grey
-    /// without a project window to open in.
-    private var editWithAgentButton: some View {
-        let enabled = model.app.hasProjectWindow
-        let agent = FlowEditor.agent
-        return Button {
-            model.openMenu = nil
-            model.edit(flow, with: agent)
-        } label: {
-            HStack(spacing: DesignTokens.Space.s6) {
-                Text(agent.mark).font(fonts.field)
-                Text(FlowEditor.buttonTitle(agent: agent)).font(fonts.field).fontWeight(.semibold)
-            }
-            .foregroundStyle((enabled ? Theme.Color.backdrop : Theme.Color.textMuted).color)
-            .padding(.horizontal, DesignTokens.Space.s12)
-            .frame(height: DesignTokens.Size.controlSm)
-            .background(
-                RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
-                    .fill((enabled ? Theme.Color.accent : Theme.Color.fillDisabled).color)
-            )
-            .contentShape(Rectangle())
-        }
-        .settingsButtonStyle(enabled: enabled)
-        .disabled(!enabled)
-        .help(enabled ? "" : "Open a project first")
-    }
+    private static let flowPrefix = "flow:"
 
-    /// `✻ claude opened in drakkar, new tab “flow: Mine” · Go to tab`.
-    private func agentOpenedLine(_ opened: FlowsPageState.AgentTab) -> some View {
-        HStack(spacing: DesignTokens.Space.s8) {
-            Text(opened.agent.mark).foregroundStyle(Theme.Color.accent.color)
-            Text(
-                "\(opened.agent.name) opened in \(opened.project), new tab “\(FlowEditor.tabTitle(flowName: flow.name))”"
-            )
-            .foregroundStyle(Theme.Color.textBody.color)
-            SettingsLink(title: "Go to tab") { model.showAgentTab(opened) }
-        }
-        .font(fonts.small)
-    }
-
-    private var chevron: some View {
-        SettingsIcon(data: Icon.chevronDown.pathData)
-            .icon(
-                size: FlowsSettingsMetrics.chevron,
-                color: Theme.Color.textMuted.color,
-                lineWidth: Icon.chevronDown.strokeWidth
-            )
-    }
-
-    private func headButton(
-        _ menu: String,
-        highlighted: Bool,
-        @ViewBuilder label: () -> some View
-    ) -> some View {
-        Button {
-            toggle(menu)
-        } label: {
-            label()
-                .frame(height: DesignTokens.Size.controlSm)
-                .background(
-                    RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
-                        .fill(
-                            isOpen(menu)
-                                ? Theme.Color.surfaceSelected.color
-                                : highlighted ? Theme.Color.searchMatch.color : Color.clear
-                        )
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).strokeBorder(Theme.Color.borderControl.color)
-                )
-                .contentShape(Rectangle())
-        }
-        .settingsButtonStyle()
-    }
-
-    private var addItems: [SettingsMenuItem] {
-        FlowDetailMenus.addItems + [
+    private var flowItems: [SettingsMenuItem] {
+        let defaultSlug = flows.defaultFlow?.slug
+        var items = FlowsPage.ordered(flows.flows, default: defaultSlug).map { other in
             SettingsMenuItem(
-                id: FlowDetailMenus.setItem,
-                label: "A set",
-                note: "Sets",
-                help: "Lines join it with their Set field",
-                startsSection: true
+                id: Self.flowPrefix + other.slug,
+                label: other.name,
+                note: listNote(of: other),
+                isCurrent: other.slug == flow?.slug,
+                star: other.slug == defaultSlug
             )
-        ]
-    }
-
-    private var actionItems: [SettingsMenuItem] {
-        [
-            SettingsMenuItem(id: "rename", label: "Rename…"),
-            SettingsMenuItem(id: "duplicate", label: "Duplicate"),
+        }
+        items.append(SettingsMenuItem(id: "new", label: "New flow…", startsSection: true, icon: Icon.plus.pathData))
+        items.append(
+            SettingsMenuItem(id: "import", label: "Import…", note: "plugin, ~/.claude", icon: FlowIcon.importing)
+        )
+        guard let flow else { return items }
+        items += [
+            SettingsMenuItem(id: "head", label: flow.name, startsSection: true, isHeader: true),
+            SettingsMenuItem(id: "projects", label: "Projects…", note: listNote(of: flow), icon: Icon.folder.pathData),
+            SettingsMenuItem(id: "duplicate", label: "Duplicate", icon: Icon.copy.pathData),
+            SettingsMenuItem(id: "rename", label: "Rename…", icon: Icon.pencil.pathData),
             SettingsMenuItem(
                 id: "default",
-                label: isDefault ? "Default flow" : "Set as default",
-                isEnabled: !isDefault
+                label: "Set as default",
+                isEnabled: !isDefault,
+                icon: Icon.star.pathData
             ),
-            SettingsMenuItem(
-                id: "export",
-                label: "Export as Claude plugin…",
-                startsSection: true
-            ),
+            SettingsMenuItem(id: "export", label: "Export as Claude plugin…", icon: FlowIcon.exporting),
             SettingsMenuItem(
                 id: "delete",
-                label: "Delete flow…",
-                help: isDefault ? "The default flow stays; make another the default first" : nil,
+                label: isDefault ? "Delete" : "Delete…",
+                note: isDefault ? "the default flow" : nil,
                 isEnabled: !isDefault,
                 isDanger: true,
-                startsSection: true
+                icon: Icon.trash.pathData
             ),
         ]
+        return items
     }
 
-    private var projectItems: [SettingsMenuItem] {
+    private func pickFlowItem(_ id: String) {
+        model.openMenu = nil
+        if id.hasPrefix(Self.flowPrefix) {
+            let slug = String(id.dropFirst(Self.flowPrefix.count))
+            guard let picked = flows.flow(slug), picked.slug != flow?.slug else { return }
+            state.showFlow(picked)
+            return
+        }
+        switch id {
+        case "new": newFlow()
+        case "import": model.openMenu = FlowMenu.imports
+        default: if let flow { act(id, on: flow) }
+        }
+    }
+
+    /// An action of the shown flow from its menu.
+    private func act(_ id: String, on flow: Flow) {
+        switch id {
+        case "projects":
+            model.openMenu = FlowMenu.projects
+        case "rename":
+            state.newName = flow.name
+            state.renamingFlow = flow.slug
+        case "duplicate":
+            let name = FlowsPage.unusedName(flow.name + " copy", among: flows.flows)
+            model.performFlowChange("duplicate", noteIn: flow.slug) { [state, flows] in
+                let slug = try await flows.duplicateFlow(flow.slug, named: name)
+                if let copy = flows.flow(slug) { state.showFlow(copy) }
+            }
+        case "default":
+            Task { [flows] in await flows.setDefaultFlow(flow.slug) }
+        case "export":
+            exportFlow(flow)
+        case "delete":
+            state.deletingFlow = flow.slug
+        default:
+            break
+        }
+    }
+
+    private func projectItems(_ flow: Flow) -> [SettingsMenuItem] {
         flows.projectChoices(for: flow.slug).map { choice in
             SettingsMenuItem(
                 id: choice.id,
@@ -585,37 +522,47 @@ private struct FlowDetail: View {
         }
     }
 
-    private func add(_ id: String) {
-        model.openMenu = nil
-        if id == FlowDetailMenus.setItem {
-            state.addSet(to: flow.slug)
-            return
+    private func newFlow() {
+        let name = FlowsPage.unusedName("New flow", among: flows.flows)
+        model.performFlowChange("create", noteIn: flow?.slug) { [state, flows] in
+            let slug = try await flows.createFlow(named: name)
+            if let created = flows.flow(slug) { state.showFlow(created) } else { state.show(nil, in: slug) }
         }
-        guard let addition = FlowDetailMenus.addition(id) else { return }
-        state.add(addition, to: flow.slug)
     }
 
-    private func act(_ id: String) {
-        model.openMenu = nil
-        let flow = flow
-        switch id {
-        case "rename":
-            state.newName = flow.name
-            state.renamingFlow = flow.slug
-        case "duplicate":
-            let name = FlowsPage.unusedName(flow.name + " copy", among: flows.flows)
-            model.performFlowChange("duplicate", noteIn: flow.slug) { [state, flows] in
-                state.flow = try await flows.duplicateFlow(flow.slug, named: name)
-                state.open(nil)
+    // MARK: - Notes
+
+    @ViewBuilder private func notes(_ flow: Flow) -> some View {
+        if let opened = state.agentOpened, opened.flow == flow.slug {
+            HStack(spacing: DesignTokens.Space.s8) {
+                Text(opened.agent.mark).foregroundStyle(Theme.Color.accent.color)
+                Text("\(opened.agent.name) opened in \(opened.project), new tab “\(opened.title)”")
+                    .foregroundStyle(Theme.Color.textBody.color)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                SettingsLink(title: "Go to tab") { model.showAgentTab(opened) }
             }
-        case "default":
-            Task { [flows] in await flows.setDefaultFlow(flow.slug) }
-        case "delete":
-            state.deletingFlow = flow.slug
-        case "export":
-            exportFlow()
-        default:
-            break
+            .font(fonts.small)
+        }
+        if let note = state.importNote, note.flow == flow.slug {
+            Text(note.text)
+                .font(fonts.small)
+                .foregroundStyle((note.isProblem ? Theme.Color.statusError : Theme.Color.textMuted).color)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        ForEach(FlowsPage.issues(flows.issues, of: flow.slug, flows: flows.flows), id: \.self) { issue in
+            HStack(spacing: DesignTokens.Space.s10) {
+                Text(
+                    "\(issue.file): \(issue.message)"
+                        + (issue.isSkippedFile ? "" : " · the last good version is in use")
+                )
+                .foregroundStyle(Theme.Color.statusWaiting.color)
+                .fixedSize(horizontal: false, vertical: true)
+                if let folder = model.flowsFolder {
+                    SettingsLink(title: "Reveal in Finder") { model.reveal(folder.appending(path: issue.file)) }
+                }
+            }
+            .font(fonts.small)
         }
     }
 
@@ -626,7 +573,7 @@ private struct FlowDetail: View {
             SettingsMenuItem(
                 id: "folder",
                 label: "Claude plugin from a folder…",
-                note: "Added to this flow under Sets, as it is.",
+                note: "Added to this flow as it is; its lines are read only here.",
                 noteBelow: true
             ),
             SettingsMenuItem(
@@ -647,6 +594,8 @@ private struct FlowDetail: View {
     private func importFrom(_ id: String) {
         model.openMenu = nil
         state.importNote = nil
+        guard let flow else { return }
+        let slug = flow.slug
         switch id {
         case "folder":
             let panel = NSOpenPanel()
@@ -656,13 +605,11 @@ private struct FlowDetail: View {
             panel.prompt = "Import"
             panel.message = "A Claude plugin: a folder with .claude-plugin/plugin.json"
             guard panel.runModal() == .OK, let folder = panel.url else { return }
-            let slug = flow.slug
             model.stagePlugin(in: slug) { [flows] in try await flows.stagePlugin(folder: folder) }
         case "git":
             state.gitSource = ""
-            state.gitImportFlow = flow.slug
+            state.gitImportFlow = slug
         case "home":
-            let slug = flow.slug
             Task { [state, flows] in
                 let items = await flows.claudeHomeItems()
                 guard !items.isEmpty else {
@@ -681,13 +628,13 @@ private struct FlowDetail: View {
         }
     }
 
-    /// Copies the picked agents and skills of `~/.claude` into the flow.
-    func addPickedHomeItems() {
+    /// Copies the picked agents and skills of `~/.claude` into `flow`.
+    static func addPickedHomeItems(model: SettingsModel, flow: Flow?) {
+        let state = model.flowsPage
         let picked = (state.homeItems ?? []).filter { state.homePicked.contains($0.id) }
         state.homeItems = nil
-        guard !picked.isEmpty else { return }
-        let slug = flow.slug
-        Task { [state, flows] in
+        guard !picked.isEmpty, let slug = flow?.slug else { return }
+        Task { [flows = model.app.flows] in
             do {
                 try await flows.add(picked, to: slug)
                 state.importNote = .init(
@@ -696,7 +643,7 @@ private struct FlowDetail: View {
                     isProblem: false
                 )
             } catch {
-                Self.log.error("Flow import failed: \(String(describing: error), privacy: .private)")
+                log.error("Flow import failed: \(String(describing: error), privacy: .private)")
                 state.importNote = .init(
                     flow: slug,
                     text: FlowsPage.importProblem(error, action: "add"),
@@ -706,7 +653,7 @@ private struct FlowDetail: View {
         }
     }
 
-    private func exportFlow() {
+    private func exportFlow(_ flow: Flow) {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = flow.slug
         panel.canCreateDirectories = true
@@ -733,31 +680,9 @@ private struct FlowDetail: View {
         }
     }
 
-    // MARK: - Sets
-
-    /// Saves `set` from the page; a new set gets its id from its name first, and the line New set…
-    /// was picked in moves into it.
-    private func saveSet(_ set: FlowSet) {
-        let flow = flow
-        guard let save = state.setToSave(set, in: flow) else { return }
-        let moving = save.moving.flatMap(flow.line)
-        setChange("save", set: save.set.id) { [flows] in
-            try await flows.saveSet(save.set, in: flow.slug)
-            if var line = moving {
-                line.set = save.set.id
-                try await flows.saveLine(line, in: flow.slug, approvedByUser: false)
-            }
-        }
-    }
-
-    private func ungroupSet(_ set: FlowSet) {
-        state.removeSet(set.id, in: flow.slug)
-        guard flow.set(set.id) != nil else { return }
-        let slug = flow.slug
-        setChange("ungroup", set: set.id) { [flows] in try await flows.deleteSet(set.id, in: slug, keepLines: true) }
-    }
-
-    private func exportSet(_ set: FlowSet) {
+    /// Export as Claude plugin… of set `id`: its lines that are on and allowed, in a folder the user picks.
+    static func exportSet(_ id: String, model: SettingsModel, flow: Flow) {
+        guard let set = flow.set(id) else { return }
         let panel = NSSavePanel()
         panel.nameFieldStringValue = set.id
         panel.canCreateDirectories = true
@@ -765,7 +690,8 @@ private struct FlowDetail: View {
         panel.message = "“\(set.name)” as a Claude plugin folder that works without Drakkar"
         guard panel.runModal() == .OK, let folder = panel.url else { return }
         let slug = flow.slug
-        Task { [state, flows] in
+        let state = model.flowsPage
+        Task { [flows = model.app.flows] in
             do {
                 try await flows.export(set: set.id, in: slug, to: folder)
                 state.importNote = .init(
@@ -774,7 +700,7 @@ private struct FlowDetail: View {
                     isProblem: false
                 )
             } catch {
-                Self.log.error("Set export failed: \(String(describing: error), privacy: .private)")
+                log.error("Set export failed: \(String(describing: error), privacy: .private)")
                 state.importNote = .init(
                     flow: slug,
                     text: FlowsPage.importProblem(error, action: "export"),
@@ -782,165 +708,6 @@ private struct FlowDetail: View {
                 )
             }
         }
-    }
-
-    /// Runs a change of set `id`; a failure opens the set and shows why under its fields.
-    private func setChange(_ action: String, set id: String, _ work: @escaping () async throws -> Void) {
-        let problemID = FlowSetActions.problemID(id)
-        let slug = flow.slug
-        Task { [state, model] in
-            do {
-                try await work()
-                if state.problem?.line == problemID { state.problem = nil }
-            } catch {
-                Self.log.error(
-                    "Set \(action, privacy: .public) failed: \(String(describing: error), privacy: .private)"
-                )
-                if state.openSet != id { state.openSet(id, in: slug) }
-                state.problem = FlowsPage.problem(
-                    error,
-                    action: action,
-                    line: problemID,
-                    flowsFolder: model.flowsFolder
-                )
-            }
-        }
-    }
-
-    // MARK: - Lines
-
-    /// Saves `line` from the page; a new line gets its file name from its title first.
-    ///
-    /// Only a change of what the line runs allows it to run: a line waiting for Allow stays waiting
-    /// when its name, switch, time limit or trigger changes; see `FlowsPage.approves`.
-    private func save(_ line: FlowLine) {
-        let flow = flow
-        guard let line = state.lineToSave(line, in: flow) else { return }
-        let approves = FlowsPage.approves(
-            line,
-            replacing: flow.line(line.id),
-            inFlow: flow.slug,
-            wasWaiting: flows.isAwaitingApproval(line.id, in: flow.slug)
-        )
-        change("save", line: line.id) { [flows] in
-            try await flows.saveLine(line, in: flow.slug, approvedByUser: approves)
-        }
-    }
-
-    /// Saves `line` as its editor opened it; one that was waiting for Allow then waits again.
-    private func revert(_ line: FlowLine, wasWaiting: Bool) {
-        let flow = flow
-        guard let line = state.lineToSave(line, in: flow) else { return }
-        let approves = FlowsPage.revertApproves(
-            line,
-            replacing: flow.line(line.id),
-            inFlow: flow.slug,
-            wasWaiting: wasWaiting
-        )
-        change("save", line: line.id) { [flows] in
-            try await flows.saveLine(line, in: flow.slug, approvedByUser: approves)
-        }
-    }
-
-    /// Saves an earlier version from History, never allowing it.
-    ///
-    /// The History menu shows one line of it, so a text the user did not allow before waits for
-    /// Allow, which shows all of it.
-    private func restore(_ line: FlowLine) {
-        let flow = flow
-        guard let line = state.lineToSave(line, in: flow) else { return }
-        change("save", line: line.id) { [flows] in
-            try await flows.saveLine(line, in: flow.slug, approvedByUser: false)
-        }
-    }
-
-    private func allow(_ line: FlowLine) {
-        if case .plugin = line.kind {
-            // A plugin is allowed after the question that shows what it runs.
-            if let plugin = flows.pluginStatuses(of: flow)[line.id]?.plugin {
-                model.allowPlugin(plugin, in: flow.slug)
-            }
-            return
-        }
-        let slug = flow.slug
-        // The row's own line: Allow approves only the command the row shows.
-        change("allow", line: line.id) { [flows] in try await flows.approveLine(line.id, in: slug, as: line) }
-    }
-
-    private func remove(_ line: FlowLine) {
-        state.remove(line.id, in: flow.slug)
-        guard flow.line(line.id) != nil else { return }
-        let slug = flow.slug
-        if case .plugin = line.kind {
-            change("remove", line: line.id) { [flows] in try await flows.removePlugin(line: line.id, in: slug) }
-            return
-        }
-        change("delete", line: line.id) { [flows] in try await flows.deleteLine(line.id, in: slug) }
-    }
-
-    /// Runs a change of line `id`; a failure opens the line and shows why in it.
-    private func change(_ action: String, line id: String, _ work: @escaping () async throws -> Void) {
-        Task { [state, model] in
-            do {
-                try await work()
-                if state.problem?.line == id { state.problem = nil }
-            } catch {
-                Self.log.error(
-                    "Flow \(action, privacy: .public) failed: \(String(describing: error), privacy: .private)"
-                )
-                if state.openLine != id { state.open(id) }
-                state.problem = FlowsPage.problem(error, action: action, line: id, flowsFolder: model.flowsFolder)
-            }
-        }
-    }
-
-    private func issueLine(_ issue: FlowIssue) -> some View {
-        HStack(spacing: DesignTokens.Space.s10) {
-            Text("\(issue.file): \(issue.message)" + (issue.isSkippedFile ? "" : " · the last good version is in use"))
-                .foregroundStyle(Theme.Color.statusWaiting.color)
-                .fixedSize(horizontal: false, vertical: true)
-            if let folder = model.flowsFolder {
-                SettingsLink(title: "Reveal in Finder") { model.reveal(folder.appending(path: issue.file)) }
-            }
-        }
-        .font(fonts.small)
-    }
-}
-
-/// Menus of the flow shared by its head and its sets.
-enum FlowDetailMenus {
-    /// The id of + Add › A set.
-    static let setItem = "set"
-
-    /// + Add's kinds of line, by index.
-    static var addItems: [SettingsMenuItem] {
-        FlowAddition.allCases.enumerated().map { index, addition in
-            SettingsMenuItem(
-                id: "\(index)",
-                label: addition.label,
-                note: addition.group.name,
-                startsSection: addition.startsSection
-            )
-        }
-    }
-
-    /// The kind of line of item `id` of ``addItems``.
-    static func addition(_ id: String) -> FlowAddition? {
-        guard let index = Int(id), FlowAddition.allCases.indices.contains(index) else { return nil }
-        return FlowAddition.allCases[index]
-    }
-}
-
-extension View {
-    /// The box around a group's lines: dark, with a hairline border.
-    func flowLinesBox() -> some View {
-        padding(FlowsSettingsMetrics.linesPadding)
-            .background(
-                RoundedRectangle(cornerRadius: DesignTokens.Radius.md).fill(Theme.Color.surfaceTerminal.color)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: DesignTokens.Radius.md).strokeBorder(Theme.Color.borderDivider.color)
-            )
     }
 }
 

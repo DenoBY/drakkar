@@ -2,6 +2,24 @@ import DrakkarCore
 import DrakkarServices
 import Foundation
 
+/// What `✻ Edit with claude` talks through: a flow, or a line or set of it.
+package struct FlowEditTarget: Sendable, Hashable {
+    /// A line or set of the flow, by id with the name the page shows.
+    package enum Item: Sendable, Hashable {
+        case line(id: String, title: String)
+        case set(id: String, name: String)
+    }
+
+    package var flowName: String
+    /// `nil` for the whole flow.
+    package var item: Item?
+
+    package init(flowName: String, item: Item? = nil) {
+        self.flowName = flowName
+        self.item = item
+    }
+}
+
 /// `✻ Edit with claude` on Settings › Flows: an agent tab that talks the flow through with the user.
 ///
 /// Nothing here is tied to one agent but the start of the tab: the button, the tab and the line
@@ -11,13 +29,25 @@ package enum FlowEditor {
     package static let agent = AgentKind.claude
 
     /// The first message of the tab.
-    package static func prompt(flowName: String) -> String {
-        "Help me change the Drakkar flow “\(flowName)”: show what it has now and ask what I want to change."
+    package static func prompt(_ target: FlowEditTarget) -> String {
+        let subject =
+            switch target.item {
+            case nil: "the Drakkar flow “\(target.flowName)”"
+            case .line(let id, let title):
+                "the line “\(title.isEmpty ? id : title)” (\(id)) of the Drakkar flow “\(target.flowName)”"
+            case .set(let id, let name):
+                "the set “\(name.isEmpty ? id : name)” (\(id)) of the Drakkar flow “\(target.flowName)”"
+            }
+        return "Help me change \(subject): show what it has now and ask what I want to change."
     }
 
-    /// The tab's title.
-    package static func tabTitle(flowName: String) -> String {
-        "flow: \(flowName)"
+    /// The tab's title: `flow: Mine`, `flow: Mine › Run swift test`.
+    package static func tabTitle(_ target: FlowEditTarget) -> String {
+        switch target.item {
+        case nil: "flow: \(target.flowName)"
+        case .line(let id, let title): "flow: \(target.flowName) › \(title.isEmpty ? id : title)"
+        case .set(let id, let name): "flow: \(target.flowName) › \(name.isEmpty ? id : name)"
+        }
     }
 
     /// The button's label after the agent's mark: `Edit with claude`.
@@ -27,18 +57,18 @@ package enum FlowEditor {
 }
 
 extension ProjectStore {
-    /// Opens a new `agent` tab in the main checkout that starts by asking how to change flow `flowName`.
+    /// Opens a new `agent` tab in the main checkout that starts by asking how to change `target`.
     ///
     /// It is an ordinary agent pane: it changes the flow through Drakkar's flow tools as its own agent.
     ///
     /// - Returns: The new tab.
     @discardableResult
-    package func startFlowEditor(flowName: String, agent: AgentKind = FlowEditor.agent) -> TabModel {
+    package func startFlowEditor(_ target: FlowEditTarget, agent: AgentKind = FlowEditor.agent) -> TabModel {
         mode = .workspaces
         let start: ClaudeStart? =
-            agent == .claude ? .request(sessionID: UUID(), prompt: FlowEditor.prompt(flowName: flowName)) : nil
+            agent == .claude ? .request(sessionID: UUID(), prompt: FlowEditor.prompt(target)) : nil
         let tab = addTab(in: main.path, kind: agent, start: start)
-        tab.rename(FlowEditor.tabTitle(flowName: flowName))
+        tab.rename(FlowEditor.tabTitle(target))
         return tab
     }
 }

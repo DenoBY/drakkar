@@ -2,116 +2,14 @@ import DrakkarCore
 import DrakkarServices
 import Foundation
 
-/// A group of lines on Settings › Flows, in page order: the moment of claude's work the line acts at.
-package enum FlowGroup: CaseIterable, Sendable, Hashable {
-    case always, eachMessage, whenFits, handsWorkTo, aroundTools, beforeFinishing, otherHooks
-
-    /// The group's name in a sentence, such as `When claude uses a tool`.
-    package var name: String {
-        switch self {
-        case .always: "At session start"
-        case .eachMessage: "When you send a message"
-        case .whenFits: "When claude sees it fits"
-        case .handsWorkTo: "Claude hands work to"
-        case .aroundTools: "When claude uses a tool"
-        case .beforeFinishing: "Before claude says done"
-        case .otherHooks: "Other hooks"
-        }
-    }
-
-    /// The caps heading over the group.
-    package var title: String { name.uppercased() }
-}
-
-extension FlowLine {
-    /// The group the page lists the line in; `nil` for an imported plugin, a block of SETS instead.
-    package var group: FlowGroup? {
-        switch kind {
-        case .rule: .always
-        case .messageCommand: .eachMessage
-        case .ruleWhenFits, .skill: .whenFits
-        case .role, .roleDone: .handsWorkTo
-        case .toolCheck: .aroundTools
-        case .finishCheck: .beforeFinishing
-        case .rawHook: .otherHooks
-        case .plugin: nil
-        }
-    }
-}
-
-/// A line as Settings › Flows lists it.
-package struct FlowRow: Sendable, Hashable, Identifiable {
-    package var line: FlowLine
-    /// A "when it finishes" line shown under its role.
-    package var isNested: Bool
-
-    package var id: String { line.id }
-}
-
-/// A group of the page with its lines, on the page itself or inside a set.
-package struct FlowSection: Sendable, Hashable, Identifiable {
-    package var group: FlowGroup
-    package var rows: [FlowRow]
-    /// Unique on the page: `lines/<group>`, or `set/<set>/<group>` inside a set.
-    package var id: String
-}
-
-/// A set of the flow on the page: its row, and its lines in groups when it is expanded.
-package struct FlowSetBlock: Sendable, Hashable, Identifiable {
-    package var set: FlowSet
-    package var sections: [FlowSection]
-
-    package var id: String { "set/" + set.id }
-
-    /// The lines in the set, in page order.
-    package var lines: [FlowLine] { sections.flatMap { $0.rows.map(\.line) } }
-}
-
-/// An imported plugin of the flow, a block of SETS after the sets.
-package struct FlowPluginBlock: Sendable, Hashable, Identifiable {
-    /// The flow's line that loads it.
-    package var line: FlowLine
-
-    package var id: String { "plugin/" + line.id }
-}
-
-/// What Settings › Flows lists of a flow, top to bottom: SETS (sets, then plugins), then the lines
-/// in no set by group.
-package struct FlowLayout: Sendable, Hashable {
-    package var sets: [FlowSetBlock]
-    package var plugins: [FlowPluginBlock]
-    package var sections: [FlowSection]
-
-    /// Whether the page shows SETS.
-    package var hasSets: Bool { !sets.isEmpty || !plugins.isEmpty }
-    /// Whether the page shows nothing at all.
-    package var isEmpty: Bool { !hasSets && sections.isEmpty }
-}
-
-/// A kind of line the page's + Add menu creates, empty and open.
+/// A kind of line the page's + Add menu creates, empty and selected, in the menu's order.
 package enum FlowAddition: CaseIterable, Sendable, Hashable {
-    case rule, ruleWhenFits, skill, messageCommand, role, finishCheck, toolCheck, rawHook
+    case rule, ruleWhenFits, skill, role, toolCheck, finishCheck, messageCommand, rawHook
 
-    /// The menu item's words.
+    /// The menu item's words, the kind's own name.
     package var label: String {
-        switch self {
-        case .rule: "A rule"
-        case .ruleWhenFits: "A rule for some tasks"
-        case .skill: "A skill"
-        case .messageCommand, .toolCheck: "A command"
-        case .role: "A role"
-        case .finishCheck: "A command or check"
-        case .rawHook: "Another hook…"
-        }
+        FlowsPage.kindLabel(of: FlowsPage.blank(self, id: fallbackID))
     }
-
-    /// The group the new line goes to.
-    package var group: FlowGroup {
-        FlowsPage.blank(self, id: fallbackID).group ?? .always
-    }
-
-    /// True for the item the menu sets apart with a divider.
-    package var startsSection: Bool { self == .rawHook }
 
     /// The line id when the user saves it before naming it.
     var fallbackID: String {
@@ -182,40 +80,9 @@ package enum FlowsPage {
     /// The id the page gives a new line until it is saved.
     package static let draftID = "+new"
 
-    /// The flow as the page lists it.
-    ///
-    /// Each set holds the lines ``Flow/setOf(_:)`` puts in it, so a role's "when it finishes" lines
-    /// go with the role; a line naming a set the flow does not have stays in its group, where it
-    /// shows as off. Groups come in page order and empty ones are left out; each role's "when it
-    /// finishes" lines follow the role, nested, and one whose role is elsewhere comes last, not nested.
-    package static func layout(of flow: Flow) -> FlowLayout {
-        let known = Set(flow.sets.map(\.id))
-        func setID(_ line: FlowLine) -> String? {
-            flow.setOf(line).flatMap { known.contains($0) ? $0 : nil }
-        }
-        let sets = flow.sets.map { set in
-            FlowSetBlock(set: set, sections: sections(flow.lines.filter { setID($0) == set.id }, in: "set/\(set.id)"))
-        }
-        let plugins = flow.lines.filter { $0.group == nil }.map { FlowPluginBlock(line: $0) }
-        let free = flow.lines.filter { setID($0) == nil && $0.group != nil }
-        return FlowLayout(sets: sets, plugins: plugins, sections: sections(free, in: "lines"))
-    }
-
-    private static func sections(_ lines: [FlowLine], in scope: String) -> [FlowSection] {
-        FlowGroup.allCases.compactMap { group in
-            let lines = lines.filter { $0.group == group }
-            guard !lines.isEmpty else { return nil }
-            return FlowSection(
-                group: group,
-                rows: group == .handsWorkTo ? roleRows(lines) : lines.map(row),
-                id: "\(scope)/\(group.name)"
-            )
-        }
-    }
-
-    /// What a set holds, in words: `1 skill · 1 check · 1 command`, or `empty`.
-    package static func summary(of block: FlowSetBlock) -> String {
-        summary(counting: block.lines.compactMap(noun(of:)))
+    /// What set `id` of `flow` holds, in words: `1 skill · 1 check · 1 command`, or `empty`.
+    package static func summary(ofSet id: String, in flow: Flow) -> String {
+        summary(counting: flow.lines.filter { flow.setOf($0) == id }.compactMap(noun(of:)))
     }
 
     /// `2 skills · 1 role · 1 hook` from the nouns of the things counted, in ``summaryNouns`` order.
@@ -239,44 +106,6 @@ package enum FlowsPage {
         case .rawHook: "hook"
         case .plugin: nil
         }
-    }
-
-    private static func row(_ line: FlowLine) -> FlowRow {
-        FlowRow(line: line, isNested: false)
-    }
-
-    private static func roleRows(_ lines: [FlowLine]) -> [FlowRow] {
-        let roles = Set(
-            lines.compactMap { line -> String? in
-                if case .role = line.kind { return line.id }
-                return nil
-            }
-        )
-        func finishing(_ role: String) -> [FlowRow] {
-            lines.filter { roleOfDone($0) == role }.map { FlowRow(line: $0, isNested: true) }
-        }
-        var rows: [FlowRow] = []
-        for line in lines {
-            if case .role = line.kind {
-                rows.append(row(line))
-                rows += finishing(line.id)
-            }
-        }
-        rows += lines.filter { roleOfDone($0).map { !roles.contains($0) } ?? false }.map(row)
-        return rows
-    }
-
-    private static func roleOfDone(_ line: FlowLine) -> String? {
-        if case .roleDone(let done) = line.kind { return done.role }
-        return nil
-    }
-
-    // MARK: - Rows
-
-    /// The row's words: the line's title, a "when it finishes" line led by `↳`; empty for a new line.
-    package static func title(of row: FlowRow) -> String {
-        guard case .roleDone = row.line.kind else { return row.line.title }
-        return "↳ " + (row.line.title.isEmpty ? "When it finishes" : row.line.title)
     }
 
     /// The line under a closed line's name: its own About, else for a skill the first sentence of its
@@ -646,7 +475,11 @@ package enum FlowsPage {
 
     /// The History entry of an earlier text of a file of a skill folder.
     static func fileEntry(_ version: FlowLineVersion) -> FlowFileHistoryEntry {
-        FlowFileHistoryEntry(text: version.text, date: stampFormat.date(from: version.stamp), changedBy: version.changedBy)
+        FlowFileHistoryEntry(
+            text: version.text,
+            date: stampFormat.date(from: version.stamp),
+            changedBy: version.changedBy
+        )
     }
 
     private static let stampFormat: DateFormatter = {

@@ -364,6 +364,10 @@ struct SettingsSelect: View {
     var height: CGFloat = DesignTokens.Size.control
     /// 12.5-point text, as in the fields of a flow line.
     var compact = false
+    /// The current choice as Settings › Flows marks it: a ✓ and a semibold label, no background.
+    var ticksCurrent = false
+    /// Labels in the mono font, such as hook events.
+    var monoLabels = false
     @Binding var isOpen: Bool
     var pick: (String) -> Void
     @Environment(\.settingsFonts) private var fonts
@@ -378,7 +382,7 @@ struct SettingsSelect: View {
         } label: {
             HStack(spacing: DesignTokens.Space.s8) {
                 Text(current?.label ?? "")
-                    .font(compact ? fonts.field : fonts.body)
+                    .font(labelFont)
                     .foregroundStyle(Theme.Color.textPrimary.color)
                     .lineLimit(1)
                 Spacer(minLength: 0)
@@ -420,11 +424,12 @@ struct SettingsSelect: View {
                                 SettingsIcon(data: "m5 12 5 5 9-10")
                                     .icon(
                                         size: SettingsMetrics.selectTick,
-                                        color: isOn ? Theme.Color.accentText.color : .clear,
+                                        color: isOn ? tickColor.color : .clear,
                                         lineWidth: Icon.chevronDown.strokeWidth
                                     )
                                 VStack(alignment: .leading, spacing: SettingsMetrics.menuDetailGap) {
-                                    Text(option.label).font(compact ? fonts.field : fonts.body)
+                                    Text(option.label).font(labelFont)
+                                        .fontWeight(isOn && ticksCurrent ? .semibold : nil)
                                         .foregroundStyle(
                                             (option.isEnabled ? Theme.Color.textPrimary : Theme.Color.textDisabled)
                                                 .color
@@ -453,7 +458,7 @@ struct SettingsSelect: View {
                             .frame(height: Self.rowHeight(option))
                             .background(
                                 RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
-                                    .fill(isOn ? Theme.Color.surfaceSelected.color : Color.clear)
+                                    .fill(isOn && !ticksCurrent ? Theme.Color.surfaceSelected.color : Color.clear)
                             )
                             .contentShape(Rectangle())
                         }
@@ -483,6 +488,14 @@ struct SettingsSelect: View {
         .background(RoundedRectangle(cornerRadius: DesignTokens.Radius.lg).fill(Theme.Color.surfaceChrome.color))
         .overlay(RoundedRectangle(cornerRadius: DesignTokens.Radius.lg).strokeBorder(Theme.Color.borderControl.color))
         .settingsMenuShadow()
+    }
+
+    private var labelFont: Font {
+        monoLabels ? fonts.mono : compact ? fonts.field : fonts.body
+    }
+
+    private var tickColor: RGBA {
+        ticksCurrent ? Theme.Color.textBody : Theme.Color.accentText
     }
 
     private static func rowHeight(_ option: SettingsOption) -> CGFloat {

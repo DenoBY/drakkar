@@ -68,21 +68,6 @@ package struct FlowPluginQuestion: Sendable, Hashable, Identifiable {
     }
 }
 
-/// A skill, agent or hook of an imported plugin, shown read-only in its block.
-package struct FlowPluginRow: Sendable, Hashable {
-    package var title: String
-    /// Its description; empty for a hook, whose event is in its title.
-    package var detail: String
-}
-
-/// A group of an imported plugin's block.
-package struct FlowPluginSection: Sendable, Hashable, Identifiable {
-    package var group: FlowGroup
-    package var rows: [FlowPluginRow]
-
-    package var id: FlowGroup { group }
-}
-
 extension FlowsPage {
     /// The status of every plugin line of `flow`, by line id.
     ///
@@ -175,19 +160,6 @@ extension FlowsPage {
         case .git: "plugin · git"
         case .folder: "plugin · folder"
         case nil: "plugin"
-        }
-    }
-
-    /// What an imported plugin holds, by group, as the read-only rows of its block: skills under
-    /// When claude sees it fits, agents under Claude hands work to, hooks under Other hooks.
-    package static func pluginSections(_ contents: FlowPluginContents) -> [FlowPluginSection] {
-        let skills = contents.skills.map { FlowPluginRow(title: $0.name, detail: $0.description) }
-        let agents = contents.agents.map { FlowPluginRow(title: $0.name, detail: $0.description) }
-        let hooks = contents.hooks.map { hook in
-            FlowPluginRow(title: hook.matcher.isEmpty ? hook.event : "\(hook.event) · \(hook.matcher)", detail: "")
-        }
-        return [(FlowGroup.whenFits, skills), (.handsWorkTo, agents), (.otherHooks, hooks)].compactMap { group, rows in
-            rows.isEmpty ? nil : FlowPluginSection(group: group, rows: rows)
         }
     }
 

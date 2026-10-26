@@ -15,8 +15,8 @@ struct FlowsPageTests {
         FlowLine(id: id, title: "", kind: .roleDone(FlowRoleDone(role: role, command: "swift build\nmore")))
     }
 
-    @Test("Groups come in page order without empty ones; a role's finish lines follow it, an orphan comes last")
-    func sections() {
+    @Test("A role holds its finish lines in the tree; one whose role is gone sits at the top after the roles")
+    func roleRows() throws {
         let flow = Flow(
             slug: "f",
             name: "F",
@@ -29,13 +29,47 @@ struct FlowsPageTests {
                 Self.role("worker", "Worker"),
             ]
         )
-        let sections = FlowsPage.layout(of: flow).sections
-        #expect(sections.map(\.group) == [.always, .handsWorkTo, .otherHooks])
-        let roles = sections[1].rows
-        #expect(roles.map(\.id) == ["reviewer", "worker", "worker-done", "orphan"])
-        #expect(roles.map(\.isNested) == [false, false, true, false])
-        #expect(FlowsPage.title(of: roles[2]) == "↳ When it finishes")
-        #expect(FlowsPage.detail(of: roles[2].line, in: flow) == "if it fails, the Worker fixes it")
+        let tree = FlowsPage.tree(of: flow)
+        #expect(tree.map(\.id) == ["line/rule", "line/reviewer", "line/worker", "line/orphan", "line/hook"])
+        #expect(tree[2].children.map(\.id) == ["line/worker-done"])
+        #expect(tree[2].children[0].name == "When it finishes")
+        let done = try #require(flow.line("worker-done"))
+        #expect(FlowsPage.detail(of: done, in: flow) == "if it fails, the Worker fixes it")
+    }
+
+    @Test("The Allow box shows all a waiting line runs and when; History says who wrote each version")
+    func allowAndHistoryWords() {
+        let flow = Flow(slug: "f", name: "F", lines: [Self.role("worker", "Worker")])
+        let check = FlowLine(
+            id: "tests",
+            title: "Run swift test",
+            kind: .finishCheck(
+                FlowFinishCheck(
+                    condition: .filesChanged,
+                    action: .command("swift test\nmore"),
+                    timeLimit: .seconds(600)
+                )
+            )
+        )
+        #expect(FlowsPage.allowText(of: check) == "swift test\nmore")
+        #expect(FlowsPage.allowWhen(of: check, in: flow) == "Runs before finishing a reply · up to 600 s")
+        let hook = FlowLine(id: "h", title: "H", kind: .rawHook(FlowRawHook(event: "SessionEnd", handler: "{}")))
+        #expect(FlowsPage.allowWhen(of: hook, in: flow) == "Runs at session end")
+        #expect(FlowsPage.allowHead(.added(.claude)) == "claude changed this line. It runs only after you allow it:")
+        #expect(
+            FlowsPage.historyNotes([.user, .agent(.claude), .outside, nil, .user]) == [
+                "by you", "by claude", "changed outside", nil, "created",
+            ]
+        )
+        let full = [FlowVersionAuthor?](repeating: nil, count: 20)
+        #expect(FlowsPage.historyNotes(full).last == .some(nil))
+        let copy = FlowsPage.duplicate(check, in: Flow(slug: "f", name: "F", lines: [check]))
+        #expect(copy.id == "run-swift-test-copy")
+        #expect(copy.title == "Run swift test copy")
+        #expect(copy.kind == check.kind)
+        #expect(FlowsPage.unreadable(Data([0x61, 0])) == .binary)
+        #expect(FlowsPage.unreadable(Data([0xFF, 0xFE, 0x41])) == .notUTF8)
+        #expect(FlowsPage.unreadable(Data("ok".utf8)) == nil)
     }
 
     @Test("Details say what a line does in a few words")
@@ -152,16 +186,6 @@ struct FlowsPageTests {
         #expect(FlowsPage.waitingAbout(of: done) == "Runs: swift build\nmore")
     }
 
-    @Test("Groups are named for the moment of claude's work")
-    func groupNames() {
-        #expect(
-            FlowGroup.allCases.map(\.title) == [
-                "AT SESSION START", "WHEN YOU SEND A MESSAGE", "WHEN CLAUDE SEES IT FITS", "CLAUDE HANDS WORK TO",
-                "WHEN CLAUDE USES A TOOL", "BEFORE CLAUDE SAYS DONE", "OTHER HOOKS",
-            ]
-        )
-    }
-
     @Test("An open line's field words: one line under the field, the rest in its tooltip")
     func fieldWords() {
         let flow = Flow(slug: "f", name: "F", lines: [Self.role("worker", "Worker")])
@@ -204,11 +228,12 @@ struct FlowsPageTests {
         )
     }
 
-    @Test("+ Add opens an empty line in its group; saving names its file after the title, unique in the flow")
+    @Test("+ Add opens an empty line of a kind; saving names its file after the title, unique in the flow")
     func newLines() {
         #expect(
-            FlowAddition.allCases.map(\.group) == [
-                .always, .whenFits, .whenFits, .eachMessage, .handsWorkTo, .beforeFinishing, .aroundTools, .otherHooks,
+            FlowAddition.allCases.map(\.label) == [
+                "Rule", "Rule when it fits", "Skill", "Role", "Check before tool", "Check before finishing",
+                "Command on each message", "Hook",
             ]
         )
         let role = FlowsPage.blank(.role, id: FlowsPage.draftID)
@@ -362,47 +387,6 @@ struct FlowsPageTests {
         #expect(FlowsPage.projectsFootnote(isDefault: true).hasPrefix("Default reaches every project"))
     }
 
-    @Test("Sets come first with their lines by group, a role's finish lines go with the role, plugins after")
-    func layoutWithSets() {
-        var swift = FlowLine(id: "swift", title: "Swift", kind: .ruleWhenFits(when: "Swift", text: "x"))
-        swift.set = "style"
-        var worker = Self.role("worker", "Worker")
-        worker.set = "style"
-        var lost = FlowLine(id: "lost", title: "Lost", kind: .rule(text: "x"))
-        lost.set = "gone"
-        let flow = Flow(
-            slug: "f",
-            name: "F",
-            lines: [
-                FlowLine(id: "rule", title: "Rule", kind: .rule(text: "x")), swift, worker,
-                Self.done("worker-done", role: "worker"), lost,
-                FlowLine(id: "team", title: "team", kind: .plugin(name: "team")),
-                FlowLine(id: "other", title: "Other", kind: .rule(text: "x")),
-            ],
-            sets: [FlowSet(id: "style", name: "Style"), FlowSet(id: "empty", name: "Empty", enabled: false)]
-        )
-        let layout = FlowsPage.layout(of: flow)
-        #expect(layout.hasSets)
-        #expect(layout.sets.map(\.set.id) == ["style", "empty"])
-        let style = layout.sets[0]
-        #expect(style.sections.map(\.group) == [.whenFits, .handsWorkTo])
-        #expect(style.sections[1].rows.map(\.id) == ["worker", "worker-done"])
-        #expect(style.sections[1].rows.map(\.isNested) == [false, true])
-        #expect(layout.sets[1].sections.isEmpty)
-        #expect(layout.plugins.map(\.line.id) == ["team"])
-        // A line naming a set the flow lacks stays in its group.
-        #expect(layout.sections.map(\.group) == [.always])
-        #expect(layout.sections[0].rows.map(\.id) == ["rule", "lost", "other"])
-        let ids =
-            layout.sets.map(\.id) + layout.plugins.map(\.id) + layout.sets.flatMap(\.sections).map(\.id)
-            + layout.sections.map(\.id)
-        #expect(Set(ids).count == ids.count)
-        #expect(FlowsPage.summary(of: style) == "1 rule · 1 role · 1 check")
-        #expect(FlowsPage.summary(of: layout.sets[1]) == "empty")
-        #expect(!FlowsPage.layout(of: Flow(slug: "e", name: "E")).hasSets)
-        #expect(FlowsPage.layout(of: Flow(slug: "e", name: "E")).isEmpty)
-    }
-
     @Test("A summary counts lines by what they are, in a fixed order")
     func setSummary() {
         let skill = FlowLine(id: "s", title: "S", kind: .skill(FlowSkill(name: "s", when: "x", body: "")))
@@ -412,17 +396,24 @@ struct FlowsPageTests {
             kind: .toolCheck(FlowToolCheck(timing: .before, tools: "ExitPlanMode", action: .command("x")))
         )
         let command = FlowLine(id: "m", title: "M", kind: .messageCommand(FlowCommand(command: "jq")))
-        let block = FlowSetBlock(
-            set: FlowSet(id: "plan", name: "Planning"),
-            sections: [
-                FlowSection(
-                    group: .always,
-                    rows: [command, skill, check, check].map { FlowRow(line: $0, isNested: false) },
-                    id: "x"
-                )
-            ]
+        var worker = Self.role("worker", "Worker")
+        worker.set = "plan"
+        var other = check
+        other.id = "c2"
+        let lines = [command, skill, check, other].map { line -> FlowLine in
+            var line = line
+            line.set = "plan"
+            return line
+        }
+        let flow = Flow(
+            slug: "f",
+            name: "F",
+            lines: lines + [worker, Self.done("worker-done", role: "worker")],
+            sets: [FlowSet(id: "plan", name: "Planning"), FlowSet(id: "empty", name: "Empty")]
         )
-        #expect(FlowsPage.summary(of: block) == "1 skill · 2 checks · 1 command")
+        // A role's finish line is in the role's set.
+        #expect(FlowsPage.summary(ofSet: "plan", in: flow) == "1 skill · 1 role · 3 checks · 1 command")
+        #expect(FlowsPage.summary(ofSet: "empty", in: flow) == "empty")
     }
 
     @Test("A flow is not used, not empty, only while a line does something: lines of a set that is off do not count")

@@ -156,10 +156,9 @@ struct FlowsPagePluginTests {
         #expect(FlowsPage.pluginSummary(.missing) == "not imported on this Mac")
         #expect(FlowsPage.pluginTag(.loads(git)) == "plugin · git")
         #expect(FlowsPage.pluginTag(.missing) == "plugin")
-        let sections = FlowsPage.pluginSections(contents)
-        #expect(sections.map(\.group) == [.whenFits, .handsWorkTo, .otherHooks])
-        #expect(sections[0].rows.map(\.title) == ["commits", "docs"])
-        #expect(sections[0].rows.map(\.detail) == ["Writing commits", ""])
-        #expect(sections[2].rows == [FlowPluginRow(title: "PostToolUse · Edit|Write", detail: "")])
+        let entries = FlowsPage.pluginEntries(contents)
+        #expect(entries.map(\.kind) == [.skill, .skill, .role, .hook])
+        #expect(entries.map(\.name) == ["commits", "docs", "linter", "PostToolUse · Edit|Write"])
+        #expect(entries.map(\.detail) == ["Writing commits", "", "Linting", "after Edit, Write: ./lint.sh"])
     }
 }

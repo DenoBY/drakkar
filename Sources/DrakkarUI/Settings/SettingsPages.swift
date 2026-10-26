@@ -12,19 +12,30 @@ struct SettingsRootView: View {
         HStack(spacing: 0) {
             nav
             Theme.Color.borderDivider.color.frame(width: 1)
-            ScrollViewReader { scroller in
-                ScrollView {
-                    SettingsPageView(model: model)
-                        .padding(SettingsMetrics.pageInsets)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                // The first match of the page comes into view as the query or the page changes.
-                .onChange(of: model.firstMatchOnPage) { _, id in
-                    guard let id else { return }
-                    withAnimation(.easeOut(duration: 0.15)) { scroller.scrollTo(id, anchor: .center) }
-                }
-                .onAppear {
-                    if let id = model.firstMatchOnPage { scroller.scrollTo(id, anchor: .center) }
+            Group {
+                if model.page == .flows {
+                    // Flows lays out its own head, tree and editor down to the window's bottom.
+                    SettingsFlowsPage(model: model)
+                        .onAppear {
+                            model.checkClaude()
+                            model.checkStatusLine()
+                        }
+                } else {
+                    ScrollViewReader { scroller in
+                        ScrollView {
+                            SettingsPageView(model: model)
+                                .padding(SettingsMetrics.pageInsets)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        // The first match of the page comes into view as the query or the page changes.
+                        .onChange(of: model.firstMatchOnPage) { _, id in
+                            guard let id else { return }
+                            withAnimation(.easeOut(duration: 0.15)) { scroller.scrollTo(id, anchor: .center) }
+                        }
+                        .onAppear {
+                            if let id = model.firstMatchOnPage { scroller.scrollTo(id, anchor: .center) }
+                        }
+                    }
                 }
             }
             .background(Theme.Color.surfaceChrome.color)
@@ -218,7 +229,7 @@ struct SettingsPageView: View {
             case .appearance: appearance
             case .terminal: terminal
             case .agents: agents
-            case .flows: SettingsFlowsPage(model: model)
+            case .flows: EmptyView()
             case .git: git
             case .languages: LanguagesPage(model: model)
             case .keymap: KeymapPage(model: model)
@@ -236,9 +247,6 @@ struct SettingsPageView: View {
         switch model.page {
         case .agents:
             "Programs Drakkar starts in workspaces. Paths are found in your login shell PATH; choose another to override."
-        case .flows:
-            "How claude works in a project: what it always keeps in mind, who it hands work to, what must pass "
-                + "before it finishes. Each project starts claude with one flow."
         case .languages:
             "Completion, go to definition and errors in Files come from language servers. Drakkar looks for each on "
                 + "your login shell PATH, then in the Homebrew, npm, cargo and go folders, and never installs one by itself."

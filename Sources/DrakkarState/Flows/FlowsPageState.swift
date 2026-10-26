@@ -103,7 +103,7 @@ package final class FlowsPageState {
     package var deletingFlow: String?
     /// The last change that failed.
     package var problem: FlowProblem?
-    /// The tab Edit with the agent opened, for the line under the flow's head.
+    /// The tab Edit with the agent opened, for the line under the page's head.
     package var agentOpened: AgentTab?
     /// Plugins that run something, each shown with what it runs until the user allows it or not,
     /// in the order they were asked about.
@@ -147,12 +147,15 @@ package final class FlowsPageState {
         /// The project whose window got the tab.
         package var project: String
         package var tabID: UUID
+        /// The tab's title: `flow: Mine › Run swift test`.
+        package var title: String
 
-        package init(flow: String, agent: AgentKind, project: String, tabID: UUID) {
+        package init(flow: String, agent: AgentKind, project: String, tabID: UUID, title: String = "") {
             self.flow = flow
             self.agent = agent
             self.project = project
             self.tabID = tabID
+            self.title = title
         }
     }
 

@@ -1,815 +1,665 @@
-import AppKit
 import DrakkarCore
 import DrakkarState
 import SwiftUI
 
-/// What a line's row and editor do through the page.
-struct FlowLineActions {
-    var save: (FlowLine) -> Void
-    var allow: (FlowLine) -> Void
-    var remove: (FlowLine) -> Void
-    /// Saves the line as it was when opened; the flag says whether it was waiting for Allow then.
-    var revert: (FlowLine, Bool) -> Void
-    /// Saves an earlier version from History, never allowing it to run.
-    var restore: (FlowLine) -> Void
-}
-
-/// A line of a flow: its switch, its name with its About under it, and a note; a click opens it in
-/// place.
-///
-/// A line that is on but does nothing, as in a set that is off, keeps its own switch on, dimmed,
-/// and its words grey.
-struct FlowLineRow: View {
+/// The right of Settings › Flows: what the tree has selected — a line, a set, a plugin or one of its
+/// entries.
+struct FlowPane: View {
     var model: SettingsModel
+    var ui: FlowsPageUI
     var flow: Flow
-    var row: FlowRow
-    var actions: FlowLineActions
-    /// Inside an expanded set, right of its dashed line.
-    var inSet = false
     @Environment(\.settingsFonts) private var fonts
 
-    private var line: FlowLine { row.line }
     private var state: FlowsPageState { model.flowsPage }
-    private var isOpen: Bool { state.openLine == line.id }
-    private var isWaiting: Bool { model.app.flows.isAwaitingApproval(line.id, in: flow.slug) }
-    private var isLit: Bool { flow.isActive(line) && !isWaiting }
-    private var isOn: Bool { line.enabled && !isWaiting }
-    /// Where the switch starts; a "when it finishes" line sits one switch and gap further in.
-    private var leading: CGFloat {
-        FlowsSettingsMetrics.rowLeading(inSet: inSet) + (row.isNested ? FlowsSettingsMetrics.nestStep : 0)
-    }
-    /// Why the line waits for Allow, for its detail and its switch.
-    private var waitReason: FlowWaitReason { model.app.flows.waitReason(of: line.id, in: flow.slug) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            // Top-aligned, each part as tall as a line without About: the switch and the note stay
-            // on the name's line when the About adds a second one.
-            HStack(alignment: .top, spacing: DesignTokens.Space.s12) {
-                Button {
-                    var toggled = line
-                    toggled.enabled.toggle()
-                    actions.save(toggled)
-                } label: {
-                    SettingsSwitchTrack(isOn: isOn, isEnabled: !isWaiting)
-                        .opacity(isOn && !isLit ? FlowsSettingsMetrics.idleSwitchOpacity : 1)
-                        .contentShape(Rectangle())
+        Group {
+            switch state.selection {
+            case .line(let id), .file(let id, _):
+                if let line = ui.line(id, in: flow) {
+                    FlowLinePane(model: model, ui: ui, flow: flow, line: line)
+                        .id(paneID(id))
+                } else {
+                    empty
                 }
-                .settingsButtonStyle(enabled: !isWaiting)
-                .disabled(isWaiting)
-                .frame(width: FlowsSettingsMetrics.switchColumn, height: FlowsSettingsMetrics.rowMinHeight)
-                .help(isWaiting ? FlowsPage.waitingSwitchHelp(waitReason) : isOn && !isLit ? offHelp ?? "" : "")
-                .accessibilityLabel(title.isEmpty ? "New line" : title)
-                .accessibilityAddTraits(.isToggle)
-                .accessibilityValue(isOn ? "on" : "off")
-                Button {
-                    model.openMenu = nil
-                    state.open(isOpen ? nil : line.id)
-                } label: {
-                    VStack(alignment: .leading, spacing: FlowsSettingsMetrics.aboutGap) {
-                        Text(title.isEmpty ? "New — give it a name" : title)
-                            .font(fonts.body)
-                            .foregroundStyle(titleColor.color)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                            .frame(height: FlowsSettingsMetrics.nameLineHeight)
-                        // The open line shows its About in its field instead. A waiting line shows
-                        // all it runs, every line: the row's Allow approves all of it.
-                        if !isOpen, !about.isEmpty {
-                            Text(about)
-                                .font(fonts.small)
-                                .foregroundStyle(Theme.Color.textMuted.color)
-                                .lineLimit(isWaiting ? nil : 1)
-                                .truncationMode(.tail)
-                                .fixedSize(horizontal: false, vertical: isWaiting)
-                                .frame(height: isWaiting ? nil : FlowsSettingsMetrics.aboutLineHeight)
-                                .help(about)
-                        }
-                    }
-                    .padding(.vertical, (FlowsSettingsMetrics.rowMinHeight - FlowsSettingsMetrics.nameLineHeight) / 2)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
+            case .set(let id):
+                if let set = flow.set(id) ?? setDraft(id) {
+                    FlowSetPane(model: model, ui: ui, flow: flow, set: set).id(setPaneID(id))
+                } else {
+                    empty
                 }
-                .settingsButtonStyle()
-                .accessibilityAddTraits(isOpen ? .isSelected : [])
-                HStack(spacing: DesignTokens.Space.s10) {
-                    // Not fixed-size: a long `when` or command would widen the page past the window.
-                    // An HStack gives a short note its whole width and a long one at most half the row.
-                    Text(detail)
-                        .foregroundStyle(detailColor.color)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .help(detail)
-                    if isWaiting {
-                        SettingsLink(title: "Allow") { actions.allow(line) }
-                            .fixedSize()
-                    }
+            case .plugin(let id):
+                if let line = flow.line(id) {
+                    FlowPluginPane(model: model, ui: ui, flow: flow, line: line)
+                } else {
+                    empty
                 }
-                .font(fonts.small)
-                .frame(height: FlowsSettingsMetrics.rowMinHeight)
+            case .pluginItem(let plugin, let item):
+                if let line = flow.line(plugin), let status = model.app.flows.pluginStatuses(of: flow)[plugin],
+                    let entry = status.plugin.flatMap({ FlowsPage.pluginEntries($0.contents).first { $0.id == item } })
+                {
+                    FlowPluginItemPane(model: model, flow: flow, line: line, plugin: status.plugin, entry: entry)
+                        .id("\(plugin)/\(item)")
+                } else {
+                    empty
+                }
+            case nil:
+                empty
             }
-            .padding(.leading, leading)
-            .padding(.trailing, FlowsSettingsMetrics.rowLeading)
-            .padding(.vertical, DesignTokens.Space.s2)
-            if isOpen {
-                FlowLineEditor(
-                    model: model,
-                    flow: flow,
-                    line: line,
-                    leading: leading + FlowsSettingsMetrics.nestStep,
-                    wasWaiting: isWaiting,
-                    save: actions.save,
-                    revert: actions.revert,
-                    restore: actions.restore,
-                    remove: { actions.remove(line) }
+        }
+        .background(Theme.Color.surfaceChrome.color)
+    }
+
+    /// A new line keeps its pane once saved, so the field being typed in keeps focus.
+    private func paneID(_ id: String) -> String {
+        if let draft = state.draft, draft.flow == flow.slug, draft.line.id == id { return FlowsPage.draftID }
+        return id
+    }
+
+    private func setPaneID(_ id: String) -> String {
+        if let draft = state.setDraft, draft.flow == flow.slug, draft.set.id == id { return "set/" + FlowsPage.draftID }
+        return "set/" + id
+    }
+
+    private func setDraft(_ id: String) -> FlowSet? {
+        guard let draft = state.setDraft, draft.flow == flow.slug, draft.set.id == id else { return nil }
+        return draft.set
+    }
+
+    private var empty: some View {
+        VStack(alignment: .leading) {
+            if flow.lines.isEmpty, flow.sets.isEmpty {
+                Text(
+                    "Nothing here yet: claude works as it does without Drakkar. Talk it through with ✻ Edit with claude, or use + Add or Import."
                 )
-            }
-        }
-        .background(
-            RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
-                .fill(isOpen ? Theme.Color.surfaceChrome.color : Color.clear)
-        )
-        .padding(.top, inSet && isOpen ? FlowsSettingsMetrics.openInSetTop : 0)
-    }
-
-    private var title: String { FlowsPage.title(of: row) }
-
-    private var about: String { isWaiting ? FlowsPage.waitingAbout(of: line) : FlowsPage.about(of: line) }
-
-    private var detail: String {
-        isWaiting ? FlowsPage.waitingText(waitReason) : FlowsPage.detail(of: line, in: flow)
-    }
-
-    private var detailColor: RGBA {
-        isWaiting ? Theme.Color.statusWaiting : Theme.Color.textMuted
-    }
-
-    /// Why a line that is on does nothing; `nil` when the switch says it all.
-    private var offHelp: String? {
-        if case .roleDone = line.kind { return "Its role is off; turn off this line too" }
-        return line.set.map { flow.set($0) == nil ? "Its set \($0) is not in this flow" : "Its set is off" }
-            .map { $0 + "; turn off this line too" }
-    }
-
-    private var titleColor: RGBA {
-        if title.isEmpty { return Theme.Color.textFaint }
-        return isLit ? Theme.Color.textPrimary : Theme.Color.textMuted
-    }
-}
-
-/// An open line: what it is (Name, About, Set), a rule, how it works (the fields of its kind), then
-/// History, Revert, Delete and Done.
-///
-/// Every field saves on its own; Revert brings back the line as opened; Done only closes.
-private struct FlowLineEditor: View {
-    var model: SettingsModel
-    var flow: Flow
-    var line: FlowLine
-    /// Where the fields start: under the line's words.
-    var leading: CGFloat
-    var save: (FlowLine) -> Void
-    var revert: (FlowLine, Bool) -> Void
-    var restore: (FlowLine) -> Void
-    var remove: () -> Void
-    /// The line as last saved from here: a second change made before the flow reloads builds on it.
-    @State private var current: FlowLine
-    /// The line when it was opened, and whether it waited for Allow then: what Revert brings back.
-    @State private var opened: FlowLine
-    @State private var openedWaiting: Bool
-    @State private var openedSaved: Bool
-    /// Bumped when Revert or History replaces the line: the fields are made anew, and a commit from
-    /// an old field (its text losing focus or going away) is dropped instead of undoing the change.
-    @State private var revision = 0
-    @Environment(\.settingsFonts) private var fonts
-
-    init(
-        model: SettingsModel,
-        flow: Flow,
-        line: FlowLine,
-        leading: CGFloat,
-        wasWaiting: Bool,
-        save: @escaping (FlowLine) -> Void,
-        revert: @escaping (FlowLine, Bool) -> Void,
-        restore: @escaping (FlowLine) -> Void,
-        remove: @escaping () -> Void
-    ) {
-        self.model = model
-        self.flow = flow
-        self.line = line
-        self.leading = leading
-        self.save = save
-        self.revert = revert
-        self.restore = restore
-        self.remove = remove
-        _current = State(initialValue: line)
-        _opened = State(initialValue: line)
-        _openedWaiting = State(initialValue: wasWaiting)
-        _openedSaved = State(initialValue: flow.line(line.id) != nil)
-    }
-
-    private var state: FlowsPageState { model.flowsPage }
-    private var isSaved: Bool { flow.line(line.id) != nil }
-    private var hasKindFields: Bool {
-        if case .plugin = current.kind { return false }
-        return true
-    }
-
-    private enum Menu {
-        static let select = "flows.select"
-        static let history = "flows.history"
-    }
-
-    var body: some View {
-        let rev = revision
-        VStack(alignment: .leading, spacing: FlowsSettingsMetrics.fieldGap) {
-            Group {
-                field("Name", hint: current.title.isEmpty ? "Shown in the list; claude sees it too." : nil) {
-                    SettingsTextField(value: current.title, placeholder: "", width: nil, mono: false) { text in
-                        change(rev) { $0.title = text.trimmingCharacters(in: .whitespacesAndNewlines) }
-                    }
-                }
-                field("About", hint: nil) {
-                    SettingsTextField(
-                        value: current.about,
-                        placeholder: "What it does, in one line",
-                        width: nil,
-                        mono: false
-                    ) { text in
-                        change(rev) { $0.about = text.trimmingCharacters(in: .whitespacesAndNewlines) }
-                    }
-                }
-                setField
-                if hasKindFields {
-                    Theme.Color.borderDivider.color
-                        .frame(height: 1)
-                        .padding(.vertical, FlowsSettingsMetrics.fieldGroupRule)
-                    kindFields
-                }
-            }
-            .id(rev)
-            // What Allow would let run: never hidden behind the Files field's "+N more".
-            if model.app.flows.isAwaitingApproval(line.id, in: flow.slug), let runs = FlowsPage.runsText(of: line) {
-                Text(runs)
-                    .font(fonts.small)
-                    .foregroundStyle(Theme.Color.statusWaiting.color)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled)
-            }
-            if let problem = state.problem, problem.line == line.id {
-                HStack(spacing: DesignTokens.Space.s10) {
-                    Text(problem.text)
-                        .foregroundStyle(Theme.Color.statusError.color)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if let file = problem.file {
-                        SettingsLink(title: "Reveal in Finder") { model.reveal(file) }
-                    }
-                }
-                .font(fonts.small)
-            }
-            actions.zIndex(model.openMenu == Menu.history ? 1 : 0)
-        }
-        .padding(
-            EdgeInsets(
-                top: DesignTokens.Space.s4,
-                leading: leading,
-                bottom: DesignTokens.Space.s12,
-                trailing: DesignTokens.Space.s10
-            )
-        )
-        .onChange(of: line) { _, new in current = new }
-    }
-
-    private func change(_ rev: Int, _ edit: (inout FlowLine) -> Void) {
-        guard rev == revision else { return }
-        var next = current
-        edit(&next)
-        guard next != current else { return }
-        current = next
-        save(next)
-    }
-
-    // MARK: - Set
-
-    /// The Set field: None, the flow's sets, and New set… for a saved line.
-    ///
-    /// A "when it finishes" line has none: it is in its role's set.
-    @ViewBuilder private var setField: some View {
-        switch current.kind {
-        case .roleDone, .plugin:
-            EmptyView()
-        default:
-            let options =
-                [SettingsOption(id: Self.noSet, label: "None")]
-                + flow.sets.map { SettingsOption(id: $0.id, label: $0.name, note: $0.enabled ? nil : "off") }
-                + (isSaved ? [SettingsOption(id: Self.newSet, label: "New set…")] : [])
-            select("Set", options: options, selected: current.set ?? Self.noSet, words: words(.set)) { line, id in
-                switch id {
-                case Self.noSet: line.set = nil
-                case Self.newSet: break
-                default: line.set = id
-                }
-            }
-        }
-    }
-
-    private static let noSet = "+none"
-    private static let newSet = "+new-set"
-
-    // MARK: - Fields by kind
-
-    @ViewBuilder private var kindFields: some View {
-        switch current.kind {
-        case .rule(let text):
-            area(
-                "Text",
-                text,
-                words: FlowFieldWords(hint: "Claude has this from the start of every session with this flow.")
-            ) {
-                $0.kind = .rule(text: $1)
-            }
-        case .ruleWhenFits(let when, let text):
-            input("When", when) { line, value in line.kind = .ruleWhenFits(when: value, text: text) }
-            area(
-                "Text",
-                text,
-                words: FlowFieldWords(
-                    hint: "Only the “When” line sits in claude’s context; it reads the text when the task fits."
-                )
-            ) { line, value in line.kind = .ruleWhenFits(when: when, text: value) }
-        case .skill(let skill):
-            input("When", skill.when) { line, value in
-                var edited = skill
-                edited.when = value
-                line.kind = .skill(edited)
-            }
-            let hint = "SKILL.md below its header: claude reads it when the task fits."
-            area("Text", skill.body, words: FlowFieldWords(hint: hint)) { line, value in
-                var edited = skill
-                edited.body = value
-                line.kind = .skill(edited)
-            }
-            skillFiles(skill)
-        case .role(let role):
-            roleFields(role)
-        case .roleDone(let done):
-            command(done.command, limit: done.timeLimit) { line, command, limit in
-                line.kind = .roleDone(FlowRoleDone(role: done.role, command: command, timeLimit: limit))
-            }
-        case .messageCommand(let command):
-            self.command(command.command, limit: command.timeLimit) { line, text, limit in
-                line.kind = .messageCommand(FlowCommand(command: text, timeLimit: limit))
-            }
-        case .toolCheck(let check):
-            toolCheckFields(check)
-        case .finishCheck(let check):
-            finishCheckFields(check)
-        case .rawHook(let hook):
-            hookFields(hook)
-        case .plugin:
-            EmptyView()
-        }
-    }
-
-    @ViewBuilder private func skillFiles(_ skill: FlowSkill) -> some View {
-        if skill.isFolder {
-            skillFolder(skill)
-        } else {
-            skillFile
-        }
-    }
-
-    /// The files of a skill folder, with Reveal in Finder on the folder.
-    private func skillFolder(_ skill: FlowSkill) -> some View {
-        field("Files", words: words(.files)) {
-            VStack(alignment: .leading, spacing: DesignTokens.Space.s4) {
-                HStack(alignment: .firstTextBaseline, spacing: DesignTokens.Space.s12) {
-                    Text(FlowsPage.skillFilesText(skill))
-                        .font(fonts.mono)
-                        .foregroundStyle(Theme.Color.textBody.color)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if isSaved, let folder = model.flowsFolder {
-                        SettingsLink(title: "Reveal in Finder") {
-                            model.reveal(folder.appending(path: flow.slug).appending(path: flow.itemPath(of: current)))
-                        }
-                    }
-                }
-                // Symlinks are not part of the skill: say which were left out.
-                ForEach(FlowsPage.skipped(current, in: flow, issues: model.app.flows.issues), id: \.self) {
-                    Text($0)
-                        .font(fonts.small)
-                        .foregroundStyle(Theme.Color.statusWaiting.color)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .padding(.top, SettingsMetrics.labelTop)
-        }
-    }
-
-    /// A skill kept as one file, as written before skills were folders.
-    private var skillFile: some View {
-        field("File", hint: "The skill’s text is in this file; claude reads it when the task fits.") {
-            HStack(spacing: DesignTokens.Space.s12) {
-                Text("\(flow.slug)/\(flow.filePath(of: current))")
-                    .font(fonts.mono)
-                    .foregroundStyle(Theme.Color.textBody.color)
-                if isSaved, let folder = model.flowsFolder {
-                    SettingsLink(title: "Reveal in Finder") {
-                        model.reveal(folder.appending(path: flow.slug).appending(path: flow.filePath(of: current)))
-                    }
-                }
-            }
-            .padding(.top, SettingsMetrics.labelTop)
-        }
-    }
-
-    @ViewBuilder private func roleFields(_ role: FlowRole) -> some View {
-        let rev = revision
-        input("Call it for", role.callItFor) { line, value in
-            var edited = role
-            edited.callItFor = value
-            line.kind = .role(edited)
-        }
-        area("Instructions", role.instructions, words: FlowFieldWords()) { line, value in
-            var edited = role
-            edited.instructions = value
-            line.kind = .role(edited)
-        }
-        select(
-            "Model",
-            options: FlowRole.Model.allCases.map {
-                SettingsOption(
-                    id: $0.rawValue,
-                    label: FlowsPage.modelName($0),
-                    note: $0 == .sameAsMain ? "default" : nil
-                )
-            },
-            selected: role.model.rawValue,
-            words: FlowFieldWords()
-        ) { line, id in
-            var edited = role
-            edited.model = FlowRole.Model(rawValue: id) ?? .sameAsMain
-            line.kind = .role(edited)
-        }
-        field("Access", hint: nil) {
-            SettingsSegmented(
-                options: [
-                    SettingsSegment(id: FlowRole.Access.readOnly.rawValue, label: "Read only"),
-                    SettingsSegment(id: FlowRole.Access.canEdit.rawValue, label: "Can edit"),
-                ],
-                selected: role.access.rawValue,
-                compact: true
-            ) { id in
-                change(rev) { line in
-                    var edited = role
-                    edited.access = FlowRole.Access(rawValue: id) ?? .readOnly
-                    line.kind = .role(edited)
-                }
-            }
-        }
-    }
-
-    @ViewBuilder private func toolCheckFields(_ check: FlowToolCheck) -> some View {
-        select(
-            "When",
-            options: FlowsPage.timingChoices(for: check.action).map {
-                SettingsOption(id: $0.id, label: $0.label, detail: $0.detail)
-            },
-            selected: check.timing.rawValue,
-            listWidth: FlowsSettingsMetrics.whenListWidth,
-            words: FlowFieldWords()
-        ) { line, id in
-            var edited = check
-            edited.timing = FlowToolCheck.Timing(rawValue: id) ?? check.timing
-            line.kind = .toolCheck(edited)
-        }
-        input("Tools", check.tools, mono: true, words: words(.tools)) { line, value in
-            var edited = check
-            edited.tools = value
-            line.kind = .toolCheck(edited)
-        }
-        switch check.action {
-        case .command(let text):
-            command(text, limit: check.timeLimit) { line, text, limit in
-                var edited = check
-                edited.action = .command(text)
-                edited.timeLimit = limit
-                line.kind = .toolCheck(edited)
-            }
-        case .reminder(let text):
-            area("Text", text, words: words(.reminder)) { line, value in
-                var edited = check
-                edited.action = .reminder(value)
-                line.kind = .toolCheck(edited)
-            }
-        }
-    }
-
-    @ViewBuilder private func finishCheckFields(_ check: FlowFinishCheck) -> some View {
-        switch check.action {
-        case .command(let text):
-            command(text, limit: check.timeLimit) { line, text, limit in
-                var edited = check
-                edited.action = .command(text)
-                edited.timeLimit = limit
-                line.kind = .finishCheck(edited)
-            }
-        case .handTo(let role, let message):
-            select(
-                "Role",
-                options: flow.lines.compactMap { line -> SettingsOption? in
-                    guard case .role = line.kind else { return nil }
-                    return SettingsOption(id: line.id, label: line.title.isEmpty ? line.id : line.title)
-                },
-                selected: role,
-                words: words(.role)
-            ) { line, id in
-                var edited = check
-                edited.action = .handTo(role: id, message: message)
-                line.kind = .finishCheck(edited)
-            }
-        case .reminder(let text):
-            area("Text", text, words: words(.reminder)) { line, value in
-                var edited = check
-                edited.action = .reminder(value)
-                line.kind = .finishCheck(edited)
-            }
-        }
-    }
-
-    @ViewBuilder private func hookFields(_ hook: FlowRawHook) -> some View {
-        select(
-            "Event",
-            options: FlowsPage.hookEvents(with: hook.event).map {
-                SettingsOption(id: $0, label: $0, note: FlowsPage.drakkarEvents.contains($0) ? "Drakkar’s" : nil)
-            },
-            selected: hook.event,
-            words: words(.event)
-        ) { line, id in line.kind = .rawHook(FlowRawHook(event: id, matcher: hook.matcher, handler: hook.handler)) }
-        input("Matcher", hook.matcher, mono: true, words: words(.matcher)) { line, value in
-            line.kind = .rawHook(FlowRawHook(event: hook.event, matcher: value, handler: hook.handler))
-        }
-        area("Hook", hook.handler, mono: true, words: words(.hook)) { line, value in
-            line.kind = .rawHook(FlowRawHook(event: hook.event, matcher: hook.matcher, handler: value))
-        }
-    }
-
-    // MARK: - Field kinds
-
-    /// The words around `field` of the line as it is now.
-    private func words(_ field: FlowLineField) -> FlowFieldWords {
-        FlowsPage.words(for: field, of: current, in: flow)
-    }
-
-    private func field(_ label: String, hint: String?, @ViewBuilder control: () -> some View) -> some View {
-        FlowField(label: label, hint: hint, control: control)
-    }
-
-    private func field(_ label: String, words: FlowFieldWords, @ViewBuilder control: () -> some View) -> some View {
-        FlowField(label: label, hint: words.hint, help: words.help, control: control)
-    }
-
-    private func input(
-        _ label: String,
-        _ value: String,
-        mono: Bool = false,
-        words: FlowFieldWords = FlowFieldWords(),
-        apply: @escaping (inout FlowLine, String) -> Void
-    ) -> some View {
-        let rev = revision
-        return field(label, words: words) {
-            SettingsTextField(value: value, placeholder: "", width: nil, mono: mono) { text in
-                change(rev) { apply(&$0, text.trimmingCharacters(in: .whitespacesAndNewlines)) }
-            }
-        }
-    }
-
-    private func area(
-        _ label: String,
-        _ value: String,
-        mono: Bool = false,
-        minHeight: CGFloat = SettingsMetrics.editorMinHeight,
-        words: FlowFieldWords,
-        apply: @escaping (inout FlowLine, String) -> Void
-    ) -> some View {
-        let rev = revision
-        return field(label, words: words) {
-            SettingsTextEditor(value: value, mono: mono, minHeight: minHeight) { text in
-                // The file keeps no blank lines around the text.
-                change(rev) { apply(&$0, text.trimmingCharacters(in: .whitespacesAndNewlines)) }
-            }
-        }
-    }
-
-    private func select(
-        _ label: String,
-        options: [SettingsOption],
-        selected: String,
-        listWidth: CGFloat? = nil,
-        words: FlowFieldWords,
-        apply: @escaping (inout FlowLine, String) -> Void
-    ) -> some View {
-        let menu = Menu.select + "." + label
-        let rev = revision
-        return field(label, words: words) {
-            SettingsSelect(
-                options: options,
-                selected: selected,
-                width: FlowsSettingsMetrics.selectWidth,
-                listWidth: listWidth,
-                compact: true,
-                isOpen: Binding(get: { model.openMenu == menu }, set: { model.openMenu = $0 ? menu : nil })
-            ) { id in
-                if id == Self.newSet {
-                    model.openMenu = nil
-                    state.addSet(to: flow.slug, moving: current.id)
-                    return
-                }
-                change(rev) { apply(&$0, id) }
-            }
-        }
-        .zIndex(model.openMenu == menu ? 1 : 0)
-    }
-
-    /// A command with its time limit: what a failure does under the command, what running too long
-    /// does under the limit.
-    @ViewBuilder private func command(
-        _ text: String,
-        limit: Duration,
-        apply: @escaping (inout FlowLine, String, Duration) -> Void
-    ) -> some View {
-        // Several lines: a script must read as one and keep its line breaks.
-        area(
-            "Command",
-            text,
-            mono: true,
-            minHeight: SettingsMetrics.commandMinHeight,
-            words: words(.command)
-        ) { line, value in
-            apply(&line, value, limit)
-        }
-        select(
-            "Time limit",
-            options: FlowsPage.timeLimits(for: current, current: limit).map {
-                SettingsOption(id: "\($0.components.seconds)", label: FlowsPage.timeLimitText($0))
-            },
-            selected: "\(limit.components.seconds)",
-            words: words(.timeLimit)
-        ) { line, id in apply(&line, text, .seconds(Int64(id) ?? limit.components.seconds)) }
-    }
-
-    // MARK: - History, Revert, Delete, Done
-
-    private var actions: some View {
-        HStack(spacing: DesignTokens.Space.s12) {
-            if isSaved {
-                Button {
-                    toggleHistory()
-                } label: {
-                    HStack(spacing: DesignTokens.Space.s6) {
-                        Text("History").font(fonts.small).foregroundStyle(Theme.Color.textBody.color)
-                        SettingsIcon(data: Icon.chevronDown.pathData)
-                            .icon(
-                                size: FlowsSettingsMetrics.chevron,
-                                color: Theme.Color.textMuted.color,
-                                lineWidth: Icon.chevronDown.strokeWidth
-                            )
-                    }
-                    .padding(.horizontal, DesignTokens.Space.s8)
-                    .frame(height: FlowsSettingsMetrics.actionHeight)
-                    .background(
-                        RoundedRectangle(cornerRadius: SettingsMetrics.segmentRadius)
-                            .fill(model.openMenu == Menu.history ? Theme.Color.surfaceSelected.color : Color.clear)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: SettingsMetrics.segmentRadius)
-                            .strokeBorder(Theme.Color.borderControl.color)
-                    )
-                    .contentShape(Rectangle())
-                }
-                .settingsButtonStyle()
-                .settingsMenu(isOpen: model.openMenu == Menu.history, below: FlowsSettingsMetrics.actionHeight) {
-                    SettingsMenu(items: historyItems, width: FlowsSettingsMetrics.historyWidth, pick: restoreVersion)
-                }
+                .font(fonts.field)
+                .foregroundStyle(Theme.Color.textMuted.color)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(FlowsSettingsMetrics.paneHeadInsets)
             }
             Spacer(minLength: 0)
-            // A new line has nothing to go back to; Delete drops it.
-            if openedSaved, current != opened {
-                Button {
-                    model.openMenu = nil
-                    replace(with: opened)
-                    revert(opened, openedWaiting)
-                } label: {
-                    Text("Revert").font(fonts.small).foregroundStyle(Theme.Color.textBody.color)
-                }
-                .settingsButtonStyle()
-            }
-            Button(action: remove) {
-                Text("Delete").font(fonts.small).foregroundStyle(Theme.Color.statusError.color)
-            }
-            .settingsButtonStyle()
-            .help("Its text stays in History")
-            Button {
-                model.openMenu = nil
-                state.open(nil)
-            } label: {
-                Text("Done")
-                    .font(fonts.small)
-                    .foregroundStyle(Theme.Color.textBody.color)
-                    .padding(.horizontal, DesignTokens.Space.s10)
-                    .frame(height: FlowsSettingsMetrics.actionHeight)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: SettingsMetrics.segmentRadius)
-                            .strokeBorder(Theme.Color.borderControl.color)
-                    )
-                    .contentShape(Rectangle())
-            }
-            .settingsButtonStyle()
         }
-    }
-
-    private func toggleHistory() {
-        guard model.openMenu != Menu.history else {
-            model.openMenu = nil
-            return
-        }
-        model.openMenu = Menu.history
-        let id = line.id
-        let slug = flow.slug
-        Task { [state, flows = model.app.flows] in
-            let entries = await flows.history(of: id, in: slug)
-            // Re-check after await: another line may be open by now.
-            guard state.openLine == id else { return }
-            state.history = entries
-        }
-    }
-
-    private var historyItems: [SettingsMenuItem] {
-        let now = SettingsMenuItem(
-            id: "now",
-            label: FlowsPage.summary(of: current),
-            note: "now",
-            monoNote: true,
-            isTicked: true,
-            isSelected: true
-        )
-        return [now]
-            + state.history.enumerated().map { index, entry in
-                SettingsMenuItem(
-                    id: "\(index)",
-                    label: entry.line.map(FlowsPage.summary(of:)) ?? "A version that no longer reads",
-                    note: entry.date.map { $0.formatted(.dateTime.month(.abbreviated).day().hour().minute()) },
-                    monoNote: true,
-                    isTicked: false,
-                    isEnabled: entry.line != nil
-                )
-            }
-    }
-
-    private func restoreVersion(_ id: String) {
-        model.openMenu = nil
-        guard let index = Int(id), state.history.indices.contains(index), var old = state.history[index].line else {
-            return
-        }
-        old.id = current.id
-        replace(with: old)
-        restore(old)
-    }
-
-    /// Shows `line` in fresh fields, so text still in an old field cannot be saved over it.
-    private func replace(with line: FlowLine) {
-        current = line
-        revision += 1
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 }
 
-/// A field of an open line or set: its label on the left, the control and its hint on the right.
-struct FlowField<Control: View>: View {
-    var label: String
-    var hint: String?
-    /// The field's tooltip: what does not fit in its one-line hint.
-    var help: String?
-    @ViewBuilder var control: Control
+/// The head of the right side: the icon, the name edited in place, `✻ Edit with claude`, and the
+/// About under it.
+struct FlowPaneHead: View {
+    var model: SettingsModel
+    var icon: String
+    var name: String
+    var namePlaceholder: String
+    var about: String
+    var aboutPlaceholder: String
+    /// Read only, as a plugin's: no fields, no Edit with claude.
+    var isReadOnly = false
+    var focusesName = false
+    var editWithAgent: (() -> Void)?
+    var rename: (String) -> Void = { _ in }
+    var describe: (String) -> Void = { _ in }
+    @Environment(\.settingsFonts) private var fonts
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: FlowsSettingsMetrics.aboutTop) {
+            HStack(spacing: DesignTokens.Space.s8) {
+                SettingsIcon(data: icon).icon(size: FlowsSettingsMetrics.kindIcon, color: Theme.Color.textMuted.color)
+                if isReadOnly {
+                    Text(name)
+                        .font(fonts.title)
+                        .foregroundStyle(Theme.Color.textPrimary.color)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    FlowInlineField(
+                        value: name,
+                        placeholder: namePlaceholder,
+                        font: fonts.title,
+                        color: Theme.Color.textPrimary,
+                        focusRequest: focusesName
+                    ) { rename($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+                    .accessibilityLabel("Name")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                if let editWithAgent {
+                    editButton(editWithAgent)
+                }
+            }
+            if isReadOnly {
+                Text(about)
+                    .font(fonts.field)
+                    .foregroundStyle(Theme.Color.textMuted.color)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                FlowInlineField(
+                    value: about,
+                    placeholder: aboutPlaceholder,
+                    font: fonts.field,
+                    color: Theme.Color.textMuted,
+                    lines: 2
+                ) { describe($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+                .accessibilityLabel("About")
+            }
+        }
+        .padding(FlowsSettingsMetrics.paneHeadInsets)
+    }
+
+    /// `✻ Edit with claude`, built from the agent it opens; grey without a project window to open in.
+    private func editButton(_ action: @escaping () -> Void) -> some View {
+        let enabled = model.app.hasProjectWindow
+        let agent = FlowEditor.agent
+        return FlowBorderedButton(isEnabled: enabled, action: action) {
+            HStack(spacing: DesignTokens.Space.s6) {
+                Text(agent.mark).foregroundStyle((enabled ? Theme.Color.accent : Theme.Color.textDisabled).color)
+                Text(FlowEditor.buttonTitle(agent: agent))
+                    .foregroundStyle((enabled ? Theme.Color.textBody : Theme.Color.textDisabled).color)
+            }
+            .font(fonts.field)
+        }
+        .help(enabled ? "Opens claude in a new tab with this item" : "Open a project first")
+        .fixedSize()
+    }
+}
+
+/// The yellow box of something waiting for Allow: what changed, all it runs, when, and Allow.
+struct FlowAllowBox: View {
+    var head: String
+    var runs: String
+    var when: String?
+    var allow: () -> Void
     @Environment(\.settingsFonts) private var fonts
 
     var body: some View {
         HStack(alignment: .top, spacing: DesignTokens.Space.s12) {
+            VStack(alignment: .leading, spacing: FlowsSettingsMetrics.allowGap) {
+                Text(head).font(fonts.small).foregroundStyle(Theme.Color.statusWaiting.color)
+                Text(runs)
+                    .font(fonts.mono)
+                    .foregroundStyle(Theme.Color.textPrimary.color)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+                if let when {
+                    Text(when)
+                        .font(fonts.font(DesignTokens.Text.caption, size: FlowsSettingsMetrics.captionSize))
+                        .foregroundStyle(Theme.Color.textMuted.color)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Button(action: allow) {
+                Text("Allow")
+                    .font(fonts.field)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(Theme.Color.backdrop.color)
+                    .padding(.horizontal, FlowsSettingsMetrics.primaryPadding)
+                    .frame(height: DesignTokens.Size.control)
+                    .background(RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).fill(Theme.Color.accent.color))
+                    .contentShape(Rectangle())
+            }
+            .settingsButtonStyle()
+            .accessibilityLabel("Allow")
+        }
+        .padding(FlowsSettingsMetrics.allowInsets)
+        .background(RoundedRectangle(cornerRadius: DesignTokens.Radius.md).fill(Theme.Color.promptFill.color))
+        .overlay(RoundedRectangle(cornerRadius: DesignTokens.Radius.md).strokeBorder(Theme.Color.promptBorder.color))
+        .padding(FlowsSettingsMetrics.allowMargins)
+    }
+}
+
+/// A row of properties: the label on the left, the control and the muted line under it on the right.
+struct FlowPropertyRow<Control: View>: View {
+    var label: String
+    var caption: FlowCaption?
+    var captionColor = Theme.Color.textMuted
+    @ViewBuilder var control: Control
+    @Environment(\.settingsFonts) private var fonts
+
+    var body: some View {
+        HStack(alignment: .top, spacing: FlowsSettingsMetrics.propColumnGap) {
             Text(label)
                 .font(fonts.small)
                 .foregroundStyle(Theme.Color.textMuted.color)
                 .padding(.top, SettingsMetrics.labelTop)
-                .frame(width: FlowsSettingsMetrics.fieldLabelWidth, alignment: .leading)
-            VStack(alignment: .leading, spacing: SettingsMetrics.labelTop) {
-                control.zIndex(1)
-                if let hint {
-                    Text(hint)
-                        .font(fonts.small)
-                        .foregroundStyle(Theme.Color.textMuted.color)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: FlowsSettingsMetrics.hintWidth, alignment: .leading)
+                .frame(width: FlowsSettingsMetrics.labelWidth, alignment: .leading)
+            VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
+                HStack(spacing: FlowsSettingsMetrics.controlGap) {
+                    control
+                }
+                .frame(minHeight: DesignTokens.Size.control, alignment: .leading)
+                .zIndex(1)
+                if let caption {
+                    FlowCaptionText(caption: caption, color: captionColor)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .help(help ?? "")
+    }
+}
+
+/// The failed change of what the right side shows, with Reveal in Finder on a file.
+struct FlowProblemLine: View {
+    var model: SettingsModel
+    var id: String
+    @Environment(\.settingsFonts) private var fonts
+
+    var body: some View {
+        if let problem = model.flowsPage.problem, problem.line == id {
+            HStack(spacing: DesignTokens.Space.s10) {
+                Text(problem.text)
+                    .foregroundStyle(Theme.Color.statusError.color)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let file = problem.file {
+                    SettingsLink(title: "Reveal in Finder") { model.reveal(file) }
+                }
+            }
+            .font(fonts.small)
+            .padding(.horizontal, FlowsSettingsMetrics.propsInsets.leading)
+            .padding(.bottom, DesignTokens.Space.s12)
+        }
+    }
+}
+
+/// A selected line: its head, the Allow box while it waits, its properties, the tabs of its files
+/// and the editor, History and Delete.
+private struct FlowLinePane: View {
+    var model: SettingsModel
+    var ui: FlowsPageUI
+    var flow: Flow
+    var line: FlowLine
+    @Environment(\.settingsFonts) private var fonts
+
+    private var state: FlowsPageState { model.flowsPage }
+    private var flows: FlowsStore { model.app.flows }
+    private var isWaiting: Bool { flows.isAwaitingApproval(line.id, in: flow.slug) }
+    private var isSaved: Bool { flow.line(line.id) != nil }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            FlowPaneHead(
+                model: model,
+                icon: FlowIcon.of(line),
+                name: line.title,
+                namePlaceholder: "Name",
+                about: line.about,
+                aboutPlaceholder: "What it does, in one line",
+                focusesName: ui.renaming == .line(line.id),
+                editWithAgent: { ui.editWithAgent(target, in: flow.slug) },
+                rename: { title in change { $0.title = title } },
+                describe: { about in change { $0.about = about } }
+            )
+            .onAppear(perform: takeRename)
+            .onChange(of: ui.renaming) { _, _ in takeRename() }
+            if isWaiting {
+                FlowAllowBox(
+                    head: FlowsPage.allowHead(flows.waitReason(of: line.id, in: flow.slug)),
+                    runs: FlowsPage.allowText(of: line),
+                    when: FlowsPage.allowWhen(of: line, in: flow)
+                ) { ui.allow(line, in: flow.slug) }
+            }
+            FlowLineProperties(model: model, ui: ui, flow: flow, line: line)
+                .zIndex(1)
+            FlowProblemLine(model: model, id: line.id)
+            FlowFileTabs(model: model, ui: ui, flow: flow, line: line)
+            editor
+            footer
+        }
+    }
+
+    private var target: FlowEditTarget {
+        FlowEditTarget(flowName: flow.name, item: .line(id: line.id, title: line.title))
+    }
+
+    private func change(_ edit: @escaping (inout FlowLine) -> Void) {
+        ui.change(line.id, in: flow.slug, edit)
+    }
+
+    /// Rename from the tree's menu, or a line just added: the name takes the focus once.
+    private func takeRename() {
+        guard ui.renaming == .line(line.id) else { return }
+        Task { ui.renaming = nil }
+    }
+
+    // MARK: - Editor
+
+    /// The skill's file open in its tab, `nil` for the line's own text.
+    private var openFile: FlowSkillFile? {
+        guard case .skill(let skill) = line.kind, skill.isFolder, state.tab != FlowFile.skillFileName else {
+            return nil
+        }
+        return skill.files.first { $0.path == state.tab }
+    }
+
+    @ViewBuilder private var editor: some View {
+        if let address = state.editorAddress(in: flow) {
+            if let file = openFile {
+                if let text = FlowsPage.editorText(of: file) {
+                    FlowCodeEditor(
+                        text: text,
+                        language: SyntaxLanguage.forPath(file.path),
+                        isEditable: true,
+                        placeholder: ""
+                    ) { [ui, line] text in ui.saveText(text, at: address, shown: line) }
+                    .id(address)
+                } else {
+                    unreadable(file)
+                }
+            } else {
+                FlowCodeEditor(
+                    text: FlowsPage.editorText(of: line),
+                    language: language,
+                    isEditable: true,
+                    placeholder: FlowsPage.placeholder(of: line)
+                ) { [ui, line] text in ui.saveText(text, at: address, shown: line) }
+                .id(address)
+            }
+        } else {
+            Theme.Color.surfaceTerminal.color
+        }
+    }
+
+    /// A file the editor can't show: read only, in the words of the Files editor.
+    private func unreadable(_ file: FlowSkillFile) -> some View {
+        let name = file.path.split(separator: "/").last.map(String.init) ?? file.path
+        let why = FlowsPage.unreadable(file.data) ?? .binary
+        return Text(why.sentence(name: name, use: "show") + " · read only")
+            .font(fonts.small)
+            .foregroundStyle(Theme.Color.textMuted.color)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Theme.Color.surfaceTerminal.color)
+    }
+
+    private var language: SyntaxLanguage? {
+        switch line.kind {
+        case .roleDone, .messageCommand: return SyntaxLanguage.forPath("command.sh")
+        case .toolCheck(let check):
+            if case .command = check.action { return SyntaxLanguage.forPath("command.sh") }
+        case .finishCheck(let check):
+            if case .command = check.action { return SyntaxLanguage.forPath("command.sh") }
+        case .rawHook: return SyntaxLanguage.forPath("hook.json")
+        case .rule, .ruleWhenFits, .skill, .role, .plugin: break
+        }
+        return SyntaxLanguage.forPath(FlowFile.skillFileName)
+    }
+
+    // MARK: - Footer
+
+    private var footer: some View {
+        FlowFooter {
+            FlowBorderedButton(isOpen: model.openMenu == FlowMenu.history, isEnabled: isSaved) {
+                toggleHistory()
+            } label: {
+                FlowMenuButtonLabel(title: "History")
+            }
+            .accessibilityLabel("History")
+            .settingsMenu(
+                isOpen: model.openMenu == FlowMenu.history,
+                alignment: .bottomLeading,
+                below: DesignTokens.Size.control,
+                opensUp: true
+            ) {
+                SettingsMenu(
+                    items: historyItems,
+                    width: FlowsSettingsMetrics.historyWidth,
+                    leadingSlot: true,
+                    pick: restore
+                )
+            }
+            Spacer(minLength: 0)
+            FlowDeleteButton(title: deleteTitle) { ui.delete(.line(line.id), in: flow.slug) }
+        }
+    }
+
+    /// `Delete skill` while a file of the skill is open: the button takes the whole skill.
+    private var deleteTitle: String {
+        if case .skill = line.kind, state.tab != FlowFile.skillFileName { return "Delete skill" }
+        return "Delete"
+    }
+
+    private func toggleHistory() {
+        guard model.openMenu != FlowMenu.history else {
+            model.openMenu = nil
+            return
+        }
+        ui.endEditing()
+        model.openMenu = FlowMenu.history
+        ui.loadHistory(of: line.id, file: openFile?.path, in: flow.slug)
+    }
+
+    private var historyItems: [SettingsMenuItem] {
+        let head = SettingsMenuItem(id: "head", label: "Earlier versions", isHeader: true)
+        let rows: [SettingsMenuItem]
+        if openFile != nil {
+            let notes = FlowsPage.historyNotes(ui.fileHistory.map(\.changedBy))
+            rows = ui.fileHistory.enumerated().map { index, entry in
+                SettingsMenuItem(
+                    id: "\(index)",
+                    label: Self.dateText(entry.date),
+                    note: notes[index],
+                    icon: FlowIcon.history
+                )
+            }
+        } else {
+            let notes = FlowsPage.historyNotes(state.history.map(\.changedBy))
+            rows = state.history.enumerated().map { index, entry in
+                SettingsMenuItem(
+                    id: "\(index)",
+                    label: Self.dateText(entry.date),
+                    note: entry.line == nil ? "no longer reads" : notes[index],
+                    isEnabled: entry.line != nil,
+                    icon: FlowIcon.history
+                )
+            }
+        }
+        guard !rows.isEmpty else {
+            return [head, SettingsMenuItem(id: "none", label: "No earlier versions", isEnabled: false)]
+        }
+        return [head] + rows
+    }
+
+    private static func dateText(_ date: Date?) -> String {
+        guard let date else { return "An earlier version" }
+        return date.formatted(.dateTime.month(.abbreviated).day().hour().minute())
+    }
+
+    private func restore(_ id: String) {
+        model.openMenu = nil
+        guard let index = Int(id) else { return }
+        if let file = openFile {
+            guard ui.fileHistory.indices.contains(index) else { return }
+            ui.restore(ui.fileHistory[index].text, file: file.path, of: line.id, in: flow.slug)
+        } else {
+            guard state.history.indices.contains(index), let old = state.history[index].line else { return }
+            ui.restore(old, of: line.id, in: flow.slug)
+        }
+    }
+}
+
+/// The tabs over the editor: the line's own file, or a skill's `SKILL.md` and its files with `+`;
+/// and the bar under them for a file that runs as a command.
+private struct FlowFileTabs: View {
+    var model: SettingsModel
+    var ui: FlowsPageUI
+    var flow: Flow
+    var line: FlowLine
+    @State private var name = ""
+    @FocusState private var naming: Bool
+    @Environment(\.settingsFonts) private var fonts
+
+    private var state: FlowsPageState { model.flowsPage }
+
+    private var skill: FlowSkill? {
+        guard case .skill(let skill) = line.kind, skill.isFolder else { return nil }
+        return skill
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                if let skill {
+                    tab(FlowFile.skillFileName, isExecutable: false)
+                    ForEach(skill.files, id: \.path) { file in
+                        tab(file.path, isExecutable: file.executable)
+                    }
+                    if let naming = ui.fileNaming, naming.line == line.id, naming.path == nil {
+                        nameField(old: nil)
+                    } else if flow.line(line.id) != nil {
+                        addButton
+                    }
+                } else {
+                    tab(
+                        flow.filePath(of: line).split(separator: "/").last.map(String.init) ?? line.id,
+                        isExecutable: false
+                    )
+                }
+                Spacer(minLength: 0)
+            }
+            .frame(height: FlowsSettingsMetrics.tabsHeight)
+            .background(Theme.Color.surfaceSidebar.color)
+            .overlay(alignment: .top) { Theme.Color.borderDivider.color.frame(height: 1) }
+            .overlay(alignment: .bottom) { Theme.Color.borderDivider.color.frame(height: 1) }
+            if let file = skill?.files.first(where: { $0.path == state.tab }), file.executable {
+                scriptBar(file.path)
+            }
+        }
+    }
+
+    private func isCurrent(_ path: String) -> Bool {
+        skill == nil || state.tab == path
+    }
+
+    @ViewBuilder private func tab(_ path: String, isExecutable: Bool) -> some View {
+        if let naming = ui.fileNaming, naming.line == line.id, naming.path == path {
+            nameField(old: path)
+        } else {
+            let current = isCurrent(path)
+            HStack(spacing: FlowsSettingsMetrics.tabGap) {
+                FlowFileIcon(path: path, isExecutable: isExecutable)
+                Text(path)
+                    .font(fonts.field)
+                    .foregroundStyle((current ? Theme.Color.textPrimary : Theme.Color.textBody).color)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            .padding(.horizontal, FlowsSettingsMetrics.tabPadding)
+            .frame(maxWidth: FlowsSettingsMetrics.tabMaxWidth, maxHeight: .infinity)
+            .background(current ? Theme.Color.surfaceTerminal.color : Color.clear)
+            .overlay(alignment: .top) {
+                if current { Theme.Color.accent.color.frame(height: FlowsSettingsMetrics.tabAccent) }
+            }
+            .overlay(alignment: .trailing) { Theme.Color.borderDivider.color.frame(width: 1) }
+            .fixedSize(horizontal: true, vertical: false)
+            .contentShape(Rectangle())
+            .onTapGesture { open(path) }
+            .overlay {
+                if skill != nil {
+                    GeometryReader { geometry in
+                        FlowRowMenuArea(label: "Menu for \(path)") { point in
+                            let origin = geometry.frame(in: .named(SettingsFlowsPage.space)).origin
+                            openMenu(path, at: CGPoint(x: origin.x + point.x, y: origin.y + point.y))
+                        }
+                    }
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(path)
+            .accessibilityAddTraits(current ? [.isSelected, .isButton] : .isButton)
+            .accessibilityAction { open(path) }
+        }
+    }
+
+    private func open(_ path: String) {
+        guard skill != nil, state.tab != path else { return }
+        ui.endEditing()
+        model.openMenu = nil
+        state.selectTab(path)
+    }
+
+    private func openMenu(_ path: String, at point: CGPoint) {
+        ui.endEditing()
+        if state.tab != path { state.selectTab(path) }
+        ui.contextMenu = FlowContextMenu(target: .file(line: line.id, path: path), point: point)
+        model.openMenu = FlowMenu.fileContext
+    }
+
+    private var addButton: some View {
+        Button {
+            ui.endEditing()
+            model.openMenu = nil
+            ui.fileNaming = FlowFileNaming(line: line.id, path: nil)
+        } label: {
+            SettingsIcon(data: Icon.plus.pathData)
+                .icon(
+                    size: DesignTokens.Space.s12,
+                    color: Theme.Color.textMuted.color,
+                    lineWidth: Icon.plus.strokeWidth
+                )
+                .frame(width: FlowsSettingsMetrics.tabAddWidth, height: FlowsSettingsMetrics.tabsHeight)
+                .contentShape(Rectangle())
+        }
+        .settingsButtonStyle()
+        .accessibilityLabel("Add a file")
+    }
+
+    /// The name of a new or renamed file, typed in its tab: Return keeps it, Esc or an empty name
+    /// drops it.
+    private func nameField(old: String?) -> some View {
+        HStack(spacing: FlowsSettingsMetrics.tabGap) {
+            FlowFileIcon(path: name.isEmpty ? (old ?? "name.md") : name)
+            TextField("", text: $name, prompt: Text("name.md").foregroundStyle(Theme.Color.textFaint.color))
+                .textFieldStyle(.plain)
+                .font(fonts.mono)
+                .foregroundStyle(Theme.Color.textPrimary.color)
+                .focused($naming)
+                .frame(minWidth: FlowsSettingsMetrics.tabNameMinWidth)
+                .fixedSize()
+                .overlay(alignment: .bottom) { Theme.Color.accent.color.frame(height: 1) }
+                .onAppear {
+                    name = old ?? ""
+                    naming = true
+                }
+                .onSubmit { commitName(old: old) }
+                .onExitCommand { ui.fileNaming = nil }
+                .onChange(of: naming) { _, focused in if !focused { commitName(old: old) } }
+                .accessibilityLabel(old == nil ? "New file name" : "File name")
+        }
+        .padding(.horizontal, FlowsSettingsMetrics.tabPadding)
+        .frame(maxHeight: .infinity)
+        .background(Theme.Color.surfaceTerminal.color)
+        .overlay(alignment: .top) { Theme.Color.accent.color.frame(height: FlowsSettingsMetrics.tabAccent) }
+        .overlay(alignment: .trailing) { Theme.Color.borderDivider.color.frame(width: 1) }
+    }
+
+    private func commitName(old: String?) {
+        guard ui.fileNaming != nil else { return }
+        ui.fileNaming = nil
+        let typed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !typed.isEmpty, typed != old else { return }
+        if let old {
+            ui.renameFile(old, to: typed, of: line.id, in: flow.slug)
+        } else {
+            ui.createFile(typed, of: line.id, in: flow.slug)
+        }
+    }
+
+    /// `>_ scripts/collect.sh runs as a command; claude’s changes to it wait for Allow`.
+    private func scriptBar(_ path: String) -> some View {
+        HStack(spacing: DesignTokens.Space.s8) {
+            SettingsIcon(data: Icon.terminal.pathData)
+                .icon(
+                    size: DesignTokens.Space.s12,
+                    color: Theme.Color.textMuted.color,
+                    lineWidth: Icon.terminal.strokeWidth
+                )
+            Text(path).font(fonts.monoSmall).foregroundStyle(Theme.Color.textBody.color)
+            Text("runs as a command; claude’s changes to it wait for Allow")
+                .font(fonts.font(DesignTokens.Text.caption, size: FlowsSettingsMetrics.captionSize))
+                .foregroundStyle(Theme.Color.textMuted.color)
+            Spacer(minLength: 0)
+        }
+        .lineLimit(1)
+        .padding(.horizontal, DesignTokens.Space.s12)
+        .frame(height: FlowsSettingsMetrics.scriptBarHeight)
+        .background(Theme.Color.surfaceTerminal.color)
+        .overlay(alignment: .bottom) { Theme.Color.borderDivider.color.frame(height: 1) }
     }
 }
