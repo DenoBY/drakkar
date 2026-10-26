@@ -40,6 +40,8 @@ package struct DiffMetrics {
     package let bannerInset: CGFloat = 32
     /// Space after the longest line before the document's right edge, when that line is cut off.
     package let trailingPadding: CGFloat = Theme.Space.s16
+    /// Space kept between a search hit scrolled into view sideways and the edges of the code.
+    package let revealMargin: CGFloat = Theme.Space.s16
 
     /// Final: space between the number and its column edge.
     package let finalNumberPadding: CGFloat = Theme.Space.s10
@@ -261,5 +263,27 @@ package nonisolated struct DiffColumns: Sendable, Equatable {
     package func documentWidth(longestLine columns: Int, metrics: DiffMetrics, visibleWidth: CGFloat) -> CGFloat {
         let codeEnd = codeX + CGFloat(columns) * metrics.advance
         return codeEnd <= visibleWidth ? visibleWidth : codeEnd + metrics.trailingPadding
+    }
+
+    /// The horizontal scroll that shows `span` of a row's code right of the gutter, which stays at the
+    /// left edge while the code scrolls under it.
+    ///
+    /// - Parameters:
+    ///   - span: Left and right edges of the text to show, in document points.
+    ///   - scrollX: The current horizontal scroll.
+    ///   - visibleWidth: Width the scroll view shows.
+    ///   - margin: Space kept between the text and the edges of the code when the view scrolls.
+    /// - Returns: `scrollX` while the span is in view; otherwise 0 when the span is in view there, or
+    ///   the least scroll that brings it in, its start first when it is wider than the code shown.
+    ///   The caller clamps it to the document.
+    package func scrollX(revealing span: Range<CGFloat>, from scrollX: CGFloat, visibleWidth: CGFloat, margin: CGFloat)
+        -> CGFloat
+    {
+        if span.lowerBound >= scrollX + codeX, span.upperBound <= scrollX + visibleWidth { return scrollX }
+        if span.upperBound + margin <= visibleWidth { return 0 }
+        let fromStart = max(0, span.lowerBound - margin - codeX)
+        let isWide = span.upperBound - span.lowerBound + 2 * margin > visibleWidth - codeX
+        if span.lowerBound < scrollX + codeX || isWide { return fromStart }
+        return span.upperBound + margin - visibleWidth
     }
 }

@@ -9,6 +9,9 @@ struct DiffTextSelection: Equatable {
 }
 
 /// The scrolled document of ``DiffView``: draws only the rows in the dirty rect.
+///
+/// The columns left of the code are drawn by ``gutter``, which stays at the left edge of the visible
+/// part while a long line scrolls the code sideways under it.
 final class DiffContentView: NSView {
     /// What a click landed on.
     enum Hit {
@@ -36,13 +39,19 @@ final class DiffContentView: NSView {
         }
     }
     var layout = DiffLayout(rows: [], rowHeight: 0, foldHeight: 0, topPadding: 0, bottomPadding: 0)
-    var columns: DiffColumns
+    var columns: DiffColumns {
+        didSet {
+            placeGutter()
+            gutter.needsDisplay = true
+        }
+    }
+    let gutter = DiffGutterView()
     var mode = DiffMode.changes
     var syntaxColors = DiffSyntaxColors.none
     var noteLines: Set<DiffLineID> = []
     /// A note line whose dot gives its place to ↶ while the mouse is over its one-line block.
     var hiddenNoteLine: DiffLineID? {
-        didSet { if hiddenNoteLine != oldValue { needsDisplay = true } }
+        didSet { if hiddenNoteLine != oldValue { gutter.needsDisplay = true } }
     }
     var findHighlights: [DiffLineID: [LineHighlight]] = [:]
     /// Shown centred when there are no rows: a file without text (binary, too large, not UTF-8), a deleted
@@ -91,6 +100,8 @@ final class DiffContentView: NSView {
         renderer = DiffLineRenderer(font: metrics.codeFont, advance: metrics.advance)
         columns = DiffColumns(metrics: metrics, mode: .changes, maxNumber: 1)
         super.init(frame: .zero)
+        gutter.content = self
+        addSubview(gutter)
     }
 
     @available(*, unavailable)
@@ -100,6 +111,21 @@ final class DiffContentView: NSView {
 
     override var isFlipped: Bool { true }
     override var isOpaque: Bool { true }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        placeGutter()
+    }
+
+    /// Left edge of the visible part, where the gutter stays: the horizontal scroll.
+    var gutterX: CGFloat {
+        // Not below 0: while the rows bounce past their left edge, the gutter bounces with them.
+        max(0, (superview as? NSClipView)?.bounds.minX ?? 0)
+    }
+
+    private func placeGutter() {
+        gutter.frame = NSRect(x: gutterX, y: 0, width: columns.codeX, height: bounds.height)
+    }
 
     override func viewDidMoveToSuperview() {
         super.viewDidMoveToSuperview()
@@ -116,9 +142,10 @@ final class DiffContentView: NSView {
         }
     }
 
-    /// Redraws the fold rows when the visible part moves sideways or changes width: their text is
-    /// centred in it, and scrolling only draws the newly exposed strip.
+    /// Keeps the gutter at the left edge, and redraws the fold rows when the visible part moves sideways
+    /// or changes width: their text is centred in it, and scrolling only draws the newly exposed strip.
     @objc private func clipViewDidChange(_ notification: Notification) {
+        placeGutter()
         let visible = visibleRect
         defer { foldCentringRect = visible }
         guard visible.minX != foldCentringRect.minX || visible.width != foldCentringRect.width else { return }
@@ -130,15 +157,22 @@ final class DiffContentView: NSView {
     /// Drops prepared lines after rows, colours or highlights change.
     func invalidateLines() {
         lineCache.removeAll(keepingCapacity: true)
+        redrawAll()
+    }
+
+    /// Redraws every row, the gutter too.
+    func redrawAll() {
         needsDisplay = true
+        gutter.needsDisplay = true
     }
 
     /// Redraws rows whose cursor fill changed.
     private func redraw(_ indices: [Int]) {
         for index in indices where index < layout.rowCount {
-            setNeedsDisplay(
-                NSRect(x: 0, y: layout.top(of: index), width: bounds.width, height: layout.height(of: index))
-            )
+            let top = layout.top(of: index)
+            let height = layout.height(of: index)
+            setNeedsDisplay(NSRect(x: 0, y: top, width: bounds.width, height: height))
+            gutter.setNeedsDisplay(NSRect(x: 0, y: top, width: gutter.bounds.width, height: height))
         }
     }
 
@@ -176,32 +210,17 @@ final class DiffContentView: NSView {
         }
     }
 
+    /// Draws the row's background and code; the gutter draws its columns over the left part.
     private func drawLine(_ line: DiffRowLine, index: Int, top: CGFloat, in context: CGContext) {
         let rowRect = NSRect(x: 0, y: top, width: bounds.width, height: metrics.rowHeight)
-        let isCursor = showsCursor && cursorRow == index
         let isPicked = selectedRows?.contains(index) == true
-        if let fill = isCursor ? cursorFill(for: line.kind) : (mode == .final ? nil : Self.fill(for: line.kind)) {
+        if let fill = rowFill(for: line.kind, index: index) {
             fill.setFill()
             rowRect.fill(using: .sourceOver)
         }
         if isPicked {
             Theme.Color.diffSelection.nsColor.setFill()
             NSRect(x: selectionX, y: top, width: bounds.width - selectionX, height: metrics.rowHeight).fill()
-        }
-        if noteLines.contains(line.id), line.id != hiddenNoteLine {
-            drawCentered("●", color: Theme.Color.accent.nsColor, x: columns.noteX, width: metrics.noteColumn, top: top)
-        }
-        let numberColor = (isCursor || isPicked ? Theme.Color.textBody : Theme.Color.textFaint).nsColor
-        if let right = columns.oldNumberRight, let number = line.oldNumber {
-            drawRightAligned(String(number), color: numberColor, right: right, top: top)
-        }
-        if let number = line.newNumber {
-            drawRightAligned(String(number), color: numberColor, right: columns.newNumberRight, top: top)
-        }
-        if mode == .final {
-            drawFinalMarker(line.finalMarker, top: top)
-        } else {
-            drawSign(for: line.kind, top: top)
         }
         let prepared = lineCache[index] ?? prepare(line, index: index, picked: isPicked)
         lineCache[index] = prepared
@@ -228,8 +247,14 @@ final class DiffContentView: NSView {
     }
 
     /// Where the selection colour starts: the sign column, or right after the bar in Final.
-    private var selectionX: CGFloat {
+    var selectionX: CGFloat {
         mode == .final ? columns.signX + metrics.finalBarWidth : columns.signX
+    }
+
+    /// The background of line row `index`: the cursor's fill, or green or red on changed rows outside Final.
+    func rowFill(for kind: DiffLine.Kind, index: Int) -> NSColor? {
+        if showsCursor, cursorRow == index { return cursorFill(for: kind) }
+        return mode == .final ? nil : Self.fill(for: kind)
     }
 
     /// The cursor's fill: a stronger green or red on changed rows, the caret-line grey on the rest and in Final.
@@ -247,37 +272,6 @@ final class DiffContentView: NSView {
         case .added: Theme.Color.diffAddFill.nsColor
         case .removed: Theme.Color.diffDelFill.nsColor
         case .context: nil
-        }
-    }
-
-    private func drawSign(for kind: DiffLine.Kind, top: CGFloat) {
-        let sign: (String, NSColor)? =
-            switch kind {
-            case .added: ("+", Theme.Color.statusDone.nsColor)
-            case .removed: ("\u{2212}", Theme.Color.statusError.nsColor)
-            case .context: nil
-            }
-        guard let sign else { return }
-        drawCentered(sign.0, color: sign.1, x: columns.signX, width: columns.signWidth, top: top)
-    }
-
-    private func drawFinalMarker(_ marker: FinalMarker?, top: CGFloat) {
-        guard let marker else { return }
-        let bar = NSRect(x: columns.signX, y: top, width: metrics.finalBarWidth, height: metrics.rowHeight)
-        switch marker {
-        case .added:
-            Theme.Color.statusDone.nsColor.setFill()
-            bar.fill()
-        case .modified:
-            Theme.Color.statusWorking.nsColor.setFill()
-            bar.fill()
-        case .cutAbove:
-            Theme.Color.statusError.nsColor.setFill()
-            NSRect(x: bar.minX, y: bar.minY, width: bar.width, height: metrics.finalCutHeight).fill()
-        case .cutBelow:
-            Theme.Color.statusError.nsColor.setFill()
-            NSRect(x: bar.minX, y: bar.maxY - metrics.finalCutHeight, width: bar.width, height: metrics.finalCutHeight)
-                .fill()
         }
     }
 
@@ -309,21 +303,9 @@ final class DiffContentView: NSView {
         label.draw(at: NSPoint(x: visible.midX - size.width / 2, y: (visible.midY - size.height / 2).rounded()))
     }
 
-    private func textOrigin(x: CGFloat, top: CGFloat) -> NSPoint {
+    func textOrigin(x: CGFloat, top: CGFloat) -> NSPoint {
         // NSString drawing in a flipped view places the line's top at y; this centres the font in the row.
         NSPoint(x: x, y: top + metrics.baseline - metrics.codeFont.ascender)
-    }
-
-    private func drawRightAligned(_ text: String, color: NSColor, right: CGFloat, top: CGFloat) {
-        let attributes: [NSAttributedString.Key: Any] = [.font: metrics.codeFont, .foregroundColor: color]
-        let width = CGFloat(text.utf16.count) * metrics.advance
-        (text as NSString).draw(at: textOrigin(x: right - width, top: top), withAttributes: attributes)
-    }
-
-    private func drawCentered(_ text: String, color: NSColor, x: CGFloat, width: CGFloat, top: CGFloat) {
-        let attributes: [NSAttributedString.Key: Any] = [.font: metrics.codeFont, .foregroundColor: color]
-        let size = (text as NSString).size(withAttributes: attributes)
-        (text as NSString).draw(at: textOrigin(x: x + (width - size.width) / 2, top: top), withAttributes: attributes)
     }
 
     // MARK: - Mouse
@@ -336,24 +318,37 @@ final class DiffContentView: NSView {
             return fold.canExpand ? .fold(fold) : nil
         case .line(let line):
             // Below the line is its accessory view, which takes its own clicks.
-            guard point.x < columns.gutterEnd, offset < metrics.rowHeight else { return nil }
+            guard isInGutter(point.x), offset < metrics.rowHeight else { return nil }
             return .lineNumber(line)
         case .hunkHeader:
             return nil
         }
     }
 
-    /// True when `x` is in the gutter: note dots and line numbers.
+    /// True when `x` is in the gutter's note dots and line numbers, wherever it stands.
     func isInGutter(_ x: CGFloat) -> Bool {
-        x < columns.gutterEnd
+        (0..<columns.gutterEnd).contains(x - gutterX)
     }
 
     /// The UTF-16 offset in the code of row `index` nearest to `x`, `nil` for a row without code.
+    ///
+    /// Code scrolled under the gutter is out of reach: `x` over the gutter is the first code right of it.
     func characterIndex(row index: Int, x: CGFloat) -> Int? {
+        preparedLine(row: index)?.characterIndex(at: max(x, gutterX + columns.codeX) - columns.codeX)
+    }
+
+    /// Left and right edges of the UTF-16 offsets `range` in the code of row `index`, in this view's
+    /// points; `nil` for a row without code.
+    func codeSpan(row index: Int, range: Range<Int>) -> Range<CGFloat>? {
+        guard let span = preparedLine(row: index)?.offsets(of: range) else { return nil }
+        return (columns.codeX + span.lowerBound)..<(columns.codeX + span.upperBound)
+    }
+
+    private func preparedLine(row index: Int) -> DiffLineRenderer.Line? {
         guard rows.indices.contains(index), let line = rows[index].line else { return nil }
         let prepared = lineCache[index] ?? prepare(line, index: index, picked: selectedRows?.contains(index) == true)
         lineCache[index] = prepared
-        return prepared.characterIndex(at: x - columns.codeX)
+        return prepared
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -394,13 +389,14 @@ final class DiffContentView: NSView {
 
     override func resetCursorRects() {
         let visible = visibleRect
+        let gutterEnd = gutterX + columns.gutterEnd
         if selectsText {
-            let text = NSRect(x: columns.gutterEnd, y: visible.minY, width: visible.maxX, height: visible.height)
+            let text = NSRect(x: gutterEnd, y: visible.minY, width: visible.maxX - gutterEnd, height: visible.height)
             addCursorRect(rectClear(ofScrollersIn: text), cursor: .iBeam)
         }
         if gutterTakesClicks {
             addCursorRect(
-                NSRect(x: 0, y: visible.minY, width: columns.gutterEnd, height: visible.height),
+                NSRect(x: gutterX, y: visible.minY, width: columns.gutterEnd, height: visible.height),
                 cursor: .pointingHand
             )
         }

@@ -17,6 +17,7 @@ enum Scenarios {
         ("git-log-filters", GitLogFiltersScenario.scenario),
         ("rebase-in-progress", RebaseInProgressScenario.scenario),
         ("review-rollback", ReviewRollbackScenario.scenario),
+        ("review-wide-line", ReviewWideLineScenario.scenario),
         ("agent-files", AgentFilesScenario.scenario),
         ("tabs", TabsScenario.scenario),
         ("flow-sets", FlowSetsScenario.scenario),

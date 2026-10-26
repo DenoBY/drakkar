@@ -15,7 +15,8 @@ final class DiffStickyHeaderView: NSView {
             needsDisplay = true
         }
     }
-    /// Horizontal scroll of the rows, so the header lines up with them.
+    /// Horizontal scroll of the rows, so the code lines up with theirs; the number stays put, as their
+    /// gutter does.
     var scrollX: CGFloat = 0 {
         didSet { needsDisplay = scrollX != oldValue }
     }
@@ -59,15 +60,17 @@ final class DiffStickyHeaderView: NSView {
             )
         prepared = code
         context.saveGState()
+        // The code passes under the number, as the rows' code passes under their gutter.
+        context.clip(to: bounds.divided(atDistance: columns.codeX, from: .minXEdge).remainder)
         context.translateBy(x: -scrollX, y: 0)
         renderer.draw(code, x: columns.codeX, rowTop: 0, baseline: metrics.baseline, in: context)
+        context.restoreGState()
         let number = String(definition.line) as NSString
         let attributes: [NSAttributedString.Key: Any] = [
             .font: metrics.codeFont, .foregroundColor: Theme.Color.textFaint.nsColor,
         ]
         let x = columns.newNumberRight - CGFloat(number.length) * metrics.advance
         number.draw(at: NSPoint(x: x, y: metrics.baseline - metrics.codeFont.ascender), withAttributes: attributes)
-        context.restoreGState()
         Theme.Color.borderDivider.nsColor.setFill()
         NSRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1).fill()
     }

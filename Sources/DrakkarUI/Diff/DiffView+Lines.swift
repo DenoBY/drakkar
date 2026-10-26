@@ -520,11 +520,11 @@ extension DiffView {
         return .item(item)
     }
 
-    /// Under the last picked row, a little into the code.
+    /// Under the last picked row, a little into the code on screen.
     private func menuPointBelowPick() -> NSPoint {
         let index = selectedRange()?.upperBound ?? cursorIndex() ?? 0
         let point = NSPoint(
-            x: content.columns.codeX + DiffMetrics.lineMenuIndent,
+            x: content.gutterX + content.columns.codeX + DiffMetrics.lineMenuIndent,
             y: content.layout.top(of: index) + metrics.rowHeight + Theme.Space.s4
         )
         return content.convert(point, to: nil)

@@ -30,7 +30,8 @@ extension DiffView {
     /// puts ↶ where the mouse is.
     package func showRollbackHover(on line: DiffLineID) {
         guard scroll(to: line), let index = rowIndexByID[line] else { return }
-        updateRollbackHover(at: NSPoint(x: content.columns.codeX, y: content.layout.top(of: index) + 1))
+        let x = content.gutterX + content.columns.codeX
+        updateRollbackHover(at: NSPoint(x: x, y: content.layout.top(of: index) + 1))
         rollbackButton.showsHover = !rollbackButton.isHidden
     }
 
@@ -59,7 +60,7 @@ extension DiffView {
         hoveredBlock = block
         let size = DiffMetrics.rollbackButton
         rollbackButton.frame = NSRect(
-            x: content.columns.noteX + (metrics.noteColumn - size) / 2,
+            x: content.gutterX + content.columns.noteX + (metrics.noteColumn - size) / 2,
             y: content.layout.top(of: row) + (metrics.rowHeight - size) / 2,
             width: size,
             height: size

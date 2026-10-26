@@ -13,7 +13,8 @@ import os
 ///
 /// For screenshots without a keyboard: `DRAKKAR_DIFF_FILE` (index), `DRAKKAR_DIFF_MODE`
 /// (`whole`, `changes`, `final`), `DRAKKAR_DIFF_EXPAND` (gap index), `DRAKKAR_DIFF_NOTE` (new
-/// line), `DRAKKAR_DIFF_FIND` (query), `DRAKKAR_DIFF_LINE` (new line to scroll to).
+/// line), `DRAKKAR_DIFF_FIND` (query), `DRAKKAR_DIFF_LINE` (new line to scroll to),
+/// `DRAKKAR_DIFF_SCROLL_X` (points to scroll sideways).
 final class DiffHarness: NSObject, DiffViewDelegate {
     private let log = Logger(subsystem: "dev.drakkar", category: "git")
     private let git = CLIGitClient(runner: SystemProcessRunner())
@@ -119,6 +120,12 @@ final class DiffHarness: NSObject, DiffViewDelegate {
         }
         if let line = environment["DRAKKAR_DIFF_LINE"].flatMap(Int.init) {
             diffView.scroll(to: .new(line))
+        }
+        if let x = environment["DRAKKAR_DIFF_SCROLL_X"].flatMap(Double.init),
+            let scroll = diffView.subviews.lazy.compactMap({ $0 as? NSScrollView }).first
+        {
+            scroll.contentView.scroll(to: NSPoint(x: x, y: scroll.contentView.bounds.minY))
+            scroll.reflectScrolledClipView(scroll.contentView)
         }
     }
 

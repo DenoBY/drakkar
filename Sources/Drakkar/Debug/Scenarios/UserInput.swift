@@ -199,6 +199,27 @@ struct UserInput {
         view.mouseUp(with: try mouseEvent(.leftMouseUp, at: point, in: window))
     }
 
+    /// Scrolls whatever scrolls at `point` of `window` by `delta`, right and down positive, as a mouse
+    /// wheel does, delivered as ``drag(at:by:in:)`` delivers its press.
+    ///
+    /// - Throws: ``ScenarioCheckFailure`` when nothing in the window is at `point`.
+    func scroll(at point: NSPoint, by delta: NSSize, in window: NSWindow) throws(ScenarioCheckFailure) {
+        let view = try viewAt(point, in: window)
+        // A wheel turned away from the user moves the content down: deltas are the other way round.
+        guard
+            let wheel = CGEvent(
+                scrollWheelEvent2Source: nil,
+                units: .pixel,
+                wheelCount: 2,
+                wheel1: Int32(-delta.height),
+                wheel2: Int32(-delta.width),
+                wheel3: 0
+            ),
+            let event = NSEvent(cgEvent: wheel)
+        else { throw ScenarioCheckFailure(expected: "a scroll wheel event", actual: "none") }
+        view.scrollWheel(with: event)
+    }
+
     /// The view `window` finds at `point`, in window coordinates, as it does for a click.
     func viewAt(_ point: NSPoint, in window: NSWindow) throws(ScenarioCheckFailure) -> NSView {
         guard let content = window.contentView, let frame = content.superview,

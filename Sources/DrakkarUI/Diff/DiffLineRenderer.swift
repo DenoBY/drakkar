@@ -67,6 +67,15 @@ package struct DiffLineRenderer {
             let index = CTLineGetStringIndexForPosition(ctLine, CGPoint(x: x, y: 0))
             return index == kCFNotFound ? (x <= 0 ? 0 : length) : min(max(index, 0), length)
         }
+
+        /// Left and right edges of the UTF-16 offsets `range`, in points from the text's left edge.
+        package func offsets(of range: Range<Int>) -> Range<CGFloat> {
+            let lower = min(max(range.lowerBound, 0), length)
+            let upper = min(max(range.upperBound, lower), length)
+            let start = CTLineGetOffsetForStringIndex(ctLine, lower, nil)
+            let end = CTLineGetOffsetForStringIndex(ctLine, upper, nil)
+            return start..<max(start, end)
+        }
     }
 
     /// Prepares `text` with its colours and highlights.

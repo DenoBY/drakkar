@@ -155,7 +155,7 @@ package final class DiffView: NSView {
     package var noteLines: Set<DiffLineID> = [] {
         didSet {
             content.noteLines = noteLines
-            content.needsDisplay = true
+            content.gutter.needsDisplay = true
         }
     }
 
@@ -453,7 +453,7 @@ package final class DiffView: NSView {
         return result
     }
 
-    /// Highlights search hits and scrolls to the current one.
+    /// Highlights search hits and scrolls to the current one, sideways too when its line is cut off.
     ///
     /// - Parameters:
     ///   - matches: Hits, usually from ``matches(of:options:)``.
@@ -470,6 +470,14 @@ package final class DiffView: NSView {
         if top < visible.minY + metrics.rowHeight || top + metrics.rowHeight > visible.maxY {
             centre(onY: top)
         }
+        guard let span = content.codeSpan(row: index, range: matches[current].range) else { return }
+        let x = content.columns.scrollX(
+            revealing: span,
+            from: visible.minX,
+            visibleWidth: visible.width,
+            margin: metrics.revealMargin
+        )
+        if x != visible.minX { scrollToX(x) }
     }
 
     private func applyFindHighlights() {
@@ -664,7 +672,7 @@ package final class DiffView: NSView {
         content.layout = layout
         changeMap.spans = DiffChangeSpan.spans(rows: rows, layout: layout)
         updateContentSize()
-        content.needsDisplay = true
+        content.redrawAll()
         window?.invalidateCursorRects(for: content)
         updateStickyHeader()
     }
@@ -680,6 +688,12 @@ package final class DiffView: NSView {
             content.setFrameSize(NSSize(width: width, height: height))
         }
         changeMap.documentHeight = content.layout.totalHeight
+        placeAccessories()
+    }
+
+    /// Puts the views below lines under their lines, across the visible part: like the gutter, they
+    /// stay in view while a long line scrolls the code sideways.
+    private func placeAccessories() {
         let visibleWidth = scrollView.contentView.bounds.width
         for (id, view) in accessories {
             guard let index = rowIndexByID[id] else {
@@ -688,7 +702,7 @@ package final class DiffView: NSView {
             }
             view.isHidden = false
             view.frame = NSRect(
-                x: 0,
+                x: content.gutterX,
                 y: content.layout.top(of: index) + metrics.rowHeight,
                 width: visibleWidth,
                 height: view.frame.height
@@ -704,6 +718,7 @@ package final class DiffView: NSView {
     }
 
     @objc private func clipViewDidScroll(_ notification: Notification) {
+        placeAccessories()
         updateStickyHeader()
         window?.invalidateCursorRects(for: content)
         updateRollbackHover()
@@ -733,6 +748,13 @@ package final class DiffView: NSView {
         let clip = scrollView.contentView
         let maxY = max(0, content.frame.height - clip.bounds.height)
         clip.scroll(to: NSPoint(x: clip.bounds.minX, y: min(max(0, y), maxY)))
+        scrollView.reflectScrolledClipView(clip)
+    }
+
+    private func scrollToX(_ x: CGFloat) {
+        let clip = scrollView.contentView
+        let maxX = max(0, content.frame.width - clip.bounds.width)
+        clip.scroll(to: NSPoint(x: min(max(0, x), maxX), y: clip.bounds.minY))
         scrollView.reflectScrolledClipView(clip)
     }
 
