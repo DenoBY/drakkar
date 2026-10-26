@@ -86,6 +86,11 @@ package final class DialogView: Surface {
     package var onDefault: (() -> Void)?
     /// Return alone is left to the fields of the body; only ⌘Return runs the default.
     package var requiresCommandForDefault = false
+    /// Keeps the key hint in the footer row right after the buttons at the left, instead of on a row of its own
+    /// under them.
+    package var hintBesideLeadingButtons = false {
+        didSet { needsLayout = true }
+    }
 
     private let titleRow = Surface()
     private let titleLabel: TextLabel
@@ -96,8 +101,8 @@ package final class DialogView: Surface {
     private let footerLine = Surface()
     private var focusObservation: NSKeyValueObservation?
     private let hint: TextLabel
-    private let buttons: [ChromeButton]
-    private let leadingButtons: [ChromeButton]
+    private var buttons: [ChromeButton]
+    private var leadingButtons: [ChromeButton]
     private let dialogWidth: CGFloat
     private weak var host: OverlayHost?
     private let sizeKey: DialogSizeKey?
@@ -228,6 +233,24 @@ package final class DialogView: Surface {
         reveal(view)
     }
 
+    /// Replaces the footer's key hint and buttons, for a dialog whose actions change while it stays open.
+    ///
+    /// - Parameters:
+    ///   - hint: Keyboard hint, empty for none.
+    ///   - buttons: Buttons at the right, left to right.
+    ///   - leadingButtons: Buttons at the left, left to right.
+    package func setFooter(hint: String, buttons: [ChromeButton], leadingButtons: [ChromeButton] = []) {
+        let kept = Set((buttons + leadingButtons).map(ObjectIdentifier.init))
+        for button in self.leadingButtons + self.buttons where !kept.contains(ObjectIdentifier(button)) {
+            button.removeFromSuperview()
+        }
+        self.hint.stringValue = hint
+        self.buttons = buttons
+        self.leadingButtons = leadingButtons
+        for button in leadingButtons + buttons where button.superview !== self { addSubview(button) }
+        if host != nil { bodyDidResize() } else { needsLayout = true }
+    }
+
     /// Re-measures after the body changed its height.
     package func bodyDidResize() {
         guard let host else { return }
@@ -348,7 +371,7 @@ package final class DialogView: Surface {
 
     /// Whether the key hint sits on a row of its own under buttons at the left.
     private var hasHintRow: Bool {
-        !leadingButtons.isEmpty && !hint.stringValue.isEmpty
+        !leadingButtons.isEmpty && !hint.stringValue.isEmpty && !hintBesideLeadingButtons
     }
 
     private var footerHeight: CGFloat {
@@ -421,6 +444,10 @@ package final class DialogView: Surface {
             let width = button.intrinsicContentSize.width
             button.frame = NSRect(x: left, y: buttonTop, width: width, height: Metrics.dialogButtonHeight)
             left += width + DesignTokens.Space.s8
+        }
+        if hintBesideLeadingButtons {
+            place(hint, x: left, top: footerTop, height: footerHeight, width: max(0, right - left))
+            return
         }
         guard hasHintRow else { return }
         let hintTop = buttonTop + Metrics.dialogButtonHeight + DialogMetrics.hintRowGap

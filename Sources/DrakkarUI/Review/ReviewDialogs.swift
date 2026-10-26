@@ -2,15 +2,14 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// The confirmations of Review, centred over the window: Merge, Can't merge cleanly, Delete, Rollback.
+/// The confirmations of Review, centred over the window: Merge, Can't merge cleanly, Conflicts, Delete, Rollback.
 @MainActor
 enum ReviewDialogs {
     /// What the conflict dialog may open.
     struct Links {
-        /// Opens a file of the workspace in an editor tab.
-        var openFile: (URL) -> Void
-        /// Opens Commit for the copy at a folder: the main checkout or a parent workspace.
-        var commit: (URL) -> Void
+        /// Opens Commit for the copy at a folder (the main checkout, a parent workspace or the workspace itself);
+        /// the completion gets true once a commit was made.
+        var commit: (URL, @escaping (Bool) -> Void) -> Void
     }
 
     /// Builds the dialog for `dialog`; keep `owner` while it is shown, it holds the dialog's state.
@@ -21,9 +20,11 @@ enum ReviewDialogs {
             let owner = MergeDialog(facts, store: store)
             return (owner.view, owner)
         case .conflict(let facts):
-            return (conflict(facts, store: store, links: links), nil)
+            let owner = ConflictDialog(facts, store: store, links: links)
+            return (owner.view, owner)
         case .conflicts(let facts):
-            return (conflicts(facts, store: store), nil)
+            let owner = ConflictsDialog(facts, store: store)
+            return (owner.view, owner)
         case .delete(let facts):
             let owner = DeleteDialog(facts, store: store)
             return (owner.view, owner)
@@ -36,157 +37,6 @@ enum ReviewDialogs {
             let owner = PullRequestDialog(facts, store: store)
             return (owner.view, owner)
         }
-    }
-
-    // MARK: - Conflicts
-
-    /// The files still to resolve, listed with Close.
-    private static func conflicts(_ facts: ConflictsFacts, store: ReviewStore) -> DialogView {
-        let files = facts.open.map(\.path).joined(separator: "\n")
-        let close = DialogParts.cancel { store.closeDialog() }
-        let dialog = DialogView(
-            title: "Conflicts",
-            width: ReviewMetrics.conflictWidth,
-            body: TextDialogBody(
-                [TextLabel(files, style: DesignTokens.Text.body, color: Theme.Color.textBody).wraps()],
-                spacing: DesignTokens.Space.s12
-            ),
-            hint: "Esc close",
-            buttons: [close]
-        )
-        dialog.onCancel = { store.closeDialog() }
-        return dialog
-    }
-
-    // MARK: - Conflict
-
-    private static func conflict(_ facts: ConflictFacts, store: ReviewStore, links: Links) -> DialogView {
-        let name = facts.workspace.name
-        let files = facts.files.count
-        let lead =
-            facts.withUncommittedChanges
-            ? "Your uncommitted changes in \(facts.target) touch the same lines as \(name) in "
-                + ReviewNaming.plural(files, "file", "files") + ". Nothing was merged: \(facts.target) is untouched."
-            : "\(facts.target) and \(name) changed the same lines in "
-                + ReviewNaming.plural(files, "file", "files") + ". Nothing was merged: \(facts.target) is untouched."
-        let box = DialogBox(padding: ReviewMetrics.conflictBoxInsets)
-        box.set(
-            facts.files.map { file in
-                let url = facts.workspace.path.appending(path: file.path)
-                let open = ChromeButton("Open in editor", style: .secondary) { links.openFile(url) }
-                open.textFont = DesignTokens.Text.small.nsFont
-                open.textColor = Theme.Color.textPrimary
-                open.frame.size.height = ReviewMetrics.openEditorHeight
-                let folder =
-                    file.path.contains("/")
-                    ? String(file.path[..<(file.path.lastIndex(of: "/") ?? file.path.endIndex)]) : ""
-                let fileName = file.path.split(separator: "/").last.map(String.init) ?? file.path
-                let count = file.conflicts.map { ReviewNaming.plural($0, "conflict", "conflicts") } ?? "conflict"
-                // An agent file is not git's: the tag says Drakkar carries it.
-                let tag: [BoxRow.Part] = file.isAgentFile ? [.init(view: AgentFileTag())] : []
-                let name: [BoxRow.Part] = [
-                    .init(view: TextLabel(fileName, font: Typography.row, color: Theme.Color.textPrimary)),
-                    .init(view: TextLabel(folder, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)),
-                ]
-                let row = BoxRow(
-                    name + tag + [
-                        .init(view: NSView(), stretches: true),
-                        .init(
-                            view: TextLabel(count, style: DesignTokens.Text.monoSmall, color: Theme.Color.statusError)
-                        ),
-                        .init(view: open, gapBefore: DesignTokens.Space.s12),
-                    ]
-                )
-                return (row, ReviewMetrics.conflictRow)
-            }
-        )
-        let followUp =
-            facts.withUncommittedChanges
-            ? "Commit or discard them in \(facts.target) first, then Merge into \(facts.target) goes through."
-            : resolveNote(facts)
-        let body = StackBody([
-            .init(
-                view: TextLabel(lead, style: DesignTokens.Text.body, color: Theme.Color.textBody).wraps(),
-                gapBefore: 0
-            ),
-            .init(view: box, gapBefore: DesignTokens.Space.s12, stretches: true),
-            .init(view: DialogParts.note(followUp), gapBefore: DesignTokens.Space.s12),
-        ])
-        let accessory = TextLabel(
-            "\(facts.branch) → \(facts.target)",
-            style: DesignTokens.Text.monoSmall,
-            color: Theme.Color.textMuted
-        )
-        let primary: ChromeButton =
-            facts.withUncommittedChanges
-            ? ChromeButton("Commit…", style: .primary)
-            : ChromeButton("Ask ✻ claude to resolve", style: .primary)
-        let dialog = DialogView(
-            title: "Can’t merge cleanly",
-            accessory: accessory,
-            width: ReviewMetrics.conflictWidth,
-            body: body,
-            hint: facts.withUncommittedChanges ? "⌘↵ commit · Esc close" : "⌘↵ ask claude · Esc close",
-            buttons: [DialogParts.cancel { store.closeDialog() }, primary],
-            sizeKey: .mergeConflicts
-        )
-        let run = {
-            if facts.withUncommittedChanges {
-                store.closeDialog()
-                links.commit(facts.folder)
-            } else {
-                Task { await store.askAgentToResolve() }
-            }
-        }
-        primary.onPress = run
-        dialog.onDefault = run
-        dialog.onCancel = { store.closeDialog() }
-        dialog.requiresCommandForDefault = true
-        return dialog
-    }
-}
-
-/// What Ask claude to resolve does: claude merges the target in for code; synced files, which no merge
-/// reaches, get the target's lines between conflict markers for it to settle.
-private func resolveNote(_ facts: ConflictFacts) -> String {
-    let (target, name) = (facts.target, facts.workspace.name)
-    let code = facts.files.contains { !$0.isAgentFile }
-    var note: [String] = []
-    if code {
-        note.append("✻ claude brings \(target) into \(name) inside its workspace and resolves the conflicts there.")
-    }
-    if facts.files.contains(where: \.isAgentFile) {
-        let settler = code ? "it" : "✻ claude"
-        note.append(
-            "Drakkar writes \(target)'s lines into the synced files between conflict markers for \(settler) to settle."
-        )
-    }
-    note.append("You check them in Review, then Merge into \(target) goes through cleanly.")
-    return note.joined(separator: " ")
-}
-
-/// `synced file` beside a synced file in the conflict dialog: it is not git's, Drakkar carries it.
-private final class AgentFileTag: Surface {
-    private let label = TextLabel("synced file", style: DesignTokens.Text.caption, color: Theme.Color.textMuted)
-
-    init() {
-        super.init(border: Theme.Color.borderControl, cornerRadius: DesignTokens.Radius.xs)
-        addSubview(label)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
-    }
-
-    /// `height: 18px; padding: 0 6px`.
-    override var fittingSize: NSSize {
-        NSSize(width: label.fittingWidth + DesignTokens.Space.s6 * 2, height: ReviewMetrics.agentFileTagHeight)
-    }
-
-    override func layout() {
-        super.layout()
-        place(label, x: DesignTokens.Space.s6, height: bounds.height, width: label.fittingWidth)
     }
 }
 

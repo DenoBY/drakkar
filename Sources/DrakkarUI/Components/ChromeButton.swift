@@ -85,6 +85,10 @@ package class ChromeButton: NSControl {
     package var accentsAgentMark = false {
         didSet { needsDisplay = true }
     }
+    /// Starts the content at the left padding instead of centring it: buttons stacked to one width.
+    package var alignsLeading = false {
+        didSet { needsDisplay = true }
+    }
     /// Size of the icon in points.
     package var iconSize: CGFloat = ButtonMetrics.icon {
         didSet { contentChanged() }
@@ -244,7 +248,7 @@ package class ChromeButton: NSControl {
         var contentWidth = titleWidth
         if icon != nil { contentWidth += iconSize + (title.isEmpty ? 0 : iconGap) }
         if keyHint != nil { contentWidth += DesignTokens.Space.s6 + hintWidth }
-        var x = style == .row ? padding : max(0, (bounds.width - contentWidth) / 2)
+        var x = style == .row || alignsLeading ? padding : max(0, (bounds.width - contentWidth) / 2)
         if let icon {
             let iconRect = NSRect(x: x, y: (bounds.height - iconSize) / 2, width: iconSize, height: iconSize)
             drawIcon(icon, in: iconRect)

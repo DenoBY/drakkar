@@ -119,15 +119,12 @@ package final class ReviewCoordinator {
         )
     }
 
-    /// Commit… of the conflict dialog: uncommitted changes of the folder the merge ran in stand in its
-    /// way, the main checkout's or a parent workspace's.
-    fileprivate func commit(_ project: ProjectStore, folder: URL) {
+    /// Commit… of the conflict dialog: uncommitted changes stand in the way of the merge, in the folder it ran
+    /// in (the main checkout's or a parent workspace's) or in the workspace Resolve myself starts in.
+    fileprivate func commit(_ project: ProjectStore, folder: URL, completion: @escaping (Bool) -> Void) {
         let copy = project.workspace(at: folder) ?? project.main
-        hooks?.commit?(project, CommitRequest(copy: copy, allFiles: false, message: nil) { _ in })
-    }
-
-    fileprivate func openFile(_ project: ProjectStore, _ url: URL) {
-        hooks?.openFileInEditor?(project, url, nil)
+        guard let commit = hooks?.commit else { return completion(false) }
+        commit(project, CommitRequest(copy: copy, allFiles: false, message: nil, completion: completion))
     }
 
     /// Merge into main… / Push branch / Push and create PR…, opening upward from the split button.
@@ -304,13 +301,9 @@ private final class Presenter {
 
     private func links(_ project: ProjectStore) -> ReviewDialogs.Links {
         ReviewDialogs.Links(
-            openFile: { [weak coordinator, weak project] url in
-                guard let project else { return }
-                coordinator?.openFile(project, url)
-            },
-            commit: { [weak coordinator, weak project] folder in
-                guard let project else { return }
-                coordinator?.commit(project, folder: folder)
+            commit: { [weak coordinator, weak project] folder, completion in
+                guard let project, let coordinator else { return completion(false) }
+                coordinator.commit(project, folder: folder, completion: completion)
             }
         )
     }
