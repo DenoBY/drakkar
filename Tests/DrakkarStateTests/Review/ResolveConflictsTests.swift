@@ -191,7 +191,9 @@ struct ResolveConflictsTests {
         #expect(facts.mainAction == nil)
         #expect(facts.into.name == "main")
         #expect(opened.workspace.stoppedOperation == Self.mergeStop(["a.py", "b.py"]))
-        #expect(opened.project.note(for: opened.workspace) == "merging · 2 conflicts")
+        #expect(opened.project.rowNote(for: opened.workspace) == "merging · 2 conflicts")
+        // Review's header and agents keep the agent's word.
+        #expect(!opened.project.note(for: opened.workspace).contains("merging"))
         #expect(opened.project.status(of: opened.workspace) == status)
     }
 
@@ -299,7 +301,7 @@ struct ResolveConflictsTests {
         #expect(facts.resolved == ["a.py": .accepted(.incoming), "b.py": .accepted(.incoming)])
         #expect(facts.mainAction == .commitAndMerge)
         #expect(facts.mainActionBlock == nil)
-        #expect(opened.project.note(for: opened.workspace) == "merging")
+        #expect(opened.project.rowNote(for: opened.workspace) == "merging")
     }
 
     @Test("Merge… opens one text file: binary, deleted and several selected say why not")
@@ -409,6 +411,44 @@ struct ResolveConflictsTests {
         #expect(opened.review.conflictsSession(of: opened.workspace) == nil)
     }
 
+    @Test("Abort on the bar over Review, Conflicts closed: asks as Conflicts would, and puts the branch back")
+    func abortFromTheBar() async throws {
+        let opened = try await open {
+            $0.operationAfterStart = Self.mergeStop(["a.py", "b.py"])
+            $0.changesSinceStop = ["notes.txt"]
+        }
+        _ = try await mergeIntoConflict(opened)
+        await opened.review.resolveMyself()
+        opened.review.closeDialog()
+        #expect(opened.workspace.stoppedOperation != nil)
+        #expect(await opened.review.stoppedAbortQuestion(of: opened.workspace) == nil)
+        await opened.review.openConflicts(of: opened.workspace)
+        await opened.review.acceptConflicts(.branch, paths: ["a.py"])
+        opened.review.closeDialog()
+        let question = try #require(await opened.review.stoppedAbortQuestion(of: opened.workspace))
+        #expect(question.operation.unmergedPaths == ["a.py"])
+        #expect(question.changes == 1)
+        await opened.review.abortStopped(opened.workspace)
+        #expect(opened.calls.last == "abort")
+        #expect(opened.workspace.stoppedOperation == nil)
+        #expect(opened.review.conflictsSession(of: opened.workspace) == nil)
+    }
+
+    @Test("Abort on the bar over a stop Conflicts never read asks as Abort in Commit does")
+    func abortFromTheBarUnread() async throws {
+        let stop = Self.mergeStop(["a.py"])
+        let opened = try await open {
+            $0.operations["fix"] = stop
+            $0.changesSinceStop = ["notes.txt"]
+        }
+        await opened.project.refreshGit()
+        let question = try #require(await opened.review.stoppedAbortQuestion(of: opened.workspace))
+        #expect(question.operation == stop)
+        #expect(question.changes == 1)
+        await opened.review.abortStopped(opened.workspace)
+        #expect(opened.calls.last == "abort")
+    }
+
     // MARK: - Rebase
 
     @Test("Rebase stopping after a clean check opens Can't merge cleanly; Resolve myself rebases the workspace")
@@ -424,7 +464,7 @@ struct ResolveConflictsTests {
         let facts = try conflicts(opened.review)
         #expect(facts.mainAction == .continueRebase)
         #expect(facts.mainActionBlock == "Resolve the file with conflicts first")
-        #expect(opened.project.note(for: opened.workspace) == "rebasing · 1 conflict")
+        #expect(opened.project.rowNote(for: opened.workspace) == "rebasing · 1 conflict")
     }
 
     @Test("Rebase: Abort always asks, Skip asks once a file is resolved and goes on with the next stop")
@@ -611,10 +651,11 @@ struct ResolveConflictsTests {
         opened.change { $0.operations["fix"] = stop }
         await opened.project.refreshGit()
         #expect(opened.workspace.stoppedOperation == stop)
-        #expect(opened.project.note(for: opened.workspace) == "merging · 2 conflicts")
+        #expect(opened.project.rowNote(for: opened.workspace) == "merging · 2 conflicts")
         #expect(opened.project.status(of: opened.workspace) == status)
         #expect(opened.workspace.mergeBlock == .stopped(stop))
         #expect(opened.workspace.mergeBlock?.reason == "Finish or abort the merge of main first")
+        #expect(opened.workspace.mergeBlock?.note == "Merge in progress")
         #expect(opened.workspace.pushBlock?.reason == "Finish or abort the merge of main first")
         await opened.review.push(opened.workspace)
         #expect(
@@ -624,8 +665,9 @@ struct ResolveConflictsTests {
         #expect(opened.harness.git.state.withLock { $0.pushes.isEmpty })
         opened.change { $0.operations["fix"] = Self.rebaseStop(2, of: 5, ["a.py"]) }
         await opened.project.refreshGit()
-        #expect(opened.project.note(for: opened.workspace) == "rebasing · 1 conflict")
+        #expect(opened.project.rowNote(for: opened.workspace) == "rebasing · 1 conflict")
         #expect(opened.workspace.mergeBlock?.reason == "Finish or abort the rebase onto main first")
+        #expect(opened.workspace.pushBlock?.note == "Rebase in progress")
         opened.change { $0.operations["fix"] = nil }
         await opened.project.refreshGit()
         #expect(opened.workspace.stoppedOperation == nil)

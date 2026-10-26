@@ -90,6 +90,38 @@ package struct MergeFileInput: Sendable, Hashable {
     package var endsWithNewline: Bool
     /// The workspace's version as text, which a file mixing line endings keeps its endings from.
     var original: String
+
+    /// Reads the input for the file at `path` from its versions; `nil` when a side is missing or is not text
+    /// Merge… can edit.
+    init?(path: String, isSynced: Bool, sides: MergeSides) {
+        guard let leftData = sides.left, let rightData = sides.right,
+            let left = try? TextFormat.decode(leftData), let right = try? TextFormat.decode(rightData)
+        else { return nil }
+        let base = sides.base.flatMap { try? TextFormat.decode($0).text } ?? ""
+        self.path = path
+        self.isSynced = isSynced
+        self.base = Self.lines(base)
+        self.left = Self.lines(left.text)
+        self.right = Self.lines(right.text)
+        format = left.format
+        endsWithNewline = left.text.hasSuffix("\n")
+        original = left.text
+    }
+
+    /// Returns Merge…'s result `text` as the file's bytes: with the left version's line endings, byte order
+    /// mark and final line break.
+    func contents(of text: String) -> Data {
+        let body = endsWithNewline && !text.hasSuffix("\n") ? text + "\n" : text
+        return format.encode(body, previous: original).data
+    }
+
+    /// The lines of `text` as Merge… shows them: no extra empty line after a final line break.
+    static func lines(_ text: String) -> [String] {
+        guard !text.isEmpty else { return [] }
+        var lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        if lines.last == "" { lines.removeLast() }
+        return lines
+    }
 }
 
 /// One file's versions Merge… starts from: the common one and both sides'.
@@ -99,6 +131,19 @@ struct MergeSides {
     var left: Data?
     /// The target's.
     var right: Data?
+
+    /// Reads the versions of `path` that git keeps at `stop`: the common one, the branch's on the left and the
+    /// incoming one on the right, whichever of them git calls ours.
+    static func read(_ path: String, at stop: GitOperation, in folder: URL, git: any GitClient) async throws
+        -> MergeSides
+    {
+        let stage = { (side: ConflictSide) in Revision.stage(side.stage(at: stop)) }
+        return MergeSides(
+            base: try await git.fileContents(path, at: .stage(1), in: folder),
+            left: try await git.fileContents(path, at: stage(.branch), in: folder),
+            right: try await git.fileContents(path, at: stage(.incoming), in: folder)
+        )
+    }
 }
 
 /// What the question before Abort or Skip of the Conflicts dialog names, for ``OperationText``: the stop

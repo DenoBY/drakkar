@@ -67,6 +67,39 @@ package struct MergeEditorInput {
     }
 }
 
+extension MergeEditorInput {
+    /// Creates the input for `file`, its sides named `left` and `right`.
+    ///
+    /// - Parameters:
+    ///   - file: The versions in lines.
+    ///   - left: The name and role of the left version.
+    ///   - right: The name and role of the right version.
+    ///   - resultRole: What the result is; `nil` for `<left> after the merge`.
+    init(_ file: MergeFileInput, left: Side, right: Side, resultRole: String? = nil) {
+        self.init(
+            path: file.path,
+            isSynced: file.isSynced,
+            base: file.base.joined(separator: "\n"),
+            left: file.left.joined(separator: "\n"),
+            right: file.right.joined(separator: "\n"),
+            leftSide: left,
+            rightSide: right,
+            resultRole: resultRole
+        )
+    }
+
+    /// Creates the input for a file of a merge or rebase stopped in a copy, its sides named after the branch
+    /// and what comes in.
+    init(_ merge: ConflictMerge) {
+        self.init(
+            merge.input,
+            left: Side(name: merge.left.name, role: merge.left.role),
+            right: Side(name: merge.right.name, role: merge.right.role),
+            resultRole: merge.result
+        )
+    }
+}
+
 /// The Merge… editor: the left and right versions of a conflicted file read-only, the result between them to
 /// take changes into and edit by hand; Apply hands the result back.
 ///

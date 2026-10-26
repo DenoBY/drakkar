@@ -135,14 +135,14 @@ package final class ReviewCoordinator {
             Task { await store.beginMerge(workspace) }
         }
         merge.note = "local"
+        // The short reason on the right, the full one in the hint.
         if let block = workspace.mergeBlock {
             merge.isEnabled = false
-            merge.note = block.reason
+            merge.note = block.note
             merge.hint = block.reason
         } else if let refusal = store.targetMergeRefusal {
-            // The parent has uncommitted changes: the short reason on the right, the full one in the hint.
             merge.isEnabled = false
-            merge.note = "Commit parent first"
+            merge.note = refusal.note
             merge.hint = refusal.reason
         }
         let facts = store.targetFacts
@@ -170,11 +170,11 @@ package final class ReviewCoordinator {
             ?? "Push as \(remote) and open a pull request into \(main)"
         if let block = workspace.pushBlock {
             push.isEnabled = false
-            push.note = block.reason
+            push.note = block.note
             push.hint = block.reason
             if existing == nil {
                 pullRequest.isEnabled = false
-                pullRequest.note = block.reason
+                pullRequest.note = block.note
                 pullRequest.hint = block.reason
             }
         } else if upToDate {

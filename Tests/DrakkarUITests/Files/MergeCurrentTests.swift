@@ -65,7 +65,7 @@ struct MergeCurrentTests {
         session.choices = [nil, nil, nil]
         session.current = 0
         document.merge = session
-        let view = MergeView(.agent, document: document, store: files)
+        let view = MergeView(document: document, store: files)
         let window = Bench.window(with: view, size: NSSize(width: 900, height: 400))
         defer { window.close() }
         Bench.settle(window)

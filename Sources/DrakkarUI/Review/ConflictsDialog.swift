@@ -442,13 +442,9 @@ final class ConflictsDialog {
 
     private static func editorInput(_ input: MergeFileInput, _ facts: ConflictsFacts) -> MergeEditorInput {
         MergeEditorInput(
-            path: input.path,
-            isSynced: input.isSynced,
-            base: input.base.joined(separator: "\n"),
-            left: input.left.joined(separator: "\n"),
-            right: input.right.joined(separator: "\n"),
-            leftSide: .init(name: facts.workspace.name, role: "workspace"),
-            rightSide: .init(name: facts.into.name, role: "target")
+            input,
+            left: .init(name: facts.workspace.name, role: "workspace"),
+            right: .init(name: facts.into.name, role: "target")
         )
     }
 }

@@ -35,7 +35,9 @@ import os
 /// lines unfolded), merge-editor-ask (after »« All, the question Apply asks); resolving a conflict yourself, on
 /// daemon/conn.py, daemon/helper.py (deleted on main) and a binary assets/Drakkar.icns: resolve (Can't merge
 /// cleanly with Resolve myself), conflicts (Conflicts on the merge of main into fix-reattach), conflicts-rebase (on
-/// the rebase onto main), conflicts-done (every file resolved). Git runs for real (a bare `origin` sits next to the project); claude is a
+/// the rebase onto main), conflicts-done (every file resolved); Conflicts closed halfway: stopped (the bar over
+/// Review and a grey Merge), stopped-rebase (the same for a rebase), stopped-menu (the menu of Merge),
+/// stopped-sidebar (the workspace's yellow row in the Workspaces sidebar). Git runs for real (a bare `origin` sits next to the project); claude is a
 /// stand-in script, `gh` a fake that `DRAKKAR_GH` (ready, signedout, missing) sets up.
 @MainActor
 final class ReviewHarness {
@@ -283,8 +285,9 @@ final class ReviewHarness {
             await settle(0.4)
             press { $0.title == "Squash" }
             press { $0.title == "Delete workspace after merge" }
-        case "conflict", "resolve", "conflicts", "conflicts-rebase", "conflicts-done":
-            await resolveMyself(state, store: reviewStore, fix: fix)
+        case "conflict", "resolve", "conflicts", "conflicts-rebase", "conflicts-done", "stopped", "stopped-rebase",
+            "stopped-menu", "stopped-sidebar":
+            await resolveMyself(state, store: reviewStore, fix: fix, project: project)
         case "merged", "mergeddeleted":
             guard let docs = workspace("docs-update", in: project) else { return true }
             await reviewStore.beginMerge(docs)
@@ -322,9 +325,19 @@ final class ReviewHarness {
         return true
     }
 
-    /// The conflict states: Can't merge cleanly, with Resolve myself once main has no changes of its own; Conflicts on the merge of main into
-    /// fix-reattach, on the rebase onto main, and with every file resolved.
-    private func resolveMyself(_ state: String, store reviewStore: ReviewStore, fix: WorkspaceModel) async {
+    /// The conflict states: Can't merge cleanly, with Resolve myself once main has no changes of its own;
+    /// Conflicts on the merge of main into fix-reattach, on the rebase onto main, and with every file resolved;
+    /// the `stopped` states, Conflicts closed halfway.
+    private func resolveMyself(
+        _ state: String,
+        store reviewStore: ReviewStore,
+        fix: WorkspaceModel,
+        project: ProjectStore
+    ) async {
+        guard !state.hasPrefix("stopped") else {
+            await leaveStopped(state, store: reviewStore, fix: fix, project: project)
+            return
+        }
         await reviewStore.beginMerge(fix)
         await reviewStore.runMerge(state == "conflicts-rebase" ? .rebase : .mergeCommit, deleteAfter: false)
         guard state != "conflict", state != "resolve" else { return }
@@ -336,6 +349,28 @@ final class ReviewHarness {
         await reviewStore.openMergeEditor("daemon/conn.py")
         guard case .conflicts(let facts) = reviewStore.dialog, let input = facts.editor else { return }
         await reviewStore.applyMerge(input.left.joined(separator: "\n"))
+    }
+
+    /// The states of a workspace left with a merge or rebase stopped halfway: Conflicts closed, Review with the
+    /// bar and a grey Merge (`stopped`, `stopped-rebase`), the menu of its Merge (`stopped-menu`), its yellow row
+    /// in the Workspaces sidebar (`stopped-sidebar`).
+    private func leaveStopped(
+        _ state: String,
+        store reviewStore: ReviewStore,
+        fix: WorkspaceModel,
+        project: ProjectStore
+    ) async {
+        await reviewStore.beginMerge(fix)
+        await reviewStore.runMerge(state == "stopped-rebase" ? .rebase : .mergeCommit, deleteAfter: false)
+        await reviewStore.resolveMyself(anyway: true)
+        await reviewStore.acceptConflicts(.incoming, paths: ["daemon/helper.py"])
+        reviewStore.closeDialog()
+        await settle(0.4)
+        switch state {
+        case "stopped-menu": pressSplitMore()
+        case "stopped-sidebar": project.show(.workspaces)
+        default: break
+        }
     }
 
     /// The `merge-editor` states: the Merge… editor over the window, on a sample file; false for any other state.
@@ -509,7 +544,7 @@ final class ReviewHarness {
             send(.userPromptSubmit)
             switch name {
             // A rebase is refused while the workspace's agent works: its turn has ended for conflicts-rebase.
-            case "fix-reattach" where state != "conflicts-rebase":
+            case "fix-reattach" where state != "conflicts-rebase" && state != "stopped-rebase":
                 send(.permissionRequest, tool: "Bash: python3 -m pytest")
             case "fix-reattach", "docs-update": send(.stop)
             default: break
@@ -632,7 +667,7 @@ final class ReviewHarness {
     private static let script = #"""
         set -e
         RESOLVE=0
-        case "$STATE" in resolve|conflicts*) RESOLVE=1;; esac
+        case "$STATE" in resolve|conflicts*|stopped*) RESOLVE=1;; esac
         # Only a folder this script made, or an empty one: DRAKKAR_DEMO_ROOT may name a real repository.
         if [ -n "$(ls -A "$DEMO" 2>/dev/null)" ] && [ ! -e "$DEMO/.drakkar-harness" ]; then
           echo "Not a harness folder, left as is: $DEMO" >&2; exit 1

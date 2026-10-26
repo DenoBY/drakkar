@@ -200,7 +200,7 @@ struct GitListBenchmarks {
         )
         let count = document.merge?.choices.count ?? 0
         #expect(count >= 100)
-        let view = MergeView(.agent, document: document, store: files)
+        let view = MergeView(document: document, store: files)
         let window = Bench.window(with: view, size: NSSize(width: 1200, height: 900))
         Bench.settle(window)
         let f7 = try Bench.key(98, "\u{F70A}")

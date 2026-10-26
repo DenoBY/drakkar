@@ -40,6 +40,15 @@ package nonisolated enum MergeRefusal: Sendable, Hashable {
             "\(parent) is in the middle of a \(isMerge ? "merge" : "rebase") — finish or abort it first"
         }
     }
+
+    /// The short reason on the right of the Merge row of Review's menu.
+    package var note: String {
+        switch self {
+        case .parentHasUncommittedChanges: "Commit parent first"
+        case .addsAgentFileLink: "Remove the link first"
+        case .parentStopped(_, let isMerge): isMerge ? "Parent is merging" : "Parent is rebasing"
+        }
+    }
 }
 
 extension ProjectStore {

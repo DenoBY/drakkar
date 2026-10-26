@@ -443,7 +443,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         let isCurrent = tab != nil && activeTab === tab
         var content = WorkspaceRowContent(
             name: workspace.name,
-            note: project.note(for: workspace),
+            note: project.rowNote(for: workspace),
             status: tab == nil ? .idle : status.dotStyle,
             noteColor: status == .needsYou
                 ? Theme.Color.statusWaiting : (isCurrent ? Theme.Color.textBody : Theme.Color.textMuted),
@@ -459,6 +459,11 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             content.diff = nil
         }
         content.runningSetup = project.runningSetup(at: workspace.path)
+        // A merge or rebase stopped halfway waits for the user, whatever its agent does: `merging · 2 conflicts`.
+        if workspace.stoppedOperation != nil {
+            content.status = .waiting
+            content.noteColor = Theme.Color.statusWaiting
+        }
         switch project.setupStatus(at: workspace.path) {
         case .failed:
             content.note = "setup failed"
@@ -741,12 +746,13 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         showMenu(for: workspace, at: row.convert(NSPoint(x: row.bounds.midX, y: row.bounds.midY), to: nil))
     }
 
-    /// Disables a Merge, Push or PR row and says why on the right.
+    /// Disables a Merge, Push or PR row and says why: briefly on the right, in full in the hint.
     private static func finishItem(_ item: MenuItem, block: FinishBlock?) -> MenuItem {
         guard let block else { return item }
         var item = item
         item.isEnabled = false
-        item.note = block.reason
+        item.note = block.note
+        item.hint = block.reason
         return item
     }
 

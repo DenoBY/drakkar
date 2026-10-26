@@ -357,12 +357,21 @@ package final class ProjectStore: Identifiable {
         noteNamingAgent(for: workspace).text
     }
 
+    /// The second line of the workspace's row in the sidebar: a stopped merge or rebase before the agent's word.
+    ///
+    /// Review's header and agents keep ``note(for:)``, the agent's word.
+    package func rowNote(for workspace: WorkspaceModel) -> String {
+        guard setupNote(for: workspace) == nil, let stopped = workspace.stoppedOperation else {
+            return note(for: workspace)
+        }
+        return Self.operationNote(stopped)
+    }
+
     /// The second line of a workspace row with the claude its words are about, for a line that names it,
     /// such as the other half of a linked workspace: `claude in backend · working`.
     package func noteNamingAgent(for workspace: WorkspaceModel) -> WorkspaceNote {
         let plain = { (text: String) in WorkspaceNote(agent: nil, text: text) }
         if let note = setupNote(for: workspace) { return plain(note) }
-        if let stopped = workspace.stoppedOperation { return plain(Self.operationNote(stopped)) }
         let own = tabs(for: workspace)
         if own.count > 1 { return plain(note(forTabs: own, of: workspace)) }
         let noTab = plain(workspace.isMerged ? "No tab open · merged" : "No tab open · click to open")

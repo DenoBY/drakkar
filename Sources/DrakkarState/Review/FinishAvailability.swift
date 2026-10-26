@@ -13,7 +13,7 @@ package enum FinishBlock: Equatable, Sendable {
     /// A merge or rebase stopped halfway in the workspace waits to be finished or aborted.
     case stopped(GitOperation)
 
-    /// The short reason shown in a menu row and a tooltip.
+    /// The reason shown in a tooltip and beside the Review footer's Merge; a menu row shows ``note``.
     package var reason: String {
         switch self {
         case .noCommits: "No commits yet"
@@ -23,6 +23,14 @@ package enum FinishBlock: Equatable, Sendable {
             operation.isMerge
                 ? "Finish or abort the merge of \(operation.incoming) first"
                 : "Finish or abort the rebase onto \(operation.incoming) first"
+        }
+    }
+
+    /// The short reason on the right of a menu row: ``reason``, cut down where it would crowd the row.
+    package var note: String {
+        switch self {
+        case .stopped(let operation): operation.isMerge ? "Merge in progress" : "Rebase in progress"
+        default: reason
         }
     }
 

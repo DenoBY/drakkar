@@ -45,7 +45,7 @@ extension ReviewStore {
                 notice = .failure(title: "Merge… not opened", detail: ProjectStore.message(of: error))
                 return
             }
-            guard let input = Self.editorInput(entry, sides: sides) else {
+            guard let input = MergeFileInput(path: entry.path, isSynced: entry.isSynced, sides: sides) else {
                 notice = .failure(title: "Merge… not opened", detail: "\(path) is not text Merge… can open.")
                 return
             }
@@ -72,8 +72,7 @@ extension ReviewStore {
     package func applyMerge(_ text: String) async {
         await runConflicts { facts, project, generation in
             guard let editor = facts.editor else { return }
-            let body = editor.endsWithNewline && !text.hasSuffix("\n") ? text + "\n" : text
-            let contents = editor.format.encode(body, previous: editor.original).data
+            let contents = editor.contents(of: text)
             var next = facts
             next.editor = nil
             guard !editor.isSynced else {
@@ -133,6 +132,49 @@ extension ReviewStore {
             conflictSessions[Self.key(facts.workspace)] = nil
             closeDialog(ifStill: generation)
         }
+    }
+
+    /// What Abort of the bar over Review asks before it undoes the stop in `workspace`; `nil` when it asks
+    /// nothing.
+    ///
+    /// A stop Conflicts read asks as Abort of Conflicts does; one it never read, as its agent's, asks as Abort
+    /// in Commit does.
+    package func stoppedAbortQuestion(of workspace: WorkspaceModel) async -> ConflictsQuestion? {
+        guard let operation = workspace.stoppedOperation, let project else { return nil }
+        if let facts = conflictSessions[Self.key(workspace)],
+            facts.stage.operation?.isSameStop(as: operation) == true
+        {
+            guard !operation.isMerge || !facts.resolvedFiles.isEmpty else { return nil }
+            return await question(about: operation, in: facts)
+        }
+        let changes = await project.changesSinceStop(operation, in: workspace)
+        return ConflictsQuestion(operation: operation, changes: changes)
+    }
+
+    /// Undoes the merge or rebase stopped in `workspace` from the bar over Review: its branch goes back to
+    /// where it was, taken as Merge takes it.
+    ///
+    /// The synced files stay as they are on disk.
+    package func abortStopped(_ workspace: WorkspaceModel) async {
+        guard let operation = workspace.stoppedOperation, let project, !isRunning, isCurrent(workspace) else {
+            return
+        }
+        let key = Self.key(workspace)
+        guard project.finishingByUser.insert(key).inserted else {
+            notice = Self.busyNotice(workspace, "not aborted")
+            return
+        }
+        isRunning = true
+        defer {
+            isRunning = false
+            project.finishingByUser.remove(key)
+        }
+        if let failure = await project.abortOperation(operation, in: workspace) {
+            notice = .failure(title: "Not aborted", detail: failure)
+            return
+        }
+        workspace.update(operation: nil)
+        conflictSessions[key] = nil
     }
 
     /// What Skip commit asks before it leaves the commit out; `nil` when it asks nothing: no file of the
@@ -372,38 +414,6 @@ extension ReviewStore {
             return MergeSides(base: versions?.snapshot, left: versions?.copy, right: versions?.base)
         }
         guard let operation = facts.stage.operation else { return MergeSides() }
-        let folder = facts.workspace.path
-        let stage = { (side: ConflictSide) in Revision.stage(side.stage(at: operation)) }
-        return MergeSides(
-            base: try await git.fileContents(entry.path, at: .stage(1), in: folder),
-            left: try await git.fileContents(entry.path, at: stage(.branch), in: folder),
-            right: try await git.fileContents(entry.path, at: stage(.incoming), in: folder)
-        )
-    }
-
-    /// What Merge… opens for `entry` with `sides`; `nil` when a side is not text it can edit.
-    static func editorInput(_ entry: ConflictEntry, sides: MergeSides) -> MergeFileInput? {
-        guard let leftData = sides.left, let rightData = sides.right,
-            let left = try? TextFormat.decode(leftData), let right = try? TextFormat.decode(rightData)
-        else { return nil }
-        let base = sides.base.flatMap { try? TextFormat.decode($0).text } ?? ""
-        return MergeFileInput(
-            path: entry.path,
-            isSynced: entry.isSynced,
-            base: editorLines(base),
-            left: editorLines(left.text),
-            right: editorLines(right.text),
-            format: left.format,
-            endsWithNewline: left.text.hasSuffix("\n"),
-            original: left.text
-        )
-    }
-
-    /// The lines of `text` as Merge… shows them: no extra empty line after a final line break.
-    static func editorLines(_ text: String) -> [String] {
-        guard !text.isEmpty else { return [] }
-        var lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-        if lines.last == "" { lines.removeLast() }
-        return lines
+        return try await MergeSides.read(entry.path, at: operation, in: facts.workspace.path, git: git)
     }
 }
