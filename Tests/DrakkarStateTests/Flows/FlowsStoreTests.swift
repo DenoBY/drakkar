@@ -22,8 +22,9 @@ final class FakeFlowStore: FlowStore, Sendable {
     ///   - flows: The flows at start; every line counts as approved.
     ///   - tracksApprovals: Keeps approvals as the file store does: a line saved without the user's
     ///     approval that runs something waits for Allow.
-    init(_ flows: [Flow], tracksApprovals: Bool = false) {
-        state = Mutex(FlowSnapshot(flows: flows))
+    ///   - issues: Files that did not read.
+    init(_ flows: [Flow], tracksApprovals: Bool = false, issues: [FlowIssue] = []) {
+        state = Mutex(FlowSnapshot(flows: flows, issues: issues))
         let keys = flows.flatMap { flow in flow.lines.compactMap { FlowApprovals.key(for: $0, inFlow: flow.slug) } }
         approvals = Mutex(tracksApprovals ? Set(keys) : nil)
     }
@@ -659,6 +660,37 @@ struct FlowsStoreTests {
         #expect(flows.flow("default")?.sets.map(\.id) == ["review", "planning"])
         #expect(flows.flow("default")?.line("plan-first")?.set == "planning")
         #expect(flows.flow("default")?.line("plan-first")?.enabled == true)
+    }
+
+    @Test("At start a plugin no flow loads is forgotten, a used one kept; with a flow file unread none is")
+    func unusedImports() async throws {
+        func plugin(_ slug: String) -> ImportedFlowPlugin {
+            ImportedFlowPlugin(
+                slug: slug,
+                source: .git("https://example.com/\(slug).git"),
+                contents: FlowPluginContents(name: slug, skills: 1),
+                allowKey: nil,
+                isAllowed: true,
+                loadedFolder: URL(filePath: "/imported/\(slug)@abc")
+            )
+        }
+        let line = FlowLine(id: "team", title: "team", kind: .plugin(name: "team"))
+        let flow = Flow(slug: "default", name: "Default", lines: [Self.rule, line])
+
+        let imports = FakeFlowImports([plugin("team"), plugin("left")])
+        let flows = FlowsStore(store: FakeFlowStore([flow]), plugins: nil, imports: imports)
+        await flows.start()
+        #expect(imports.removed.withLock { $0 } == ["left"])
+        #expect(flows.importedPlugins.map(\.slug) == ["team"])
+
+        let unread = FakeFlowImports([plugin("team"), plugin("left")])
+        let broken = FlowsStore(
+            store: FakeFlowStore([flow], issues: [FlowIssue(file: "default/other.md", message: "bad")]),
+            plugins: nil,
+            imports: unread
+        )
+        await broken.start()
+        #expect(unread.removed.withLock { $0 }.isEmpty)
     }
 
     @Test(

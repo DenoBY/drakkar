@@ -175,6 +175,9 @@ enum SettingsKey: String, CaseIterable {
                     "hook", "event", "matcher", "plugin", "History", "Allow", "When it finishes", "Edit with claude",
                     "ask claude", "checkbox", "Undo", "Rename", "Duplicate", "Reveal in Finder", "file", "tab",
                     "Time limit", "Call it for", "Access", "Loads when", "Fits when",
+                    // The group titles of the page before the tree, so a search people learned still finds it.
+                    "At session start", "When you send a message", "When claude sees it fits", "Claude hands work to",
+                    "When claude uses a tool", "Before claude says done", "Other hooks",
                 ]
             )
         case .worktrees:

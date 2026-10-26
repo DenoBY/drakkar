@@ -112,16 +112,30 @@ extension FlowsStore {
 
     /// Deletes the plugin's copy of a removed plugin line when no flow loads it any more.
     package func finishRemoval(_ removal: FlowPluginRemoval) async {
-        guard let slug = removal.plugin, let imports else { return }
-        let used = flows.contains { flow in
+        guard let slug = removal.plugin, let imports, !isUsed(slug) else { return }
+        await imports.remove(slug)
+        await reloadImports()
+    }
+
+    /// Forgets the imported plugins no flow loads, with their copies.
+    ///
+    /// Such is a removal whose Undo was still offered when the app quit. Only once every flow file
+    /// read, as a line that did not may load one.
+    func removeUnusedImports() async {
+        guard let imports, issues.isEmpty else { return }
+        let unused = importedPlugins.map(\.slug).filter { !isUsed($0) }
+        guard !unused.isEmpty else { return }
+        for slug in unused { await imports.remove(slug) }
+        await reloadImports()
+    }
+
+    private func isUsed(_ slug: String) -> Bool {
+        flows.contains { flow in
             flow.lines.contains { line in
                 if case .plugin(let name) = line.kind { return name == slug }
                 return false
             }
         }
-        guard !used else { return }
-        await imports.remove(slug)
-        await reloadImports()
     }
 
     /// The user's Undo of a removed plugin line: the line comes back at its place, with the

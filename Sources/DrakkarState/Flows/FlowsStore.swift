@@ -462,6 +462,7 @@ package final class FlowsStore {
             let read = await imports.imported()
             importedPlugins = read.readable
             unreadablePlugins = read.unreadable
+            await removeUnusedImports()
         }
         isLoaded = true
         scheduleSync()
