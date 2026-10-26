@@ -5,7 +5,7 @@ extension Settings {
         case onStart, askBeforeQuitWhileWorking, askBeforeClosingRunningPane, askBeforeClosingWorkingAgent
         case closingSwitchesSplit
         case checkForUpdates, keepAwakeWhileWorking
-        case interfaceFontSize, terminalFont, terminalFontSize
+        case interfaceFontSize, interfaceFontSizeScalesWindow, terminalFont, terminalFontSize
         case shell, scrollbackLines, cursor, optionKey, copyOnSelect
         case claudePath, notifyWhenNeedsYou, notifyWhenFinished, dockBadge
         case claudeStatusLine, statusLineSegments, defaultFlow
@@ -40,6 +40,12 @@ extension Settings {
         values.update(&checkForUpdates, .checkForUpdates)
         values.update(&keepAwakeWhileWorking, .keepAwakeWhileWorking)
         values.update(&interfaceFontSize, .interfaceFontSize)
+        var scalesWindow = false
+        values.update(&scalesWindow, .interfaceFontSizeScalesWindow)
+        // Older versions saved their default 13 like any choice: it follows the new default once.
+        if !scalesWindow, interfaceFontSize == Self.oldDefaultInterfaceFontSize {
+            interfaceFontSize = Self().interfaceFontSize
+        }
         values.update(&terminalFont, .terminalFont)
         values.update(&terminalFontSize, .terminalFontSize)
         values.update(&shell, .shell)
@@ -73,6 +79,11 @@ extension Settings {
         values.update(&shortcutsFollowKeyPosition, .shortcutsFollowKeyPosition)
         values.update(&keymap, .keymap)
     }
+}
+
+extension Settings {
+    /// The Interface font size older versions started with and saved.
+    static let oldDefaultInterfaceFontSize: Double = 13
 }
 
 extension KeyedDecodingContainer where Key == Settings.CodingKeys {

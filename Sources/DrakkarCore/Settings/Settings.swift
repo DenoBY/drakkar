@@ -24,7 +24,10 @@ package struct Settings: Sendable, Hashable, Codable {
     package var keepAwakeWhileWorking = true
 
     // Appearance
-    package var interfaceFontSize: Double = 13
+    package var interfaceFontSize: Double = 14
+    /// True in files where Interface font size scales the whole window; a file without it comes
+    /// from a version where 13 was the default and was saved as such (see ``init(from:)``).
+    package var interfaceFontSizeScalesWindow = true
     package var terminalFont = DesignTokens.Font.mono
     package var terminalFontSize: Double = 12
 
