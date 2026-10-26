@@ -299,8 +299,10 @@ nonisolated struct TranscriptBlockBuilder {
         return [head, summary] + foldDiff(TranscriptEditLines.lines(edit))
     }
 
-    /// Folded, a diff shows ``diffLines`` rows from its first change, the window moved up when the diff
-    /// ends sooner, then `… +N lines`; open, all its rows, then `▾ N more lines`. N counts lines of code.
+    /// Folds a diff to ``diffLines`` rows from its first change, or shows all its rows when open.
+    ///
+    /// The window moves up when the diff ends sooner. Folded rows end with `… +N lines`, open ones with
+    /// `▾ N more lines`; N counts lines of code.
     private func foldDiff(_ rows: [TranscriptLine]) -> [TranscriptLine] {
         let isCode = { (line: TranscriptLine) in if case .line = line.diff { true } else { false } }
         let code = rows.count(where: isCode)
