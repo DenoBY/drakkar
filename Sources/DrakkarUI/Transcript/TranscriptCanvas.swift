@@ -19,14 +19,22 @@ final class TranscriptCanvas: NSView {
     }
     /// Called when a fold label is clicked, with the block to fold or unfold.
     var onToggle: ((Int) -> Void)?
+    /// Called on a press in the text, before it selects: the transcript takes the keyboard.
+    var onPress: (() -> Void)?
+    /// Called on a right click in the selection, with the window point of the click.
+    var onSelectionMenu: ((NSPoint) -> Void)?
 
     private var lineCache: [RowKey: CTLine] = [:]
-    /// Table borders and rules, which repeat across rows.
-    private var borderCache: [String: CTLine] = [:]
+    /// Faint text that repeats across rows: table borders and rules, a diff's line numbers.
+    private var faintCache: [String: CTLine] = [:]
     /// The strip whose scroll bar is being dragged.
     private var barDrag: BarDrag?
     /// What the scroll gesture under way scrolls.
     private var wheelTarget: WheelTarget?
+    /// The selection a press in the text is making.
+    private var selectionDrag: SelectionDrag?
+    /// Scrolls on while a drag holds the pointer past the top or bottom of the view.
+    private var autoscrollTask: Task<Void, Never>?
     /// The cache is dropped whole past this size; only a screenful of rows is ever needed at once.
     private static let lineCacheLimit = 4000
 
@@ -75,8 +83,8 @@ final class TranscriptCanvas: NSView {
         if lineCache.count > Self.lineCacheLimit {
             lineCache = [:]
         }
-        if borderCache.count > Self.lineCacheLimit {
-            borderCache = [:]
+        if faintCache.count > Self.lineCacheLimit {
+            faintCache = [:]
         }
         context.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
         let hits = visibleHits(from: first, to: dirtyRect.maxY, geometry: geometry)
@@ -113,6 +121,13 @@ final class TranscriptCanvas: NSView {
         return hits
     }
 
+    /// What a row draws under its text besides its own marks.
+    private struct RowMarks {
+        var hits: [(Int, TranscriptDocument.Match)]
+        /// The part of the row's line the reader selected.
+        var selected: Range<Int>?
+    }
+
     /// What one `draw(_:)` call draws into.
     private struct DrawPass {
         let geometry: TranscriptGeometry
@@ -140,7 +155,11 @@ final class TranscriptCanvas: NSView {
                 drawFoldLabel(isOpen: isOpen, block: index, at: origin, in: context)
                 continue
             }
-            let x = textX(of: line, row: row, card: layout.card != nil, geometry: geometry)
+            if case .fold(let fold) = line.diff {
+                drawDiffFold(fold, rowTop: rowTop, height: row.height ?? geometry.diffFoldHeight, pass: pass)
+                continue
+            }
+            let x = geometry.textX(of: line, row: row, inCard: layout.card != nil)
             if let fill = line.fill {
                 style.color(fill).setFill()
                 NSRect(x: geometry.paddingLeft, y: rowTop, width: geometry.contentWidth, height: geometry.lineHeight)
@@ -152,30 +171,25 @@ final class TranscriptCanvas: NSView {
             if layout.card != nil, row.isFirst, row.line == 0 {
                 drawPromptMarker(content: block.content, rowTop: rowTop, geometry: geometry, in: context)
             }
-            let rowHits = hits.filter { $0.1.line == row.line && row.overlaps($0.1.range) }
+            let marks = RowMarks(
+                hits: hits.filter { $0.1.line == row.line && row.overlaps($0.1.range) },
+                selected: document.selectedRange(block: index, line: row.line)
+            )
             guard let strip = layout.strip(holding: rowIndex) else {
-                drawRow(row, block: index, at: NSPoint(x: x, y: rowTop), hits: rowHits, pass: pass)
+                drawDiffGutter(of: line, codeX: x, rowTop: rowTop, pass: pass)
+                drawRow(row, block: index, at: NSPoint(x: x, y: rowTop), marks: marks, pass: pass)
                 continue
             }
             NSGraphicsContext.saveGraphicsState()
             NSRect(x: strip.x, y: rowTop, width: strip.visibleWidth, height: geometry.lineHeight).clip()
             let offset = document.offset(of: strip, block: index)
-            drawRow(row, block: index, at: NSPoint(x: x - offset, y: rowTop), hits: rowHits, pass: pass)
+            drawDiffGutter(of: line, codeX: x - offset, rowTop: rowTop, pass: pass)
+            drawRow(row, block: index, at: NSPoint(x: x - offset, y: rowTop), marks: marks, pass: pass)
             NSGraphicsContext.restoreGraphicsState()
         }
         for strip in layout.strips where top + strip.barY <= dirtyRect.maxY {
             drawBar(of: strip, block: index, top: top, geometry: geometry)
         }
-    }
-
-    private func textX(of line: TranscriptLine, row: TranscriptRow, card: Bool, geometry: TranscriptGeometry)
-        -> CGFloat
-    {
-        if card {
-            return geometry.paddingLeft + geometry.cardPadding.width + geometry.cardMarkerWidth
-        }
-        let hanging = row.isFirst ? 0 : CGFloat(line.hanging) * geometry.charWidth
-        return geometry.textX(level: line.level) + hanging
     }
 
     private func drawCard(_ card: ClosedRange<CGFloat>, top: CGFloat, block: Int, geometry: TranscriptGeometry) {
@@ -228,26 +242,23 @@ final class TranscriptCanvas: NSView {
         draw(CTLineCreateWithAttributedString(glyph), x: x, rowTop: rowTop, in: context)
     }
 
-    private func drawRow(
-        _ row: TranscriptRow,
-        block: Int,
-        at origin: NSPoint,
-        hits: [(Int, TranscriptDocument.Match)],
-        pass: DrawPass
-    ) {
+    private func drawRow(_ row: TranscriptRow, block: Int, at origin: NSPoint, marks: RowMarks, pass: DrawPass) {
         switch row.kind {
         case .text:
             let slice = RowKey(block: block, line: row.line, range: row.range)
-            drawSlice(slice, at: origin, hits: hits, in: pass.context)
+            drawSlice(slice, at: origin, marks: marks, in: pass.context)
         case .tableRule(let rule, let widths):
             drawBorder(TranscriptTable.rule(rule, widths: widths), at: origin, in: pass.context)
         case .tableCells(let cells, let widths):
             drawBorder(TranscriptTable.borders(widths: widths), at: origin, in: pass.context)
             for (cell, column) in zip(cells, TranscriptTable.cellColumns(widths: widths)) where !cell.isEmpty {
                 let cellOrigin = NSPoint(x: origin.x + CGFloat(column) * pass.geometry.charWidth, y: origin.y)
-                let cellHits = hits.filter { $0.1.range.overlaps(cell) }
+                let cellMarks = RowMarks(
+                    hits: marks.hits.filter { $0.1.range.overlaps(cell) },
+                    selected: marks.selected
+                )
                 let slice = RowKey(block: block, line: row.line, range: cell)
-                drawSlice(slice, at: cellOrigin, hits: cellHits, in: pass.context)
+                drawSlice(slice, at: cellOrigin, marks: cellMarks, in: pass.context)
             }
         case .foldLabel:
             // Drawn by the block, without the fill and gutter of its line.
@@ -255,13 +266,8 @@ final class TranscriptCanvas: NSView {
         }
     }
 
-    /// Draws a slice of a line's text at `origin`, with its marks and search hits.
-    private func drawSlice(
-        _ slice: RowKey,
-        at origin: NSPoint,
-        hits: [(Int, TranscriptDocument.Match)],
-        in context: CGContext
-    ) {
+    /// Draws a slice of a line's text at `origin`, with its marks, the selection and search hits.
+    private func drawSlice(_ slice: RowKey, at origin: NSPoint, marks: RowMarks, in context: CGContext) {
         let range = slice.range
         let line = document.blocks[slice.block].content.lines[slice.line]
         let ctLine: CTLine
@@ -272,7 +278,13 @@ final class TranscriptCanvas: NSView {
             lineCache[slice] = ctLine
         }
         drawMarks(of: line, slice: range, line: ctLine, origin: origin)
-        for (hitIndex, match) in hits {
+        if let selected = marks.selected?.clamped(to: range), !selected.isEmpty {
+            let start = CTLineGetOffsetForStringIndex(ctLine, selected.lowerBound - range.lowerBound, nil)
+            let end = CTLineGetOffsetForStringIndex(ctLine, selected.upperBound - range.lowerBound, nil)
+            Theme.Color.termSelection.nsColor.setFill()
+            NSRect(x: origin.x + start, y: origin.y, width: end - start, height: style.lineHeight).fill()
+        }
+        for (hitIndex, match) in marks.hits {
             let color = hitIndex == currentMatch ? Theme.Color.searchMatchCurrent : Theme.Color.searchMatch
             fillRange(match.range.clamped(to: range), of: range, in: ctLine, origin: origin, color: color.nsColor)
         }
@@ -290,30 +302,84 @@ final class TranscriptCanvas: NSView {
 
     /// Table box lines in the faint colour.
     private func drawBorder(_ text: String, at origin: NSPoint, in context: CGContext) {
-        let ctLine: CTLine
-        if let cached = borderCache[text] {
-            ctLine = cached
-        } else {
-            let string = NSAttributedString(
-                string: text,
-                attributes: [.font: style.font, .foregroundColor: style.color(.faint)]
-            )
-            ctLine = CTLineCreateWithAttributedString(string)
-            borderCache[text] = ctLine
+        draw(faintLine(text), x: origin.x, rowTop: origin.y, in: context)
+    }
+
+    private func faintLine(_ text: String) -> CTLine {
+        if let cached = faintCache[text] { return cached }
+        let string = NSAttributedString(
+            string: text,
+            attributes: [.font: style.font, .foregroundColor: style.color(.faint)]
+        )
+        let ctLine = CTLineCreateWithAttributedString(string)
+        faintCache[text] = ctLine
+        return ctLine
+    }
+
+    /// The numbers and sign of a diff line, in Review's columns left of its code at `codeX`.
+    private func drawDiffGutter(of line: TranscriptLine, codeX: CGFloat, rowTop: CGFloat, pass: DrawPass) {
+        guard case .line(let diffLine, let numbers) = line.diff else { return }
+        let columns = pass.geometry.diffColumns(numbers)
+        let left = codeX - columns.codeX
+        func drawNumber(_ number: Int, right: CGFloat) {
+            let ctLine = faintLine(String(number))
+            let width = CTLineGetTypographicBounds(ctLine, nil, nil, nil)
+            draw(ctLine, x: left + right - width, rowTop: rowTop, in: pass.context)
         }
-        draw(ctLine, x: origin.x, rowTop: origin.y, in: context)
+        if let right = columns.oldNumberRight, let number = diffLine.oldNumber {
+            drawNumber(number, right: right)
+        }
+        if let number = diffLine.newNumber {
+            drawNumber(number, right: columns.newNumberRight)
+        }
+        let sign: (text: String, ink: TranscriptInk)? =
+            switch diffLine.kind {
+            case .added: ("+", .done)
+            case .removed: ("\u{2212}", .error)
+            case .context: nil
+            }
+        guard let sign else { return }
+        let ctLine = CTLineCreateWithAttributedString(
+            NSAttributedString(
+                string: sign.text,
+                attributes: [.font: style.font, .foregroundColor: style.color(sign.ink)]
+            )
+        )
+        let width = CTLineGetTypographicBounds(ctLine, nil, nil, nil)
+        draw(ctLine, x: left + columns.signX + (columns.signWidth - width) / 2, rowTop: rowTop, in: pass.context)
+    }
+
+    /// Review's strip over the unchanged lines between hunks, across the transcript; it does not scroll sideways.
+    private func drawDiffFold(_ fold: DiffFold, rowTop: CGFloat, height: CGFloat, pass: DrawPass) {
+        let geometry = pass.geometry
+        let rect = NSRect(x: geometry.paddingLeft, y: rowTop, width: geometry.contentWidth, height: height)
+        DiffFoldStrip(dashFont: style.font, labelFont: style.diffFoldFont, inset: geometry.gutterWidth)
+            .draw(fold.label, in: rect, visible: rect, fill: Theme.Color.surfaceSidebar.nsColor)
+        // String drawing sets the text matrix, which is not part of the graphics state.
+        pass.context.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
     }
 
     /// Inline code and changed-word backgrounds, and lines through struck text.
     private func drawMarks(of line: TranscriptLine, slice: Range<Int>, line ctLine: CTLine, origin: NSPoint) {
         var offset = 0
+        // Runs of one mark side by side, split only by syntax colours, take one background.
+        var marked: (range: Range<Int>, mark: TranscriptMark)?
+        func fillMarked() {
+            guard let (range, mark) = marked else { return }
+            fillRange(range.clamped(to: slice), of: slice, in: ctLine, origin: origin, color: style.color(mark))
+            marked = nil
+        }
+        defer { fillMarked() }
         for run in line.runs {
             let length = run.text.utf16.count
             defer { offset += length }
             let range = offset..<(offset + length)
+            if let current = marked, current.mark != run.mark || current.range.upperBound != offset {
+                fillMarked()
+            }
             guard range.overlaps(slice) else { continue }
             if let mark = run.mark {
-                fillRange(range.clamped(to: slice), of: slice, in: ctLine, origin: origin, color: style.color(mark))
+                marked = ((marked?.range.lowerBound ?? offset)..<range.upperBound, mark)
             }
             if run.isStruck {
                 strike(range.clamped(to: slice), of: slice, in: ctLine, origin: origin, color: style.color(run.ink))
@@ -380,14 +446,68 @@ final class TranscriptCanvas: NSView {
     // MARK: - Mouse
 
     override func mouseDown(with event: NSEvent) {
-        let point = convert(event.locationInWindow, from: nil)
-        if beginBarDrag(at: point) { return }
-        guard let block = toggleBlock(at: point) else {
-            super.mouseDown(with: event)
+        // ⌃-click is a right click on a Mac.
+        if event.modifierFlags.contains(.control) {
+            rightMouseDown(with: event)
             return
         }
-        onToggle?(block)
+        let point = convert(event.locationInWindow, from: nil)
+        if beginBarDrag(at: point) { return }
+        onPress?()
+        beginSelection(at: point, event: event)
     }
+
+    override func mouseDragged(with event: NSEvent) {
+        if barDrag != nil {
+            dragBar(with: event)
+            return
+        }
+        guard var drag = selectionDrag else {
+            super.mouseDragged(with: event)
+            return
+        }
+        let point = convert(event.locationInWindow, from: nil)
+        if !drag.hasMoved {
+            // A press on a fold label folds on release, unless it moves far enough to select.
+            let moved = hypot(point.x - drag.start.x, point.y - drag.start.y)
+            guard drag.toggle == nil || moved >= TranscriptStyle.dragThreshold else { return }
+            drag.hasMoved = true
+            selectionDrag = drag
+        }
+        autoscroll(with: event)
+        extendSelection(to: point)
+        keepAutoscrolling(with: event)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        stopAutoscrolling()
+        if barDrag != nil {
+            barDrag = nil
+            return
+        }
+        guard let drag = selectionDrag else {
+            super.mouseUp(with: event)
+            return
+        }
+        selectionDrag = nil
+        if let block = drag.toggle, !drag.hasMoved {
+            onToggle?(block)
+        }
+    }
+
+    override func rightMouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        guard let selection = document.selection, let position = document.position(at: point),
+            selection.contains(position)
+        else {
+            super.rightMouseDown(with: event)
+            return
+        }
+        onPress?()
+        onSelectionMenu?(event.locationInWindow)
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? { nil }
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
@@ -402,7 +522,15 @@ final class TranscriptCanvas: NSView {
         // A dialog or menu on top keeps the cursor it set as the mouse entered it.
         guard receivesMouse(at: event.locationInWindow) else { return }
         let point = convert(event.locationInWindow, from: nil)
-        (toggleBlock(at: point) != nil ? NSCursor.pointingHand : NSCursor.arrow).set()
+        let cursor: NSCursor =
+            if toggleBlock(at: point) != nil {
+                .pointingHand
+            } else if let hit = strip(at: point), point.y >= hit.top + hit.strip.barY {
+                .arrow
+            } else {
+                .iBeam
+            }
+        cursor.set()
     }
 
     /// The block whose fold label is under `point`.
@@ -562,11 +690,8 @@ final class TranscriptCanvas: NSView {
         return true
     }
 
-    override func mouseDragged(with event: NSEvent) {
-        guard let drag = barDrag, let strip = strip(drag.target), let geometry = document.geometry else {
-            super.mouseDragged(with: event)
-            return
-        }
+    private func dragBar(with event: NSEvent) {
+        guard let drag = barDrag, let strip = strip(drag.target), let geometry = document.geometry else { return }
         let point = convert(event.locationInWindow, from: nil)
         let top = geometry.paddingTop + document.tops[drag.target.block]
         let (track, thumb) = barRects(of: strip, block: drag.target.block, top: top, geometry: geometry)
@@ -574,11 +699,130 @@ final class TranscriptCanvas: NSView {
         scroll(drag.target, to: drag.startOffset + (point.x - drag.startX) * strip.maxOffset / travel)
     }
 
-    override func mouseUp(with event: NSEvent) {
-        guard barDrag != nil else {
-            super.mouseUp(with: event)
+    // MARK: - Selecting
+
+    /// What a drag in the text selects by: characters, or the words or lines of a double or triple click.
+    private enum Granularity {
+        case character
+        case word
+        case line
+    }
+
+    private struct SelectionDrag {
+        var granularity: Granularity
+        /// What the press picked: its position, word or line; the selection always holds it.
+        var origin: ClosedRange<TranscriptPosition>
+        /// The block whose fold label was pressed: a release without a drag folds or unfolds it.
+        var toggle: Int?
+        var start: NSPoint
+        var hasMoved = false
+    }
+
+    private func beginSelection(at point: NSPoint, event: NSEvent) {
+        selectionDrag = nil
+        guard let position = document.position(at: point) else { return }
+        let extends = event.modifierFlags.contains(.shift)
+        if event.clickCount == 1, extends, let selection = document.selection {
+            selectionDrag = SelectionDrag(
+                granularity: .character,
+                origin: selection.anchor...selection.anchor,
+                start: point
+            )
+            extendSelection(to: point)
             return
         }
-        barDrag = nil
+        let granularity: Granularity =
+            switch event.clickCount {
+            case 2: .word
+            case 3...: .line
+            default: .character
+            }
+        let origin = unit(granularity, at: position)
+        let toggle = event.clickCount == 1 && !extends ? toggleBlock(at: point) : nil
+        selectionDrag = SelectionDrag(granularity: granularity, origin: origin, toggle: toggle, start: point)
+        // A click on a fold label keeps the selection: it only folds or unfolds.
+        if toggle == nil {
+            select(anchor: origin.lowerBound, head: origin.upperBound)
+        }
+    }
+
+    private func unit(_ granularity: Granularity, at position: TranscriptPosition) -> ClosedRange<TranscriptPosition> {
+        switch granularity {
+        case .character: position...position
+        case .word: document.word(at: position)
+        case .line: document.line(at: position)
+        }
+    }
+
+    /// Moves the end of the selection under way to `point`, by the drag's characters, words or lines.
+    private func extendSelection(to point: NSPoint) {
+        guard let drag = selectionDrag, let position = document.position(at: point) else { return }
+        let reached = unit(drag.granularity, at: position)
+        if reached.lowerBound < drag.origin.lowerBound {
+            select(anchor: drag.origin.upperBound, head: reached.lowerBound)
+        } else {
+            select(anchor: drag.origin.lowerBound, head: max(reached.upperBound, drag.origin.upperBound))
+        }
+    }
+
+    /// Selects from `anchor` to `head`, nothing when they meet, and redraws the rows that changed.
+    func select(anchor: TranscriptPosition, head: TranscriptPosition) {
+        setSelection(anchor == head ? nil : TranscriptSelection(anchor: anchor, head: head))
+    }
+
+    /// Shows `selection` in place of the current one, redrawing only the rows between their ends.
+    func setSelection(_ selection: TranscriptSelection?) {
+        let old = document.selection
+        guard selection != old else { return }
+        document.selection = selection
+        guard let old, let selection else {
+            if let shown = old ?? selection { redrawRows(from: shown.lower, to: shown.upper) }
+            return
+        }
+        redrawRows(from: min(old.lower, selection.lower), to: max(old.lower, selection.lower))
+        redrawRows(from: min(old.upper, selection.upper), to: max(old.upper, selection.upper))
+    }
+
+    private func redrawRows(from lower: TranscriptPosition, to upper: TranscriptPosition) {
+        guard let span = document.verticalSpan(from: lower, to: upper) else {
+            needsDisplay = true
+            return
+        }
+        setNeedsDisplay(
+            NSRect(x: 0, y: span.lowerBound, width: bounds.width, height: span.upperBound - span.lowerBound)
+        )
+    }
+
+    /// While the pointer is past the top or bottom of the view, scrolls on and extends the selection
+    /// though the mouse stays still.
+    private func keepAutoscrolling(with event: NSEvent) {
+        let y = convert(event.locationInWindow, from: nil).y
+        guard y < visibleRect.minY || y > visibleRect.maxY else {
+            stopAutoscrolling()
+            return
+        }
+        stopAutoscrolling()
+        autoscrollTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: TranscriptStyle.autoscrollInterval)
+                guard !Task.isCancelled, let self, self.selectionDrag != nil else { return }
+                self.autoscroll(with: event)
+                self.extendSelection(to: self.convert(event.locationInWindow, from: nil))
+            }
+        }
+    }
+
+    /// Leaving the window mid-drag means no mouseUp ends the drag.
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        if newWindow == nil {
+            stopAutoscrolling()
+            selectionDrag = nil
+        }
+    }
+
+    private func stopAutoscrolling() {
+        autoscrollTask?.cancel()
+        autoscrollTask = nil
     }
 }

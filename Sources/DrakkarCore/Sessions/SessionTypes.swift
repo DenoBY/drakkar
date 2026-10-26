@@ -175,14 +175,25 @@ package struct FileEdit: Sendable, Hashable {
     package var hunks: [Hunk]
     package var additions: Int
     package var deletions: Int
+    /// True for a `Write` that made a new file: its hunk holds the whole content as added lines.
+    package var createsFile: Bool
 
-    package init(id: String, tool: String = "Edit", path: String, hunks: [Hunk], additions: Int, deletions: Int) {
+    package init(
+        id: String,
+        tool: String = "Edit",
+        path: String,
+        hunks: [Hunk],
+        additions: Int,
+        deletions: Int,
+        createsFile: Bool = false
+    ) {
         self.id = id
         self.tool = tool
         self.path = path
         self.hunks = hunks
         self.additions = additions
         self.deletions = deletions
+        self.createsFile = createsFile
     }
 
     /// Name in the header: `Update` for `Edit` and `MultiEdit`, `Write` for a rewritten file.

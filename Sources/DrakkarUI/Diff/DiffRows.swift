@@ -1,7 +1,7 @@
 import DrakkarCore
 
 /// Which change a row belongs to, for its colour on the change map and the Final margin.
-package enum DiffChange: Sendable, Hashable {
+package nonisolated enum DiffChange: Sendable, Hashable {
     /// New code with nothing removed in its place.
     case added
     /// New code that replaced removed code.
@@ -11,7 +11,7 @@ package enum DiffChange: Sendable, Hashable {
 }
 
 /// A marker in the Final margin.
-package enum FinalMarker: Sendable, Hashable {
+package nonisolated enum FinalMarker: Sendable, Hashable {
     case added
     case modified
     /// Code was removed right above this line.
@@ -29,7 +29,7 @@ package enum FinalMarker: Sendable, Hashable {
 }
 
 /// A code line as ``DiffView`` draws it.
-package struct DiffRowLine: Sendable, Hashable {
+package nonisolated struct DiffRowLine: Sendable, Hashable {
     package var kind: DiffLine.Kind
     package var text: String
     package var oldNumber: Int?
@@ -69,7 +69,7 @@ package struct DiffRowLine: Sendable, Hashable {
 }
 
 /// Unchanged lines folded away between hunks.
-package struct DiffFold: Sendable, Hashable {
+package nonisolated struct DiffFold: Sendable, Hashable {
     /// Index of the gap: 0 is before the first hunk, `hunks.count` after the last.
     package var gap: Int
     package var hiddenCount: Int
@@ -92,7 +92,7 @@ package struct DiffFold: Sendable, Hashable {
 }
 
 /// One row of a laid-out diff.
-package enum DiffRow: Sendable, Hashable {
+package nonisolated enum DiffRow: Sendable, Hashable {
     case line(DiffRowLine)
     /// `@@ -a,b +c,d @@ header` at the start of a hunk.
     case hunkHeader(String)
@@ -105,7 +105,7 @@ package enum DiffRow: Sendable, Hashable {
 }
 
 /// Builds the rows of a ``DiffDocument`` for a mode and the folds the user opened.
-package enum DiffRowBuilder {
+package nonisolated enum DiffRowBuilder {
     /// Lines one Enter or click on a fold reveals.
     package static let expansionStep = 40
 
@@ -265,7 +265,7 @@ package enum DiffRowBuilder {
 }
 
 /// Unchanged stretches of the new file before, between and after the hunks.
-struct DiffGaps {
+nonisolated struct DiffGaps {
     struct Gap {
         /// First line of the gap in the new file.
         var newStart: Int

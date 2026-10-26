@@ -249,7 +249,17 @@ nonisolated struct TranscriptBlockBuilder {
     private func fold(_ lines: [TranscriptLine], keep: Int, level: Int = 2) -> [TranscriptLine] {
         // Folding one line would hide nothing: the fold label takes its place.
         guard lines.count > keep + 1 else { return lines }
-        let hidden = lines.count - keep
+        let (closed, open) = foldLabels(hidden: lines.count - keep, level: level)
+        let rest = lines.dropFirst(keep).map { line in
+            var line = line
+            line.visibility = .expanded
+            return line
+        }
+        return Array(lines.prefix(keep)) + [closed, open] + rest
+    }
+
+    /// `… +N lines`, shown while folded, and `▾ N more lines`, shown while open; both fold and unfold.
+    private func foldLabels(hidden: Int, level: Int) -> (closed: TranscriptLine, open: TranscriptLine) {
         let closed = TranscriptLine(
             [run(TranscriptWords.foldLabel(hidden: hidden, isOpen: false), .muted)],
             level: level,
@@ -262,12 +272,7 @@ nonisolated struct TranscriptBlockBuilder {
             visibility: .expanded,
             isToggle: true
         )
-        let rest = lines.dropFirst(keep).map { line in
-            var line = line
-            line.visibility = .expanded
-            return line
-        }
-        return Array(lines.prefix(keep)) + [closed, open] + rest
+        return (closed, open)
     }
 
     private func edit(_ edit: FileEdit) -> [TranscriptLine] {
@@ -280,16 +285,37 @@ nonisolated struct TranscriptBlockBuilder {
             hanging: name.count + 1,
             gap: .item
         )
-        var counts = [TranscriptWords.plural(edit.additions, "addition")]
-        if edit.deletions > 0 || edit.additions == 0 {
-            counts.append(TranscriptWords.plural(edit.deletions, "removal"))
+        let text: String
+        if edit.createsFile {
+            text = "Wrote \(TranscriptWords.plural(edit.additions, "line"))"
+        } else {
+            var counts = [TranscriptWords.plural(edit.additions, "addition")]
+            if edit.deletions > 0 || edit.additions == 0 {
+                counts.append(TranscriptWords.plural(edit.deletions, "removal"))
+            }
+            text = "Updated \(path) with \(counts.joined(separator: " and "))"
         }
-        let summary = output([run("Updated \(path) with \(counts.joined(separator: " and "))", .muted)])
-        var diff = TranscriptEditLines.lines(edit.hunks)
-        if !diff.isEmpty {
-            diff[0].rowFold = Self.diffLines
+        let summary = output([run(text, .muted)])
+        return [head, summary] + foldDiff(TranscriptEditLines.lines(edit))
+    }
+
+    /// Folded, a diff shows ``diffLines`` rows from its first change, the window moved up when the diff
+    /// ends sooner, then `… +N lines`; open, all its rows, then `▾ N more lines`. N counts lines of code.
+    private func foldDiff(_ rows: [TranscriptLine]) -> [TranscriptLine] {
+        let isCode = { (line: TranscriptLine) in if case .line = line.diff { true } else { false } }
+        let code = rows.count(where: isCode)
+        // Folding one line would hide nothing: the fold label takes its place.
+        guard code > Self.diffLines + 1 else { return rows }
+        let firstChange = rows.firstIndex { $0.diff?.isChange == true } ?? 0
+        let start = min(firstChange, max(0, rows.count - Self.diffLines))
+        let window = start..<min(rows.count, start + Self.diffLines)
+        let (closed, open) = foldLabels(hidden: code - rows[window].count(where: isCode), level: 2)
+        let lines = rows.enumerated().map { index, line in
+            var line = line
+            if !window.contains(index) { line.visibility = .expanded }
+            return line
         }
-        return [head, summary] + diff
+        return lines + [closed, open]
     }
 
     private func exploration(_ exploration: Exploration) -> [TranscriptLine] {
@@ -450,59 +476,46 @@ nonisolated enum TranscriptWords {
     }
 }
 
-/// Diff rows of an edit: line number, sign, code.
-///
-/// A minimal renderer until the diff component (`DrakkarUI/Diff`) can draw hunks inside the transcript.
+/// Rows of an edit as Review draws a diff: numbers, sign, syntax colours and changed words, with
+/// Review's strip over the unchanged lines between hunks.
 nonisolated enum TranscriptEditLines {
-    static func lines(_ hunks: [Hunk]) -> [TranscriptLine] {
-        let widest = hunks.flatMap(\.lines).compactMap { $0.newNumber ?? $0.oldNumber }.max() ?? 0
-        let width = max(3, String(widest).count)
-        var lines: [TranscriptLine] = []
-        for (index, hunk) in hunks.enumerated() {
-            if index > 0 {
-                let gap = String(repeating: " ", count: width - 1) + "⋮"
-                lines.append(TranscriptLine([TranscriptRun(text: gap, ink: .faint)], level: 2))
-            }
-            for line in hunk.lines {
-                lines.append(row(line, width: width))
-            }
+    static func lines(_ edit: FileEdit) -> [TranscriptLine] {
+        var hunks = edit.hunks
+        for index in hunks.indices {
+            WordDiff.apply(to: &hunks[index])
         }
-        return lines
-    }
-
-    private static func row(_ line: DiffLine, width: Int) -> TranscriptLine {
-        let number = (line.kind == .removed ? line.oldNumber : line.newNumber) ?? 0
-        let padded = String(repeating: " ", count: max(0, width - String(number).count)) + "\(number) "
-        let style = DiffStyle(line.kind)
-        var runs = [
-            TranscriptRun(text: padded, ink: .faint),
-            TranscriptRun(text: style.sign + " ", ink: style.signInk),
-        ]
-        // Plain code without syntax colours; only changed words are marked.
-        runs += TranscriptSyntax.runs(line.text, tokens: [], marks: line.changedRanges, mark: style.wordMark)
-        return TranscriptLine(runs, level: 2, hanging: width + 3, fill: style.fill)
-    }
-
-    /// How a diff line of one kind looks.
-    private struct DiffStyle {
-        var sign: String
-        var signInk: TranscriptInk
-        var fill: TranscriptFill?
-        var wordMark: TranscriptMark?
-
-        init(_ kind: DiffLine.Kind) {
-            switch kind {
-            case .added: self.init(sign: "+", signInk: .done, fill: .added, wordMark: .addedWord)
-            case .removed: self.init(sign: "−", signInk: .error, fill: .removed, wordMark: .removedWord)
-            case .context: self.init(sign: " ", signInk: .faint, fill: nil, wordMark: nil)
-            }
+        let change = FileChange(path: edit.path, kind: edit.createsFile ? .added : .modified)
+        let document = DiffDocument(diff: FileDiff(change: change, hunks: hunks))
+        let colors = DiffSyntaxColors(document: document)
+        let rows = DiffRowBuilder.rows(for: document, mode: .changes).filter { row in
+            // The session holds nothing before the first hunk or after the last: a strip there tells nothing.
+            guard case .fold(let fold) = row else { return true }
+            return fold.gap > 0 && fold.gap < hunks.count
         }
-
-        init(sign: String, signInk: TranscriptInk, fill: TranscriptFill?, wordMark: TranscriptMark?) {
-            self.sign = sign
-            self.signInk = signInk
-            self.fill = fill
-            self.wordMark = wordMark
+        let numbers = TranscriptDiffNumbers(
+            maxNumber: rows.compactMap(\.line).map { max($0.oldNumber ?? 0, $0.newNumber ?? 0) }.max() ?? 0,
+            hasOldNumbers: document.hasOldNumbers
+        )
+        return rows.compactMap { row in
+            switch row {
+            case .line(let line):
+                let runs = TranscriptSyntax.runs(
+                    line.text,
+                    tokens: colors.tokens(for: line.id),
+                    marks: line.changedRanges,
+                    mark: line.kind == .added ? .addedWord : line.kind == .removed ? .removedWord : nil
+                )
+                let fill: TranscriptFill? = line.kind == .added ? .added : line.kind == .removed ? .removed : nil
+                var code = TranscriptLine(runs, level: 1, fill: fill, wraps: false)
+                code.diff = .line(line, numbers: numbers)
+                return code
+            case .fold(let fold):
+                var strip = TranscriptLine([], level: 1, wraps: false)
+                strip.diff = .fold(fold)
+                return strip
+            case .hunkHeader:
+                return nil
+            }
         }
     }
 }

@@ -138,8 +138,8 @@ struct ContentBlock: Sendable, Decodable {
     var name: String?
     /// The meaningful input value of a tool use.
     var argument = ""
-    /// Line count of the content a `Write` call wrote.
-    var writtenLines: Int?
+    /// The content a `Write` call wrote.
+    var writtenContent: String?
     /// What a task-list call does to the list.
     var taskEffect: TaskListEffect?
     var toolUseID: String?
@@ -164,8 +164,8 @@ struct ContentBlock: Sendable, Decodable {
             let input = block.lenient([String: JSONValue].self, "input")
             self.name = name
             argument = ToolNames.argument(name: name, input: input)
-            if name == "Write", let content = input?["content"]?.string {
-                writtenLines = content.utf8.count(where: { $0 == UInt8(ascii: "\n") }) + 1
+            if name == "Write" {
+                writtenContent = input?["content"]?.string
             }
             taskEffect = TaskListEffect(name: name, input: input)
         case "tool_result":
@@ -337,6 +337,31 @@ struct EditPatch: Sendable {
     var hunks: [Hunk] = []
     var additions = 0
     var deletions = 0
+
+    /// The diff of a new file: all of `content` added.
+    init(created content: String) {
+        let lines = Self.lines(of: content)
+        let hunk = PatchHunk(
+            oldStart: 0,
+            oldLines: 0,
+            newStart: 1,
+            newLines: lines.count,
+            lines: lines.map { "+" + $0 }
+        )
+        self.init(lines.isEmpty ? [] : [hunk])
+    }
+
+    /// Lines of a file's content; a trailing newline ends the last line rather than starting another.
+    static func lines(of content: String) -> [String] {
+        // Split on bytes: `\r\n` is one `Character`, so a character split would miss it.
+        var lines = content.utf8.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false).map { line in
+            String(Substring(line.last == UInt8(ascii: "\r") ? line.dropLast() : line))
+        }
+        if lines.last == "" {
+            lines.removeLast()
+        }
+        return lines
+    }
 
     init(_ patch: [PatchHunk]) {
         var kept = 0

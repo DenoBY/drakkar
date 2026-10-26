@@ -187,4 +187,25 @@ struct TranscriptDocumentTests {
         #expect(document.blocks[0].layout.height > folded)
         #expect(document.y(of: match) != nil)
     }
+
+    @Test("Search finds code in an edit's folded rows, unfolds it, and scrolls past the numbers to a wide match")
+    func searchInEdit() throws {
+        let lines = (1...10).map { (number: Int) in
+            let text = number == 9 ? String(repeating: "pad ", count: 60) + "needle" : "line \(number)"
+            return DiffLine(kind: .added, text: text, oldNumber: nil, newNumber: number)
+        }
+        let hunk = Hunk(oldStart: 0, oldCount: 0, newStart: 1, newCount: 10, header: "", lines: lines)
+        let edit = FileEdit(id: "1", path: "a.txt", hunks: [hunk], additions: 10, deletions: 0)
+        let document = makeDocument([.edit(edit)])
+        document.search("needle")
+        let match = try #require(document.matches.first)
+        #expect(match.range == 240..<246)
+        document.reveal(match)
+        #expect(document.blocks[0].isExpanded)
+        let (strip, span) = try #require(document.span(of: match))
+        let geometry = try #require(document.geometry)
+        let inset = geometry.codeInset(of: document.blocks[0].content.lines[match.line])
+        #expect(abs(span.lowerBound - inset - 240 * geometry.charWidth) < 0.01)
+        #expect(span.upperBound <= strip.contentWidth)
+    }
 }

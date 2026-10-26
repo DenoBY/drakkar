@@ -33,6 +33,8 @@ final class TranscriptDocument {
     private(set) var prompts: [Int] = []
     private(set) var matches: [Match] = []
     private(set) var query = ""
+    /// The text the reader selected, by position in the lines, so it outlives a new layout.
+    var selection: TranscriptSelection?
     /// Sideways scroll of the strips wider than the view; a strip keeps it across layouts.
     private var stripOffsets: [StripKey: CGFloat] = [:]
 
@@ -91,6 +93,7 @@ final class TranscriptDocument {
             blocks.append(block)
         }
         prompts = blocks.indices.filter { blocks[$0].isPrompt }
+        clampSelection()
         relayout(from: first)
         // Matches in the blocks before the change stay valid until the search runs again.
         linesChanged(keepingMatchesBefore: first)
@@ -102,6 +105,7 @@ final class TranscriptDocument {
         for index in blocks.indices {
             blocks[index].content = builder.content(of: blocks[index].item)
         }
+        clampSelection()
         relayout(from: 0)
         linesChanged(keepingMatchesBefore: 0)
     }
@@ -319,7 +323,8 @@ final class TranscriptDocument {
         guard let index = block.layout.rowIndex(line: match.line, offset: match.range.lowerBound),
             let strip = block.layout.strip(holding: index)
         else { return nil }
-        let text = block.content.lines[match.line].text
+        let line = block.content.lines[match.line]
+        let text = line.text
         let shown: Range<Int>
         var column = 0
         switch block.layout.rows[index].kind {
@@ -332,7 +337,8 @@ final class TranscriptDocument {
         }
         let start = column + TranscriptWrap.width(text.slice(utf16: shown.lowerBound..<match.range.lowerBound))
         let end = start + TranscriptWrap.width(text.slice(utf16: match.range.clamped(to: shown)))
-        return (strip, CGFloat(start) * geometry.charWidth...CGFloat(end) * geometry.charWidth)
+        let inset = geometry.codeInset(of: line)
+        return (strip, inset + CGFloat(start) * geometry.charWidth...inset + CGFloat(end) * geometry.charWidth)
     }
 
     // MARK: - Sideways scrolling

@@ -594,7 +594,7 @@ extension DiffView {
         } else if let word = current.wordRange {
             guard let offset = content.characterIndex(row: row, x: point.x) else { return }
             let text = Array(line.text.utf16)
-            let hit = Self.wordRange(in: text, at: offset) ?? offset..<offset
+            let hit = TextWord.range(in: text, at: offset) ?? offset..<offset
             let range = min(word.lowerBound, hit.lowerBound)..<max(word.upperBound, hit.upperBound)
             textPick = DiffTextPick(line: line.id, range: range)
             showPicks()
@@ -629,29 +629,11 @@ extension DiffView {
         showLineMenu(at: event.locationInWindow)
     }
 
-    /// The word at UTF-16 `offset` in `text`, `nil` when there is none (a word is letters, digits, `_`).
-    static func wordRange(in text: [UInt16], at offset: Int) -> Range<Int>? {
-        func isWord(_ unit: UInt16) -> Bool {
-            guard let scalar = Unicode.Scalar(unit) else { return false }
-            return scalar == "_" || CharacterSet.alphanumerics.contains(scalar)
-        }
-        var lower = min(offset, text.count)
-        var upper = lower
-        if upper < text.count, !isWord(text[upper]), lower > 0, isWord(text[lower - 1]) {
-            lower -= 1
-            upper -= 1
-        }
-        guard upper < text.count, isWord(text[upper]) else { return nil }
-        while lower > 0, isWord(text[lower - 1]) { lower -= 1 }
-        while upper < text.count, isWord(text[upper]) { upper += 1 }
-        return lower..<upper
-    }
-
     /// Picks the word under `x` in row `index` (double-click); returns its range.
     @discardableResult
     private func pickWord(row index: Int, x: CGFloat) -> Range<Int>? {
         guard let line = rows[index].line, let offset = content.characterIndex(row: index, x: x),
-            let word = Self.wordRange(in: Array(line.text.utf16), at: offset)
+            let word = TextWord.range(in: Array(line.text.utf16), at: offset)
         else { return nil }
         setCursor(index, extend: false)
         textPick = DiffTextPick(line: line.id, range: word)

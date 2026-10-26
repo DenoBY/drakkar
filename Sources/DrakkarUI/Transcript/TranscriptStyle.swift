@@ -8,6 +8,8 @@ struct TranscriptStyle {
     let italicFont: NSFont
     let boldItalicFont: NSFont
     let timeFont: NSFont
+    /// The label of the strip between a diff's hunks, as Review draws it.
+    let diffFoldFont: NSFont
     let charWidth: CGFloat
     let lineHeight: CGFloat
     /// From the top of a row to the baseline of its text.
@@ -23,6 +25,10 @@ struct TranscriptStyle {
     static let stripBarHeight = Theme.Space.s4
     /// The narrowest the thumb of that scroll bar gets.
     static let stripThumbMinWidth = Theme.Space.s24
+    /// How far a press on a fold label moves before it selects text instead of folding.
+    static let dragThreshold = Theme.Space.s4
+    /// How often a drag held past the top or bottom of the view scrolls on.
+    static let autoscrollInterval: Duration = .milliseconds(50)
 
     init() {
         let terminal = Theme.Text.terminal
@@ -33,6 +39,7 @@ struct TranscriptStyle {
         italicFont = fonts.convert(font, toHaveTrait: .italicFontMask)
         boldItalicFont = fonts.convert(boldFont, toHaveTrait: .italicFontMask)
         timeFont = Theme.Text.monoSmall.nsFont
+        diffFoldFont = DiffMetrics().foldFont
         charWidth = font.maximumAdvancement.width
         lineHeight = terminal.lineHeight.rounded()
         let glyphHeight = font.ascender - font.descender
@@ -41,6 +48,11 @@ struct TranscriptStyle {
 
     func geometry(width: CGFloat) -> TranscriptGeometry {
         let timeWidth = ("00:00" as NSString).size(withAttributes: [.font: timeFont]).width
+        // Review's columns at the transcript's font; there are no notes, so the numbers start at the text.
+        let diff = DiffMetrics()
+        var gutter = diff.gutter
+        gutter.advance = charWidth
+        gutter.noteColumn = 0
         return TranscriptGeometry(
             width: width,
             charWidth: charWidth,
@@ -56,7 +68,9 @@ struct TranscriptStyle {
             cardMarginBottom: Theme.Space.s8,
             cardMarkerWidth: charWidth + Theme.Space.s10,
             cardTimeWidth: ceil(timeWidth) + Theme.Space.s10,
-            stripBarSpace: Theme.Space.s12
+            stripBarSpace: Theme.Space.s12,
+            diffGutter: gutter,
+            diffFoldHeight: diff.foldHeight
         )
     }
 

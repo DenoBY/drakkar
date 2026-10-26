@@ -152,7 +152,8 @@ private struct TranscriptBuilder: Sendable {
     private var pending: [String: Int] = [:]
     /// Every call seen, kept after its result: background task reports refer to calls by id.
     private var calls: [String: ToolCall] = [:]
-    private var writtenLines: [String: Int] = [:]
+    /// Content of `Write` calls awaiting their result, by call id.
+    private var writtenContent: [String: String] = [:]
     /// Background agents: agent id → id of the call that launched it.
     private var agentCalls: [String: String] = [:]
     /// Reports shown before their task notification: call id → index in `items`.
@@ -322,7 +323,7 @@ private struct TranscriptBuilder: Sendable {
         if let id = block.id {
             pending[id] = items.count
             calls[id] = call
-            writtenLines[id] = block.writtenLines
+            writtenContent[id] = block.writtenContent
         }
         items.append(.toolCall(call))
     }
@@ -359,6 +360,23 @@ private struct TranscriptBuilder: Sendable {
         call.summary = ToolNames.resultSummary(name: call.name, result: result)
         calls[id] = call
 
+        let written = writtenContent.removeValue(forKey: id)
+        // Claude Code records a new file with an empty patch; its lines are the content the call wrote.
+        if call.state == .succeeded, call.name == "Write", result?.resultType == "create", let written {
+            let patch = EditPatch(created: written)
+            items[index] = .edit(
+                FileEdit(
+                    id: id,
+                    tool: call.name,
+                    path: result?.filePath ?? call.argument,
+                    hunks: patch.hunks,
+                    additions: patch.additions,
+                    deletions: 0,
+                    createsFile: true
+                )
+            )
+            return
+        }
         if call.state == .succeeded, ToolNames.editTools.contains(call.name),
             let patch = result?.patch, !patch.hunks.isEmpty
         {
@@ -375,8 +393,8 @@ private struct TranscriptBuilder: Sendable {
             )
             return
         }
-        if call.state == .succeeded, call.name == "Write", let lines = writtenLines[id] {
-            call.summary = "Wrote \(TranscriptText.plural(lines, "line"))"
+        if call.state == .succeeded, call.name == "Write", let written {
+            call.summary = "Wrote \(TranscriptText.plural(EditPatch.lines(of: written).count, "line"))"
         }
         items[index] = .toolCall(call)
     }

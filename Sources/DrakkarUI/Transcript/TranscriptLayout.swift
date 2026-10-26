@@ -23,12 +23,47 @@ nonisolated struct TranscriptGeometry: Equatable {
     var cardTimeWidth: CGFloat
     /// Space under a strip that scrolls sideways, with its scroll bar in the middle.
     var stripBarSpace: CGFloat
+    /// Sizes of the number and sign columns of a diff's rows, as Review lays them out for this font.
+    var diffGutter: DiffGutter
+    /// Height of the strip over the unchanged lines between a diff's hunks.
+    var diffFoldHeight: CGFloat
 
     var contentWidth: CGFloat { max(0, width - paddingLeft - paddingRight) }
 
     /// X of the text column at `level`, from the left edge of the view.
     func textX(level: Int) -> CGFloat {
         paddingLeft + CGFloat(level) * gutterWidth
+    }
+
+    /// X of the text of `row` of `line`, from the left edge of the view: after the `>` in a prompt
+    /// card, under the hanging indent on the rows after a line's first.
+    func textX(of line: TranscriptLine, row: TranscriptRow, inCard: Bool) -> CGFloat {
+        if inCard {
+            return paddingLeft + cardPadding.width + cardMarkerWidth
+        }
+        let hanging = row.isFirst ? 0 : CGFloat(line.hanging) * charWidth
+        return textX(level: line.level) + hanging + codeInset(of: line)
+    }
+
+    /// Columns of the numbers and sign of a diff line, from the line's text column.
+    func diffColumns(_ numbers: TranscriptDiffNumbers) -> DiffColumns {
+        DiffColumns(
+            gutter: diffGutter,
+            mode: .changes,
+            maxNumber: numbers.maxNumber,
+            hasOldNumbers: numbers.hasOldNumbers
+        )
+    }
+
+    /// Space between the text column of `line` and its text: a diff line's numbers and sign.
+    func codeInset(of line: TranscriptLine) -> CGFloat {
+        guard case .line(_, let numbers) = line.diff else { return 0 }
+        return diffColumns(numbers).codeX
+    }
+
+    /// Height of a row of `line` that does not wrap.
+    func rowHeight(of line: TranscriptLine) -> CGFloat {
+        if case .fold = line.diff { diffFoldHeight } else { lineHeight }
     }
 
     /// Columns that fit in a row of text at `level`.
@@ -72,6 +107,8 @@ nonisolated struct TranscriptRow: Equatable {
     /// The first row of its line; it carries the gutter glyph.
     var isFirst: Bool
     var kind: Kind = .text
+    /// Set when the row is not one line of text high: the strip between a diff's hunks.
+    var height: CGFloat?
 
     /// True when the row shows some of `range` of its line's text.
     func overlaps(_ other: Range<Int>) -> Bool {
@@ -215,6 +252,8 @@ nonisolated struct TranscriptBlockLayout: Equatable {
             var level: Int
             /// Columns of the widest line.
             var columns: Int
+            /// Space left of the text: a diff's numbers and sign, which scroll with it.
+            var inset: CGFloat
             var fill: TranscriptFill?
         }
 
@@ -283,14 +322,29 @@ nonisolated struct TranscriptBlockLayout: Equatable {
                 }
             } else {
                 guard admitRow(line: index, offset: 0) else { return false }
+                let inset = geometry.codeInset(of: line)
+                let room = columns - Int((inset / geometry.charWidth).rounded(.up))
                 // Every column takes at least one UTF-8 byte, so a short line needs no scan.
-                let width = line.text.utf8.count <= columns ? 0 : TranscriptWrap.width(line.text)
+                let width = line.text.utf8.count <= room ? 0 : TranscriptWrap.width(line.text)
+                // A diff's rows have their own fills, which the space under its scroll bar does not continue.
                 var code =
-                    open ?? OpenCode(line: index, row: rows.count, level: line.level, columns: 0, fill: line.fill)
+                    open
+                    ?? OpenCode(
+                        line: index,
+                        row: rows.count,
+                        level: line.level,
+                        columns: 0,
+                        inset: 0,
+                        fill: line.diff == nil ? line.fill : nil
+                    )
                 code.columns = max(code.columns, width)
+                code.inset = max(code.inset, inset)
                 open = code
-                rows.append(TranscriptRow(line: index, range: 0..<line.text.utf16.count, y: y, isFirst: true))
-                y += geometry.lineHeight
+                var row = TranscriptRow(line: index, range: 0..<line.text.utf16.count, y: y, isFirst: true)
+                let height = geometry.rowHeight(of: line)
+                if height != geometry.lineHeight { row.height = height }
+                rows.append(row)
+                y += height
             }
             return true
         }
@@ -304,6 +358,7 @@ nonisolated struct TranscriptBlockLayout: Equatable {
                 rows: open.row..<rows.count,
                 level: open.level,
                 columns: open.columns,
+                inset: open.inset,
                 fill: open.fill
             )
         }
@@ -313,17 +368,20 @@ nonisolated struct TranscriptBlockLayout: Equatable {
             rows range: Range<Int>,
             level: Int,
             columns: Int,
+            inset: CGFloat = 0,
             fill: TranscriptFill?
         ) {
-            guard columns > geometry.columns(level: level) else { return }
             let x = geometry.textX(level: level)
+            let visibleWidth = geometry.paddingLeft + geometry.contentWidth - x
+            let contentWidth = inset + CGFloat(columns) * geometry.charWidth
+            guard contentWidth > visibleWidth else { return }
             strips.append(
                 TranscriptStrip(
                     line: line,
                     rows: range,
                     x: x,
-                    visibleWidth: geometry.paddingLeft + geometry.contentWidth - x,
-                    contentWidth: CGFloat(columns) * geometry.charWidth,
+                    visibleWidth: visibleWidth,
+                    contentWidth: contentWidth,
                     barY: y,
                     fill: fill
                 )
@@ -397,7 +455,7 @@ nonisolated struct TranscriptBlockLayout: Equatable {
         var high = rows.count
         while low < high {
             let mid = (low + high) / 2
-            if rows[mid].y + lineHeight <= y {
+            if rows[mid].y + (rows[mid].height ?? lineHeight) <= y {
                 low = mid + 1
             } else {
                 high = mid

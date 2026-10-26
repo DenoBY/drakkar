@@ -1,9 +1,10 @@
 import AppKit
 
-/// Geometry and fonts of diff rows, shared by Review, the commit diff tab and the Commit dialog.
+/// Geometry and fonts of diff rows, shared by Review, the commit diff tab, the Commit dialog and the
+/// edits in a session transcript.
 package struct DiffMetrics {
     /// Which line numbers the gutter shows.
-    package enum NumberColumns: Sendable {
+    package nonisolated enum NumberColumns: Sendable, Equatable {
         /// Old and new numbers side by side, as in Review and the commit diff tab.
         case oldAndNew
         /// The new number only, as in the Commit dialog.
@@ -91,12 +92,74 @@ package struct DiffMetrics {
     /// Width of a number column's text that fits `digits` digits (at least ``minimumNumberDigits``),
     /// padding not included.
     package func numberColumnWidth(digits: Int) -> CGFloat {
+        gutter.numberColumnWidth(digits: digits)
+    }
+
+    /// The sizes ``DiffColumns`` lays out the columns left of the code from.
+    package var gutter: DiffGutter {
+        DiffGutter(
+            numberColumns: numberColumns,
+            advance: advance,
+            noteInset: noteInset,
+            noteColumn: noteColumn,
+            minimumNumberDigits: minimumNumberDigits,
+            numberPadding: numberPadding,
+            signColumn: signColumn,
+            finalNumberPadding: finalNumberPadding,
+            finalBarWidth: finalBarWidth,
+            finalBarGap: finalBarGap
+        )
+    }
+}
+
+/// Sizes of the columns left of a diff row's code, without fonts, so code off the main actor can lay
+/// them out: the transcript sizes them for its own font.
+package nonisolated struct DiffGutter: Sendable, Equatable {
+    package var numberColumns: DiffMetrics.NumberColumns
+    /// Width of one character of the code font.
+    package var advance: CGFloat
+    package var noteInset: CGFloat
+    package var noteColumn: CGFloat
+    package var minimumNumberDigits: Int
+    package var numberPadding: CGFloat
+    package var signColumn: CGFloat
+    package var finalNumberPadding: CGFloat
+    package var finalBarWidth: CGFloat
+    package var finalBarGap: CGFloat
+
+    package init(
+        numberColumns: DiffMetrics.NumberColumns,
+        advance: CGFloat,
+        noteInset: CGFloat,
+        noteColumn: CGFloat,
+        minimumNumberDigits: Int,
+        numberPadding: CGFloat,
+        signColumn: CGFloat,
+        finalNumberPadding: CGFloat,
+        finalBarWidth: CGFloat,
+        finalBarGap: CGFloat
+    ) {
+        self.numberColumns = numberColumns
+        self.advance = advance
+        self.noteInset = noteInset
+        self.noteColumn = noteColumn
+        self.minimumNumberDigits = minimumNumberDigits
+        self.numberPadding = numberPadding
+        self.signColumn = signColumn
+        self.finalNumberPadding = finalNumberPadding
+        self.finalBarWidth = finalBarWidth
+        self.finalBarGap = finalBarGap
+    }
+
+    /// Width of a number column's text that fits `digits` digits (at least ``minimumNumberDigits``),
+    /// padding not included.
+    package func numberColumnWidth(digits: Int) -> CGFloat {
         (CGFloat(max(digits, minimumNumberDigits)) * advance).rounded(.up)
     }
 }
 
 /// Horizontal positions of the columns of one laid-out diff.
-package struct DiffColumns: Sendable, Equatable {
+package nonisolated struct DiffColumns: Sendable, Equatable {
     package var noteX: CGFloat
     /// Right edge of the old number, `nil` when the old column is hidden.
     package var oldNumberRight: CGFloat?
@@ -117,8 +180,26 @@ package struct DiffColumns: Sendable, Equatable {
     ///   - maxNumber: The largest line number in the file.
     ///   - hasOldNumbers: False for an added file: the old number column is left out.
     ///   - hasNewNumbers: False for a deleted file: the new number column is left out.
+    @MainActor
     package init(
         metrics: DiffMetrics,
+        mode: DiffMode,
+        maxNumber: Int,
+        hasOldNumbers: Bool = true,
+        hasNewNumbers: Bool = true
+    ) {
+        self.init(
+            gutter: metrics.gutter,
+            mode: mode,
+            maxNumber: maxNumber,
+            hasOldNumbers: hasOldNumbers,
+            hasNewNumbers: hasNewNumbers
+        )
+    }
+
+    /// Lays out the columns from sizes alone, as ``init(metrics:mode:maxNumber:hasOldNumbers:hasNewNumbers:)`` does.
+    package init(
+        gutter metrics: DiffGutter,
         mode: DiffMode,
         maxNumber: Int,
         hasOldNumbers: Bool = true,
@@ -176,6 +257,7 @@ package struct DiffColumns: Sendable, Equatable {
     ///   - visibleWidth: Width the scroll view shows, without the room a scroller takes.
     /// - Returns: `visibleWidth` while the longest line ends within it, so nothing scrolls sideways;
     ///   otherwise the end of that line and `trailingPadding` after it.
+    @MainActor
     package func documentWidth(longestLine columns: Int, metrics: DiffMetrics, visibleWidth: CGFloat) -> CGFloat {
         let codeEnd = codeX + CGFloat(columns) * metrics.advance
         return codeEnd <= visibleWidth ? visibleWidth : codeEnd + metrics.trailingPadding

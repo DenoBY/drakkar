@@ -90,6 +90,27 @@ nonisolated struct TranscriptGutter: Hashable {
     static let recap = Self(glyph: "※", ink: .muted)
 }
 
+/// A row of a file diff, drawn in Review's columns.
+nonisolated enum TranscriptDiffRow: Hashable {
+    /// A line of code: its numbers and sign go left of the text, in columns sized for `numbers`.
+    case line(DiffRowLine, numbers: TranscriptDiffNumbers)
+    /// Unchanged lines between hunks, which the session does not hold: Review's strip that does not open.
+    case fold(DiffFold)
+
+    /// True for an added or removed line.
+    var isChange: Bool {
+        if case .line(let line, _) = self { line.kind != .context } else { false }
+    }
+}
+
+/// What the number columns of one diff's rows are sized for.
+nonisolated struct TranscriptDiffNumbers: Hashable {
+    /// The largest line number in the diff.
+    var maxNumber: Int
+    /// False for a new file: only the new number column shows.
+    var hasOldNumbers: Bool
+}
+
 /// One logical line of a block, before wrapping to the width of the view.
 nonisolated struct TranscriptLine: Hashable {
     let runs: [TranscriptRun]
@@ -111,6 +132,8 @@ nonisolated struct TranscriptLine: Hashable {
     var wraps = true
     /// The cells of a markdown table held in the text; the layout fits its columns to the view.
     var table: TranscriptTable?
+    /// Set on the rows of a file diff, whose text is the code alone.
+    var diff: TranscriptDiffRow?
     /// The text of all runs; search and wrapping work on it.
     let text: String
 
@@ -141,7 +164,7 @@ nonisolated struct TranscriptLine: Hashable {
         text = self.runs.map(\.text).joined()
     }
 
-    /// Fold labels are controls, not content, so search skips them.
+    /// Fold labels are controls, not content, so search, selection and copying skip them.
     var isSearchable: Bool { !isToggle || visibility == .always }
 }
 

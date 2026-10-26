@@ -278,7 +278,7 @@ struct TranscriptParserTests {
         #expect(edit.hunks.first?.lines.last == DiffLine(kind: .added, text: "new 50", oldNumber: nil, newNumber: 59))
     }
 
-    @Test("Write of a new file shows the line count; Write over a file shows its diff")
+    @Test("Write of a new file shows its content as added lines; Write over a file shows its diff")
     func writeCreateAndUpdate() {
         let update: [String: Any] = [
             "type": "update", "filePath": "/p/b.txt",
@@ -287,7 +287,7 @@ struct TranscriptParserTests {
         let items = parse([
             Fixture.assistant(
                 "a1",
-                [Fixture.toolUse("t1", "Write", ["file_path": "/p/a.txt", "content": "one\ntwo\nthree"])]
+                [Fixture.toolUse("t1", "Write", ["file_path": "/p/a.txt", "content": "one\ntwo\r\nthree\n"])]
             ),
             Fixture.result(
                 "u1",
@@ -298,15 +298,38 @@ struct TranscriptParserTests {
             Fixture.assistant("a2", [Fixture.toolUse("t2", "Write", ["file_path": "/p/b.txt", "content": "b"])]),
             Fixture.result("u2", "t2", "File updated", toolUseResult: update),
         ])
-        #expect(calls(items).map(\.summary) == ["Wrote 3 lines"])
-        guard case .edit(let edit) = items.last else {
-            Issue.record("expected an edit, got \(items)")
+        guard case .edit(let created) = items.first, case .edit(let edit) = items.last else {
+            Issue.record("expected two edits, got \(items)")
             return
         }
+        #expect(created.createsFile)
+        #expect(created.path == "/p/a.txt")
+        // A trailing newline ends the last line rather than starting a fourth.
+        #expect((created.additions, created.deletions) == (3, 0))
+        #expect(
+            created.hunks.flatMap(\.lines) == [
+                DiffLine(kind: .added, text: "one", oldNumber: nil, newNumber: 1),
+                DiffLine(kind: .added, text: "two", oldNumber: nil, newNumber: 2),
+                DiffLine(kind: .added, text: "three", oldNumber: nil, newNumber: 3),
+            ]
+        )
         #expect(edit.path == "/p/b.txt")
         #expect(edit.tool == "Write")
         #expect(edit.displayName == "Write")
+        #expect(!edit.createsFile)
         #expect((edit.additions, edit.deletions) == (1, 1))
+    }
+
+    @Test("Write without its diff counts the lines it wrote, a trailing newline ending the last one")
+    func writeWithoutPatch() {
+        let items = parse([
+            Fixture.assistant(
+                "a1",
+                [Fixture.toolUse("t1", "Write", ["file_path": "/p/a.txt", "content": "one\ntwo\nthree\n"])]
+            ),
+            Fixture.result("u1", "t1", "File written"),
+        ])
+        #expect(calls(items).map(\.summary) == ["Wrote 3 lines"])
     }
 
     @Test("A failed edit stays a failed call with its error")

@@ -85,21 +85,80 @@ struct TranscriptBlockBuilderTests {
         #expect(builder.displayPath("/work/application/x") == "/work/application/x")
     }
 
-    @Test("An edit says what changed and folds a long diff")
-    func edit() {
-        let lines = (1...8).map { (number: Int) in
-            DiffLine(kind: .added, text: "x\(number)", oldNumber: nil, newNumber: number)
+    /// A hunk of `kinds` from line `start`: `c` context, `-` removed, `+` added; each line's text is its kind and index.
+    private func hunk(_ kinds: String, start: Int) -> Hunk {
+        var old = start
+        var new = start
+        let lines = kinds.enumerated().map { index, kind in
+            switch kind {
+            case "-":
+                defer { old += 1 }
+                return DiffLine(kind: .removed, text: "r\(index)", oldNumber: old, newNumber: nil)
+            case "+":
+                defer { new += 1 }
+                return DiffLine(kind: .added, text: "a\(index)", oldNumber: nil, newNumber: new)
+            default:
+                defer { (old, new) = (old + 1, new + 1) }
+                return DiffLine(kind: .context, text: "c\(index)", oldNumber: old, newNumber: new)
+            }
         }
-        let hunk = Hunk(oldStart: 1, oldCount: 0, newStart: 1, newCount: 8, header: "", lines: lines)
-        let edit = FileEdit(id: "1", path: "/work/app/a.py", hunks: [hunk], additions: 8, deletions: 0)
-        let content = builder.content(of: .edit(edit))
-        let text = shown(content)
-        #expect(text[0] == "Update(a.py)")
-        #expect(text[1] == "Updated a.py with 8 additions")
-        #expect(text[2] == "  1 + x1")
-        #expect(content.rowFold?.line == 2)
-        #expect(content.rowFold?.keep == 5)
-        #expect(content.lines[2].fill == .added)
+        let oldCount = lines.count { $0.kind != .added }
+        let newCount = lines.count { $0.kind != .removed }
+        return Hunk(oldStart: start, oldCount: oldCount, newStart: start, newCount: newCount, header: "", lines: lines)
+    }
+
+    private func edit(_ hunks: [Hunk]) -> TranscriptBlockContent {
+        let additions = hunks.flatMap(\.lines).count { $0.kind == .added }
+        let deletions = hunks.flatMap(\.lines).count { $0.kind == .removed }
+        let edit = FileEdit(id: "1", path: "/work/app/a.py", hunks: hunks, additions: additions, deletions: deletions)
+        return builder.content(of: .edit(edit))
+    }
+
+    @Test("A folded edit shows five rows from its first change, then counts the lines it hides")
+    func edit() {
+        let content = edit([hunk("ccc--++ccc", start: 40)])
+        #expect(
+            shown(content) == [
+                "Update(a.py)", "Updated a.py with 2 additions and 2 removals", "r3", "r4", "a5", "a6", "c7",
+                "… +5 lines",
+            ]
+        )
+        #expect(
+            shown(content, expanded: true) == [
+                "Update(a.py)", "Updated a.py with 2 additions and 2 removals",
+                "c0", "c1", "c2", "r3", "r4", "a5", "a6", "c7", "c8", "c9", "▾ 5 more lines",
+            ]
+        )
+        let removed = content.lines[5]
+        #expect(removed.fill == .removed)
+        #expect(removed.level == 1)
+        #expect(!removed.wraps)
+        guard case .line(let line, let numbers) = removed.diff else {
+            Issue.record("expected a diff line, got \(String(describing: removed.diff))")
+            return
+        }
+        #expect((line.oldNumber, line.newNumber) == (43, nil))
+        #expect(numbers == TranscriptDiffNumbers(maxNumber: 47, hasOldNumbers: true))
+    }
+
+    @Test("A change near the end moves the window up to keep five rows; a short edit does not fold")
+    func editWindow() {
+        #expect(shown(edit([hunk("cccccc+c", start: 1)])).dropFirst(2) == ["c3", "c4", "c5", "a6", "c7", "… +3 lines"])
+        #expect(shown(edit([hunk("ccc+cc", start: 1)])).dropFirst(2) == ["c0", "c1", "c2", "a3", "c4", "c5"])
+    }
+
+    @Test("Hunks are apart by Review's strip, which the fold does not count; none before the first or after the last")
+    func editHunks() {
+        let content = edit([hunk("c+cc", start: 40), hunk("cc-c", start: 60)])
+        let rows = content.lines.dropFirst(2)
+        let code = ["c0", "a1", "c2", "c3", "", "c0", "c1", "r2", "c3"]
+        #expect(rows.map(\.text) == code + ["… +4 lines", "▾ 4 more lines"])
+        // The first hunk ends at new line 43; 44–59 are left out until the second.
+        let strip = content.lines[6]
+        #expect(strip.diff == .fold(DiffFold(gap: 1, hiddenCount: 16, canExpand: false)))
+        #expect(DiffFold(gap: 1, hiddenCount: 16, canExpand: false).label == "16 lines hidden")
+        // Folded: the strip takes one of the five rows from the first change, and is not counted.
+        #expect(shown(content).dropFirst(2) == ["a1", "c2", "c3", "", "c0", "… +4 lines"])
     }
 
     @Test("Removals are counted with the right plural")
@@ -108,7 +167,58 @@ struct TranscriptBlockBuilderTests {
         let hunk = Hunk(oldStart: 1, oldCount: 1, newStart: 1, newCount: 0, header: "", lines: [line])
         let edit = FileEdit(id: "1", path: "a", hunks: [hunk], additions: 1, deletions: 1)
         #expect(builder.content(of: .edit(edit)).lines[1].text == "Updated a with 1 addition and 1 removal")
-        #expect(builder.content(of: .edit(edit)).lines[2].text == "  1 − x")
+        #expect(builder.content(of: .edit(edit)).lines[2].text == "x")
+    }
+
+    @Test("A new file shows its lines as added, with only the new numbers")
+    func newFile() {
+        let lines = (1...3).map { (number: Int) in
+            DiffLine(kind: .added, text: "x\(number)", oldNumber: nil, newNumber: number)
+        }
+        let hunk = Hunk(oldStart: 0, oldCount: 0, newStart: 1, newCount: 3, header: "", lines: lines)
+        let edit = FileEdit(
+            id: "1",
+            tool: "Write",
+            path: "/work/app/t.py",
+            hunks: [hunk],
+            additions: 3,
+            deletions: 0,
+            createsFile: true
+        )
+        let content = builder.content(of: .edit(edit))
+        #expect(shown(content) == ["Write(t.py)", "Wrote 3 lines", "x1", "x2", "x3"])
+        #expect(content.lines[2].fill == .added)
+        #expect(
+            content.lines[2].diff
+                == .line(
+                    DiffRowLine(kind: .added, text: "x1", oldNumber: nil, newNumber: 1, change: .added),
+                    numbers: TranscriptDiffNumbers(maxNumber: 3, hasOldNumbers: false)
+                )
+        )
+    }
+
+    @Test("Diff code is coloured by its language, its changed words marked")
+    func editColours() {
+        let hunk = Hunk(
+            oldStart: 1,
+            oldCount: 1,
+            newStart: 1,
+            newCount: 1,
+            header: "",
+            lines: [
+                DiffLine(kind: .removed, text: "x = None", oldNumber: 1, newNumber: nil),
+                DiffLine(kind: .added, text: "x = 1", oldNumber: nil, newNumber: 1),
+            ]
+        )
+        let content = builder.content(
+            of: .edit(FileEdit(id: "1", path: "a.py", hunks: [hunk], additions: 1, deletions: 1))
+        )
+        let removed = content.lines[2].runs
+        let added = content.lines[3].runs
+        #expect(removed.contains { $0.text == "None" && $0.mark == .removedWord })
+        #expect(added.contains { $0.text == "1" && $0.mark == .addedWord })
+        #expect(added.contains { if case .syntax = $0.ink { true } else { false } })
+        #expect(!removed.contains { $0.text.contains("x") && $0.mark != nil })
     }
 
     @Test("Exploration folds its calls under one summary line")

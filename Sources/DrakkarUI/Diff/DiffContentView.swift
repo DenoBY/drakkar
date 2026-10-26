@@ -291,36 +291,12 @@ final class DiffContentView: NSView {
     }
 
     private func drawFold(_ fold: DiffFold, top: CGFloat, isCursor: Bool) {
-        let rect = NSRect(x: 0, y: top, width: bounds.width, height: metrics.foldHeight)
-        (isCursor ? Theme.Color.diffCursorLine : Theme.Color.surfaceSidebar).nsColor.setFill()
-        rect.fill()
-        let color = Theme.Color.textMuted.nsColor
-        let dashes = NSAttributedString(
-            string: "\u{2508}\u{2508}\u{2508}\u{2508}",
-            attributes: [.font: metrics.codeFont, .foregroundColor: color]
+        DiffFoldStrip(dashFont: metrics.codeFont, labelFont: metrics.foldFont, inset: metrics.bannerInset).draw(
+            fold.label,
+            in: NSRect(x: 0, y: top, width: bounds.width, height: metrics.foldHeight),
+            visible: visibleRect,
+            fill: (isCursor ? Theme.Color.diffCursorLine : Theme.Color.surfaceSidebar).nsColor
         )
-        let label = NSAttributedString(
-            string: fold.label,
-            attributes: [.font: metrics.foldFont, .foregroundColor: color]
-        )
-        // Dashes on both sides keep the label itself in the middle. The group is centred in the visible
-        // part, not the document, so it stays in view when a long line scrolls the diff sideways; a view
-        // too narrow for it keeps the left inset.
-        let visible = visibleRect
-        let dashesWidth = dashes.size().width
-        let gap = Theme.Space.s10
-        let groupWidth = dashesWidth + gap + label.size().width + gap + dashesWidth
-        let leftX = max(visible.minX + metrics.bannerInset, (visible.midX - groupWidth / 2).rounded())
-        let labelX = leftX + dashesWidth + gap
-        let rightX = leftX + groupWidth - dashesWidth
-        // Centre by the glyphs, not by the line box: the dashes sit mid-way between ascender and
-        // descender, the label's capitals around half the cap height above the baseline.
-        let code = metrics.codeFont
-        let fold = metrics.foldFont
-        let dashesY = rect.midY - (code.ascender - code.descender) / 2
-        dashes.draw(at: NSPoint(x: leftX, y: dashesY))
-        label.draw(at: NSPoint(x: labelX, y: rect.midY - (fold.ascender - fold.capHeight / 2)))
-        dashes.draw(at: NSPoint(x: rightX, y: dashesY))
     }
 
     private func drawPlaceholder() {

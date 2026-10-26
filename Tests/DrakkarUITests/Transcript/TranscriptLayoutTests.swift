@@ -21,7 +21,20 @@ private func geometry(width: CGFloat = 240) -> TranscriptGeometry {
         cardMarginBottom: 8,
         cardMarkerWidth: 20,
         cardTimeWidth: 0,
-        stripBarSpace: 12
+        stripBarSpace: 12,
+        diffGutter: DiffGutter(
+            numberColumns: .oldAndNew,
+            advance: 10,
+            noteInset: 0,
+            noteColumn: 0,
+            minimumNumberDigits: 2,
+            numberPadding: 8,
+            signColumn: 20,
+            finalNumberPadding: 10,
+            finalBarWidth: 3,
+            finalBarGap: 15
+        ),
+        diffFoldHeight: 24
     )
 }
 
@@ -177,18 +190,47 @@ struct TranscriptLayoutTests {
         #expect(render(content, expanded: false) == ["Bash(ls)", "a", "b", "c", "d"])
     }
 
-    @Test("A diff folds by rows, its rows keeping their fill")
-    func diffFold() {
-        let lines = (1...8).map { (number: Int) in
-            DiffLine(kind: .added, text: "x\(number)", oldNumber: nil, newNumber: number)
-        }
-        let hunk = Hunk(oldStart: 1, oldCount: 0, newStart: 1, newCount: 8, header: "", lines: lines)
-        let edit = FileEdit(id: "1", path: "a.py", hunks: [hunk], additions: 8, deletions: 0)
-        let rows = render(builder.content(of: .edit(edit)), expanded: false)
-        // The header, the summary on two rows, five diff rows, the label.
-        #expect(rows.count == 1 + 2 + 5 + 1)
-        #expect(rows[3] == "  1 + x1")
-        #expect(rows.last == "… +3 lines")
+    @Test("A diff's code starts after its numbers and sign; the strip between hunks is Review's height")
+    func diffRows() {
+        let first = Hunk(
+            oldStart: 1,
+            oldCount: 1,
+            newStart: 1,
+            newCount: 1,
+            header: "",
+            lines: [DiffLine(kind: .added, text: "x", oldNumber: nil, newNumber: 1)]
+        )
+        let second = Hunk(
+            oldStart: 9,
+            oldCount: 1,
+            newStart: 9,
+            newCount: 1,
+            header: "",
+            lines: [DiffLine(kind: .context, text: String(repeating: "y", count: 30), oldNumber: 9, newNumber: 9)]
+        )
+        let edit = FileEdit(id: "1", path: "a.txt", hunks: [first, second], additions: 1, deletions: 0)
+        let content = builder.content(of: .edit(edit))
+        let geometry = geometry()
+        let layout = TranscriptBlockLayout.make(
+            content,
+            expanded: false,
+            isFirst: true,
+            afterPrompt: false,
+            geometry: geometry
+        )
+        // Header, summary on two rows, code, strip, code.
+        #expect(layout.rows.map(\.line) == [0, 1, 1, 2, 3, 4])
+        #expect(layout.rows[4].height == 24)
+        #expect(layout.rows[5].y == layout.rows[4].y + 24)
+        // Two-digit columns of 20 pt: old to 20, new to 48, the sign from 56, the code from 76.
+        let code = content.lines[2]
+        #expect(geometry.codeInset(of: code) == 76)
+        #expect(geometry.textX(of: code, row: layout.rows[3], inCard: false) == geometry.textX(level: 1) + 76)
+        // 76 pt of columns and 30 columns of code are wider than the 180 pt at level 1: the rows scroll together.
+        let strip = layout.strips.first
+        #expect(strip?.rows == 3..<6)
+        #expect(strip?.contentWidth == CGFloat(76 + 300))
+        #expect(strip?.fill == nil)
     }
 
     @Test("Rows after the first of a list item wrap to the hanging width")

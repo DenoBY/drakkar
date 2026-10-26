@@ -20,6 +20,9 @@ package protocol TranscriptViewDelegate: AnyObject {
 package final class TranscriptView: NSView {
     package weak var delegate: TranscriptViewDelegate?
 
+    /// Where copies go; tests give a private one so they leave the user's clipboard alone.
+    package var pasteboard = NSPasteboard.general
+
     private let style = TranscriptStyle()
     private let document: TranscriptDocument
     private let scrollView = ChromeScrollView()
@@ -54,6 +57,11 @@ package final class TranscriptView: NSView {
         scrollView.contentView.postsBoundsChangedNotifications = true
         addSubview(scrollView)
         canvas.onToggle = { [weak self] block in self?.toggle(block: block) }
+        canvas.onPress = { [weak self] in
+            guard let self, window?.firstResponder !== self else { return }
+            window?.makeFirstResponder(self)
+        }
+        canvas.onSelectionMenu = { [weak self] point in self?.showSelectionMenu(at: point) }
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(didScroll),
@@ -269,8 +277,78 @@ package final class TranscriptView: NSView {
         }
     }
 
+    /// Where match `index` is drawn, in the view's coordinates; `nil` when it is folded away.
+    package func rect(ofMatch index: Int) -> NSRect? {
+        guard document.matches.indices.contains(index), let geometry = document.geometry else { return nil }
+        let match = document.matches[index]
+        let block = document.blocks[match.block]
+        let line = block.content.lines[match.line]
+        guard let rowIndex = block.layout.rowIndex(line: match.line, offset: match.range.lowerBound),
+            let y = document.y(of: match)
+        else { return nil }
+        let row = block.layout.rows[rowIndex]
+        var x = geometry.textX(of: line, row: row, inCard: block.layout.card != nil)
+        if let (strip, span) = document.span(of: match) {
+            x = strip.x + span.lowerBound - document.offset(of: strip, block: match.block)
+            let rect = NSRect(
+                x: x,
+                y: geometry.paddingTop + y,
+                width: span.upperBound - span.lowerBound,
+                height: style.lineHeight
+            )
+            return convert(rect, from: canvas)
+        }
+        let before = TranscriptWrap.width(line.text.slice(utf16: row.range.lowerBound..<match.range.lowerBound))
+        let width = TranscriptWrap.width(line.text.slice(utf16: match.range.clamped(to: row.range)))
+        let rect = NSRect(
+            x: x + CGFloat(before) * geometry.charWidth,
+            y: geometry.paddingTop + y,
+            width: CGFloat(width) * geometry.charWidth,
+            height: style.lineHeight
+        )
+        return convert(rect, from: canvas)
+    }
+
+    // MARK: - Selection
+
+    /// The selected text as a copy puts it out; empty without a selection.
+    package var selectedText: String { document.selectedText }
+
+    /// Copies the selected text (⌘C, Edit › Copy, the selection's menu).
+    @objc package func copy(_ sender: Any?) {
+        let text = selectedText
+        guard !text.isEmpty else { return }
+        pasteboard.clearContents()
+        pasteboard.setString(text, forType: .string)
+    }
+
+    /// Selects the whole transcript (⌘A, Edit › Select All).
+    override package func selectAll(_ sender: Any?) {
+        canvas.setSelection(document.wholeSelection)
+    }
+
+    /// Drops the selection.
+    package func clearSelection() {
+        canvas.setSelection(nil)
+    }
+
+    private func showSelectionMenu(at windowPoint: NSPoint) {
+        guard let window else { return }
+        let copy = MenuItem("Copy", key: "⌘C") { [weak self] in self?.copy(nil) }
+        PopupMenu([.item(copy)], width: Metrics.rowMenuWidth).show(in: window, anchor: nil, placement: .at(windowPoint))
+    }
+
     /// Takes focus so the hosting screen can route its keys here.
     override package var acceptsFirstResponder: Bool { true }
+
+    /// Esc drops the selection first; without one it goes on to the screen that hosts the view.
+    override package func keyDown(with event: NSEvent) {
+        if event.keyCode == SessionKey.escape, document.selection != nil {
+            clearSelection()
+            return
+        }
+        super.keyDown(with: event)
+    }
 
     // MARK: - Layout
 
@@ -360,6 +438,16 @@ package final class TranscriptView: NSView {
         if prompt != reportedPrompt {
             reportedPrompt = prompt
             delegate?.transcriptView(self, didChangeCurrentPrompt: prompt)
+        }
+    }
+}
+
+extension TranscriptView: NSMenuItemValidation {
+    package func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        switch menuItem.action {
+        case #selector(copy(_:)): document.selection != nil
+        case #selector(selectAll(_:)): !document.blocks.isEmpty
+        default: true
         }
     }
 }
