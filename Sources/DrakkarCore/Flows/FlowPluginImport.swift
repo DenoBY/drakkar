@@ -16,6 +16,8 @@ package struct ImportedFlowPlugin: Sendable, Hashable, Identifiable {
     /// After an Update that waits for Allow it is still the one before; `nil` when no copy was ever
     /// allowed.
     package var loadedFolder: URL?
+    /// The newest copy, the one ``contents`` was read from; `nil` when not known.
+    package var currentFolder: URL?
 
     package var id: String { slug }
 
@@ -28,7 +30,8 @@ package struct ImportedFlowPlugin: Sendable, Hashable, Identifiable {
         contents: FlowPluginContents,
         allowKey: String?,
         isAllowed: Bool,
-        loadedFolder: URL?
+        loadedFolder: URL?,
+        currentFolder: URL? = nil
     ) {
         self.slug = slug
         self.source = source
@@ -36,6 +39,7 @@ package struct ImportedFlowPlugin: Sendable, Hashable, Identifiable {
         self.allowKey = allowKey
         self.isAllowed = isAllowed
         self.loadedFolder = loadedFolder
+        self.currentFolder = currentFolder
     }
 }
 

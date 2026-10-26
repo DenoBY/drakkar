@@ -95,13 +95,14 @@ package final class WindowCoordinator {
         return target.project.name
     }
 
-    /// Edit with the agent on Settings › Flows: opens a tab of `agent` about flow `flowName` in the
-    /// main checkout of the frontmost project window's project; the window comes to the front.
+    /// Edit with the agent on Settings › Flows: opens a tab of `agent` about `target` (a flow, or a
+    /// line or set of it) in the main checkout of the frontmost project window's project; the window
+    /// comes to the front.
     ///
     /// - Returns: The project's name and the tab; `nil` when no project is open.
-    package func editFlow(_ flowName: String, with agent: AgentKind) -> (project: String, tab: UUID)? {
+    package func editFlow(_ target: FlowEditTarget, with agent: AgentKind) -> (project: String, tab: UUID)? {
         guard let controller = frontmostController, let project = controller.project else { return nil }
-        let tab = project.startFlowEditor(flowName: flowName, agent: agent)
+        let tab = project.startFlowEditor(target, agent: agent)
         bringForward(project, in: controller)
         return (project.project.name, tab.id)
     }

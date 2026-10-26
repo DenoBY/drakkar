@@ -190,4 +190,15 @@ extension UserInput {
             throw ScenarioCheckFailure(expected: "\(element.description) pressed", actual: "disabled or not pressable")
         }
     }
+
+    /// Opens the menu of `view` as VoiceOver's Show Menu does, as a right click opens it.
+    ///
+    /// - Throws: ``ScenarioCheckFailure`` when the view is not shown whole, after scrolling to it, or
+    ///   has no menu.
+    func showMenu(of view: NSView) throws(ScenarioCheckFailure) {
+        try UIProbe.revealWhole(view, UIProbe.name(of: view))
+        guard view.accessibilityPerformShowMenu() else {
+            throw ScenarioCheckFailure(expected: "the menu of \(UIProbe.name(of: view))", actual: "no menu")
+        }
+    }
 }

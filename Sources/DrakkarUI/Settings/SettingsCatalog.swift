@@ -151,10 +151,10 @@ enum SettingsKey: String, CaseIterable {
             row(
                 .flows,
                 nil,
-                "New flow",
+                "Flow",
                 words: [
-                    "default flow", "Set as default", "Rename", "Duplicate", "Delete flow", "workflow",
-                    "how claude works", "Export as Claude plugin", "Import", "git", "~/.claude", "marketplace",
+                    "New flow", "Import", "Duplicate", "Rename", "Set as default", "default flow", "Delete flow",
+                    "Export as Claude plugin", "workflow", "how claude works", "git", "~/.claude", "marketplace",
                 ]
             )
         case .flowProjects:
@@ -170,10 +170,14 @@ enum SettingsKey: String, CaseIterable {
                 .flows,
                 nil,
                 "Add",
-                words: FlowGroup.allCases.map(\.name) + [
-                    "rule", "skill", "role", "subagent", "agent", "model", "command", "check", "tests", "review",
-                    "hook", "event", "matcher", "plugin", "History", "Allow", "When it finishes",
-                    "Edit with claude", "ask claude",
+                words: FlowAddition.allCases.map(\.label) + [
+                    "Set", "rule", "skill", "role", "subagent", "agent", "model", "command", "check", "tests", "review",
+                    "hook", "event", "matcher", "plugin", "History", "Allow", "When it finishes", "Edit with claude",
+                    "ask claude", "checkbox", "Undo", "Rename", "Duplicate", "Reveal in Finder", "file", "tab",
+                    "Time limit", "Call it for", "Access", "Loads when", "Fits when",
+                    // The group titles of the page before the tree, so a search people learned still finds it.
+                    "At session start", "When you send a message", "When claude sees it fits", "Claude hands work to",
+                    "When claude uses a tool", "Before claude says done", "Other hooks",
                 ]
             )
         case .worktrees:

@@ -308,11 +308,15 @@ struct SettingsSegmented: View {
                         if let mark = option.mark {
                             Text(mark).foregroundStyle(option.markColor.color)
                         }
-                        Text(option.label).foregroundStyle(
-                            (option.isEnabled
-                                ? (isOn ? Theme.Color.textPrimary : Theme.Color.textBody) : Theme.Color.textDisabled)
-                                .color
-                        )
+                        // A segment is as wide as its label: cut off, the choices cannot be told apart.
+                        Text(option.label)
+                            .foregroundStyle(
+                                (option.isEnabled
+                                    ? (isOn ? Theme.Color.textPrimary : Theme.Color.textBody)
+                                    : Theme.Color.textDisabled)
+                                    .color
+                            )
+                            .fixedSize()
                     }
                     .font(compact ? fonts.small : fonts.field)
                     .padding(.horizontal, DesignTokens.Space.s10)
@@ -364,8 +368,15 @@ struct SettingsSelect: View {
     var height: CGFloat = DesignTokens.Size.control
     /// 12.5-point text, as in the fields of a flow line.
     var compact = false
+    /// The current choice as Settings › Flows marks it: a ✓ and a semibold label, no background; the
+    /// closed field without its note; details wrap.
+    var ticksCurrent = false
+    /// Labels in the mono font, such as hook events.
+    var monoLabels = false
     @Binding var isOpen: Bool
     var pick: (String) -> Void
+    /// The height of the open list's rows as laid out, for its scroll view.
+    @State private var listHeight: CGFloat?
     @Environment(\.settingsFonts) private var fonts
 
     private var current: SettingsOption? {
@@ -378,11 +389,12 @@ struct SettingsSelect: View {
         } label: {
             HStack(spacing: DesignTokens.Space.s8) {
                 Text(current?.label ?? "")
-                    .font(compact ? fonts.field : fonts.body)
+                    .font(labelFont)
                     .foregroundStyle(Theme.Color.textPrimary.color)
                     .lineLimit(1)
                 Spacer(minLength: 0)
-                if let note = current?.note {
+                // Settings › Flows shows a choice's note only in the list.
+                if !ticksCurrent, let note = current?.note {
                     Text(note).font(fonts.monoSmall).foregroundStyle(Theme.Color.textMuted.color)
                 }
                 SettingsIcon(data: Icon.chevronDown.pathData)
@@ -420,11 +432,12 @@ struct SettingsSelect: View {
                                 SettingsIcon(data: "m5 12 5 5 9-10")
                                     .icon(
                                         size: SettingsMetrics.selectTick,
-                                        color: isOn ? Theme.Color.accentText.color : .clear,
+                                        color: isOn ? tickColor.color : .clear,
                                         lineWidth: Icon.chevronDown.strokeWidth
                                     )
                                 VStack(alignment: .leading, spacing: SettingsMetrics.menuDetailGap) {
-                                    Text(option.label).font(compact ? fonts.field : fonts.body)
+                                    Text(option.label).font(labelFont)
+                                        .fontWeight(isOn && ticksCurrent ? .semibold : nil)
                                         .foregroundStyle(
                                             (option.isEnabled ? Theme.Color.textPrimary : Theme.Color.textDisabled)
                                                 .color
@@ -439,7 +452,8 @@ struct SettingsSelect: View {
                                                 )
                                             )
                                             .foregroundStyle(Theme.Color.textMuted.color)
-                                            .lineLimit(1)
+                                            .lineLimit(ticksCurrent ? nil : 1)
+                                            .fixedSize(horizontal: false, vertical: ticksCurrent)
                                     }
                                 }
                                 Spacer(minLength: 0)
@@ -450,10 +464,14 @@ struct SettingsSelect: View {
                                 }
                             }
                             .padding(.horizontal, DesignTokens.Space.s8)
-                            .frame(height: Self.rowHeight(option))
+                            .padding(.vertical, ticksCurrent && option.detail != nil ? DesignTokens.Space.s6 : 0)
+                            .frame(
+                                minHeight: Self.rowHeight(option, wraps: ticksCurrent),
+                                maxHeight: ticksCurrent ? nil : Self.rowHeight(option)
+                            )
                             .background(
                                 RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
-                                    .fill(isOn ? Theme.Color.surfaceSelected.color : Color.clear)
+                                    .fill(isOn && !ticksCurrent ? Theme.Color.surfaceSelected.color : Color.clear)
                             )
                             .contentShape(Rectangle())
                         }
@@ -461,8 +479,18 @@ struct SettingsSelect: View {
                         .disabled(!option.isEnabled)
                     }
                 }
+                .onGeometryChange(for: CGFloat.self) {
+                    $0.size.height
+                } action: {
+                    listHeight = $0
+                }
             }
-            .frame(height: min(SettingsMetrics.menuMaxHeight, options.map(Self.rowHeight).reduce(0, +)))
+            .frame(
+                height: min(
+                    SettingsMetrics.menuMaxHeight,
+                    listHeight ?? options.map { Self.rowHeight($0) }.reduce(0, +)
+                )
+            )
             if let footnote {
                 Text(footnote)
                     .font(fonts.small)
@@ -485,8 +513,18 @@ struct SettingsSelect: View {
         .settingsMenuShadow()
     }
 
-    private static func rowHeight(_ option: SettingsOption) -> CGFloat {
-        option.detail == nil ? Metrics.menuRowHeight : SettingsMetrics.menuDetailRowHeight
+    private var labelFont: Font {
+        monoLabels ? fonts.mono : compact ? fonts.field : fonts.body
+    }
+
+    private var tickColor: RGBA {
+        ticksCurrent ? Theme.Color.textBody : Theme.Color.accentText
+    }
+
+    /// The height of a row; one whose detail `wraps` grows from this, the height of one line of it.
+    private static func rowHeight(_ option: SettingsOption, wraps: Bool = false) -> CGFloat {
+        guard option.detail != nil else { return Metrics.menuRowHeight }
+        return wraps ? Metrics.menuRowHeight : SettingsMetrics.menuDetailRowHeight
     }
 }
 

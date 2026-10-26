@@ -19,6 +19,15 @@ struct SettingsMenuItem: Identifiable {
     var isDanger = false
     /// A divider goes before it.
     var startsSection = false
+    /// The line icon in the leading slot of a ``SettingsMenu`` with `leadingSlot`, as SVG path data.
+    var icon: String?
+    /// The current item of a menu with `leadingSlot`: a ✓ in the slot and a semibold label, no
+    /// background, as the menus of Settings › Flows mark it.
+    var isCurrent = false
+    /// A ★ after the label, as the default flow has.
+    var star = false
+    /// A caps heading over the items after it, not an item.
+    var isHeader = false
 }
 
 /// A menu of actions or choices that opens under its button, like the list of ``SettingsSelect``.
@@ -27,6 +36,8 @@ struct SettingsMenu: View {
     var width: CGFloat
     /// Words under the items, lined up with their labels.
     var footnote: String?
+    /// Every one-line item has a 16-point slot before its label for its icon or ✓.
+    var leadingSlot = false
     var pick: (String) -> Void
     @Environment(\.settingsFonts) private var fonts
 
@@ -65,7 +76,14 @@ struct SettingsMenu: View {
     }
 
     @ViewBuilder private func row(_ item: SettingsMenuItem) -> some View {
-        if item.noteBelow {
+        if item.isHeader {
+            Text(item.label.uppercased())
+                .font(fonts.caps)
+                .tracking(DesignTokens.Text.labelCaps.kern)
+                .foregroundStyle(Theme.Color.textMuted.color)
+                .lineLimit(1)
+                .padding(SettingsMenuMetrics.headerInsets)
+        } else if item.noteBelow {
             twoLineRow(item)
         } else {
             oneLineRow(item)
@@ -109,11 +127,22 @@ struct SettingsMenu: View {
                             lineWidth: Icon.chevronDown.strokeWidth
                         )
                 }
-                Text(item.label)
-                    .font(fonts.field)
-                    .foregroundStyle(labelColor(item).color)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
+                if leadingSlot {
+                    leading(item).frame(width: SettingsMenuMetrics.slot)
+                }
+                HStack(spacing: DesignTokens.Space.s6) {
+                    Text(item.label)
+                        .font(fonts.field)
+                        .fontWeight(item.isCurrent ? .semibold : nil)
+                        .foregroundStyle(labelColor(item).color)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    if item.star {
+                        Text("★").font(fonts.font(DesignTokens.Text.caption)).foregroundStyle(
+                            Theme.Color.accentText.color
+                        )
+                    }
+                }
                 Spacer(minLength: DesignTokens.Space.s10)
                 if let note = item.note {
                     Text(note)
@@ -136,6 +165,23 @@ struct SettingsMenu: View {
         .help(item.help ?? "")
     }
 
+    /// The ✓ of the current item, else its icon, else nothing.
+    @ViewBuilder private func leading(_ item: SettingsMenuItem) -> some View {
+        if item.isCurrent {
+            Text("✓").font(fonts.small).foregroundStyle(Theme.Color.textBody.color)
+        } else if let icon = item.icon {
+            SettingsIcon(data: icon).icon(size: SettingsMenuMetrics.icon, color: iconColor(item).color)
+        } else {
+            // Empty, the slot still keeps the label in the column of the others.
+            Color.clear.frame(height: 1)
+        }
+    }
+
+    private func iconColor(_ item: SettingsMenuItem) -> RGBA {
+        if !item.isEnabled { return Theme.Color.textDisabled }
+        return item.isDanger ? Theme.Color.statusError : Theme.Color.textMuted
+    }
+
     private func labelColor(_ item: SettingsMenuItem) -> RGBA {
         if !item.isEnabled { return Theme.Color.textDisabled }
         return item.isDanger ? Theme.Color.statusError : Theme.Color.textPrimary
@@ -147,8 +193,17 @@ struct SettingsMenu: View {
 }
 
 /// Sizes of the menus of Settings › Flows: dividers `margin: 5px 4px`;
-/// Import's items `padding: 5px 8px` with the note `gap: 1px` under the label, 11.5 points.
+/// Import's items `padding: 5px 8px` with the note `gap: 1px` under the label, 11.5 points; a 16-point
+/// leading slot with 14-point icons; caps headings `padding: 6px 8px 2px`.
 private enum SettingsMenuMetrics {
+    static let slot = Scale.length(16)
+    static let icon: CGFloat = 14
+    static let headerInsets = EdgeInsets(
+        top: Scale.length(6),
+        leading: Scale.length(8),
+        bottom: Scale.length(2),
+        trailing: Scale.length(8)
+    )
     static let dividerGap = Scale.length(5)
     static let twoLineInset = Scale.length(5)
     static let noteGap = Scale.length(1)
@@ -158,19 +213,21 @@ private enum SettingsMenuMetrics {
 }
 
 extension View {
-    /// Hangs `menu` under the view while `isOpen`, from its leading or trailing edge, `gap` below it.
+    /// Hangs `menu` under the view while `isOpen`, from its leading or trailing edge, `gap` below it;
+    /// with `opensUp` it stands `gap` above the view instead, from a bottom `alignment`.
     func settingsMenu(
         isOpen: Bool,
         alignment: Alignment = .topLeading,
         below height: CGFloat,
         gap: CGFloat = DesignTokens.Space.s4,
+        opensUp: Bool = false,
         @ViewBuilder menu: () -> some View
     ) -> some View {
         overlay(alignment: alignment) {
             if isOpen {
                 menu()
                     .fixedSize()
-                    .offset(y: height + gap)
+                    .offset(y: opensUp ? -(height + gap) : height + gap)
             }
         }
     }

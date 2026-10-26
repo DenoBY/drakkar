@@ -34,7 +34,7 @@ extension SettingsModel {
             // Re-check after await: the page may have moved on to another flow.
             guard state.flow == slug else { return }
             state.flow = nil
-            state.open(nil)
+            state.select(nil)
         }
     }
 
@@ -44,7 +44,7 @@ extension SettingsModel {
         state.removeSet(ref.set, in: ref.flow)
         guard app.flows.flow(ref.flow)?.set(ref.set) != nil else { return }
         let flows = app.flows
-        let problemID = FlowSetActions.problemID(ref.set)
+        let problemID = FlowProblem.setLine(ref.set)
         let folder = flowsFolder
         Task {
             do {
@@ -54,7 +54,7 @@ extension SettingsModel {
                 Self.flowsLog.error("Set delete failed: \(String(describing: error), privacy: .private)")
                 // Re-check after await: the page may show another flow, with a set of the same id.
                 guard (state.flow ?? flows.defaultFlow?.slug) == ref.flow else { return }
-                if state.openSet != ref.set { state.openSet(ref.set, in: ref.flow) }
+                if state.openSet != ref.set { state.show(.set(ref.set), in: ref.flow) }
                 state.problem = FlowsPage.problem(error, action: "delete", line: problemID, flowsFolder: folder)
             }
         }

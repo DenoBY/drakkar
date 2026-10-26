@@ -396,6 +396,10 @@ final class FlowToolBroker {
             "flow.json of flow \(flow) cannot be read; the user has to fix it in Settings › Flows first."
         case .writeFailed(let path, let reason): "Could not write \(path): \(reason)"
         case .changedSince(let flow, _): "Flow \(flow) changed meanwhile; read it again with flow_get."
+        // The flow tools never change the files of a skill folder.
+        case .invalidFilePath(let path): "\(path) cannot be a file of a skill."
+        case .fileTaken(let path): "The skill already has \(path)."
+        case .noSuchFile(_, let line, let path): "Skill \(line) has no file \(path)."
         }
     }
 }

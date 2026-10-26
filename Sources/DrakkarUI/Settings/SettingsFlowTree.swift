@@ -1,0 +1,423 @@
+import DrakkarCore
+import DrakkarState
+import SwiftUI
+
+/// The tree of a flow on the left of Settings › Flows: sets with their lines, plugins with what they
+/// hold, then the lines in no set; `+ Add ▾` at the bottom; its right edge drags its width.
+struct FlowTreeView: View {
+    var model: SettingsModel
+    var ui: FlowsPageUI
+    var flow: Flow
+    @State private var dragStart: Double?
+    @Environment(\.settingsFonts) private var fonts
+
+    private var state: FlowsPageState { model.flowsPage }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ScrollViewReader { scroller in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(rows, id: \.node.id) { row in
+                            FlowTreeRow(model: model, ui: ui, flow: flow, row: row)
+                                .id(row.node.id)
+                        }
+                    }
+                    .padding(FlowsSettingsMetrics.treeInsets)
+                }
+                // A row selected from the right side or a menu comes into view, as in a tree.
+                .onChange(of: state.selection) { _, selection in
+                    guard let selection else { return }
+                    scroller.scrollTo(selection.key)
+                }
+                .onAppear {
+                    guard let selection = state.selection else { return }
+                    // After the first layout, which has no rows to scroll to yet.
+                    Task { scroller.scrollTo(selection.key) }
+                }
+            }
+            FlowFooter {
+                addButton
+                Spacer(minLength: 0)
+            }
+        }
+        .background(Theme.Color.surfaceSidebar.color)
+        .overlay(alignment: .trailing) { Theme.Color.borderDivider.color.frame(width: 1) }
+        .overlay(alignment: .trailing) { grip }
+    }
+
+    /// The rows shown, depth first, without the rows of collapsed ones.
+    private var rows: [FlowTreeRowModel] {
+        var shown: [FlowTreeRowModel] = []
+        func add(_ node: FlowTreeNode, level: Int, place: FlowTreeRowModel.Place) {
+            shown.append(FlowTreeRowModel(node: node, level: level, place: place))
+            guard !node.children.isEmpty, state.isExpanded(node, in: flow.slug) else { return }
+            for child in node.children {
+                switch child.item {
+                case .file: add(child, level: level, place: .file)
+                case .pluginItem: add(child, level: level, place: .pluginItem)
+                case .line where node.item.isLine: add(child, level: level, place: .roleChild)
+                default: add(child, level: level + 1, place: .row)
+                }
+            }
+        }
+        for node in state.tree(of: flow, flows: model.app.flows) {
+            add(node, level: 0, place: .row)
+        }
+        return shown
+    }
+
+    private var grip: some View {
+        Color.clear
+            .frame(width: FlowsSettingsMetrics.grip)
+            .contentShape(Rectangle())
+            .offset(x: FlowsSettingsMetrics.grip / 2)
+            .pointerStyle(.columnResize)
+            .gesture(
+                DragGesture(minimumDistance: 1)
+                    .onChanged { drag in
+                        let start = dragStart ?? state.treeWidth
+                        dragStart = start
+                        state.resizeTree(to: start + drag.translation.width)
+                    }
+                    .onEnded { _ in dragStart = nil }
+            )
+            .accessibilityHidden(true)
+    }
+
+    // MARK: - + Add
+
+    private var addButton: some View {
+        FlowBorderedButton(
+            isOpen: model.openMenu == FlowMenu.add,
+            highlighted: model.isHighlighted(.flowLines)
+        ) {
+            ui.endEditing()
+            ui.addTarget = nil
+            model.openMenu = model.openMenu == FlowMenu.add ? nil : FlowMenu.add
+        } label: {
+            HStack(spacing: DesignTokens.Space.s6) {
+                SettingsIcon(data: Icon.plus.pathData)
+                    .icon(
+                        size: FlowsSettingsMetrics.smallIcon,
+                        color: Theme.Color.textBody.color,
+                        lineWidth: Icon.plus.strokeWidth
+                    )
+                Text("Add").font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
+                FlowChevronDown()
+            }
+        }
+        .accessibilityLabel("Add")
+        .settingsMenu(
+            isOpen: model.openMenu == FlowMenu.add,
+            alignment: .bottomLeading,
+            below: DesignTokens.Size.control,
+            opensUp: true
+        ) {
+            SettingsMenu(items: addItems, width: FlowsSettingsMetrics.addMenuWidth, leadingSlot: true, pick: add)
+        }
+        .id(SettingsKey.flowLines.rawValue)
+    }
+
+    /// The set a new line goes into: the one + Add was opened from, else the selected set or the
+    /// selected line's.
+    private var targetSet: String? {
+        if let set = ui.addTarget { return flow.set(set) == nil ? nil : set }
+        switch state.selection {
+        case .set(let id): return flow.set(id) == nil ? nil : id
+        case .line(let id), .file(let id, _):
+            guard let line = ui.line(id, in: flow) else { return nil }
+            if case .roleDone = line.kind { return nil }
+            return line.set.flatMap { flow.set($0) == nil ? nil : $0 }
+        default: return nil
+        }
+    }
+
+    private static let hookItem = "hook"
+    private static let setItem = "set"
+
+    private var addItems: [SettingsMenuItem] {
+        let into =
+            targetSet.flatMap(flow.set).map { "Add to \($0.name.isEmpty ? $0.id : $0.name)" } ?? "Add to the flow"
+        let kinds = FlowAddition.allCases.enumerated().filter { $0.element != .rawHook }.map { index, addition in
+            SettingsMenuItem(id: "\(index)", label: addition.label, icon: FlowIcon.of(addition))
+        }
+        return [SettingsMenuItem(id: "head", label: into, isHeader: true)] + kinds + [
+            SettingsMenuItem(
+                id: Self.hookItem,
+                label: FlowAddition.rawHook.label,
+                note: "any Claude Code event",
+                startsSection: true,
+                icon: FlowIcon.hook
+            ),
+            SettingsMenuItem(id: Self.setItem, label: "Set", startsSection: true, icon: Icon.folder.pathData),
+        ]
+    }
+
+    private func add(_ id: String) {
+        model.openMenu = nil
+        let into = targetSet
+        ui.addTarget = nil
+        switch id {
+        case Self.setItem:
+            state.addSet(to: flow.slug)
+            ui.renaming = .set(FlowsPage.draftID)
+        case Self.hookItem:
+            state.add(.rawHook, to: flow.slug, set: into)
+            ui.renaming = .line(FlowsPage.draftID)
+        default:
+            guard let index = Int(id), FlowAddition.allCases.indices.contains(index) else { return }
+            state.add(FlowAddition.allCases[index], to: flow.slug, set: into)
+            ui.renaming = .line(FlowsPage.draftID)
+        }
+    }
+}
+
+/// A row of the tree with where it stands.
+struct FlowTreeRowModel {
+    enum Place {
+        /// A set, plugin or line, `level` steps in.
+        case row
+        /// A plugin's entry: no checkbox, its icon under the plugin's name, as a skill's file.
+        case pluginItem
+        /// A role's finish line: its checkbox under the role's icon.
+        case roleChild
+        /// A file of a skill folder: its icon under the skill's name.
+        case file
+    }
+
+    var node: FlowTreeNode
+    var level: Int
+    var place: Place
+}
+
+/// A row of the tree: chevron, checkbox, icon, the name and when it acts under it; a click selects
+/// it, a right click opens its menu.
+private struct FlowTreeRow: View {
+    var model: SettingsModel
+    var ui: FlowsPageUI
+    var flow: Flow
+    var row: FlowTreeRowModel
+    @Environment(\.settingsFonts) private var fonts
+
+    private var state: FlowsPageState { model.flowsPage }
+    private var node: FlowTreeNode { row.node }
+    private var isSelected: Bool { state.selection == node.selection }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            if row.place == .row {
+                chevron
+                    .frame(width: FlowsSettingsMetrics.chevron)
+                    .padding(.trailing, FlowsSettingsMetrics.chevronGap)
+            }
+            if let check = node.check {
+                FlowCheckbox(check: check, waitingHelp: waitingHelp) { toggle() }
+                    .padding(.trailing, FlowsSettingsMetrics.iconGap)
+            }
+            icon.padding(.trailing, FlowsSettingsMetrics.iconGap)
+            words
+        }
+        .padding(.leading, leading)
+        .padding(.trailing, FlowsSettingsMetrics.rowTrailing)
+        .frame(maxWidth: .infinity, minHeight: height, maxHeight: height, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
+                .fill(isSelected ? Theme.Color.surfaceSelected.color : Color.clear)
+        )
+        .contentShape(Rectangle())
+        .pointerStyle(.link)
+        .onTapGesture { select() }
+        .overlay { menuArea }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(node.name)
+        .accessibilityAddTraits(isSelected ? [.isSelected, .isButton] : .isButton)
+        .accessibilityAction { select() }
+    }
+
+    private var leading: CGFloat {
+        let base = FlowsSettingsMetrics.rowLeading + FlowsSettingsMetrics.levelStep * CGFloat(row.level)
+        switch row.place {
+        case .row: return base
+        case .roleChild: return base + FlowsSettingsMetrics.roleChildIndent
+        case .file, .pluginItem: return base + FlowsSettingsMetrics.fileIndent
+        }
+    }
+
+    private var height: CGFloat {
+        switch node.item {
+        case .line, .pluginItem: FlowsSettingsMetrics.lineRowHeight
+        case .plugin: node.when.isEmpty ? FlowsSettingsMetrics.rowHeight : FlowsSettingsMetrics.lineRowHeight
+        case .set, .file: FlowsSettingsMetrics.rowHeight
+        }
+    }
+
+    @ViewBuilder private var chevron: some View {
+        if !node.children.isEmpty {
+            let isExpanded = state.isExpanded(node, in: flow.slug)
+            let icon = isExpanded ? Icon.chevronDown : Icon.chevronRight
+            Button {
+                state.toggle(node, in: flow.slug)
+            } label: {
+                SettingsIcon(data: icon.pathData)
+                    .icon(
+                        size: FlowsSettingsMetrics.chevron,
+                        color: faded(Theme.Color.textMuted).color,
+                        lineWidth: icon.strokeWidth
+                    )
+                    .frame(height: height)
+                    .contentShape(Rectangle())
+            }
+            .settingsButtonStyle()
+            .accessibilityLabel(isExpanded ? "Collapse" : "Expand")
+        } else {
+            Color.clear.frame(height: 1)
+        }
+    }
+
+    @ViewBuilder private var icon: some View {
+        switch node.item {
+        case .file(_, let path):
+            FlowFileIcon(path: path, isExecutable: node.isExecutable)
+        default:
+            SettingsIcon(data: iconPath).icon(
+                size: FlowsSettingsMetrics.icon,
+                color: faded(Theme.Color.textMuted).color
+            )
+        }
+    }
+
+    private var iconPath: String {
+        switch node.item {
+        case .set: Icon.folder.pathData
+        case .line(let line): FlowIcon.of(line)
+        case .plugin: FlowIcon.plugin
+        case .pluginItem(let entry): FlowIcon.of(entry)
+        case .file: Icon.file.pathData
+        }
+    }
+
+    private var words: some View {
+        VStack(alignment: .leading, spacing: FlowsSettingsMetrics.nameGap) {
+            // A space after the name, as the count follows it; the tag stands 6 further.
+            HStack(spacing: DesignTokens.Space.s4) {
+                Text(node.name.isEmpty ? placeholderName : node.name)
+                    .font(fonts.field)
+                    .fontWeight(isBlock ? .medium : nil)
+                    .foregroundStyle((node.name.isEmpty ? Theme.Color.textFaint : faded(Theme.Color.textBody)).color)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                if case .set = node.item {
+                    Text("\(node.children.count)")
+                        .font(fonts.monoSmall)
+                        .foregroundStyle(faded(isSelected ? Theme.Color.textBody : Theme.Color.textMuted).color)
+                }
+                if let tag = node.tag {
+                    Text(tag)
+                        .font(fonts.font(DesignTokens.Text.monoTiny))
+                        .foregroundStyle(Theme.Color.textMuted.color)
+                        .padding(FlowsSettingsMetrics.tagInsets)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: DesignTokens.Radius.xs)
+                                .strokeBorder(Theme.Color.borderControl.color)
+                        )
+                        .fixedSize()
+                        .padding(.leading, DesignTokens.Space.s6)
+                }
+            }
+            if !node.when.isEmpty, height == FlowsSettingsMetrics.lineRowHeight {
+                Text(node.when)
+                    .font(fonts.font(DesignTokens.Text.caption))
+                    .foregroundStyle(whenColor.color)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+        }
+    }
+
+    private var isBlock: Bool {
+        switch node.item {
+        case .set, .plugin: true
+        default: false
+        }
+    }
+
+    private var placeholderName: String {
+        if case .set = node.item { return "New set" }
+        return "Untitled"
+    }
+
+    private var whenColor: RGBA {
+        if node.isWaiting { return Theme.Color.statusWaiting }
+        return faded(isSelected ? Theme.Color.textBody : Theme.Color.textMuted)
+    }
+
+    /// `color`, or faint for a row that does nothing.
+    private func faded(_ color: RGBA) -> RGBA {
+        node.isOff ? Theme.Color.textFaint : color
+    }
+
+    private var waitingHelp: String {
+        guard case .line(let line) = node.item else { return "Allow it first" }
+        return FlowsPage.waitingSwitchHelp(model.app.flows.waitReason(of: line.id, in: flow.slug))
+    }
+
+    private func select() {
+        ui.endEditing()
+        model.openMenu = nil
+        state.select(node.selection)
+    }
+
+    private func toggle() {
+        switch node.item {
+        case .set(let set):
+            guard flow.set(set.id) != nil else { return }
+            ui.changeSet(set.id, in: flow.slug) { $0.enabled.toggle() }
+        case .line(let line), .plugin(let line, _):
+            ui.change(line.id, in: flow.slug) { $0.enabled.toggle() }
+        case .pluginItem, .file:
+            break
+        }
+    }
+
+    // MARK: - Menu
+
+    @ViewBuilder private var menuArea: some View {
+        if let target {
+            GeometryReader { geometry in
+                FlowRowMenuArea(label: "Menu for \(node.name.isEmpty ? placeholderName : node.name)") { point in
+                    let origin = geometry.frame(in: .named(SettingsFlowsPage.space)).origin
+                    openMenu(target, at: CGPoint(x: origin.x + point.x, y: origin.y + point.y))
+                }
+            }
+        }
+    }
+
+    private var target: FlowContextMenu.Target? {
+        switch node.item {
+        case .set(let set): flow.set(set.id) == nil ? nil : .set(set.id)
+        case .line(let line): flow.line(line.id) == nil ? nil : .line(line.id)
+        case .file(let line, let path): .file(line: line.id, path: path)
+        case .plugin, .pluginItem: nil
+        }
+    }
+
+    private func openMenu(_ target: FlowContextMenu.Target, at point: CGPoint) {
+        ui.endEditing()
+        state.select(node.selection)
+        ui.contextMenu = FlowContextMenu(target: target, point: point)
+        switch target {
+        case .line: model.openMenu = FlowMenu.lineContext
+        case .set: model.openMenu = FlowMenu.setContext
+        case .file: model.openMenu = FlowMenu.fileContext
+        }
+    }
+}
+
+extension FlowTreeNode.Item {
+    /// Whether it is a line, a role among them.
+    var isLine: Bool {
+        if case .line = self { return true }
+        return false
+    }
+}

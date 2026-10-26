@@ -152,9 +152,26 @@ package final class FlowsStore {
 
     /// Removes line `id` from `flow`; its last text stays in the history.
     ///
+    /// - Returns: What ``restoreLine(_:)`` brings back.
     /// - Throws: `FlowStoreError`.
-    package func deleteLine(_ id: String, in flow: String) async throws(FlowStoreError) {
-        try await files(flow).deleteLine(id, in: flow)
+    @discardableResult
+    package func deleteLine(_ id: String, in flow: String) async throws(FlowStoreError) -> FlowRemovedLine {
+        let removed = try await files(flow).deleteLine(id, in: flow)
+        await reload()
+        return removed
+    }
+
+    /// The user's Undo of a deleted line: it comes back at its place, a skill with its whole folder,
+    /// allowed as Revert allows (``FlowsPage/revertApproves(_:replacing:inFlow:wasWaiting:)``), so a
+    /// line that waited for Allow still waits.
+    ///
+    /// - Throws: `FlowStoreError`; `changedSince` when the flow has a line with its id again.
+    package func restoreLine(_ removed: FlowRemovedLine) async throws(FlowStoreError) {
+        let approves =
+            removed.line.map {
+                FlowsPage.revertApproves($0, replacing: nil, inFlow: removed.flow, wasWaiting: removed.wasWaiting)
+            } ?? false
+        try await files(removed.flow).restoreLine(removed, approvedByUser: approves)
         await reload()
     }
 
@@ -176,10 +193,97 @@ package final class FlowsStore {
     /// Removes set `id` from `flow`, with its lines or, for `keepLines`, leaving them out of any set
     /// (the lines of a set that is off are turned off).
     ///
+    /// - Returns: What ``restoreSet(_:)`` brings back.
     /// - Throws: `FlowStoreError`.
-    package func deleteSet(_ id: String, in flow: String, keepLines: Bool) async throws(FlowStoreError) {
-        try await files(flow).deleteSet(id, in: flow, keepLines: keepLines)
+    @discardableResult
+    package func deleteSet(_ id: String, in flow: String, keepLines: Bool) async throws(FlowStoreError)
+        -> FlowRemovedSet
+    {
+        let removed = try await files(flow).deleteSet(id, in: flow, keepLines: keepLines)
         await reload()
+        return removed
+    }
+
+    /// The user's Undo of a deleted set: it comes back at its place with the lines it left, each
+    /// switched as it was.
+    ///
+    /// - Throws: `FlowStoreError`; `changedSince` when the flow has a set with its id again.
+    package func restoreSet(_ removed: FlowRemovedSet) async throws(FlowStoreError) {
+        try await files(removed.flow).restoreSet(removed)
+        await reload()
+    }
+
+    // MARK: - Skill files
+
+    /// Writes `data` over the file `path` of skill `shown`, the user's save in the page.
+    ///
+    /// Allows what the skill then runs only if, just before, it ran what `shown` runs and did not
+    /// wait for Allow; otherwise it waits, changed outside Drakkar.
+    ///
+    /// - Parameters:
+    ///   - path: The file's path in the skill folder.
+    ///   - data: Its new bytes.
+    ///   - shown: The skill as the page showed it.
+    ///   - flow: The flow's slug.
+    ///   - approvedByUser: `false` for a version brought back from History, which runs only if that
+    ///     exact skill was allowed before.
+    /// - Throws: `FlowStoreError`; `noSuchLine` when the skill folder is gone.
+    package func saveSkillFile(
+        _ path: String,
+        data: Data,
+        of shown: FlowLine,
+        in flow: String,
+        approvedByUser: Bool = true
+    ) async throws(FlowStoreError) {
+        try await files(flow).saveSkillFile(path, data: data, of: shown, in: flow, approvedByUser: approvedByUser)
+        await reload()
+    }
+
+    /// Adds the file `path` to skill `shown`, allowed as ``saveSkillFile(_:data:of:in:approvedByUser:)`` allows.
+    ///
+    /// - Throws: `FlowStoreError`; `invalidFilePath`, `fileTaken`.
+    package func createSkillFile(_ path: String, data: Data = Data(), of shown: FlowLine, in flow: String)
+        async throws(FlowStoreError)
+    {
+        try await files(flow).createSkillFile(path, data: data, of: shown, in: flow)
+        await reload()
+    }
+
+    /// Renames the file `path` of skill `shown`, allowed as ``saveSkillFile(_:data:of:in:approvedByUser:)`` allows.
+    ///
+    /// - Throws: `FlowStoreError`; `invalidFilePath`, `fileTaken`.
+    package func renameSkillFile(_ path: String, to newPath: String, of shown: FlowLine, in flow: String)
+        async throws(FlowStoreError)
+    {
+        try await files(flow).renameSkillFile(path, to: newPath, of: shown, in: flow)
+        await reload()
+    }
+
+    /// Moves the file `path` of skill `shown` to the Trash, allowed as
+    /// ``saveSkillFile(_:data:of:in:approvedByUser:)`` allows.
+    ///
+    /// - Returns: What ``restoreSkillFile(_:of:)`` brings back.
+    /// - Throws: `FlowStoreError`; `writeFailed` when the Trash refuses it.
+    @discardableResult
+    package func deleteSkillFile(_ path: String, of shown: FlowLine, in flow: String) async throws(FlowStoreError)
+        -> FlowTrashedFile
+    {
+        let trashed = try await files(flow).deleteSkillFile(path, of: shown, in: flow)
+        await reload()
+        return trashed
+    }
+
+    /// The user's Undo of a deleted file: it comes back from the Trash into skill `shown`.
+    ///
+    /// - Throws: `FlowStoreError`; `fileTaken`, `changedSince` when the Trash no longer holds it.
+    package func restoreSkillFile(_ trashed: FlowTrashedFile, of shown: FlowLine) async throws(FlowStoreError) {
+        try await files(trashed.flow).restoreSkillFile(trashed, of: shown)
+        await reload()
+    }
+
+    /// Earlier versions of the file `path` of skill `id` in `flow`, newest first.
+    package func history(ofFile path: String, line id: String, in flow: String) async -> [FlowFileHistoryEntry] {
+        (await store?.history(ofFile: path, line: id, in: flow) ?? []).map(FlowsPage.fileEntry)
     }
 
     /// Allows line `id` of `flow` to run, the user's Allow, if it still runs what `shown` runs.
@@ -358,6 +462,7 @@ package final class FlowsStore {
             let read = await imports.imported()
             importedPlugins = read.readable
             unreadablePlugins = read.unreadable
+            await removeUnusedImports()
         }
         isLoaded = true
         scheduleSync()

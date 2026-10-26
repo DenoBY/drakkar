@@ -87,7 +87,7 @@ final class FlowsDialogs {
                 title: "Delete the set “\(flow?.set(ref.set)?.name ?? ref.set)” and its lines?",
                 parts: [
                     Self.text(Self.linesGoing(lines)),
-                    Self.note("Their texts stay in the history. Ungroup keeps the lines instead."),
+                    Self.note("Their texts stay in the history. Delete set keeps the lines instead."),
                 ],
                 hint: "↵ delete · Esc cancel",
                 action: Action(button: ChromeButton("Delete", style: .destructive)) { [model] _ in

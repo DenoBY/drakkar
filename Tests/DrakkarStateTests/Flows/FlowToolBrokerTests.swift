@@ -109,7 +109,6 @@ struct FlowToolBrokerTests {
         #expect(notice.agent == .claude && notice.detail.hasPrefix("claude in "))
         let reason = fixture.flows.waitReason(of: "say-hi", in: "default")
         #expect(reason == .added(.claude))
-        #expect(FlowsPage.waitingText(reason) == "waiting for Allow")
         let window = try #require(fixture.harness.store.window(of: fixture.project))
         #expect(fixture.flows.notices(in: window) == [notice])
 
@@ -393,12 +392,25 @@ struct FlowToolBrokerTests {
         let project = await harness.store.open(harness.root)
         #expect(harness.store.hasProjectWindow)
 
-        let tab = project.startFlowEditor(flowName: "Mine")
+        let tab = project.startFlowEditor(FlowEditTarget(flowName: "Mine"))
         #expect(project.title(of: tab) == "flow: Mine")
         #expect(project.workspace(of: tab).isMain)
         let pane = try #require(tab.orderedPanes.first)
         #expect(pane.kind == .claude)
         #expect(await eventually { pane.command != nil })
         #expect(pane.command?.command?.contains("Help me change the Drakkar flow “Mine”: show what it has now") == true)
+
+        let line = FlowEditTarget(flowName: "Mine", item: .line(id: "tests", title: "Run swift test"))
+        let lineTab = project.startFlowEditor(line)
+        #expect(project.title(of: lineTab) == "flow: Mine › Run swift test")
+        #expect(
+            FlowEditor.prompt(line).hasPrefix(
+                "Help me change the line “Run swift test” (tests) of the Drakkar flow “Mine”"
+            )
+        )
+        #expect(
+            FlowEditor.tabTitle(FlowEditTarget(flowName: "Mine", item: .set(id: "swift", name: "")))
+                == "flow: Mine › swift"
+        )
     }
 }

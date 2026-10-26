@@ -5,11 +5,13 @@ import DrakkarState
 import DrakkarUI
 import Foundation
 
-/// Settings › Flows: Allow a check that runs a command, move it into a set, Ungroup the set.
+/// Settings › Flows on the tree: Allow a check that runs a command, move it into a set, delete the set
+/// from its right-click menu and Undo; edit a file of a skill and delete it with Undo.
 ///
 /// A set's lines live in `flows/<flow>/<set>/`, the others at the root of the flow's folder; the
 /// approval is kept in `flow-approvals.json`, apart from the files, so moving a line between
-/// folders neither allows nor withdraws it (skill `architecture`, `claude-code.md`, Flows).
+/// folders neither allows nor withdraws it (skill `architecture`, `claude-code.md`, Flows). A deleted
+/// file of a skill goes to the Trash, the scenario's own under its root.
 enum FlowSetsScenario {
     static let slug = "strict"
     static let flowName = "Strict review"
@@ -18,6 +20,9 @@ enum FlowSetsScenario {
     static let check = "run-tests"
     static let checkTitle = "Run tests"
     static let rule = "keep-tidy"
+    static let skill = "notes"
+    static let skillFile = "template.md"
+    static let typed = "Shipped:"
 
     static let scenario = Scenario(
         block: .settings,
@@ -26,6 +31,11 @@ enum FlowSetsScenario {
             "Sources/DrakkarUI/Settings/SettingsModel.swift",
             "Sources/DrakkarUI/Settings/SettingsModel+FlowDialogs.swift",
             "Sources/DrakkarUI/Settings/SettingsFlowsPage.swift",
+            "Sources/DrakkarUI/Settings/SettingsFlowsActions.swift",
+            "Sources/DrakkarUI/Settings/SettingsFlowTree.swift",
+            "Sources/DrakkarUI/Settings/SettingsFlowParts.swift",
+            "Sources/DrakkarUI/Settings/SettingsFlowProperties.swift",
+            "Sources/DrakkarUI/Settings/SettingsFlowEditor.swift",
             "Sources/DrakkarUI/Settings/SettingsFlowSets.swift",
             "Sources/DrakkarUI/Settings/SettingsFlowLine.swift",
             "Sources/DrakkarUI/Settings/FlowsDialogs.swift",
@@ -33,16 +43,151 @@ enum FlowSetsScenario {
             "Sources/DrakkarUI/Settings/SettingsControls.swift",
             "Sources/DrakkarUI/Settings/SettingsMenu.swift",
             "Sources/DrakkarState/Flows/",
+            "Sources/DrakkarServices/Flows/FlowStore.swift",
             "Sources/DrakkarUI/Welcome/",
         ),
-        summary: "Settings › Flows: Allow a check, move it into the set Review, Ungroup; files move, the Allow stays"
+        summary: "Settings › Flows: Allow a check, move it into the set Review, delete the set and Undo; "
+            + "edit a skill's file, delete it and Undo; files move, the Allow stays"
     ) { s in
         let support = s.root.url.appending(path: "support", directoryHint: .isDirectory)
         let folder = support.appending(path: "flows/\(slug)", directoryHint: .isDirectory)
-        try await s.prepare("Write the flow Strict review: the set Review with a rule, a check that runs swift test") {
+        try await s.prepare(
+            "Write the flow Strict review: the set Review with a rule, a check that runs swift test, a skill with a file"
+        ) {
             try writeFlow(in: folder)
         }
         let flows = s.app.store.flows
+        let settings = try await openFlows(s)
+
+        try await s.step("Click the flow select") {
+            try s.user.press(try s.ui.accessibleButton("Flow", in: settings))
+        } expect: {
+            _ = try s.ui.accessibleButton(flowName, in: settings)
+        }
+
+        try await s.step("Choose \(flowName)") {
+            try s.user.press(try s.ui.accessibleButton(flowName, in: settings))
+        } expect: {
+            _ = try s.ui.accessibleButton(setName, in: settings)
+            try s.check(
+                flows.isAwaitingApproval(check, in: slug),
+                "\(checkTitle) waiting for Allow",
+                got: "not waiting"
+            )
+            try s.check(
+                s.ui.showsText("waits for Allow", in: settings),
+                "“waits for Allow” under it in the tree",
+                got: s.ui.buttonSummary(in: settings)
+            )
+        }
+
+        try await s.step("Click \(checkTitle) in the tree") {
+            try s.user.press(try s.ui.accessibleButton(checkTitle, in: settings))
+        } expect: {
+            _ = try s.ui.accessibleButton("Allow", in: settings)
+        }
+        await s.shot("waiting", of: settings)
+
+        var allowed: String?
+        try await s.step("Click Allow") {
+            try s.user.press(try s.ui.accessibleButton("Allow", in: settings))
+        } expect: {
+            try s.check(!flows.isAwaitingApproval(check, in: slug), "\(checkTitle) allowed", got: "still waiting")
+            try s.check(s.ui.accessibleButtons("Allow", in: settings).isEmpty, "no Allow left", got: "an Allow")
+            try s.check(
+                !s.ui.showsText("waits for Allow", in: settings),
+                "nothing waits in the tree",
+                got: "a row waits"
+            )
+            allowed = try requireApproval(of: try line(check, flows: flows), support: support, s: s)
+            try requireFile(folder.appending(path: "\(check).md"), s: s)
+            let field = try s.ui.accessibleButton("Set", in: settings)
+            try s.check(field.value == "None", "Set: None", got: field.value ?? "")
+        }
+        let approval = try s.found(allowed, "the approval key of \(checkTitle)")
+
+        try await s.step("Click the Set field") {
+            try s.user.press(try s.ui.accessibleButton("Set", in: settings))
+        } expect: {
+            // The list holds None and the flow's sets; the set's row in the tree reads Review too.
+            try s.check(s.ui.accessibleButtons(setName, in: settings).count >= 2, "\(setName) in the list", got: "")
+        }
+
+        try await s.step("Choose \(setName)") {
+            let choices = s.ui.accessibleButtons(setName, in: settings)
+            try s.user.press(try s.found(choices.last, "\(setName) in the list"))
+        } expect: {
+            let moved = try line(check, flows: flows)
+            try ScenarioCheckFailure.requireEqual(moved.set, setID, "the set of \(checkTitle)")
+            try requireFile(folder.appending(path: "\(setID)/\(check).md"), s: s)
+            try requireNoFile(folder.appending(path: "\(check).md"), s: s)
+            try ScenarioCheckFailure.requireEqual(
+                try requireApproval(of: moved, support: support, s: s),
+                approval,
+                "the approval of the moved line"
+            )
+            try s.check(!flows.isAwaitingApproval(check, in: slug), "\(checkTitle) still allowed", got: "waiting again")
+            // The line stays selected and in sight under its set.
+            let field = try s.ui.accessibleButton("Set", in: settings)
+            try s.check(field.value == setName, "the selected line's Set: \(setName)", got: field.value ?? "")
+            _ = try s.ui.accessibleButton(checkTitle, in: settings)
+        }
+        await s.shot("in-set", of: settings)
+
+        try await s.step("Right-click \(setName) in the tree") {
+            try s.user.showMenu(of: try rowMenu("Menu for \(setName)", in: settings, s: s))
+        } expect: {
+            _ = try s.ui.accessibleButton("Delete set", in: settings)
+            _ = try s.ui.accessibleButton("Delete set and its lines…", in: settings)
+        }
+
+        try await s.step("Choose Delete set") {
+            try s.user.press(try s.ui.accessibleButton("Delete set", in: settings))
+        } expect: {
+            let flow = try strictFlow(flows)
+            try s.check(flow.sets.isEmpty, "no set left", got: flow.sets.map(\.name).joined(separator: ", "))
+            for id in [check, rule] {
+                let kept = try line(id, flows: flows)
+                try s.check(kept.set == nil, "\(id) kept, in no set", got: kept.set ?? "")
+                try requireFile(folder.appending(path: "\(id).md"), s: s)
+            }
+            try requireNoFile(folder.appending(path: setID, directoryHint: .isDirectory), s: s)
+            try ScenarioCheckFailure.requireEqual(
+                try requireApproval(of: try line(check, flows: flows), support: support, s: s),
+                approval,
+                "the approval of the line the set left"
+            )
+            try s.check(
+                s.ui.showsText("Deleted the set “\(setName)”; its lines stay", in: settings),
+                "the Undo notice",
+                got: s.ui.buttonSummary(in: settings)
+            )
+        }
+        await s.shot("set-deleted", of: settings)
+
+        try await s.step("Click Undo") {
+            try s.user.press(try s.ui.accessibleButton("Undo", in: settings))
+        } expect: {
+            let flow = try strictFlow(flows)
+            try ScenarioCheckFailure.requireEqual(flow.sets.map(\.id), [setID], "the sets")
+            for id in [check, rule] {
+                try ScenarioCheckFailure.requireEqual(try line(id, flows: flows).set, setID, "the set of \(id)")
+                try requireFile(folder.appending(path: "\(setID)/\(id).md"), s: s)
+            }
+            try ScenarioCheckFailure.requireEqual(
+                try requireApproval(of: try line(check, flows: flows), support: support, s: s),
+                approval,
+                "the approval after Undo"
+            )
+            try s.check(!flows.isAwaitingApproval(check, in: slug), "\(checkTitle) still allowed", got: "waiting again")
+            try s.check(s.ui.accessibleButtons("Undo", in: settings).isEmpty, "the notice gone", got: "still there")
+        }
+
+        try await editAndDeleteFile(s, settings: settings, folder: folder)
+    }
+
+    /// Opens Settings › Flows from the Welcome window with ⌘,.
+    private static func openFlows(_ s: ScenarioContext) async throws -> NSWindow {
         var start: NSWindow?
         try await s.step("Look at the Welcome window") {
         } expect: {
@@ -65,133 +210,144 @@ enum FlowSetsScenario {
             )
         }
         let settings = try s.found(shown, "the Settings window")
-
         try await s.step("Click Flows") {
             try s.user.press(try s.ui.accessibleButton("Flows", in: settings))
         } expect: {
-            _ = try s.ui.accessibleButton(flowName, in: settings)
+            _ = try s.ui.accessibleButton("Flow", in: settings)
+        }
+        return settings
+    }
+
+    /// Opens the skill's file, types into it, deletes it from the tab's menu and brings it back.
+    private static func editAndDeleteFile(_ s: ScenarioContext, settings: NSWindow, folder: URL) async throws {
+        let flows = s.app.store.flows
+        let file = folder.appending(path: "\(skill)/\(skillFile)")
+        try await s.step("Click Notes in the tree") {
+            try s.user.press(try s.ui.accessibleButton("Notes", in: settings))
+        } expect: {
+            _ = try s.ui.accessibleButton(skillFile, in: settings)
         }
 
-        try await s.step("Click \(flowName) in the list of flows") {
-            try s.user.press(try s.ui.accessibleButton(flowName, in: settings))
+        try await s.step("Click the tab \(skillFile)") {
+            try s.user.press(try s.found(s.ui.accessibleButtons(skillFile, in: settings).last, "the tab \(skillFile)"))
         } expect: {
-            try s.check(s.ui.showsText("SETS", in: settings), "the group SETS", got: s.ui.buttonSummary(in: settings))
-            _ = try s.ui.accessibleButton(setName, in: settings)
+            let editor = try codeEditor(in: settings, s: s)
+            try ScenarioCheckFailure.requireEqual(editor.string, templateText, "the editor's text")
+        }
+
+        try await s.step("Click into the editor and type “\(typed)”") {
+            let editor = try codeEditor(in: settings, s: s)
+            // What a click at the start of the first line does: a press sent straight to a text view
+            // of a window that is not key neither focuses it nor moves the caret.
+            settings.makeFirstResponder(editor)
+            editor.setSelectedRange(NSRange(location: 0, length: 0))
+            s.user.type(typed, in: settings)
+        } expect: {
+            let editor = try codeEditor(in: settings, s: s)
+            try s.check(editor.string.hasPrefix(typed), "“\(typed)” in the editor", got: editor.string)
+        }
+
+        try await s.step("Click the tab SKILL.md") {
+            try s.user.press(try s.ui.accessibleButton(FlowFile.skillFileName, in: settings))
+        } expect: {
+            let text = try String(contentsOf: file, encoding: .utf8)
+            try s.check(text.hasPrefix(typed), "\(skillFile) saved with “\(typed)”", got: text)
+            try s.check(!flows.isAwaitingApproval(skill, in: slug), "the skill not waiting", got: "waiting")
+        }
+
+        try await s.step("Right-click the tab \(skillFile)") {
+            try s.user.showMenu(of: try rowMenu("Menu for \(skillFile)", in: settings, s: s, rightmost: true))
+        } expect: {
+            _ = try s.ui.accessibleButton("Delete file", in: settings)
+        }
+
+        try await s.step("Choose Delete file") {
+            try s.user.press(try s.ui.accessibleButton("Delete file", in: settings))
+        } expect: {
+            try requireNoFile(file, s: s)
+            let trash = s.root.url.appending(path: "Trash", directoryHint: .isDirectory)
+            let trashed =
+                (try? FileManager.default.contentsOfDirectory(atPath: trash.path(percentEncoded: false))) ?? []
             try s.check(
-                flows.isAwaitingApproval(check, in: slug),
-                "\(checkTitle) waiting for Allow",
-                got: "not waiting"
+                trashed.contains { $0.hasSuffix("-" + skillFile) },
+                "\(skillFile) in the scenario's Trash",
+                got: trashed.joined(separator: ", ")
             )
             try s.check(
-                s.ui.showsText("changed outside Drakkar · waiting for Allow", in: settings),
-                "“changed outside Drakkar · waiting for Allow” under it",
+                s.ui.showsText("Deleted \(skillFile)", in: settings),
+                "the Undo notice",
+                got: s.ui.buttonSummary(in: settings)
+            )
+            try s.check(s.ui.accessibleButtons(skillFile, in: settings).isEmpty, "no tab \(skillFile)", got: "a tab")
+        }
+        await s.shot("file-deleted", of: settings)
+
+        try await s.step("Click Undo") {
+            try s.user.press(try s.ui.accessibleButton("Undo", in: settings))
+        } expect: {
+            let text = try String(contentsOf: file, encoding: .utf8)
+            try s.check(text.hasPrefix(typed), "\(skillFile) back as it was edited", got: text)
+            try s.check(!flows.isAwaitingApproval(skill, in: slug), "the skill not waiting", got: "waiting")
+            let editor = try codeEditor(in: settings, s: s)
+            try s.check(editor.string.hasPrefix(typed), "\(skillFile) open again", got: editor.string)
+        }
+        await s.shot("file-back", of: settings)
+
+        try await s.step("Click \(skillFile) in the tree and press ⌫") {
+            try s.user.press(try s.found(s.ui.accessibleButtons(skillFile, in: settings).first, "the row \(skillFile)"))
+            // The Delete key types U+007F.
+            try s.user.press("\u{7f}", [], in: settings)
+        } expect: {
+            try requireNoFile(file, s: s)
+            try s.check(
+                s.ui.showsText("Deleted \(skillFile)", in: settings),
+                "the Undo notice",
                 got: s.ui.buttonSummary(in: settings)
             )
         }
-        await s.shot("waiting", of: settings)
 
-        var allowed: String?
-        try await s.step("Click Allow") {
-            try s.user.press(try s.ui.accessibleButton("Allow", in: settings))
+        try await s.step("Click Undo") {
+            try s.user.press(try s.ui.accessibleButton("Undo", in: settings))
         } expect: {
-            try s.check(!flows.isAwaitingApproval(check, in: slug), "\(checkTitle) allowed", got: "still waiting")
-            try s.check(s.ui.accessibleButtons("Allow", in: settings).isEmpty, "no Allow left", got: "an Allow")
-            allowed = try requireApproval(of: try line(check, flows: flows), support: support, s: s)
-            try requireFile(folder.appending(path: "\(check).md"), s: s)
+            try requireFile(file, s: s)
         }
-        let approval = try s.found(allowed, "the approval key of \(checkTitle)")
-
-        try await s.step("Click \(checkTitle) to open it") {
-            try s.user.press(try s.ui.accessibleButton(checkTitle, in: settings))
-        } expect: {
-            let field = try s.ui.accessibleButton(after: "Set", in: settings)
-            try s.check(field.reads("None"), "Set: None", got: field.description)
-        }
-
-        try await s.step("Click the Set field") {
-            try s.user.press(try s.ui.accessibleButton(after: "Set", in: settings))
-        } expect: {
-            _ = try s.ui.accessibleButton("New set…", in: settings)
-        }
-
-        try await s.step("Choose \(setName)") {
-            // The list holds None, the flow's sets and New set…; the set row above reads Review too.
-            let choices = s.ui.accessibleButtons(setName, in: settings)
-            try s.user.press(try s.found(choices.last, "\(setName) in the list"))
-        } expect: {
-            let moved = try line(check, flows: flows)
-            try ScenarioCheckFailure.requireEqual(moved.set, setID, "the set of \(checkTitle)")
-            try requireFile(folder.appending(path: "\(setID)/\(check).md"), s: s)
-            try requireNoFile(folder.appending(path: "\(check).md"), s: s)
-            try ScenarioCheckFailure.requireEqual(
-                try requireApproval(of: moved, support: support, s: s),
-                approval,
-                "the approval of the moved line"
-            )
-            try s.check(!flows.isAwaitingApproval(check, in: slug), "\(checkTitle) still allowed", got: "waiting again")
-            try s.check(
-                !s.ui.showsText("changed outside Drakkar · waiting for Allow", in: settings),
-                "nothing waiting for Allow on the page",
-                got: "a line waiting"
-            )
-            // The line being edited stays in sight: its set shows its lines, the line is still open in it.
-            try s.check(
-                !s.ui.accessibleButtons("Collapse", in: settings).isEmpty
-                    && s.ui.accessibleButtons("Expand", in: settings).isEmpty,
-                "\(setName) expanded",
-                got: "collapsed"
-            )
-            let field = try s.ui.accessibleButton(after: "Set", in: settings)
-            try s.check(field.reads(setName), "the open line's Set: \(setName)", got: field.description)
-            _ = try s.ui.accessibleButton("Done", in: settings)
-        }
-
-        try await s.step("Click Done") {
-            try s.user.press(try s.ui.accessibleButton("Done", in: settings))
-        } expect: {
-            try s.check(s.ui.accessibleButtons("Delete", in: settings).isEmpty, "the line closed", got: "still open")
-        }
-        await s.shot("in-set", of: settings)
-
-        try await s.step("Click the ⋯ of \(setName)") {
-            try s.user.press(try s.ui.accessibleButton("More for \(setName)", in: settings))
-        } expect: {
-            _ = try s.ui.accessibleButton("Ungroup", in: settings)
-        }
-
-        try await s.step("Choose Ungroup") {
-            try s.user.press(try s.ui.accessibleButton("Ungroup", in: settings))
-        } expect: {
-            let flow = try strictFlow(flows)
-            try s.check(flow.sets.isEmpty, "no set left", got: flow.sets.map(\.name).joined(separator: ", "))
-            for id in [check, rule] {
-                let ungrouped = try line(id, flows: flows)
-                try s.check(ungrouped.set == nil, "\(id) in no set", got: ungrouped.set ?? "")
-                try requireFile(folder.appending(path: "\(id).md"), s: s)
-            }
-            try requireNoFile(folder.appending(path: setID, directoryHint: .isDirectory), s: s)
-            let manifest = try String(contentsOf: folder.appending(path: "flow.json"), encoding: .utf8)
-            try s.check(!manifest.contains("\"sets\""), "flow.json without sets", got: manifest)
-            try ScenarioCheckFailure.requireEqual(
-                try requireApproval(of: try line(check, flows: flows), support: support, s: s),
-                approval,
-                "the approval of the ungrouped line"
-            )
-            try s.check(!flows.isAwaitingApproval(check, in: slug), "\(checkTitle) still allowed", got: "waiting again")
-            try s.check(!s.ui.showsText("SETS", in: settings), "the group SETS gone", got: "still there")
-        }
-        await s.shot("ungrouped", of: settings)
     }
 
-    /// The flow on disk before Drakkar reads it: the set Review holding a rule in its folder, and a check
-    /// that runs a command at the root, as a user writes them by hand.
+    /// The right-click area of the tree row or tab labelled `label`; the rightmost one, a tab, with
+    /// `rightmost`.
+    private static func rowMenu(
+        _ label: String,
+        in window: NSWindow,
+        s: ScenarioContext,
+        rightmost: Bool = false
+    ) throws(ScenarioCheckFailure) -> FlowRowMenuView {
+        let areas = s.ui.views(in: window).compactMap { $0 as? FlowRowMenuView }.filter { $0.label == label }
+        let area =
+            rightmost
+            ? areas.max { $0.convert($0.bounds, to: nil).minX < $1.convert($1.bounds, to: nil).minX } : areas.first
+        return try s.found(area, "the row “\(label)”")
+    }
+
+    /// The editor of the right side, the largest text view of the page.
+    private static func codeEditor(in window: NSWindow, s: ScenarioContext) throws(ScenarioCheckFailure) -> NSTextView {
+        let editors = s.ui.views(in: window).compactMap { $0 as? NSTextView }
+        let largest = editors.max { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }
+        return try s.found(largest, "the editor")
+    }
+
+    private static let templateText = "## Features\n\n## Fixes\n"
+
+    /// The flow on disk before Drakkar reads it: the set Review holding a rule in its folder, a check
+    /// that runs a command at the root, and a skill folder with a template, as a user writes them by hand.
     private static func writeFlow(in folder: URL) throws {
-        try FileManager.default.createDirectory(
-            at: folder.appending(path: setID, directoryHint: .isDirectory),
-            withIntermediateDirectories: true
-        )
+        for sub in [setID, skill] {
+            try FileManager.default.createDirectory(
+                at: folder.appending(path: sub, directoryHint: .isDirectory),
+                withIntermediateDirectories: true
+            )
+        }
         let manifest = """
-            {"lines": ["\(rule)", "\(check)"], "name": "\(flowName)",
+            {"lines": ["\(rule)", "\(check)", "\(skill)"], "name": "\(flowName)",
              "sets": [{"about": "Checks before claude says done", "enabled": true, "id": "\(setID)", "name": "\(setName)"}]}
 
             """
@@ -220,9 +376,22 @@ enum FlowSetsScenario {
             swift test
 
             """
+        let skillText = """
+            ---
+            kind: skill
+            title: Notes
+            enabled: true
+            when: Writing release notes
+            ---
+
+            Fill the template.
+
+            """
         try Data(manifest.utf8).write(to: folder.appending(path: FlowFile.manifestName))
         try Data(ruleFile.utf8).write(to: folder.appending(path: "\(setID)/\(rule).md"))
         try Data(checkFile.utf8).write(to: folder.appending(path: "\(check).md"))
+        try Data(skillText.utf8).write(to: folder.appending(path: "\(skill)/\(FlowFile.skillFileName)"))
+        try Data(templateText.utf8).write(to: folder.appending(path: "\(skill)/\(skillFile)"))
     }
 
     private static func strictFlow(_ flows: FlowsStore) throws(ScenarioCheckFailure) -> Flow {

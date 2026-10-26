@@ -188,8 +188,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hooks.showFlow = { [weak screens] flow, line in
             screens?.openSettings(page: SettingsPage.flows.rawValue, flow: (flow, line))
         }
-        screens.settingsModel.editFlowWithAgent = { [weak coordinator] agent, name in
-            coordinator?.editFlow(name, with: agent)
+        screens.settingsModel.editFlowWithAgent = { [weak coordinator] agent, target in
+            coordinator?.editFlow(target, with: agent)
         }
         coordinator.welcome = WelcomeWindowController(
             welcome: welcome,
@@ -510,7 +510,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             inventory: environment.inventory(git: git),
             occupancy: SystemWorktreeOccupancy(runner: runner),
             ownStatusLine: environment.ownStatusLine,
-            flowStore: FileFlowStore(folder: folder, watcher: watcher),
+            flowStore: FileFlowStore(folder: folder, watcher: watcher, trash: environment.flowTrash),
             flowPlugins: FlowPluginWriter(folder: folder),
             flowImports: FlowPluginImporter(folder: folder, git: git, claudeHome: environment.claudeHome.root),
             asksFirstWorkspaceSetup: true,

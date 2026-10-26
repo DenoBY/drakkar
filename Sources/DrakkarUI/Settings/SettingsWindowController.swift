@@ -63,8 +63,12 @@ package final class SettingsWindowController: NSWindowController, NSWindowDelega
     }
 
     package func windowWillClose(_ notification: Notification) {
+        // A field or editor of Settings › Flows being typed in saves before the window goes.
+        window?.makeFirstResponder(nil)
         model.openMenu = nil
         model.recording = nil
+        // The Undo notice goes with the window: a removed plugin's copy is let go then.
+        Task { [model] in await model.flowsPage.dismissDeletion(flows: model.app.flows) }
     }
 }
 

@@ -1,0 +1,215 @@
+import AppKit
+import DrakkarCore
+import SwiftUI
+
+/// The editor of Settings › Flows: a file of a line or skill with line numbers and syntax colours,
+/// long lines wrapped, greyed `placeholder` while empty.
+///
+/// It saves its text through `save` as it loses focus and as it goes (another selection or tab, the
+/// page closing), never while typing; the caller gives it an `.id` per file, so a save always
+/// reaches the file it was opened for.
+struct FlowCodeEditor: View {
+    var text: String
+    var language: SyntaxLanguage?
+    var isEditable: Bool
+    var placeholder: String
+    var save: (String) -> Void
+    @State private var isEmpty = false
+    @Environment(\.settingsFonts) private var fonts
+
+    var body: some View {
+        FlowCodeArea(text: text, language: language, isEditable: isEditable, save: save) { isEmpty = $0 }
+            .overlay(alignment: .topLeading) {
+                if isEmpty, !placeholder.isEmpty {
+                    Text(placeholder)
+                        .font(fonts.field)
+                        .foregroundStyle(Theme.Color.textFaint.color)
+                        .lineLimit(1)
+                        .frame(height: FilesMetrics.codeLineHeight)
+                        .padding(.leading, FilesMetrics.codeOrigin)
+                        .allowsHitTesting(false)
+                }
+            }
+    }
+}
+
+/// The AppKit side of ``FlowCodeEditor``.
+private struct FlowCodeArea: NSViewRepresentable {
+    var text: String
+    var language: SyntaxLanguage?
+    var isEditable: Bool
+    var save: (String) -> Void
+    var emptied: (Bool) -> Void
+
+    func makeNSView(context: Context) -> FlowCodeView {
+        let view = FlowCodeView()
+        view.language = language
+        update(view)
+        view.load(text)
+        return view
+    }
+
+    func updateNSView(_ view: FlowCodeView, context: Context) {
+        update(view)
+        view.follow(text)
+    }
+
+    private func update(_ view: FlowCodeView) {
+        view.save = save
+        view.emptied = emptied
+        view.textView.isEditable = isEditable
+        if view.language != language {
+            view.language = language
+            view.recolor()
+        }
+    }
+
+    static func dismantleNSView(_ view: FlowCodeView, coordinator: ()) {
+        view.saveIfChanged()
+    }
+}
+
+/// A code view in a scroll view with the gutter, as the Files editor lays them out.
+private final class FlowCodeView: NSView, NSTextViewDelegate {
+    let textView = CodeTextView.make()
+    var language: SyntaxLanguage?
+    var save: ((String) -> Void)?
+    var emptied: ((Bool) -> Void)?
+    private let scroll = ChromeScrollView()
+    private let gutter: CodeGutter
+    private var coloring = SyntaxColoring()
+    private var lines = LineIndex()
+    private let undo = UndoManager()
+    private var editedRange: NSRange?
+    /// The text last loaded or saved: what the line or file holds as far as the editor knows.
+    private var known = ""
+    /// The text before the last save, which the page may still pass until the store reloads.
+    private var replaced: String?
+    private var wasEmpty: Bool?
+
+    init() {
+        scroll.drawsBackground = true
+        scroll.backgroundColor = Theme.Color.surfaceTerminal.nsColor
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.borderType = .noBorder
+        scroll.documentView = textView
+        gutter = CodeGutter(scrollView: scroll, codeView: textView)
+        scroll.verticalRulerView = gutter
+        scroll.hasVerticalRuler = true
+        scroll.rulersVisible = true
+        super.init(frame: .zero)
+        addSubview(scroll)
+        // Lines wrap at the editor's width: rules and instructions are prose. A wrapped line keeps one
+        // number in the gutter, at its first row.
+        textView.isHorizontallyResizable = false
+        textView.textContainer?.widthTracksTextView = true
+        textView.delegate = self
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    override func layout() {
+        super.layout()
+        scroll.frame = bounds
+        fitCodeView()
+    }
+
+    /// Shows `text` as the file's own, with nothing to undo and the caret at its start.
+    func load(_ text: String) {
+        textView.string = text
+        textView.setSelectedRange(NSRange(location: 0, length: 0))
+        known = text
+        undo.removeAllActions()
+        recolor()
+        textChanged()
+    }
+
+    /// Takes the file's text as the page passes it: a change saved elsewhere or on disk replaces what
+    /// is shown, unless the user typed since the last save — that stays until it is saved.
+    func follow(_ text: String) {
+        guard text != known else { return }
+        if text == replaced { return }
+        replaced = nil
+        guard textView.string == known else { return }
+        load(text)
+    }
+
+    func recolor() {
+        guard let storage = textView.textStorage else { return }
+        coloring.reset(storage, language: language, semantic: [])
+    }
+
+    /// Saves what the user typed since the last save.
+    func saveIfChanged() {
+        let text = textView.string
+        guard textView.isEditable, text != known else { return }
+        replaced = known
+        known = text
+        save?(text)
+    }
+
+    /// Sizes the text view to the visible area's width, its lines wrapping there.
+    private func fitCodeView() {
+        scroll.tile()
+        let content = scroll.contentSize
+        let visible = NSSize(
+            width: max(0, content.width - scroll.contentView.contentInsets.left),
+            height: content.height
+        )
+        textView.minSize = visible
+        let size = NSSize(width: visible.width, height: max(textView.frame.height, visible.height))
+        if textView.frame.size != size { textView.setFrameSize(size) }
+    }
+
+    private func textChanged() {
+        lines.rebuild(textView.string)
+        gutter.lines = lines
+        let isEmpty = textView.string.isEmpty
+        if isEmpty != wasEmpty, let emptied {
+            wasEmpty = isEmpty
+            // Not during SwiftUI's update of the view, which loads the text.
+            Task { emptied(isEmpty) }
+        }
+        needsLayout = true
+    }
+
+    // MARK: - Text delegate
+
+    func undoManager(for view: NSTextView) -> UndoManager? {
+        undo
+    }
+
+    func textDidChange(_ notification: Notification) {
+        guard let storage = textView.textStorage else { return }
+        let edited = editedRange.map { NSIntersectionRange($0, NSRange(location: 0, length: storage.length)) }
+        editedRange = nil
+        coloring.apply(to: storage, language: language, semantic: [], edited: edited)
+        textChanged()
+    }
+
+    func textDidEndEditing(_ notification: Notification) {
+        saveIfChanged()
+    }
+
+    func textViewDidChangeSelection(_ notification: Notification) {
+        gutter.needsDisplay = true
+    }
+
+    func textView(
+        _ textView: NSTextView,
+        shouldChangeTextIn affectedCharRange: NSRange,
+        replacementString: String?
+    ) -> Bool {
+        // The text storage's delegate is TextKit 2's content storage, so edits are noted here.
+        let inserted = NSRange(
+            location: affectedCharRange.location,
+            length: (replacementString as NSString?)?.length ?? 0
+        )
+        editedRange = editedRange.map { NSUnionRange($0, inserted) } ?? inserted
+        return true
+    }
+}

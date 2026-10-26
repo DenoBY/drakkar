@@ -198,7 +198,8 @@ package actor FlowPluginImporter: FlowPluginImports {
                 if copy == current { return allowed ? copy : nil }
                 guard let read = try? Self.contents(of: copy) else { return nil }
                 return mayLoad(copy, key: read.needsAllow ? Self.allowKey(of: copy) : nil) ? copy : nil
-            }
+            },
+            currentFolder: current
         )
     }
 
@@ -852,6 +853,32 @@ package actor FlowPluginImporter: FlowPluginImports {
     private static func item(_ folder: URL, _ path: String, fallback: String) -> FlowPluginItem? {
         guard let data = data(folder, path) else { return nil }
         return FlowPluginItem(markdown: String(data: data, encoding: .utf8) ?? "", fallback: fallback)
+    }
+
+    /// The hooks file of a plugin, inside its copy.
+    package static let hooksFile = "hooks/hooks.json"
+
+    /// The path inside the copy `folder` of the skill or command claude knows as `name`, as
+    /// ``contents(of:)`` lists it; `nil` when none has that name.
+    package static func skillFile(named name: String, in folder: URL) -> String? {
+        for entry in entries(folder, "skills")
+        where item(folder, "skills/\(entry)/SKILL.md", fallback: entry)?.name == name {
+            return "skills/\(entry)/SKILL.md"
+        }
+        let command = "commands/\(name).md"
+        return data(folder, command) == nil ? nil : command
+    }
+
+    /// The path inside the copy `folder` of the agent claude knows as `name`; `nil` for none.
+    package static func agentFile(named name: String, in folder: URL) -> String? {
+        entries(folder, "agents").filter { $0.hasSuffix(".md") }
+            .first { item(folder, "agents/\($0)", fallback: String($0.dropLast(3)))?.name == name }
+            .map { "agents/\($0)" }
+    }
+
+    /// The bytes of the file at `path` inside the copy `folder`; `nil` when there is none.
+    package static func file(_ path: String, in folder: URL) -> Data? {
+        data(folder, path)
     }
 
     /// The home folder without a trailing slash, for `~` in a source's text.

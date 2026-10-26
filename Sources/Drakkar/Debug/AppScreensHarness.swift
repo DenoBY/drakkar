@@ -14,17 +14,19 @@ import os
 /// settings-<page> (general, appearance, terminal,
 /// agents, git, languages, keymap), settings-select, settings-recording, settings-search (the query in
 /// `DRAKKAR_HARNESS_QUERY`, `font` without it),
-/// settings-statusline (Agents with the Drakkar status line chosen), settings-flows (Mine, the default),
-/// settings-flows-strict, settings-flows-open (Strict review with Reviewer open), settings-flows-hook
-/// (its PreCompact hook open), settings-flows-skill (its release-notes skill folder open),
-/// settings-flows-command (its Worker's "when it finishes" command open), settings-flows-check (its
-/// plan check before approving a plan open), settings-flows-when (that check's When menu shown),
-/// settings-flows-sets (Strict review with its Swift set expanded), settings-flows-set-open (that set
-/// open, its ⋯ menu shown), settings-flows-plugin (its team-conventions plugin expanded),
-/// settings-flows-unread (that plugin's copy with a broken `plugin.json`),
-/// settings-flows-add (the + Add menu), settings-flows-projects (Projects…),
-/// settings-flows-claude (after ✻ Edit with claude), settings-flows-import (the Import menu),
-/// settings-flows-delete, -delete-set, -rename, -git, -allow (the Flows dialogs over Strict review),
+/// settings-statusline (Agents with the Drakkar status line chosen), settings-flows (Mine, the default);
+/// over Strict review: settings-flows-skill (its release-notes skill, SKILL.md open), -skill-file (its
+/// scripts/collect.sh open), -role (Worker), -command (Worker's "when it finishes"), -finish (the
+/// Reviewer's check before finishing), -check (swift test, waiting for Allow), -check-tool (the plan
+/// check before approval), -when (that check's When menu), -hook (PreCompact), -sets (the Swift set),
+/// -set-off (that set off, a line of it selected), -plugin (team-conventions), -plugin-allow (its update
+/// waiting for Allow, expanded), -plugin-item (its commits skill), -unread (its copy with a broken
+/// `plugin.json`), -menu (the flow menu), -add (+ Add with a line of the set selected), -projects
+/// (Projects…), -history (History, no earlier versions), -line-menu, -set-menu, -file-menu (the
+/// right-click menus of the plan check, the Swift set and the collect.sh tab), -undo (after
+/// collect.sh was deleted), -claude (Mine after ✻ Edit with claude); settings-flows-delete,
+/// -delete-set, -rename, -git, -allow (the Flows dialogs over Strict review). A file deleted goes to
+/// a Trash inside the harness's folder.
 /// settings-installing (Languages after Install in terminal on Java, with a `lsp.json` that changes
 /// Ruby's command). settings-git opens throwaway repositories named like `~/Projects` ones; nothing of the
 /// real support folder or projects is read or written.
@@ -67,7 +69,11 @@ final class AppScreensHarness {
                 writeHookSettings: { _ in HookFiles(settings: URL(filePath: "/dev/null")) },
                 inventory: homes.inventory(git: git),
                 ownStatusLine: homes.ownStatusLine,
-                flowStore: FileFlowStore(folder: folder, watcher: watcher),
+                flowStore: FileFlowStore(
+                    folder: folder,
+                    watcher: watcher,
+                    trash: FileFlowStore.trash(into: url.appending(path: "Trash", directoryHint: .isDirectory))
+                ),
                 flowImports: FlowPluginImporter(folder: folder, git: git, claudeHome: homes.claude.root)
             )
         )
@@ -99,6 +105,14 @@ final class AppScreensHarness {
 
     private var flowsFolder: URL { folder.file(FileFlowStore.folderName) }
 
+    private var pluginCopy: FlowsHarnessFixture.PluginCopy {
+        switch state {
+        case "settings-flows-unread": .broken
+        case "settings-flows-plugin-allow": .updated
+        default: .allowed
+        }
+    }
+
     func shown() -> Self {
         writeFixture()
         Task { await build() }
@@ -108,11 +122,13 @@ final class AppScreensHarness {
     private func writeFixture() {
         let manager = FileManager.default
         try? manager.createDirectory(at: folder.url, withIntermediateDirectories: true)
+        // The run's Interface font size, so the Settings text, which follows the setting, matches the rest.
+        let size = #""interfaceFontSize":\#(InterfaceScale.fontSize(InterfaceScale.baseFontSize))"#
         let settings = Data(
             (state == "settings-statusline"
-                ? #"{"onStart":"welcome","claudeStatusLine":"drakkar"}"#
+                ? #"{"onStart":"welcome","claudeStatusLine":"drakkar",\#(size)}"#
                 : state.hasPrefix("settings-flows")
-                    ? #"{"onStart":"welcome","defaultFlow":"mine"}"# : #"{"onStart":"welcome"}"#).utf8
+                    ? #"{"onStart":"welcome","defaultFlow":"mine",\#(size)}"# : #"{"onStart":"welcome",\#(size)}"#).utf8
         )
         if state == "settings-statusline" {
             // The user's own statusLine, so Mine can be picked.
@@ -121,7 +137,7 @@ final class AppScreensHarness {
             manager.createFile(atPath: homes.claude.settingsFile.path(percentEncoded: false), contents: Data(own.utf8))
         }
         if state.hasPrefix("settings-flows") {
-            FlowsHarnessFixture.write(into: flowsFolder, brokenPlugin: state == "settings-flows-unread")
+            FlowsHarnessFixture.write(into: flowsFolder, plugin: pluginCopy)
         }
         manager.createFile(atPath: folder.file("settings.json").path(percentEncoded: false), contents: settings)
         guard !state.hasPrefix("firstrun") else { return }
@@ -216,7 +232,10 @@ final class AppScreensHarness {
             }
         }
         if state.hasPrefix("settings-flows") {
-            await FlowsHarnessFixture.settle(store, projects: projects)
+            await FlowsHarnessFixture.settle(store, projects: projects, plugin: pluginCopy)
+        }
+        if state == "settings-flows-set-off" {
+            await turnSwiftOff()
         }
         if state == "settings-flows-claude" {
             screens.settingsModel.flowsPage.agentOpened = FlowsPageState.AgentTab(
@@ -317,43 +336,101 @@ final class AppScreensHarness {
         for notice in notices.reversed() { notice.show(in: window, lifetime: .seconds(3600)) }
     }
 
+    /// The Swift set of Strict review off, and its swift format line too.
+    private func turnSwiftOff() async {
+        let flows = store.flows
+        guard var set = flows.flow("strict-review")?.set("swift"),
+            var format = flows.flow("strict-review")?.line("format")
+        else { return }
+        set.enabled = false
+        format.enabled = false
+        try? await flows.saveSet(set, in: "strict-review")
+        try? await flows.saveLine(format, in: "strict-review", approvedByUser: true)
+    }
+
+    /// What a state of Settings › Flows selects in Strict review, the file open and the menu shown.
+    private struct FlowsShot {
+        var selection: FlowSelection
+        var tab: String?
+        /// A menu by its `SettingsModel.openMenu` id.
+        var menu: String?
+        /// The row or tab whose right-click menu shows, by its accessibility label.
+        var rowMenu: String?
+    }
+
+    private static let flowsShots: [String: FlowsShot] = [
+        "settings-flows-skill": FlowsShot(selection: .line("release-notes")),
+        "settings-flows-skill-file": FlowsShot(selection: .line("release-notes"), tab: "scripts/collect.sh"),
+        "settings-flows-role": FlowsShot(selection: .line("worker")),
+        "settings-flows-command": FlowsShot(selection: .line("worker-done")),
+        "settings-flows-finish": FlowsShot(selection: .line("review")),
+        "settings-flows-check": FlowsShot(selection: .line("tests")),
+        "settings-flows-check-tool": FlowsShot(selection: .line("plan-gate")),
+        "settings-flows-when": FlowsShot(selection: .line("plan-gate"), menu: "flows.select.when"),
+        "settings-flows-hook": FlowsShot(selection: .line("precompact")),
+        "settings-flows-sets": FlowsShot(selection: .set("swift")),
+        "settings-flows-set-off": FlowsShot(selection: .line("swift")),
+        "settings-flows-plugin": FlowsShot(selection: .plugin("team")),
+        "settings-flows-plugin-allow": FlowsShot(selection: .plugin("team")),
+        "settings-flows-plugin-item": FlowsShot(selection: .pluginItem(plugin: "team", item: "skill:commits")),
+        "settings-flows-unread": FlowsShot(selection: .plugin("team")),
+        "settings-flows-menu": FlowsShot(selection: .line("release-notes"), menu: "flows.flow"),
+        "settings-flows-add": FlowsShot(selection: .line("swift"), menu: "flows.add"),
+        "settings-flows-projects": FlowsShot(selection: .line("release-notes"), menu: "flows.projects"),
+        "settings-flows-history": FlowsShot(selection: .line("release-notes"), menu: "flows.history"),
+        "settings-flows-line-menu": FlowsShot(
+            selection: .line("plan-gate"),
+            rowMenu: "Menu for Plan check before approval"
+        ),
+        "settings-flows-set-menu": FlowsShot(selection: .set("swift"), rowMenu: "Menu for Swift"),
+        "settings-flows-file-menu": FlowsShot(
+            selection: .file(line: "release-notes", path: "scripts/collect.sh"),
+            rowMenu: "Menu for scripts/collect.sh"
+        ),
+        "settings-flows-undo": FlowsShot(selection: .file(line: "release-notes", path: "scripts/collect.sh")),
+    ]
+
     /// Settings › Flows in the state named, the flows of ``FlowsHarnessFixture``.
     private func showFlowsSettings() {
         let model = screens.settingsModel
+        let page = model.flowsPage
         screens.openSettings(page: "flows")
-        switch state {
-        case "settings-flows-strict", "settings-flows-open", "settings-flows-hook", "settings-flows-skill",
-            "settings-flows-command", "settings-flows-check", "settings-flows-when":
-            model.flowsPage.flow = "strict-review"
-            let opened = [
-                "settings-flows-open": "reviewer", "settings-flows-hook": "precompact",
-                "settings-flows-command": "worker-done", "settings-flows-check": "plan-gate",
-                "settings-flows-when": "plan-gate",
-            ]
-            if let line = opened[state] ?? (state == "settings-flows-skill" ? "release-notes" : nil) {
-                model.flowsPage.open(line)
-            }
-            if state == "settings-flows-when" {
-                model.openMenu = "flows.select.When"
-            }
-        case "settings-flows-sets", "settings-flows-set-open", "settings-flows-plugin", "settings-flows-unread":
-            model.flowsPage.flow = "strict-review"
-            if state == "settings-flows-plugin" {
-                model.flowsPage.togglePlugin("team", in: "strict-review")
-            } else {
-                model.flowsPage.expand("swift", in: "strict-review")
-            }
-            if state == "settings-flows-set-open" {
-                model.flowsPage.openSet("swift", in: "strict-review")
-                model.openMenu = "flows.block.swift"
-            }
-        case "settings-flows-add", "settings-flows-import":
-            model.openMenu = state == "settings-flows-add" ? "flows.add" : "flows.import"
-        case "settings-flows-projects":
-            model.openMenu = "flows.projects"
-        default:
+        guard let shot = Self.flowsShots[state] else {
             showFlowsDialog()
+            return
         }
+        if state == "settings-flows-plugin-allow" {
+            // Shown from one of its entries, the plugin stays expanded once it is selected.
+            page.show(.pluginItem(plugin: "team", item: "skill:commits"), in: "strict-review")
+        }
+        page.show(shot.selection, in: "strict-review")
+        if let tab = shot.tab { page.selectTab(tab) }
+        model.openMenu = shot.menu
+        if let label = shot.rowMenu { Task { await showRowMenu(label) } }
+        if state == "settings-flows-undo" {
+            Task { [store] in
+                try? await page.delete(shot.selection, in: "strict-review", flows: store.flows)
+            }
+        }
+    }
+
+    /// Opens the right-click menu of the row or tab labelled `label`, the rightmost of them, once the
+    /// page shows it: the menu opens as VoiceOver's Show Menu opens it.
+    private func showRowMenu(_ label: String) async {
+        for _ in 0..<50 {
+            try? await Task.sleep(for: .milliseconds(100))
+            let views = NSApp.windows.flatMap { Self.rowMenus(in: $0.contentView, label: label) }
+            let rightmost = views.max {
+                $0.convert($0.bounds, to: nil).minX < $1.convert($1.bounds, to: nil).minX
+            }
+            if let rightmost, rightmost.accessibilityPerformShowMenu() { return }
+        }
+    }
+
+    private static func rowMenus(in view: NSView?, label: String) -> [FlowRowMenuView] {
+        guard let view else { return [] }
+        let own = (view as? FlowRowMenuView).map { $0.label == label ? [$0] : [] } ?? []
+        return own + view.subviews.flatMap { rowMenus(in: $0, label: label) }
     }
 
     /// A Flows dialog over Strict review, for the dialog states.
@@ -361,7 +438,7 @@ final class AppScreensHarness {
         let dialogs = ["delete", "delete-set", "rename", "git", "allow"].map { "settings-flows-" + $0 }
         guard dialogs.contains(state) else { return }
         let model = screens.settingsModel
-        model.flowsPage.flow = "strict-review"
+        model.flowsPage.show(.line("release-notes"), in: "strict-review")
         switch state {
         case "settings-flows-delete":
             model.flowsPage.deletingFlow = "strict-review"
