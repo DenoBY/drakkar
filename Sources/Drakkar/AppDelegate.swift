@@ -181,9 +181,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             path: FileFlowStore.folderName,
             directoryHint: .isDirectory
         )
-        screens.settingsModel.openWorkspaceSettings = { [weak coordinator] project in
-            coordinator?.openWorkspaceSettings(for: project)
-        }
         hooks.openSettings = { [weak screens] page in screens?.openSettings(page: page) }
         hooks.showFlow = { [weak screens] flow, line in
             screens?.openSettings(page: SettingsPage.flows.rawValue, flow: (flow, line))

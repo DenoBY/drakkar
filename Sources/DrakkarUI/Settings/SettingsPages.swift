@@ -586,10 +586,6 @@ struct SettingsPageView: View {
                     value: settings.agentsCanCreateWorkspaces
                 ) { $0.agentsCanCreateWorkspaces = $1 }
             }
-            SettingsGroup(title: "PROJECTS") {
-                ProjectWorkspaceList(model: model, highlighted: lit(.projects))
-                    .id(SettingsKey.projects.rawValue)
-            }
             SettingsGroup(title: "GIT") {
                 switchRow(
                     .fetch,

@@ -82,8 +82,6 @@ package final class SettingsModel {
     @ObservationIgnored package var installInTerminal: ((String) -> String?)?
     /// Brings the pane of the last Install in terminal to the front.
     @ObservationIgnored package var showInstallPane: (() -> Void)?
-    /// Opens the Workspace settings of a project over its window, from the PROJECTS list.
-    @ObservationIgnored package var openWorkspaceSettings: ((ProjectStore) -> Void)?
     /// Edit with the agent: opens a tab of the agent about a flow, or a line or set of it, in the
     /// frontmost project window and returns that project's name and the tab; `nil` when no project
     /// is open.

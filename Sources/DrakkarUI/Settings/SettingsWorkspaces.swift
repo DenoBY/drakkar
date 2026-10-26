@@ -13,9 +13,6 @@ enum WorkspacesSettingsMetrics {
     static let chipsWidth = Scale.length(560)
     static let chipClose: CGFloat = 11
     static let addWidth = Scale.length(120)
-    static let rowHeight = Scale.length(32)
-    static let rowNameWidth = Scale.length(140)
-    static let rowsWidth = Scale.length(760)
     static let rowIcon: CGFloat = 13
 }
 
@@ -105,83 +102,6 @@ struct BranchTypesField: View {
         let index = result.firstIndex(of: target) ?? result.endIndex
         result.insert(moved, at: index)
         return result
-    }
-}
-
-/// The PROJECTS list: where each open project's workspace settings come from, and the way to them.
-struct ProjectWorkspaceList: View {
-    var model: SettingsModel
-    var highlighted: Bool
-    @Environment(\.settingsFonts) private var fonts
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.Space.s12) {
-            let projects = model.app.projects
-            if projects.isEmpty {
-                Text("Open a project to set up its workspaces.")
-                    .font(fonts.small)
-                    .foregroundStyle(Theme.Color.textMuted.color)
-            } else {
-                VStack(spacing: DesignTokens.Space.s6) {
-                    ForEach(projects, id: \.id) { project in
-                        row(project)
-                    }
-                }
-                .frame(maxWidth: WorkspacesSettingsMetrics.rowsWidth)
-            }
-            Text(
-                "Setup, teardown and the files to copy belong to a project. Also in each project’s menu and "
-                    + "under New workspace ▾."
-            )
-            .font(fonts.small)
-            .foregroundStyle(Theme.Color.textMuted.color)
-            .background(highlighted ? Theme.Color.searchMatch.color : Color.clear)
-        }
-    }
-
-    private func row(_ project: ProjectStore) -> some View {
-        let source = Self.source(of: project.workspaceSettings())
-        return HStack(spacing: DesignTokens.Space.s12) {
-            HStack(spacing: DesignTokens.Space.s8) {
-                SettingsIcon(data: Icon.folder.pathData)
-                    .icon(size: WorkspacesSettingsMetrics.rowIcon, color: Theme.Color.textMuted.color)
-                Text(project.project.name)
-                    .font(fonts.body)
-                    .foregroundStyle(Theme.Color.textPrimary.color)
-                    .lineLimit(1)
-            }
-            .frame(width: WorkspacesSettingsMetrics.rowNameWidth, alignment: .leading)
-            Text(source.text)
-                .font(fonts.monoSmall)
-                .foregroundStyle(source.color.color)
-                .lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Button {
-                model.openWorkspaceSettings?(project)
-            } label: {
-                Text("Workspace settings…").font(fonts.small).foregroundStyle(Theme.Color.accentText.color)
-            }
-            .settingsButtonStyle()
-        }
-        .padding(.horizontal, DesignTokens.Space.s10)
-        .frame(height: WorkspacesSettingsMetrics.rowHeight)
-        .background(
-            RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).fill(Theme.Color.surfaceTerminal.color)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).strokeBorder(Theme.Color.borderDivider.color)
-        )
-    }
-
-    /// Where the settings are stored, as Stored in of Workspace settings names it: `Project`, `This Mac`,
-    /// or `nothing set`.
-    static func source(of settings: WorkspaceSettingsSnapshot) -> (text: String, color: RGBA) {
-        if settings.source == .repoFile { return ("Project", Theme.Color.textBody) }
-        let isEmpty =
-            settings.setup == nil && settings.fullSetup == nil && settings.teardown == nil
-            && !settings.copyFromRepository
-            && settings.copy == WorkspaceConfig.defaultCopy
-        return isEmpty ? ("nothing set", Theme.Color.textMuted) : ("This Mac", Theme.Color.textBody)
     }
 }
 

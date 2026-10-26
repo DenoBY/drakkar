@@ -40,7 +40,7 @@ enum SettingsKey: String, CaseIterable {
     case shell, scrollback, cursor, option, copy
     case claude, statusLine, statusLineShow, notifyWait, notifyDone, dock
     case flowList, flowProjects, flowLines
-    case worktrees, branchTypes, deleteBranch, agentWorkspaces, projects, fetch, review
+    case worktrees, branchTypes, deleteBranch, agentWorkspaces, fetch, review
     case languageServers
     case layout
 
@@ -204,17 +204,6 @@ enum SettingsKey: String, CaseIterable {
                 "Agents",
                 "Agents can create workspaces",
                 words: ["Drakkar tools", "MCP", "subagents", "parallel"]
-            )
-        case .projects:
-            row(
-                .git,
-                "PROJECTS",
-                "Workspace settings",
-                words: [
-                    "Setup", "Full setup", "Teardown", "Copy into new workspaces", WorkspaceConfig.relativePath,
-                    "ports", "$PORT",
-                    "environment", "script",
-                ]
             )
         case .fetch:
             row(.git, "GIT", "Fetch", "Fetch from remotes", words: ["remote", "origin", "pull", "sync"])
