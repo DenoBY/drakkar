@@ -298,11 +298,20 @@ struct FlowPluginItemPane: View {
                 Spacer(minLength: 0)
             }
         }
-        .task(id: entry) {
-            guard let folder = plugin?.currentFolder ?? plugin?.loadedFolder else { return }
+        // Read again after Update too, which gives the plugin a new copy.
+        .task(id: FileSource(entry: entry, folder: folder)) {
+            guard let folder else { return }
             file = await FlowsPage.file(of: entry, in: folder)
         }
     }
+
+    /// Where the entry's file is read from.
+    private struct FileSource: Equatable {
+        var entry: FlowPluginEntry
+        var folder: URL?
+    }
+
+    private var folder: URL? { plugin?.currentFolder ?? plugin?.loadedFolder }
 
     private var kindLabel: String {
         switch entry.kind {

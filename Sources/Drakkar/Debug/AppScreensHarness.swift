@@ -122,11 +122,13 @@ final class AppScreensHarness {
     private func writeFixture() {
         let manager = FileManager.default
         try? manager.createDirectory(at: folder.url, withIntermediateDirectories: true)
+        // The run's Interface font size, so the Settings text, which follows the setting, matches the rest.
+        let size = #""interfaceFontSize":\#(InterfaceScale.fontSize(InterfaceScale.baseFontSize))"#
         let settings = Data(
             (state == "settings-statusline"
-                ? #"{"onStart":"welcome","claudeStatusLine":"drakkar"}"#
+                ? #"{"onStart":"welcome","claudeStatusLine":"drakkar",\#(size)}"#
                 : state.hasPrefix("settings-flows")
-                    ? #"{"onStart":"welcome","defaultFlow":"mine"}"# : #"{"onStart":"welcome"}"#).utf8
+                    ? #"{"onStart":"welcome","defaultFlow":"mine",\#(size)}"# : #"{"onStart":"welcome",\#(size)}"#).utf8
         )
         if state == "settings-statusline" {
             // The user's own statusLine, so Mine can be picked.

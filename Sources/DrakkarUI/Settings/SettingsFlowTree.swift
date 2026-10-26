@@ -99,7 +99,7 @@ struct FlowTreeView: View {
             HStack(spacing: DesignTokens.Space.s6) {
                 SettingsIcon(data: Icon.plus.pathData)
                     .icon(
-                        size: DesignTokens.Space.s12,
+                        size: FlowsSettingsMetrics.smallIcon,
                         color: Theme.Color.textBody.color,
                         lineWidth: Icon.plus.strokeWidth
                     )

@@ -173,7 +173,11 @@ struct FlowAllowBox: View {
     var body: some View {
         HStack(alignment: .top, spacing: DesignTokens.Space.s12) {
             VStack(alignment: .leading, spacing: FlowsSettingsMetrics.allowGap) {
-                Text(head).font(fonts.small).foregroundStyle(Theme.Color.statusWaiting.color)
+                Text(head)
+                    .font(fonts.small)
+                    .foregroundStyle(Theme.Color.statusWaiting.color)
+                    // Wraps above the editor too, which takes all the height it is given.
+                    .fixedSize(horizontal: false, vertical: true)
                 Text(runs)
                     .font(fonts.mono)
                     .foregroundStyle(Theme.Color.textPrimary.color)
@@ -590,7 +594,7 @@ private struct FlowFileTabs: View {
         } label: {
             SettingsIcon(data: Icon.plus.pathData)
                 .icon(
-                    size: DesignTokens.Space.s12,
+                    size: FlowsSettingsMetrics.smallIcon,
                     color: Theme.Color.textMuted.color,
                     lineWidth: Icon.plus.strokeWidth
                 )
@@ -647,7 +651,7 @@ private struct FlowFileTabs: View {
         HStack(spacing: DesignTokens.Space.s8) {
             SettingsIcon(data: Icon.terminal.pathData)
                 .icon(
-                    size: DesignTokens.Space.s12,
+                    size: FlowsSettingsMetrics.smallIcon,
                     color: Theme.Color.textMuted.color,
                     lineWidth: Icon.terminal.strokeWidth
                 )

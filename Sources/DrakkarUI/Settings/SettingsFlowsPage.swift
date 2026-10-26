@@ -76,7 +76,7 @@ struct SettingsFlowsPage: View {
         }
         .onAppear(perform: selectFirstIfNone)
         .onChange(of: ui.shownFlow?.slug) { _, _ in selectFirstIfNone() }
-        .onDisappear { ui.dismissDeletion() }
+        .onDisappear { ui.dismissDeletion(state.lastDeletion) }
     }
 
     private var isHeadMenuOpen: Bool {
@@ -109,7 +109,7 @@ struct SettingsFlowsPage: View {
 
     @ViewBuilder private var notice: some View {
         if let deletion = state.lastDeletion, deletion.flow == ui.shownFlow?.slug {
-            FlowUndoNotice(deletion: deletion, undo: ui.undoDeletion, close: ui.dismissDeletion)
+            FlowUndoNotice(deletion: deletion, undo: ui.undoDeletion) { ui.dismissDeletion(deletion) }
                 .padding(.trailing, FlowsSettingsMetrics.noticeRight)
                 // 42 from the window's bottom, the status bar under the page included.
                 .padding(.bottom, FlowsSettingsMetrics.noticeBottom - AppChromeMetrics.statusBarHeight)

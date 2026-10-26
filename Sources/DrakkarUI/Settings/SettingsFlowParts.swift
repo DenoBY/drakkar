@@ -15,81 +15,126 @@ import SwiftUI
 /// 30-point +); a 26-point script bar; the Allow box `margin: 0 20px 12px`, `padding: 9px 10px 9px
 /// 12px`; the Undo notice 400 wide, 16 from the right and 42 from the window's bottom.
 enum FlowsSettingsMetrics {
-    static let headInsets = EdgeInsets(top: 16, leading: 28, bottom: 14, trailing: 28)
-    static let flowSelectWidth: CGFloat = 250
-    static let treeInsets = EdgeInsets(top: 6, leading: 8, bottom: 6, trailing: 8)
-    static let rowHeight: CGFloat = 26
-    static let lineRowHeight: CGFloat = 38
-    static let rowLeading: CGFloat = 6
-    static let rowTrailing: CGFloat = 8
-    static let levelStep: CGFloat = 16
+    static let headInsets = EdgeInsets(
+        top: Scale.length(16),
+        leading: Scale.length(28),
+        bottom: Scale.length(14),
+        trailing: Scale.length(28)
+    )
+    static let flowSelectWidth = Scale.length(250)
+    static let treeInsets = EdgeInsets(
+        top: Scale.length(6),
+        leading: Scale.length(8),
+        bottom: Scale.length(6),
+        trailing: Scale.length(8)
+    )
+    static let rowHeight = Scale.length(26)
+    static let lineRowHeight = Scale.length(38)
+    static let rowLeading = Scale.length(6)
+    static let rowTrailing = Scale.length(8)
     static let chevron: CGFloat = 10
-    static let chevronGap: CGFloat = 6
+    static let chevronGap = Scale.length(6)
+    /// A level further in: a child's chevron under its parent's checkbox.
+    static let levelStep: CGFloat = chevron + chevronGap
     static let checkbox: CGFloat = 14
     static let checkTick: CGFloat = 10
     static let checkTickWidth: CGFloat = 3.4
     static let icon: CGFloat = 14
-    static let iconGap: CGFloat = 8
+    /// The + of `+ Add ▾` and of the file tabs, the icon of a menu button and of the script bar.
+    static let smallIcon: CGFloat = 12
+    static let iconGap = Scale.length(8)
     /// The checkbox gap of a plugin's entry, which has none.
     static let noCheckbox: CGFloat = checkbox + iconGap
-    static let roleChildIndent: CGFloat = 38
-    static let fileIndent: CGFloat = 60
-    static let nameGap: CGFloat = 1
-    static let tagInsets = EdgeInsets(top: 0, leading: 5, bottom: 0, trailing: 5)
+    /// A role's finish line: its checkbox under the role's icon.
+    static let roleChildIndent: CGFloat = levelStep + checkbox + iconGap
+    /// A file of a skill folder: its icon under the skill's name.
+    static let fileIndent: CGFloat = roleChildIndent + icon + iconGap
+    static let nameGap = Scale.length(1)
+    static let tagInsets = EdgeInsets(top: 0, leading: Scale.length(5), bottom: 0, trailing: Scale.length(5))
     static let grip: CGFloat = 7
-    static let footerHeight: CGFloat = 42
-    static let footerPadding: CGFloat = 16
-    static let buttonPadding: CGFloat = 10
-    static let deletePadding: CGFloat = 8
-    static let paneHeadInsets = EdgeInsets(top: 14, leading: 20, bottom: 10, trailing: 20)
+    static let footerHeight = Scale.length(42)
+    static let footerPadding = Scale.length(16)
+    static let buttonPadding = Scale.length(10)
+    static let deletePadding = Scale.length(8)
+    static let paneHeadInsets = EdgeInsets(
+        top: Scale.length(14),
+        leading: Scale.length(20),
+        bottom: Scale.length(10),
+        trailing: Scale.length(20)
+    )
     static let kindIcon: CGFloat = 16
-    static let aboutTop: CGFloat = 3
+    static let aboutTop = Scale.length(3)
     /// The text of a field edited in place stands this far into its hover and focus box.
-    static let inlineInset: CGFloat = 4
-    static let labelWidth: CGFloat = 74
-    static let propRowGap: CGFloat = 8
-    static let propColumnGap: CGFloat = 12
-    static let propsInsets = EdgeInsets(top: 2, leading: 20, bottom: 14, trailing: 20)
-    static let captionSize: Double = 11.5
-    static let controlGap: CGFloat = 8
-    static let whenWidth: CGFloat = 150
-    static let timingWidth: CGFloat = 136
-    static let selectWidth: CGFloat = 170
-    static let setWidth: CGFloat = 190
-    static let choiceListWidth: CGFloat = 300
-    static let toolsMinWidth: CGFloat = 120
-    static let limitWidth: CGFloat = 56
-    static let boxInsets = EdgeInsets(top: 4, leading: 9, bottom: 4, trailing: 9)
-    static let tabsHeight: CGFloat = 32
-    static let tabPadding: CGFloat = 12
-    static let tabGap: CGFloat = 6
-    static let tabMaxWidth: CGFloat = 240
+    static let inlineInset = Scale.length(4)
+    static let labelWidth = Scale.length(74)
+    static let propRowGap = Scale.length(8)
+    static let propColumnGap = Scale.length(12)
+    static let propsInsets = EdgeInsets(
+        top: Scale.length(2),
+        leading: Scale.length(20),
+        bottom: Scale.length(14),
+        trailing: Scale.length(20)
+    )
+    static let captionSize = Scale.font(11.5)
+    static let controlGap = Scale.length(8)
+    static let whenWidth = Scale.length(150)
+    static let timingWidth = Scale.length(136)
+    static let selectWidth = Scale.length(170)
+    static let setWidth = Scale.length(190)
+    static let choiceListWidth = Scale.length(300)
+    static let toolsMinWidth = Scale.length(120)
+    static let limitWidth = Scale.length(56)
+    static let boxInsets = EdgeInsets(
+        top: Scale.length(4),
+        leading: Scale.length(9),
+        bottom: Scale.length(4),
+        trailing: Scale.length(9)
+    )
+    static let tabsHeight = Scale.length(32)
+    static let tabPadding = Scale.length(12)
+    static let tabGap = Scale.length(6)
+    static let tabMaxWidth = Scale.length(240)
     static let tabAccent: CGFloat = 2
-    static let tabAddWidth: CGFloat = 30
-    static let tabNameMinWidth: CGFloat = 70
+    static let tabAddWidth = Scale.length(30)
+    static let tabNameMinWidth = Scale.length(70)
     static let fileIcon: CGFloat = 16
-    static let scriptBarHeight: CGFloat = 26
-    static let allowMargins = EdgeInsets(top: 0, leading: 20, bottom: 12, trailing: 20)
-    static let allowInsets = EdgeInsets(top: 9, leading: 12, bottom: 9, trailing: 10)
-    static let allowGap: CGFloat = 3
-    static let primaryPadding: CGFloat = 14
-    static let noticeWidth: CGFloat = 400
-    static let noticeInsets = EdgeInsets(top: 10, leading: 14, bottom: 10, trailing: 8)
-    static let noticeRight: CGFloat = 16
-    static let noticeBottom: CGFloat = 42
+    static let scriptBarHeight = Scale.length(26)
+    static let allowMargins = EdgeInsets(
+        top: 0,
+        leading: Scale.length(20),
+        bottom: Scale.length(12),
+        trailing: Scale.length(20)
+    )
+    static let allowInsets = EdgeInsets(
+        top: Scale.length(9),
+        leading: Scale.length(12),
+        bottom: Scale.length(9),
+        trailing: Scale.length(10)
+    )
+    static let allowGap = Scale.length(3)
+    static let primaryPadding = Scale.length(14)
+    static let noticeWidth = Scale.length(400)
+    static let noticeInsets = EdgeInsets(
+        top: Scale.length(10),
+        leading: Scale.length(14),
+        bottom: Scale.length(10),
+        trailing: Scale.length(8)
+    )
+    static let noticeRight = Scale.length(16)
+    static let noticeBottom = Scale.length(42)
     static let noticeDot: CGFloat = 8
     static let noticeClose: CGFloat = 22
     static let noticeIcon: CGFloat = 12
-    static let flowMenuWidth: CGFloat = 300
-    static let importMenuWidth: CGFloat = 330
-    static let projectsWidth: CGFloat = 320
-    static let addMenuWidth: CGFloat = 268
-    static let lineMenuWidth: CGFloat = 220
-    static let setMenuWidth: CGFloat = 260
-    static let fileMenuWidth: CGFloat = 260
-    static let historyWidth: CGFloat = 300
+    static let flowMenuWidth = Scale.length(300)
+    static let importMenuWidth = Scale.length(330)
+    static let projectsWidth = Scale.length(320)
+    static let addMenuWidth = Scale.length(268)
+    static let lineMenuWidth = Scale.length(220)
+    static let setMenuWidth = Scale.length(260)
+    static let fileMenuWidth = Scale.length(260)
+    static let historyWidth = Scale.length(300)
     /// A menu at the pointer keeps this far from the page's edges.
-    static let menuEdge: CGFloat = 8
+    static let menuEdge = Scale.length(8)
 }
 
 /// The menus of Settings › Flows by their ``SettingsModel/openMenu`` id.
@@ -258,7 +303,7 @@ struct FlowMenuButtonLabel: View {
     var body: some View {
         HStack(spacing: DesignTokens.Space.s6) {
             if let icon {
-                SettingsIcon(data: icon).icon(size: DesignTokens.Space.s12, color: Theme.Color.textBody.color)
+                SettingsIcon(data: icon).icon(size: FlowsSettingsMetrics.smallIcon, color: Theme.Color.textBody.color)
             }
             Text(title).font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
             FlowChevronDown()

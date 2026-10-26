@@ -240,9 +240,14 @@ final class FlowsPageUI {
         }
     }
 
-    /// Takes the Undo notice down; a removed plugin then loses its copy when no flow loads it.
-    func dismissDeletion() {
-        Task { [state, flows] in await state.dismissDeletion(flows: flows) }
+    /// Takes down the Undo notice of `deletion` once the writes before it, Undo among them, are done.
+    ///
+    /// A removed plugin then loses its copy when no flow loads it. An offer that came since stays.
+    func dismissDeletion(_ deletion: FlowDeletion?) {
+        saves.run { [state, flows] in
+            guard let deletion, state.lastDeletion == deletion else { return }
+            await state.dismissDeletion(flows: flows)
+        }
     }
 
     // MARK: - Plugins
