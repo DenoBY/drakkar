@@ -230,7 +230,10 @@ struct ReviewSavedNotesTests {
         let harness = ReviewHarness(Self.repository, notes: kept)
         let fixURL = harness.root.appending(path: ".worktrees/fix", directoryHint: .isDirectory)
         let note = LineNote(note: ReviewNote(path: "a.py", line: 2, code: "new", text: "Old"), onRemovedLine: false)
-        kept.keep([PathKey.normalized(fixURL): CopyReviewNotes(notes: [note])], project: PathKey.normalized(harness.root))
+        kept.keep(
+            [PathKey.normalized(fixURL): CopyReviewNotes(notes: [note])],
+            project: PathKey.normalized(harness.root)
+        )
         await harness.store.start(launchDirectory: nil)
         let project = await harness.store.open(harness.root)
         project.forgetEarlierWorkspace(at: fixURL)
@@ -268,7 +271,9 @@ struct ReviewSavedNotesTests {
             state.fileSizes["a.py"] = 3_000_000
         }
         review.reload()
-        #expect(await eventually { review.files.first { $0.path == "a.py" }?.unreadable == .tooLarge(bytes: 3_000_000) })
+        #expect(
+            await eventually { review.files.first { $0.path == "a.py" }?.unreadable == .tooLarge(bytes: 3_000_000) }
+        )
         #expect(review.notes.first?.isOutdated == false)
         withExtendedLifetime(harness) {}
     }

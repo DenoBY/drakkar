@@ -5,17 +5,17 @@ import DrakkarState
 /// Sizes of "Move settings to the project?": script rows 26 tall in a box with 6-point corners, the
 /// Committed select 120×26 beside its note.
 enum MoveToProjectMetrics {
-    static let rowHeight: CGFloat = 26
-    static let rowInset: CGFloat = 10
-    static let iconGap: CGFloat = 6
-    static let selectWidth: CGFloat = 120
-    static let selectHeight: CGFloat = 26
-    static let selectGap: CGFloat = 10
+    static let rowHeight = Scale.length(26)
+    static let rowInset = Scale.length(10)
+    static let iconGap = Scale.length(6)
+    static let selectWidth = Scale.length(120)
+    static let selectHeight = Scale.length(26)
+    static let selectGap = Scale.length(10)
     /// The note starts this much lower than the select, level with its text.
-    static let noteTop: CGFloat = 4
+    static let noteTop = Scale.length(4)
     /// The select row sits this much further from the list than the other parts.
-    static let selectTop: CGFloat = 2
-    static let menuWidth: CGFloat = 200
+    static let selectTop = Scale.length(2)
+    static let menuWidth = Scale.length(200)
 }
 
 /// The body of "Move settings to the project?": the scripts beside `.drakkar/workspace.json`, and
@@ -117,7 +117,7 @@ package final class MoveToProjectBody: FlippedView, DialogBody {
         text.append(
             NSAttributedString(
                 string: WorkspaceConfig.relativePath,
-                attributes: [.font: DesignTokens.Text.code.nsFont, .foregroundColor: Theme.Color.textPrimary.nsColor]
+                attributes: [.font: Typography.monoRow, .foregroundColor: Theme.Color.textPrimary.nsColor]
             )
         )
         text.append(NSAttributedString(string: ". The commands run these scripts beside it:", attributes: body))

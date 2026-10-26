@@ -3,22 +3,22 @@ import DrakkarCore
 
 /// Sizes of the inline rename field: field 24 tall, hint row in mono 11, `gap: 4px`.
 private enum RenameMetrics {
-    static let fieldHeight: CGFloat = 24
-    static let hintHeight: CGFloat = 16
-    static let gap: CGFloat = 4
+    static let fieldHeight = Scale.length(24)
+    static let hintHeight = Scale.length(16)
+    static let gap = Scale.length(4)
 }
 
 private enum EmptyStateMetrics {
     /// `width: 460px; max-width: 100%`, with room around it in narrow areas.
-    static let contentWidth: CGFloat = 460
-    static let sideRoom: CGFloat = 48
+    static let contentWidth = Scale.length(460)
+    static let sideRoom = Scale.length(48)
     /// Gaps under the glyph, title, message and detail: `gap: 8px`, `margin-top: 6px/10px`.
-    static let glyphGap: CGFloat = 14
-    static let titleHeight: CGFloat = 20
-    static let textGap: CGFloat = 8
-    static let detailGap: CGFloat = 18
+    static let glyphGap = Scale.length(14)
+    static let titleHeight = Scale.length(20)
+    static let textGap = Scale.length(8)
+    static let detailGap = Scale.length(18)
     /// Gap between the actions: `gap: 8px 18px`.
-    static let actionGap: CGFloat = 18
+    static let actionGap = Scale.length(18)
 }
 
 /// A name turned into a field in place: ↵ saves, Esc cancels, its text selected on open.
@@ -88,7 +88,8 @@ package final class InlineRenameField: FlippedView {
             x += width + Dims.gap
         }
         if let note {
-            note.frame = NSRect(x: 0, y: 48, width: bounds.width, height: note.fittingHeight(width: bounds.width))
+            let top = Dims.fieldHeight + Dims.gap + Dims.hintHeight + Dims.gap
+            note.frame = NSRect(x: 0, y: top, width: bounds.width, height: note.fittingHeight(width: bounds.width))
         }
     }
 

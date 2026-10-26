@@ -16,13 +16,13 @@ package enum Metrics {
     /// Thickness of the invisible strip that drags a panel's edge; the visible line stays 1 pt.
     package static let resizeHandleThickness: CGFloat = 5
     /// Padding inside the sidebar.
-    package static let sidebarPadding: CGFloat = 12
+    package static let sidebarPadding = Scale.length(12)
     /// Height of the inner tab strip above the panes.
-    package static let tabStripHeight: CGFloat = 36
+    package static let tabStripHeight = Scale.length(36)
     /// Height of a pane header (`✻ claude  path  ● status`).
-    package static let paneHeaderHeight: CGFloat = 26
+    package static let paneHeaderHeight = Scale.length(26)
     /// Height of the status bar at the bottom of the window.
-    package static let statusBarHeight: CGFloat = 26
+    package static let statusBarHeight = Scale.length(26)
     /// Distance of the traffic lights from the left edge of the window.
     package static let trafficLightInset: CGFloat = 16
     /// Gap between the traffic lights.
@@ -31,44 +31,44 @@ package enum Metrics {
     // MARK: - Rows
 
     /// Workspace rows and the YOUR BRANCH row.
-    package static let workspaceRowHeight: CGFloat = 44
+    package static let workspaceRowHeight = Scale.length(44)
     /// Tab rows under YOUR BRANCH.
-    package static let subRowHeight: CGFloat = 26
+    package static let subRowHeight = Scale.length(26)
     /// Mode items at the top of the sidebar and the bottom panel buttons.
-    package static let modeRowHeight: CGFloat = 32
+    package static let modeRowHeight = Scale.length(32)
     /// Rows of a menu.
-    package static let menuRowHeight: CGFloat = 28
+    package static let menuRowHeight = Scale.length(28)
     /// Header row of a menu (`TAB  ✻ fix-reattach`).
-    package static let menuHeaderHeight: CGFloat = 26
+    package static let menuHeaderHeight = Scale.length(26)
     /// Width of the menu of a sidebar row.
-    package static let rowMenuWidth: CGFloat = 240
+    package static let rowMenuWidth = Scale.length(240)
     /// Width of the tab context menu.
-    package static let tabMenuWidth: CGFloat = 230
+    package static let tabMenuWidth = Scale.length(230)
     /// Width of the "+" new tab menu.
-    package static let newTabMenuWidth: CGFloat = 260
+    package static let newTabMenuWidth = Scale.length(260)
     /// Width of a pane header's menu.
-    package static let paneMenuWidth: CGFloat = 260
+    package static let paneMenuWidth = Scale.length(260)
     /// Width of the Move to tab list under a pane header.
-    package static let moveMenuWidth: CGFloat = 280
+    package static let moveMenuWidth = Scale.length(280)
     /// Width of the branch menu in the title bar.
-    package static let branchMenuWidth: CGFloat = 400
+    package static let branchMenuWidth = Scale.length(400)
     /// Width of the ▾ list of a scrolling strip of window or project tabs.
-    package static let allTabsMenuWidth: CGFloat = 280
+    package static let allTabsMenuWidth = Scale.length(280)
     /// Width of the ▾ list of the file tabs in Files.
-    package static let allFilesMenuWidth: CGFloat = 320
+    package static let allFilesMenuWidth = Scale.length(320)
 
     // MARK: - Dialogs and notices
 
     /// Height of a dialog's title row.
-    package static let dialogTitleHeight: CGFloat = 44
+    package static let dialogTitleHeight = Scale.length(44)
     /// Height of buttons in dialog footers.
-    package static let dialogButtonHeight: CGFloat = 30
+    package static let dialogButtonHeight = Scale.length(30)
     /// Width of every in-app notice, so the stack at the bottom right keeps one edge.
-    package static let noticeWidth: CGFloat = 400
+    package static let noticeWidth = Scale.length(400)
     /// Distance of a notice from the window's right edge and from the status bar above which it sits.
-    package static let noticeInset: CGFloat = 16
+    package static let noticeInset = Scale.length(16)
     /// Space between stacked notices.
-    package static let noticeGap: CGFloat = 8
+    package static let noticeGap = Scale.length(8)
     /// How long a notice stays before it fades.
     package static let noticeLifetime: Duration = .seconds(6)
     /// A notice that stays until it is closed, such as "Drakkar lost touch with claude"; a day stands in for that.
@@ -104,18 +104,18 @@ package enum Metrics {
 /// Fonts of the interface between the token sizes, derived from the token styles.
 package enum Typography {
     /// Tab rows, field text and pane text in chrome (12.5 pt).
-    package static var row: NSFont { DesignTokens.Text.body.resized(to: 12.5) }
+    package static var row: NSFont { DesignTokens.Text.body.resized(to: Scale.font(12.5)) }
     /// Workspace names in rows of 12.5 pt, medium.
-    package static var rowStrong: NSFont { DesignTokens.Text.bodyStrong.resized(to: 12.5) }
-    /// Branch names and other mono text in chrome (12.5 pt).
-    package static var monoRow: NSFont { DesignTokens.Text.code.nsFont }
+    package static var rowStrong: NSFont { DesignTokens.Text.bodyStrong.resized(to: Scale.font(12.5)) }
+    /// Branch names and other mono text in chrome (12.5 pt); code itself keeps ``DesignTokens/Text/code``.
+    package static var monoRow: NSFont { DesignTokens.Text.code.scaled(by: InterfaceScale.factor).nsFont }
     /// Primary buttons (12.5 pt, semibold).
-    package static var button: NSFont { DesignTokens.Text.title.resized(to: 12.5) }
+    package static var button: NSFont { DesignTokens.Text.title.resized(to: Scale.font(12.5)) }
     /// Agent glyphs (`✻`, `❯`) next to names.
-    package static var glyph: NSFont { DesignTokens.Text.body.resized(to: 14) }
+    package static var glyph: NSFont { DesignTokens.Text.body.resized(to: Scale.font(14)) }
     /// The large agent glyph above an empty state.
-    package static var bigGlyph: NSFont { DesignTokens.Text.body.resized(to: 26) }
-    /// Mono text of the in-app terminal and code (13 pt).
+    package static var bigGlyph: NSFont { DesignTokens.Text.body.resized(to: Scale.font(26)) }
+    /// Mono text of the in-app terminal and code (13 pt), at its own size.
     package static var mono: NSFont { DesignTokens.Text.terminal.nsFont }
 }
 

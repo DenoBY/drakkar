@@ -5,35 +5,45 @@ import DrakkarState
 /// Sizes of the filters: chips 26 tall with `padding: 0 8px`, × 20,
 /// popovers 270 wide (Paths 280), at most 262 tall, `padding: 6px`, 30 below the chip.
 private enum FilterMetrics {
-    static let chipHeight: CGFloat = 26
-    static let chipPadding: CGFloat = 8
-    static let chipClearPadding: CGFloat = 4
+    static let chipHeight = Scale.length(26)
+    static let chipPadding = Scale.length(8)
+    static let chipClearPadding = Scale.length(4)
     static let clear: CGFloat = 20
     static let clearIcon: CGFloat = 10
-    static let clearRight: CGFloat = 3
+    static let clearRight = Scale.length(3)
     static let chevron: CGFloat = 10
-    static let valueMaxWidth: CGFloat = 150
-    static let popoverWidth: CGFloat = 270
-    static let pathsWidth: CGFloat = 280
-    static let popoverMaxHeight: CGFloat = 262
-    static let popoverPadding: CGFloat = 6
-    static let popoverOffset: CGFloat = 30
-    static let searchRow: CGFloat = 30
-    static let labelRow: CGFloat = 22
-    static let optionRow: CGFloat = 28
-    static let checkRow: CGFloat = 26
-    static let dividerMargin: CGFloat = 4
+    static let valueMaxWidth = Scale.length(150)
+    static let popoverWidth = Scale.length(270)
+    static let pathsWidth = Scale.length(280)
+    static let popoverMaxHeight = Scale.length(262)
+    static let popoverPadding = Scale.length(6)
+    static let popoverOffset = Scale.length(30)
+    static let searchRow = Scale.length(30)
+    static let labelRow = Scale.length(22)
+    static let optionRow = Scale.length(28)
+    static let checkRow = Scale.length(26)
+    static let dividerMargin = Scale.length(4)
     static let icon: CGFloat = 13
     static let checkMark: CGFloat = 14
     /// A nested path row: files 24 in, folders 4.
-    static let folderIndent: CGFloat = 4
-    static let fileIndent: CGFloat = 24
+    static let folderIndent = Scale.length(4)
+    static let fileIndent = Scale.length(24)
     /// The date range: two 76×26 fields, From/To labels above, Apply beside, `padding: 4px 8px 6px 30px`.
-    static let rangeField = NSSize(width: 76, height: 26)
-    static let rangeFont: Double = 11.5
-    static let rangeLabel: CGFloat = 16
-    static let rangeInsets = NSEdgeInsets(top: 4, left: 30, bottom: 6, right: 8)
-    static let hintPadding = NSEdgeInsets(top: 6, left: 8, bottom: 2, right: 8)
+    static let rangeField = Scale.size(width: 76, height: 26)
+    static let rangeFont = Scale.font(11.5)
+    static let rangeLabel = Scale.length(16)
+    static let rangeInsets = NSEdgeInsets(
+        top: Scale.length(4),
+        left: Scale.length(30),
+        bottom: Scale.length(6),
+        right: Scale.length(8)
+    )
+    static let hintPadding = NSEdgeInsets(
+        top: Scale.length(6),
+        left: Scale.length(8),
+        bottom: Scale.length(2),
+        right: Scale.length(8)
+    )
 }
 
 /// One filter of the log: `Branch ▾`, or `Branch: main ×` once set.

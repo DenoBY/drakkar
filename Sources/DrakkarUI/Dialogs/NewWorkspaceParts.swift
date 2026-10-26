@@ -3,53 +3,53 @@ import DrakkarCore
 
 /// Sizes of the New workspace form.
 enum NewWorkspaceMetrics {
-    static let dialogWidth: CGFloat = 600
+    static let dialogWidth = Scale.length(600)
     /// Padding of the form inside the dialog.
-    static let inset: CGFloat = 16
+    static let inset = Scale.length(16)
     /// Gap between the Agent and Based on columns.
-    static let columnGap: CGFloat = 12
+    static let columnGap = Scale.length(12)
     /// Height of a label or hint line.
-    static let line: CGFloat = 16
+    static let line = Scale.length(16)
     /// Gap between a label and its field.
-    static let labelGap: CGFloat = 6
+    static let labelGap = Scale.length(6)
     /// Gap between the groups of the form.
-    static let groupGap: CGFloat = 16
-    static let baseLabelWidth: CGFloat = 200
-    static let branchLabelWidth: CGFloat = 100
-    static let optionalWidth: CGFloat = 120
+    static let groupGap = Scale.length(16)
+    static let baseLabelWidth = Scale.length(200)
+    static let branchLabelWidth = Scale.length(100)
+    static let optionalWidth = Scale.length(120)
     /// The branch row: `[feature ▾] / [name]`.
-    static let typeWidth: CGFloat = 112
-    static let slashGap: CGFloat = 6
+    static let typeWidth = Scale.length(112)
+    static let slashGap = Scale.length(6)
     /// Error dot of a branch that cannot be used, and the text after it.
     static let errorDot: CGFloat = 7
-    static let errorDotTop: CGFloat = 5
-    static let errorTextOffset: CGFloat = 13
-    static let errorLinkGap: CGFloat = 12
+    static let errorDotTop = Scale.length(5)
+    static let errorTextOffset = Scale.length(13)
+    static let errorLinkGap = Scale.length(12)
     /// The preview `⎇ feature/x  ▭ ~/.drakkar/worktrees/…`: gap between the two, and between wrapped lines.
-    static let previewGap: CGFloat = 16
-    static let previewLineGap: CGFloat = 4
+    static let previewGap = Scale.length(16)
+    static let previewLineGap = Scale.length(4)
     /// The Setup, teardown, copy line.
-    static let settingsLine: CGFloat = 18
+    static let settingsLine = Scale.length(18)
     /// The shared database warning under it: gap above, gap between its links.
-    static let warningGap: CGFloat = 10
-    static let warningLinkGap: CGFloat = 14
+    static let warningGap = Scale.length(10)
+    static let warningLinkGap = Scale.length(14)
     static let settingsIcon: CGFloat = 13
-    static let settingsGap: CGFloat = 8
+    static let settingsGap = Scale.length(8)
     /// The space between "project" and its link.
-    static let wordGap: CGFloat = 3
-    static let bottom: CGFloat = 4
-    static let menuMinWidth: CGFloat = 300
-    static let typeMenuWidth: CGFloat = 200
+    static let wordGap = Scale.length(3)
+    static let bottom = Scale.length(4)
+    static let menuMinWidth = Scale.length(300)
+    static let typeMenuWidth = Scale.length(200)
     /// A select: padding, icon, text, chevron.
-    static let selectPadding: CGFloat = 10
+    static let selectPadding = Scale.length(10)
     static let selectIcon: CGFloat = 13
-    static let selectNameX: CGFloat = 31
-    static let selectGap: CGFloat = 8
+    static let selectNameX = selectPadding + selectIcon + selectGap
+    static let selectGap = Scale.length(8)
     static let selectChevron: CGFloat = 10
-    static let selectReserve: CGFloat = 60
+    static let selectReserve = Scale.length(60)
     /// `⎇ feature/login-redirect` under the name.
     static let captionIcon: CGFloat = 12
-    static let captionTextX: CGFloat = 18
+    static let captionTextX = captionIcon + Scale.length(6)
 }
 
 /// A select of the form: `⎇ main  a41c9e2  ▾`, or `feature ▾` without an icon.

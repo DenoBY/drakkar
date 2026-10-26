@@ -5,11 +5,11 @@ import DrakkarState
 /// Sizes of the menu under a row without tabs.
 private enum RowMenuMetrics {
     /// `width: 300px`.
-    static let width: CGFloat = 300
+    static let width = Scale.length(300)
     /// `left: 24px` from the row's left edge.
-    static let inset: CGFloat = 24
+    static let inset = Scale.length(24)
     /// `top: 46px` under a 44-point row.
-    static let gap: CGFloat = 2
+    static let gap = Scale.length(2)
 }
 
 extension WorkspacesSidebar {

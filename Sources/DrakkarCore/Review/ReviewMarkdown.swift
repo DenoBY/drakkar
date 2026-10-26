@@ -55,7 +55,9 @@ package enum ReviewMarkdown {
                 let code = note.code.trimmingCharacters(in: .whitespacesAndNewlines)
                 if let endLine = note.endLine {
                     let range = DiffExcerpt.label(note.line...max(note.line, endLine))
-                    let label = shown.isOutdated ? "\(row(of: shown)) (\(shown.changeWording); the note was on \(range))" : range
+                    let label =
+                        shown.isOutdated
+                        ? "\(row(of: shown)) (\(shown.changeWording); the note was on \(range))" : range
                     lines.append("- **\(label)**")
                     lines += indented(note.block ?? "")
                 } else {

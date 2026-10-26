@@ -54,4 +54,15 @@ package enum PanelLimits {
         let treeWidth = max(120, min(treeWanted, treeWidest))
         return (treeWidth, detailsWidth)
     }
+
+    /// The height of the files of the Git log's selected commit, at the top of the details column.
+    ///
+    /// - Parameters:
+    ///   - share: Share of the column the user dragged the files to, `nil` for the default 40%.
+    ///   - height: Height of the details column.
+    /// - Returns: At least 60, leaving the message below at least 80, which wins in a very short column.
+    package static func gitCommitFiles(share: Double?, height: CGFloat) -> CGFloat {
+        let wanted = height * CGFloat(share ?? 0.4)
+        return max(0, min(max(wanted, 60), height - 80))
+    }
 }

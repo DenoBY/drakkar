@@ -4,13 +4,13 @@ import DrakkarState
 
 /// Sizes of Clean up's confirmation, which removes the clean agent copies.
 private enum CleanCopiesMetrics {
-    static let width: CGFloat = 440
+    static let width = Scale.length(440)
     /// Copies that stay listed by name; more are counted.
     static let listed = 8
     /// The copies' names and counts: mono 12, as the rows of `⑂ N agent worktrees`.
-    static let listFont: Double = 12
+    static let listFont = Scale.font(12)
     /// `gap: 2px` between the lines of the list.
-    static let lineGap: CGFloat = 2
+    static let lineGap = Scale.length(2)
 }
 
 /// `Delete 28 clean agent worktrees?`: what Clean up removes, the copies with work that stay, Cancel

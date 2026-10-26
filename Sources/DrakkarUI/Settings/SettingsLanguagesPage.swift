@@ -5,14 +5,14 @@ import SwiftUI
 
 /// Sizes of the Languages list.
 private enum LanguagesMetrics {
-    static let rowHeight: CGFloat = 44
-    static let rowPadding: CGFloat = 5
-    static let nameWidth: CGFloat = 180
-    static let installHeight: CGFloat = 24
-    static let badgeFont: Double = 11
-    static let badgePadding: CGFloat = 5
+    static let rowHeight = Scale.length(44)
+    static let rowPadding = Scale.length(5)
+    static let nameWidth = Scale.length(180)
+    static let installHeight = Scale.length(24)
+    static let badgeFont = Scale.font(11)
+    static let badgePadding = Scale.length(5)
     /// The note under a row starts under the command: row padding, name column, gap.
-    static let noteIndent: CGFloat = 206
+    static let noteIndent = Scale.length(206)
 }
 
 /// Settings › Languages: every language server and what Drakkar found for it.

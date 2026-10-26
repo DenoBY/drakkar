@@ -5,29 +5,29 @@ import DrakkarState
 /// Sizes of the sidebar rows under YOUR BRANCH and WORKSPACES.
 private enum RowMetrics {
     /// Left padding of a row and the dot's column (`grid-template-columns: 10px …; padding-left: 10px`).
-    static let padding: CGFloat = 10
+    static let padding = Scale.length(10)
     /// Gap between the dot column and the text.
-    static let dotGap: CGFloat = 10
+    static let dotGap = Scale.length(10)
     /// The `+a −d` chip.
-    static let chipHeight: CGFloat = 24
-    static let noteHeight: CGFloat = 16
+    static let chipHeight = Scale.length(24)
+    static let noteHeight = Scale.length(16)
     /// The rename row: padding `6px 10px 8px`, the field pulled left onto the text column.
-    static let renameTop: CGFloat = 6
-    static let renameBottom: CGFloat = 8
-    static let renameDotTop: CGFloat = 8
-    static let renameFieldPull: CGFloat = 7
+    static let renameTop = Scale.length(6)
+    static let renameBottom = Scale.length(8)
+    static let renameDotTop = Scale.length(8)
+    static let renameFieldPull = Scale.length(7)
     /// A child workspace sits one step in: `padding-left: 30px` against 10.
-    static let childIndent: CGFloat = 20
+    static let childIndent = Scale.length(20)
     /// A child that lives only in another project is dimmed (`opacity: .55`).
     static let elsewhereOpacity: CGFloat = 0.55
     /// Its project tag in place of the counts: `height: 20px; padding: 0 6px`.
-    static let tagHeight: CGFloat = 20
-    static let tagPadding: CGFloat = 6
+    static let tagHeight = Scale.length(20)
+    static let tagPadding = Scale.length(6)
     /// A row with links on a third line (a missing workspace): `padding: 4px 0`, the name on an 18-point
     /// line, 2 between the note and the links.
-    static let blockPadding: CGFloat = 4
-    static let nameLine: CGFloat = 18
-    static let linksGap: CGFloat = 2
+    static let blockPadding = Scale.length(4)
+    static let nameLine = Scale.length(18)
+    static let linksGap = Scale.length(2)
     /// The × that stops a running setup, in place of the chip: 22 square, a 12-point icon.
     static let stopButton: CGFloat = 22
     static let stopIcon: CGFloat = 12
@@ -38,22 +38,22 @@ private enum RowMetrics {
 /// Left: a row of level L has a 10-point chevron slot and a 6-point gap (empty without a chevron), the
 /// icon in a 14-point column, a gap of 8, then the name; each level is 16 further in. Right: one status
 /// column 64 wide ending 10 from the edge, the dot at its start and the word after it, counts before it.
-enum SidebarGridMetrics {
+package enum SidebarGridMetrics {
     /// How far each level sits in from the one above.
-    static let levelStep: CGFloat = 16
+    package static let levelStep = Scale.length(16)
     /// Where the chevron slot of level 1 starts: tabs and the group under a workspace or main.
-    static let firstLevel: CGFloat = 14
+    static let firstLevel = Scale.length(14)
     static let chevronSlot: CGFloat = 10
-    static let iconColumn: CGFloat = 14
+    static let iconColumn = Scale.length(14)
     /// Between the icon column and the name.
-    static let nameGap: CGFloat = 8
+    static let nameGap = Scale.length(8)
     /// The status column: `min-width: 64px`, 10 from the row's right edge.
-    static let statusColumn: CGFloat = 64
-    static let rightPadding: CGFloat = 10
+    package static let statusColumn = Scale.length(64)
+    package static let rightPadding = Scale.length(10)
     /// Between the dot and the word.
-    static let dotGap: CGFloat = 6
+    static let dotGap = Scale.length(6)
     /// Between `+N −M` and the dot.
-    static let countsGap: CGFloat = 8
+    static let countsGap = Scale.length(8)
 
     /// Left edge of the chevron slot of a row at `level`, 1 for a tab.
     static func chevronX(level: Int) -> CGFloat {

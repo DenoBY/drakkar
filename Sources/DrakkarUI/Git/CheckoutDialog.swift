@@ -4,21 +4,21 @@ import DrakkarState
 
 /// Sizes of Checkout tag or revision.
 private enum CheckoutMetrics {
-    static let width: CGFloat = 600
+    static let width = Scale.length(600)
     /// The field: `padding: 12px 16px 6px`, 34 tall, search icon 13.
-    static let fieldTop: CGFloat = 12
-    static let fieldBottom: CGFloat = 6
+    static let fieldTop = Scale.length(12)
+    static let fieldBottom = Scale.length(6)
     static let searchIcon: CGFloat = 13
     /// The matches: 336 tall, `padding: 0 10px 6px`; group labels 26, 4 above a later group.
-    static let listHeight: CGFloat = 336
-    static let listSide: CGFloat = 10
-    static let listBottom: CGFloat = 6
-    static let groupRow: CGFloat = 26
-    static let groupGap: CGFloat = 4
+    static let listHeight = Scale.length(336)
+    static let listSide = Scale.length(10)
+    static let listBottom = Scale.length(6)
+    static let groupRow = Scale.length(26)
+    static let groupGap = Scale.length(4)
     static let icon: CGFloat = 13
     /// The note bar: at least 36 tall, `padding: 9px 16px`, 18-point lines.
-    static let noteMinimum: CGFloat = 36
-    static let notePadding: CGFloat = 9
+    static let noteMinimum = Scale.length(36)
+    static let notePadding = Scale.length(9)
 }
 
 /// Checkout tag or revision…: one field, matches grouped by kind, a note on what checkout does.

@@ -21,7 +21,7 @@ struct ReviewFooterFit: Equatable {
     }
 
     /// A label shorter than this says nothing: it goes instead.
-    static let labelMinimum: CGFloat = 64
+    static let labelMinimum = Scale.length(64)
 
     /// Fits the left side into `budget`, the width from the left edge to the right side's first action less a gap.
     ///

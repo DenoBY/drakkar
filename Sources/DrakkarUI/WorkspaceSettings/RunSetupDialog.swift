@@ -4,19 +4,34 @@ import DrakkarState
 
 /// Sizes of "Run this setup?" (560 wide, body `gap: 12px`, label to field 6) and Show output.
 private enum RunSetupMetrics {
-    static let width: CGFloat = 560
-    static let outputWidth: CGFloat = 640
-    static let bodyInsets = NSEdgeInsets(top: 14, left: 16, bottom: 0, right: 16)
-    static let gap: CGFloat = 12
-    static let labelGap: CGFloat = 6
-    static let labelHeight: CGFloat = 18
-    static let fieldInsets = NSEdgeInsets(top: 7, left: 10, bottom: 7, right: 10)
+    static let width = Scale.length(560)
+    static let outputWidth = Scale.length(640)
+    static let bodyInsets = NSEdgeInsets(
+        top: Scale.length(14),
+        left: Scale.length(16),
+        bottom: Scale.length(0),
+        right: Scale.length(16)
+    )
+    static let gap = Scale.length(12)
+    static let labelGap = Scale.length(6)
+    static let labelHeight = Scale.length(18)
+    static let fieldInsets = NSEdgeInsets(
+        top: Scale.length(7),
+        left: Scale.length(10),
+        bottom: Scale.length(7),
+        right: Scale.length(10)
+    )
     /// Show output keeps its text this tall at most and scrolls the rest.
-    static let outputMaxHeight: CGFloat = 360
+    static let outputMaxHeight = Scale.length(360)
     /// The box naming a batch: `padding: 8px 10px`, one line at 12.5 points.
-    static let batchInsets = NSEdgeInsets(top: 8, left: 10, bottom: 8, right: 10)
-    static let batchFontSize: CGFloat = 12.5
-    static let batchRow: CGFloat = 22
+    static let batchInsets = NSEdgeInsets(
+        top: Scale.length(8),
+        left: Scale.length(10),
+        bottom: Scale.length(8),
+        right: Scale.length(10)
+    )
+    static let batchFontSize = Scale.font(12.5)
+    static let batchRow = Scale.length(22)
 }
 
 /// The parts of "Run this setup?" that name the workspaces.

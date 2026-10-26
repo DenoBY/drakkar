@@ -210,7 +210,7 @@ final class WorkspaceSettingsSheet {
     private static var deletedText: NSAttributedString {
         let text = NSMutableAttributedString(
             string: WorkspaceConfig.relativePath,
-            attributes: [.font: DesignTokens.Text.code.nsFont, .foregroundColor: Theme.Color.textPrimary.nsColor]
+            attributes: [.font: Typography.monoRow, .foregroundColor: Theme.Color.textPrimary.nsColor]
         )
         text.append(
             NSAttributedString(

@@ -4,12 +4,12 @@ import DrakkarState
 
 /// Sizes of the confirmations before busy agents stop, in the style of the project close dialog.
 private enum BusyAgentsMetrics {
-    static let width: CGFloat = 460
+    static let width = Scale.length(460)
     /// Places listed by name; more are counted.
     static let listed = 6
     /// A project's caps header above its places, 4 points below the place before it.
-    static let headerHeight: CGFloat = 24
-    static let headerGap: CGFloat = 4
+    static let headerHeight = Scale.length(24)
+    static let headerGap = Scale.length(4)
 }
 
 /// A confirmation before busy agents stop, as on quit or when a project tab closes: a summary, the

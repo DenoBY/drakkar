@@ -59,6 +59,11 @@ extension GitParser {
         ("refs/heads/", .local), ("refs/remotes/", .remote), ("refs/tags/", .tag),
     ]
 
+    /// Arguments to pass to git for the local and remote branches that hold `commit`, read by `branchRefs(_:)`.
+    package static func containingBranchArguments(_ commit: String) -> [String] {
+        [branchRefArguments[0], "--contains=\(commit)", branchRefArguments[1], "refs/heads", "refs/remotes"]
+    }
+
     /// Parses `git for-each-ref` run with `branchRefArguments`.
     ///
     /// - Parameter output: The text git printed.

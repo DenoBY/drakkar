@@ -683,7 +683,10 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
         y += lineHeight
         if showsWarning {
             y += Dims.warningGap
-            set(warningIcon, NSRect(x: inset, y: y + 2, width: Dims.settingsIcon, height: Dims.settingsIcon))
+            set(
+                warningIcon,
+                NSRect(x: inset, y: y + Scale.length(2), width: Dims.settingsIcon, height: Dims.settingsIcon)
+            )
             set(warningText, NSRect(x: textX, y: y, width: max(0, width - inset - textX), height: lineHeight))
             y += lineHeight + Dims.previewLineGap
             let askWidth = warningAsk.intrinsicContentSize.width

@@ -5,9 +5,14 @@ import DrakkarState
 /// Sizes of the Flows dialogs: cards 480 wide, Allow 560; what a plugin runs in a mono block,
 /// `padding: 8px 10px`.
 private enum FlowsDialogMetrics {
-    static let width: CGFloat = 480
-    static let allowWidth: CGFloat = 560
-    static let runsInsets = NSEdgeInsets(top: 8, left: 10, bottom: 8, right: 10)
+    static let width = Scale.length(480)
+    static let allowWidth = Scale.length(560)
+    static let runsInsets = NSEdgeInsets(
+        top: Scale.length(8),
+        left: Scale.length(10),
+        bottom: Scale.length(8),
+        right: Scale.length(10)
+    )
 }
 
 /// Shows the dialogs of Settings › Flows over the Settings window, one at a time, as

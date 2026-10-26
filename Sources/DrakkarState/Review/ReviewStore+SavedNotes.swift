@@ -103,8 +103,9 @@ extension ReviewStore {
         return noted
     }
 
-    /// Reads a file with notes the way a new file is read: sized first, then decoded off the main actor. A
-    /// file that is gone has no lines: its notes are checked against an empty file and marked outdated.
+    /// Reads a file with notes the way a new file is read: sized first, then decoded off the main actor.
+    ///
+    /// A file that is gone has no lines: its notes are checked against an empty file and marked outdated.
     ///
     /// - Returns: Its lines or why it has none; `nil` when it could not be read.
     private func readNotedFile(_ path: String, in folder: URL) async -> NotedRead? {

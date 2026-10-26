@@ -12,6 +12,9 @@ struct Scenario {
     let covers: ScenarioPaths
     /// One sentence for `--list`.
     let summary: String
+    /// The Interface font size the app runs at, `nil` for the default; `Scripts/scenarios.sh` passes
+    /// no `DRAKKAR_*` variable through, so a scenario names its size here.
+    let interfaceFontSize: Double?
     let body: @MainActor (ScenarioContext) async throws -> Void
 
     /// A scenario of `block` that checks `covers` and the file that declares it.
@@ -19,6 +22,7 @@ struct Scenario {
         block: ScenarioBlock,
         covers: ScenarioPaths,
         summary: String,
+        interfaceFontSize: Double? = nil,
         file: String = #filePath,
         body: @escaping @MainActor (ScenarioContext) async throws -> Void
     ) {
@@ -26,6 +30,7 @@ struct Scenario {
         let own = file.range(of: "/Sources/", options: .backwards).map { String(file[$0.lowerBound...].dropFirst()) }
         self.covers = covers.adding(own.map { [$0] } ?? [])
         self.summary = summary
+        self.interfaceFontSize = interfaceFontSize
         self.body = body
     }
 }

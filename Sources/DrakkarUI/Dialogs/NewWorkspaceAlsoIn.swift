@@ -5,9 +5,9 @@ import DrakkarState
 /// Sizes of the Also in row of New workspace.
 enum AlsoInMetrics {
     /// The project select: `width: 182px`.
-    static let projectWidth: CGFloat = 182
-    static let hintWidth: CGFloat = 200
-    static let projectMenuWidth: CGFloat = 260
+    static let projectWidth = Scale.length(182)
+    static let hintWidth = Scale.length(200)
+    static let projectMenuWidth = Scale.length(260)
 }
 
 /// The Also in row of the New workspace form: another open project gets the same workspace, from its

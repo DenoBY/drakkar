@@ -10,6 +10,10 @@ package protocol GitDetails: Sendable {
     /// Returns the full message of a commit: subject, blank line, body.
     func commitMessage(of commit: String, in repository: URL) async throws -> String
 
+    /// Returns the names of the branches that hold `commit`: `HEAD` first when the checked-out commit holds it,
+    /// then local branches (`main`) and remote branches (`origin/main`) in git's order, without a remote's `HEAD`.
+    func branches(containing commit: String, in repository: URL) async throws -> [String]
+
     /// Returns `user.name` from git's config, `nil` when it is not set.
     func userName(in repository: URL) async throws -> String?
 
@@ -51,6 +55,13 @@ extension CLIGitClient: GitDetails {
             in: repository
         ).stdoutText
         return output.trimmingCharacters(in: .newlines)
+    }
+
+    package func branches(containing commit: String, in repository: URL) async throws -> [String] {
+        let listed = try await git(GitParser.containingBranchArguments(commit), in: repository).stdoutText
+        // `merge-base --is-ancestor` exits with 1 when the commit is not in HEAD's history.
+        let head = try await git(["merge-base", "--is-ancestor", commit, "HEAD"], in: repository, accepting: [0, 1])
+        return (head.succeeded ? ["HEAD"] : []) + GitParser.branchRefs(listed).map(\.name)
     }
 
     package func userName(in repository: URL) async throws -> String? {

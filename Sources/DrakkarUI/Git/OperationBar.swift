@@ -8,14 +8,14 @@ import DrakkarState
 ///
 /// A long text wraps and the bar grows; Skip's question is 460 wide.
 private enum OperationMetrics {
-    static let barHeight: CGFloat = 40
-    static let barPadding: CGFloat = 4
-    static let buttonHeight: CGFloat = 26
-    static let gap: CGFloat = 10
-    static let refFont: Double = 12
-    static let questionWidth: CGFloat = 440
-    static let skipQuestionWidth: CGFloat = 460
-    static let questionGap: CGFloat = 10
+    static let barHeight = Scale.length(40)
+    static let barPadding = Scale.length(4)
+    static let buttonHeight = Scale.length(26)
+    static let gap = Scale.length(10)
+    static let refFont = Scale.font(12)
+    static let questionWidth = Scale.length(440)
+    static let skipQuestionWidth = Scale.length(460)
+    static let questionGap = Scale.length(10)
 }
 
 /// The yellow bar of a merge or rebase stopped halfway: what goes on, Abort, Skip (a rebase only) and

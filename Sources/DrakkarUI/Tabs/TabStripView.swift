@@ -6,29 +6,29 @@ import DrakkarState
 /// tab closes the same way.
 private enum StripMetrics {
     /// Split buttons: 32×28.
-    static let splitWidth: CGFloat = 32
-    static let button: CGFloat = 28
+    static let splitWidth = Scale.length(32)
+    static let button = Scale.length(28)
     /// The "+" button: 28×26, 4 points after the last tab.
-    static let newHeight: CGFloat = 26
-    static let newGap: CGFloat = 4
+    static let newHeight = Scale.length(26)
+    static let newGap = Scale.length(4)
     static let icon: CGFloat = 13
     /// After "+" of a strip that scrolls, before the split buttons; the ▾ before it is 26 tall,
     /// as "+".
-    static let overflowTrailing: CGFloat = 2
+    static let overflowTrailing = Scale.length(2)
     /// A tab: `padding: 0 14px`, glyph column 14 points.
-    static let tabPadding: CGFloat = 14
-    static let glyphColumn: CGFloat = 14
+    static let tabPadding = Scale.length(14)
+    static let glyphColumn = Scale.length(14)
     /// The rename field inside a tab.
-    static let renameMinWidth: CGFloat = 180
-    static let renameHeight: CGFloat = 24
-    static let renamePull: CGFloat = 4
-    static let renameRight: CGFloat = 10
+    static let renameMinWidth = Scale.length(180)
+    static let renameHeight = Scale.length(24)
+    static let renamePull = Scale.length(4)
+    static let renameRight = Scale.length(10)
     /// The × of a tab: a 20-point button with a 12-point icon, 6 after the name, 8 from the
     /// right edge (`padding: 0 8px 0 14px; gap: 6px`, as the editor's file tab).
     static let closeButton: CGFloat = 20
     static let closeIcon: CGFloat = 12
-    static let closeGap: CGFloat = 6
-    static let closeRightPadding: CGFloat = 8
+    static let closeGap = Scale.length(6)
+    static let closeRightPadding = Scale.length(8)
     /// How long the other tabs take to slide aside for a dragged one, and the dropped one to settle,
     /// as a browser's tab strip does.
     static let slideDuration: TimeInterval = 0.15

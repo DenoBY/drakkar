@@ -2,6 +2,8 @@ import AppKit
 import DrakkarCore
 
 /// Fonts, colours and sizes of the transcript, from the theme.
+///
+/// The transcript is drawn in the terminal's font, so it keeps the base sizes whatever Interface font size is.
 struct TranscriptStyle {
     let font: NSFont
     let boldFont: NSFont
@@ -16,17 +18,17 @@ struct TranscriptStyle {
     let baseline: CGFloat
 
     /// Width of the gutter column; also the step between text levels. 22 pt.
-    static let gutterWidth = Theme.Space.s20 + Theme.Space.s2
+    static let gutterWidth = Theme.Space.Base.s20 + Theme.Space.Base.s2
     /// Space above a prompt card. 22 pt.
-    static let promptGap = Theme.Space.s20 + Theme.Space.s2
+    static let promptGap = Theme.Space.Base.s20 + Theme.Space.Base.s2
     /// The accent bar on the left edge of the current prompt card.
-    static let currentEdgeWidth = Theme.Space.s2
+    static let currentEdgeWidth = Theme.Space.Base.s2
     /// The scroll bar under a table or code block wider than the view.
-    static let stripBarHeight = Theme.Space.s4
+    static let stripBarHeight = Theme.Space.Base.s4
     /// The narrowest the thumb of that scroll bar gets.
-    static let stripThumbMinWidth = Theme.Space.s24
+    static let stripThumbMinWidth = Theme.Space.Base.s24
     /// How far a press on a fold label moves before it selects text instead of folding.
-    static let dragThreshold = Theme.Space.s4
+    static let dragThreshold = Theme.Space.Base.s4
     /// How often a drag held past the top or bottom of the view scrolls on.
     static let autoscrollInterval: Duration = .milliseconds(50)
 
@@ -38,7 +40,7 @@ struct TranscriptStyle {
         boldFont = fonts.convert(font, toHaveTrait: .boldFontMask)
         italicFont = fonts.convert(font, toHaveTrait: .italicFontMask)
         boldItalicFont = fonts.convert(boldFont, toHaveTrait: .italicFontMask)
-        timeFont = Theme.Text.monoSmall.nsFont
+        timeFont = Theme.Text.Base.monoSmall.nsFont
         diffFoldFont = DiffMetrics().foldFont
         charWidth = font.maximumAdvancement.width
         lineHeight = terminal.lineHeight.rounded()
@@ -58,17 +60,17 @@ struct TranscriptStyle {
             charWidth: charWidth,
             lineHeight: lineHeight,
             gutterWidth: Self.gutterWidth,
-            paddingTop: Theme.Space.s12,
-            paddingLeft: Theme.Space.s24,
-            paddingRight: Theme.Space.s28,
-            paddingBottom: Theme.Space.s24,
-            itemGap: Theme.Space.s10,
+            paddingTop: Theme.Space.Base.s12,
+            paddingLeft: Theme.Space.Base.s24,
+            paddingRight: Theme.Space.Base.s28,
+            paddingBottom: Theme.Space.Base.s24,
+            itemGap: Theme.Space.Base.s10,
             promptGap: Self.promptGap,
-            cardPadding: CGSize(width: Theme.Space.s12, height: Theme.Space.s8),
-            cardMarginBottom: Theme.Space.s8,
-            cardMarkerWidth: charWidth + Theme.Space.s10,
-            cardTimeWidth: ceil(timeWidth) + Theme.Space.s10,
-            stripBarSpace: Theme.Space.s12,
+            cardPadding: CGSize(width: Theme.Space.Base.s12, height: Theme.Space.Base.s8),
+            cardMarginBottom: Theme.Space.Base.s8,
+            cardMarkerWidth: charWidth + Theme.Space.Base.s10,
+            cardTimeWidth: ceil(timeWidth) + Theme.Space.Base.s10,
+            stripBarSpace: Theme.Space.Base.s12,
             diffGutter: gutter,
             diffFoldHeight: diff.foldHeight
         )

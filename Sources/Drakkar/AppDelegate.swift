@@ -72,6 +72,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         if let harness {
+            Self.scaleInterface(fontSize: nil)
             // A harness that did not open quits: the app itself would run on the user's real state.
             guard Harnesses.show(harness, terminalApp: terminalApp) else {
                 NSApp.terminate(nil)
@@ -83,6 +84,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Task {
             // Before any service, terminal or language server starts: children inherit this environment.
             await ShellEnvironment.load()
+            // Before any window or model is built: they read the interface sizes as they are made.
+            Self.scaleInterface(fontSize: await settingsStore.load().interfaceFontSize)
             launch(terminalApp: terminalApp, settingsStore: settingsStore, environment: .user(folder: folder))
         }
     }
@@ -102,13 +105,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Task {
             await ShellEnvironment.load()
             let environment = run.environment
-            let app = launch(
-                terminalApp: terminalApp,
-                settingsStore: FileSettingsStore(folder: environment.folder),
-                environment: environment
-            )
+            let settingsStore = FileSettingsStore(folder: environment.folder)
+            let saved = await settingsStore.load().interfaceFontSize
+            Self.scaleInterface(fontSize: run.scenario.interfaceFontSize ?? saved)
+            let app = launch(terminalApp: terminalApp, settingsStore: settingsStore, environment: environment)
             await run.perform(on: ScenarioApp(delegate: self, launched: app))
         }
+    }
+
+    /// Draws the interface of this run at `fontSize`, or at `DRAKKAR_INTERFACE_FONT_SIZE` in a debug
+    /// build, so harnesses can show any size; a harness without the variable draws at the base size.
+    private static func scaleInterface(fontSize: Double?) {
+        #if DEBUG
+            if let raw = ProcessInfo.processInfo.environment["DRAKKAR_INTERFACE_FONT_SIZE"], let size = Double(raw) {
+                InterfaceScale.set(fontSize: size)
+                return
+            }
+        #endif
+        if let fontSize { InterfaceScale.set(fontSize: fontSize) }
     }
 
     /// Creates the stores and windows and restores the saved projects.
@@ -210,7 +224,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if environment.checksForUpdates { updates.start() }
         }
         hooks.activateApp()
-        return LaunchedApp(store: store, pool: pool, coordinator: coordinator, files: filesProvider)
+        return LaunchedApp(
+            store: store,
+            pool: pool,
+            terminalApp: terminalApp,
+            coordinator: coordinator,
+            files: filesProvider
+        )
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {

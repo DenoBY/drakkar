@@ -5,7 +5,7 @@ import DrakkarCore
 /// filter chips and the `+a −d` chips.
 private enum ControlMetrics {
     /// Height of a checkbox row.
-    static let checkboxRow: CGFloat = 22
+    static let checkboxRow = Scale.length(22)
     /// The tick inside a checked box, as fractions of the box.
     static let tickStart = CGPoint(x: 0.25, y: 0.52)
     static let tickCorner = CGPoint(x: 0.43, y: 0.32)
@@ -13,24 +13,24 @@ private enum ControlMetrics {
     static let tickWidth: CGFloat = 1.8
     /// Compact segmented control: 22-point segments in a 1-point inset track.
     static let compactInset: CGFloat = 1
-    static let compactHeight: CGFloat = 26
+    static let compactHeight = Scale.length(26)
     static let compactRadius: CGFloat = 5
-    static let compactPadding: CGFloat = 7
-    static let compactFont: Double = 11.5
+    static let compactPadding = Scale.length(7)
+    static let compactFont = Scale.font(11.5)
     /// Segments sit inside the track's border.
     static let border: CGFloat = 1
     /// Labels in segments sit a little left of the padding.
-    static let segmentPull: CGFloat = 2
-    static let segmentTrim: CGFloat = 4
+    static let segmentPull = Scale.length(2)
+    static let segmentTrim = Scale.length(4)
     /// Filter chip: `padding: 0 6px`, 18 points tall, × 16 points.
-    static let chipPadding: CGFloat = 6
-    static let chipHeight: CGFloat = 18
+    static let chipPadding = Scale.length(6)
+    static let chipHeight = Scale.length(18)
     static let chipRemove: CGFloat = 16
     static let chipRemoveIcon: CGFloat = 10
-    static let chipRemoveRight: CGFloat = 2
+    static let chipRemoveRight = Scale.length(2)
     /// The `+a −d` chip: `padding: 0 6px` around the text, 24 points tall.
-    static let diffChipPadding: CGFloat = 4
-    static let diffChipHeight: CGFloat = 24
+    static let diffChipPadding = Scale.length(4)
+    static let diffChipHeight = Scale.length(24)
 }
 
 /// A text field in the form look: 34 points tall, terminal surface, control border, 6-point corners.

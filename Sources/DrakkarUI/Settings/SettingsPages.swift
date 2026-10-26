@@ -32,7 +32,7 @@ struct SettingsRootView: View {
         }
         .environment(
             \.settingsFonts,
-            SettingsFonts(scale: model.settings.interfaceFontSize / DesignTokens.Text.body.size)
+            SettingsFonts(fontSize: model.settings.interfaceFontSize)
         )
         .background(
             Button("") { searchFocused = true }
@@ -366,7 +366,7 @@ struct SettingsPageView: View {
             SettingsGroup(title: "FONTS") {
                 SettingsRow(
                     .uiSize,
-                    hint: "Geist. This window for now.",
+                    hint: "Geist. Applies to the whole window after Drakkar restarts.",
                     highlighted: lit(.uiSize)
                 ) {
                     SettingsStepper(value: settings.interfaceFontSize, range: SettingsMetrics.interfaceSizes) { size in
@@ -756,6 +756,8 @@ private struct ClaudePathField: View {
 }
 
 /// A terminal sample in the chosen font and size, in the libghostty colours.
+///
+/// Drawn as the terminal is, so neither its text nor its padding follows Interface font size.
 private struct TerminalPreview: View {
     var family: String
     var size: Double
@@ -791,8 +793,8 @@ private struct TerminalPreview: View {
                 .lineLimit(1)
             }
         }
-        .padding(.vertical, DesignTokens.Space.s10)
-        .padding(.horizontal, DesignTokens.Space.s12)
+        .padding(.vertical, DesignTokens.Space.Base.s10)
+        .padding(.horizontal, DesignTokens.Space.Base.s12)
         .frame(maxWidth: SettingsMetrics.previewWidth, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: DesignTokens.Radius.md).fill(Theme.Color.termBackground.color))
         .overlay(RoundedRectangle(cornerRadius: DesignTokens.Radius.md).strokeBorder(Theme.Color.borderDivider.color))

@@ -199,7 +199,7 @@ private enum MergeApplyQuestion {
 
 extension MergeEditorMetrics {
     /// The question Apply asks: 440 wide.
-    static let questionWidth: CGFloat = 440
+    static let questionWidth = Scale.length(440)
 }
 
 // MARK: - Body
@@ -1322,7 +1322,7 @@ private final class FoldStrip: NSControl {
         )
         let words = NSAttributedString(
             string: "⋯ \(count) unchanged lines",
-            attributes: [.font: DesignTokens.Text.small.nsFont, .foregroundColor: color]
+            attributes: [.font: DesignTokens.Text.Base.small.nsFont, .foregroundColor: color]
         )
         let dashWidth = dashes.size().width
         let wordsSize = words.size()

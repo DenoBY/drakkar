@@ -9,9 +9,9 @@ enum GitMetrics {
     /// The `▾` of a branch that opens a menu, as on the Files copy chip.
     static let pickChevron: CGFloat = 10
     /// The copy menu of the Commit window, as wide as the Files one.
-    static let copyMenuWidth: CGFloat = 256
+    static let copyMenuWidth = Scale.length(256)
     /// Rows of file lists: 28 points.
-    static let fileRow: CGFloat = 28
+    static let fileRow = Scale.length(28)
     /// The tick box of file lists, drawn like the form checkbox.
     static let tickBox: CGFloat = 14
     /// Tick inside the box, as fractions of the box (the form checkbox's tick).
@@ -111,6 +111,12 @@ enum GitFormat {
             return "Yesterday \(time)"
         }
         return "\(day(date, calendar: calendar)), \(time)"
+    }
+
+    /// `11.10.26 at 20:53`, whatever the locale.
+    static func dayAndTime(_ date: Date, calendar: Calendar = .current) -> String {
+        let parts = calendar.dateComponents([.hour, .minute], from: date)
+        return "\(day(date, calendar: calendar)) at " + String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
     }
 
     /// `11.10.26`, or `11.10` without the year, whatever the locale.
