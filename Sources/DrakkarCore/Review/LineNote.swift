@@ -58,7 +58,8 @@ package struct LineNote: Sendable, Hashable, Identifiable, Codable {
         } else {
             lines = note.code.isEmpty ? [] : [QuotedLine(number: note.line, text: note.code)]
         }
-        let indent = lines.filter { !$0.text.allSatisfy(\.isWhitespace) }
+        let indent =
+            lines.filter { !$0.text.allSatisfy(\.isWhitespace) }
             .map { $0.text.prefix { $0 == " " || $0 == "\t" }.count }.min() ?? 0
         return lines.map { QuotedLine(number: $0.number, text: String($0.text.dropFirst(indent))) }
     }

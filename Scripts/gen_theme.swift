@@ -161,7 +161,8 @@ for group in tokens.type.groups {
         if unscaledText.contains(style.name) {
             textScaled += "        package static let \(name) = Base.\(name)\n"
         } else {
-            textScaled += "        package static var \(name): TextStyle { Base.\(name).scaled(by: InterfaceScale.factor) }\n"
+            textScaled += "        package static var \(name): TextStyle "
+            textScaled += "{ Base.\(name).scaled(by: InterfaceScale.factor) }\n"
         }
     }
 }

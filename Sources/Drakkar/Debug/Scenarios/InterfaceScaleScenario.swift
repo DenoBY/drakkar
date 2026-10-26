@@ -3,8 +3,9 @@ import DrakkarCore
 import DrakkarUI
 import Foundation
 
-/// Interface font size 15 draws the window larger: the rows of the Git log's branch tree are 28 tall, not 24 as
-/// at 13. The terminal keeps its own sizes: its padding stays 12 by 8 and its font the Terminal font size.
+/// Interface font size 15 draws the window larger: the Git log's branch tree rows are 28 tall, not 24.
+///
+/// The terminal keeps its own sizes: its padding stays 12 by 8 and its font the Terminal font size.
 enum InterfaceScaleScenario {
     static let scenario = Scenario(
         block: .git,
@@ -15,7 +16,7 @@ enum InterfaceScaleScenario {
             "Sources/DrakkarTerminal/TerminalApp.swift",
             "Sources/DrakkarUI/Git/GitLogPanel.swift",
         ),
-        summary: "Interface font size 15 scales the window (branch tree rows 28) but not the terminal's padding or font",
+        summary: "Interface font size 15 scales the window (branch tree rows 28), not the terminal's padding or font",
         interfaceFontSize: 15
     ) { s in
         let repo = try await s.prepare("Make shop") {

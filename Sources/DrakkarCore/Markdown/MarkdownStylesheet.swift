@@ -3,8 +3,10 @@ import Foundation
 /// The Markdown preview's CSS, made from the design tokens: the same colours and type as the rest of
 /// the app.
 package enum MarkdownStylesheet {
-    /// Sizes of the preview. Text spacing follows Interface font size; the code blocks, inline code
-    /// and the icon-sized parts (task box, copy button, quote edge) keep their size, as code does elsewhere.
+    /// Sizes of the preview.
+    ///
+    /// Text spacing follows Interface font size; the code blocks, inline code and the icon-sized parts
+    /// (task box, copy button, quote edge) keep their size, as code does elsewhere.
     private enum Metrics {
         static let column = length(860)
         static let splitPadding = px(18, 24, 32)

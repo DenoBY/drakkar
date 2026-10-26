@@ -46,9 +46,19 @@ struct ReviewNotesStoreTests {
             onRemovedLine: false
         )
         outdated.isOutdated = true
-        let rows = [DiffExcerpt.Row(kind: .added, text: "a()", line: 3), DiffExcerpt.Row(kind: .removed, text: "b()", line: 4)]
+        let rows = [
+            DiffExcerpt.Row(kind: .added, text: "a()", line: 3),
+            DiffExcerpt.Row(kind: .removed, text: "b()", line: 4),
+        ]
         let range = LineNote(
-            note: ReviewNote(path: "app.py", line: 3, code: "", text: "Both", endLine: 4, block: "```diff\n+a()\n-b()\n```"),
+            note: ReviewNote(
+                path: "app.py",
+                line: 3,
+                code: "",
+                text: "Both",
+                endLine: 4,
+                block: "```diff\n+a()\n-b()\n```"
+            ),
             onRemovedLine: true,
             rowLine: 9,
             rows: rows

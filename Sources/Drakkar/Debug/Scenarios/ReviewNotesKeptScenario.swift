@@ -4,9 +4,10 @@ import DrakkarState
 import DrakkarUI
 import Foundation
 
-/// A note written in Review is kept in Drakkar's data folder: closing the project and opening it again
-/// shows it under its line, and when an agent writes lines above that line the note moves with its code.
-/// When the agent rewrites the noted line the note stays, marked `line changed` with the code it was
+/// A note written in Review is kept in Drakkar's data folder and moves with its code.
+///
+/// Closing the project and opening it again shows it under its line, and when an agent writes lines above
+/// that line the note moves with it. When the agent rewrites the noted line the note stays, marked `line changed` with the code it was
 /// written on; when the agent reverts the file, the file stays listed for the note, its fold opened.
 enum ReviewNotesKeptScenario {
     static let file = "app.py"
@@ -129,7 +130,12 @@ enum ReviewNotesKeptScenario {
 
     /// Fails unless the review holds the one note, outdated and shown under new line `line` with a ring,
     /// `line changed` and the code it was written on, line 5.
-    private static func requireOutdatedNote(under line: Int, in window: NSWindow, repo: URL, s: ScenarioContext) throws {
+    private static func requireOutdatedNote(
+        under line: Int,
+        in window: NSWindow,
+        repo: URL,
+        s: ScenarioContext
+    ) throws {
         let project = try s.ui.project(at: repo)
         let review = try s.found(s.app.store.reviews?.store(for: project), "the project's review")
         let notes = review.notes
