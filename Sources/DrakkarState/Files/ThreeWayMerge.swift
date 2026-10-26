@@ -12,7 +12,7 @@ package struct ThreeWayMerge: Sendable, Hashable {
         case theirs
         /// Only you: your lines stay without asking.
         case mine
-        /// Both: one side must be chosen.
+        /// Both: one side must be chosen, unless both made the same edit (only in ``changes``).
         case both
     }
 
@@ -30,46 +30,59 @@ package struct ThreeWayMerge: Sendable, Hashable {
         case difference(Difference)
     }
 
-    /// One place where your version and the agent's differ.
+    /// One place where your version and the agent's differ, or where both changed the base alike.
     package struct Difference: Sendable, Hashable {
+        /// The lines both versions grew from.
+        package var base: [String]
         package var mine: [String]
         package var theirs: [String]
         package var origin: Origin
+        /// One-based line in the base where the place starts.
+        package var baseStart: Int
         /// One-based line in your version where the place starts.
         package var mineStart: Int
         /// One-based line in the agent's version where the place starts.
         package var theirsStart: Int
+
+        /// Whether both versions changed the base the same way.
+        package var isSameEdit: Bool { mine == theirs }
     }
 
+    /// The comparison in runs, where the same edit on both sides joins the equal lines.
     package let segments: [Segment]
+
+    /// Every place either version changed the base, in order, the same edit on both sides included.
+    package let changes: [Difference]
 
     /// Compares three versions of a text split into lines.
     package init(base: [String], mine: [String], theirs: [String]) {
         let toMine = Self.map(LineDiff.matches(base, mine), count: base.count)
         let toTheirs = Self.map(LineDiff.matches(base, theirs), count: base.count)
         var segments: [Segment] = []
+        var changes: [Difference] = []
         var previous = Anchor(base: -1, mine: -1, theirs: -1)
         func flush(upTo next: Anchor) {
             let baseLines = Array(base[(previous.base + 1)..<next.base])
             let mineLines = Array(mine[(previous.mine + 1)..<next.mine])
             let theirLines = Array(theirs[(previous.theirs + 1)..<next.theirs])
             guard !(baseLines.isEmpty && mineLines.isEmpty && theirLines.isEmpty) else { return }
+            let origin: Origin = mineLines == baseLines ? .theirs : (theirLines == baseLines ? .mine : .both)
+            let difference = Difference(
+                base: baseLines,
+                mine: mineLines,
+                theirs: theirLines,
+                origin: origin,
+                baseStart: previous.base + 2,
+                mineStart: previous.mine + 2,
+                theirsStart: previous.theirs + 2
+            )
+            // Lines the anchors skipped can be equal in all three: nobody changed them.
+            if !(mineLines == baseLines && theirLines == baseLines) { changes.append(difference) }
             if mineLines == theirLines {
                 if !mineLines.isEmpty { Self.append(.same(mineLines), to: &segments) }
                 return
             }
-            let origin: Origin = mineLines == baseLines ? .theirs : (theirLines == baseLines ? .mine : .both)
-            segments.append(
-                .difference(
-                    Difference(
-                        mine: mineLines,
-                        theirs: theirLines,
-                        origin: origin,
-                        mineStart: previous.mine + 2,
-                        theirsStart: previous.theirs + 2
-                    )
-                )
-            )
+            segments.append(.difference(difference))
         }
         for index in base.indices {
             guard let inMine = toMine[index], let inTheirs = toTheirs[index],
@@ -82,6 +95,7 @@ package struct ThreeWayMerge: Sendable, Hashable {
         }
         flush(upTo: Anchor(base: base.count, mine: mine.count, theirs: theirs.count))
         self.segments = segments
+        self.changes = changes
     }
 
     /// The places where the versions differ, in order.

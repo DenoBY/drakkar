@@ -1,0 +1,267 @@
+import Testing
+
+@testable import DrakkarState
+
+/// Three versions built run by run, so each change lands where the test expects it.
+private struct Versions {
+    var base: [String] = []
+    var left: [String] = []
+    var right: [String] = []
+
+    mutating func same(_ prefix: String, _ count: Int) {
+        let lines = (1...count).map { "\(prefix)\($0)" }
+        base += lines
+        left += lines
+        right += lines
+    }
+
+    mutating func change(base: [String], left: [String]? = nil, right: [String]? = nil) {
+        self.base += base
+        self.left += left ?? base
+        self.right += right ?? base
+    }
+
+    var model: MergeEditorModel { MergeEditorModel(base: base, left: left, right: right) }
+}
+
+@Suite("Merge editor")
+struct MergeEditorModelTests {
+    /// Five changes, two of them conflicts: left, right, conflict, left, conflict.
+    fileprivate static var sample: Versions {
+        var versions = Versions()
+        versions.same("u", 12)
+        versions.change(base: [], left: ["left insert"])
+        versions.same("v", 1)
+        versions.change(base: [], right: ["right insert"])
+        versions.same("w", 15)
+        versions.change(base: ["c"], left: ["c left"], right: ["c right"])
+        versions.same("x", 1)
+        versions.change(base: ["m"], left: ["m left"])
+        versions.same("y", 12)
+        versions.change(base: ["d"], left: ["d left"], right: ["d right"])
+        versions.same("z", 2)
+        return versions
+    }
+
+    @Test("The result starts as the base, every change untouched")
+    func start() {
+        let versions = Self.sample
+        let model = versions.model
+        #expect(model.result == versions.base)
+        #expect(
+            model.changes.map(\.kind) == [.oneSide(.left), .oneSide(.right), .conflict, .oneSide(.left), .conflict]
+        )
+        #expect(model.changes.allSatisfy { $0.resolution == .untouched && $0.resultRange == $0.baseRange })
+        #expect(model.changes[2].leftRange == 29..<30)
+        #expect(model.changes[2].rightRange == 29..<30)
+        #expect(model.changes[2].resultRange == 28..<29)
+        #expect(model.summary == "5 changes · 2 conflicts")
+        #expect(model.hasUnaccepted)
+        #expect(model.currentConflict == 2)
+    }
+
+    @Test("»« All takes every non-conflicting change: only the conflicts stay")
+    func applyAll() {
+        var model = Self.sample.model
+        let edits = model.applyNonConflicting(.both)
+        #expect(edits.count == 3)
+        #expect(model.summary == "2 conflicts left")
+        #expect(model.changes.map(\.resolution) == [.left, .right, .untouched, .left, .untouched])
+        #expect(model.result.contains("left insert") && model.result.contains("right insert"))
+        #expect(model.result.contains("m left") && !model.result.contains("m"))
+        #expect(model.hasUnaccepted)
+        #expect(model.applyQuestion == "Apply with 2 unresolved conflicts?")
+    }
+
+    @Test("» Left and « Right take one side's non-conflicting changes")
+    func applyOneSide() {
+        var model = Self.sample.model
+        #expect(model.openNonConflicting(.left) == 2)
+        #expect(model.openNonConflicting(.right) == 1)
+        model.applyNonConflicting(.left)
+        #expect(model.changes.map(\.resolution) == [.left, .untouched, .untouched, .left, .untouched])
+        #expect(model.openNonConflicting(.left) == 0)
+        #expect(model.summary == "3 changes left · 2 conflicts")
+        model.applyNonConflicting(.right)
+        #expect(model.changes[1].resolution == .right)
+        #expect(model.summary == "2 conflicts left")
+    }
+
+    @Test("Only the conflicts resolved still leaves changes to accept")
+    func unacceptedAfterConflicts() {
+        var model = Self.sample.model
+        model.apply(.left, at: 2)
+        model.apply(.right, at: 4)
+        #expect(model.openConflictCount == 0)
+        #expect(model.hasUnaccepted)
+        #expect(model.summary == "3 changes left")
+        #expect(model.applyQuestion == "Apply with 3 changes not applied?")
+        model.applyNonConflicting(.both)
+        #expect(!model.hasUnaccepted)
+        #expect(model.summary == "All changes resolved")
+        #expect(model.applyQuestion == nil)
+    }
+
+    @Test("Taking a side replaces the change's lines; the changes after it move")
+    func applySide() {
+        var model = Self.sample.model
+        let edit = model.apply(.left, at: 0)
+        #expect(edit == MergeEditorModel.ResultEdit(lines: 12..<12, replacement: ["left insert"]))
+        #expect(model.changes[0].resultRange == 12..<13)
+        #expect(model.changes[1].resultRange == 14..<14)
+        #expect(model.changes[2].resultRange == 29..<30)
+        #expect(model.apply(.left, at: 0) == nil)
+        #expect(model.apply(.right, at: 0) == nil)
+    }
+
+    @Test("In a conflict the second side goes after the first")
+    func appendSecondSide() {
+        var model = Self.sample.model
+        model.apply(.right, at: 2)
+        #expect(model.changes[2].resolution == .right)
+        #expect(model.changes[2].canTake(.left))
+        #expect(model.changes[2].takeAppends(.left))
+        #expect(!model.changes[2].canIgnore(.left))
+        model.apply(.left, at: 2)
+        let range = model.changes[2].resultRange
+        #expect(Array(model.result[range]) == ["c right", "c left"])
+        #expect(model.changes[2].resolution == .both)
+        #expect(model.changes[3].resultRange == (range.upperBound + 1)..<(range.upperBound + 2))
+    }
+
+    @Test("Ignoring keeps the result; a conflict is resolved once both sides are ignored")
+    func ignore() {
+        var model = Self.sample.model
+        model.ignore(.left, at: 0)
+        #expect(model.changes[0].resolution == .ignored)
+        #expect(model.result == Self.sample.base)
+        model.ignore(.left, at: 2)
+        #expect(!model.changes[2].isResolved)
+        #expect(model.changes[2].canIgnore(.right))
+        #expect(model.currentConflict == 2)
+        model.ignore(.right, at: 2)
+        #expect(model.changes[2].resolution == .ignored)
+        #expect(model.currentConflict == 4)
+        #expect(model.result == Self.sample.base)
+    }
+
+    @Test("Accept Left and Accept Right make the result one whole side")
+    func acceptWhole() {
+        var model = Self.sample.model
+        model.apply(.right, at: 2)
+        model.editResult(lines: 0..<1, with: ["edited"])
+        model.acceptWhole(.left)
+        #expect(model.result == Self.sample.left)
+        #expect(model.changes.map(\.resolution) == [.left, .ignored, .left, .left, .left])
+        #expect(model.changes.allSatisfy { $0.resultRange == $0.leftRange && !$0.isEdited })
+        #expect(model.currentConflict == nil)
+        model.acceptWhole(.right)
+        #expect(model.result == Self.sample.right)
+        #expect(model.changes.map(\.resolution) == [.ignored, .right, .right, .ignored, .right])
+        #expect(!model.hasUnaccepted)
+    }
+
+    @Test("Next and previous conflict go round; a resolved conflict hands over to the next")
+    func conflictNavigation() {
+        var model = Self.sample.model
+        model.moveToNextConflict()
+        #expect(model.currentConflict == 4)
+        model.moveToNextConflict()
+        #expect(model.currentConflict == 2)
+        model.moveToPreviousConflict()
+        #expect(model.currentConflict == 4)
+        model.apply(.left, at: 4)
+        #expect(model.currentConflict == 2)
+        model.moveToNextConflict()
+        #expect(model.currentConflict == 2)
+        model.apply(.left, at: 2)
+        #expect(model.currentConflict == nil)
+        model.moveToNextConflict()
+        #expect(model.currentConflict == nil)
+    }
+
+    @Test("Typing inside a change resolves it by hand and moves the changes after it")
+    func editInsideChange() {
+        var model = Self.sample.model
+        let line = model.changes[2].resultRange.lowerBound
+        let offset = model.result[..<line].reduce(0) { $0 + $1.utf16.count + 1 }
+        let edit = model.editResult(utf16: (offset + 1)..<(offset + 1), with: " mine\nnew")
+        #expect(edit == MergeEditorModel.ResultEdit(lines: line..<(line + 1), replacement: ["c mine", "new"]))
+        #expect(Array(model.result[line..<(line + 2)]) == ["c mine", "new"])
+        #expect(model.changes[2].resultRange == line..<(line + 2))
+        #expect(model.changes[2].isEdited && model.changes[2].isResolved)
+        #expect(model.changes[3].resultRange == (line + 3)..<(line + 4))
+        #expect(model.openConflictCount == 1)
+        #expect(model.currentConflict == 4)
+        #expect(model.summary == "4 changes left · 1 conflict")
+    }
+
+    @Test("Typing outside the changes only moves the ones after it")
+    func editOutsideChanges() {
+        var model = Self.sample.model
+        model.editResult(lines: 20..<21, with: ["w8", "added"])
+        #expect(model.changes.allSatisfy { !$0.isEdited })
+        #expect(model.changes[1].resultRange == 13..<13)
+        #expect(model.changes[2].resultRange == 29..<30)
+        #expect(model.changes[4].resultRange == 44..<45)
+        #expect(model.summary == "5 changes · 2 conflicts")
+        model.editResult(lines: 12..<13, with: ["v1", "typed after v1"])
+        #expect(model.changes[1].resultRange == 14..<14)
+        #expect(!model.changes[1].isEdited)
+    }
+
+    @Test("An edit across two changes gives its lines to the first")
+    func editAcrossChanges() {
+        var model = Self.sample.model
+        let first = model.changes[2].resultRange
+        let second = model.changes[3].resultRange
+        model.editResult(lines: first.lowerBound..<second.upperBound, with: ["joined"])
+        #expect(model.changes[2].resultRange == first.lowerBound..<(first.lowerBound + 1))
+        #expect(model.changes[3].resultRange == (first.lowerBound + 1)..<(first.lowerBound + 1))
+        #expect(model.changes[2].isEdited && model.changes[3].isEdited)
+        #expect(model.changes[4].resultRange.lowerBound == first.lowerBound + 1 + 12)
+    }
+
+    @Test("Unchanged runs fold, keeping four lines next to each change")
+    func folds() {
+        var model = Self.sample.model
+        #expect(model.isCollapsed)
+        let folds = model.folds
+        #expect(folds.map(\.gap) == [0, 2, 4])
+        #expect(folds[0] == MergeEditorModel.Fold(gap: 0, left: 0..<8, result: 0..<8, right: 0..<8))
+        #expect(folds[1] == MergeEditorModel.Fold(gap: 2, left: 18..<25, result: 17..<24, right: 18..<25))
+        #expect(folds[2].count == 4)
+        model.expand(gap: 2)
+        #expect(model.folds.map(\.gap) == [0, 4])
+        model.isCollapsed = false
+        #expect(model.folds.isEmpty)
+        model.isCollapsed = true
+        #expect(model.folds.map(\.gap) == [0, 2, 4])
+        model.apply(.left, at: 0)
+        #expect(model.folds[1].result == 18..<25)
+        model.editResult(lines: 20..<21, with: ["edited"])
+        #expect(model.folds.map(\.gap) == [0, 4])
+    }
+
+    @Test("The same edit on both sides is a change with its base; either side takes it")
+    func alikeChange() {
+        var versions = Versions()
+        versions.same("a", 6)
+        versions.change(base: ["old"], left: ["new"], right: ["new"])
+        versions.same("b", 6)
+        let merge = ThreeWayMerge(base: versions.base, mine: versions.left, theirs: versions.right)
+        #expect(merge.differences.isEmpty)
+        #expect(merge.changes.count == 1)
+        #expect(merge.changes[0].base == ["old"])
+        #expect(merge.changes[0].baseStart == 7)
+        #expect(merge.changes[0].isSameEdit)
+        var model = versions.model
+        #expect(model.changes.map(\.kind) == [.alike])
+        #expect(model.openNonConflicting(.right) == 1)
+        model.apply(.right, at: 0)
+        #expect(model.result == versions.left)
+        #expect(model.changes[0].resolution == .right)
+        #expect(!model.changes[0].canTake(.left))
+        #expect(model.summary == "All changes resolved")
+    }
+}
