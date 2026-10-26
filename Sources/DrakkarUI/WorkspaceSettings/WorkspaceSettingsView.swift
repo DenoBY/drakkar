@@ -110,8 +110,7 @@ struct WorkspaceSettingsView: View {
             field(
                 "Full setup",
                 note: "runs only when you or claude ask: real data, full stack",
-                text: $form.fullSetup,
-                placeholder: "bash .drakkar/db-from-main.sh"
+                text: $form.fullSetup
             )
             field(
                 "Teardown",
@@ -275,8 +274,7 @@ struct WorkspaceSettingsView: View {
         .foregroundStyle(Theme.Color.textMuted.color)
     }
 
-    // `placeholder` is an example shown in the empty field while it can be edited.
-    private func field(_ label: String, note: String, text: Binding<String>, placeholder: String? = nil) -> some View {
+    private func field(_ label: String, note: String, text: Binding<String>) -> some View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.s6) {
             header(label, note: note)
             Group {
@@ -291,14 +289,6 @@ struct WorkspaceSettingsView: View {
                         .scrollDisabled(true)
                         .padding(.horizontal, WorkspaceSettingsMetrics.fieldInsets.leading - DesignTokens.Space.s4)
                         .padding(.vertical, WorkspaceSettingsMetrics.fieldInsets.top)
-                        .overlay(alignment: .topLeading) {
-                            if let placeholder, text.wrappedValue.isEmpty {
-                                Text(placeholder)
-                                    .foregroundStyle(Theme.Color.textFaint.color)
-                                    .padding(WorkspaceSettingsMetrics.fieldInsets)
-                                    .allowsHitTesting(false)
-                            }
-                        }
                 }
             }
             .font(fonts.mono)
