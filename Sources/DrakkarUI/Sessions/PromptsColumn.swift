@@ -42,9 +42,11 @@ final class PromptsColumn: Panel {
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
+        scroll.tracksContentWidth = true
         scroll.documentView = rows
         rows.onPick = { [weak self] index in self?.onPick?(index) }
         rows.onOpen = { [weak self] index in self?.onOpen?(index) }
+        rows.onResize = { [weak self] in self?.needsLayout = true }
         [head, scroll].forEach(addSubview)
     }
 
@@ -99,7 +101,7 @@ final class PromptsColumn: Panel {
 }
 
 /// The prompt rows, drawn: number, two lines of text, time and result, match badge.
-private final class PromptRows: NSView {
+private final class PromptRows: ClipWidthView {
     var onPick: ((Int) -> Void)?
     var onOpen: ((Int) -> Void)?
     private var outline: [PromptOutline] = []
@@ -112,8 +114,6 @@ private final class PromptRows: NSView {
     /// prompts, so the others are not measured again.
     private var textHeights: [String: CGFloat] = [:]
     private var textHeightsWidth: CGFloat?
-
-    override var isFlipped: Bool { true }
 
     /// Takes new content; returns true when the rows must be measured again.
     func show(_ outline: [PromptOutline], current: Int?, matches: [Int]) -> Bool {

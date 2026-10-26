@@ -1,0 +1,31 @@
+import AppKit
+import DrakkarCore
+import Testing
+
+@testable import DrakkarUI
+
+@MainActor
+@Suite("Prompts column")
+struct PromptsColumnTests {
+    private func outline(_ count: Int) -> [PromptOutline] {
+        (0..<count).map { PromptOutline(text: "Prompt \($0)", date: nil, result: "answer") }
+    }
+
+    @Test("The rows stay as wide as the list when its scroller hides, not narrowed by the scroller they had")
+    func rowsFollowTheScroller() throws {
+        let column = PromptsColumn()
+        column.frame = NSRect(x: 0, y: 0, width: 300, height: 400)
+        let scroll = try #require(column.subviews.lazy.compactMap { $0 as? NSScrollView }.first)
+        scroll.scrollerStyle = .legacy
+        column.show(outline(60), current: nil, matches: [])
+        column.layoutSubtreeIfNeeded()
+        let rows = try #require(scroll.documentView)
+        #expect(rows.frame.width == scroll.contentSize.width)
+        #expect(scroll.contentSize.width < scroll.frame.width)
+
+        column.show(outline(1), current: nil, matches: [])
+        column.layoutSubtreeIfNeeded()
+        #expect(scroll.contentSize.width == scroll.frame.width)
+        #expect(rows.frame.width == scroll.contentSize.width)
+    }
+}

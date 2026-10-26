@@ -296,6 +296,7 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
         listScroll.backgroundColor = Theme.Color.surfaceSidebar.nsColor
         listScroll.hasVerticalScroller = true
         listScroll.autohidesScrollers = true
+        listScroll.tracksContentWidth = true
         listScroll.documentView = list
         diffHeader.dividers = [.bottom]
         diffPath.font = DesignTokens.Text.monoSmall.resized(to: CommitMetrics.diffHeaderFont)
@@ -534,7 +535,12 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
         split.frame = NSRect(x: 0, y: barHeight, width: width, height: splitHeight + 1)
         listScroll.frame = NSRect(x: 0, y: 0, width: listWidth - 1, height: splitHeight)
         listEdgeView?.frame = NSRect(x: listWidth - 1, y: 0, width: 1, height: splitHeight)
-        list.frame = NSRect(x: 0, y: 0, width: listWidth - 1, height: max(splitHeight, list.fittingHeight))
+        list.frame = NSRect(
+            x: 0,
+            y: 0,
+            width: listScroll.contentSize.width,
+            height: max(splitHeight, list.fittingHeight)
+        )
         diffPanel.frame = NSRect(x: listWidth, y: 0, width: width - listWidth, height: splitHeight)
         let header = CommitMetrics.diffHeader
         diffHeader.frame = NSRect(x: 0, y: 0, width: diffPanel.bounds.width, height: header)

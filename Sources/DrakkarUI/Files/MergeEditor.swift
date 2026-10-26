@@ -239,6 +239,7 @@ private final class MergeEditorBody: FlippedView, DialogBody, NSTextViewDelegate
         scroll.backgroundColor = Theme.Color.surfaceTerminal.nsColor
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
+        scroll.tracksContentWidth = true
         scroll.documentView = canvas
         scroll.contentView.postsBoundsChangedNotifications = true
         footerLine.dividers = [.bottom]
@@ -266,6 +267,7 @@ private final class MergeEditorBody: FlippedView, DialogBody, NSTextViewDelegate
         }
         canvas.onTake = { [weak self] side, index in self?.perform { $0.apply(side, at: index) } }
         canvas.onIgnore = { [weak self] side, index in self?.perform { $0.ignore(side, at: index) } }
+        canvas.onResize = { [weak self] in self?.needsLayout = true }
         canvas.onExpand = { [weak self] gap in
             guard let self else { return }
             model.expand(gap: gap)
@@ -457,7 +459,8 @@ private final class MergeEditorBody: FlippedView, DialogBody, NSTextViewDelegate
         footerLine.frame = NSRect(x: 0, y: bounds.height - 1, width: width, height: 1)
         let content = scroll.contentSize
         canvas.frame = NSRect(x: 0, y: 0, width: content.width, height: max(canvas.rows.height, content.height))
-        header.columns = MergeEditorColumns(width: content.width)
+        // The rows' height may have brought or hidden the scroller: the titles follow the canvas.
+        header.columns = MergeEditorColumns(width: canvas.frame.width)
         if !hasRevealed, window != nil, content.height > 0 {
             hasRevealed = true
             revealCurrent()
@@ -512,7 +515,7 @@ struct MergeEditorColumns {
 
 /// The rows: the read-only columns drawn, the result a code view between them, the gutters' buttons and the
 /// fold strips on top.
-private final class MergeEditorCanvas: FlippedView {
+private final class MergeEditorCanvas: ClipWidthView {
     var onTake: ((MergeEditorModel.Side, Int) -> Void)?
     var onIgnore: ((MergeEditorModel.Side, Int) -> Void)?
     var onExpand: ((Int) -> Void)?

@@ -120,7 +120,8 @@ nonisolated struct TranscriptRow: Equatable {
     }
 }
 
-/// Rows of a block that are wider than the view and scroll sideways together: a table or a code block.
+/// Rows of a block that are wider than the view and scroll sideways together: a table, a code block or a
+/// diff, whose numbers and sign stay put.
 nonisolated struct TranscriptStrip: Equatable {
     /// Index of the first line; keeps the scroll offset of the strip across layouts.
     var line: Int
@@ -252,7 +253,7 @@ nonisolated struct TranscriptBlockLayout: Equatable {
             var level: Int
             /// Columns of the widest line.
             var columns: Int
-            /// Space left of the text: a diff's numbers and sign, which scroll with it.
+            /// Space left of the text: a diff's numbers and sign, which stay put while the code scrolls.
             var inset: CGFloat
             var fill: TranscriptFill?
         }

@@ -175,15 +175,16 @@ final class TranscriptCanvas: NSView {
                 hits: hits.filter { $0.1.line == row.line && row.overlaps($0.1.range) },
                 selected: document.selectedRange(block: index, line: row.line)
             )
+            // A diff's numbers and sign stay put while its code scrolls sideways under them.
+            drawDiffGutter(of: line, codeX: x, rowTop: rowTop, pass: pass)
             guard let strip = layout.strip(holding: rowIndex) else {
-                drawDiffGutter(of: line, codeX: x, rowTop: rowTop, pass: pass)
                 drawRow(row, block: index, at: NSPoint(x: x, y: rowTop), marks: marks, pass: pass)
                 continue
             }
             NSGraphicsContext.saveGraphicsState()
-            NSRect(x: strip.x, y: rowTop, width: strip.visibleWidth, height: geometry.lineHeight).clip()
+            let left = strip.x + geometry.codeInset(of: line)
+            NSRect(x: left, y: rowTop, width: strip.x + strip.visibleWidth - left, height: geometry.lineHeight).clip()
             let offset = document.offset(of: strip, block: index)
-            drawDiffGutter(of: line, codeX: x - offset, rowTop: rowTop, pass: pass)
             drawRow(row, block: index, at: NSPoint(x: x - offset, y: rowTop), marks: marks, pass: pass)
             NSGraphicsContext.restoreGraphicsState()
         }

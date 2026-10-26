@@ -73,7 +73,12 @@ extension TranscriptDocument {
         let row = layout.rows[rowIndex]
         let line = blocks[index].content.lines[row.line]
         var textX = geometry.textX(of: line, row: row, inCard: layout.card != nil)
+        var x = x
         if let strip = layout.strip(holding: rowIndex) {
+            // Code scrolled under a diff's numbers is out of reach: a press on them is the first code shown.
+            if geometry.codeInset(of: line) > 0 {
+                x = max(x, textX)
+            }
             textX -= offset(of: strip, block: index)
         }
         let column = (x - textX) / geometry.charWidth

@@ -341,6 +341,17 @@ final class TranscriptDocument {
         return (strip, inset + CGFloat(start) * geometry.charWidth...inset + CGFloat(end) * geometry.charWidth)
     }
 
+    /// The sideways scroll that brings `match` into view in its strip, right of a diff's numbers and sign,
+    /// which stay put; `nil` when the match is not in a strip or is in view already.
+    func offset(revealing match: Match) -> (strip: TranscriptStrip, offset: CGFloat)? {
+        guard let geometry, let (strip, span) = span(of: match) else { return nil }
+        let pinned = geometry.codeInset(of: blocks[match.block].content.lines[match.line])
+        let offset = offset(of: strip, block: match.block)
+        guard span.lowerBound < offset + pinned || span.upperBound > offset + strip.visibleWidth else { return nil }
+        // A third into the code shown leaves the text before the match in view, as scrolling down does.
+        return (strip, span.lowerBound - pinned - (strip.visibleWidth - pinned) / 3)
+    }
+
     // MARK: - Sideways scrolling
 
     /// How far strip `strip` of block `block` is scrolled sideways.
@@ -351,5 +362,14 @@ final class TranscriptDocument {
     /// Scrolls strip `strip` of block `block` sideways to `offset`, kept within the strip.
     func setOffset(_ offset: CGFloat, of strip: TranscriptStrip, block: Int) {
         stripOffsets[StripKey(block: block, line: strip.line)] = min(max(0, offset), strip.maxOffset)
+    }
+
+    /// Scrolls every strip sideways to `offset`, each kept within itself.
+    func setAllOffsets(_ offset: CGFloat) {
+        for (index, block) in blocks.enumerated() {
+            for strip in block.layout.strips {
+                setOffset(offset, of: strip, block: index)
+            }
+        }
     }
 }

@@ -33,6 +33,7 @@ final class SessionListView: NSView {
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
+        scroll.tracksContentWidth = true
         scroll.documentView = canvas
         addSubview(scroll)
         canvas.onKey = { [weak self] event in self?.onKey?(event) ?? false }

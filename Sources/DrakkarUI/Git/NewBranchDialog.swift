@@ -70,7 +70,7 @@ private final class NewBranchBody: FlippedView, DialogBody, NSTextFieldDelegate 
         cornerRadius: DesignTokens.Radius.md
     )
     private let listScroll = ChromeScrollView()
-    private let listContent = FlippedView()
+    private let listContent = ClipWidthView()
     private var listRows: [BaseRow] = []
     /// What the rows of the From list show; nil until the list first opens.
     private var builtRows: BaseRows?
@@ -96,7 +96,9 @@ private final class NewBranchBody: FlippedView, DialogBody, NSTextFieldDelegate 
         listScroll.drawsBackground = false
         listScroll.hasVerticalScroller = true
         listScroll.autohidesScrollers = true
+        listScroll.tracksContentWidth = true
         listScroll.documentView = listContent
+        listContent.onResize = { [weak self] in self?.needsLayout = true }
         list.addSubview(listScroll)
         [nameLabel, field, message, fromLabel, picker, list, checkout, error].forEach(addSubview)
         loop = ObservationLoop { [weak self] in self?.render() }
@@ -212,20 +214,20 @@ private final class NewBranchBody: FlippedView, DialogBody, NSTextFieldDelegate 
             list.frame = NSRect(x: x, y: y, width: width, height: listHeight)
             let padding = NewBranchMetrics.listPadding
             listScroll.frame = list.bounds.insetBy(dx: padding, dy: padding)
+            listContent.frame = NSRect(
+                x: 0,
+                y: 0,
+                width: listScroll.contentSize.width,
+                height: CGFloat(listRows.count) * GitMetrics.fileRow
+            )
             for (index, row) in listRows.enumerated() {
                 row.frame = NSRect(
                     x: 0,
                     y: CGFloat(index) * GitMetrics.fileRow,
-                    width: width - padding * 2,
+                    width: listContent.frame.width,
                     height: GitMetrics.fileRow
                 )
             }
-            listContent.frame = NSRect(
-                x: 0,
-                y: 0,
-                width: width - padding * 2,
-                height: CGFloat(listRows.count) * GitMetrics.fileRow
-            )
             y += listHeight
         }
         y += NewBranchMetrics.rowGap

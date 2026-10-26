@@ -11,7 +11,8 @@ import os
 /// `DRAKKAR_TRANSCRIPT_UNFOLD=1` set up its find and fold states, `DRAKKAR_TRANSCRIPT_PROMPT=<n>` the
 /// prompt it opens at). `DRAKKAR_TRANSCRIPT=wide` shows tables and code wider than a narrow window; with
 /// `DRAKKAR_TRANSCRIPT_FIND=<text>` it also shows the first match, scrolling a table sideways to it.
-/// `DRAKKAR_TRANSCRIPT_WIDTH=<points>` sets the width of the window. `DRAKKAR_TRANSCRIPT_LIVE=1` feeds the file in
+/// `DRAKKAR_TRANSCRIPT_WIDTH=<points>` sets the width of the window. `DRAKKAR_TRANSCRIPT_SCROLL_X=<points>` scrolls
+/// every table, code block and edit wider than the window sideways. `DRAKKAR_TRANSCRIPT_LIVE=1` feeds the file in
 /// small chunks, as a live session grows; `DRAKKAR_TRANSCRIPT_REPEAT=<n>` shows its items `n` times
 /// over, for a stress run. Keys: `/` find, `n` `N` matches, `[` `]` prompts,
 /// `g` `G` start and end, `⌃O` unfold all.
@@ -69,6 +70,9 @@ final class TranscriptHarness: NSObject, NSWindowDelegate, NSSearchFieldDelegate
             }
             if let prompt = environment["DRAKKAR_TRANSCRIPT_PROMPT"].flatMap({ Int($0) }) {
                 transcript.scrollToPrompt(prompt)
+            }
+            if let x = environment["DRAKKAR_TRANSCRIPT_SCROLL_X"].flatMap({ Double($0) }) {
+                transcript.scrollStripsSideways(to: x)
             }
             if let query = environment["DRAKKAR_TRANSCRIPT_FIND"] {
                 searchField.stringValue = query
@@ -166,6 +170,9 @@ final class TranscriptHarness: NSObject, NSWindowDelegate, NSSearchFieldDelegate
         }
         if let prompt = environment["DRAKKAR_TRANSCRIPT_PROMPT"].flatMap({ Int($0) }) {
             transcript.scrollToPrompt(prompt)
+        }
+        if let x = environment["DRAKKAR_TRANSCRIPT_SCROLL_X"].flatMap({ Double($0) }) {
+            transcript.scrollStripsSideways(to: x)
         }
         if let query = environment["DRAKKAR_TRANSCRIPT_FIND"] {
             searchField.stringValue = query

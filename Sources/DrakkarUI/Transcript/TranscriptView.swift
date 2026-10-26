@@ -244,13 +244,17 @@ package final class TranscriptView: NSView {
         }
     }
 
-    /// Scrolls the table or code block that holds `match` sideways when the match is out of its view.
+    /// Scrolls the table, code block or edit that holds `match` sideways when the match is out of its view,
+    /// bringing it out right of an edit's line numbers and sign, which stay put.
     private func revealSideways(_ match: TranscriptDocument.Match) {
-        guard let (strip, span) = document.span(of: match) else { return }
-        let offset = document.offset(of: strip, block: match.block)
-        guard span.lowerBound < offset || span.upperBound > offset + strip.visibleWidth else { return }
-        // A third from the left leaves the text before the match in view, as scrolling down does.
-        document.setOffset(span.lowerBound - strip.visibleWidth / 3, of: strip, block: match.block)
+        guard let (strip, offset) = document.offset(revealing: match) else { return }
+        document.setOffset(offset, of: strip, block: match.block)
+        canvas.needsDisplay = true
+    }
+
+    /// Scrolls every table, code block and edit wider than the view sideways to `x`, as far as each goes.
+    package func scrollStripsSideways(to x: CGFloat) {
+        document.setAllOffsets(x)
         canvas.needsDisplay = true
     }
 

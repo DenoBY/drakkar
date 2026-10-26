@@ -10,6 +10,7 @@ import Foundation
 /// narrows it, Return opens the one left, and the transcript reads as the session went. Its text selects as text
 /// does on a Mac: a drag, a double click, ⌘A; ⌘C and the selection's menu copy it, a click or Esc drops it. An
 /// edit shows its rows as Review does, folded to the rows from its first change; its code copies without numbers.
+/// Its long line scrolls sideways under its numbers and sign, which stay put; find brings a match back right of them.
 enum SessionsScenario {
     struct Session {
         let id: String
@@ -42,6 +43,18 @@ enum SessionsScenario {
         let lines: [String]
     }
 
+    /// The edit's line too long for the window, which scrolls sideways; ``ratesWord`` starts its code.
+    static let ratesLine =
+        "RATES = {"
+        + [
+            "AT", "BE", "BG", "CY", "CZ", "DE", "DK", "EE", "ES", "FI", "FR", "GR", "HR", "HU", "IE", "IT", "LT",
+            "LU", "LV", "MT", "NL", "PL", "PT", "RO", "SE", "SI", "SK",
+        ]
+        .map { "\"\($0)\": Decimal(\"0.200\")" }.joined(separator: ", ") + "}"
+    static let ratesWord = "RATES"
+    /// How far the wheel scrolls the long line: well past the start of its code.
+    static let scrollBy: CGFloat = 400
+
     /// The hunks of that edit: two, 16 unchanged lines apart.
     static let editHunks = [
         EditHunk(
@@ -59,13 +72,13 @@ enum SessionsScenario {
         EditHunk(
             oldStart: 30,
             newStart: 31,
-            lines: [" def tax(amount):", "-    return 0", "+    return round(amount * RATE)"]
+            lines: ["+" + ratesLine, " def tax(amount):", "-    return 0", "+    return round(amount * RATE)"]
         ),
     ]
     /// The edit as the transcript shows and copies it, folded: five rows from the first change.
     static let foldedEdit = """
         Update(cart.py)
-        Updated cart.py with 3 additions and 2 removals
+        Updated cart.py with 4 additions and 2 removals
             return sum(i.price for i in items)
             subtotal = sum(i.price for i in items)
             return subtotal + tax(subtotal)
@@ -75,7 +88,7 @@ enum SessionsScenario {
     /// The edit unfolded: every row, the strip between the hunks a blank line.
     static let unfoldedEdit = """
         Update(cart.py)
-        Updated cart.py with 3 additions and 2 removals
+        Updated cart.py with 4 additions and 2 removals
         def total(items):
             return sum(i.price for i in items)
             subtotal = sum(i.price for i in items)
@@ -83,6 +96,7 @@ enum SessionsScenario {
         def count(items):
             return len(items)
 
+        \(ratesLine)
         def tax(amount):
             return 0
             return round(amount * RATE)
@@ -100,7 +114,8 @@ enum SessionsScenario {
             "Sessions: two Claude Code sessions listed under ⌘2; a row pressed and View open its transcript, "
             + "‹ Sessions goes back; the filter narrows the list, Return opens the one left; "
             + "the transcript's text selects by drag, double click and ⌘A, and copies by ⌘C and its menu; "
-            + "an edit shows Review's rows, folded from its first change, and unfolds with Unfold all"
+            + "an edit shows Review's rows, folded from its first change, and unfolds with Unfold all; "
+            + "its long line scrolls sideways under numbers that stay put"
     ) { s in
         let repo = try await s.prepare("Make shop and two Claude Code sessions of it in ~/.claude/projects") {
             let repo = try await s.disk.makeRepository("shop")
@@ -269,6 +284,74 @@ enum SessionsScenario {
         } expect: {
             try ScenarioCheckFailure.requireEqual(copied(), unfolded, "the copied text")
         }
+        try await scrollSideways(transcript, in: window, s: s)
+    }
+
+    /// Scrolls the edit's long line sideways with the wheel: its numbers and sign stay put, its code moves
+    /// under them; find brings its match back right of them.
+    private static func scrollSideways(_ transcript: TranscriptView, in window: NSWindow, s: ScenarioContext)
+        async throws
+    {
+        // Where the long line's code starts, and the numbers and sign left of it as drawn before scrolling.
+        var codeStart = NSRect.zero
+        var numbers: Data?
+        let numbersRect = {
+            NSRect(x: 0, y: codeStart.minY, width: codeStart.minX.rounded(.down), height: codeStart.height)
+        }
+        try await s.step("Press ⌘F and type “\(ratesWord)”") {
+            try s.user.press("f", .command, in: window)
+            s.user.type(ratesWord, in: window)
+        } expect: {
+            // The matches of the search before stand until the new ones arrive.
+            try s.check(!transcript.isSearching, "the search done", got: "under way")
+            try ScenarioCheckFailure.requireEqual(transcript.matchCount, 1, "matches of “\(ratesWord)”")
+            codeStart = try s.found(transcript.rect(ofMatch: 0), "where “\(ratesWord)” is drawn")
+            numbers = pixels(of: transcript, in: numbersRect())
+        }
+
+        try await s.step("Scroll the long line of the edit sideways") {
+            let point = transcript.convert(NSPoint(x: codeStart.maxX + 100, y: codeStart.midY), to: nil)
+            try s.user.scroll(at: point, by: NSSize(width: scrollBy, height: 0), in: window)
+        } expect: {
+            let shown = try s.found(transcript.rect(ofMatch: 0), "where “\(ratesWord)” is drawn")
+            // The wheel's points are not the view's: the system scales them.
+            try s.check(
+                codeStart.minX - shown.minX > 50,
+                "the code scrolled sideways, its start under the numbers",
+                got: "scrolled \(codeStart.minX - shown.minX) points"
+            )
+            try s.check(
+                numbers != nil && pixels(of: transcript, in: numbersRect()) == numbers,
+                "the line numbers and sign where they were",
+                got: "drawn otherwise"
+            )
+        }
+        await s.shot("edit-scrolled", of: window)
+
+        try await s.step("Press Return to show the match") {
+            s.user.type("\n", in: window)
+        } expect: {
+            let shown = try s.found(transcript.rect(ofMatch: 0), "where “\(ratesWord)” is drawn")
+            try s.check(
+                abs(shown.minX - codeStart.minX) < 1,
+                "“\(ratesWord)” right of the numbers, at \(codeStart.minX)",
+                got: "at \(shown.minX)"
+            )
+            try s.check(
+                pixels(of: transcript, in: numbersRect()) == numbers,
+                "the line numbers and sign where they were",
+                got: "drawn otherwise"
+            )
+        }
+    }
+
+    /// What `view` draws in `rect` of itself, to compare with what it drew there before.
+    private static func pixels(of view: NSView, in rect: NSRect) -> Data? {
+        guard let bitmap = view.bitmapImageRepForCachingDisplay(in: rect), let data = bitmap.bitmapData else {
+            return nil
+        }
+        view.cacheDisplay(in: rect, to: bitmap)
+        return Data(bytes: data, count: bitmap.bytesPerRow * bitmap.pixelsHigh)
     }
 
     /// Writes each session as Claude Code does: `<home>/claude/projects/<encoded path>/<id>.jsonl`, a user

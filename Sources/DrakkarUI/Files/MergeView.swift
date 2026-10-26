@@ -24,7 +24,9 @@ final class MergeView: FlippedView {
         scroll.backgroundColor = Theme.Color.surfaceTerminal.nsColor
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
+        scroll.tracksContentWidth = true
         scroll.documentView = canvas
+        canvas.onResize = { [weak self] in self?.needsLayout = true }
         canvas.onChoose = { [weak self] index, side in
             guard let self else { return }
             self.store.choose(side, at: index, in: self.document)
@@ -86,6 +88,7 @@ final class MergeView: FlippedView {
             width: scroll.contentSize.width,
             height: max(canvas.contentHeight, scroll.contentSize.height)
         )
+        header.rowsWidth = canvas.frame.width
     }
 
     override func keyDown(with event: NSEvent) {
@@ -114,6 +117,10 @@ private final class MergeHeader: Surface {
     private let divider = Surface(background: Theme.Color.borderDivider)
     private var shown: (agent: String?, date: Date)?
     private lazy var clock = AgeClock { [weak self] in self?.updateAge() }
+    /// Width of the rows below, which end before the scroller: the sides split as the rows do.
+    var rowsWidth: CGFloat = 0 {
+        didSet { if rowsWidth != oldValue { needsLayout = true } }
+    }
 
     init() {
         super.init(background: Theme.Color.surfaceSidebar)
@@ -156,7 +163,7 @@ private final class MergeHeader: Surface {
     override func layout() {
         super.layout()
         let height = bounds.height
-        let half = (bounds.width / 2).rounded()
+        let half = (rowsWidth / 2).rounded()
         let gap = DesignTokens.Space.s8
         var x = DesignTokens.Space.s16
         for label in [yours, yoursNote] {
@@ -171,7 +178,7 @@ private final class MergeHeader: Surface {
             place(label, x: x, height: height, width: width)
             x += width + gap - DesignTokens.Space.s4
         }
-        for (label, right) in [(yoursReadOnly, half), (theirsReadOnly, bounds.width)] {
+        for (label, right) in [(yoursReadOnly, half), (theirsReadOnly, rowsWidth)] {
             let width = label.fittingWidth
             place(label, x: right - DesignTokens.Space.s12 - width, height: height, width: width)
         }
@@ -179,7 +186,7 @@ private final class MergeHeader: Surface {
 }
 
 /// The aligned rows and strips, drawn; the strip buttons are subviews.
-private final class MergeCanvas: FlippedView {
+private final class MergeCanvas: ClipWidthView {
     /// What the canvas shows: two versions, each difference a block under a strip.
     struct Content: Equatable {
         var merge: ThreeWayMerge

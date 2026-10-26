@@ -68,6 +68,19 @@ protocol ClipWidthDocument: NSView {
     func resize(width: CGFloat)
 }
 
+/// A document view that takes a new clip width: it lays itself out again and asks its owner to as well.
+package class ClipWidthView: FlippedView, ClipWidthDocument {
+    /// Runs when the clip view narrows or widens after the owner laid the rows out, as when the scroller
+    /// shows or hides.
+    var onResize: (() -> Void)?
+
+    func resize(width: CGFloat) {
+        setFrameSize(NSSize(width: width, height: frame.height))
+        needsLayout = true
+        onResize?()
+    }
+}
+
 /// The scroll view of the app: its scrollers show the pointing hand, not the cursor of the content below.
 package class ChromeScrollView: NSScrollView {
     /// Keeps the document as wide as the clip view, also when the scroller shows or hides later.

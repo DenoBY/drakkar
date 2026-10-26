@@ -171,6 +171,7 @@ final class RollbackTree: Surface, DialogBody {
         scrollView.drawsBackground = false
         scrollView.hasVerticalScroller = true
         scrollView.autohidesScrollers = true
+        scrollView.tracksContentWidth = true
         scrollView.documentView = list
         addSubview(scrollView)
         list.onToggle = { [weak self] paths in
@@ -203,7 +204,7 @@ final class RollbackTree: Surface, DialogBody {
         super.layout()
         let padding = ReviewMetrics.rollbackTreePadding
         scrollView.frame = bounds.insetBy(dx: padding, dy: padding)
-        list.frame = NSRect(x: 0, y: 0, width: scrollView.frame.width, height: list.fittingHeight)
+        list.frame = NSRect(x: 0, y: 0, width: scrollView.contentSize.width, height: list.fittingHeight)
     }
 
     // The dialog focuses the box; the keys go to the tree inside.
