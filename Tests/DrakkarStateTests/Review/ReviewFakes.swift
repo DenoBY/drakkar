@@ -102,10 +102,15 @@ struct ReviewRepository: Sendable {
     var stageBlobs: [Int: [String: Data]] = [:]
     /// The contents `resolve` wrote, by path.
     var resolvedContents: [String: Data] = [:]
+    /// The work tree's files as `workTreeContents` reads them, by path; `resolve` writes only over the bytes
+    /// the caller read.
+    var workTree: [String: Data] = [:]
     /// What `changesSinceStop` answers.
     var changesSinceStop: [String] = []
     /// The files git's trial merge finds in conflict.
     var trialConflicts: [String] = []
+    /// What `merge` throws before it merges anything; `nil` merges.
+    var mergeError: GitError?
 }
 
 /// A rollback git was asked for.
@@ -223,7 +228,8 @@ final class ReviewGit: GitClient, Sendable {
         stashingUncommitted: Bool,
         in repository: URL
     ) async throws -> MergeOutcome {
-        state.withLock {
+        if let error = state.withLock({ $0.mergeError }) { throw error }
+        return state.withLock {
             $0.merges.append((branch, strategy))
             if case .merged = $0.mergeOutcome {
                 $0.untracked += $0.untrackedDuringMerge
@@ -312,9 +318,23 @@ final class ReviewGit: GitClient, Sendable {
         try resolving(paths, of: operation, in: repository, call: "accept \(side) \(paths.joined(separator: ","))")
     }
 
-    func resolve(_ path: String, with contents: Data, of operation: GitOperation, in repository: URL) async throws {
+    func workTreeContents(_ path: String, in repository: URL) async -> Data? {
+        state.withLock { $0.workTree[path.hasPrefix("./") ? String(path.dropFirst(2)) : path] }
+    }
+
+    func resolve(
+        _ path: String,
+        with contents: Data,
+        replacing onDisk: Data?,
+        of operation: GitOperation,
+        in repository: URL
+    ) async throws {
+        if state.withLock({ $0.workTree[path] }) != onDisk { throw GitError.changedOnDisk(path: path) }
         try resolving([path], of: operation, in: repository, call: "resolve \(path)")
-        state.withLock { $0.resolvedContents[path] = contents }
+        state.withLock {
+            $0.resolvedContents[path] = contents
+            $0.workTree[path] = contents
+        }
     }
 
     /// Takes `paths` out of the stop's unmerged ones, as resolving them does.

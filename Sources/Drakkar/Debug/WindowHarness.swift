@@ -1172,7 +1172,14 @@ private actor DemoGit: GitClient {
     func startRebase(onto target: String, in repository: URL) async throws -> OperationStart { .finished }
     func unmergedFiles(of operation: GitOperation, in repository: URL) async throws -> [UnmergedFile] { [] }
     func accept(_ side: ConflictSide, paths: [String], of operation: GitOperation, in repository: URL) async throws {}
-    func resolve(_ path: String, with contents: Data, of operation: GitOperation, in repository: URL) async throws {}
+    func workTreeContents(_ path: String, in repository: URL) async -> Data? { nil }
+    func resolve(
+        _ path: String,
+        with contents: Data,
+        replacing onDisk: Data?,
+        of operation: GitOperation,
+        in repository: URL
+    ) async throws {}
 
     func worktrees(in repository: URL) async throws -> [Worktree] { [] }
     func addWorktree(at path: URL, newBranch branch: String, base: String, in repository: URL) async throws {}

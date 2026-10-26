@@ -386,7 +386,8 @@ extension ProjectStore {
         case .gitNotFound: "git is not installed"
         case .noCommits: "The repository has no commits yet"
         case .stagedChanges: "Changes were staged there meanwhile; nothing merged. Commit or unstage them first."
-        case .mergeInProgress, .rebaseInProgress, .updateConflicted, .operationChanged, .unresolvedConflicts:
+        case .mergeInProgress, .rebaseInProgress, .updateConflicted, .operationChanged, .unresolvedConflicts,
+            .changedOnDisk:
             operationMessage(of: error)
         }
     }
@@ -405,6 +406,8 @@ extension ProjectStore {
         case .unresolvedConflicts(let paths):
             "Conflict markers are still in \(listed(paths)): resolve them before committing, or mark "
                 + "\(paths.count == 1 ? "it" : "them") resolved with git add in a terminal."
+        case .changedOnDisk(let path):
+            "\(path) changed on disk since Merge… opened, so nothing was written. Open Merge… again."
         default: message(of: error)
         }
     }

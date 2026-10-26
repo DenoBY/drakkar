@@ -50,6 +50,9 @@ struct FakeRepository: Sendable {
     var unmergedFiles: [String: UnmergedFile] = [:]
     /// The contents `resolve` wrote, by path.
     var resolvedContents: [String: Data] = [:]
+    /// The work tree's files as `workTreeContents` reads them, by path; `resolve` writes only over the bytes
+    /// the caller read.
+    var workTree: [String: Data] = [:]
 }
 
 /// Git that answers from a ``FakeRepository``; workspaces live in `<root>/.worktrees`.
@@ -248,9 +251,23 @@ final class FakeGit: GitClient, Sendable {
         try resolving(paths, of: operation, call: "accept \(side) \(paths.joined(separator: ","))")
     }
 
-    func resolve(_ path: String, with contents: Data, of operation: GitOperation, in repository: URL) async throws {
+    func workTreeContents(_ path: String, in repository: URL) async -> Data? {
+        self.repository.withLock { $0.workTree[path.hasPrefix("./") ? String(path.dropFirst(2)) : path] }
+    }
+
+    func resolve(
+        _ path: String,
+        with contents: Data,
+        replacing onDisk: Data?,
+        of operation: GitOperation,
+        in repository: URL
+    ) async throws {
+        if self.repository.withLock({ $0.workTree[path] }) != onDisk { throw GitError.changedOnDisk(path: path) }
         try resolving([path], of: operation, call: "resolve \(path)")
-        self.repository.withLock { $0.resolvedContents[path] = contents }
+        self.repository.withLock {
+            $0.resolvedContents[path] = contents
+            $0.workTree[path] = contents
+        }
     }
 
     /// Takes `paths` out of the stop's unmerged ones, as resolving them does.

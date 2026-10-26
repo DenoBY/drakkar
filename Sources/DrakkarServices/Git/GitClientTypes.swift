@@ -23,6 +23,9 @@ package enum GitError: Error, Sendable, Hashable {
     case unresolvedConflicts(paths: [String])
     /// The stopped merge (or rebase) is no longer the one the user looked at.
     case operationChanged(isMerge: Bool)
+    /// The file at `path` changed on disk since its resolution was made against it, as when an agent wrote
+    /// it meanwhile: nothing was written over it.
+    case changedOnDisk(path: String)
     /// The target had staged changes right before a squash, which its commit would take along.
     case stagedChanges
     /// Git exited with an error; `message` is its first line of stderr, `output` all of stderr.

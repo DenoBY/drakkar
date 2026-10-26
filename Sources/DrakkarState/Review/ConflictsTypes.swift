@@ -90,6 +90,8 @@ package struct MergeFileInput: Sendable, Hashable {
     package var endsWithNewline: Bool
     /// The workspace's version as text, which a file mixing line endings keeps its endings from.
     var original: String
+    /// The file's bytes on disk when Merge… opened, `nil` when there was none: Apply writes only over them.
+    var onDisk: Data?
 
     /// Reads the input for the file at `path` from its versions; `nil` when a side is missing or is not text
     /// Merge… can edit.
@@ -106,6 +108,7 @@ package struct MergeFileInput: Sendable, Hashable {
         format = left.format
         endsWithNewline = left.text.hasSuffix("\n")
         original = left.text
+        onDisk = sides.onDisk
     }
 
     /// Returns Merge…'s result `text` as the file's bytes: with the left version's line endings, byte order
@@ -131,17 +134,21 @@ struct MergeSides {
     var left: Data?
     /// The target's.
     var right: Data?
+    /// The file in the work tree, which Apply writes over.
+    var onDisk: Data?
 
     /// Reads the versions of `path` that git keeps at `stop`: the common one, the branch's on the left and the
-    /// incoming one on the right, whichever of them git calls ours.
+    /// incoming one on the right, whichever of them git calls ours; and the file on disk.
     static func read(_ path: String, at stop: GitOperation, in folder: URL, git: any GitClient) async throws
         -> MergeSides
     {
         let stage = { (side: ConflictSide) in Revision.stage(side.stage(at: stop)) }
+        let onDisk = await git.workTreeContents(path, in: folder)
         return MergeSides(
             base: try await git.fileContents(path, at: .stage(1), in: folder),
             left: try await git.fileContents(path, at: stage(.branch), in: folder),
-            right: try await git.fileContents(path, at: stage(.incoming), in: folder)
+            right: try await git.fileContents(path, at: stage(.incoming), in: folder),
+            onDisk: onDisk
         )
     }
 }
@@ -236,4 +243,12 @@ package struct ConflictsFacts {
         guard case .rebase(let step, let total) = operation.kind else { return false }
         return total > 0 && step >= total
     }
+}
+
+/// The synced files' choices a merge from Conflicts writes once every check before git passed.
+struct SyncedChoices {
+    /// The files they resolve: the check for synced conflicts leaves them to the write.
+    var paths: Set<String>
+    /// Writes them; false stops the merge, a notice saying why.
+    var write: () async -> Bool
 }

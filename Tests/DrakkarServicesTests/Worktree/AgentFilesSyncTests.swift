@@ -219,6 +219,63 @@ struct AgentFilesSyncTests {
         #expect(snapshot == Data(Self.lines.utf8))
     }
 
+    @Test("A choice that cannot be written, behind a linked folder in the workspace, stops all before any is written")
+    func resolveForMergeChecksAllFirst() async throws {
+        let project = try await Project()
+        let workspace = try await project.workspace()
+        try project.repo.write("CLAUDE.md", "Workspace rules\n", in: workspace.path)
+        let rules = try #require(await project.sync.versions(of: "CLAUDE.md", copy: workspace.path))
+        let agents = workspace.path.appending(path: ".claude/agents")
+        try FileManager.default.removeItem(at: agents)
+        try FileManager.default.createSymbolicLink(at: agents, withDestinationURL: project.repo.sibling("elsewhere"))
+        let resolutions = [
+            AgentFileResolution(path: "CLAUDE.md", contents: rules.base, copy: rules.copy, base: rules.base),
+            AgentFileResolution(
+                path: ".claude/agents/reviewer.md",
+                contents: Data("chosen\n".utf8),
+                copy: nil,
+                base: Data("reviewer\n".utf8)
+            ),
+        ]
+        await #expect(throws: AgentFilesError.self) {
+            try await project.sync.resolveForMerge(resolutions, copy: workspace.path, base: project.base)
+        }
+        #expect(project.read("CLAUDE.md", in: workspace.path) == "Workspace rules\n")
+    }
+
+    @Test("A write cut short keeps the files before it written and recorded; the same choices then go through")
+    func resolveForMergeCutShort() async throws {
+        let project = try await Project()
+        let workspace = try await Self.joinedWorkspace(project)
+        let notes = ".claude/notes/plan.md"
+        try project.repo.write(notes, "main's plan\n")
+        try project.repo.write(notes, "workspace's plan\n", in: workspace.path)
+        let skill = try #require(await project.sync.versions(of: Self.skill, copy: workspace.path))
+        let plan = try #require(await project.sync.versions(of: notes, copy: workspace.path))
+        let chosen = Data(Self.edited("four", to: "both").utf8)
+        let resolutions = [
+            AgentFileResolution(path: Self.skill, contents: chosen, copy: skill.copy, base: skill.base),
+            AgentFileResolution(path: notes, contents: plan.base, copy: plan.copy, base: plan.base),
+        ]
+        // The plan's folder in the snapshot is a link: its write stops after the skill's.
+        let gitdir = URL(filePath: try await project.repo.git("rev-parse", "--absolute-git-dir", in: workspace.path))
+        let snapshot = gitdir.appending(path: "\(AgentFilesRecord.folderName)/\(AgentFilesRecord.snapshotFolder)")
+        let linked = snapshot.appending(path: ".claude/notes")
+        let parent = linked.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: linked, withDestinationURL: project.repo.sibling("elsewhere"))
+        await #expect(throws: AgentFilesError.self) {
+            try await project.sync.resolveForMerge(resolutions, copy: workspace.path, base: project.base)
+        }
+        #expect(project.read(Self.skill, in: workspace.path).map { Data($0.utf8) } == chosen)
+        #expect(await project.sync.record(of: workspace.path)?.marked == [])
+
+        try FileManager.default.removeItem(at: linked)
+        #expect(try await project.sync.resolveForMerge(resolutions, copy: workspace.path, base: project.base).isEmpty)
+        #expect(project.read(notes, in: workspace.path) == "main's plan\n")
+        #expect(try #require(await project.sync.versions(of: notes, copy: workspace.path)).snapshot == plan.base)
+    }
+
     @Test("Keeping the base's version drops the workspace's change from the sync")
     func keepTargetSettles() async throws {
         let project = try await Project()

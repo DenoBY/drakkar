@@ -297,12 +297,35 @@ extension ReviewStore {
     /// Runs a merge once its checks passed and the workspace is claimed for it: the Merge dialog's, or
     /// one an agent asked for, which shows its outcome in notices only, never in a dialog.
     ///
+    /// - Parameters:
+    ///   - facts: What the merge goes by.
+    ///   - way: Merge commit, squash or rebase.
+    ///   - deleteAfter: Deletes the workspace after a clean merge.
+    ///   - asker: Who waits for it.
+    ///   - synced: The synced files' choices of Conflicts, written once every check passed, right before git.
     /// - Returns: How it ended; the notices tell the user the same.
     @discardableResult
-    func merge(_ facts: MergeFacts, way: MergeWay, deleteAfter: Bool, asker: MergeAsker) async -> MergeEnd {
+    func merge(
+        _ facts: MergeFacts,
+        way: MergeWay,
+        deleteAfter: Bool,
+        asker: MergeAsker,
+        synced: SyncedChoices? = nil
+    ) async -> MergeEnd {
         guard let project else { return .stopped(nil) }
-        if let stopped = await checkBeforeMerge(facts, way: way, deleteAfter: deleteAfter, asker: asker) {
+        if let stopped = await checkBeforeMerge(
+            facts,
+            way: way,
+            deleteAfter: deleteAfter,
+            asker: asker,
+            pending: synced?.paths ?? []
+        ) {
             return stopped
+        }
+        if let synced {
+            guard await synced.write() else { return .stopped(nil) }
+            // Re-check after await: the dialog may have been closed or the workspace deleted meanwhile.
+            guard isStillAsked(asker), isCurrent(facts.workspace) else { return .stopped(nil) }
         }
         let outcome: MergeOutcome
         do {
@@ -372,14 +395,26 @@ extension ReviewStore {
     }
 
     /// Reads again right before git what a merge goes by; returns how it stopped when anything refuses it.
-    private func checkBeforeMerge(_ facts: MergeFacts, way: MergeWay, deleteAfter: Bool, asker: MergeAsker) async
-        -> MergeEnd?
-    {
+    ///
+    /// The synced files at `pending` count as resolved: their choices are written once this passes.
+    private func checkBeforeMerge(
+        _ facts: MergeFacts,
+        way: MergeWay,
+        deleteAfter: Bool,
+        asker: MergeAsker,
+        pending: Set<String>
+    ) async -> MergeEnd? {
         if let stopped = await isAsShown(facts, asker: asker) { return stopped }
         if facts.into.isParent, let stopped = await parentIsClean(facts, asker: asker) { return stopped }
         if let stopped = await addsNoAgentLink(facts, way: way, asker: asker) { return stopped }
         if facts.workspace.syncsAgentFiles,
-            let stopped = await agentFilesMergeCleanly(facts, way: way, deleteAfter: deleteAfter, asker: asker)
+            let stopped = await agentFilesMergeCleanly(
+                facts,
+                way: way,
+                deleteAfter: deleteAfter,
+                asker: asker,
+                pending: pending
+            )
         {
             return stopped
         }
@@ -391,13 +426,20 @@ extension ReviewStore {
     /// Checks the workspace's agent files before anything is merged: ones both it and the target changed
     /// in the same lines stop the merge as code conflicts do, listed with them in "Can't merge cleanly".
     ///
+    /// The files at `pending` are left out: a choice for each is written before git merges.
     /// - Returns: `nil` when they join cleanly; the conflict, shown in the dialog the dialog's merge
     ///   asked for, or a stop when the dialog was closed or the workspace deleted meanwhile.
-    private func agentFilesMergeCleanly(_ facts: MergeFacts, way: MergeWay, deleteAfter: Bool, asker: MergeAsker)
-        async -> MergeEnd?
-    {
+    private func agentFilesMergeCleanly(
+        _ facts: MergeFacts,
+        way: MergeWay,
+        deleteAfter: Bool,
+        asker: MergeAsker,
+        pending: Set<String>
+    ) async -> MergeEnd? {
         guard let project else { return .stopped(nil) }
-        let agentFiles = await project.agentFileMergeConflicts(of: facts.workspace)
+        let agentFiles = await project.agentFileMergeConflicts(of: facts.workspace).filter {
+            !pending.contains($0.path)
+        }
         // Re-check after await: the dialog may have been closed or the workspace deleted meanwhile.
         guard isStillAsked(asker), isCurrent(facts.workspace) else { return .stopped(nil) }
         guard !agentFiles.isEmpty else { return nil }

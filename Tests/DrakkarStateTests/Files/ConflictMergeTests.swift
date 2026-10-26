@@ -160,6 +160,26 @@ struct ConflictMergeTests {
         #expect(title == "Not resolved")
     }
 
+    @Test("Apply over a file changed on disk since Merge… opened, as by its agent, writes nothing and says why")
+    func changedOnDisk() async throws {
+        harness.git.repository.withLock { $0.workTree["a.py"] = Data(marked.utf8) }
+        let (store, document) = await open()
+        let merge = try #require(await store.openConflictMerge(document))
+        #expect(merge.input.onDisk == Data(marked.utf8))
+        harness.git.repository.withLock { $0.workTree["a.py"] = Data("the agent's edit\n".utf8) }
+        await store.applyConflictMerge(merge, text: commit)
+        #expect(harness.git.repository.withLock { $0.resolvedContents.isEmpty })
+        #expect(harness.git.repository.withLock { $0.workTree["a.py"] } == Data("the agent's edit\n".utf8))
+        #expect(
+            store.project?.notice
+                == .failure(
+                    title: "Not resolved",
+                    detail: "a.py changed on disk since Merge… opened, so nothing was written. Open Merge… again."
+                )
+        )
+        #expect(store.conflictOperation(of: document) != nil)
+    }
+
     // MARK: - Commit
 
     @Test("Commit's Resolve… opens Merge… on a text conflict only, and Apply reads the window again")
@@ -186,5 +206,24 @@ struct ConflictMergeTests {
         #expect(store.error == nil)
         #expect(store.operation?.conflictedPaths == ["logo.png"])
         #expect(!store.opensMerge("a.py"))
+    }
+
+    @Test("Commit's Apply over a file changed on disk since Merge… opened writes nothing; the reason shows")
+    func commitChangedOnDisk() async throws {
+        harness.git.repository.withLock {
+            $0.unmerged = ["a.py"]
+            $0.operation = stop
+            $0.stageBlobs = [1: ["a.py": base], 2: ["a.py": onto], 3: ["a.py": commit]]
+            $0.workTree["a.py"] = Data(marked.utf8)
+        }
+        let project = await harness.open()
+        let store = CommitStore(project: project, services: .fake, allFiles: false, message: "fix")
+        await store.load()
+        let merge = try #require(await store.openMerge("a.py"))
+        harness.git.repository.withLock { $0.workTree["a.py"] = Data("the agent's edit\n".utf8) }
+        await store.applyMerge(merge, text: commit)
+        #expect(harness.git.repository.withLock { $0.resolvedContents.isEmpty })
+        #expect(store.error == "a.py changed on disk since Merge… opened, so nothing was written. Open Merge… again.")
+        #expect(store.opensMerge("a.py"))
     }
 }

@@ -314,12 +314,30 @@ package protocol GitClient: Sendable {
     ///   another `GitError`.
     func accept(_ side: ConflictSide, paths: [String], of operation: GitOperation, in repository: URL) async throws
 
-    /// Resolves `path` of the stopped `operation` with `contents`: writes them to the file, as they are, and
-    /// stages it.
+    /// Returns the bytes of the file at `path` in the work tree of `repository`, read without following a
+    /// link; `nil` when no regular file is there or it cannot be read.
+    func workTreeContents(_ path: String, in repository: URL) async -> Data?
+
+    /// Resolves `path` of the stopped `operation` with `contents`: writes them over the file, as they are,
+    /// and stages it, only while the file still holds `onDisk`.
     ///
-    /// - Throws: `GitError.operationChanged` when another stop took its place meanwhile, or none is left; or
-    ///   another `GitError`, as when the path is a link.
-    func resolve(_ path: String, with contents: Data, of operation: GitOperation, in repository: URL) async throws
+    /// - Parameters:
+    ///   - path: The file, relative to `repository`.
+    ///   - contents: What the file becomes.
+    ///   - onDisk: The file's bytes the resolution was made against, as ``workTreeContents(_:in:)`` read
+    ///     them; `nil` when there was no file.
+    ///   - operation: The stop as the caller last read it.
+    ///   - repository: The work tree the stop is in.
+    /// - Throws: `GitError.operationChanged` when another stop took its place meanwhile, or none is left;
+    ///   `GitError.changedOnDisk` when the file no longer holds `onDisk`, with nothing written; or another
+    ///   `GitError`, as when the path is a link.
+    func resolve(
+        _ path: String,
+        with contents: Data,
+        replacing onDisk: Data?,
+        of operation: GitOperation,
+        in repository: URL
+    ) async throws
 
     // MARK: - Worktrees
 

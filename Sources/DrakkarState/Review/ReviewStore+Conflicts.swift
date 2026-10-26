@@ -68,7 +68,8 @@ extension ReviewStore {
     /// Resolves the file open in Merge… with `text`: Apply.
     ///
     /// The text is written with the line endings and byte order mark the file has; the question about
-    /// changes not taken is the editor's to ask before.
+    /// changes not taken is the editor's to ask before. A file changed on disk since Merge… opened, as by its
+    /// agent, is not written over: Merge… closes with a notice.
     package func applyMerge(_ text: String) async {
         await runConflicts { facts, project, generation in
             guard let editor = facts.editor else { return }
@@ -86,10 +87,14 @@ extension ReviewStore {
                 try await project.services.git.resolve(
                     editor.path,
                     with: contents,
+                    replacing: editor.onDisk,
                     of: operation,
                     in: facts.workspace.path
                 )
                 next.resolved[editor.path] = .merged
+            } catch let error as GitError where error == .changedOnDisk(path: editor.path) {
+                // Merge… closes: its result was made over a file that is no longer there.
+                notice = .failure(title: "Not resolved", detail: ProjectStore.message(of: error))
             } catch {
                 next.editor = editor
                 notice = .failure(title: "Not resolved", detail: ProjectStore.message(of: error))
@@ -155,10 +160,12 @@ extension ReviewStore {
     /// where it was, taken as Merge takes it.
     ///
     /// The synced files stay as they are on disk.
-    package func abortStopped(_ workspace: WorkspaceModel) async {
-        guard let operation = workspace.stoppedOperation, let project, !isRunning, isCurrent(workspace) else {
-            return
-        }
+    /// - Parameters:
+    ///   - workspace: The workspace in Review.
+    ///   - operation: The stop the user saw: the one Abort's question named, or the bar showed. Git refuses
+    ///     once another took its place, as when the agent continued the rebase meanwhile.
+    package func abortStopped(_ workspace: WorkspaceModel, operation: GitOperation) async {
+        guard let project, !isRunning, isCurrent(workspace) else { return }
         let key = Self.key(workspace)
         guard project.finishingByUser.insert(key).inserted else {
             notice = Self.busyNotice(workspace, "not aborted")
@@ -217,9 +224,9 @@ extension ReviewStore {
     // MARK: - Continue and merge
 
     /// Runs the main button: Continue replays the next commits of the rebase; Commit and merge, Continue and
-    /// merge and Merge into main finish git's part, write the synced files' choices, then merge the
-    /// workspace into its target the way the Merge dialog chose, with its message and Delete workspace after
-    /// merge.
+    /// merge and Merge into main finish git's part, then merge the workspace into its target the way the
+    /// Merge dialog chose, with its message and Delete workspace after merge; the synced files' choices are
+    /// written once the merge's checks passed, right before git.
     ///
     /// A synced file whose copy or base changed since its choice stops the merge: it is open again and
     /// nothing of the others is written. A rebase with a working agent is refused by the merge, as Merge's is.
@@ -259,12 +266,12 @@ extension ReviewStore {
                 next = (try? await conflictsFacts(next.stage, from: next)) ?? next
                 present(next, generation: generation)
             }
-            guard await writeSynced(&next, generation: generation) else { return }
             await mergeResolved(next, generation: generation)
         }
     }
 
-    /// Writes the synced files' choices into the workspace right before the merge.
+    /// Writes the synced files' choices into the workspace right before the merge, and keeps Conflicts
+    /// without them: a merge that fails after this finds them written, not still to write.
     ///
     /// - Returns: True when every choice was written; false with a notice, the files that changed open again.
     private func writeSynced(_ facts: inout ConflictsFacts, generation: Int) async -> Bool {
@@ -297,6 +304,7 @@ extension ReviewStore {
             return false
         }
         facts.syncedChoices = [:]
+        present(facts, generation: generation)
         return true
     }
 
@@ -322,11 +330,19 @@ extension ReviewStore {
             notice = .failure(title: "Nothing merged", detail: refusal.reason)
             return
         }
+        var synced: SyncedChoices?
+        if !facts.syncedChoices.isEmpty {
+            synced = SyncedChoices(paths: Set(facts.syncedChoices.keys)) { [weak self] in
+                var written = facts
+                return await self?.writeSynced(&written, generation: generation) ?? false
+            }
+        }
         let end = await self.merge(
             merge,
             way: facts.way,
             deleteAfter: facts.deleteAfter,
-            asker: .dialog(generation: generation)
+            asker: .dialog(generation: generation),
+            synced: synced
         )
         switch end {
         case .merged, .conflicted: conflictSessions[Self.key(workspace)] = nil

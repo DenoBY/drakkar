@@ -216,7 +216,8 @@ extension GitOperationTests {
         let operation = try stop(try await git.startMerge("main", in: repo.url))
         let file = repo.url.appending(path: "a.txt").path(percentEncoded: false)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file)
-        try await git.resolve("a.txt", with: Data("joined\r\n".utf8), of: operation, in: repo.url)
+        let onDisk = await git.workTreeContents("a.txt", in: repo.url)
+        try await git.resolve("a.txt", with: Data("joined\r\n".utf8), replacing: onDisk, of: operation, in: repo.url)
         #expect(repo.read("a.txt") == "joined\r\n")
         let mode = try FileManager.default.attributesOfItem(atPath: file)[.posixPermissions] as? Int
         #expect(mode == 0o755)
@@ -229,10 +230,38 @@ extension GitOperationTests {
 
         try FileManager.default.removeItem(atPath: file)
         try FileManager.default.createSymbolicLink(atPath: file, withDestinationPath: "b.txt")
-        await #expect(throws: GitError.self) {
-            try await git.resolve("a.txt", with: Data("through a link\n".utf8), of: operation, in: repo.url)
+        await #expect(throws: GitError.changedOnDisk(path: "a.txt")) {
+            try await git.resolve(
+                "a.txt",
+                with: Data("through a link\n".utf8),
+                replacing: Data("joined\r\n".utf8),
+                of: operation,
+                in: repo.url
+            )
         }
         #expect(repo.read("b.txt")?.contains("through a link") == false)
+    }
+
+    @Test("A result is not written over a file changed since it was read, as by an agent; nothing is staged")
+    func resolveRefusesChangedFile() async throws {
+        let repo = try await workspaceAndTarget()
+        let operation = try stop(try await git.startMerge("main", in: repo.url))
+        let onDisk = try #require(await git.workTreeContents("a.txt", in: repo.url))
+        #expect(String(bytes: onDisk, encoding: .utf8)?.contains("<<<<<<<") == true)
+        try repo.write("a.txt", "the agent's edit\n")
+        await #expect(throws: GitError.changedOnDisk(path: "a.txt")) {
+            try await git.resolve("a.txt", with: Data("result\n".utf8), replacing: onDisk, of: operation, in: repo.url)
+        }
+        #expect(repo.read("a.txt") == "the agent's edit\n")
+        #expect(try #require(try await git.operationInProgress(in: repo.url)).unmergedPaths.contains("a.txt"))
+
+        try FileManager.default.removeItem(at: repo.url.appending(path: "a.txt"))
+        await #expect(throws: GitError.changedOnDisk(path: "a.txt")) {
+            try await git.resolve("a.txt", with: Data("result\n".utf8), replacing: onDisk, of: operation, in: repo.url)
+        }
+        #expect(!repo.exists("a.txt"))
+        try await git.resolve("a.txt", with: Data("result\n".utf8), replacing: nil, of: operation, in: repo.url)
+        #expect(repo.read("a.txt") == "result\n")
     }
 
     @Test("Accept and resolve refuse a stop other than the one shown, and a stop that is gone")
@@ -246,7 +275,7 @@ extension GitOperationTests {
         }
         try await git.abort(operation, in: repo.url)
         await #expect(throws: GitError.operationChanged(isMerge: true)) {
-            try await git.resolve("a.txt", with: Data(), of: operation, in: repo.url)
+            try await git.resolve("a.txt", with: Data(), replacing: nil, of: operation, in: repo.url)
         }
         #expect(repo.read("a.txt") == "workspace\n")
     }

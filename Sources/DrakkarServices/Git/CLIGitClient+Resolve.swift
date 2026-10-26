@@ -107,15 +107,22 @@ extension CLIGitClient {
         }
     }
 
+    package func workTreeContents(_ path: String, in repository: URL) async -> Data? {
+        WorkTreeFile.contents(at: repository.appending(path: path).path(percentEncoded: false))
+    }
+
     package func resolve(
         _ path: String,
         with contents: Data,
+        replacing onDisk: Data?,
         of operation: GitOperation,
         in repository: URL
     ) async throws {
         _ = try await sameStop(as: operation, in: repository)
+        let replaced: Bool
         do {
-            try WorkTreeFile.write(contents, to: repository.appending(path: path).path(percentEncoded: false))
+            let file = repository.appending(path: path).path(percentEncoded: false)
+            replaced = try WorkTreeFile.replace(with: contents, expecting: onDisk, at: file)
         } catch {
             throw GitError.commandFailed(
                 command: "write",
@@ -123,6 +130,7 @@ extension CLIGitClient {
                 message: "\(path): \(error.localizedDescription)"
             )
         }
+        guard replaced else { throw GitError.changedOnDisk(path: path) }
         try await git(["add"] + Self.pathspec([path]), in: repository)
     }
 

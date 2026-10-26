@@ -62,7 +62,9 @@ extension ProjectStore {
     /// Resolves the file of `merge` with Merge…'s result `text`: writes it with the file's line endings and
     /// byte order mark, keeping its mode, and stages it; then reads the copies' status again.
     ///
-    /// - Returns: Why it was not resolved, as when git moved on from the stop; `nil` once it is.
+    /// A file changed on disk since Merge… opened, as by an agent, is not written over.
+    /// - Returns: Why it was not resolved, as when git moved on from the stop or the file changed; `nil` once
+    ///   it is.
     @discardableResult
     package func applyConflictMerge(_ merge: ConflictMerge, text: String) async -> String? {
         let failure: String?
@@ -70,6 +72,7 @@ extension ProjectStore {
             try await services.git.resolve(
                 merge.input.path,
                 with: merge.input.contents(of: text),
+                replacing: merge.input.onDisk,
                 of: merge.operation,
                 in: merge.copy
             )

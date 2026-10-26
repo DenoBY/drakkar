@@ -163,16 +163,17 @@ final class ReviewView: FlippedView, DiffViewDelegate {
             Task { await self.store.openConflicts(of: target) }
         }
         operationBar.onAbort = { [weak self] in
-            guard let self, let target = store.target else { return }
+            guard let self, let target = store.target, let shown = target.stoppedOperation else { return }
             let store = store
+            // Abort undoes only the stop the user saw: the bar's, or the one the question names.
             Task { [weak self] in
                 guard let question = await store.stoppedAbortQuestion(of: target) else {
-                    await store.abortStopped(target)
+                    await store.abortStopped(target, operation: shown)
                     return
                 }
                 guard let window = self?.window else { return }
                 OperationAbortQuestion.ask(question.operation, changes: question.changes, in: window) {
-                    Task { await store.abortStopped(target) }
+                    Task { await store.abortStopped(target, operation: question.operation) }
                 }
             }
         }

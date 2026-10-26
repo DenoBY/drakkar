@@ -99,9 +99,24 @@ extension ReviewStore {
             guard dialogGeneration == generation, isCurrent(workspace) else { return .stop }
             if let first { return .ask(first) }
             return .open(try await start(facts, in: workspace))
-        } catch GitError.mergeInProgress, GitError.rebaseInProgress {
+        } catch let error as GitError where error == .mergeInProgress || error == .rebaseInProgress {
             // One started meanwhile, by its agent: Conflicts opens on it.
-            guard let stopped = try? await git.operationInProgress(in: workspace.path) else { return .stop }
+            let stopped: GitOperation?
+            do {
+                stopped = try await git.operationInProgress(in: workspace.path)
+            } catch {
+                notice = .failure(title: "Nothing started", detail: ProjectStore.message(of: error))
+                return .stop
+            }
+            guard let stopped else {
+                let kind = error == .mergeInProgress ? "merge" : "rebase"
+                notice = .failure(
+                    title: "Nothing started",
+                    detail: "A \(kind) started in \(workspace.name) meanwhile and was finished or aborted outside "
+                        + "Review. Try again."
+                )
+                return .stop
+            }
             return .open(Self.stage(of: stopped))
         } catch {
             notice = .failure(title: "Nothing started", detail: ProjectStore.message(of: error))
