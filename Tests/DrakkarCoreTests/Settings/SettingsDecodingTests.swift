@@ -95,19 +95,10 @@ struct SettingsDecodingTests {
         #expect(trimmed.branchTypes == ["feature", "fix"])
     }
 
-    @Test("An older file's Interface font size 13, its old default, becomes 14 once; a chosen size stays")
-    func interfaceFontSizeMigration() throws {
-        #expect(try decode(#"{"interfaceFontSize": 13}"#).interfaceFontSize == 14)
-        #expect(try decode(#"{"interfaceFontSize": 15}"#).interfaceFontSize == 15)
-        let chosen = try decode(#"{"interfaceFontSize": 13, "interfaceFontSizeScalesWindow": true}"#)
-        #expect(chosen.interfaceFontSize == 13)
+    @Test("Interface font size is 14 unless the file says otherwise")
+    func interfaceFontSizeDefault() throws {
         #expect(try decode("{}").interfaceFontSize == 14)
-
-        // The migrated file is saved with the marker: 13 picked later sticks.
-        var migrated = try decode(#"{"interfaceFontSize": 13}"#)
-        migrated.interfaceFontSize = 13
-        let saved = try JSONDecoder().decode(Settings.self, from: JSONEncoder().encode(migrated))
-        #expect(saved.interfaceFontSize == 13)
+        #expect(try decode(#"{"interfaceFontSize": 13}"#).interfaceFontSize == 13)
     }
 
     @Test("An older file's one closing switch goes to Close tab; Close pane starts on once")
