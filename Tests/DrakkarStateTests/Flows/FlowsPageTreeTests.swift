@@ -579,7 +579,9 @@ extension FlowsPageTests {
         try await page.delete(.line("keep-clean"), in: "default", flows: flows)
         page.showFlow(try #require(flows.flow("strict-review")))
         #expect(page.flow == "strict-review")
-        #expect(page.selection == .line("release-notes"))
+        // The first row, its set, which stays collapsed.
+        #expect(page.selection == .set("swift"))
+        #expect(!page.isExpanded(FlowsPage.tree(of: try #require(flows.flow("strict-review")))[0], in: "strict-review"))
         try await page.undoDeletion(flows: flows)
         #expect(page.flow == "default")
         #expect(page.selection == .line("keep-clean"))

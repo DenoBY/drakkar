@@ -85,7 +85,7 @@ struct SettingsFlowsPage: View {
         [FlowMenu.flow, FlowMenu.imports, FlowMenu.projects].contains(model.openMenu)
     }
 
-    /// A flow shown with nothing selected selects its first skill, else its first line.
+    /// A flow shown with nothing selected selects its first row.
     private func selectFirstIfNone() {
         guard state.selection == nil, let flow = ui.shownFlow else { return }
         state.showFlow(flow)

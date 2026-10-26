@@ -41,9 +41,12 @@ struct FlowTreeView: View {
                 Spacer(minLength: 0)
             }
         }
+        // The divider is drawn under the rows, so + Add's menu, wider than the tree, covers it.
+        .background(alignment: .trailing) { Theme.Color.borderDivider.color.frame(width: 1) }
         .background(Theme.Color.surfaceSidebar.color)
-        .overlay(alignment: .trailing) { Theme.Color.borderDivider.color.frame(width: 1) }
-        .overlay(alignment: .trailing) { grip }
+        .overlay(alignment: .trailing) {
+            if model.openMenu != FlowMenu.add { grip }
+        }
     }
 
     /// The rows shown, depth first, without the rows of collapsed ones.

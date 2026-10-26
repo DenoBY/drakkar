@@ -355,7 +355,8 @@ struct FlowFooter<Content: View>: View {
             minHeight: FlowsSettingsMetrics.footerHeight,
             maxHeight: FlowsSettingsMetrics.footerHeight
         )
-        .overlay(alignment: .top) { Theme.Color.borderDivider.color.frame(height: 1) }
+        // Under the content: a menu its buttons open upward covers it.
+        .background(alignment: .top) { Theme.Color.borderDivider.color.frame(height: 1) }
     }
 }
 

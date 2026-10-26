@@ -121,9 +121,9 @@ extension FlowsPageState {
         revealed.insert(ShownRow(flow: flow, key: new.key))
     }
 
-    /// Shows `flow` with its first skill selected, else its first line.
+    /// Shows `flow` with its first row selected, so no collapsed row opens to show it.
     package func showFlow(_ flow: Flow) {
-        show(FlowsPage.firstSelection(in: FlowsPage.tree(of: flow)), in: flow.slug)
+        show(FlowsPage.tree(of: flow).first?.selection, in: flow.slug)
     }
 
     // MARK: - Editor
@@ -420,7 +420,7 @@ extension FlowsPageState {
 }
 
 extension FlowsPage {
-    /// What the page selects in `tree` when nothing is: the first skill, else the first line; `nil`
+    /// What the page selects in `tree` after a deletion: the first skill, else the first line; `nil`
     /// for a tree without lines.
     package static func firstSelection(in tree: [FlowTreeNode]) -> FlowSelection? {
         let lines = tree.flatMap(\.flattened).compactMap { node -> FlowLine? in

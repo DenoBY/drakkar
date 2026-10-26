@@ -307,7 +307,7 @@ private struct FlowLinePane: View {
             FlowProblemLine(model: model, id: line.id)
             FlowFileTabs(model: model, ui: ui, flow: flow, line: line)
             editor
-            footer
+            footer.zIndex(model.openMenu == FlowMenu.history ? 2 : 0)
         }
     }
 
