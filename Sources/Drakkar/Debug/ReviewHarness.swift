@@ -30,7 +30,9 @@ import os
 /// deleted, its unmerged branch kept: the notice), copyreview (the agent copy reviewed against its parent),
 /// wsmenu (the context menu of a workspace without commits),
 /// external (an external worktree reviewed against main), pushname (Push branch of the unnamed ws-5),
-/// prname (Create PR of ws-5), prtaken (the same with its proposed name already on origin). Git runs for real (a bare `origin` sits next to the project); claude is a
+/// prname (Create PR of ws-5), prtaken (the same with its proposed name already on origin); the Merge… editor on a
+/// sample file with five changes, two of them conflicts: merge-editor, merge-editor-all (after »« All, unchanged
+/// lines unfolded), merge-editor-ask (after »« All, the question Apply asks). Git runs for real (a bare `origin` sits next to the project); claude is a
 /// stand-in script, `gh` a fake that `DRAKKAR_GH` (ready, signedout, missing) sets up.
 @MainActor
 final class ReviewHarness {
@@ -313,9 +315,26 @@ final class ReviewHarness {
             await firstPush(state, store: reviewStore, project: project)
         default:
             return reviewCopy(state, store: reviewStore, project: project) || runNavigation(state, store: reviewStore)
+                || showMergeEditor(state)
         }
         return true
     }
+
+    /// The `merge-editor` states: the Merge… editor over the window, on a sample file; false for any other state.
+    private func showMergeEditor(_ state: String) -> Bool {
+        guard let presses = Self.mergeEditorPresses[state] else { return false }
+        if let window = NSApp.windows.first(where: { $0.windowController is ProjectWindowController }) {
+            MergeEditorSample.show(in: window, pressing: presses)
+        }
+        return true
+    }
+
+    /// The buttons each Merge… editor state presses after opening it.
+    private static let mergeEditorPresses: [String: [String]] = [
+        "merge-editor": [],
+        "merge-editor-all": ["»« All", "Expand unchanged"],
+        "merge-editor-ask": ["»« All", "Apply"],
+    ]
 
     /// Reviews the agent's copy with work or the external worktree; false for any other state.
     private func reviewCopy(_ state: String, store reviewStore: ReviewStore, project: ProjectStore) -> Bool {
