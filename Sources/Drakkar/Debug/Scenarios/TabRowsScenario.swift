@@ -171,20 +171,21 @@ enum TabRowsScenario {
             let rows = tabRows(in: window, s: s)
             try s.check(rows.count == 2, "two tab rows", got: "\(rows.count)")
             let group = try ownedGroup(in: window, s: s)
-            // Under a tab the group is level 2 and its copy level 3: each `⑂` 16 right of the one above.
+            // Under a tab the group is level 2 and its copy level 3: each `⑂` one level step right of the one above.
             let glyph = try s.found(
                 UIProbe.subtree(rows[1]).first { ($0 as? NSTextField)?.stringValue == "✻" },
                 "the second tab's ✻"
             )
             let groupIcon = try s.found(icons(in: group).last, "the group's ⑂")
             let copyIcon = try s.found(icons(in: copy).first, "the copy's ⑂")
+            // Centres: the ✻ fills the icon column, a ⑂ keeps its own size in the middle of it.
             let steps = [
-                frame(of: groupIcon).minX - frame(of: glyph).minX,
-                frame(of: copyIcon).minX - frame(of: groupIcon).minX,
+                frame(of: groupIcon).midX - frame(of: glyph).midX,
+                frame(of: copyIcon).midX - frame(of: groupIcon).midX,
             ]
             try s.check(
-                steps.allSatisfy { abs($0 - 16) < 1 },
-                "the ⑂ of the group and of its copy each 16 further in",
+                steps.allSatisfy { abs($0 - SidebarGridMetrics.levelStep) < 1 },
+                "the ⑂ of the group and of its copy each \(SidebarGridMetrics.levelStep) further in",
                 got: steps.map { "\($0)" }.joined(separator: ", ")
             )
             // The dots of the two tabs stand one under the other, at the start of the status column.
@@ -192,7 +193,9 @@ enum TabRowsScenario {
                 UIProbe.subtree(row).first { $0 is StatusDotView && !$0.isHidden }
                     .map { frame(of: $0).minX - frame(of: row).minX }
             }
-            let column = (rows.first.map { $0.bounds.width } ?? 0) - 74
+            let column =
+                (rows.first.map { $0.bounds.width } ?? 0) - SidebarGridMetrics.statusColumn
+                - SidebarGridMetrics.rightPadding
             try s.check(
                 dots.count == 2 && dots.allSatisfy { abs($0 - column) < 1 },
                 "both tabs' dots at the status column, \(column)",

@@ -82,8 +82,8 @@ package struct TerminalConfiguration: Sendable, Hashable {
     /// prompts belong to the app, so Ghostty must never ask or act on its own.
     private static var behaviorLines: [String] {
         [
-            "window-padding-x = \(Int(DesignTokens.Space.s12))",
-            "window-padding-y = \(Int(DesignTokens.Space.s8))",
+            "window-padding-x = \(Int(DesignTokens.Space.Base.s12))",
+            "window-padding-y = \(Int(DesignTokens.Space.Base.s8))",
             "window-padding-balance = true",
             // Only makes `ghostty_surface_needs_confirm_quit` tell whether a program runs in front
             // of the shell, for "Close the pane?"; Ghostty itself shows no dialog, and the app

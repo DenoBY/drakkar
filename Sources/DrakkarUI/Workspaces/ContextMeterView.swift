@@ -8,11 +8,11 @@ enum ContextMeterMetrics {
     static let barWidth: CGFloat = 24
     static let barHeight: CGFloat = 4
     static let barRadius: CGFloat = 2
-    static let textGap: CGFloat = 5
+    static let textGap = Scale.length(5)
     /// `NSTextField` keeps 2 points on each side of its text; gaps are measured from the text itself.
     static let labelInset: CGFloat = 2
     /// The line it takes: the note's.
-    static let height: CGFloat = 16
+    static let height = Scale.length(16)
 }
 
 /// `▬ 81%` on a sidebar row: a short bar and the share, yellow from 50%, coral from 75%; its tooltip

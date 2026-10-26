@@ -5,36 +5,36 @@ import DrakkarState
 /// Sizes of the log rows: the graph, the subject, author 84 and date 108 on the right, 10 between columns,
 /// `padding: 0 12px 0 4px`, rows 26.
 enum LogTableMetrics {
-    static let row: CGFloat = 26
-    static let leftPadding: CGFloat = 4
-    static let rightPadding: CGFloat = 12
-    static let columnGap: CGFloat = 10
-    static let authorWidth: CGFloat = 84
-    static let dateWidth: CGFloat = 108
+    static let row = Scale.length(26)
+    static let leftPadding = Scale.length(4)
+    static let rightPadding = Scale.length(12)
+    static let columnGap = Scale.length(10)
+    static let authorWidth = Scale.length(84)
+    static let dateWidth = Scale.length(108)
     /// The table scrolls sideways below this width.
-    static let minimumWidth: CGFloat = 620
+    static let minimumWidth = Scale.length(620)
     /// The graph: lane 0 at x 8, lanes 14 apart, nodes of radius 4, 2-point lines.
-    static let laneStart: CGFloat = 8
-    static let laneGap: CGFloat = 14
-    static let nodeRadius: CGFloat = 4
+    static let laneStart = Scale.length(8)
+    static let laneGap = Scale.length(14)
+    static let nodeRadius = Scale.length(4)
     static let lineWidth: CGFloat = 2
     /// The widest graph before lanes are clipped.
-    static let graphMaximum: CGFloat = 160
+    static let graphMaximum = Scale.length(160)
     /// Curves between lanes bend over this much of the row.
-    static let curveBend: CGFloat = 8
+    static let curveBend = Scale.length(8)
     /// Ref chips: a 12-point tag icon, 4 before the name, chips 8 apart; a remote twin's icon 6 to the right.
     static let chipIcon: CGFloat = 12
-    static let chipIconGap: CGFloat = 4
+    static let chipIconGap = Scale.length(4)
     static let chipTwinOffset: CGFloat = 6
-    static let chipGap: CGFloat = 8
+    static let chipGap = Scale.length(8)
     /// The tag icon on its 24-point grid: the outline that parts a twin's icons and the hole.
     static let tagGrid: CGFloat = 24
     static let tagOutline: CGFloat = 2
     static let tagHole = CGRect(x: 5.9, y: 5.9, width: 3.2, height: 3.2)
     /// Least name width a chip shortens to; shorter forms say nothing.
-    static let chipMinimumText: CGFloat = 30
+    static let chipMinimumText = Scale.length(30)
     /// Least subject width kept while chips can still shorten.
-    static let subjectMinimum: CGFloat = 80
+    static let subjectMinimum = Scale.length(80)
 
     /// The left edge of a row's subject: right after the rightmost lane the row draws, nodes and passing
     /// lines alike, within the clipped graph.

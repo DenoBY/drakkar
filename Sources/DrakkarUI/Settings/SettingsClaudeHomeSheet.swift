@@ -4,8 +4,8 @@ import SwiftUI
 /// Sizes of the Import › Agents and skills from ~/.claude sheet: the width of the flow menus' lists
 /// (Projects… is 320), a list that scrolls past ten rows.
 private enum ClaudeHomeSheetMetrics {
-    static let width: CGFloat = 460
-    static let listHeight: CGFloat = 320
+    static let width = Scale.length(460)
+    static let listHeight = Scale.length(320)
 }
 
 /// Import › Agents and skills from ~/.claude…: ticked agents become roles, skills and commands become

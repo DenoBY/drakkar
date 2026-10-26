@@ -3,19 +3,21 @@ import DrakkarCore
 
 /// Sizes of dialogs: footer `padding: 14px 16px`, body `padding: 14px 16px 0`, margins around the card.
 enum DialogMetrics {
-    static let footerPadding: CGFloat = 14
-    static let bodyInsets = NSEdgeInsets(top: 14, left: 16, bottom: 0, right: 16)
+    static let footerPadding = Scale.length(14)
+    static let bodyInsets = NSEdgeInsets(
+        top: Scale.length(14), left: Scale.length(16), bottom: 0, right: Scale.length(16)
+    )
     /// The card keeps half of this to the window on each side, across and up and down.
     static let windowMargin: CGFloat = 64
     /// Under a body that scrolls, so its last row does not touch the line over the footer.
-    static let scrollingBodyBottom: CGFloat = 14
+    static let scrollingBodyBottom = Scale.length(14)
     /// The card's border.
     static let border: CGFloat = 1
     /// A footer with buttons on the left puts its key hint on a row of its own under them
     /// (buttons `padding: 14px 16px 6px`, hint `padding: 0 16px 12px`, mono 11).
-    static let hintRowGap: CGFloat = 6
+    static let hintRowGap = Scale.length(6)
     static let hintRowHeight = CGFloat(DesignTokens.Text.monoSmall.lineHeight)
-    static let hintRowBottom: CGFloat = 12
+    static let hintRowBottom = Scale.length(12)
     /// The resize zone along an edge of a resizable card: 6 outside it and 2 over its border, so that a
     /// scroller at the edge inside stays within reach.
     static let resizeEdge: CGFloat = 8

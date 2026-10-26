@@ -4,41 +4,41 @@ import DrakkarCore
 /// Sizes of menus: row menu, tab menu, "+" menu, branch menu.
 private enum MenuMetrics {
     /// The search row of the branch menu: its height, icon and where the field starts.
-    static let searchHeight: CGFloat = 32
+    static let searchHeight = Scale.length(32)
     static let searchIcon: CGFloat = 14
-    static let searchIconX: CGFloat = 8
-    static let searchIconTop: CGFloat = 9
-    static let searchFieldX: CGFloat = 30
-    static let searchFieldRight: CGFloat = 38
+    static let searchIconX = Scale.length(8)
+    static let searchIconTop = ((searchHeight - searchIcon) / 2).rounded()
+    static let searchFieldX = searchIconX + searchIcon + Scale.length(8)
+    static let searchFieldRight = Scale.length(38)
     /// Gap between the anchor and the menu.
-    static let anchorGap: CGFloat = 4
+    static let anchorGap = Scale.length(4)
     /// Divider: `height: 1px; margin: 5px 4px`.
-    static let dividerInset: CGFloat = 4
-    static let dividerMargin: CGFloat = 5
+    static let dividerInset = Scale.length(4)
+    static let dividerMargin = Scale.length(5)
     /// The left column of a row: icon or glyph.
     static let iconColumn: CGFloat = 16
     static let icon: CGFloat = 14
     /// The `›` column of rows that lead further.
     static let moreColumn: CGFloat = 12
     /// Room kept for the title when a note is long.
-    static let titleReserve: CGFloat = 40
+    static let titleReserve = Scale.length(40)
     /// Font size of group rows (Recent, Local, Remote).
-    static let groupFont: Double = 13
+    static let groupFont = Scale.font(13)
     /// Icon in a header row.
     static let headerIcon: CGFloat = 12
     /// The tag on the right of a row: `height: 18px; padding: 0 6px`.
-    static let tagHeight: CGFloat = 18
-    static let tagPadding: CGFloat = 6
+    static let tagHeight = Scale.length(18)
+    static let tagPadding = Scale.length(6)
     /// The key hint line at the bottom: 24 tall, 5 below the rows, reaching the menu's edges;
     /// `padding: 0 14px; gap: 14px`.
-    static let hintsHeight: CGFloat = 24
-    static let hintsGap: CGFloat = 5
-    static let hintsPadding: CGFloat = 14
-    static let hintsSpacing: CGFloat = 14
+    static let hintsHeight = Scale.length(24)
+    static let hintsGap = Scale.length(5)
+    static let hintsPadding = Scale.length(14)
+    static let hintsSpacing = Scale.length(14)
     /// The footnote of the compare base list: `margin: 6px 0 2px; padding: 6px 8px 0` under a divider.
-    static let footnoteGap: CGFloat = 6
-    static let footnoteInset: CGFloat = 8
-    static let footnoteBottom: CGFloat = 2
+    static let footnoteGap = Scale.length(6)
+    static let footnoteInset = Scale.length(8)
+    static let footnoteBottom = Scale.length(2)
     /// How long the pointer rests on a row before its submenu opens, or an open one gives way to it.
     static let submenuHoverDelay: Duration = .milliseconds(200)
 }

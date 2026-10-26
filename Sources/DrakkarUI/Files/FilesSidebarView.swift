@@ -597,7 +597,7 @@ extension FilesSidebarView: NSTableViewDataSource, NSTableViewDelegate {
 ///
 /// To VoiceOver a row is a button named by its path and mark: `src/`, `.env · ignored`.
 final class TreeCell: Surface {
-    static let editingHeight: CGFloat = 44
+    static let editingHeight = Scale.length(44)
     var onMenu: ((NSPoint) -> Void)?
     /// What VoiceOver's press does; a note or a name field has none and is no button.
     var onPress: (() -> Void)?
@@ -786,7 +786,7 @@ private final class CopyPickerButton: Surface {
         didSet { background = isOn ? Theme.Color.surfaceSelected : nil }
     }
     private let icon = IconView(.branch, size: FilesMetrics.pickerIcon, color: Theme.Color.statusRemote)
-    private let label = TextLabel("", font: FilesFonts.codeSmall, color: Theme.Color.textPrimary)
+    private let label = TextLabel("", font: Typography.monoRow, color: Theme.Color.textPrimary)
     private let chevron = IconView(.chevronDown, size: FilesMetrics.pickerChevron, color: Theme.Color.textMuted)
 
     init() {

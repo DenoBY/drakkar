@@ -134,7 +134,13 @@ out +=
     "        package static let mono = \"\(tokens.type.families.mono.split(separator: ",")[0].replacingOccurrences(of: "\"", with: ""))\"\n"
 out += "    }\n\n"
 
-out += "    package enum Text {\n"
+// Chrome sizes follow Interface font size (`InterfaceScale`); these keep their own: code and the
+// transcript are mono text sized by their own settings, scroller and radius values are drawn shapes.
+let unscaledText: Set = ["terminal", "code"]
+let unscaledSizePrefix = "size-scroller"
+
+var textBase = ""
+var textScaled = ""
 for group in tokens.type.groups {
     for style in group.styles {
         guard let size = px(style.fontSize) else { fail("Bad font size \(style.fontSize)") }
@@ -148,22 +154,45 @@ for group in tokens.type.groups {
         }
         let tracking = style.letterSpacing.map { $0.hasSuffix("em") ? String($0.dropLast(2)) : "0" } ?? "0"
         let family = group.family == "mono" ? "Font.mono" : "Font.sans"
-        out += doc(style.usage, indent: "        ")
-        out += "        package static let \(identifier(style.name)) = TextStyle(family: \(family), size: \(size), "
-        out += "lineHeight: \(line), weight: \(style.fontWeight), tracking: \(tracking))\n"
+        let name = identifier(style.name)
+        textBase += "            package static let \(name) = TextStyle(family: \(family), size: \(size), "
+        textBase += "lineHeight: \(line), weight: \(style.fontWeight), tracking: \(tracking))\n"
+        textScaled += doc(style.usage, indent: "        ")
+        if unscaledText.contains(style.name) {
+            textScaled += "        package static let \(name) = Base.\(name)\n"
+        } else {
+            textScaled += "        package static var \(name): TextStyle { Base.\(name).scaled(by: InterfaceScale.factor) }\n"
+        }
     }
 }
+out += "    package enum Text {\n"
+out += textScaled
+out += "\n        /// The styles at Interface font size 13, before `InterfaceScale`.\n"
+out += "        package enum Base {\n" + textBase + "        }\n"
 out += "    }\n\n"
 
-for (name, list, prefix) in [
-    ("Space", tokens.spacing, "space"), ("Radius", tokens.radius, "radius"), ("Size", tokens.size, "size"),
+for (name, list, prefix, scaled) in [
+    ("Space", tokens.spacing, "space", { (_: String) in true }),
+    ("Radius", tokens.radius, "radius", { (_: String) in false }),
+    ("Size", tokens.size, "size", { (token: String) in !token.hasPrefix(unscaledSizePrefix) }),
 ] {
-    out += "    package enum \(name) {\n"
+    var base = ""
+    var values = ""
     for token in list.tokens {
         guard let value = px(token.value) else { continue }
-        out += doc(token.usage, indent: "        ")
-        out +=
-            "        package static let \(identifier(token.name, dropping: prefix, digitPrefix: "s")): Double = \(value)\n"
+        let id = identifier(token.name, dropping: prefix, digitPrefix: "s")
+        values += doc(token.usage, indent: "        ")
+        if scaled(token.name) {
+            base += "            package static let \(id): Double = \(value)\n"
+            values += "        package static var \(id): Double { InterfaceScale.length(Base.\(id)) }\n"
+        } else {
+            values += "        package static let \(id): Double = \(value)\n"
+        }
+    }
+    out += "    package enum \(name) {\n" + values
+    if !base.isEmpty {
+        out += "\n        /// The scaled values at Interface font size 13, before `InterfaceScale`.\n"
+        out += "        package enum Base {\n" + base + "        }\n"
     }
     out += "    }\n\n"
 }

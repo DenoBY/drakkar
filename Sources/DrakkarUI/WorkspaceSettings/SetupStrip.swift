@@ -5,12 +5,12 @@ import DrakkarState
 /// Sizes of the setup strips: `min-height: 44px`, `padding: 7px 12px 7px 16px`, `gap: 10px`, a
 /// 14-point warning sign or an 8-point dot, buttons 28 tall, × in 22.
 private enum SetupStripMetrics {
-    static let height: CGFloat = 44
-    static let leading: CGFloat = 16
-    static let trailing: CGFloat = 12
-    static let gap: CGFloat = 10
+    static let height = Scale.length(44)
+    static let leading = Scale.length(16)
+    static let trailing = Scale.length(12)
+    static let gap = Scale.length(10)
     static let sign: CGFloat = 14
-    static let buttonHeight: CGFloat = 28
+    static let buttonHeight = Scale.length(28)
     static let closeWidth: CGFloat = 22
     static let closeIcon: CGFloat = 12
     /// Labels carry a little slack on the right; the gaps take it back.

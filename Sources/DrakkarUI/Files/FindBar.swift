@@ -90,7 +90,7 @@ package final class FindBar: Surface, NSTextFieldDelegate {
             text.isBordered = false
             text.drawsBackground = false
             text.focusRingType = .none
-            text.font = FilesFonts.codeSmall
+            text.font = FilesFonts.findField
             text.textColor = Theme.Color.textPrimary.nsColor
             text.delegate = self
             text.cell?.isScrollable = true
@@ -98,7 +98,7 @@ package final class FindBar: Surface, NSTextFieldDelegate {
         }
         replaceField.placeholderAttributedString = NSAttributedString(
             string: "Replace with",
-            attributes: [.font: FilesFonts.codeSmall, .foregroundColor: Theme.Color.textMuted.nsColor]
+            attributes: [.font: FilesFonts.findField, .foregroundColor: Theme.Color.textMuted.nsColor]
         )
         chevron.color = Theme.Color.textMuted
         chevronRight.color = Theme.Color.textMuted

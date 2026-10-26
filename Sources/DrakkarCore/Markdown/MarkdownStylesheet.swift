@@ -3,21 +3,22 @@ import Foundation
 /// The Markdown preview's CSS, made from the design tokens: the same colours and type as the rest of
 /// the app.
 package enum MarkdownStylesheet {
-    /// Sizes of the preview.
+    /// Sizes of the preview. Text spacing follows Interface font size; the code blocks, inline code
+    /// and the icon-sized parts (task box, copy button, quote edge) keep their size, as code does elsewhere.
     private enum Metrics {
-        static let column = 860
-        static let splitPadding = "18px 24px 32px"
-        static let previewPadding = "24px 32px 40px"
-        static let blockGap = 14
-        static let h1Gap = "0 0 14px"
-        static let h1Rule = 8
-        static let h2Gap = "26px 0 10px"
-        static let h2Rule = 6
-        static let h3Gap = "20px 0 8px"
-        static let listIndent = 22
-        static let itemGap = 4
+        static let column = length(860)
+        static let splitPadding = px(18, 24, 32)
+        static let previewPadding = px(24, 32, 40)
+        static let blockGap = length(14)
+        static let h1Gap = px(0, 0, 14)
+        static let h1Rule = length(8)
+        static let h2Gap = px(26, 0, 10)
+        static let h2Rule = length(6)
+        static let h3Gap = px(20, 0, 8)
+        static let listIndent = length(22)
+        static let itemGap = length(4)
         static let quoteEdge = 3
-        static let quoteIndent = 14
+        static let quoteIndent = length(14)
         static let box = 14
         static let boxTick = 10
         static let copyInset = 6
@@ -26,14 +27,24 @@ package enum MarkdownStylesheet {
         static let codePadding = "9px 14px"
         static let inlineCodePadding = "1px 5px"
         static let inlineCodeSize = 12
-        static let cellPadding = "5px 12px"
-        static let cellLine = 20
-        static let ruleGap = 22
-        static let missingHeight = 30
-        static let emptyRise = 72
+        static let cellPadding = px(5, 12)
+        static let cellLine = length(20)
+        static let ruleGap = length(22)
+        static let missingHeight = length(30)
+        static let emptyRise = length(72)
         /// The thin knob of ``ChromeScroller``, an inset off the edge of its track.
         static let knob = Int(DesignTokens.Size.scrollerKnob)
         static let knobInset = Int(DesignTokens.Size.scrollerInset)
+
+        /// A length at this run's Interface font size, in whole pixels.
+        private static func length(_ value: Double) -> Int {
+            Int(InterfaceScale.length(value))
+        }
+
+        /// CSS lengths at this run's Interface font size: `px(18, 24)` is `18px 24px` at the base size.
+        private static func px(_ values: Double...) -> String {
+            values.map { "\(length($0))px" }.joined(separator: " ")
+        }
     }
 
     /// The `class` of a syntax role in fenced code.
@@ -127,7 +138,7 @@ package enum MarkdownStylesheet {
               color: \(Color.textTerminal.css); white-space: pre; }
             \(syntax.joined(separator: "\n"))
             .md-table { overflow-x: auto; }
-            table { border-collapse: collapse; font-size: \(Int(Text.body.size))px; line-height: \(Metrics.cellLine)px; }
+            table { border-collapse: collapse; font-size: \(TextStyle.number(Text.body.size))px; line-height: \(Metrics.cellLine)px; }
             th, td { padding: \(Metrics.cellPadding); border: 1px solid \(divider); white-space: nowrap; }
             th { background: \(Color.surfaceChrome.css); font-weight: \(Text.bodyStrong.weight);
               color: \(Color.textPrimary.css); }
@@ -171,7 +182,7 @@ extension TextStyle {
         "font-size: \(Self.number(size))px; line-height: \(Self.number(lineHeight))px; font-weight: \(weight);"
     }
 
-    private static func number(_ value: Double) -> String {
+    fileprivate static func number(_ value: Double) -> String {
         value == value.rounded() ? String(Int(value)) : String(value)
     }
 }

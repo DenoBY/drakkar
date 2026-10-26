@@ -4,34 +4,34 @@ import DrakkarState
 
 /// Sizes of the project picker.
 private enum PickerMetrics {
-    static let width: CGFloat = 400
+    static let width = Scale.length(400)
     /// The scrolling list under Open folder…: about nine rows.
-    static let listMaxHeight: CGFloat = 402
+    static let listMaxHeight = Scale.length(402)
     /// Search row: 32 tall, 14-point icon, 8 between icon and field.
-    static let searchHeight: CGFloat = 32
+    static let searchHeight = Scale.length(32)
     static let searchIcon: CGFloat = 14
     /// Section header (OPEN PROJECTS) and Welcome group row (folder, name).
-    static let headerHeight: CGFloat = 28
-    static let groupHeight: CGFloat = 24
+    static let headerHeight = Scale.length(28)
+    static let groupHeight = Scale.length(24)
     static let groupIcon: CGFloat = 13
     /// A project row: 40 tall, 26-point tile, 10 between columns; 22 in from the left inside a group.
-    static let rowHeight: CGFloat = 40
-    static let tile: CGFloat = 26
-    static let columnGap: CGFloat = 10
-    static let groupedLeft: CGFloat = 22
+    static let rowHeight = Scale.length(40)
+    static let tile = Scale.length(26)
+    static let columnGap = Scale.length(10)
+    static let groupedLeft = Scale.length(22)
     /// The ✓ column at the right of every row.
     static let checkColumn: CGFloat = 14
     /// `min-width` of the age of a recent project.
-    static let whenMinWidth: CGFloat = 22
+    static let whenMinWidth = Scale.length(22)
     /// The `window 2` tag: `padding: 0 6px`, 4-point corners.
-    static let tagPadding: CGFloat = 6
+    static let tagPadding = Scale.length(6)
     /// Divider: `height: 1px; margin: 5px 4px`.
-    static let dividerMargin: CGFloat = 5
-    static let dividerInset: CGFloat = 4
+    static let dividerMargin = Scale.length(5)
+    static let dividerInset = Scale.length(4)
     /// Nothing found: `padding: 14px 8px 12px; gap: 4px`.
-    static let emptyTop: CGFloat = 14
-    static let emptyBottom: CGFloat = 12
-    static let emptyGap: CGFloat = 4
+    static let emptyTop = Scale.length(14)
+    static let emptyBottom = Scale.length(12)
+    static let emptyGap = Scale.length(4)
     /// Letters on the tile: mono 11, weight 500.
     static let tileFont = TextStyle(
         family: DesignTokens.Font.mono,
@@ -726,7 +726,7 @@ private final class WindowTag: Surface {
     override var fittingSize: NSSize {
         NSSize(
             width: label.fittingWidth + PickerMetrics.tagPadding * 2,
-            height: DesignTokens.Text.monoSmall.lineHeight + 2
+            height: DesignTokens.Text.monoSmall.lineHeight + Scale.length(2)
         )
     }
 

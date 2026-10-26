@@ -5,7 +5,7 @@ import DrakkarTerminal
 /// Sizes and times of the scroller over a terminal; its look comes from the `scroller-*` tokens.
 enum TerminalScrollerMetrics {
     /// The strip it lives in: the terminal's right padding (`window-padding-x`), so it takes no column.
-    static let width = DesignTokens.Space.s12
+    static let width = DesignTokens.Space.Base.s12
     /// The shortest knob, however long the scrollback.
     static let minKnob: CGFloat = 20
     /// How long it stays after the last scroll.

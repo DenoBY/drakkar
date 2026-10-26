@@ -4,22 +4,22 @@ import DrakkarCore
 /// Sizes of the notice: `padding: 10px 8px 10px 14px`, dot 8, × 22, and a wrapping second line
 /// (`flex-wrap: wrap; gap: 0 12px`, 18-point lines).
 private enum NoticeMetrics {
-    static let oneLineHeight: CGFloat = 42
-    static let paddingTop: CGFloat = 10
-    static let paddingLeft: CGFloat = 14
-    static let paddingRight: CGFloat = 8
+    static let oneLineHeight = Scale.length(42)
+    static let paddingTop = Scale.length(10)
+    static let paddingLeft = Scale.length(14)
+    static let paddingRight = Scale.length(8)
     static let close: CGFloat = 22
     static let closeIcon: CGFloat = 12
     /// The dot sits on the first line's centre.
-    static let firstLineCentre: CGFloat = 21
+    static let firstLineCentre = Scale.length(21)
     /// Text starts after the dot: `padding-left: 16px` on the second line.
-    static let textX: CGFloat = 16
-    static let titleHeight: CGFloat = 22
-    static let titleRight: CGFloat = 20
-    static let secondLineTop: CGFloat = 32
-    static let lineHeight: CGFloat = 18
+    static let textX = Scale.length(16)
+    static let titleHeight = Scale.length(22)
+    static let titleRight = Scale.length(20)
+    static let secondLineTop = Scale.length(32)
+    static let lineHeight = Scale.length(18)
     /// Below the last line: a two-line notice is 64 tall.
-    static let paddingBottom: CGFloat = 14
+    static let paddingBottom = Scale.length(14)
     /// A longer detail is cut on its third line.
     static let maxDetailLines = 3
     /// A text field draws its text this far in, so a link on its own line starts here to line up.

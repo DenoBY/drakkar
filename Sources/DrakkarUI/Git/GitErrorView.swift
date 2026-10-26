@@ -5,12 +5,17 @@ import DrakkarState
 /// Sizes of a git error: the box of output `margin-top: 6px; padding: 6px 10px 4px`, its footer
 /// `margin-top: 2px; border-top; padding-top: 2px`, a row 24 tall.
 private enum GitErrorMetrics {
-    static let boxGap: CGFloat = 6
-    static let boxPadding = NSEdgeInsets(top: 6, left: 10, bottom: 4, right: 10)
-    static let footerGap: CGFloat = 2
+    static let boxGap = Scale.length(6)
+    static let boxPadding = NSEdgeInsets(
+        top: Scale.length(6),
+        left: Scale.length(10),
+        bottom: Scale.length(4),
+        right: Scale.length(10)
+    )
+    static let footerGap = Scale.length(2)
     /// The divider and the padding under it.
-    static let footerRowTop: CGFloat = 3
-    static let footerRow: CGFloat = 24
+    static let footerRowTop = Scale.length(3)
+    static let footerRow = Scale.length(24)
     static let footerHeight = footerRowTop + footerRow
     static let line = CGFloat(DesignTokens.Text.monoSmall.lineHeight)
     /// Lines shown until Show all.

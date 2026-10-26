@@ -8,10 +8,15 @@ private enum StatusLineMetrics {
     static let boxRadius: CGFloat = 4
     static let tick: CGFloat = 11
     /// `column-gap: 18px; row-gap: 4px` between the checkboxes.
-    static let columnGap: CGFloat = 18
-    static let rowGap: CGFloat = 4
+    static let columnGap = Scale.length(18)
+    static let rowGap = Scale.length(4)
     /// The sample: `padding: 8px 12px`, mono 11 at `line-height: 1.55`.
-    static let samplePadding = EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12)
+    static let samplePadding = EdgeInsets(
+        top: Scale.length(8),
+        leading: Scale.length(12),
+        bottom: Scale.length(8),
+        trailing: Scale.length(12)
+    )
     static let sampleLineHeight: CGFloat = 1.55
 }
 

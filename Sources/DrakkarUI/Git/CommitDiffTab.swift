@@ -5,12 +5,12 @@ import DrakkarState
 /// Sizes of the commit diff tab: the commit row at least 44 tall with
 /// `padding: 6px 16px`, the file row 38 with `padding: 0 8px 0 16px`, buttons 28.
 private enum CommitDiffMetrics {
-    static let commitRow: CGFloat = 44
-    static let fileRow: CGFloat = 38
-    static let button: CGFloat = 28
+    static let commitRow = Scale.length(44)
+    static let fileRow = Scale.length(38)
+    static let button = Scale.length(28)
     static let copyIcon: CGFloat = 13
-    static let gap: CGFloat = 10
-    static let fileRightPadding: CGFloat = 8
+    static let gap = Scale.length(10)
+    static let fileRightPadding = Scale.length(8)
     /// How long Copy hash says Copied.
     static let copiedFor: Duration = .seconds(2)
 }

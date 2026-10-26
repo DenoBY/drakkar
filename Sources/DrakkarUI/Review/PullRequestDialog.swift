@@ -168,7 +168,7 @@ private final class PullRequestForm: FlippedView, DialogBody {
         pushedAs.isHidden = facts.isPushed || nameField != nil
         labels[1].isHidden = nameField == nil
         descriptionView.string = facts.body
-        descriptionView.font = DesignTokens.Text.code.nsFont
+        descriptionView.font = Typography.monoRow
         descriptionView.textColor = Theme.Color.textPrimary.nsColor
         descriptionView.insertionPointColor = Theme.Color.textPrimary.nsColor
         descriptionView.drawsBackground = false

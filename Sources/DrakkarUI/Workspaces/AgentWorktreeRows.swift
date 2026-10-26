@@ -9,27 +9,27 @@ enum WorktreeRowMetrics {
     /// The `⑂` icon: 13 points in the grid's 14-point column.
     static let iconSize: CGFloat = 13
     /// Gap between the state, `28 clean ·` and Clean up (`gap: 8px`), and the right padding.
-    static let gap: CGFloat = 8
-    static let rightPadding: CGFloat = 10
+    static let gap = Scale.length(8)
+    static let rightPadding = Scale.length(10)
     /// The copy's name, mono 12.
-    static let nameFont: Double = 12
+    static let nameFont = Scale.font(12)
     /// The links under a row: 11.5 points on 18-point lines, `gap: 2px 10px`, `padding-bottom: 4px`.
-    static let actionFont: Double = 11.5
-    static let actionLine: CGFloat = 18
-    static let actionGapX: CGFloat = 10
-    static let actionGapY: CGFloat = 2
-    static let actionBottom: CGFloat = 4
+    static let actionFont = Scale.font(11.5)
+    static let actionLine = Scale.length(18)
+    static let actionGapX = Scale.length(10)
+    static let actionGapY = Scale.length(2)
+    static let actionBottom = Scale.length(4)
     /// Left edge of the links: under a copy's name, or under a workspace's name.
-    static let copyActionIndent: CGFloat = 70
-    static let workspaceActionIndent: CGFloat = 30
+    static let copyActionIndent = Scale.length(70)
+    static let workspaceActionIndent = Scale.length(30)
     /// EXTERNAL's chevron sits left of the label (`margin-left: -14px` on `padding: 0 10px`), pulled in
     /// to stay inside the sidebar's clip.
     static let externalChevronX: CGFloat = -2
-    static let labelPadding: CGFloat = 10
-    static let countWidth: CGFloat = 30
+    static let labelPadding = Scale.length(10)
+    static let countWidth = Scale.length(30)
     /// The lock after an external worktree's name.
     static let lockSize: CGFloat = 12
-    static let lockGap: CGFloat = 6
+    static let lockGap = Scale.length(6)
 }
 
 /// What the right end of a copy's row shows: its state, or `missing`.
@@ -258,7 +258,7 @@ final class WorktreeGroupRow: Surface, DepthIndented {
         let chevronX = indent + Grid.chevronX(level: 1)
         chevron.frame = NSRect(x: chevronX, y: chevronTop, width: Dims.chevronSize, height: Dims.chevronSize)
         let iconTop = (height - Dims.iconSize) / 2
-        let iconX = indent + Grid.iconX(level: 1) + (Grid.iconColumn - Dims.iconSize) / 2
+        let iconX = indent + Grid.iconX(level: 1) + ((Grid.iconColumn - Dims.iconSize) / 2).rounded()
         icon.frame = NSRect(x: iconX, y: iconTop, width: Dims.iconSize, height: Dims.iconSize)
         let titleX = indent + Grid.nameX(level: 1)
         var right = bounds.width - Dims.rightPadding
@@ -390,7 +390,7 @@ final class AgentCopyRow: Surface, DepthIndented {
         // In the sidebar level 2, one step in from its group; level 3 under a tab.
         let indent = depthIndent + tabIndent
         icon.frame = NSRect(
-            x: indent + Grid.iconX(level: level) + (Grid.iconColumn - Dims.iconSize) / 2,
+            x: indent + Grid.iconX(level: level) + ((Grid.iconColumn - Dims.iconSize) / 2).rounded(),
             y: (height - Dims.iconSize) / 2,
             width: Dims.iconSize,
             height: Dims.iconSize

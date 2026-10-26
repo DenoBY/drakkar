@@ -172,58 +172,91 @@ extension DesignTokens {
 
     package enum Text {
         /// Board titles in mockups; rare in the app.
-        package static let display = TextStyle(family: Font.sans, size: 28, lineHeight: 34, weight: 600, tracking: 0)
+        package static var display: TextStyle { Base.display.scaled(by: InterfaceScale.factor) }
         /// Panel and dialog titles.
-        package static let title = TextStyle(family: Font.sans, size: 15, lineHeight: 20, weight: 600, tracking: 0)
+        package static var title: TextStyle { Base.title.scaled(by: InterfaceScale.factor) }
         /// Section headers, host names.
-        package static let heading = TextStyle(family: Font.sans, size: 14, lineHeight: 20, weight: 600, tracking: 0)
+        package static var heading: TextStyle { Base.heading.scaled(by: InterfaceScale.factor) }
         /// Default interface text.
-        package static let body = TextStyle(family: Font.sans, size: 13, lineHeight: 18, weight: 400, tracking: 0)
+        package static var body: TextStyle { Base.body.scaled(by: InterfaceScale.factor) }
         /// Workspace and file names in rows.
-        package static let bodyStrong = TextStyle(family: Font.sans, size: 13, lineHeight: 18, weight: 500, tracking: 0)
+        package static var bodyStrong: TextStyle { Base.bodyStrong.scaled(by: InterfaceScale.factor) }
         /// Form labels, hints, secondary buttons.
-        package static let small = TextStyle(family: Font.sans, size: 12, lineHeight: 18, weight: 400, tracking: 0)
+        package static var small: TextStyle { Base.small.scaled(by: InterfaceScale.factor) }
         /// Counts, badges, keyboard hints.
-        package static let caption = TextStyle(family: Font.sans, size: 11, lineHeight: 16, weight: 400, tracking: 0)
+        package static var caption: TextStyle { Base.caption.scaled(by: InterfaceScale.factor) }
         /// Uppercase group labels in panels.
-        package static let labelCaps = TextStyle(family: Font.sans, size: 11, lineHeight: 16, weight: 600, tracking: 0.1)
+        package static var labelCaps: TextStyle { Base.labelCaps.scaled(by: InterfaceScale.factor) }
         /// Level 1 headings in the Markdown preview.
-        package static let mdH1 = TextStyle(family: Font.sans, size: 24, lineHeight: 32, weight: 600, tracking: 0)
+        package static var mdH1: TextStyle { Base.mdH1.scaled(by: InterfaceScale.factor) }
         /// Level 2 headings in the Markdown preview.
-        package static let mdH2 = TextStyle(family: Font.sans, size: 18, lineHeight: 26, weight: 600, tracking: 0)
+        package static var mdH2: TextStyle { Base.mdH2.scaled(by: InterfaceScale.factor) }
         /// Body text of the Markdown preview; reading lines are taller than the interface's.
-        package static let mdBody = TextStyle(family: Font.sans, size: 13, lineHeight: 22, weight: 400, tracking: 0)
+        package static var mdBody: TextStyle { Base.mdBody.scaled(by: InterfaceScale.factor) }
         /// Session transcript and mono text in chrome. The terminal pane itself takes its size from Settings › Terminal, 12px by default.
-        package static let terminal = TextStyle(family: Font.mono, size: 13, lineHeight: 20.15, weight: 400, tracking: 0)
+        package static let terminal = Base.terminal
         /// Diff and code in review; 22px rows.
-        package static let code = TextStyle(family: Font.mono, size: 12.5, lineHeight: 22, weight: 400, tracking: 0)
+        package static let code = Base.code
         /// Paths, diff stats, branch names, shortcuts in chrome.
-        package static let monoSmall = TextStyle(family: Font.mono, size: 11, lineHeight: 16, weight: 400, tracking: 0)
+        package static var monoSmall: TextStyle { Base.monoSmall.scaled(by: InterfaceScale.factor) }
         /// Swatch labels; nowhere in the app.
-        package static let monoTiny = TextStyle(family: Font.mono, size: 10.5, lineHeight: 14, weight: 400, tracking: 0)
+        package static var monoTiny: TextStyle { Base.monoTiny.scaled(by: InterfaceScale.factor) }
+
+        /// The styles at Interface font size 13, before `InterfaceScale`.
+        package enum Base {
+            package static let display = TextStyle(family: Font.sans, size: 28, lineHeight: 34, weight: 600, tracking: 0)
+            package static let title = TextStyle(family: Font.sans, size: 15, lineHeight: 20, weight: 600, tracking: 0)
+            package static let heading = TextStyle(family: Font.sans, size: 14, lineHeight: 20, weight: 600, tracking: 0)
+            package static let body = TextStyle(family: Font.sans, size: 13, lineHeight: 18, weight: 400, tracking: 0)
+            package static let bodyStrong = TextStyle(family: Font.sans, size: 13, lineHeight: 18, weight: 500, tracking: 0)
+            package static let small = TextStyle(family: Font.sans, size: 12, lineHeight: 18, weight: 400, tracking: 0)
+            package static let caption = TextStyle(family: Font.sans, size: 11, lineHeight: 16, weight: 400, tracking: 0)
+            package static let labelCaps = TextStyle(family: Font.sans, size: 11, lineHeight: 16, weight: 600, tracking: 0.1)
+            package static let mdH1 = TextStyle(family: Font.sans, size: 24, lineHeight: 32, weight: 600, tracking: 0)
+            package static let mdH2 = TextStyle(family: Font.sans, size: 18, lineHeight: 26, weight: 600, tracking: 0)
+            package static let mdBody = TextStyle(family: Font.sans, size: 13, lineHeight: 22, weight: 400, tracking: 0)
+            package static let terminal = TextStyle(family: Font.mono, size: 13, lineHeight: 20.15, weight: 400, tracking: 0)
+            package static let code = TextStyle(family: Font.mono, size: 12.5, lineHeight: 22, weight: 400, tracking: 0)
+            package static let monoSmall = TextStyle(family: Font.mono, size: 11, lineHeight: 16, weight: 400, tracking: 0)
+            package static let monoTiny = TextStyle(family: Font.mono, size: 10.5, lineHeight: 14, weight: 400, tracking: 0)
+        }
     }
 
     package enum Space {
         /// Gap between segments in a segmented control.
-        package static let s2: Double = 2
+        package static var s2: Double { InterfaceScale.length(Base.s2) }
         /// Icon to tight label.
-        package static let s4: Double = 4
+        package static var s4: Double { InterfaceScale.length(Base.s4) }
         /// Label to field; dot to text.
-        package static let s6: Double = 6
+        package static var s6: Double { InterfaceScale.length(Base.s6) }
         /// Default gap inside rows and toolbars.
-        package static let s8: Double = 8
+        package static var s8: Double { InterfaceScale.length(Base.s8) }
         /// Field inner padding; gap between fields.
-        package static let s10: Double = 10
+        package static var s10: Double { InterfaceScale.length(Base.s10) }
         /// Tab and button side padding; gap between groups.
-        package static let s12: Double = 12
+        package static var s12: Double { InterfaceScale.length(Base.s12) }
         /// Row and title bar side padding; panel gaps.
-        package static let s16: Double = 16
+        package static var s16: Double { InterfaceScale.length(Base.s16) }
         /// Side panel padding.
-        package static let s20: Double = 20
+        package static var s20: Double { InterfaceScale.length(Base.s20) }
         /// Main area padding; gap between sections.
-        package static let s24: Double = 24
+        package static var s24: Double { InterfaceScale.length(Base.s24) }
         /// Main list side padding.
-        package static let s28: Double = 28
+        package static var s28: Double { InterfaceScale.length(Base.s28) }
+
+        /// The scaled values at Interface font size 13, before `InterfaceScale`.
+        package enum Base {
+            package static let s2: Double = 2
+            package static let s4: Double = 4
+            package static let s6: Double = 6
+            package static let s8: Double = 8
+            package static let s10: Double = 10
+            package static let s12: Double = 12
+            package static let s16: Double = 16
+            package static let s20: Double = 20
+            package static let s24: Double = 24
+            package static let s28: Double = 28
+        }
     }
 
     package enum Radius {
@@ -241,17 +274,17 @@ extension DesignTokens {
 
     package enum Size {
         /// Inner tabs, icon buttons in pane headers.
-        package static let controlSm: Double = 26
+        package static var controlSm: Double { InterfaceScale.length(Base.controlSm) }
         /// Segments, row buttons, workspace tabs.
-        package static let control: Double = 28
+        package static var control: Double { InterfaceScale.length(Base.control) }
         /// Inputs, selects, radio buttons in forms.
-        package static let field: Double = 34
+        package static var field: Double { InterfaceScale.length(Base.field) }
         /// Not used in the app: dialog buttons are 30px (Metrics.dialogButtonHeight).
-        package static let buttonLg: Double = 38
+        package static var buttonLg: Double { InterfaceScale.length(Base.buttonLg) }
         /// Title bar with workspace tabs.
-        package static let titlebar: Double = 40
+        package static var titlebar: Double { InterfaceScale.length(Base.titlebar) }
         /// Shortest a split pane can be dragged to: its header and a few terminal rows. Workspace rows are 44px (Metrics.workspaceRowHeight).
-        package static let row: Double = 52
+        package static var row: Double { InterfaceScale.length(Base.row) }
         /// Width of a scroller knob at rest; its corners are fully round.
         package static let scrollerKnob: Double = 6
         /// Width of a scroller knob under the mouse.
@@ -260,6 +293,16 @@ extension DesignTokens {
         package static let scrollerSlot: Double = 9
         /// Gap between a scroller knob or track and the edge of its view.
         package static let scrollerInset: Double = 2
+
+        /// The scaled values at Interface font size 13, before `InterfaceScale`.
+        package enum Base {
+            package static let controlSm: Double = 26
+            package static let control: Double = 28
+            package static let field: Double = 34
+            package static let buttonLg: Double = 38
+            package static let titlebar: Double = 40
+            package static let row: Double = 52
+        }
     }
 
     package enum Terminal {

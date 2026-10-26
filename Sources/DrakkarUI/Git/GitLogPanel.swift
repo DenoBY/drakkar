@@ -5,33 +5,33 @@ import DrakkarState
 /// Sizes of the Git log panel.
 private enum LogPanelMetrics {
     /// Branches 200 wide, details 260 by default (see `PanelLimits.gitColumns`); the log takes the rest.
-    static let treePadding: CGFloat = 6
-    static let treeRow: CGFloat = 24
-    static let treeIndent: CGFloat = 16
+    static let treePadding = Scale.length(6)
+    static let treeRow = Scale.length(24)
+    static let treeIndent = Scale.length(16)
     static let treeIcon: CGFloat = 13
     static let treeChevron: CGFloat = 10
     /// The filter bar: 34 tall per line, `padding: 0 8px`, chips 4 apart both ways, text field 110 to 220 wide.
-    static let filterBar: CGFloat = 34
-    static let filterGap: CGFloat = 4
+    static let filterBar = Scale.length(34)
+    static let filterGap = Scale.length(4)
     /// Least room between the last chip and the count of matching commits.
-    static let countGap: CGFloat = 8
-    static let searchMinimum: CGFloat = 110
-    static let searchMaximum: CGFloat = 220
-    static let searchHeight: CGFloat = 26
+    static let countGap = Scale.length(8)
+    static let searchMinimum = Scale.length(110)
+    static let searchMaximum = Scale.length(220)
+    static let searchHeight = Scale.length(26)
     static let searchIcon: CGFloat = 12
-    static let chipHeight: CGFloat = 26
-    static let tableTop: CGFloat = 2
+    static let chipHeight = Scale.length(26)
+    static let tableTop = Scale.length(2)
     /// The "No commits match" row: 40 tall, `padding: 0 16px`.
-    static let emptyRow: CGFloat = 40
+    static let emptyRow = Scale.length(40)
     /// Details: 14 at the sides; the message `padding: 10px 14px 12px`, 10 between its parts.
-    static let detailsPadding = NSSize(width: 14, height: 12)
-    static let detailsGap: CGFloat = 10
-    static let messageTop: CGFloat = 10
+    static let detailsPadding = Scale.size(width: 14, height: 12)
+    static let detailsGap = Scale.length(10)
+    static let messageTop = Scale.length(10)
     /// The FILES line over the commit's files: 8 above, 24 tall for its buttons, 4 below; 6 under the last row.
-    static let filesHeaderTop: CGFloat = 8
-    static let filesHeader: CGFloat = 24
-    static let filesHeaderBottom: CGFloat = 4
-    static let filesBottom: CGFloat = 6
+    static let filesHeaderTop = Scale.length(8)
+    static let filesHeader = Scale.length(24)
+    static let filesHeaderBottom = Scale.length(4)
+    static let filesBottom = Scale.length(6)
     /// Paths rows shown at once; typing finds the others.
     static let pathRowsLimit = 400
 }

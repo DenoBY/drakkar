@@ -287,7 +287,7 @@ package final class ReviewCompareSwitch: Surface {
 
         private static func ellipsisWidth(of label: TextLabel) -> CGFloat {
             let attributes: [NSAttributedString.Key: Any] = label.font.map { [.font: $0] } ?? [:]
-            return ceil(NSAttributedString(string: "…", attributes: attributes).size().width) + 4
+            return ceil(NSAttributedString(string: "…", attributes: attributes).size().width) + Scale.length(4)
         }
 
         /// Narrower than it wants to be, the note goes and the words shorten with `…`.

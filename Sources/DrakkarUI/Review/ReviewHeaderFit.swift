@@ -4,7 +4,7 @@ import CoreGraphics
 /// does not fit before the view switch on the right, which stays whole.
 enum ReviewHeaderFit {
     /// A text shorter than this says nothing: it goes instead.
-    static let textMinimum: CGFloat = 64
+    static let textMinimum = Scale.length(64)
 
     /// What a part does when there is no room for it.
     enum Give: Equatable {

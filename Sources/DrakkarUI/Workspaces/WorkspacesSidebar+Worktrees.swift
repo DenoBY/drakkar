@@ -4,7 +4,7 @@ import DrakkarState
 
 /// Size of the Unlock… dialog.
 private enum UnlockDialogMetrics {
-    static let width: CGFloat = 480
+    static let width = Scale.length(480)
 }
 
 /// One `⑂ N agent worktrees` row: the copies of a parent that one tab's claude asked for, or the
