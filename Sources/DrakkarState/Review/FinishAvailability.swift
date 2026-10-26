@@ -1,3 +1,5 @@
+import DrakkarCore
+
 /// Why Merge, Push or Create pull request is not offered for a workspace yet.
 ///
 /// One mapping for the workspace context menu and the Review footer, so both say the same.
@@ -8,6 +10,8 @@ package enum FinishBlock: Equatable, Sendable {
     case commitFirst
     /// Everything is merged into the branch it merges into already.
     case merged
+    /// A merge or rebase stopped halfway in the workspace waits to be finished or aborted.
+    case stopped(GitOperation)
 
     /// The short reason shown in a menu row and a tooltip.
     package var reason: String {
@@ -15,6 +19,10 @@ package enum FinishBlock: Equatable, Sendable {
         case .noCommits: "No commits yet"
         case .commitFirst: "Commit first"
         case .merged: "Already merged"
+        case .stopped(let operation):
+            operation.isMerge
+                ? "Finish or abort the merge of \(operation.incoming) first"
+                : "Finish or abort the rebase onto \(operation.incoming) first"
         }
     }
 
@@ -40,14 +48,17 @@ package enum FinishBlock: Equatable, Sendable {
 }
 
 extension WorkspaceModel {
-    /// Why Merge is not offered, `nil` when it is.
+    /// Why Merge is not offered, `nil` when it is: a merge or rebase stopped in the workspace comes first.
     package var mergeBlock: FinishBlock? {
-        FinishBlock.merge(commitsAhead: commitsAhead, hasUncommitted: hasUncommittedChanges, isMerged: isMerged)
+        if let stoppedOperation { return .stopped(stoppedOperation) }
+        return FinishBlock.merge(commitsAhead: commitsAhead, hasUncommitted: hasUncommittedChanges, isMerged: isMerged)
     }
 
-    /// Why Push and Create pull request are not offered, `nil` when they are.
+    /// Why Push and Create pull request are not offered, `nil` when they are: a merge or rebase stopped in
+    /// the workspace comes first, as for Merge.
     package var pushBlock: FinishBlock? {
-        FinishBlock.push(commitsAhead: commitsAhead, hasUncommitted: hasUncommittedChanges, isMerged: isMerged)
+        if let stoppedOperation { return .stopped(stoppedOperation) }
+        return FinishBlock.push(commitsAhead: commitsAhead, hasUncommitted: hasUncommittedChanges, isMerged: isMerged)
     }
 
     /// True when the folder or the line counts show changes that no commit holds, new files included;

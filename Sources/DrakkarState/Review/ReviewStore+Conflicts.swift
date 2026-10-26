@@ -1,0 +1,409 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+
+/// The actions of the Conflicts dialog and its Merge… editor: each takes the workspace as Merge does, so
+/// neither an agent's `merge_workspace` nor another Merge or Delete runs under it.
+extension ReviewStore {
+    /// Resolves the selected files at `paths`, or the one in Merge…, with the whole version of `side`.
+    ///
+    /// A synced file only gets the choice, which the final Merge writes right before it merges.
+    package func acceptConflicts(_ side: ConflictSide, paths: [String]) async {
+        await runConflicts { facts, project, generation in
+            let wanted = facts.open.filter { paths.contains($0.path) }
+            guard !wanted.isEmpty else { return }
+            var next = facts
+            if let editor = next.editor, paths.contains(editor.path) { next.editor = nil }
+            for entry in wanted where entry.isSynced {
+                guard let versions = next.syncedVersions[entry.path] else { continue }
+                next.syncedChoices[entry.path] = side == .branch ? versions.copy : versions.base
+                next.resolved[entry.path] = .accepted(side)
+            }
+            let files = wanted.filter { !$0.isSynced }.map(\.path)
+            guard let operation = facts.stage.operation, !files.isEmpty else {
+                present(next, generation: generation)
+                return
+            }
+            do {
+                try await project.services.git.accept(side, paths: files, of: operation, in: facts.workspace.path)
+                for path in files { next.resolved[path] = .accepted(side) }
+            } catch {
+                notice = .failure(title: "Not resolved", detail: ProjectStore.message(of: error))
+            }
+            await reread(next, generation: generation)
+        }
+    }
+
+    /// Opens Merge… on the file at `path`: its common version and both sides' as text.
+    package func openMergeEditor(_ path: String) async {
+        await runConflicts { facts, project, generation in
+            guard let entry = facts.open.first(where: { $0.path == path }), entry.mergeRefusal == nil else { return }
+            let sides: MergeSides
+            do {
+                sides = try await mergeSides(of: entry, in: facts, git: project.services.git)
+            } catch {
+                notice = .failure(title: "Merge… not opened", detail: ProjectStore.message(of: error))
+                return
+            }
+            guard let input = Self.editorInput(entry, sides: sides) else {
+                notice = .failure(title: "Merge… not opened", detail: "\(path) is not text Merge… can open.")
+                return
+            }
+            // Re-check after await: the dialog may have moved on to another stop meanwhile.
+            guard dialogGeneration == generation, case .conflicts(var now) = dialog, now.stage == facts.stage,
+                now.resolved[path] == nil
+            else { return }
+            now.editor = input
+            present(now, generation: generation)
+        }
+    }
+
+    /// Closes Merge… without writing anything: Cancel.
+    package func closeMergeEditor() {
+        guard case .conflicts(var facts) = dialog, facts.editor != nil else { return }
+        facts.editor = nil
+        present(facts, generation: dialogGeneration)
+    }
+
+    /// Resolves the file open in Merge… with `text`: Apply.
+    ///
+    /// The text is written with the line endings and byte order mark the file has; the question about
+    /// changes not taken is the editor's to ask before.
+    package func applyMerge(_ text: String) async {
+        await runConflicts { facts, project, generation in
+            guard let editor = facts.editor else { return }
+            let body = editor.endsWithNewline && !text.hasSuffix("\n") ? text + "\n" : text
+            let contents = editor.format.encode(body, previous: editor.original).data
+            var next = facts
+            next.editor = nil
+            guard !editor.isSynced else {
+                next.syncedChoices[editor.path] = contents
+                next.resolved[editor.path] = .merged
+                present(next, generation: generation)
+                return
+            }
+            guard let operation = facts.stage.operation else { return }
+            do {
+                try await project.services.git.resolve(
+                    editor.path,
+                    with: contents,
+                    of: operation,
+                    in: facts.workspace.path
+                )
+                next.resolved[editor.path] = .merged
+            } catch {
+                next.editor = editor
+                notice = .failure(title: "Not resolved", detail: ProjectStore.message(of: error))
+            }
+            await reread(next, generation: generation)
+        }
+    }
+
+    /// Ticks or clears Delete workspace after merge of the Conflicts dialog.
+    package func setConflictsDeleteAfter(_ deleteAfter: Bool) {
+        guard case .conflicts(var facts) = dialog, facts.deleteAfter != deleteAfter else { return }
+        facts.deleteAfter = deleteAfter
+        present(facts, generation: dialogGeneration)
+    }
+
+    // MARK: - Abort and Skip
+
+    /// What Abort asks before it undoes the stop; `nil` when it asks nothing.
+    ///
+    /// A merge with no file resolved yet asks nothing; a rebase always asks, as the commits replayed so far
+    /// are dropped.
+    package func conflictsAbortQuestion() async -> ConflictsQuestion? {
+        guard case .conflicts(let facts) = dialog, let operation = facts.stage.operation else { return nil }
+        guard !operation.isMerge || !facts.resolvedFiles.isEmpty else { return nil }
+        return await question(about: operation, in: facts)
+    }
+
+    /// Undoes the merge or rebase in the workspace: its branch goes back to where it was.
+    ///
+    /// The synced files stay as they are on disk.
+    package func abortConflicts() async {
+        await runConflicts { facts, project, generation in
+            guard let operation = facts.stage.operation else { return }
+            if let failure = await project.abortOperation(operation, in: facts.workspace) {
+                notice = .failure(title: "Not aborted", detail: failure)
+                await reread(facts, generation: generation)
+                return
+            }
+            facts.workspace.update(operation: nil)
+            conflictSessions[Self.key(facts.workspace)] = nil
+            closeDialog(ifStill: generation)
+        }
+    }
+
+    /// What Skip commit asks before it leaves the commit out; `nil` when it asks nothing: no file of the
+    /// commit is resolved yet, or there is nothing to skip.
+    package func conflictsSkipQuestion() async -> ConflictsQuestion? {
+        guard case .conflicts(let facts) = dialog, case .rebase(let operation) = facts.stage, operation.canSkip,
+            !facts.resolvedFiles.isEmpty
+        else { return nil }
+        return await question(about: operation, in: facts)
+    }
+
+    /// Leaves out the commit the rebase stopped on and replays the next ones: Conflicts goes on with the next
+    /// stop, or the rebase finished.
+    package func skipConflictsCommit() async {
+        await runConflicts { facts, project, generation in
+            guard case .rebase(let operation) = facts.stage, operation.canSkip else { return }
+            if let failure = await project.skipOperation(operation, in: facts.workspace) {
+                notice = .failure(title: "Not skipped", detail: failure)
+                await reread(facts, generation: generation)
+                return
+            }
+            var next = facts
+            next.skipped += 1
+            await reread(next, whenNone: .rebased, generation: generation)
+        }
+    }
+
+    /// The question about `operation` with the files resolved at it as its unmerged ones, which
+    /// ``OperationText`` counts as the resolutions lost, and the files changed since it beyond its own.
+    private func question(about operation: GitOperation, in facts: ConflictsFacts) async -> ConflictsQuestion? {
+        guard let project else { return nil }
+        var stop = operation
+        stop.unmergedPaths = facts.files.map(\.path)
+        let changes = await project.changesSinceStop(stop, in: facts.workspace)
+        var shown = operation
+        shown.unmergedPaths = facts.resolvedFiles
+        return ConflictsQuestion(operation: shown, changes: changes)
+    }
+
+    // MARK: - Continue and merge
+
+    /// Runs the main button: Continue replays the next commits of the rebase; Commit and merge, Continue and
+    /// merge and Merge into main finish git's part, write the synced files' choices, then merge the
+    /// workspace into its target the way the Merge dialog chose, with its message and Delete workspace after
+    /// merge.
+    ///
+    /// A synced file whose copy or base changed since its choice stops the merge: it is open again and
+    /// nothing of the others is written. A rebase with a working agent is refused by the merge, as Merge's is.
+    package func finishConflicts() async {
+        guard case .conflicts(let shown) = dialog, let action = shown.mainAction, shown.mainActionBlock == nil else {
+            return
+        }
+        await runConflicts { facts, project, generation in
+            var next = facts
+            if let operation = facts.stage.operation {
+                if let failure = await project.continueOperation(operation, in: facts.workspace) {
+                    notice = .failure(title: "Not continued", detail: failure)
+                    await reread(facts, generation: generation)
+                    return
+                }
+                guard action != .continueRebase else {
+                    await reread(next, whenNone: .rebased, generation: generation)
+                    return
+                }
+                let after: GitOperation?
+                do {
+                    after = try await project.services.git.operationInProgress(in: facts.workspace.path)
+                } catch {
+                    notice = .failure(title: "Nothing merged", detail: ProjectStore.message(of: error))
+                    await reread(next, generation: generation)
+                    return
+                }
+                // Re-check after await: the workspace may have been deleted meanwhile.
+                guard isCurrent(facts.workspace) else { return }
+                facts.workspace.update(operation: after)
+                if let after {
+                    // The rebase stopped once more: its next conflicts come first.
+                    await reread(next, generation: generation, stopped: after)
+                    return
+                }
+                next.stage = operation.isMerge ? .syncedOnly : .rebased
+                next = (try? await conflictsFacts(next.stage, from: next)) ?? next
+                present(next, generation: generation)
+            }
+            guard await writeSynced(&next, generation: generation) else { return }
+            await mergeResolved(next, generation: generation)
+        }
+    }
+
+    /// Writes the synced files' choices into the workspace right before the merge.
+    ///
+    /// - Returns: True when every choice was written; false with a notice, the files that changed open again.
+    private func writeSynced(_ facts: inout ConflictsFacts, generation: Int) async -> Bool {
+        guard let project else { return false }
+        let resolutions = facts.synced.compactMap { entry -> AgentFileResolution? in
+            guard let choice = facts.syncedChoices[entry.path], let versions = facts.syncedVersions[entry.path] else {
+                return nil
+            }
+            return AgentFileResolution(path: entry.path, contents: choice, copy: versions.copy, base: versions.base)
+        }
+        let changed: [String]
+        do {
+            changed = try await project.resolveAgentFilesForMerge(resolutions, of: facts.workspace)
+        } catch {
+            notice = .failure(title: "Nothing merged", detail: ProjectStore.explanation(of: error))
+            return false
+        }
+        guard changed.isEmpty else {
+            for path in changed {
+                facts.syncedChoices[path] = nil
+                facts.resolved[path] = nil
+            }
+            facts = (try? await conflictsFacts(facts.stage, from: facts)) ?? facts
+            present(facts, generation: generation)
+            notice = .failure(
+                title: "Nothing merged",
+                detail: changed.joined(separator: ", ") + " changed since you chose. Resolve "
+                    + (changed.count == 1 ? "it" : "them") + " again."
+            )
+            return false
+        }
+        facts.syncedChoices = [:]
+        return true
+    }
+
+    /// Merges the workspace into its target once Conflicts left nothing to resolve, as Merge does.
+    private func mergeResolved(_ facts: ConflictsFacts, generation: Int) async {
+        let workspace = facts.workspace
+        var merge: MergeFacts
+        do {
+            guard let read = try await mergeFacts(of: workspace) else {
+                notice = .failure(title: "Nothing merged", detail: "\(workspace.name) has no branch checked out.")
+                return
+            }
+            merge = read
+        } catch {
+            notice = .failure(title: "Nothing merged", detail: ProjectStore.message(of: error))
+            return
+        }
+        // Re-check after await: the workspace may have been deleted, or the dialog closed, meanwhile.
+        guard isCurrent(workspace), dialogGeneration == generation else { return }
+        if let message = facts.message { merge.message = message }
+        if let squashMessage = facts.squashMessage { merge.squashMessage = squashMessage }
+        if let refusal = merge.refusal {
+            notice = .failure(title: "Nothing merged", detail: refusal.reason)
+            return
+        }
+        let end = await self.merge(
+            merge,
+            way: facts.way,
+            deleteAfter: facts.deleteAfter,
+            asker: .dialog(generation: generation)
+        )
+        switch end {
+        case .merged, .conflicted: conflictSessions[Self.key(workspace)] = nil
+        case .stopped: break
+        }
+    }
+
+    // MARK: - Helpers
+
+    /// Runs `body` on the open Conflicts dialog with its workspace taken, as Merge takes it: no other Merge
+    /// or Delete, and no agent's `merge_workspace`, runs meanwhile.
+    private func runConflicts(
+        _ body: (_ facts: ConflictsFacts, _ project: ProjectStore, _ generation: Int) async -> Void
+    ) async {
+        guard case .conflicts(let facts) = dialog, let project, !isRunning else { return }
+        let generation = dialogGeneration
+        let key = PathKey.normalized(facts.workspace.path)
+        guard project.finishingByUser.insert(key).inserted else {
+            notice = Self.busyNotice(facts.workspace, "not merged")
+            return
+        }
+        isRunning = true
+        defer {
+            isRunning = false
+            project.finishingByUser.remove(key)
+        }
+        await body(facts, project, generation)
+    }
+
+    /// Keeps `facts` for Resolve… and shows them while the dialog shown as `generation` is still open.
+    func present(_ facts: ConflictsFacts, generation: Int) {
+        conflictSessions[Self.key(facts.workspace)] = facts
+        guard dialogGeneration == generation else { return }
+        dialog = .conflicts(facts)
+    }
+
+    /// Reads the stop in the workspace again and shows Conflicts as it stands now.
+    ///
+    /// - Parameters:
+    ///   - facts: Conflicts as it was, with what was just resolved.
+    ///   - whenNone: The stage once no stop is left: the rebase finished; `nil` when that means the stop was
+    ///     finished or aborted outside Review.
+    ///   - generation: The Conflicts dialog shown.
+    ///   - stopped: The stop already read, not read again.
+    private func reread(
+        _ facts: ConflictsFacts,
+        whenNone: ConflictsStage? = nil,
+        generation: Int,
+        stopped: GitOperation? = nil
+    ) async {
+        guard let project else { return }
+        let workspace = facts.workspace
+        do {
+            var stopped = stopped
+            if stopped == nil { stopped = try await project.services.git.operationInProgress(in: workspace.path) }
+            // Re-check after await: the workspace may have been deleted meanwhile.
+            guard isCurrent(workspace) else { return }
+            workspace.update(operation: stopped)
+            let left = facts.stage.operation == nil ? facts.stage : whenNone
+            guard let stage = stopped.map(Self.stage(of:)) ?? left else {
+                conflictSessions[Self.key(workspace)] = nil
+                closeDialog(ifStill: generation)
+                notice = .failure(
+                    title: "Nothing to resolve",
+                    detail: "The \(facts.stage.operation?.isMerge == false ? "rebase" : "merge") in "
+                        + "\(workspace.name) was finished or aborted outside Review."
+                )
+                return
+            }
+            let next = try await conflictsFacts(stage, from: facts)
+            guard isCurrent(workspace) else { return }
+            present(next, generation: generation)
+        } catch {
+            notice = .failure(title: "Conflicts not read", detail: ProjectStore.message(of: error))
+        }
+    }
+
+    /// The common version and both sides of `entry`, the workspace's first: git's stages, or a synced file's
+    /// agreed, copy's and base's versions.
+    private func mergeSides(of entry: ConflictEntry, in facts: ConflictsFacts, git: any GitClient) async throws
+        -> MergeSides
+    {
+        if entry.isSynced {
+            let versions = facts.syncedVersions[entry.path]
+            return MergeSides(base: versions?.snapshot, left: versions?.copy, right: versions?.base)
+        }
+        guard let operation = facts.stage.operation else { return MergeSides() }
+        let folder = facts.workspace.path
+        let stage = { (side: ConflictSide) in Revision.stage(side.stage(at: operation)) }
+        return MergeSides(
+            base: try await git.fileContents(entry.path, at: .stage(1), in: folder),
+            left: try await git.fileContents(entry.path, at: stage(.branch), in: folder),
+            right: try await git.fileContents(entry.path, at: stage(.incoming), in: folder)
+        )
+    }
+
+    /// What Merge… opens for `entry` with `sides`; `nil` when a side is not text it can edit.
+    static func editorInput(_ entry: ConflictEntry, sides: MergeSides) -> MergeFileInput? {
+        guard let leftData = sides.left, let rightData = sides.right,
+            let left = try? TextFormat.decode(leftData), let right = try? TextFormat.decode(rightData)
+        else { return nil }
+        let base = sides.base.flatMap { try? TextFormat.decode($0).text } ?? ""
+        return MergeFileInput(
+            path: entry.path,
+            isSynced: entry.isSynced,
+            base: editorLines(base),
+            left: editorLines(left.text),
+            right: editorLines(right.text),
+            format: left.format,
+            endsWithNewline: left.text.hasSuffix("\n"),
+            original: left.text
+        )
+    }
+
+    /// The lines of `text` as Merge… shows them: no extra empty line after a final line break.
+    static func editorLines(_ text: String) -> [String] {
+        guard !text.isEmpty else { return [] }
+        var lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        if lines.last == "" { lines.removeLast() }
+        return lines
+    }
+}

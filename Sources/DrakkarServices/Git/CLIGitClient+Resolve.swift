@@ -18,16 +18,9 @@ extension CLIGitClient {
         }
     }
 
-    /// git's name for `side` at `stop`: the one place where Drakkar's sides become git's.
-    ///
-    /// A merge keeps the branch checked out: it is ours, what comes in is theirs. A rebase checks out what it
-    /// replays onto and replays the branch's commits on top of it: git calls that ours and the branch's commit
-    /// theirs.
+    /// git's name for `side` at `stop`, by the stage ``ConflictSide/stage(at:)`` gives it.
     static func gitSide(_ side: ConflictSide, at stop: GitOperation) -> GitSide {
-        switch (side, stop.isMerge) {
-        case (.branch, true), (.incoming, false): .ours
-        case (.incoming, true), (.branch, false): .theirs
-        }
+        side.stage(at: stop) == 2 ? .ours : .theirs
     }
 
     /// What our and their side did to the file of `entry`, as its status code tells.

@@ -22,6 +22,8 @@ enum ReviewDialogs {
             return (owner.view, owner)
         case .conflict(let facts):
             return (conflict(facts, store: store, links: links), nil)
+        case .conflicts(let facts):
+            return (conflicts(facts, store: store), nil)
         case .delete(let facts):
             let owner = DeleteDialog(facts, store: store)
             return (owner.view, owner)
@@ -34,6 +36,26 @@ enum ReviewDialogs {
             let owner = PullRequestDialog(facts, store: store)
             return (owner.view, owner)
         }
+    }
+
+    // MARK: - Conflicts
+
+    /// The files still to resolve, listed with Close.
+    private static func conflicts(_ facts: ConflictsFacts, store: ReviewStore) -> DialogView {
+        let files = facts.open.map(\.path).joined(separator: "\n")
+        let close = DialogParts.cancel { store.closeDialog() }
+        let dialog = DialogView(
+            title: "Conflicts",
+            width: ReviewMetrics.conflictWidth,
+            body: TextDialogBody(
+                [TextLabel(files, style: DesignTokens.Text.body, color: Theme.Color.textBody).wraps()],
+                spacing: DesignTokens.Space.s12
+            ),
+            hint: "Esc close",
+            buttons: [close]
+        )
+        dialog.onCancel = { store.closeDialog() }
+        return dialog
     }
 
     // MARK: - Conflict

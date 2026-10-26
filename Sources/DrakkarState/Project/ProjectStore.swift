@@ -362,6 +362,7 @@ package final class ProjectStore: Identifiable {
     package func noteNamingAgent(for workspace: WorkspaceModel) -> WorkspaceNote {
         let plain = { (text: String) in WorkspaceNote(agent: nil, text: text) }
         if let note = setupNote(for: workspace) { return plain(note) }
+        if let stopped = workspace.stoppedOperation { return plain(Self.operationNote(stopped)) }
         let own = tabs(for: workspace)
         if own.count > 1 { return plain(note(forTabs: own, of: workspace)) }
         let noTab = plain(workspace.isMerged ? "No tab open · merged" : "No tab open · click to open")
@@ -376,6 +377,17 @@ package final class ProjectStore: Identifiable {
         // A finished agent's word gives way to "merged"; a busy one keeps it.
         let text = pane.displayStatus.isBusy ? "\(pane.statusWord) · merged" : "merged"
         return WorkspaceNote(agent: .claude, text: text)
+    }
+
+    /// The second line of a workspace row while a merge or rebase stopped halfway in it waits for the user:
+    /// `merging · 2 conflicts`, `rebasing · 1 conflict`, or the verb alone once no file holds a conflict.
+    ///
+    /// The row shows it in yellow, with a yellow dot, while ``WorkspaceModel/stoppedOperation`` is set.
+    static func operationNote(_ operation: GitOperation) -> String {
+        let verb = operation.isMerge ? "merging" : "rebasing"
+        let conflicts = operation.conflictedPaths.count
+        guard conflicts > 0 else { return verb }
+        return "\(verb) · \(conflicts) \(conflicts == 1 ? "conflict" : "conflicts")"
     }
 
     /// The second line of a workspace row while it is made, set up or brought to the full setup: `creating…`,

@@ -97,6 +97,36 @@ package protocol AgentFilesSyncing: Sendable {
 
     /// The snapshot's, the copy's and the base's version of one agent file of `copy`.
     func versions(of path: String, copy: URL) async -> AgentFileVersions?
+
+    /// Writes what the user chose for agent files a merge stops on, in one step under the carry lock: each
+    /// chosen content into the copy, or the file deleted there, and the base's version as the agreed one, so
+    /// that the carry after the merge takes the copy's file as it is.
+    ///
+    /// Nothing is written when the copy's or the base's file of any of them is no longer the one the choice
+    /// was made against.
+    /// - Returns: The paths whose copy or base changed since; none when every choice was written.
+    /// - Throws: `AgentFilesError`.
+    func resolveForMerge(_ resolutions: [AgentFileResolution], copy: URL, base: AgentFilesBase)
+        async throws(AgentFilesError) -> [String]
+}
+
+/// What the user chose for one agent file a merge stops on, with the copy's and the base's file it was
+/// chosen against.
+package struct AgentFileResolution: Sendable, Hashable {
+    package var path: String
+    /// What the copy's file becomes; `nil` deletes it.
+    package var contents: Data?
+    /// The copy's file the choice was made against, `nil` when it had none.
+    package var copy: Data?
+    /// The base's file the choice was made against, `nil` when it had none.
+    package var base: Data?
+
+    package init(path: String, contents: Data?, copy: Data?, base: Data?) {
+        self.path = path
+        self.contents = contents
+        self.copy = copy
+        self.base = base
+    }
 }
 
 /// ``AgentFilesSyncing`` on the record and snapshot ``AgentFileCopies`` leaves in each copy's gitdir.
@@ -617,6 +647,69 @@ package struct AgentFilesSync: AgentFilesSyncing {
             try Self.writeRecord(record, in: store)
             return carry
         }
+    }
+
+    package func resolveForMerge(_ resolutions: [AgentFileResolution], copy: URL, base: AgentFilesBase)
+        async throws(AgentFilesError) -> [String]
+    {
+        try await gate.run { () async throws(AgentFilesError) -> [String] in
+            let store = try await storeFolder(of: copy)
+            var record = try Self.recordToCarry(in: store)
+            try await takeOver(&record, of: copy, base: base, store: store)
+            guard Self.samePlace(record.base, base.folder) else { throw .elsewhere(base: record.base) }
+            let set = Self.fileSet(of: record)
+            let changed = try await withLock(of: copy) { () async throws(AgentFilesError) -> [String] in
+                let changed = resolutions.filter { resolution in
+                    !set.carries(resolution.path)
+                        || AgentFileTree.contents(of: resolution.path, in: copy) != resolution.copy
+                        || AgentFileTree.contents(of: resolution.path, in: base.folder) != resolution.base
+                }
+                guard changed.isEmpty else { return changed.map(\.path) }
+                let staging = store.appending(path: "staging", directoryHint: .isDirectory)
+                defer { try? FileManager.default.removeItem(at: staging) }
+                do throws(AgentFileTree.Failure) {
+                    for resolution in resolutions {
+                        try Self.write(resolution, copy: copy, base: base.folder, store: store, staging: staging)
+                    }
+                } catch {
+                    throw .failed(Self.describe(error))
+                }
+                return []
+            }
+            guard changed.isEmpty else { return changed }
+            let paths = Set(resolutions.map(\.path))
+            record.conflicts.removeAll { paths.contains($0.path) }
+            record.marked.removeAll { paths.contains($0) }
+            try Self.writeRecord(record, in: store)
+            return []
+        }
+    }
+
+    /// Puts the chosen content of one file in the copy and the base's version in the snapshot.
+    ///
+    /// The copy's file keeps its permission bits, or takes the base's for a file it had none of.
+    private static func write(
+        _ resolution: AgentFileResolution,
+        copy: URL,
+        base: URL,
+        store: URL,
+        staging: URL
+    ) throws(AgentFileTree.Failure) {
+        let path = resolution.path
+        let there = AgentFileTree.state(of: path, in: copy)
+        let content: AgentFileTree.Content =
+            resolution.contents.map { contents in
+                let mode = AgentFileTree.mode(of: path, in: copy) ?? AgentFileTree.mode(of: path, in: base) ?? 0o644
+                return .data(contents, mode: mode)
+            } ?? .absent
+        let agreed = try AgentFileTree.stage(
+            path,
+            from: base,
+            expecting: AgentFileTree.state(of: path, in: base),
+            into: staging
+        )
+        try AgentFileTree.put(content, at: path, in: copy, expecting: .state(there))
+        try AgentFileTree.put(agreed, at: path, in: snapshot(in: store), expecting: .anything)
     }
 
     /// Settles each of `paths` as `choice` says in `pass`, under the repository's carry lock.

@@ -171,6 +171,54 @@ struct AgentFilesSyncTests {
         }
     }
 
+    @Test("A choice for a merge goes into the workspace with main's version agreed; the merge then carries it")
+    func resolveForMergeCarries() async throws {
+        let project = try await Project()
+        let workspace = try await project.workspace()
+        try project.repo.write(Self.skill, Self.edited("four", to: "workspace's"), in: workspace.path)
+        try project.repo.write(Self.skill, Self.edited("four", to: "main's"))
+        let versions = try #require(await project.sync.versions(of: Self.skill, copy: workspace.path))
+        let chosen = Self.edited("four", to: "both")
+        let resolution = AgentFileResolution(
+            path: Self.skill,
+            contents: Data(chosen.utf8),
+            copy: versions.copy,
+            base: versions.base
+        )
+        #expect(try await project.sync.resolveForMerge([resolution], copy: workspace.path, base: project.base).isEmpty)
+        #expect(project.read(Self.skill, in: workspace.path) == chosen)
+        #expect(project.read(Self.skill) == Self.edited("four", to: "main's"))
+        let agreed = try #require(await project.sync.versions(of: Self.skill, copy: workspace.path))
+        #expect(agreed.snapshot == Data(Self.edited("four", to: "main's").utf8))
+
+        try await project.commitWork(in: workspace)
+        try await project.mergeIntoMain(workspace)
+        _ = await project.check(workspace)
+        #expect(project.read(Self.skill) == chosen)
+    }
+
+    @Test("A choice made before the workspace's file changed again writes nothing")
+    func resolveForMergeRefusesChanged() async throws {
+        let project = try await Project()
+        let workspace = try await project.workspace()
+        try project.repo.write(Self.skill, Self.edited("four", to: "workspace's"), in: workspace.path)
+        try project.repo.write(Self.skill, Self.edited("four", to: "main's"))
+        try project.repo.write("CLAUDE.md", "Workspace rules\n", in: workspace.path)
+        let skill = try #require(await project.sync.versions(of: Self.skill, copy: workspace.path))
+        let rules = try #require(await project.sync.versions(of: "CLAUDE.md", copy: workspace.path))
+        try project.repo.write(Self.skill, Self.edited("four", to: "edited again"), in: workspace.path)
+        let resolutions = [
+            AgentFileResolution(path: "CLAUDE.md", contents: rules.base, copy: rules.copy, base: rules.base),
+            AgentFileResolution(path: Self.skill, contents: skill.base, copy: skill.copy, base: skill.base),
+        ]
+        let changed = try await project.sync.resolveForMerge(resolutions, copy: workspace.path, base: project.base)
+        #expect(changed == [Self.skill])
+        #expect(project.read(Self.skill, in: workspace.path) == Self.edited("four", to: "edited again"))
+        #expect(project.read("CLAUDE.md", in: workspace.path) == "Workspace rules\n")
+        let snapshot = try #require(await project.sync.versions(of: Self.skill, copy: workspace.path)).snapshot
+        #expect(snapshot == Data(Self.lines.utf8))
+    }
+
     @Test("Keeping the base's version drops the workspace's change from the sync")
     func keepTargetSettles() async throws {
         let project = try await Project()

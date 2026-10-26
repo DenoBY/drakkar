@@ -179,6 +179,18 @@ package enum ConflictSide: Sendable, Hashable, CaseIterable {
     case branch
     /// What comes in (``GitOperation/incoming``): the branch merged, or the one rebased onto.
     case incoming
+
+    /// Returns the index stage that holds this side's version of a file `stop` could not merge.
+    ///
+    /// The one place where Drakkar's sides become git's: a merge keeps the branch checked out, so it is
+    /// ours (stage 2) and what comes in is theirs (stage 3); a rebase checks out what it replays onto and
+    /// replays the branch's commits on top of it, so git calls that ours and the branch's commit theirs.
+    package func stage(at stop: GitOperation) -> Int {
+        switch (self, stop.isMerge) {
+        case (.branch, true), (.incoming, false): 2
+        case (.incoming, true), (.branch, false): 3
+        }
+    }
 }
 
 /// What a side of a stopped merge or rebase did to a file it could not merge.

@@ -84,6 +84,28 @@ struct ReviewRepository: Sendable {
     var renames: [String] = []
     /// Runs once, after the next worktree list is read and before it is returned.
     var afterInventoryRead: (@Sendable () async -> Void)?
+    /// The merge or rebase stopped in each copy, by folder name.
+    var operations: [String: GitOperation] = [:]
+    /// What a merge or rebase started in a copy stops on; it goes through without one.
+    var operationAfterStart: GitOperation?
+    /// What starting a merge or rebase throws instead, as git refusing over an untracked file.
+    var startError: GitError?
+    /// What Continue and Skip leave stopped; nothing when unset.
+    var operationAfterContinue: GitOperation?
+    var operationAfterSkip: GitOperation?
+    /// The operations git was asked for, in order: `merge main in fix`, `rebase main in fix`,
+    /// `accept incoming a.py,b.py`, `resolve a.py`, `continue`, `skip`, `abort`.
+    var operationCalls: [String] = []
+    /// What each unmerged file's sides did, by path; both modified for a path not set.
+    var unmergedFiles: [String: UnmergedFile] = [:]
+    /// The sides of unmerged files in the index, by stage and then path.
+    var stageBlobs: [Int: [String: Data]] = [:]
+    /// The contents `resolve` wrote, by path.
+    var resolvedContents: [String: Data] = [:]
+    /// What `changesSinceStop` answers.
+    var changesSinceStop: [String] = []
+    /// The files git's trial merge finds in conflict.
+    var trialConflicts: [String] = []
 }
 
 /// A rollback git was asked for.
@@ -154,7 +176,10 @@ final class ReviewGit: GitClient, Sendable {
     func refs(in repository: URL) async throws -> [BranchRef] { state.withLock { $0.refs } }
 
     func fileContents(_ path: String, at revision: Revision, in repository: URL) async throws -> Data? {
-        Data("a\n<<<<<<< ours\nb\n=======\nc\n>>>>>>> theirs\n".utf8)
+        if case .stage(let stage) = revision, let blobs = state.withLock({ $0.stageBlobs[stage] }) {
+            return blobs[path]
+        }
+        return Data("a\n<<<<<<< ours\nb\n=======\nc\n>>>>>>> theirs\n".utf8)
     }
 
     func commit(message: String, paths: [String], amend: Bool, in repository: URL) async throws -> String { "c" }
@@ -188,7 +213,7 @@ final class ReviewGit: GitClient, Sendable {
     }
 
     func checkMerge(_ branch: String, into target: String, in repository: URL) async throws -> MergeTreeResult {
-        MergeTreeResult(tree: "tree", conflictedPaths: [])
+        MergeTreeResult(tree: "tree", conflictedPaths: state.withLock { $0.trialConflicts })
     }
 
     func merge(
@@ -209,16 +234,103 @@ final class ReviewGit: GitClient, Sendable {
         }
     }
 
-    func operationInProgress(in repository: URL, status: StatusSnapshot?) async throws -> GitOperation? { nil }
-    func changesSinceStop(_ operation: GitOperation, in repository: URL) async throws -> [String] { [] }
-    func abort(_ operation: GitOperation, in repository: URL) async throws {}
-    func continueOperation(_ operation: GitOperation, in repository: URL) async throws -> GitOperation? { nil }
-    func skip(_ operation: GitOperation, in repository: URL) async throws -> GitOperation? { nil }
-    func startMerge(_ target: String, in repository: URL) async throws -> OperationStart { .finished }
-    func startRebase(onto target: String, in repository: URL) async throws -> OperationStart { .finished }
-    func unmergedFiles(of operation: GitOperation, in repository: URL) async throws -> [UnmergedFile] { [] }
-    func accept(_ side: ConflictSide, paths: [String], of operation: GitOperation, in repository: URL) async throws {}
-    func resolve(_ path: String, with contents: Data, of operation: GitOperation, in repository: URL) async throws {}
+    func operationInProgress(in repository: URL, status: StatusSnapshot?) async throws -> GitOperation? {
+        state.withLock { $0.operations[repository.lastPathComponent] }
+    }
+
+    func changesSinceStop(_ operation: GitOperation, in repository: URL) async throws -> [String] {
+        state.withLock { $0.changesSinceStop }
+    }
+
+    func abort(_ operation: GitOperation, in repository: URL) async throws {
+        try step("abort", of: operation, in: repository) { _ in nil }
+    }
+
+    func continueOperation(_ operation: GitOperation, in repository: URL) async throws -> GitOperation? {
+        try step("continue", of: operation, in: repository) { state throws(GitError) in
+            if let current = state.operations[repository.lastPathComponent], current.hasConflicts {
+                throw GitError.unresolvedConflicts(paths: current.conflictedPaths)
+            }
+            return state.operationAfterContinue
+        }
+    }
+
+    func skip(_ operation: GitOperation, in repository: URL) async throws -> GitOperation? {
+        try step("skip", of: operation, in: repository) { $0.operationAfterSkip }
+    }
+
+    /// Runs Abort, Continue or Skip on the stop in `repository` when it is `operation`; `next` gives the stop
+    /// left after it.
+    @discardableResult
+    private func step(
+        _ call: String,
+        of operation: GitOperation,
+        in repository: URL,
+        next: (inout ReviewRepository) throws(GitError) -> GitOperation?
+    ) throws -> GitOperation? {
+        try state.withLock { state throws(GitError) in
+            state.operationCalls.append(call)
+            let name = repository.lastPathComponent
+            guard let current = state.operations[name], current.isSameStop(as: operation) else {
+                throw GitError.operationChanged(isMerge: operation.isMerge)
+            }
+            state.operations[name] = try next(&state)
+            return state.operations[name]
+        }
+    }
+
+    func startMerge(_ target: String, in repository: URL) async throws -> OperationStart {
+        try start("merge \(target)", in: repository)
+    }
+
+    func startRebase(onto target: String, in repository: URL) async throws -> OperationStart {
+        try start("rebase \(target)", in: repository)
+    }
+
+    private func start(_ call: String, in repository: URL) throws -> OperationStart {
+        try state.withLock { state throws(GitError) in
+            let name = repository.lastPathComponent
+            state.operationCalls.append("\(call) in \(name)")
+            if let current = state.operations[name] {
+                throw current.isMerge ? GitError.mergeInProgress : GitError.rebaseInProgress
+            }
+            if let error = state.startError { throw error }
+            state.operations[name] = state.operationAfterStart
+            return state.operationAfterStart.map(OperationStart.stopped) ?? .finished
+        }
+    }
+
+    func unmergedFiles(of operation: GitOperation, in repository: URL) async throws -> [UnmergedFile] {
+        state.withLock { state in
+            (state.operations[repository.lastPathComponent]?.unmergedPaths ?? []).map {
+                state.unmergedFiles[$0] ?? UnmergedFile(path: $0, branch: .modified, incoming: .modified)
+            }
+        }
+    }
+
+    func accept(_ side: ConflictSide, paths: [String], of operation: GitOperation, in repository: URL) async throws {
+        try resolving(paths, of: operation, in: repository, call: "accept \(side) \(paths.joined(separator: ","))")
+    }
+
+    func resolve(_ path: String, with contents: Data, of operation: GitOperation, in repository: URL) async throws {
+        try resolving([path], of: operation, in: repository, call: "resolve \(path)")
+        state.withLock { $0.resolvedContents[path] = contents }
+    }
+
+    /// Takes `paths` out of the stop's unmerged ones, as resolving them does.
+    private func resolving(_ paths: [String], of operation: GitOperation, in repository: URL, call: String) throws {
+        try state.withLock { state throws(GitError) in
+            state.operationCalls.append(call)
+            let name = repository.lastPathComponent
+            guard var current = state.operations[name], current.isSameStop(as: operation) else {
+                throw GitError.operationChanged(isMerge: operation.isMerge)
+            }
+            current.unmergedPaths.removeAll(where: paths.contains)
+            current.conflictedPaths.removeAll(where: paths.contains)
+            current.terminalPaths.removeAll(where: paths.contains)
+            state.operations[name] = current
+        }
+    }
 
     func worktrees(in repository: URL) async throws -> [Worktree] { [] }
     func addWorktree(at path: URL, newBranch branch: String, base: String, in repository: URL) async throws {}
@@ -447,7 +559,12 @@ struct ReviewHarness {
     let heldReads = HeldReads()
 
     /// Creates the fakes; the same `root` and `appState` let a second harness open what the first saved.
-    init(_ repository: ReviewRepository = ReviewRepository(), root: URL? = nil, appState: FakeAppState? = nil) {
+    init(
+        _ repository: ReviewRepository = ReviewRepository(),
+        root: URL? = nil,
+        appState: FakeAppState? = nil,
+        agentFiles: (any AgentFilesSyncing)? = nil
+    ) {
         self.root = root ?? URL(filePath: "/projects/\(UUID().uuidString)/project", directoryHint: .isDirectory)
         self.appState = appState ?? FakeAppState()
         let root = self.root
@@ -470,7 +587,8 @@ struct ReviewHarness {
                 writeHookSettings: { _ in HookFiles(settings: URL(filePath: "/hooks.json")) },
                 environment: [:],
                 inventory: worktrees,
-                occupancy: worktrees
+                occupancy: worktrees,
+                agentFiles: agentFiles
             )
         )
         let git = self.git
