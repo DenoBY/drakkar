@@ -11,6 +11,12 @@ enum SurfaceAction: Sendable {
     case rendererHealthy(Bool)
     /// A password prompt came up (`true`) or went away (`false`).
     case passwordPrompt(Bool)
+    /// How many matches find has; `nil` when its search ended.
+    case searchTotal(Int?)
+    /// The current match of find, newest first; `nil` when none is.
+    case searchSelected(Int?)
+    /// The screen moved in the scrollback or the scrollback grew.
+    case scrollbar(TerminalScrollbar)
 }
 
 /// One clipboard representation copied out of libghostty.
@@ -168,6 +174,30 @@ enum GhosttyCallbacks {
         // toggle only comes from a keybinding, and Drakkar binds none.
         case GHOSTTY_ACTION_SECURE_INPUT where value.secure_input != GHOSTTY_SECURE_INPUT_TOGGLE:
             return .passwordPrompt(value.secure_input == GHOSTTY_SECURE_INPUT_ON)
+        default:
+            return screenAction(action)
+        }
+    }
+
+    /// Find and scrollback positions, which the view passes on to its find card and scroller.
+    private nonisolated static func screenAction(_ action: ghostty_action_s) -> SurfaceAction? {
+        let value = action.action
+        switch action.tag {
+        case GHOSTTY_ACTION_SEARCH_TOTAL:
+            let total = value.search_total.total
+            return .searchTotal(total < 0 ? nil : Int(total))
+        case GHOSTTY_ACTION_SEARCH_SELECTED:
+            let selected = value.search_selected.selected
+            return .searchSelected(selected < 0 ? nil : Int(selected))
+        case GHOSTTY_ACTION_SCROLLBAR:
+            let bar = value.scrollbar
+            return .scrollbar(
+                TerminalScrollbar(
+                    total: Int(clamping: bar.total),
+                    offset: Int(clamping: bar.offset),
+                    length: Int(clamping: bar.len)
+                )
+            )
         default:
             return nil
         }

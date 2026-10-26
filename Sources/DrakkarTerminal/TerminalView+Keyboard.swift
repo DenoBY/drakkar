@@ -111,6 +111,7 @@ extension TerminalView: NSTextInputClient {
         guard event.type == .keyDown, focused, let surface else { return false }
 
         if isBinding(event, surface: surface) {
+            noteScrollKey(event)
             if isPasteKey(event), pasteImageAsControlV() { return true }
             keyDown(with: event)
             return true

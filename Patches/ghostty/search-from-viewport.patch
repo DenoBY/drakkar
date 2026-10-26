@@ -1,0 +1,128 @@
+Drakkar patch: drakkar-search-from-viewport.
+
+Why: find in a Drakkar terminal opens on the match nearest the bottom of what
+the user sees, as its editor and transcript finds do. Upstream's first
+`navigate_search:next` always picks the newest match of the whole scrollback,
+which pulls a user who scrolled up back down to the bottom, and libghostty
+reports no match positions the app could choose from itself.
+
+What: with nothing selected, "next" selects the newest match that starts at or
+above the viewport's bottom row (the oldest match when every match is below
+it); later moves are upstream's. Drop it when upstream starts a search from the
+viewport.
+
+diff --git a/src/terminal/search/screen.zig b/src/terminal/search/screen.zig
+index 458289be3..0e3eb78f5 100644
+--- a/src/terminal/search/screen.zig
++++ b/src/terminal/search/screen.zig
+@@ -834,6 +834,32 @@ pub const ScreenSearch = struct {
+         };
+     }
+ 
++    /// Select the newest match that starts at or above `bottom`, or the
++    /// oldest match when all of them start below it. For a first selection
++    /// from the viewport (Drakkar patch: drakkar-search-from-viewport).
++    pub fn selectAtOrAbove(self: *ScreenSearch, bottom: Pin) Allocator.Error!bool {
++        // The same preparation as `select`.
++        _ = try self.resetIfDimensionsChanged();
++        try self.reloadActive();
++        self.pruneHistory();
++
++        const len = self.active_results.items.len + self.history_results.items.len;
++        var idx: usize = 0;
++        while (idx < len) : (idx += 1) {
++            const hl = self.matchAt(idx) orelse break;
++            const start = hl.startPin();
++            if (!start.eql(bottom) and !start.before(bottom)) continue;
++
++            const tracked = try hl.untracked().track(self.screen);
++            errdefer tracked.deinit(self.screen);
++            if (self.selected) |*m| m.deinit(self.screen);
++            self.selected = .{ .idx = idx, .highlight = tracked };
++            return true;
++        }
++
++        return try self.selectPrev();
++    }
++
+     fn selectNext(self: *ScreenSearch) Allocator.Error!bool {
+         // Get our previous match so we can change it. If we have no
+         // prior match, we have the easy task of getting the first.
+diff --git a/src/terminal/search/terminal.zig b/src/terminal/search/terminal.zig
+index 19f059c63..ae7b03ac5 100644
+--- a/src/terminal/search/terminal.zig
++++ b/src/terminal/search/terminal.zig
+@@ -428,7 +428,20 @@ pub const TerminalSearch = struct {
+ 
+         // Make the selection. Ignore the result because we don't
+         // care if the selection didn't change.
+-        _ = try screen_search.select(to);
++        //
++        // The first "next" of a search starts from the bottom of the
++        // viewport, not of the screen, so a user scrolled up lands on the
++        // match nearest to what they read (Drakkar patch:
++        // drakkar-search-from-viewport).
++        const viewport_screen = if (to == .next and screen_search.selected == null)
++            t.screens.get(self.active_key)
++        else
++            null;
++        if (viewport_screen) |screen| {
++            _ = try screen_search.selectAtOrAbove(screen.pages.getBottomRight(.viewport).?);
++        } else {
++            _ = try screen_search.select(to);
++        }
+ 
+         // Grab our match if we have one. If we don't have a selection
+         // then there was nothing to select.
+@@ -548,6 +561,51 @@ test "select after active screen removal" {
+     try testing.expect(!search.screens.contains(.alternate));
+ }
+ 
++test "first next starts from the viewport bottom (drakkar-search-from-viewport)" {
++    const alloc = testing.allocator;
++    const io = testing.io;
++    var t: Terminal = try .init(io, alloc, .{
++        .cols = 10,
++        .rows = 2,
++        .max_scrollback_bytes = std.math.maxInt(usize),
++    });
++    defer t.deinit(alloc);
++
++    // Fizz on rows 0, 16 and 32 (the bottom).
++    var stream = t.vtStream();
++    defer stream.deinit();
++    stream.nextSlice("Fizz\r\n");
++    for (0..15) |_| stream.nextSlice("\r\n");
++    stream.nextSlice("Fizz\r\n");
++    for (0..15) |_| stream.nextSlice("\r\n");
++    stream.nextSlice("Fizz");
++
++    var search: TerminalSearch = try .init(alloc, "Fizz");
++    defer search.deinit(&t);
++    while (search.status() != .complete) {
++        switch (search.status()) {
++            .feed_required => search.feed(&t, true),
++            .running => _ = search.tick(),
++            .complete => unreachable,
++        }
++    }
++
++    // Scrolled up to rows 16 and 17: the middle match is current and the
++    // viewport stays.
++    const pages = &t.screens.active.pages;
++    pages.scroll(.{ .row = 16 });
++    try testing.expect(try search.select(&t, .next, .if_needed));
++    try testing.expectEqual(@as(usize, 1), search.activeScreenSearch().?.selected.?.idx);
++    try testing.expectEqual(@as(usize, 16), pages.scrollbar().offset);
++
++    // Scrolled to rows 8 and 9, between matches: the one above is current.
++    search.activeScreenSearch().?.selected.?.deinit(t.screens.active);
++    search.activeScreenSearch().?.selected = null;
++    pages.scroll(.{ .row = 8 });
++    try testing.expect(try search.select(&t, .next, .if_needed));
++    try testing.expectEqual(@as(usize, 2), search.activeScreenSearch().?.selected.?.idx);
++}
++
+ test "select scrolls the viewport only when needed" {
+     const alloc = testing.allocator;
+     const io = testing.io;

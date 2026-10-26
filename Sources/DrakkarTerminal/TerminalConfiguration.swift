@@ -67,6 +67,12 @@ package struct TerminalConfiguration: Sendable, Hashable {
             // Unset, Ghostty draws selected text in the window background colour, which is
             // unreadable on the selection colour; keep each cell's own colour, as the editor does.
             "selection-foreground = cell-foreground",
+            // Find paints whole cells and takes no alpha: the match colour is mixed with the background
+            // beforehand. The text on a match keeps its colour, as in the editor's find.
+            "search-background = \(color.searchMatch.over(color.termBackground).hexString)",
+            "search-foreground = cell-foreground",
+            "search-selected-background = \(color.searchMatchCurrent.hexString)",
+            "search-selected-foreground = cell-foreground",
             "minimum-contrast = \(DesignTokens.Terminal.minContrast)",
             "faint-opacity = \(DesignTokens.Terminal.faintOpacity)",
         ] + palette.enumerated().map { "palette = \($0.offset)=\($0.element.hexString)" }

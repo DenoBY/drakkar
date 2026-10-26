@@ -45,6 +45,15 @@ func optionKey(option: Settings.OptionKey, expected: String) {
     #expect(lines(settings).contains("macos-option-as-alt = \(expected)"))
 }
 
+@Test("Find matches are the search tokens made opaque over the terminal, the text keeping its colour")
+func searchColors() {
+    let config = lines()
+    #expect(config.contains("search-background = #60523C"))
+    #expect(config.contains("search-selected-background = #214283"))
+    #expect(config.contains("search-foreground = cell-foreground"))
+    #expect(config.contains("search-selected-foreground = cell-foreground"))
+}
+
 @Test("Colours and the 16-colour palette come from the design tokens")
 func colorsFromTokens() {
     let config = lines()

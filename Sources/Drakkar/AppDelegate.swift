@@ -65,6 +65,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         NSApp.mainMenu = MainMenu.make()
+        // Scenarios and harnesses run behind the user's apps; their terminals draw all the same.
+        terminalApp.drawsCoveredWindows = harness != nil
         if harness == ScenarioRun.harness {
             runScenario(terminalApp: terminalApp)
             return

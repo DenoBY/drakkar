@@ -22,6 +22,10 @@ package final class TerminalApp {
     /// Secure Keyboard Entry for the terminals' password prompts.
     let secureInput = SecureInput(appIsActive: NSApp.isActive)
     private let token = AppToken()
+    /// Whether terminals draw while other windows cover their window, for scenarios and harnesses, which run
+    /// behind the user's apps; the app itself stops drawing them. libghostty reports where the screen is in the
+    /// scrollback, and searches new output, only as it draws.
+    package var drawsCoveredWindows = false
     private static let log = Logger(subsystem: "dev.drakkar", category: "terminal")
 
     /// Starts libghostty with a configuration built by Drakkar.

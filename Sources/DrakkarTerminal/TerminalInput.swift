@@ -91,6 +91,18 @@ enum TerminalInput {
             && flags.isDisjoint(with: [.command, .option, .control, .shift])
     }
 
+    /// Whether the key is one the terminal's scroll bindings use: Home, End, Page Up, Page Down, ↑ and ↓
+    /// (with ⌘ they scroll or jump between prompts; ⌘C, ⌘V and the font keys leave the screen).
+    static func isScrollKey(keyCode: UInt16) -> Bool {
+        let home: UInt16 = 0x73
+        let end: UInt16 = 0x77
+        let pageUp: UInt16 = 0x74
+        let pageDown: UInt16 = 0x79
+        let up: UInt16 = 0x7E
+        let down: UInt16 = 0x7D
+        return [home, end, pageUp, pageDown, up, down].contains(keyCode)
+    }
+
     /// AppKit numbers buttons from 0 (left, right, middle, 4…11); libghostty's enum
     /// lists them in the same order after `UNKNOWN`.
     static func mouseButton(_ buttonNumber: Int) -> ghostty_input_mouse_button_e {

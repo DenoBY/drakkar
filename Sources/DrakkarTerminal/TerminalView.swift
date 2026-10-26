@@ -17,6 +17,11 @@ package final class TerminalView: NSView {
     package private(set) var hoveredLink: String?
     /// Columns and rows of the terminal; `nil` until the surface exists.
     package private(set) var gridSize: TerminalGridSize?
+    /// Where the screen is in the scrollback; `nil` until libghostty reports it.
+    package private(set) var scrollbar: TerminalScrollbar?
+    /// Runs when the user scrolls or ``scrollbar`` changes; `byUser` is true for the wheel, the scroll keys,
+    /// find and ``scroll(toRow:)``, false for output that moved the screen.
+    package var onScroll: ((_ byUser: Bool) -> Void)?
 
     let app: TerminalApp
     private let launch: TerminalLaunch
@@ -35,6 +40,16 @@ package final class TerminalView: NSView {
     private var suppressNextLeftMouseUp = false
     /// True between a left press sent to libghostty and its release.
     private var leftPressSent = false
+
+    /// When the user last scrolled; a move of the screen soon after counts as theirs.
+    private var userScrolledAt: ContinuousClock.Instant?
+    /// How long after a scroll key or a find move the screen's move is still the user's.
+    private static let userScrollWindow = Duration.milliseconds(500)
+    lazy var searchDriver = TerminalSearchDriver { [weak self] action in self?.performSearchBinding(action) }
+    var searchJump = TerminalSearchJump()
+    private var jumpCorrection: Task<Void, Never>?
+    /// How far from the top a match find jumps to must stay below, in points: the find card over the text.
+    package var searchCover: CGFloat = 0
 
     private(set) var focused = false
     /// Whether the program waits for a password; typing it then uses Secure Keyboard Entry.
@@ -288,7 +303,8 @@ package final class TerminalView: NSView {
     /// Tells the renderer whether anyone can see the terminal, so hidden panes stop drawing.
     private func updateOcclusion() {
         guard let surface else { return }
-        let visible = window?.occlusionState.contains(.visible) == true && !isHiddenOrHasHiddenAncestor
+        let uncovered = window.map { $0.occlusionState.contains(.visible) || app.drawsCoveredWindows } ?? false
+        let visible = uncovered && !isHiddenOrHasHiddenAncestor
         guard visible != reportedVisible else { return }
         reportedVisible = visible
         ghostty_surface_set_occlusion(surface, visible)
@@ -427,7 +443,51 @@ package final class TerminalView: NSView {
         case .passwordPrompt(let prompting):
             passwordPrompt = prompting
             updateSecureInput()
+        case .searchTotal, .searchSelected, .scrollbar:
+            handleScreenAction(action)
         }
+    }
+
+    /// Find's matches and where the screen is in the scrollback.
+    private func handleScreenAction(_ action: SurfaceAction) {
+        switch action {
+        case .searchTotal(let total):
+            searchDriver.received(total: total)
+        case .searchSelected(let selected):
+            searchDriver.received(selectedFromNewest: selected)
+        case .scrollbar(let new):
+            let old = scrollbar
+            let moved = new.offset != old?.offset
+            scrollbar = new
+            if searchJump.screenMoved(from: old, to: new, at: .now) { scheduleJumpCorrection() }
+            let recent = userScrolledAt.map { ContinuousClock.now - $0 < Self.userScrollWindow } ?? false
+            onScroll?(moved && recent)
+        default:
+            break
+        }
+    }
+
+    /// Moves a match find jumped to below the find card, once the screen stays put.
+    private func scheduleJumpCorrection() {
+        jumpCorrection?.cancel()
+        jumpCorrection = Task { [weak self] in
+            try? await Task.sleep(for: TerminalSearchJump.settleDelay)
+            guard !Task.isCancelled, let self, let screen = self.scrollbar else { return }
+            let height = self.cellSize.height
+            if let row = self.searchJump.correction(of: screen, cover: self.searchCover, rowHeight: height) {
+                self.performSearchBinding("scroll_to_row:\(row)")
+            }
+        }
+    }
+
+    /// Notes a bound key that scrolls (⌘Home, ⌘PgUp, ⌘↑…): the screen moves as the user asked.
+    func noteScrollKey(_ event: NSEvent) {
+        if TerminalInput.isScrollKey(keyCode: event.keyCode) { markUserScroll() }
+    }
+
+    /// Notes that the user scrolled, so the screen's next move is shown as theirs.
+    func markUserScroll() {
+        userScrolledAt = .now
     }
 
     // `focused` is first responder in its own window, which may not be the one typed into.
@@ -506,6 +566,8 @@ package final class TerminalView: NSView {
     }
 
     override package func mouseDown(with event: NSEvent) {
+        // The app's monitor focuses a clicked terminal first; a press handed straight to the view still does.
+        if let window, window.firstResponder !== self { window.makeFirstResponder(self) }
         guard let surface else { return }
         // libghostty starts the selection at the last reported position; no mouseMoved
         // arrives when the pointer is still since a menu or another window covered it.
@@ -599,6 +661,8 @@ package final class TerminalView: NSView {
 
     override package func scrollWheel(with event: NSEvent) {
         guard let surface else { return }
+        markUserScroll()
+        onScroll?(true)
         var deltaX = event.scrollingDeltaX
         var deltaY = event.scrollingDeltaY
         if event.hasPreciseScrollingDeltas {

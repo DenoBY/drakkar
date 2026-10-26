@@ -64,6 +64,8 @@ package final class PaneView: Surface {
     private let setupStrip = SetupStrip()
     private var notFound: EmptyStateView?
     private weak var terminal: TerminalView?
+    private let findCard = TerminalFindCard()
+    private let scroller = TerminalScroller()
     private var loop: ObservationLoop?
 
     init(pane: PaneModel, tab: TabModel, project: ProjectStore, pool: TerminalPool, hooks: WindowHooks) {
@@ -117,6 +119,7 @@ package final class PaneView: Surface {
             Task { await project.resumeRetired(pane) }
         }
         startStrip.onRetry = { [weak self] in self?.terminal?.retryStart() }
+        setUpFind()
         loop = ObservationLoop { [weak self] in self?.render() }
     }
 
@@ -201,8 +204,11 @@ package final class PaneView: Surface {
 
     private func updateContent(_ project: ProjectStore) {
         if let missing = pane.claudeMissing {
+            terminal?.endSearch()
             terminal?.removeFromSuperview()
             terminal = nil
+            showFind()
+            scroller.update(nil, byUser: false)
             if notFound == nil {
                 let view = makeNotFound(missing)
                 content.addSubview(view)
@@ -216,9 +222,13 @@ package final class PaneView: Surface {
         notFound = nil
         guard let view = pool.terminal(for: pane, in: project) else { return }
         if terminal !== view {
+            // The terminal of a process before Restart or Open shell here: its find goes with it.
+            terminal?.endSearch()
             terminal?.removeFromSuperview()
-            content.addSubview(view)
+            // Under the scroller and the find card.
+            content.addSubview(view, positioned: .below, relativeTo: nil)
             terminal = view
+            attach(view)
             // Terminals of background tabs come up too; only a shown pane may take the keyboard.
             if isFocused, window != nil, !isHiddenOrHasHiddenAncestor { window?.makeFirstResponder(view) }
         }
@@ -335,6 +345,17 @@ package final class PaneView: Surface {
         )
         if terminal?.superview === content { terminal?.frame = content.bounds }
         notFound?.frame = content.bounds
+        layoutOverlays()
+    }
+
+    /// The scroller in the terminal's right padding, and the find card over the top right of the text.
+    private func layoutOverlays() {
+        let area = content.bounds
+        let scrollerWidth = TerminalScrollerMetrics.width
+        scroller.frame = NSRect(x: area.maxX - scrollerWidth, y: 0, width: scrollerWidth, height: area.height)
+        typealias Dims = TerminalFindMetrics
+        let width = findCard.width(fitting: area.width - Dims.trailing * 2)
+        findCard.frame = NSRect(x: area.maxX - Dims.trailing - width, y: Dims.top, width: width, height: Dims.height)
     }
 
     private func layoutHeader() {
@@ -364,6 +385,84 @@ package final class PaneView: Surface {
 
     override package func mouseDown(with event: NSEvent) {
         focusTerminal()
+    }
+
+    // MARK: - Find and the scroller
+
+    private func setUpFind() {
+        findCard.isHidden = true
+        content.addSubview(scroller)
+        content.addSubview(findCard)
+        findCard.onQueryChange = { [weak self] query in self?.terminal?.setSearchNeedle(query) }
+        findCard.onMove = { [weak self] direction in self?.terminal?.moveSearch(direction) }
+        findCard.onClose = { [weak self] in self?.closeFind() }
+        scroller.onScrollToRow = { [weak self] row in self?.terminal?.scroll(toRow: row) }
+        scroller.onWheel = { [weak self] event in self?.terminal?.scrollWheel(with: event) }
+    }
+
+    /// Follows the find and the scrollback of the terminal this pane now shows.
+    private func attach(_ view: TerminalView) {
+        view.onSearchChange = { [weak self, weak view] in
+            guard let self, self.terminal === view else { return }
+            self.showFind()
+        }
+        view.onScroll = { [weak self, weak view] byUser in
+            guard let self, let view, self.terminal === view else { return }
+            self.scroller.update(view.scrollbar, byUser: byUser)
+        }
+        scroller.update(view.scrollbar, byUser: false)
+        findCard.setQuery(view.search?.needle ?? "")
+        showFind()
+    }
+
+    private func showFind() {
+        let search = terminal?.search
+        findCard.isHidden = search == nil
+        // A match find jumps to lands below the card.
+        terminal?.searchCover = search == nil ? 0 : TerminalFindMetrics.top + TerminalFindMetrics.height
+        findCard.show(search)
+        needsLayout = true
+    }
+
+    /// Edit › Find… (⌘F) in the terminal: opens find, a one-line selection becoming the query; while open,
+    /// puts the keyboard in its field.
+    @objc func findInFile(_ sender: Any?) {
+        guard let terminal else { return }
+        // Read before the field takes the keyboard: the terminal drops its selection when it loses it.
+        let selection = terminal.singleLineSelection
+        guard terminal.beginSearch() else { return }
+        if let selection {
+            findCard.setQuery(selection)
+            terminal.setSearchNeedle(selection)
+        }
+        showFind()
+        layoutSubtreeIfNeeded()
+        findCard.focusField()
+    }
+
+    private func closeFind() {
+        terminal?.endSearch()
+        findCard.setQuery("")
+        focusTerminal()
+    }
+
+    /// ⌘G and ⇧⌘G while find is open, from its field or the terminal; Esc from its field.
+    override package func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard let terminal, terminal.search != nil else { return super.performKeyEquivalent(with: event) }
+        let inField = findCard.hasFocus
+        guard inField || window?.firstResponder === terminal,
+            let key = TerminalFindKey(
+                characters: event.shortcutCharacters,
+                keyCode: event.keyCode,
+                flags: event.modifierFlags,
+                inField: inField
+            )
+        else { return super.performKeyEquivalent(with: event) }
+        switch key {
+        case .move(let direction): terminal.moveSearch(direction)
+        case .close: closeFind()
+        }
+        return true
     }
 }
 

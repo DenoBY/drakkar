@@ -50,6 +50,7 @@ enum Scenarios {
         ("merged-child-agent-files", MergedChildScenario.scenario),
         ("merge-safety", MergeSafetyScenario.scenario),
         ("resolve-myself", ResolveMyselfScenario.scenario),
+        ("terminal-find", TerminalFindScenario.scenario),
     ])
 
     /// Code every scenario goes through: a change here runs them all on `--changed`.

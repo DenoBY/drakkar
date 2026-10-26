@@ -18,6 +18,23 @@ package struct RGBA: Sendable, Hashable {
         self.alpha = alpha
     }
 
+    private init(red: Double, green: Double, blue: Double) {
+        self.red = red
+        self.green = green
+        self.blue = blue
+        alpha = 1
+    }
+
+    /// The opaque colour this one makes when painted over `background`, for places that take no alpha.
+    package func over(_ background: RGBA) -> RGBA {
+        let blend = { (top: Double, bottom: Double) in top * alpha + bottom * (1 - alpha) }
+        return RGBA(
+            red: blend(red, background.red),
+            green: blend(green, background.green),
+            blue: blend(blue, background.blue)
+        )
+    }
+
     /// The colour as `#RRGGBB`, ignoring alpha.
     package var hexString: String {
         let components = [red, green, blue].map { Int(($0 * 255).rounded()) }

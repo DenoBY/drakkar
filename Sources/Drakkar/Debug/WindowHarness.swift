@@ -38,7 +38,9 @@ import Foundation
 /// claude at 81% of its context, fix-reattach's at 58%, docs-update's at 7%), notstarted (fix-reattach's
 /// shell marked as refused by libghostty once its terminal is up), tabs-many (eleven tabs and nine
 /// projects that do not fit, fix-reattach active, the ▾ list of the tabs open), tabs-many-projects (the
-/// same with the ▾ list of the projects open), tabs-many-closed (the same with no list open).
+/// same with the ▾ list of the projects open), tabs-many-closed (the same with no list open), terminal-find
+/// (⌘F in fix-reattach's shell after long output) and terminal-scroller (the same shell, the pointer over
+/// its scroller).
 /// `DRAKKAR_HARNESS_SIDEBAR=<points>` sets the sidebar's width.
 @MainActor
 final class WindowHarness {
@@ -248,6 +250,7 @@ final class WindowHarness {
         let scripted: [String: @MainActor (ProjectStore) async -> Void] = [
             "tabdrag": dragTab, "closepane-live": closeLivePanes, "notstarted": markShellNotStarted,
             "tabs-many": showManyTabs, "tabs-many-projects": showManyTabs, "tabs-many-closed": showManyTabs,
+            "terminal-find": showTerminalFind, "terminal-scroller": showTerminalFind,
         ]
         if let script = scripted[state] {
             await script(project)
@@ -551,6 +554,60 @@ final class WindowHarness {
         // After the terminal's own start, which would clear the mark.
         await settle()
         if let shell = tab.orderedPanes.first(where: { $0.kind == .shell }) { project.paneDidNotStart(shell) }
+    }
+
+    /// fix-reattach's first shell after 90 test rows: ⌘F with `reattach` typed and two moves up
+    /// (terminal-find), or the pointer at its right edge (terminal-scroller).
+    private func showTerminalFind(_ project: ProjectStore) async {
+        guard let fix = project.workspaces.first(where: { $0.folderName == "fix-reattach" }),
+            let tab = project.tab(for: fix), let shell = tab.orderedPanes.first(where: { $0.kind == .shell }),
+            let terminal = pool.existingTerminal(for: shell.id), let window = terminal.window
+        else { return }
+        project.activate(tab)
+        tab.focusedPaneID = shell.id
+        await settle()
+        terminal.sendText(
+            "clear; for i in $(seq 90); do (( i % 6 )) && echo \"tests/test_conn.py::test_send_$i PASSED\" "
+                + "|| echo \"tests/test_conn.py::test_reattach_$i PASSED\"; done",
+            submit: true
+        )
+        await settle()
+        window.makeFirstResponder(terminal)
+        if state == "terminal-scroller" {
+            // The pointer at the right edge, the screen at the bottom: a window snapshot may keep the
+            // terminal's frame from before a scroll.
+            for _ in 0..<20 {
+                let scroller = views(of: TerminalScroller.self, in: window.contentView).first {
+                    !$0.isHiddenOrHasHiddenAncestor && $0.isScrollable
+                }
+                if let scroller, let event = NSApp.currentEvent ?? Self.placeholderEvent(in: window) {
+                    scroller.mouseEntered(with: event)
+                    return
+                }
+                await settle(0.3)
+            }
+            return
+        }
+        terminal.tryToPerform(#selector(EditorMenuCommands.findInFile(_:)), with: nil)
+        (window.firstResponder as? NSTextView)?.insertText("reattach", replacementRange: NSRange(location: NSNotFound, length: 0))
+        await settle(0.6)
+        terminal.moveSearch(.older)
+        terminal.moveSearch(.older)
+    }
+
+    /// An event to hand a view's mouse handler that ignores it.
+    private static func placeholderEvent(in window: NSWindow) -> NSEvent? {
+        NSEvent.otherEvent(
+            with: .applicationDefined,
+            location: .zero,
+            modifierFlags: [],
+            timestamp: 0,
+            windowNumber: window.windowNumber,
+            context: nil,
+            subtype: 0,
+            data1: 0,
+            data2: 0
+        )
     }
 
     /// Closes the tabs of a row and clicks it: the menu of a row without tabs.
