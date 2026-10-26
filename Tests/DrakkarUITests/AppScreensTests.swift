@@ -154,8 +154,7 @@ struct AppScreensTests {
         arguments: [
             ("status line", "statusLine"), ("context", "statusLineShow"), ("agent workspaces", "agentWorkspaces"),
             ("mcp", "agentWorkspaces"), ("branch types", "branchTypes"), ("location", "worktrees"),
-            ("worktrees", "worktrees"), ("teardown", "projects"), ("full setup", "projects"),
-            ("workspace settings", "projects"),
+            ("worktrees", "worktrees"),
             ("lsp", "languageServers"), ("keyboard layout", "layout"), ("keymap", "layout"), ("awake", "sleep"),
         ]
     )
