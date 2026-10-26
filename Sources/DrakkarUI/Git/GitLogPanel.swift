@@ -1071,15 +1071,13 @@ private final class TreeRowView: ClickableSurface {
     override func updateTrackingAreas() {
         trackingAreas.forEach(removeTrackingArea)
         if row.branch != nil {
-            addTrackingArea(
-                NSTrackingArea(
-                    rect: .zero,
-                    options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
-                    owner: self
-                )
-            )
-            // A star click rebuilds the rows; the new one under the pointer gets no mouseEntered.
-            isHovered = isPointerInside
+            // A star click rebuilds the rows and a scroll moves them under a resting pointer: the row
+            // there gets no mouseEntered, and only `.assumeInside` brings its mouseExited.
+            let inside = isPointerInside
+            var options: NSTrackingArea.Options = [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect]
+            if inside { options.insert(.assumeInside) }
+            addTrackingArea(NSTrackingArea(rect: .zero, options: options, owner: self))
+            isHovered = inside
         }
         super.updateTrackingAreas()
     }
