@@ -84,18 +84,16 @@ extension CLIGitClient {
         let stash =
             status.changes.isEmpty || !stashingUncommitted
             ? nil : try await stashUncommitted(before: name, in: repository)
+        let stopped: [String]?
         do {
-            try await apply(branch, strategy: strategy, onto: target, in: repository)
+            stopped = try await apply(branch, strategy: strategy, onto: target, in: repository)
         } catch {
-            if let stash {
-                do {
-                    _ = try await restore(stash, in: repository)
-                } catch let restoreError {
-                    // The merge error is the one to report; the changes are still in the stash.
-                    Self.log.error("Restoring stash after a failed merge: \(String(describing: restoreError))")
-                }
-            }
+            await restoreAfterFailure(stash, in: repository)
             throw error
+        }
+        if let stopped {
+            await restoreAfterFailure(stash, in: repository)
+            return .conflicted(paths: stopped, withUncommittedChanges: false)
         }
         let head = Self.trimmed(try await git(["rev-parse", "HEAD"], in: repository))
         guard let stash else { return .merged(head: head, uncommitted: .nothingToRestore) }
@@ -159,8 +157,26 @@ extension CLIGitClient {
         return pop.succeeded ? .restored : .keptInStash(commit: stash)
     }
 
-    private func apply(_ branch: String, strategy: MergeStrategy, onto target: String, in repository: URL) async throws
-    {
+    /// Puts the uncommitted changes in `stash` back after a merge that changed nothing.
+    private func restoreAfterFailure(_ stash: String?, in repository: URL) async {
+        guard let stash else { return }
+        do {
+            _ = try await restore(stash, in: repository)
+        } catch {
+            // What stopped the merge is the one to report; the changes are still in the stash.
+            Self.log.error("Restoring stash after a failed merge: \(String(describing: error))")
+        }
+    }
+
+    /// Brings `branch` into `target`.
+    /// - Returns: The files a rebase stopped on at one of the branch's commits, undone since; `nil` once the
+    ///   branch is in.
+    private func apply(
+        _ branch: String,
+        strategy: MergeStrategy,
+        onto target: String,
+        in repository: URL
+    ) async throws -> [String]? {
         switch strategy {
         case .mergeCommit(let message):
             let messageArguments = message.map { ["-m", $0] } ?? []
@@ -182,11 +198,32 @@ extension CLIGitClient {
         case .rebase(let worktree):
             // No `--autostash`: git refuses a worktree with uncommitted changes rather than set them aside,
             // where a conflict putting them back would leave them.
-            try await undoing(["rebase", "--abort"], in: worktree) {
-                try await git(["rebase", "--quiet", target], in: worktree)
+            var stopped: [String] = []
+            do {
+                try await undoing(["rebase", "--abort"], in: worktree) {
+                    do {
+                        try await git(["rebase", "--quiet", target], in: worktree)
+                    } catch {
+                        // Commits can conflict one by one where the whole branch merges cleanly: such a stop
+                        // is a conflict, read before the abort undoes it.
+                        stopped = (try? await rebaseConflicts(in: worktree)) ?? []
+                        throw error
+                    }
+                }
+            } catch {
+                if stopped.isEmpty { throw error }
+                return stopped
             }
             try await git(["merge", "--ff-only", "--quiet", branch], in: repository)
         }
+        return nil
+    }
+
+    /// The files a rebase stopped on in `worktree`; none when no rebase stopped there.
+    private func rebaseConflicts(in worktree: URL) async throws -> [String] {
+        guard case .rebase = try await stoppedKind(in: worktree) else { return [] }
+        var seen = Set<String>()
+        return try await status(in: worktree).unmerged.map(\.path).filter { seen.insert($0).inserted }
     }
 
     /// Runs `body`; when it throws, runs `cleanup` in `folder` and rethrows the original error.

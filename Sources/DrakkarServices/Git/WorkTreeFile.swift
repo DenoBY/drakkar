@@ -1,7 +1,8 @@
 import DrakkarCore
 import Foundation
 
-/// Reads a file of the work tree that git could not merge, without following a link and in bounded memory.
+/// Reads a file of the work tree that git could not merge, without following a link and in bounded memory;
+/// writes its resolution the same way.
 enum WorkTreeFile {
     /// What the file says of its conflict.
     enum TextState: Equatable {
@@ -54,6 +55,19 @@ enum WorkTreeFile {
             if scanner.found { return true }
         }
         return false
+    }
+
+    /// Writes `contents` over the regular file at `path`, keeping its mode, or creates it; a link, a folder
+    /// or any other kind of file is refused, not followed or replaced.
+    static func write(_ contents: Data, to path: String) throws {
+        let descriptor = open(path, O_WRONLY | O_CREAT | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC, 0o644)
+        guard descriptor >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        var info = stat()
+        // Checked on the opened file before truncating it: any other kind of file is left as it is.
+        guard fstat(descriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { throw POSIXError(.EFTYPE) }
+        guard ftruncate(descriptor, 0) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        try handle.write(contentsOf: contents)
     }
 
     /// Opens `path` for reading when it is a regular file; the check is made on the opened file, so a

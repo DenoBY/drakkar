@@ -305,7 +305,7 @@ extension CLIGitClient {
     }
 
     /// Throws when what stopped is no longer what the user looked at.
-    private static func requireSameStop(_ current: GitOperation, as seen: GitOperation) throws {
+    static func requireSameStop(_ current: GitOperation, as seen: GitOperation) throws {
         guard current.isSameStop(as: seen) else { throw GitError.operationChanged(isMerge: seen.isMerge) }
     }
 
@@ -335,6 +335,11 @@ extension CLIGitClient {
         let values = GitParser.attributeValues(printed.stdoutText)
         operationCache.setAttributes(values, of: repository, key: key)
         return values
+    }
+
+    /// Which operation stopped, read from git's state files alone; `nil` when no merge or rebase did.
+    func stoppedKind(in repository: URL) async throws -> GitOperation.Kind? {
+        try await stoppedOperation(in: repository)?.kind
     }
 
     /// Reads git's state files; `nil` when no merge or rebase stopped.

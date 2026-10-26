@@ -284,6 +284,43 @@ package protocol GitClient: Sendable {
     ///   on no commit (a merge, an `exec` or `break` line); or another `GitError`.
     func skip(_ operation: GitOperation, in repository: URL) async throws -> GitOperation?
 
+    /// Starts merging `target` into the branch checked out in `repository` and stops before the commit
+    /// (`git merge --no-ff --no-commit`), so that its conflicts can be resolved there.
+    ///
+    /// Uncommitted changes are not set aside: git refuses where the merge would touch them.
+    /// - Returns: The merge in progress, conflicted or not; `.finished` when there was nothing to merge.
+    /// - Throws: `GitError.mergeInProgress` or `GitError.rebaseInProgress` when one already stopped there;
+    ///   `GitError.commandFailed` with git's text when it refused to start, as over an untracked file the
+    ///   merge would overwrite; or another `GitError`.
+    func startMerge(_ target: String, in repository: URL) async throws -> OperationStart
+
+    /// Starts rebasing the branch checked out in `repository` onto `target` (`git rebase`), without setting
+    /// uncommitted changes aside.
+    ///
+    /// - Returns: The rebase stopped at a commit; `.finished` when it replayed every commit.
+    /// - Throws: `GitError.mergeInProgress` or `GitError.rebaseInProgress` when one already stopped there;
+    ///   `GitError.commandFailed` with git's text when it refused to start, as over uncommitted changes; or
+    ///   another `GitError`.
+    func startRebase(onto target: String, in repository: URL) async throws -> OperationStart
+
+    /// Returns each file the stopped `operation` could not merge, with what each side did to it.
+    func unmergedFiles(of operation: GitOperation, in repository: URL) async throws -> [UnmergedFile]
+
+    /// Resolves `paths` of the stopped `operation` with `side`'s version: checked out and staged, or removed
+    /// where that side deleted the file.
+    ///
+    /// Paths no longer unmerged are left alone.
+    /// - Throws: `GitError.operationChanged` when another stop took its place meanwhile, or none is left; or
+    ///   another `GitError`.
+    func accept(_ side: ConflictSide, paths: [String], of operation: GitOperation, in repository: URL) async throws
+
+    /// Resolves `path` of the stopped `operation` with `contents`: writes them to the file, as they are, and
+    /// stages it.
+    ///
+    /// - Throws: `GitError.operationChanged` when another stop took its place meanwhile, or none is left; or
+    ///   another `GitError`, as when the path is a link.
+    func resolve(_ path: String, with contents: Data, of operation: GitOperation, in repository: URL) async throws
+
     // MARK: - Worktrees
 
     /// Returns the working copies of the repository, the main checkout first.
