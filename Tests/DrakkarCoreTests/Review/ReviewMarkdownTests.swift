@@ -67,7 +67,8 @@ struct ReviewMarkdownTests {
 
     @Test("No notes, no markdown")
     func empty() {
-        #expect(ReviewMarkdown.render([]) == nil)
+        #expect(ReviewMarkdown.render([ReviewNote]()) == nil)
+        #expect(ReviewMarkdown.render([LineNote]()) == nil)
     }
 }
 
@@ -124,5 +125,46 @@ struct RangeNoteMarkdownTests {
         #expect(note.block == nil)
         #expect(!note.isRange)
         #expect(!note.isOnRemovedLine)
+    }
+
+    @Test("An outdated note goes by the line it shows under and quotes the code it was written on")
+    func outdated() {
+        var line = LineNote(
+            note: ReviewNote(path: "a.py", line: 53, code: "let x = 1", text: "Why?"),
+            onRemovedLine: false,
+            rowLine: 54
+        )
+        line.isOutdated = true
+        var blank = LineNote(note: ReviewNote(path: "a.py", line: 9, code: " ", text: "Gap?"), onRemovedLine: false)
+        blank.isOutdated = true
+        var range = LineNote(
+            note: ReviewNote(
+                path: "a.py",
+                line: 47,
+                code: "",
+                text: "These",
+                endLine: 49,
+                block: "```diff\n+a\n```"
+            ),
+            onRemovedLine: false,
+            rowLine: 50
+        )
+        range.isOutdated = true
+        let expected = """
+            # Review comments
+
+            ## a.py
+            - **L9 (line changed)**
+              Gap?
+            - **L50 (lines changed; the note was on L47-49)**
+              ```diff
+              +a
+              ```
+              These
+            - **L54 (line changed; the note was on)** `let x = 1`
+              Why?
+
+            """
+        #expect(ReviewMarkdown.render([line, range, blank]) == expected)
     }
 }

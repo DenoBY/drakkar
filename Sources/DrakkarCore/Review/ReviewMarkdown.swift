@@ -23,8 +23,24 @@ package enum ReviewMarkdown {
     ///   - title: First line, which tells what was reviewed.
     /// - Returns: The markdown, or `nil` when there are no notes.
     package static func render(_ notes: [ReviewNote], title: String = defaultTitle) -> String? {
+        render(notes.map { LineNote(note: $0, onRemovedLine: $0.isOnRemovedLine) }, title: title)
+    }
+
+    /// Renders notes with the rows they show under; an outdated note goes by the line it shows
+    /// under now and says its code changed, quoting the code it was written on.
+    ///
+    /// ```
+    /// - **L54 (line changed; the note was on)** `let x = 1`
+    /// - **L50 (lines changed; the note was on L47-49)**
+    /// ```
+    ///
+    /// - Parameters:
+    ///   - notes: Notes to render; the order does not matter.
+    ///   - title: First line, which tells what was reviewed.
+    /// - Returns: The markdown, or `nil` when there are no notes.
+    package static func render(_ notes: [LineNote], title: String = defaultTitle) -> String? {
         guard !notes.isEmpty else { return nil }
-        let byPath = Dictionary(grouping: notes, by: \.path)
+        let byPath = Dictionary(grouping: notes, by: \.note.path)
         // Byte order of UTF-8 is code point order, the order familiar sorted paths in.
         let paths = byPath.keys.sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) }
         var lines = [title, ""]
@@ -32,16 +48,25 @@ package enum ReviewMarkdown {
             lines.append("## \(path)")
             // Notes on the same line keep the order they were written in.
             let sorted = (byPath[path] ?? []).enumerated().sorted {
-                ($0.element.line, $0.offset) < ($1.element.line, $1.offset)
+                (line(of: $0.element), $0.offset) < (line(of: $1.element), $1.offset)
             }
-            for note in sorted.map(\.element) {
+            for shown in sorted.map(\.element) {
+                let note = shown.note
+                let code = note.code.trimmingCharacters(in: .whitespacesAndNewlines)
                 if let endLine = note.endLine {
-                    lines.append("- **\(DiffExcerpt.label(note.line...max(note.line, endLine)))**")
+                    let range = DiffExcerpt.label(note.line...max(note.line, endLine))
+                    let label = shown.isOutdated ? "\(row(of: shown)) (\(shown.changeWording); the note was on \(range))" : range
+                    lines.append("- **\(label)**")
                     lines += indented(note.block ?? "")
                 } else {
-                    let code = note.code.trimmingCharacters(in: .whitespacesAndNewlines)
                     // A removed line is numbered in the old file, which the agent no longer has open.
-                    let label = note.isOnRemovedLine ? "L\(note.line) (removed, old file)" : "L\(note.line)"
+                    // Without code there is nothing the note was on to quote: the caption ends at the change.
+                    let outdated =
+                        code.isEmpty ? shown.changeWording : "\(shown.changeWording); the note was on"
+                    let label =
+                        shown.isOutdated
+                        ? "\(row(of: shown)) (\(outdated))"
+                        : note.isOnRemovedLine ? "L\(note.line) (removed, old file)" : "L\(note.line)"
                     lines.append(code.isEmpty ? "- **\(label)**" : "- **\(label)** \(inlineCode(code))")
                 }
                 lines += indented(note.text)
@@ -49,6 +74,16 @@ package enum ReviewMarkdown {
             lines.append("")
         }
         return lines.joined(separator: "\n")
+    }
+
+    /// The line a note is listed by: where it shows when outdated, else where it is.
+    private static func line(of note: LineNote) -> Int {
+        note.isOutdated ? note.rowLine : note.note.line
+    }
+
+    /// `L54` for the row an outdated note shows under, `L54, old file` for a removed row.
+    private static func row(of note: LineNote) -> String {
+        note.onRemovedLine ? "L\(note.rowLine), old file" : "L\(note.rowLine)"
     }
 
     /// The lines of `text` as the body of a list item; empty lines stay empty.

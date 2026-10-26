@@ -31,6 +31,8 @@ struct ReviewRepository: Sendable {
     var fileText = "one\ntwo\n"
     /// Bytes of files by name that read as something other than `fileText`.
     var fileBytes: [String: Data] = [:]
+    /// Names of files that are not on disk: reading one finds nothing.
+    var missingFiles: Set<String> = []
     /// Sizes of files by name; a file not in it has no known size.
     var fileSizes: [String: Int] = [:]
     /// Names of the files read, in order.
@@ -578,12 +580,13 @@ struct ReviewHarness {
     /// Reads of working-copy files held back until released.
     let heldReads = HeldReads()
 
-    /// Creates the fakes; the same `root` and `appState` let a second harness open what the first saved.
+    /// Creates the fakes; the same `root`, `appState` and `notes` let a second harness open what the first saved.
     init(
         _ repository: ReviewRepository = ReviewRepository(),
         root: URL? = nil,
         appState: FakeAppState? = nil,
-        agentFiles: (any AgentFilesSyncing)? = nil
+        agentFiles: (any AgentFilesSyncing)? = nil,
+        notes: (any ReviewNotesStore)? = nil
     ) {
         self.root = root ?? URL(filePath: "/projects/\(UUID().uuidString)/project", directoryHint: .isDirectory)
         self.appState = appState ?? FakeAppState()
@@ -621,6 +624,7 @@ struct ReviewHarness {
                     await held.pass(url.lastPathComponent)
                     return git.state.withLock { state in
                         state.fileReads.append(url.lastPathComponent)
+                        if state.missingFiles.contains(url.lastPathComponent) { return nil }
                         return state.fileBytes[url.lastPathComponent] ?? Data(state.fileText.utf8)
                     }
                 },
@@ -632,9 +636,12 @@ struct ReviewHarness {
                     }
                     if let error { throw error }
                     return outcome
-                }
+                },
+                notes: notes
             )
         )
+        // As the app wires it: a project reaches its review before Review was opened.
+        store.reviews = center
         let sent = self.sent
         center.sendToAgent = { _, pane, text in
             sent.items.withLock { $0.append(text) }

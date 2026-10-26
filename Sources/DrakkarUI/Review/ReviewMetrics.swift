@@ -107,6 +107,15 @@ enum ReviewMetrics {
     static let noteButton: CGFloat = 24
     static let noteEditIcon: CGFloat = 13
     static let noteCloseIcon: CGFloat = 12
+    /// The code an outdated note was written on: a 2-point bar, `padding: 1px 0 1px 10px`, numbers at
+    /// least 2 digits wide and 10 points before the code.
+    static let quoteBar: CGFloat = 2
+    static let quotePadding: CGFloat = 1
+    static let quoteIndent: CGFloat = 10
+    static let quoteNumberDigits = 2
+    /// Room past the widest number of a quoted line, so its last digit is not clipped.
+    static let quoteNumberSlack: CGFloat = 4
+    static let quoteNumberGap: CGFloat = 10
     /// Final view puts the dot 10 points left of the code.
     static let finalNoteShift: CGFloat = 10
     /// The editor box: `padding: 4px 6px 6px 10px`, text 13/20, footer buttons 24 tall.

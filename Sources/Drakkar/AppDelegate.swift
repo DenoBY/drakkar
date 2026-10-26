@@ -139,7 +139,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hooks.installInTerminal = { [weak coordinator] project, command in
             coordinator?.installInTerminal(command, in: project)
         }
-        let reviews = ReviewCenter(services: Self.makeReviewServices())
+        let reviews = ReviewCenter(services: Self.makeReviewServices(folder: folder))
         store.reviews = reviews
         let review = ReviewCoordinator(center: reviews, pool: pool)
         review.install(in: hooks)
@@ -518,7 +518,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return path.hasPrefix(home) ? "~/" + path.dropFirst(home.count) : path
     }
 
-    private static func makeReviewServices() -> ReviewServices {
+    private static func makeReviewServices(folder: AppSupportFolder) -> ReviewServices {
         let runner = SystemProcessRunner()
         let files = SystemProjectFiles(runner: runner)
         let blocks = BlockRollbacker(git: CLIGitClient(runner: runner), files: files)
@@ -527,7 +527,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             trash: { try await files.trash($0) },
             readFile: readFile,
             fileSize: { try await files.size(of: $0) },
-            rollBackBlocks: { try await blocks.rollBack($0) }
+            rollBackBlocks: { try await blocks.rollBack($0) },
+            notes: FileReviewNotesStore(folder: folder)
         )
     }
 

@@ -105,6 +105,7 @@ final class ScenarioRun {
     func perform(on app: ScenarioApp) async {
         watchTheClock()
         let context = ScenarioContext(app: app, root: root, takesShots: takesShots, recorder: recorder)
+        var handedBack = false
         do {
             try await context.step("Drakkar starts") {
             } expect: {
@@ -113,7 +114,15 @@ final class ScenarioRun {
                     "the saved windows restored",
                     got: "still starting"
                 )
+                // A launch becomes active by itself while the app in front has no windows of its own, such
+                // as a screenshot tool: the user's clicks and keys would then reach the scenario's window, and
+                // switching away would close its menus. It goes behind again, as a scenario runs.
+                guard !environment.activatesApp, NSApp.isActive else { return }
+                NSApp.deactivate()
+                handedBack = true
+                throw ScenarioCheckFailure(expected: "this Drakkar behind the user's apps", actual: "active")
             }
+            if handedBack { context.note("macOS made this Drakkar active at launch; it went behind again") }
             try await scenario.body(context)
         } catch let failed as ScenarioStepFailed {
             Self.log.notice("Scenario failed at \(failed.step, privacy: .public)")

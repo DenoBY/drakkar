@@ -112,7 +112,8 @@ extension ProjectStore {
     /// folder git sees as prunable, a volume not mounted) keeps its unsent notes.
     func forgetEarlierWorkspace(at path: URL) {
         forgetWorkspaceState(at: path)
-        review?.forget(copyAt: path)
+        // Review may not be open yet: its notes kept from the last launch still name the path.
+        (review ?? app?.reviews?.store(for: self))?.forget(copyAt: path)
     }
 
     /// Starts the agent of a workspace whose setup ended, or keeps it waiting.

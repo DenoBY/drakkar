@@ -4,9 +4,9 @@ import Foundation
 ///
 /// Numbers are lines of the new file, as Claude Code reads `@path#L47-49` and as familiar copied
 /// them; a removed row counts as the new-file line it was cut before.
-package struct DiffExcerpt: Sendable, Hashable {
+package struct DiffExcerpt: Sendable, Hashable, Codable {
     /// A picked row.
-    package struct Row: Sendable, Hashable {
+    package struct Row: Sendable, Hashable, Codable {
         package var kind: DiffLine.Kind
         package var text: String
         /// The new-file line the row stands for: its own number, or for a removed row the line it was cut before.

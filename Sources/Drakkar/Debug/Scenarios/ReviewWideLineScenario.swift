@@ -88,7 +88,7 @@ enum ReviewWideLineScenario {
         await s.shot("note-scrolled", of: window)
     }
 
-    private static func scrollView(of diff: DiffView) throws(ScenarioCheckFailure) -> NSScrollView {
+    static func scrollView(of diff: DiffView) throws(ScenarioCheckFailure) -> NSScrollView {
         guard let scroll = diff.subviews.lazy.compactMap({ $0 as? NSScrollView }).first else {
             throw ScenarioCheckFailure(expected: "the diff's scroll view", actual: "none")
         }
@@ -96,7 +96,7 @@ enum ReviewWideLineScenario {
     }
 
     /// The middle of the row showing `text`, in the diff's document: rows are a line high, folds taller.
-    private static func middle(of text: String, in diff: DiffView) throws(ScenarioCheckFailure) -> CGFloat {
+    static func middle(of text: String, in diff: DiffView) throws(ScenarioCheckFailure) -> CGFloat {
         guard let index = diff.rows.firstIndex(where: { $0.line?.text == text }) else {
             throw ScenarioCheckFailure(expected: "a row with the long line", actual: "none")
         }

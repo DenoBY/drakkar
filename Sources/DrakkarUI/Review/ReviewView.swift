@@ -426,14 +426,11 @@ final class ReviewView: FlippedView, DiffViewDelegate {
 
     // MARK: - Notes
 
-    private func lineID(_ note: LineNote) -> DiffLineID {
-        note.onRemovedLine ? .old(note.rowLine) : .new(note.rowLine)
-    }
-
     private func showNotes(_ fileNotes: [LineNote]) {
         var wanted: [DiffLineID: LineNote] = [:]
-        for note in fileNotes { wanted[lineID(note)] = note }
+        for note in fileNotes { wanted[note.rowID] = note }
         diffView.noteLines = Set(wanted.keys).union(editing.map { [$0.line] } ?? [])
+        diffView.outdatedNoteLines = Set(wanted.filter(\.value.isOutdated).keys)
         let changed = wanted.filter { notes[$0.key] != $0.value }.map(\.key)
         let removed = notes.keys.filter { wanted[$0] == nil }
         notes = wanted
@@ -443,10 +440,19 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         }
         for line in changed where editing?.line != line {
             guard let note = wanted[line] else { continue }
-            let view = SavedNoteView(text: note.note.text, lines: Self.rangeLabel(note.note), inset: noteInset)
+            let view = SavedNoteView(
+                text: note.note.text,
+                lines: Self.rangeLabel(note.note),
+                outdated: note.isOutdated ? note : nil,
+                inset: noteInset
+            )
             view.onEdit = { [weak self] in self?.beginEditing(line, note: self?.notes[line], rowText: nil) }
             view.onDelete = { [weak self] in self?.store.removeNote(note.id) }
             install(view, below: line)
+        }
+        // A note in lines folded away opens its fold, so no note is out of sight.
+        if let document = diffView.document {
+            for line in wanted.keys where document.isInGap(line) { diffView.reveal(line) }
         }
     }
 
@@ -457,7 +463,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
     }
 
     private var noteWidth: CGFloat {
-        max(0, diffView.bounds.width - DiffMetrics().changeMapWidth)
+        max(0, diffView.bounds.width - diffView.changeMapWidth)
     }
 
     private func height(of view: NSView, width: CGFloat) -> CGFloat {
@@ -571,12 +577,14 @@ final class ReviewView: FlippedView, DiffViewDelegate {
 
     private func openEditor(_ editing: Editing, text: String, focus: Bool) {
         guard let target = store.target else { return }
+        let outdated = outdatedNote(of: editing.place)
         let editor = NoteEditorView(
             text: text,
             agent: target.isMain && store.targetAgent == nil ? nil : "claude",
-            lines: Self.caption(of: editing.place),
+            lines: outdated?.changeWording ?? Self.caption(of: editing.place),
             inset: noteInset
         )
+        editor.showChanged(outdated)
         self.editing = editing
         editor.onCancel = { [weak self] in self?.discardEditor() }
         editor.onSave = { [weak self] text in self?.saveNote(text) }
@@ -631,7 +639,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
 
     /// Lines of a file with a saved note, but for the note being edited.
     private func notedLines(inFile path: String, besides edited: LineNote?) -> Set<DiffLineID> {
-        Set(store.notes(inFile: path).filter { $0.id != edited?.id }.map(lineID))
+        Set(store.notes(inFile: path).filter { $0.id != edited?.id }.map(\.rowID))
     }
 
     /// Opens the draft of a file shown again on its line with its text.
@@ -644,7 +652,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         draftKeyboardPath = nil
         guard let draft = store.draft(inFile: path), let document = diffView.document else { return }
         let noted = notedLines(inFile: path, besides: draft.place.note)
-        let editing = Editing(path: path, place: document.settle(draft.place, notedLines: noted))
+        let editing = Editing(path: path, place: document.settle(following(draft.place), notedLines: noted))
         openEditor(editing, text: draft.text, focus: false)
         // The file comes back with its folds closed and maybe in Final: the editor must show.
         _ = showLine(editing.line, leavingFinal: true)
@@ -662,7 +670,10 @@ final class ReviewView: FlippedView, DiffViewDelegate {
     private func followEditedLine() {
         guard let editing, let document = diffView.document else { return }
         let noted = notedLines(inFile: editing.path, besides: editing.place.note)
-        let settled = Editing(path: editing.path, place: document.settle(editing.place, notedLines: noted))
+        let settled = Editing(
+            path: editing.path,
+            place: document.settle(following(editing.place), notedLines: noted)
+        )
         if settled.line != editing.line, let editor = noteViews[editing.line] as? NoteEditorView {
             let hadKeyboard = (window?.firstResponder as? NSView)?.isDescendant(of: editor) == true
             diffView.setAccessory(nil, below: editing.line)
@@ -672,8 +683,16 @@ final class ReviewView: FlippedView, DiffViewDelegate {
             diffView.noteLines.remove(editing.line)
             install(editor, below: settled.line)
             diffView.noteLines.insert(settled.line)
-            editor.lines = Self.caption(of: settled.place)
             if hadKeyboard { editor.focus() }
+        }
+        if let editor = noteViews[settled.line] as? NoteEditorView {
+            // A write may have changed the code of the note being edited, or brought it back.
+            let outdated = outdatedNote(of: settled.place)
+            editor.lines = outdated?.changeWording ?? Self.caption(of: settled.place)
+            if (editor.changed == nil) != (outdated == nil) {
+                editor.showChanged(outdated)
+                resizeNotes()
+            }
         }
         self.editing = settled
         // A write may close the fold the line was opened in, or move the note into one; the mode stays
@@ -681,6 +700,24 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         _ = showLine(settled.line, leavingFinal: false)
         keepKeyboardOffHiddenEditor()
         if settled.place != editing.place { keepDraft() }
+    }
+
+    /// The saved note a draft edits, as it is now, when its code changed: its editor keeps the quote.
+    private func outdatedNote(of place: NoteDraft.Place) -> LineNote? {
+        guard let edited = place.note else { return nil }
+        let saved = store.notes.first { $0.id == edited.id } ?? edited
+        return saved.isOutdated ? saved : nil
+    }
+
+    /// The place of a draft that edits a saved note, moved under the row the note shows under now: a write
+    /// in the file may have moved the note with its code.
+    private func following(_ place: NoteDraft.Place) -> NoteDraft.Place {
+        guard let edited = place.note, let saved = store.notes.first(where: { $0.id == edited.id }) else {
+            return place
+        }
+        var place = place
+        place.lineID = saved.rowID
+        return place
     }
 
     private func saveNote(_ text: String) {
@@ -1136,6 +1173,40 @@ private final class PullRequestChip: Surface {
 
 // MARK: - Footer
 
+/// The label of the notes in the footer: `● 4 notes in 2 files · 2 on changed lines · 1 draft`.
+enum ReviewNotesLabel {
+    /// Returns the label of `notes` and the count of drafts, or the hint to write one without notes.
+    static func text(notes: [LineNote], drafts: Int) -> NSAttributedString {
+        let font = DesignTokens.Text.small.nsFont
+        let label = RichText().add("● ", font, Theme.Color.accent)
+        guard !notes.isEmpty else {
+            return label.add(
+                "No notes yet · click a line number or press ↩" + draftCount(drafts),
+                font,
+                Theme.Color.textBody
+            )
+            .value
+        }
+        let files = Set(notes.map(\.note.path)).count
+        label.add(
+            ReviewNaming.plural(notes.count, "note", "notes") + " in " + ReviewNaming.plural(files, "file", "files"),
+            font,
+            Theme.Color.textBody
+        )
+        // Seen before Send: these go out with the code they were written on.
+        let changed = notes.count(where: \.isOutdated)
+        if changed > 0 {
+            label.add(" · \(changed) on changed " + (changed == 1 ? "line" : "lines"), font, Theme.Color.textMuted)
+        }
+        return label.add(draftCount(drafts), font, Theme.Color.textBody).value
+    }
+
+    /// ` · 2 drafts`, empty without drafts: drafts are not sent, their count reminds of them before Send.
+    private static func draftCount(_ drafts: Int) -> String {
+        drafts > 0 ? " · " + ReviewNaming.plural(drafts, "draft", "drafts") : ""
+    }
+}
+
 /// The actions under the diff: notes, and the ways a workspace ends; your branch has only the notes.
 ///
 /// An agent's copy and an external worktree end only with Delete: Merge and Push are for workspaces.
@@ -1218,20 +1289,7 @@ private final class ReviewFooter: Surface {
         hasNotes = !notes.isEmpty
         showsNotesLabel = kind != .merged && (kind != .main || hasNotes)
         send.isHidden = kind == .merged || !hasNotes || store.targetAgent == nil
-        let files = Set(notes.map(\.note.path)).count
-        let font = DesignTokens.Text.small.nsFont
-        let label = RichText().add("● ", font, Theme.Color.accent)
-        // Drafts are not sent: their count reminds of them before Send.
-        let draftCount = drafts > 0 ? " · " + ReviewNaming.plural(drafts, "draft", "drafts") : ""
-        label.add(
-            (notes.isEmpty
-                ? "No notes yet · click a line number or press ↩"
-                : ReviewNaming.plural(notes.count, "note", "notes") + " in "
-                    + ReviewNaming.plural(files, "file", "files")) + draftCount,
-            font,
-            Theme.Color.textBody
-        )
-        notesLabel.attributedStringValue = label.value
+        notesLabel.attributedStringValue = ReviewNotesLabel.text(notes: notes, drafts: drafts)
         sendTitle = "Send to ✻ claude in \(store.name(of: target))"
         more.toolTip = "\(noteCopy.title), \(clear.title)"
         send.isEnabled = !store.isRunning

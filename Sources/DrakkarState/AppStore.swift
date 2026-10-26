@@ -267,7 +267,7 @@ package final class AppStore {
         scheduleSave()
     }
 
-    /// Stops background work and saves the state, before the app quits.
+    /// Stops background work and saves the state and the review notes, before the app quits.
     package func shutdown() async {
         tasks.forEach { $0.cancel() }
         fetchTask?.cancel()
@@ -276,6 +276,7 @@ package final class AppStore {
         trash.stop()
         flows.stop()
         await save()
+        await reviews?.saveNotes()
         await services.sessions.saveIndex()
     }
 

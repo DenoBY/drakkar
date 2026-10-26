@@ -1,3 +1,4 @@
+import DrakkarCore
 import Foundation
 
 /// Vertical positions of diff rows and the views shown below lines.

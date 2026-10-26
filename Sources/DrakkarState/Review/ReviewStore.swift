@@ -14,7 +14,7 @@ package final class ReviewStore {
     /// Lines of context around changes, as `git diff` gives by default.
     static let contextLines = 3
     /// Untracked files larger than this are listed without their lines.
-    static let largestUntrackedFile = 2_000_000
+    nonisolated static let largestUntrackedFile = 2_000_000
 
     /// The working copy being reviewed.
     package private(set) var target: WorkspaceModel?
@@ -73,8 +73,17 @@ package final class ReviewStore {
     /// Where the drafts of each copy are, by file; their text is apart, so typing does not redraw Review.
     var draftPlaces: [String: [String: NoteDraft.Place]] = [:]
     @ObservationIgnored var draftTexts: [String: [String: String]] = [:]
+    /// The read of the notes and drafts kept from the last launch.
+    @ObservationIgnored var notesRestore: Task<Void, Never>?
+    /// True once the kept notes are in, or when nothing keeps them.
+    @ObservationIgnored var notesRestored = false
+    /// Copies forgotten while the kept notes were read: their kept notes are not taken.
+    @ObservationIgnored var forgottenBeforeRestore: Set<String> = []
+    /// Notes or drafts changed while the kept ones were read, to be kept once they are in.
+    @ObservationIgnored var notesChangedBeforeRestore = false
     @ObservationIgnored private var diffs: [String: FileDiff] = [:]
-    @ObservationIgnored private var fileLines: [String: [String]] = [:]
+    /// Lines of files read for the diff, by path: new files, the selected file and files with notes.
+    @ObservationIgnored var fileLines: [String: [String]] = [:]
     @ObservationIgnored private var loadTask: Task<Void, Never>?
     @ObservationIgnored private var selectTask: Task<Void, Never>?
     /// The file picked last while its lines are still being read: ``selection`` shows the one before.
@@ -102,10 +111,11 @@ package final class ReviewStore {
         self.project = project
         self.center = center
         project.review = self
+        restoreNotes()
     }
 
-    /// Drops what the review keeps for the copy at `path`: its notes and drafts, pull request, comparison,
-    /// bases, last file and the folds of UNVERSIONED and SYNCED FILES.
+    /// Drops what the review keeps for the copy at `path`: its notes and drafts, also those kept for the next
+    /// launch, pull request, comparison, bases, last file and the folds of UNVERSIONED and SYNCED FILES.
     ///
     /// Called when the user deletes the copy and before a new workspace is made at its path: a `ws-N`
     /// path is used again, and the new workspace must not inherit any of it.
@@ -114,6 +124,7 @@ package final class ReviewStore {
         if notesByCopy[key] != nil { notesByCopy[key] = nil }
         if draftPlaces[key] != nil { draftPlaces[key] = nil }
         draftTexts[key] = nil
+        forgetKeptNotes(ofCopy: key)
         if pullRequests[key] != nil { pullRequests[key] = nil }
         // A detached copy's picked base is kept by its path.
         if pickedBases[key] != nil { pickedBases[key] = nil }
@@ -180,7 +191,7 @@ package final class ReviewStore {
     package var isAgentFilesOpen: Bool {
         guard let target else { return false }
         // The fold first: read on every render, so a fold made while it is forced open still redraws.
-        return agentFilesFolds.isOpen(in: Self.key(target)) || files.isEmpty
+        return agentFilesFolds.isOpen(in: Self.key(target)) || changedFiles.isEmpty
     }
 
     /// Opens or closes the target's SYNCED FILES; the copy keeps it while Drakkar runs.
@@ -204,7 +215,12 @@ package final class ReviewStore {
 
     /// The target's notes as one markdown message, `nil` without notes.
     package var notesMarkdown: String? {
-        ReviewMarkdown.render(notes.map(\.note))
+        ReviewMarkdown.render(notes)
+    }
+
+    /// How many of the target's notes are outdated: their code is no longer where they were written.
+    package var notesOnChangedLines: Int {
+        notes.count(where: \.isOutdated)
     }
 
     /// The pull request of the target's branch.
@@ -385,6 +401,8 @@ package final class ReviewStore {
         guard let project else { return }
         let git = project.services.git
         let key = Self.key(workspace)
+        // The notes kept from the last launch are checked against the files this load reads.
+        await notesReady()
         do {
             var facts = try await copyFacts(of: workspace, base: mainBranch)
             // Worktrees nested in the copy show up as untracked folders; they are not its work.
@@ -416,6 +434,11 @@ package final class ReviewStore {
             if workspace.syncsAgentFiles, project.workspaces.contains(where: { $0 === workspace }) {
                 agent = await readAgentFiles(of: workspace)
             }
+            let noted = await readNotedFiles(in: workspace, found: found, read: lines, agent: agent)
+            lines.merge(noted.lines) { read, _ in read }
+            let keptForNotes = keptForNotes(of: workspace, found: found, agent: agent, unreadable: noted.unreadable)
+            found += keptForNotes
+            let anchored = await anchoredNotes(of: workspace, found: found, lines: lines, agent: agent)
             // Re-check after await: the target picker or ⌘3 may have pointed the review elsewhere.
             guard !Task.isCancelled, self.target === workspace else { return }
             foundBases[key] = base
@@ -424,7 +447,9 @@ package final class ReviewStore {
             commitsAhead = ahead
             targetMergeRefusal = refusal(into: into, uncommitted: parentUncommitted)
             if agent != nil || agentFiles != ReviewAgentFiles() { take(agent) }
-            apply(found, lines: lines, facts: facts)
+            // Before the files show: the diff puts each note under the line it moved to.
+            take(anchored, of: workspace)
+            apply(found, lines: lines, facts: facts, keptForNotes: Set(keptForNotes.map(\.change.path)))
             // On the default branch itself there is no pull request to look for.
             if !workspace.isMain || base?.source != .notPushed { loadPullRequest(of: workspace, facts: facts) }
         } catch {
@@ -435,10 +460,16 @@ package final class ReviewStore {
         }
     }
 
-    private func apply(_ found: [FileDiff], lines: [String: [String]], facts: CopyFacts) {
+    private func apply(_ found: [FileDiff], lines: [String: [String]], facts: CopyFacts, keptForNotes: Set<String>) {
         diffs = Dictionary(found.map { ($0.change.path, $0) }, uniquingKeysWith: { first, _ in first })
         fileLines = lines
-        files = ReviewTree.ordered(found.map(ReviewFile.init))
+        files = ReviewTree.ordered(
+            found.map { diff in
+                var file = ReviewFile(diff)
+                file.isKeptForNotes = keptForNotes.contains(file.path)
+                return file
+            }
+        )
         targetFacts = facts
         loadError = nil
         isLoading = false
@@ -500,7 +531,7 @@ package final class ReviewStore {
 
     /// Decodes a new file for its diff, or says why it has no lines: larger than Review reads (it may
     /// have grown since it was measured), a NUL byte, or not UTF-8.
-    static func text(of data: Data) throws(UnreadableText) -> String {
+    nonisolated static func text(of data: Data) throws(UnreadableText) -> String {
         if data.count > largestUntrackedFile { throw .tooLarge(bytes: data.count) }
         if data.contains(0) { throw .binary }
         guard let text = String(data: data, encoding: .utf8) else { throw .notUTF8 }
@@ -556,21 +587,25 @@ package final class ReviewStore {
         selection = read.map { ReviewSelection(file: file, diff: $0.diff, newFileLines: $0.lines) }
     }
 
-    private func readLines(_ path: String, in folder: URL, isText: Bool) async -> [String]? {
+    func readLines(_ path: String, in folder: URL, isText: Bool) async -> [String]? {
         guard isText else { return nil }
         do {
-            guard let data = try await services?.readFile(folder.appending(path: path)),
-                let text = String(data: data, encoding: .utf8)
-            else { return nil }
-            return Self.lines(of: text)
+            guard let data = try await services?.readFile(folder.appending(path: path)) else { return nil }
+            return await Self.utf8Lines(of: data)
         } catch {
             Self.log.error("Review failed to read a file: \(String(describing: error), privacy: .private)")
             return nil
         }
     }
 
+    /// The lines of UTF-8 file contents, `nil` when they are not UTF-8; decoded off the main actor.
+    @concurrent
+    private nonisolated static func utf8Lines(of data: Data) async -> [String]? {
+        String(data: data, encoding: .utf8).map(lines(of:))
+    }
+
     /// Splits file contents into lines as git counts them: no extra line after a final newline, no `\r`.
-    static func lines(of text: String) -> [String] {
+    nonisolated static func lines(of text: String) -> [String] {
         // The same split the block rollback checks the file on disk with.
         BlockRollback.lines(of: text)
     }
@@ -595,6 +630,7 @@ package final class ReviewStore {
             onRemovedLine: onRemovedLine
         )
         notesByCopy[Self.key(target), default: []].append(note)
+        notesChanged()
         return note
     }
 
@@ -627,9 +663,11 @@ package final class ReviewStore {
                 block: block
             ),
             onRemovedLine: onRemovedLine,
-            rowLine: rowLine
+            rowLine: rowLine,
+            rows: excerpt.rows
         )
         notesByCopy[Self.key(target), default: []].append(note)
+        notesChanged()
         return note
     }
 
@@ -649,6 +687,7 @@ package final class ReviewStore {
         restored.note.id = UUID()
         restored.note.text = trimmed
         notesByCopy[Self.key(target), default: []].append(restored)
+        notesChanged()
         return restored
     }
 
@@ -663,18 +702,21 @@ package final class ReviewStore {
         let key = Self.key(target)
         guard let index = notesByCopy[key]?.firstIndex(where: { $0.id == id }) else { return }
         notesByCopy[key]?[index].note.text = trimmed
+        notesChanged()
     }
 
     /// Removes a note.
     package func removeNote(_ id: UUID) {
         guard let target else { return }
         notesByCopy[Self.key(target)]?.removeAll { $0.id == id }
+        notesChanged()
     }
 
     /// Removes every note on the target.
     package func clearNotes() {
         guard let target else { return }
         notesByCopy[Self.key(target)] = nil
+        notesChanged()
     }
 
     /// Types all notes as one message into the prompt of ``targetAgent`` and switches to its pane.

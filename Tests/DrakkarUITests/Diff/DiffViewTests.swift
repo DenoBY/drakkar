@@ -149,3 +149,23 @@ func horizontalScrolling() throws {
     #expect((scrollView.documentView?.frame.width ?? 0) > clip.bounds.width)
     #expect(scrollView.horizontalScrollElasticity == .automatic)
 }
+
+@Test("The change map shows only in Whole file and Final; in Changes its width goes to the code")
+func changeMapOnlyOutsideChanges() throws {
+    let view = makeView()
+    let scrollView = try #require(view.subviews.compactMap { $0 as? NSScrollView }.first)
+    #expect(view.changeMapWidth == 0)
+    #expect(scrollView.frame.width == 800)
+    for mode in [DiffMode.wholeFile, .final] {
+        view.mode = mode
+        view.layoutSubtreeIfNeeded()
+        #expect(view.changeMapWidth > 0)
+        #expect(scrollView.frame.width == 800 - view.changeMapWidth)
+    }
+    view.mode = .changes
+    #expect(scrollView.frame.width == 800)
+
+    let commit = DiffView(options: DiffView.Options(showsChangeMap: false))
+    commit.mode = .wholeFile
+    #expect(commit.changeMapWidth == 0)
+}

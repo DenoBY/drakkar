@@ -49,6 +49,8 @@ final class DiffContentView: NSView {
     var mode = DiffMode.changes
     var syntaxColors = DiffSyntaxColors.none
     var noteLines: Set<DiffLineID> = []
+    /// Note lines whose note is outdated: a ring instead of the dot.
+    var outdatedNoteLines: Set<DiffLineID> = []
     /// A note line whose dot gives its place to ↶ while the mouse is over its one-line block.
     var hiddenNoteLine: DiffLineID? {
         didSet { if hiddenNoteLine != oldValue { gutter.needsDisplay = true } }

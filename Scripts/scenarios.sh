@@ -137,6 +137,33 @@ if [ "$dry_run" = 1 ]; then
     exit 0
 fi
 
+# One run at a time on this Mac, whichever checkout it is from: every run's app is dev.drakkar.scenarios,
+# and two of them take the front from each other (second-launch brings forward whichever Launch Services
+# finds), which closes the other's menus. A run waits for the one going; a lock whose run is gone is taken.
+lock=${TMPDIR:-/tmp}
+lock=${lock%/}/drakkar-scenarios.lock
+release_lock() {
+    [ "$(cat "$lock/pid" 2>/dev/null)" = "$$" ] && rm -rf "$lock"
+    return 0
+}
+trap release_lock EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+told=0
+until mkdir "$lock" 2>/dev/null; do
+    holder=$(cat "$lock/pid" 2>/dev/null)
+    if [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null; then
+        rm -rf "$lock"
+        continue
+    fi
+    if [ "$told" = 0 ]; then
+        echo "Waiting for another scenario run (pid ${holder:-?}) to finish…"
+        told=1
+    fi
+    sleep 2
+done
+echo $$ >"$lock/pid"
+
 mkdir -p build "$results"
 if [ ! -x "$windows_tool" ] || [ Scripts/scenario_windows.swift -nt "$windows_tool" ]; then
     swiftc -O Scripts/scenario_windows.swift -o "$windows_tool" || exit 2
@@ -222,6 +249,7 @@ clean_up() {
     stop_app
     end_children
     if [ -e "$root/.drakkar-harness" ]; then rm -rf "$root"; fi
+    release_lock
 }
 trap clean_up EXIT
 trap 'exit 130' INT

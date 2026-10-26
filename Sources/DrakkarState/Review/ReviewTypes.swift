@@ -3,7 +3,7 @@ import DrakkarServices
 import Foundation
 
 /// Services Review needs beyond the project's: GitHub, reading files of a working copy, moving
-/// them to the Trash and rolling back blocks of changes.
+/// them to the Trash, rolling back blocks of changes and keeping notes between launches.
 package nonisolated struct ReviewServices: Sendable {
     package var github: any GitHubClient
     /// Moves a file of a working copy to the Trash.
@@ -14,19 +14,23 @@ package nonisolated struct ReviewServices: Sendable {
     package var fileSize: @Sendable (URL) async throws -> Int?
     /// Rolls blocks of changes of a file back: ``BlockRollbacker/rollBack(_:)``.
     package var rollBackBlocks: @Sendable (BlockRollbackRequest) async throws -> BlockRollbackOutcome
+    /// Keeps notes and drafts for the next launch; `nil` keeps them only while Drakkar runs.
+    package var notes: (any ReviewNotesStore)?
 
     package init(
         github: any GitHubClient,
         trash: @escaping @Sendable (URL) async throws -> Void,
         readFile: @escaping @Sendable (URL) async throws -> Data?,
         fileSize: @escaping @Sendable (URL) async throws -> Int?,
-        rollBackBlocks: @escaping @Sendable (BlockRollbackRequest) async throws -> BlockRollbackOutcome
+        rollBackBlocks: @escaping @Sendable (BlockRollbackRequest) async throws -> BlockRollbackOutcome,
+        notes: (any ReviewNotesStore)? = nil
     ) {
         self.github = github
         self.trash = trash
         self.readFile = readFile
         self.fileSize = fileSize
         self.rollBackBlocks = rollBackBlocks
+        self.notes = notes
     }
 }
 
@@ -42,6 +46,8 @@ package nonisolated struct ReviewFile: Sendable, Hashable, Identifiable {
     package var deletions: Int
     /// Why the file has no lines to show; `nil` for text.
     package var unreadable: UnreadableText?
+    /// True for a file listed only for its notes: it no longer differs, so nothing acts on it but the notes.
+    package var isKeptForNotes: Bool
 
     package init(
         path: String,
@@ -49,7 +55,8 @@ package nonisolated struct ReviewFile: Sendable, Hashable, Identifiable {
         kind: FileChangeKind,
         additions: Int,
         deletions: Int,
-        unreadable: UnreadableText? = nil
+        unreadable: UnreadableText? = nil,
+        isKeptForNotes: Bool = false
     ) {
         self.path = path
         self.oldPath = oldPath
@@ -57,6 +64,7 @@ package nonisolated struct ReviewFile: Sendable, Hashable, Identifiable {
         self.additions = additions
         self.deletions = deletions
         self.unreadable = unreadable
+        self.isKeptForNotes = isKeptForNotes
     }
 
     /// The file name without its folder.
@@ -364,25 +372,6 @@ private nonisolated final class ReviewFolder {
 
     private static func precedes(_ lhs: String, _ rhs: String) -> Bool {
         lhs.localizedStandardCompare(rhs) == .orderedAscending
-    }
-}
-
-/// A note on a line or a range, with the row of the diff it shows under.
-package nonisolated struct LineNote: Sendable, Hashable, Identifiable {
-    package var note: ReviewNote
-    /// True when the note shows under a removed line: `rowLine` is then its number in the old file
-    /// (and so is `note.line` of a one-line note).
-    package var onRemovedLine: Bool
-    /// The line the note shows under: `note.line` for a one-line note, the last picked row of a range.
-    package var rowLine: Int
-
-    package var id: UUID { note.id }
-
-    /// Creates a note shown under `rowLine`, by default its own line.
-    package init(note: ReviewNote, onRemovedLine: Bool, rowLine: Int? = nil) {
-        self.note = note
-        self.onRemovedLine = onRemovedLine
-        self.rowLine = rowLine ?? note.line
     }
 }
 

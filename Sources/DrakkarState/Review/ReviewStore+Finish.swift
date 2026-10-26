@@ -171,6 +171,8 @@ extension ReviewStore {
     /// - Throws: Git's error.
     func mergeFacts(of workspace: WorkspaceModel) async throws -> MergeFacts? {
         guard let project else { throw CancellationError() }
+        // The dialog counts unsent notes, the ones kept from the last launch too.
+        await notesReady()
         let into = project.mergeTarget(of: workspace)
         let base = into.branch
         let facts = try await copyFacts(of: workspace, base: base)
@@ -900,6 +902,7 @@ extension ReviewStore {
     /// - Returns: One sentence; `nil` when the workspace may go.
     private func agentKeeps(_ workspace: WorkspaceModel, caller: String?) async -> String? {
         guard let project else { return nil }
+        await notesReady()
         if project.app?.link(of: workspace) != nil {
             return
                 "It is a linked workspace: ask the user to delete it from Review, where its repositories go together."

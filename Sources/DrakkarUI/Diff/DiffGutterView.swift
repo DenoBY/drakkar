@@ -20,6 +20,12 @@ final class DiffGutterView: NSView {
     }
 }
 
+/// How a note shows in the gutter and before its text: a dot, or a ring while its code changed.
+enum NoteMark {
+    case dot
+    case ring
+}
+
 extension DiffContentView {
     /// Draws the gutter of the line rows in `dirtyRect`, in the coordinates of ``gutter``: the rows'
     /// y, and x from the gutter's left edge, as ``columns`` lay it out.
@@ -45,8 +51,13 @@ extension DiffContentView {
             Theme.Color.diffSelection.nsColor.setFill()
             NSRect(x: selectionX, y: top, width: columns.codeX - selectionX, height: metrics.rowHeight).fill()
         }
-        if noteLines.contains(line.id), line.id != hiddenNoteLine {
+        switch line.id == hiddenNoteLine ? nil : noteMark(of: line.id) {
+        case .dot:
             drawCentered("●", color: Theme.Color.accent.nsColor, x: columns.noteX, width: metrics.noteColumn, top: top)
+        case .ring:
+            drawRing(x: columns.noteX, width: metrics.noteColumn, top: top)
+        case nil:
+            break
         }
         let numberColor = (isCursor || isPicked ? Theme.Color.textBody : Theme.Color.textFaint).nsColor
         if let right = columns.oldNumberRight, let number = line.oldNumber {
@@ -60,6 +71,28 @@ extension DiffContentView {
         } else {
             drawSign(for: line.kind, top: top)
         }
+    }
+
+    /// The mark of a note on `line` in the gutter, `nil` without a note.
+    func noteMark(of line: DiffLineID) -> NoteMark? {
+        guard noteLines.contains(line) else { return nil }
+        return outdatedNoteLines.contains(line) ? .ring : .dot
+    }
+
+    /// The hollow ring of an outdated note, centred in the note column.
+    private func drawRing(x: CGFloat, width: CGFloat, top: CGFloat) {
+        let diameter = Metrics.dotLarge
+        let inset = Metrics.idleRingWidth / 2
+        let rect = NSRect(
+            x: x + (width - diameter) / 2,
+            y: top + (metrics.rowHeight - diameter) / 2,
+            width: diameter,
+            height: diameter
+        )
+        let ring = NSBezierPath(ovalIn: rect.insetBy(dx: inset, dy: inset))
+        ring.lineWidth = Metrics.idleRingWidth
+        Theme.Color.accent.nsColor.setStroke()
+        ring.stroke()
     }
 
     private func drawSign(for kind: DiffLine.Kind, top: CGFloat) {

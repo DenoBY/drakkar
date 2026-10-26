@@ -544,6 +544,8 @@ extension ReviewStore {
     /// - Throws: `RemovalReadError` when git does not list the worktree, or git's error.
     func deleteFacts(of workspace: WorkspaceModel, mergedTip: String?) async throws -> DeleteFacts {
         guard let project else { throw CancellationError() }
+        // The dialog counts unsent notes, the ones kept from the last launch too.
+        await notesReady()
         let facts = try await copyFacts(of: workspace, base: mainBranch)
         var snapshot = try await removalSnapshot(of: workspace, mergedTip: mergedTip)
         guard let removed = snapshot.targetMember else { throw RemovalReadError.notListed }

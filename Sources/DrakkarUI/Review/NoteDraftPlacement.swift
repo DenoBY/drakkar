@@ -1,17 +1,4 @@
-import DrakkarState
-
-extension NoteDraft.Place {
-    /// The diff line the editor shows under.
-    var lineID: DiffLineID {
-        get { onRemovedLine ? .old(line) : .new(line) }
-        set {
-            switch newValue {
-            case .old(let number): (line, onRemovedLine) = (number, true)
-            case .new(let number): (line, onRemovedLine) = (number, false)
-            }
-        }
-    }
-}
+import DrakkarCore
 
 extension DiffDocument {
     /// Returns where a note being written belongs in this document, the file read again.

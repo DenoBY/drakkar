@@ -6,6 +6,9 @@ private enum NoteKey {
 }
 
 /// A saved note below its line: `● text  ✎ ×`; a note on a range starts with its lines, `● L47–49 text`.
+///
+/// An outdated note has a ring for the dot and, above its text, `line changed` and the code it was
+/// written on (``ChangedCodeView``).
 package final class SavedNoteView: Surface {
     var onEdit: (() -> Void)?
     var onDelete: (() -> Void)?
@@ -13,15 +16,26 @@ package final class SavedNoteView: Surface {
     var inset: CGFloat {
         didSet { needsLayout = true }
     }
-    private let dot = TextLabel("●", style: DesignTokens.Text.body, color: Theme.Color.accent)
+    let mark: NoteMarkView
+    /// `line changed` and the quoted code of an outdated note, `nil` for a current one.
+    package let changed: ChangedCodeView?
     private let text: TextLabel
     private let edit = ChromeButton(icon: .pencil, style: .toolbar)
     private let delete = ChromeButton(icon: .close, style: .toolbar)
 
-    init(text: String, lines: String? = nil, inset: CGFloat) {
+    /// Creates the note.
+    ///
+    /// - Parameters:
+    ///   - text: The note.
+    ///   - lines: `L47–49` before the text of a current range note.
+    ///   - outdated: The note when its code changed: the ring, the caption and the quote show.
+    ///   - inset: Where the dot sits.
+    init(text: String, lines: String? = nil, outdated: LineNote? = nil, inset: CGFloat) {
         self.inset = inset
         self.text = TextLabel(text, style: DesignTokens.Text.body, color: Theme.Color.textPrimary).wraps()
-        if let lines {
+        mark = NoteMarkView(outdated == nil ? .dot : .ring)
+        changed = outdated.map(ChangedCodeView.init)
+        if let lines, outdated == nil {
             let rich = RichText().add(lines + "  ", ReviewType.noteLines, Theme.Color.textMuted)
             rich.add(text, DesignTokens.Text.body.nsFont, Theme.Color.textPrimary)
             self.text.attributedStringValue = rich.value
@@ -33,7 +47,8 @@ package final class SavedNoteView: Surface {
         delete.iconSize = ReviewMetrics.noteCloseIcon
         delete.toolTip = "Delete note"
         delete.onPress = { [weak self] in self?.onDelete?() }
-        [dot, self.text, edit, delete].forEach(addSubview)
+        [mark, self.text, edit, delete].forEach(addSubview)
+        if let changed { addSubview(changed) }
     }
 
     @available(*, unavailable)
@@ -43,14 +58,19 @@ package final class SavedNoteView: Surface {
 
     private func textWidth(_ width: CGFloat) -> CGFloat {
         let buttons = ReviewMetrics.noteButton * 2 + DesignTokens.Space.s8 * 2
-        let available = width - inset - dot.fittingWidth - DesignTokens.Space.s8 - buttons - ReviewMetrics.noteRight
+        let available = width - inset - mark.fittingWidth - DesignTokens.Space.s8 - buttons - ReviewMetrics.noteRight
         return max(ReviewMetrics.noteButton, min(ReviewMetrics.noteTextWidth, available))
+    }
+
+    /// The caption and the quote above the text, with the gap under them; 0 for a current note.
+    private var changedHeight: CGFloat {
+        changed.map { $0.fittingHeight + DesignTokens.Space.s4 } ?? 0
     }
 
     /// Height of the note at `width`.
     func height(forWidth width: CGFloat) -> CGFloat {
-        let textHeight = max(text.fittingHeight(width: textWidth(width)), ReviewMetrics.noteButton)
-        return ReviewMetrics.noteTop + textHeight + ReviewMetrics.noteBottom
+        let content = changedHeight + text.fittingHeight(width: textWidth(width))
+        return ReviewMetrics.noteTop + max(content, ReviewMetrics.noteButton) + ReviewMetrics.noteBottom
     }
 
     override package func layout() {
@@ -58,11 +78,20 @@ package final class SavedNoteView: Surface {
         let top = ReviewMetrics.noteTop
         let content = bounds.height - top - ReviewMetrics.noteBottom
         var x = inset
-        place(dot, x: x, top: top, height: content, width: dot.fittingWidth)
-        x += dot.fittingWidth + DesignTokens.Space.s8
         let width = textWidth(bounds.width)
         let textHeight = text.fittingHeight(width: width)
-        text.frame = NSRect(x: x, y: top + (content - textHeight) / 2, width: width, height: textHeight)
+        if let changed {
+            // The ring stands by the caption, the text under the quote.
+            let stackTop = top + max(0, (content - changedHeight - textHeight) / 2)
+            mark.frame = NSRect(x: x, y: stackTop, width: mark.fittingWidth, height: ReviewMetrics.noteLineHeight)
+            x += mark.fittingWidth + DesignTokens.Space.s8
+            changed.frame = NSRect(x: x, y: stackTop, width: width, height: changed.fittingHeight)
+            text.frame = NSRect(x: x, y: stackTop + changedHeight, width: width, height: textHeight)
+        } else {
+            mark.frame = NSRect(x: x, y: top, width: mark.fittingWidth, height: content)
+            x += mark.fittingWidth + DesignTokens.Space.s8
+            text.frame = NSRect(x: x, y: top + (content - textHeight) / 2, width: width, height: textHeight)
+        }
         x += width + DesignTokens.Space.s8
         let side = ReviewMetrics.noteButton
         edit.frame = NSRect(x: x, y: top + (content - side) / 2, width: side, height: side)
@@ -72,6 +101,8 @@ package final class SavedNoteView: Surface {
 
 /// The note being written below its line: a growing text box, `✻ claude · line 53` (or
 /// `lines 47–49` for a range), Cancel and Save.
+///
+/// Editing an outdated note keeps its ring, caption and quote above the box (``showChanged(_:)``).
 ///
 /// Return saves, Shift-Return starts a new line, Esc cancels.
 package final class NoteEditorView: Surface, NSTextViewDelegate {
@@ -104,6 +135,9 @@ package final class NoteEditorView: Surface, NSTextViewDelegate {
     private let cancel = ChromeButton("Cancel", style: .plain)
     private let save = ChromeButton("Save", style: .primary)
     private var lastHeight: CGFloat = 0
+    private let mark = NoteMarkView(.ring)
+    /// `line changed` and the quoted code of the outdated note being edited.
+    private(set) var changed: ChangedCodeView?
 
     /// Creates an editor.
     ///
@@ -182,8 +216,30 @@ package final class NoteEditorView: Surface, NSTextViewDelegate {
         textView.setSelectedRange(NSRange(location: (textView.string as NSString).length, length: 0))
     }
 
+    /// Shows the ring, caption and quote of an outdated note above the box, or takes them away.
+    func showChanged(_ note: LineNote?) {
+        changed?.removeFromSuperview()
+        mark.removeFromSuperview()
+        changed = note.map(ChangedCodeView.init)
+        if let changed {
+            addSubview(mark)
+            addSubview(changed)
+        }
+        needsLayout = true
+    }
+
+    /// Where the box starts: under the caption of an outdated note, else at ``inset``.
+    private var boxX: CGFloat {
+        changed == nil ? inset : inset + mark.fittingWidth + DesignTokens.Space.s8
+    }
+
+    /// The caption and the quote above the box, with the gap under them; 0 for a current note.
+    private var changedHeight: CGFloat {
+        changed.map { $0.fittingHeight + DesignTokens.Space.s6 } ?? 0
+    }
+
     private func boxWidth(_ width: CGFloat) -> CGFloat {
-        let available = width - inset - ReviewMetrics.noteRight
+        let available = width - boxX - ReviewMetrics.noteRight
         return max(ReviewMetrics.noteTextWidth / 2, min(ReviewMetrics.noteTextWidth, available))
     }
 
@@ -209,18 +265,22 @@ package final class NoteEditorView: Surface, NSTextViewDelegate {
         let box =
             insets.top + ReviewMetrics.editorTextTop * 2 + textHeight(boxWidth: boxWidth(width))
             + ReviewMetrics.editorFooterGap + ReviewMetrics.editorButtonHeight + insets.bottom
-        return ReviewMetrics.noteTop + box + ReviewMetrics.noteBottom
+        return ReviewMetrics.noteTop + changedHeight + box + ReviewMetrics.noteBottom
     }
 
     override package func layout() {
         super.layout()
         let top = ReviewMetrics.noteTop
         let width = boxWidth(bounds.width)
+        if let changed {
+            mark.frame = NSRect(x: inset, y: top, width: mark.fittingWidth, height: ReviewMetrics.noteLineHeight)
+            changed.frame = NSRect(x: boxX, y: top, width: width, height: changed.fittingHeight)
+        }
         box.frame = NSRect(
-            x: inset,
-            y: top,
+            x: boxX,
+            y: top + changedHeight,
             width: width,
-            height: bounds.height - top - ReviewMetrics.noteBottom
+            height: bounds.height - top - changedHeight - ReviewMetrics.noteBottom
         )
         let insets = ReviewMetrics.editorInsets
         let textHeight = textHeight(boxWidth: width)

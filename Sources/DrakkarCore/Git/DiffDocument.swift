@@ -1,29 +1,19 @@
-import DrakkarCore
-
-/// How ``DiffView`` lays out a file diff; the review header switches it with `w`, `c` and `f`.
-package nonisolated enum DiffMode: Sendable, Hashable, CaseIterable {
-    /// Every line of the file with the changes inline.
-    case wholeFile
-    /// Only the hunks; unchanged code between them is folded.
-    case changes
-    /// The new file as it will be: no removed lines, markers in the margin.
-    case final
-}
+import Foundation
 
 /// A line of a diff that stays the same across modes and expansions.
 ///
 /// Context and added lines are named by their number in the new file, removed lines by
 /// their number in the old one, so notes keep their place when the mode changes.
-package nonisolated enum DiffLineID: Sendable, Hashable {
+package enum DiffLineID: Sendable, Hashable {
     case old(Int)
     case new(Int)
 }
 
-/// What ``DiffView`` shows: a file diff and, when known, the full text of the new file.
+/// What a diff view shows: a file diff and, when known, the full text of the new file.
 ///
 /// The full text is what folded context, Whole file and Final are made of; without it
 /// gaps between hunks stay folded and Final shows only the lines the hunks carry.
-package nonisolated struct DiffDocument: Sendable, Hashable {
+package struct DiffDocument: Sendable, Hashable {
     package var diff: FileDiff
     /// Lines of the new file without line terminators; empty for a deleted file.
     package var newFileLines: [String]?
@@ -54,17 +44,27 @@ package nonisolated struct DiffDocument: Sendable, Hashable {
         }
     }
 
+    /// Returns true when `line` is a line of the file between hunks, which the diff folds away in Changes
+    /// until its gap is opened.
+    package func isInGap(_ line: DiffLineID) -> Bool {
+        guard case .new(let number) = line, text(of: line) != nil else { return false }
+        return !diff.hunks.contains { hunk in hunk.lines.contains { $0.newNumber == number } }
+    }
+
     /// Returns the one line with `text` on one side: removed lines, or the lines of the new file;
     /// `nil` when there is none or several.
     package func onlyLine(withText text: String, removed: Bool) -> DiffLineID? {
-        let found: [DiffLineID]
-        if removed {
-            found = diff.hunks.flatMap(\.lines).filter { $0.kind == .removed && $0.text == text }
-                .compactMap { $0.oldNumber.map(DiffLineID.old) }
-        } else {
-            found = (newFileLines ?? []).enumerated().filter { $0.element == text }.map { .new($0.offset + 1) }
-        }
+        let found = lines(withText: text, removed: removed)
         return found.count == 1 ? found.first : nil
+    }
+
+    /// Returns the lines with `text` on one side, top to bottom: removed lines, or the lines of the new file.
+    package func lines(withText text: String, removed: Bool) -> [DiffLineID] {
+        if removed {
+            return diff.hunks.flatMap(\.lines).filter { $0.kind == .removed && $0.text == text }
+                .compactMap { $0.oldNumber.map(DiffLineID.old) }
+        }
+        return (newFileLines ?? []).enumerated().filter { $0.element == text }.map { .new($0.offset + 1) }
     }
 
     /// Returns the line closest by number to `line` on its own side (new-file lines, or removed lines),

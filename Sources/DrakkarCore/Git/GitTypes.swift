@@ -307,7 +307,7 @@ package struct Worktree: Sendable, Hashable {
 
 /// One line of a diff hunk.
 package struct DiffLine: Sendable, Hashable {
-    package enum Kind: Sendable, Hashable {
+    package enum Kind: String, Sendable, Hashable, Codable {
         case context
         case added
         case removed

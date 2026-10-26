@@ -39,6 +39,16 @@ package final class ReviewCenter {
         return store
     }
 
+    /// Drops the notes and drafts kept for the project at `root`, which Drakkar no longer lists.
+    func forgetNotes(ofProject root: URL) {
+        services.notes?.forget(project: PathKey.normalized(root))
+    }
+
+    /// Writes the notes and drafts waiting to be kept for the next launch, before the app quits.
+    package func saveNotes() async {
+        await services.notes?.flush()
+    }
+
     /// The review of `project` with its notices shown in the project's window, for a merge an agent
     /// asked for: the user sees what it did as after a Merge in Review.
     func presentedStore(for project: ProjectStore) -> ReviewStore {

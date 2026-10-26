@@ -146,6 +146,9 @@ package final class DiffView: NSView {
         didSet {
             guard mode != oldValue else { return }
             let top = topLine()
+            // Changes has no change map: its width goes to the code before the rows are laid out.
+            placeScrollAndMap()
+            needsLayout = true
             reloadRows()
             restoreTopLine(top)
         }
@@ -155,6 +158,15 @@ package final class DiffView: NSView {
     package var noteLines: Set<DiffLineID> = [] {
         didSet {
             content.noteLines = noteLines
+            content.gutter.needsDisplay = true
+        }
+    }
+
+    /// Lines of ``noteLines`` whose note is outdated, marked with a ring instead of the dot.
+    package var outdatedNoteLines: Set<DiffLineID> = [] {
+        didSet {
+            guard outdatedNoteLines != oldValue else { return }
+            content.outdatedNoteLines = outdatedNoteLines
             content.gutter.needsDisplay = true
         }
     }
@@ -295,14 +307,25 @@ package final class DiffView: NSView {
         sticky.onClick = { [weak self] definition in self?.scroll(to: .new(definition.line)) }
     }
 
+    /// The width of the change map at the right edge: 0 in Changes, which shows only the changes, and
+    /// without ``Options/showsChangeMap``.
+    package var changeMapWidth: CGFloat {
+        options.showsChangeMap && mode != .changes ? metrics.changeMapWidth : 0
+    }
+
     override package func layout() {
         super.layout()
-        let mapWidth = options.showsChangeMap ? metrics.changeMapWidth : 0
-        scrollView.frame = NSRect(x: 0, y: 0, width: bounds.width - mapWidth, height: bounds.height)
-        changeMap.frame = NSRect(x: bounds.width - mapWidth, y: 0, width: mapWidth, height: bounds.height)
+        placeScrollAndMap()
         sticky.frame = NSRect(x: 0, y: 0, width: scrollView.frame.width, height: metrics.rowHeight)
         updateContentSize()
         updateStickyHeader()
+    }
+
+    private func placeScrollAndMap() {
+        let mapWidth = changeMapWidth
+        scrollView.frame = NSRect(x: 0, y: 0, width: bounds.width - mapWidth, height: bounds.height)
+        changeMap.frame = NSRect(x: bounds.width - mapWidth, y: 0, width: mapWidth, height: bounds.height)
+        changeMap.isHidden = mapWidth == 0
     }
 
     // MARK: - Folds, changes, scrolling

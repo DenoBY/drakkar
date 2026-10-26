@@ -8,18 +8,23 @@ extension ReviewStore {
     ///
     /// Your branch has only the note actions there; a workspace keeps Merge and Delete workspace while
     /// it has changes or commits to merge, whatever the review compares with, and Delete workspace once
-    /// merged.
+    /// merged; any copy shows it while it has notes.
     package var showsFooter: Bool {
         guard let target else { return false }
         if target.isMain { return !notes.isEmpty }
         let hasCommits = !(targetFacts?.commits.isEmpty ?? true)
-        let isClean = files.isEmpty && !hasCommits && !isLoading && loadError == nil
-        return !isClean || isTargetMerged
+        let isClean = changedFiles.isEmpty && !hasCommits && !isLoading && loadError == nil
+        return !isClean || isTargetMerged || !notes.isEmpty
     }
 
     /// The changed files of the target that `scope` covers, in tree order.
     package func files(in scope: ReviewScope) -> [ReviewFile] {
-        scope.files(in: ReviewTree.ordered(files))
+        scope.files(in: ReviewTree.ordered(changedFiles))
+    }
+
+    /// The target's files that differ: CHANGED FILES without the ones listed only for their notes.
+    package var changedFiles: [ReviewFile] {
+        files.filter { !$0.isKeptForNotes }
     }
 
     /// The file or folder `path` of the target on disk, `nil` without a target.
@@ -34,6 +39,7 @@ extension ReviewStore {
     /// Rollback only ever discards uncommitted changes. In "vs" a file changed only in commits has
     /// nothing to roll back, and one with uncommitted changes is listed as git status has it.
     package func rollbackable(_ files: [ReviewFile]) -> [ReviewFile] {
+        let files = files.filter { !$0.isKeptForNotes }
         guard comparison == .sinceBase else { return ReviewFileActions.rollbackable(files) }
         return Self.uncommitted(files, changes: targetFacts?.status.changes ?? [])
     }

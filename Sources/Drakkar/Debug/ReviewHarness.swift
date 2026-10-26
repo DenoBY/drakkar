@@ -19,7 +19,8 @@ import os
 /// with an added, an untracked, a deleted and a renamed file); the UNVERSIONED group: unversioned
 /// (main with untracked files in folders, the group closed), unversionedmenu (the group's menu open);
 /// navigation by keyboard: linetree (keyboard in CHANGED FILES, a cursor left in the diff), cursor, range (old 46–47 and new 47–49
-/// picked), linemenu, copied, rangenote (its editor open), rangenoted (saved), drafts (a note draft left in
+/// picked), linemenu, copied, rangenote (its editor open), rangenoted (saved), outdated (the notes of
+/// daemon/conn.py and one on lines 47–49 after the agent rewrote two of them), drafts (a note draft left in
 /// tests/test_daemon.py), draftback (that file shown again, its editor back with the keyboard); the Review mode itself:
 /// picker (the target list open on fix-reattach), empty (main without changes), gitlog (fix-reattach
 /// with the Git log open); the compare switch: compare (main against origin/main, its commit not
@@ -181,6 +182,7 @@ final class ReviewHarness {
         default:
             leaveDraft(state, store: reviewStore)
             await showWorkspaceMenu(state, in: project)
+            await rewriteNotedLines(state, store: reviewStore)
         }
         await pressInFileList(Self.treeKeys[state] ?? [])
     }
@@ -465,6 +467,42 @@ final class ReviewHarness {
         return true
     }
 
+    /// `outdated`: a note on lines 47–49 of daemon/conn.py, then the agent writes a line above them and
+    /// rewrites `hello(…)` and the return of `attach`, so two notes are on changed lines.
+    private func rewriteNotedLines(_ state: String, store reviewStore: ReviewStore) async {
+        guard state == "outdated" else { return }
+        let rows = [
+            "        argv = ['ssh', self.host, 'drakkar-daemon', '--stdio']",
+            "        self._daemon = DaemonClient.spawn(argv)",
+            "        self._daemon.hello(version=PROTOCOL_VERSION)",
+        ]
+        let excerpt = DiffExcerpt(
+            path: "daemon/conn.py",
+            rows: rows.enumerated().map { DiffExcerpt.Row(kind: .added, text: $1, line: 47 + $0) }
+        )
+        reviewStore.addRangeNote(
+            excerpt,
+            block: excerpt.block(asDiff: true, newFileLines: nil),
+            rowLine: 49,
+            onRemovedLine: false,
+            text: "Spawn through the helper we already have, not a second Popen path."
+        )
+        let file = root.appending(path: "drakkar/.worktrees/fix-reattach/daemon/conn.py")
+        guard var text = try? String(contentsOf: file, encoding: .utf8) else { return }
+        text = text.replacingOccurrences(of: rows[0], with: "        log.debug('open %s', self.host)\n" + rows[0])
+        text = text.replacingOccurrences(
+            of: "self._daemon.hello(version=PROTOCOL_VERSION)",
+            with: "self._daemon.handshake(PROTOCOL_VERSION, timeout=5)"
+        )
+        text = text.replacingOccurrences(
+            of: "            return self._attached[session_id]",
+            with: "            return self._reattach(session_id)"
+        )
+        try? text.write(to: file, atomically: true, encoding: .utf8)
+        reviewStore.reload()
+        await settle()
+    }
+
     /// A note draft on line 10 of tests/test_daemon.py; `draftback` shows that file again.
     private func leaveDraft(_ state: String, store reviewStore: ReviewStore) {
         guard state == "drafts" || state == "draftback" else { return }
@@ -486,14 +524,14 @@ final class ReviewHarness {
             path: "daemon/conn.py",
             line: 47,
             onRemovedLine: false,
-            code: "argv = ['ssh', self.host, 'drakkar-daemon', '--stdio']",
+            code: "        argv = ['ssh', self.host, 'drakkar-daemon', '--stdio']",
             text: "Take the daemon command from settings instead of hardcoding drakkar-daemon."
         )
         reviewStore.addNote(
             path: "daemon/conn.py",
             line: 53,
             onRemovedLine: false,
-            code: "return self._attached[session_id]",
+            code: "            return self._attached[session_id]",
             text: "If the ssh master dropped, reconnect once before failing the attach."
         )
         reviewStore.addNote(
