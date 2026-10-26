@@ -122,56 +122,65 @@ enum MainMenu {
                     .separator(),
                     item("Next Pane", #selector(ProjectWindowController.nextPane(_:)), "]"),
                     item("Previous Pane", #selector(ProjectWindowController.previousPane(_:)), "["),
-                    item(
-                        "Focus Pane Left",
-                        #selector(ProjectWindowController.focusPaneLeft(_:)),
-                        arrow(NSLeftArrowFunctionKey),
-                        [.command, .shift]
+                    // Four arrows each: in submenus they keep their keys and halve the menu.
+                    submenu(
+                        "Focus Pane",
+                        [
+                            item(
+                                "Left",
+                                #selector(ProjectWindowController.focusPaneLeft(_:)),
+                                arrow(NSLeftArrowFunctionKey),
+                                [.command, .shift]
+                            ),
+                            item(
+                                "Right",
+                                #selector(ProjectWindowController.focusPaneRight(_:)),
+                                arrow(NSRightArrowFunctionKey),
+                                [.command, .shift]
+                            ),
+                            item(
+                                "Up",
+                                #selector(ProjectWindowController.focusPaneUp(_:)),
+                                arrow(NSUpArrowFunctionKey),
+                                [.command, .shift]
+                            ),
+                            item(
+                                "Down",
+                                #selector(ProjectWindowController.focusPaneDown(_:)),
+                                arrow(NSDownArrowFunctionKey),
+                                [.command, .shift]
+                            ),
+                        ]
                     ),
-                    item(
-                        "Focus Pane Right",
-                        #selector(ProjectWindowController.focusPaneRight(_:)),
-                        arrow(NSRightArrowFunctionKey),
-                        [.command, .shift]
+                    submenu(
+                        "Swap Pane",
+                        [
+                            item(
+                                "Left",
+                                #selector(ProjectWindowController.swapPaneLeft(_:)),
+                                arrow(NSLeftArrowFunctionKey),
+                                [.command, .shift, .control]
+                            ),
+                            item(
+                                "Right",
+                                #selector(ProjectWindowController.swapPaneRight(_:)),
+                                arrow(NSRightArrowFunctionKey),
+                                [.command, .shift, .control]
+                            ),
+                            item(
+                                "Up",
+                                #selector(ProjectWindowController.swapPaneUp(_:)),
+                                arrow(NSUpArrowFunctionKey),
+                                [.command, .shift, .control]
+                            ),
+                            item(
+                                "Down",
+                                #selector(ProjectWindowController.swapPaneDown(_:)),
+                                arrow(NSDownArrowFunctionKey),
+                                [.command, .shift, .control]
+                            ),
+                        ]
                     ),
-                    item(
-                        "Focus Pane Up",
-                        #selector(ProjectWindowController.focusPaneUp(_:)),
-                        arrow(NSUpArrowFunctionKey),
-                        [.command, .shift]
-                    ),
-                    item(
-                        "Focus Pane Down",
-                        #selector(ProjectWindowController.focusPaneDown(_:)),
-                        arrow(NSDownArrowFunctionKey),
-                        [.command, .shift]
-                    ),
-                    item(
-                        "Swap Pane Left",
-                        #selector(ProjectWindowController.swapPaneLeft(_:)),
-                        arrow(NSLeftArrowFunctionKey),
-                        [.command, .shift, .control]
-                    ),
-                    item(
-                        "Swap Pane Right",
-                        #selector(ProjectWindowController.swapPaneRight(_:)),
-                        arrow(NSRightArrowFunctionKey),
-                        [.command, .shift, .control]
-                    ),
-                    item(
-                        "Swap Pane Up",
-                        #selector(ProjectWindowController.swapPaneUp(_:)),
-                        arrow(NSUpArrowFunctionKey),
-                        [.command, .shift, .control]
-                    ),
-                    item(
-                        "Swap Pane Down",
-                        #selector(ProjectWindowController.swapPaneDown(_:)),
-                        arrow(NSDownArrowFunctionKey),
-                        [.command, .shift, .control]
-                    ),
-                    item("Next Tab", #selector(ProjectWindowController.nextTab(_:)), "}"),
-                    item("Previous Tab", #selector(ProjectWindowController.previousTab(_:)), "{"),
                 ]
             )
         )
@@ -196,6 +205,10 @@ enum MainMenu {
             [
                 item("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"),
                 item("Zoom", #selector(NSWindow.performZoom(_:))),
+                .separator(),
+                // Where macOS keeps Show Next Tab.
+                item("Next Tab", #selector(ProjectWindowController.nextTab(_:)), "}"),
+                item("Previous Tab", #selector(ProjectWindowController.previousTab(_:)), "{"),
                 .separator(),
                 item("Bring All to Front", #selector(NSApplication.arrangeInFront(_:))),
             ]
