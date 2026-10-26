@@ -7,15 +7,15 @@ import UniformTypeIdentifiers
 /// Sizes of Settings › Workspaces & Git: type chips 26 tall (`padding: 0 6px 0 10px`, `gap: 6px`, up to 560 wide), the add field 120 wide,
 /// project rows 32 tall in a `140px 1fr auto` grid up to 760 wide.
 enum WorkspacesSettingsMetrics {
-    static let chipHeight: CGFloat = 26
-    static let chipLeading: CGFloat = 10
-    static let chipTrailing: CGFloat = 6
-    static let chipsWidth: CGFloat = 560
+    static let chipHeight = Scale.length(26)
+    static let chipLeading = Scale.length(10)
+    static let chipTrailing = Scale.length(6)
+    static let chipsWidth = Scale.length(560)
     static let chipClose: CGFloat = 11
-    static let addWidth: CGFloat = 120
-    static let rowHeight: CGFloat = 32
-    static let rowNameWidth: CGFloat = 140
-    static let rowsWidth: CGFloat = 760
+    static let addWidth = Scale.length(120)
+    static let rowHeight = Scale.length(32)
+    static let rowNameWidth = Scale.length(140)
+    static let rowsWidth = Scale.length(760)
     static let rowIcon: CGFloat = 13
 }
 

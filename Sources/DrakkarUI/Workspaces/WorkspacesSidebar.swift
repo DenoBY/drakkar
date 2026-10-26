@@ -5,21 +5,21 @@ import DrakkarState
 /// Sizes of the Workspaces sidebar: section labels, New workspace and the Initialize git block.
 enum WorkspacesSidebarMetrics {
     /// Section labels and the "No workspaces yet" line: 28 tall, `padding: 0 10px`.
-    static let labelHeight: CGFloat = 28
-    static let labelPadding: CGFloat = 10
+    static let labelHeight = Scale.length(28)
+    static let labelPadding = Scale.length(10)
     /// WORKSPACES sits 12 points under the rows above (`margin-top: 12px`).
-    static let sectionGap: CGFloat = 12
+    static let sectionGap = Scale.length(12)
     /// The error card and "+ New workspace" sit just under the rows.
-    static let cardGap: CGFloat = 2
-    static let newWorkspaceGap: CGFloat = 4
+    static let cardGap = Scale.length(2)
+    static let newWorkspaceGap = Scale.length(4)
     /// The workspace count at the right of WORKSPACES.
-    static let countWidth: CGFloat = 30
-    static let countRight: CGFloat = 40
+    static let countWidth = Scale.length(30)
+    static let countRight = Scale.length(40)
     /// Initialize git block: `margin-top: 12px; padding: 12px 10px`, gap 10, button 28.
-    static let noGitHeight: CGFloat = 92
-    static let noGitPadding: CGFloat = 12
-    static let noGitGap: CGFloat = 10
-    static let buttonHeight: CGFloat = 28
+    static let noGitHeight = Scale.length(92)
+    static let noGitPadding = Scale.length(12)
+    static let noGitGap = Scale.length(10)
+    static let buttonHeight = Scale.length(28)
 }
 
 /// The sidebar of the Workspaces mode: YOUR BRANCH (or YOUR FOLDER) with its tabs, WORKSPACES,

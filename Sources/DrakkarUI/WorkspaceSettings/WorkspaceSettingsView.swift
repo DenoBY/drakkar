@@ -7,41 +7,56 @@ import SwiftUI
 /// `gap: 14px`, Committed select 120×26, fields `padding: 7px 10px` with 19-point lines, copy rows 28
 /// tall; the tag of a line 18 tall, its mode segments 18 tall in a 1-point inset track.
 enum WorkspaceSettingsMetrics {
-    static let width: CGFloat = 470
-    static let titleHeight: CGFloat = 44
-    static let bodyInsets = EdgeInsets(top: 14, leading: 16, bottom: 0, trailing: 16)
-    static let footerPadding: CGFloat = 14
-    static let agentLabelHeight: CGFloat = 18
-    static let agentLabelPadding: CGFloat = 6
+    static let width = Scale.length(470)
+    static let titleHeight = Scale.length(44)
+    static let bodyInsets = EdgeInsets(
+        top: Scale.length(14),
+        leading: Scale.length(16),
+        bottom: Scale.length(0),
+        trailing: Scale.length(16)
+    )
+    static let footerPadding = Scale.length(14)
+    static let agentLabelHeight = Scale.length(18)
+    static let agentLabelPadding = Scale.length(6)
     static let agentLabelRadius: CGFloat = 4
-    static let sharingWidth: CGFloat = 120
-    static let sharingHeight: CGFloat = 26
-    static let fieldInsets = EdgeInsets(top: 7, leading: 10, bottom: 7, trailing: 10)
-    static let fieldLine: CGFloat = 19
+    static let sharingWidth = Scale.length(120)
+    static let sharingHeight = Scale.length(26)
+    static let fieldInsets = EdgeInsets(
+        top: Scale.length(7),
+        leading: Scale.length(10),
+        bottom: Scale.length(7),
+        trailing: Scale.length(10)
+    )
+    static let fieldLine = Scale.length(19)
     /// Setup, full setup and teardown start one line tall and grow with their text.
-    static let fieldMinHeight: CGFloat = 28
-    static let copyRowHeight: CGFloat = 28
-    static let copyRowInsets = EdgeInsets(top: 0, leading: 10, bottom: 0, trailing: 8)
+    static let fieldMinHeight = Scale.length(28)
+    static let copyRowHeight = Scale.length(28)
+    static let copyRowInsets = EdgeInsets(
+        top: Scale.length(0),
+        leading: Scale.length(10),
+        bottom: Scale.length(0),
+        trailing: Scale.length(8)
+    )
     static let copyClose: CGFloat = 11
     /// `copy | sync` of a copy line: segments 18 tall, `padding: 0 7px`.
-    static let modeHeight: CGFloat = 18
-    static let modePadding: CGFloat = 7
+    static let modeHeight = Scale.length(18)
+    static let modePadding = Scale.length(7)
     /// The segments sit this far inside the control's border.
     static let modeInset: CGFloat = 1
     /// The menu of Add file or folder.
-    static let addMenuWidth: CGFloat = 280
+    static let addMenuWidth = Scale.length(280)
     static let addIcon: CGFloat = 12
     static let portsIcon: CGFloat = 13
     /// `Language servers: allowed · Revoke`: 36 tall over a divider.
-    static let languageServersHeight: CGFloat = 36
-    static let buttonHeight: CGFloat = 30
-    static let buttonPadding: CGFloat = 14
+    static let languageServersHeight = Scale.length(36)
+    static let buttonHeight = Scale.length(30)
+    static let buttonPadding = Scale.length(14)
     /// The card keeps this much of the window free around it.
     static let windowMargin: CGFloat = 64
     /// "Move settings to the project?" and "Move settings back to this Mac?" over the card.
-    static let moveWidth: CGFloat = 420
+    static let moveWidth = Scale.length(420)
     /// The menu of a Teardown failed row.
-    static let teardownMenuWidth: CGFloat = 220
+    static let teardownMenuWidth = Scale.length(220)
 }
 
 /// The Workspace settings card: where the settings are stored, setup, full setup, teardown, files to copy.

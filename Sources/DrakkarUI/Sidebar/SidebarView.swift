@@ -5,16 +5,16 @@ import DrakkarState
 /// Sizes of the sidebar's mode items and of the status bar, the same in every window.
 private enum SidebarMetrics {
     /// Divider under the mode items: `margin: 8px 4px`.
-    static let dividerMargin: CGFloat = 8
-    static let dividerInset: CGFloat = 4
+    static let dividerMargin = Scale.length(8)
+    static let dividerInset = Scale.length(4)
     /// Mode item: `padding: 0 10px; gap: 10px`, icon 15, dot 7, count at least 16 wide.
-    static let itemPadding: CGFloat = 10
+    static let itemPadding = Scale.length(10)
     static let itemIcon: CGFloat = 15
-    static let itemGap: CGFloat = 10
-    static let countMinWidth: CGFloat = 16
+    static let itemGap = Scale.length(10)
+    static let countMinWidth = Scale.length(16)
     /// Status bar: `gap: 18px; padding: 0 14px`.
-    static let statusGap: CGFloat = 18
-    static let statusPadding: CGFloat = 14
+    static let statusGap = Scale.length(18)
+    static let statusPadding = Scale.length(14)
     /// Labels carry a little slack on the right; the gap takes it back.
     static let labelSlack: CGFloat = 4
 }

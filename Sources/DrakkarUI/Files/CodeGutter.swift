@@ -262,7 +262,7 @@ package final class ChangeMapView: Surface {
                 bottom: spans[index].bottom,
                 documentHeight: documentHeight,
                 mapHeight: bounds.height,
-                minimumHeight: DesignTokens.Space.s2
+                minimumHeight: DesignTokens.Space.Base.s2
             )
             mark.frame = NSRect(
                 x: inset,

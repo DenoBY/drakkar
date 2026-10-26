@@ -6,13 +6,13 @@ import DrakkarState
 /// lines, a body box at least 104 tall, `gap: 6px`.
 enum MergeMessageMetrics {
     /// The space above the block, so a Rebase, which has no field, leaves none.
-    static let top: CGFloat = 12
-    static let labelHeight: CGFloat = 18
-    static let gap: CGFloat = 6
-    static let lineHeight: CGFloat = 19
-    static let inset = NSSize(width: 10, height: 7)
-    static let titleHeight: CGFloat = 35
-    static let bodyHeight: CGFloat = 104
+    static let top = Scale.length(12)
+    static let labelHeight = Scale.length(18)
+    static let gap = Scale.length(6)
+    static let lineHeight = Scale.length(19)
+    static let inset = Scale.size(width: 10, height: 7)
+    static let titleHeight = Scale.length(35)
+    static let bodyHeight = Scale.length(104)
 }
 
 /// The Message of the Merge dialog: the commit's title and its body, edited apart and handed on joined

@@ -149,10 +149,10 @@ struct SettingsMenu: View {
 /// Sizes of the menus of Settings › Flows: dividers `margin: 5px 4px`;
 /// Import's items `padding: 5px 8px` with the note `gap: 1px` under the label, 11.5 points.
 private enum SettingsMenuMetrics {
-    static let dividerGap: CGFloat = 5
-    static let twoLineInset: CGFloat = 5
-    static let noteGap: CGFloat = 1
-    static let noteSize: Double = 11.5
+    static let dividerGap = Scale.length(5)
+    static let twoLineInset = Scale.length(5)
+    static let noteGap = Scale.length(1)
+    static let noteSize = Scale.font(11.5)
     /// The tick of the chosen item, as in ``SettingsSelect``.
     static let tick = "m5 12 5 5 9-10"
 }

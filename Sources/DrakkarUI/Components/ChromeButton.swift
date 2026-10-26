@@ -5,9 +5,9 @@ import DrakkarCore
 /// with an 11-point chevron.
 private enum ButtonMetrics {
     static let icon: CGFloat = 15
-    static let primaryPadding: CGFloat = 14
+    static let primaryPadding = Scale.length(14)
     /// Toolbar icon buttons are a little wider than tall.
-    static let toolbarExtraWidth: CGFloat = 4
+    static let toolbarExtraWidth = Scale.length(4)
     static let splitChevron: CGFloat = 11
     /// Icons are drawn on a 24-point grid.
     static let iconGrid: CGFloat = 24

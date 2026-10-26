@@ -33,23 +33,23 @@ enum PaneDragMetrics {
     /// The copy of the header sits below and right of the mouse (`margin: 10px 0 0 14px`).
     static let ghostOffset = NSPoint(x: 14, y: 10)
     /// The copy of the header: 28 tall, `padding: 0 12px; gap: 8px`, 6-point corners, 96 % opaque.
-    static let ghostHeight: CGFloat = 28
-    static let ghostPadding: CGFloat = 12
-    static let ghostGap: CGFloat = 8
+    static let ghostHeight = Scale.length(28)
+    static let ghostPadding = Scale.length(12)
+    static let ghostGap = Scale.length(8)
     static let ghostRadius: CGFloat = 6
     static let ghostAlpha: CGFloat = 0.96
     /// The rule between the header and the hint: 1×14.
-    static let ruleHeight: CGFloat = 14
+    static let ruleHeight = Scale.length(14)
     /// The copy is lighter than any surface so it reads above the panes; its border is also the rule's colour.
     static let ghostFill = Theme.Color.dragGhostFill
     static let ghostBorder = Theme.Color.dragGhostBorder
     /// The insertion marker: 3 wide in a 2-point ring of the strip's colour, 5 from the strip's edges.
     static let markerWidth: CGFloat = 3
     static let markerRing: CGFloat = 2
-    static let markerInset: CGFloat = 5
+    static let markerInset = Scale.length(5)
     /// The Move to list opens 16 points in from the header's left edge, just under it.
-    static let listInset: CGFloat = 16
-    static let listGap: CGFloat = 4
+    static let listInset = Scale.length(16)
+    static let listGap = Scale.length(4)
     static let escapeKey: UInt16 = 53
     /// A lit drop zone: the accent at 16 % (`rgba(204,120,50,.16)`) in an accent border, 6-point
     /// corners; the dragged pane's own place gets the same frame dashed.
@@ -57,9 +57,9 @@ enum PaneDragMetrics {
     static let zoneRadius: CGFloat = 6
     static let dash: [CGFloat] = [3, 3]
     /// The Swap chip: 26 tall, `padding: 0 10px; gap: 6px`, a 13-point icon.
-    static let chipHeight: CGFloat = 26
-    static let chipPadding: CGFloat = 10
-    static let chipGap: CGFloat = 6
+    static let chipHeight = Scale.length(26)
+    static let chipPadding = Scale.length(10)
+    static let chipGap = Scale.length(6)
     static let chipIcon: CGFloat = 13
     /// Resting on a tab of the copy this long opens it; a bar 3 tall fills along its bottom meanwhile.
     static let hoverDelay: TimeInterval = 0.5

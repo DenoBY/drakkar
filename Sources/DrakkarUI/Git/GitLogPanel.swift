@@ -5,30 +5,33 @@ import DrakkarState
 /// Sizes of the Git log panel.
 private enum LogPanelMetrics {
     /// Branches 200 wide, details 260 by default (see `PanelLimits.gitColumns`); the log takes the rest.
-    static let treePadding: CGFloat = 6
-    static let treeRow: CGFloat = 24
-    static let treeIndent: CGFloat = 16
+    static let treePadding = Scale.length(6)
+    static let treeRow = Scale.length(24)
+    static let treeIndent = Scale.length(16)
     static let treeIcon: CGFloat = 13
     static let treeChevron: CGFloat = 10
     /// The filter bar: 34 tall per line, `padding: 0 8px`, chips 4 apart both ways, text field 110 to 220 wide.
-    static let filterBar: CGFloat = 34
-    static let filterGap: CGFloat = 4
+    static let filterBar = Scale.length(34)
+    static let filterGap = Scale.length(4)
     /// Least room between the last chip and the count of matching commits.
-    static let countGap: CGFloat = 8
-    static let searchMinimum: CGFloat = 110
-    static let searchMaximum: CGFloat = 220
-    static let searchHeight: CGFloat = 26
+    static let countGap = Scale.length(8)
+    static let searchMinimum = Scale.length(110)
+    static let searchMaximum = Scale.length(220)
+    static let searchHeight = Scale.length(26)
     static let searchIcon: CGFloat = 12
-    static let chipHeight: CGFloat = 26
-    static let tableTop: CGFloat = 2
+    static let chipHeight = Scale.length(26)
+    static let tableTop = Scale.length(2)
     /// The "No commits match" row: 40 tall, `padding: 0 16px`.
-    static let emptyRow: CGFloat = 40
-    /// Details: `padding: 12px 14px`, 10 between parts.
-    static let detailsPadding = NSSize(width: 14, height: 12)
-    static let detailsGap: CGFloat = 10
-    static let subjectLine: CGFloat = 18
-    static let metaLine: CGFloat = 16
-    static let filesLabelTop: CGFloat = 4
+    static let emptyRow = Scale.length(40)
+    /// Details: 14 at the sides; the message `padding: 10px 14px 12px`, 10 between its parts.
+    static let detailsPadding = Scale.size(width: 14, height: 12)
+    static let detailsGap = Scale.length(10)
+    static let messageTop = Scale.length(10)
+    /// The FILES line over the commit's files: 8 above, 24 tall for its buttons, 4 below; 6 under the last row.
+    static let filesHeaderTop = Scale.length(8)
+    static let filesHeader = Scale.length(24)
+    static let filesHeaderBottom = Scale.length(4)
+    static let filesBottom = Scale.length(6)
     /// Paths rows shown at once; typing finds the others.
     static let pathRowsLimit = 400
 }
@@ -62,7 +65,6 @@ final class GitLogPanel: FlippedView {
     )
     private let clearFilters = ChromeButton("Clear filters", style: .link)
     private let details = CommitDetails()
-    private let detailsScroll = ChromeScrollView()
     private let empty: EmptyStateView
     private var openChip: FilterChip?
     private var popover: FilterPopover?
@@ -83,7 +85,7 @@ final class GitLogPanel: FlippedView {
     private weak var project: ProjectStore?
     private let treeHandle = DividerHandle(.horizontal)
     private let detailsHandle = DividerHandle(.horizontal)
-    /// Widths of the columns when the current drag began.
+    /// Width of the dragged column, or height of the commit's files, when the current drag began.
     private var dragStart: CGFloat = 0
     /// Widths the user dragged the columns to, `nil` for the default; the layout keeps them in limits.
     ///
@@ -108,12 +110,14 @@ final class GitLogPanel: FlippedView {
         setUp()
         wantedTreeWidth = project.app?.gitTreeWidth
         wantedDetailsWidth = project.app?.gitDetailsWidth
+        details.filesShare = project.app?.gitCommitFilesShare
         loop = ObservationLoop { [weak self] in self?.render() }
-        // Apart from `render`: the widths change alone, when a drag in any window ends.
+        // Apart from `render`: the sizes change alone, when a drag in any window ends.
         sizeLoop = ObservationLoop { [weak self] in
             guard let self else { return }
             wantedTreeWidth = self.project?.app?.gitTreeWidth
             wantedDetailsWidth = self.project?.app?.gitDetailsWidth
+            details.filesShare = self.project?.app?.gitCommitFilesShare
             needsLayout = true
         }
         Task { await store.reload() }
@@ -125,7 +129,7 @@ final class GitLogPanel: FlippedView {
     }
 
     private func setUp() {
-        for scroll in [treeScroll, tableScroll, detailsScroll] {
+        for scroll in [treeScroll, tableScroll] {
             scroll.drawsBackground = false
             scroll.hasVerticalScroller = true
             scroll.autohidesScrollers = true
@@ -135,8 +139,6 @@ final class GitLogPanel: FlippedView {
         // Names that do not fit truncate; the column never scrolls sideways.
         treeScroll.tracksContentWidth = true
         tableScroll.documentView = table
-        detailsScroll.documentView = details
-        detailsScroll.tracksContentWidth = true
         tree.onPick = { [weak self] ref in self?.toggleBranch(ref) }
         tree.onMenu = { [weak self] branch in self?.showMenu(of: branch) }
         tree.onToggleGroup = { [weak self] group in
@@ -165,7 +167,7 @@ final class GitLogPanel: FlippedView {
         clearFilters.onPress = { [weak self] in self?.store.clearFilters() }
         noMatch.addSubview(noMatchText)
         noMatch.addSubview(clearFilters)
-        [treeScroll, bar, tableScroll, noMatch, detailsScroll, empty, operationBar].forEach(addSubview)
+        [treeScroll, bar, tableScroll, noMatch, details, empty, operationBar].forEach(addSubview)
         operationBar.onAbort = { [weak self] in self?.countChangesThenAsk(.abort) }
         operationBar.onSkip = { [weak self] in self?.countChangesThenAsk(.skip) }
         operationBar.onContinue = { [weak self] in
@@ -215,6 +217,31 @@ final class GitLogPanel: FlippedView {
             project?.app?.resizeGitDetails(to: Double(columnWidths.details))
         }
         detailsHandle.onReset = { [weak self] in self?.project?.app?.resizeGitDetails(to: nil) }
+        setUpFilesHandle()
+    }
+
+    /// The edge between the commit's files and its message, kept as the files' share of the column.
+    private func setUpFilesHandle() {
+        let handle = details.handle
+        handle.onBegin = { [weak self] in
+            guard let self else { return }
+            dragStart = details.filesHeight
+        }
+        handle.onDrag = { [weak self] offset in
+            guard let self, details.bounds.height > 0 else { return }
+            details.filesShare = Double((dragStart - offset) / details.bounds.height)
+        }
+        handle.onEnd = { [weak self] in
+            guard let self else { return }
+            let height = details.bounds.height
+            guard height > 0 else { return }
+            let files = PanelLimits.gitCommitFiles(share: details.filesShare, height: height)
+            project?.app?.resizeGitCommitFiles(to: Double(files / height))
+        }
+        handle.onReset = { [weak self] in
+            self?.details.filesShare = nil
+            self?.project?.app?.resizeGitCommitFiles(to: nil)
+        }
     }
 
     // MARK: - Merge or rebase in progress
@@ -276,7 +303,7 @@ final class GitLogPanel: FlippedView {
         empty.isHidden = hasCommits
         treeHandle.isHidden = !hasCommits
         detailsHandle.isHidden = !hasCommits
-        [treeScroll, bar, tableScroll, detailsScroll].forEach { $0.isHidden = !hasCommits }
+        [treeScroll, bar, tableScroll].forEach { $0.isHidden = !hasCommits }
         subviews.filter { $0.identifier != nil }.forEach { $0.isHidden = !hasCommits }
         let operation = hasCommits ? project?.inProgress : nil
         if let operation { operationBar.show(operation, isBusy: isFinishingOperation) }
@@ -299,7 +326,13 @@ final class GitLogPanel: FlippedView {
         noMatchText.stringValue = filters.isActive ? "No commits match these filters" : (store.error ?? "No commits")
         clearFilters.isHidden = !filters.isActive
         let current = diff.commit?.hash == store.selectedHash ? diff.path : nil
-        details.show(commit: store.selected, files: store.selectedFiles, current: current)
+        details.show(
+            commit: store.selected,
+            files: store.selectedFiles,
+            current: current,
+            body: store.selectedBody,
+            branches: store.selectedBranches
+        )
         // Read here so the files arriving after the Paths popover opened redraw it.
         _ = store.trackedFiles
         popover?.rebuild()
@@ -829,13 +862,7 @@ final class GitLogPanel: FlippedView {
             width: clearFilters.intrinsicContentSize.width,
             height: Dims.emptyRow
         )
-        detailsScroll.frame = NSRect(
-            x: bounds.width - detailsWidth + 1,
-            y: top,
-            width: detailsWidth - 1,
-            height: height
-        )
-        details.resize(width: detailsScroll.contentSize.width)
+        details.frame = NSRect(x: bounds.width - detailsWidth + 1, y: top, width: detailsWidth - 1, height: height)
     }
 
     /// Places the search, the chips and the count in the bar; returns the bar's height.
@@ -926,7 +953,7 @@ extension GitLogPanel: NSTextFieldDelegate {
 }
 
 /// The branches column: Local and Remote, folders, branches; a click filters the log.
-final class BranchTree: FlippedView, ClipWidthDocument {
+package final class BranchTree: FlippedView, ClipWidthDocument {
     struct Row: Equatable {
         var title: String
         var depth: Int
@@ -1101,38 +1128,60 @@ extension TreeRowView: NSViewToolTipOwner {
     }
 }
 
-/// The selected commit: subject, hash, author, date and its files.
-private final class CommitDetails: FlippedView, ClipWidthDocument {
+/// The selected commit: its files on top, its message below, each block scrolling by itself; the edge between
+/// them drags.
+private final class CommitDetails: FlippedView {
     /// The files as a tree, the same as Review's CHANGED FILES.
-    let tree = ChangedFilesTree()
-    private let subject = TextLabel(
-        "",
-        font: DesignTokens.Text.title.resized(to: DesignTokens.Text.body.size),
-        color: Theme.Color.textPrimary
-    )
-    .wraps()
-    private let meta = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted).wraps()
+    var tree: ChangedFilesTree { files.tree }
+    /// The edge between the files and the message; the panel drags it and keeps the share.
+    let handle = DividerHandle(.vertical)
+    /// Share of the height the files take, `nil` for the default; the layout keeps it in limits.
+    var filesShare: Double? {
+        didSet { if filesShare != oldValue { needsLayout = true } }
+    }
+    /// Height the files take at the last layout, the divider under them included.
+    private(set) var filesHeight: CGFloat = 0
+    private let files = CommitFilesView()
+    private let filesScroll = ChromeScrollView()
+    /// Draws the divider under the files.
+    private let filesEdge = Surface()
     private let filesLabel = TextLabel("", style: DesignTokens.Text.labelCaps, color: Theme.Color.textMuted)
     /// Expand all and Collapse all at the end of the FILES line.
     private let controls = TreeControls(locates: false)
-    private var width: CGFloat = 0
+    private let message = CommitMessageView()
+    private let messageScroll = ChromeScrollView()
     private var shown: Shown?
+    /// True once Show all listed every branch of the shown commit.
+    private var showsAllBranches = false
 
     private struct Shown: Equatable {
-        var hash: String?
+        var commit: Commit?
         var files: [GitFileEntry]
         var current: String?
+        var body: String
+        var branches: [String]
     }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        [subject, meta, filesLabel, controls, tree].forEach(addSubview)
-        controls.onExpandAll = { [weak tree] in tree?.expandAll() }
-        controls.onCollapseAll = { [weak tree] in tree?.collapseAll() }
+        filesEdge.dividers = [.bottom]
+        for scroll in [filesScroll, messageScroll] {
+            scroll.drawsBackground = false
+            scroll.hasVerticalScroller = true
+            scroll.autohidesScrollers = true
+            scroll.tracksContentWidth = true
+        }
+        filesScroll.documentView = files
+        messageScroll.documentView = message
+        [filesEdge, filesLabel, controls, filesScroll, messageScroll, handle].forEach(addSubview)
+        controls.onExpandAll = { [weak self] in self?.tree.expandAll() }
+        controls.onCollapseAll = { [weak self] in self?.tree.collapseAll() }
         tree.onFoldsChange = { [weak controls] folds in controls?.update(folds) }
-        tree.onResize = { [weak self] in
-            guard let self else { return }
-            self.resize(width: self.width)
+        message.branches.onShowAll = { [weak self] in
+            guard let self, let shown else { return }
+            showsAllBranches = true
+            message.show(commit: shown.commit, body: shown.body, branches: shown.branches, showsAll: true)
+            needsLayout = true
         }
     }
 
@@ -1141,55 +1190,277 @@ private final class CommitDetails: FlippedView, ClipWidthDocument {
         fatalError("init(coder:) is not supported")
     }
 
-    func show(commit: Commit?, files: [GitFileEntry], current: String?) {
-        let next = Shown(hash: commit?.hash, files: files, current: current)
-        guard shown != next else { return }
-        let otherCommit = shown?.hash != next.hash
-        shown = next
+    func show(commit: Commit?, files: [GitFileEntry], current: String?, body: String, branches: [String]) {
         isHidden = commit == nil
+        let next = Shown(commit: commit, files: files, current: current, body: body, branches: branches)
+        guard shown != next else { return }
+        let otherCommit = shown?.commit?.hash != commit?.hash
+        shown = next
+        guard commit != nil else { return }
+        if otherCommit {
+            showsAllBranches = false
+            for scroll in [filesScroll, messageScroll] { scroll.documentView?.scroll(.zero) }
+        }
+        filesLabel.stringValue = files.count == 1 ? "1 FILE" : "\(files.count) FILES"
+        // Every folder opens again for another commit: the folds are not kept.
+        tree.show(files.map(ReviewFile.init), selected: current, resetFolds: otherCommit)
+        message.show(commit: commit, body: body, branches: branches, showsAll: showsAllBranches)
+        needsLayout = true
+    }
+
+    override func layout() {
+        super.layout()
+        typealias Dims = LogPanelMetrics
+        let width = bounds.width
+        filesHeight = PanelLimits.gitCommitFiles(share: filesShare, height: bounds.height)
+        filesEdge.frame = NSRect(x: 0, y: 0, width: width, height: filesHeight)
+        let x = Dims.detailsPadding.width
+        let inner = max(0, width - x * 2)
+        let controlsWidth = controls.width
+        let header = Dims.filesHeader
+        place(filesLabel, x: x, top: Dims.filesHeaderTop, height: header, width: max(0, inner - controlsWidth))
+        let controlsHeight = TreeControlsMetrics.button
+        controls.frame = NSRect(
+            x: x + inner - controlsWidth,
+            y: Dims.filesHeaderTop + (header - controlsHeight) / 2,
+            width: controlsWidth,
+            height: controlsHeight
+        )
+        let scrollTop = Dims.filesHeaderTop + header + Dims.filesHeaderBottom
+        // The divider takes the files' last point.
+        filesScroll.frame = NSRect(x: 0, y: scrollTop, width: width, height: max(0, filesHeight - 1 - scrollTop))
+        files.resize(width: filesScroll.contentSize.width)
+        let thickness = Metrics.resizeHandleThickness
+        handle.frame = NSRect(x: 0, y: filesHeight - (thickness + 1) / 2, width: width, height: thickness)
+        messageScroll.frame = NSRect(x: 0, y: filesHeight, width: width, height: max(0, bounds.height - filesHeight))
+        message.resize(width: messageScroll.contentSize.width)
+    }
+}
+
+/// The files of a commit as a tree whose chevrons line up with FILES above, as under CHANGED FILES.
+private final class CommitFilesView: FlippedView, ClipWidthDocument {
+    let tree = ChangedFilesTree()
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        addSubview(tree)
+        tree.onResize = { [weak self] in
+            guard let self else { return }
+            self.resize(width: self.frame.width)
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    func resize(width: CGFloat) {
+        typealias Dims = LogPanelMetrics
+        // The rows pad themselves.
+        let x = Dims.detailsPadding.width - ReviewMetrics.fileRowPadding
+        tree.resize(width: max(0, width - x - DesignTokens.Space.s6))
+        tree.setFrameOrigin(NSPoint(x: x, y: 0))
+        setFrameSize(NSSize(width: width, height: tree.frame.height + Dims.filesBottom))
+    }
+}
+
+/// The message of a commit and where it stands: subject, blank line and body; hash, author, email and date;
+/// the branches that hold it.
+private final class CommitMessageView: FlippedView, ClipWidthDocument {
+    let branches = CommitBranchesLine()
+    private let text = TextLabel("", style: DesignTokens.Text.body, color: Theme.Color.textBody).wraps()
+    private let meta = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted).wraps()
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        [text, meta, branches].forEach(addSubview)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    func show(commit: Commit?, body: String, branches names: [String], showsAll: Bool) {
         guard let commit else { return }
-        subject.stringValue = commit.subject
+        text.attributedStringValue = Self.message(subject: commit.subject, body: body)
+        meta.attributedStringValue = Self.meta(of: commit)
+        branches.isHidden = names.isEmpty
+        branches.show(names, all: showsAll)
+        resize(width: frame.width)
+    }
+
+    func resize(width: CGFloat) {
+        typealias Dims = LogPanelMetrics
+        let x = Dims.detailsPadding.width
+        let inner = max(0, width - x * 2)
+        var y = Dims.messageTop
+        let textHeight = max(DesignTokens.Text.body.lineHeight, text.fittingHeight(width: inner))
+        text.frame = NSRect(x: x, y: y, width: inner, height: textHeight)
+        y += textHeight + Dims.detailsGap
+        let metaHeight = max(DesignTokens.Text.monoSmall.lineHeight, meta.fittingHeight(width: inner))
+        meta.frame = NSRect(x: x, y: y, width: inner, height: metaHeight)
+        y += metaHeight
+        if !branches.isHidden {
+            y += Dims.detailsGap
+            let branchesHeight = branches.fit(width: inner)
+            branches.frame = NSRect(x: x, y: y, width: inner, height: branchesHeight)
+            y += branchesHeight
+        }
+        setFrameSize(NSSize(width: width, height: y + Dims.detailsPadding.height))
+    }
+
+    /// The subject in the strong weight, then the body after a blank line.
+    private static func message(subject: String, body: String) -> NSAttributedString {
+        let style = DesignTokens.Text.body
+        let paragraph = lines(style)
+        let text = NSMutableAttributedString(
+            string: subject,
+            attributes: [
+                .font: DesignTokens.Text.title.resized(to: style.size),
+                .foregroundColor: Theme.Color.textPrimary.nsColor,
+                .paragraphStyle: paragraph,
+            ]
+        )
+        if !body.isEmpty {
+            text.append(
+                NSAttributedString(
+                    string: "\n\n" + body,
+                    attributes: [
+                        .font: style.nsFont, .foregroundColor: Theme.Color.textBody.nsColor, .paragraphStyle: paragraph,
+                    ]
+                )
+            )
+        }
+        return text
+    }
+
+    /// `5500080 Novak.J <alice@example.com> on 26.10.26 at 12:00`; the email and the date wrap whole.
+    private static func meta(of commit: Commit) -> NSAttributedString {
         let font = DesignTokens.Text.monoSmall.nsFont
         let text = NSMutableAttributedString(
             attributedString: GitFormat.text(GitText.short(commit.hash), font, Theme.Color.statusWaiting)
         )
-        text.append(GitFormat.text("  \(commit.author)  \(GitFormat.date(commit.date))", font, Theme.Color.textMuted))
-        meta.attributedStringValue = text
-        filesLabel.stringValue = files.count == 1 ? "1 FILE" : "\(files.count) FILES"
-        // Every folder opens again for another commit: the folds are not kept.
-        tree.show(files.map(ReviewFile.init), selected: current, resetFolds: otherCommit)
-        resize(width: width)
+        text.append(GitFormat.text(" \(commit.author)", font, Theme.Color.textBody))
+        if !commit.email.isEmpty { text.append(GitFormat.text(" <\(commit.email)>", font, Theme.Color.textMuted)) }
+        let date = ("on " + GitFormat.dayAndTime(commit.date)).replacingOccurrences(of: " ", with: "\u{A0}")
+        text.append(GitFormat.text(" " + date, font, Theme.Color.textMuted))
+        text.addAttribute(
+            .paragraphStyle,
+            value: lines(DesignTokens.Text.monoSmall),
+            range: NSRange(location: 0, length: text.length)
+        )
+        return text
     }
 
-    func resize(width: CGFloat) {
-        self.width = width
-        typealias Dims = LogPanelMetrics
-        let x = Dims.detailsPadding.width
-        let inner = max(0, width - x * 2)
-        var y = Dims.detailsPadding.height
-        let subjectHeight = max(Dims.subjectLine, subject.fittingHeight(width: inner))
-        subject.frame = NSRect(x: x, y: y, width: inner, height: subjectHeight)
-        y += subjectHeight + Dims.detailsGap
-        let metaHeight = max(Dims.metaLine, meta.fittingHeight(width: inner))
-        meta.frame = NSRect(x: x, y: y, width: inner, height: metaHeight)
-        y += metaHeight + Dims.detailsGap + Dims.filesLabelTop
-        let controlsWidth = controls.width
-        place(filesLabel, x: x, top: y, height: Dims.metaLine, width: max(0, inner - controlsWidth))
-        // The 24-point buttons centre on the 16-point FILES line and reach into the gaps around it.
-        let controlsHeight = TreeControlsMetrics.button
-        controls.frame = NSRect(
-            x: x + inner - controlsWidth,
-            y: y + (Dims.metaLine - controlsHeight) / 2,
-            width: controlsWidth,
-            height: controlsHeight
+    /// Word-wrapped lines of the style's height.
+    fileprivate static func lines(_ style: TextStyle) -> NSParagraphStyle {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.minimumLineHeight = style.lineHeight
+        paragraph.maximumLineHeight = style.lineHeight
+        paragraph.lineBreakMode = .byWordWrapping
+        return paragraph
+    }
+}
+
+/// `In 7 branches: HEAD, main, feature, origin/main, … Show all`, wrapped to the column; Show all lists every
+/// branch in place.
+///
+/// Drawn with its own layout manager, so Show all can follow the last name on its line and be clicked there.
+private final class CommitBranchesLine: FlippedView {
+    /// Called on a click on Show all.
+    var onShowAll: (() -> Void)?
+    private let storage = NSTextStorage()
+    private let layoutManager = NSLayoutManager()
+    private let container = NSTextContainer()
+    /// The characters of Show all, `nil` while every branch is listed.
+    private var linkRange: NSRange?
+    /// Where Show all is drawn, in the view's coordinates.
+    private var linkRect: NSRect?
+
+    /// Branches listed before the rest hide behind Show all.
+    private static let shownBeforeShowAll = 4
+    /// More branches than this hide behind Show all.
+    private static let listedWhole = 5
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        // A label's cell insets its text by 2, so the line starts where the message and the meta above start.
+        container.lineFragmentPadding = 2
+        layoutManager.addTextContainer(container)
+        storage.addLayoutManager(layoutManager)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.staticText)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    func show(_ names: [String], all: Bool) {
+        let style = DesignTokens.Text.small
+        let font = style.nsFont
+        let cut = !all && names.count > Self.listedWhole
+        let listed = cut ? Array(names.prefix(Self.shownBeforeShowAll)) : names
+        let text = NSMutableAttributedString()
+        let count = names.count == 1 ? "1 branch" : "\(names.count) branches"
+        text.append(GitFormat.text("In \(count): ", font, Theme.Color.textMuted))
+        text.append(GitFormat.text(listed.joined(separator: ", "), font, Theme.Color.textBody))
+        linkRange = nil
+        if cut {
+            text.append(GitFormat.text(", … ", font, Theme.Color.textMuted))
+            // One word, so it never breaks across lines.
+            let link = "Show\u{A0}all"
+            linkRange = NSRange(location: text.length, length: (link as NSString).length)
+            text.append(GitFormat.text(link, font, Theme.Color.accentText))
+        }
+        text.addAttribute(
+            .paragraphStyle,
+            value: CommitMessageView.lines(style),
+            range: NSRange(location: 0, length: text.length)
         )
-        y += Dims.metaLine + Dims.detailsGap
-        // The rows pad themselves: their chevrons line up with FILES above, as under CHANGED FILES.
-        let rowPadding = ReviewMetrics.fileRowPadding
-        tree.resize(width: max(0, width - (x - rowPadding) - DesignTokens.Space.s6))
-        tree.setFrameOrigin(NSPoint(x: x - rowPadding, y: y))
-        y += tree.frame.height + Dims.detailsPadding.height
-        setFrameSize(NSSize(width: width, height: y))
+        storage.setAttributedString(text)
+        setAccessibilityValue(text.string.replacingOccurrences(of: "\u{A0}", with: " "))
+        setAccessibilityCustomActions(
+            cut ? [NSAccessibilityCustomAction(name: "Show all") { [weak self] in self?.showAll() ?? false }] : nil
+        )
+        needsDisplay = true
+    }
+
+    /// Lays the text out `width` wide; returns its height.
+    func fit(width: CGFloat) -> CGFloat {
+        container.size = NSSize(width: width, height: .greatestFiniteMagnitude)
+        layoutManager.ensureLayout(for: container)
+        linkRect = linkRange.map {
+            let glyphs = layoutManager.glyphRange(forCharacterRange: $0, actualCharacterRange: nil)
+            return layoutManager.boundingRect(forGlyphRange: glyphs, in: container)
+        }
+        window?.invalidateCursorRects(for: self)
+        needsDisplay = true
+        return ceil(layoutManager.usedRect(for: container).height)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        layoutManager.drawGlyphs(forGlyphRange: layoutManager.glyphRange(for: container), at: .zero)
+    }
+
+    override func resetCursorRects() {
+        super.resetCursorRects()
+        if let linkRect { addCursorRect(linkRect, cursor: .pointingHand) }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        guard let linkRect, linkRect.contains(point) else { return super.mouseDown(with: event) }
+        _ = showAll()
+    }
+
+    private func showAll() -> Bool {
+        guard linkRange != nil else { return false }
+        onShowAll?()
+        return true
     }
 }
 

@@ -271,7 +271,7 @@ private final class MergeCanvas: ClipWidthView {
         rows = []
         blocks = []
         stripTops = []
-        var y = DesignTokens.Space.s4
+        var y = DesignTokens.Space.Base.s4
         var mineNumber = 1
         var theirsNumber = 1
         var mineLines: [String] = []
@@ -308,7 +308,7 @@ private final class MergeCanvas: ClipWidthView {
                 theirLines += difference.theirs
             }
         }
-        contentHeight = y + DesignTokens.Space.s4
+        contentHeight = y + DesignTokens.Space.Base.s4
         words = [:]
         for (index, entry) in rows.enumerated() {
             guard case .line(let mine?, let theirs?, .some) = entry.row else { continue }
@@ -735,7 +735,7 @@ private final class MergeMap: Surface {
                 x: inset,
                 y: top + mark.top / total * height,
                 width: bounds.width - inset * 2,
-                height: max(DesignTokens.Space.s2, mark.height / total * height)
+                height: max(DesignTokens.Space.Base.s2, mark.height / total * height)
             )
         }
     }

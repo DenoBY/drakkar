@@ -1,6 +1,7 @@
 import AppKit
 import DrakkarCore
 import DrakkarState
+import DrakkarTerminal
 import DrakkarUI
 import Foundation
 import os
@@ -9,6 +10,8 @@ import os
 struct LaunchedApp {
     let store: AppStore
     let pool: TerminalPool
+    /// The terminal engine every pane draws with.
+    let terminalApp: TerminalApp
     let coordinator: WindowCoordinator
     /// The Files mode of every project.
     let files: FilesWorkAreaProvider?
@@ -21,6 +24,7 @@ struct ScenarioApp {
 
     var store: AppStore { launched.store }
     var pool: TerminalPool { launched.pool }
+    var terminalApp: TerminalApp { launched.terminalApp }
 }
 
 /// One end-to-end scenario on the real app, as `Scripts/scenarios.sh` starts it.

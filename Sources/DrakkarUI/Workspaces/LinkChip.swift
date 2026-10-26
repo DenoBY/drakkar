@@ -5,11 +5,11 @@ import DrakkarState
 /// Sizes of the `⇄ frontend` chip of a linked sidebar row.
 enum LinkChipMetrics {
     /// `height: 18px; padding: 0 5px; gap: 4px`.
-    static let height: CGFloat = 18
-    static let padding: CGFloat = 5
-    static let gap: CGFloat = 4
+    static let height = Scale.length(18)
+    static let padding = Scale.length(5)
+    static let gap = Scale.length(4)
     /// The chip sits 6 points after the name.
-    static let nameGap: CGFloat = 6
+    static let nameGap = Scale.length(6)
 }
 
 /// Names and lookups the views of a linked workspace share: the sidebar rows, Review and Delete.

@@ -4,19 +4,19 @@ import DrakkarState
 
 /// Sizes of Update project.
 private enum UpdateMetrics {
-    static let width: CGFloat = 460
+    static let width = Scale.length(460)
     /// Body `padding: 14px 16px 4px`, 10 between parts, 6 between the mode cards.
-    static let top: CGFloat = 14
-    static let bottom: CGFloat = 4
-    static let gap: CGFloat = 10
-    static let cardGap: CGFloat = 6
-    static let headRow: CGFloat = 22
+    static let top = Scale.length(14)
+    static let bottom = Scale.length(4)
+    static let gap = Scale.length(10)
+    static let cardGap = Scale.length(6)
+    static let headRow = Scale.length(22)
     /// A mode card: `padding: 8px 10px`, ring 14 two points down, two 18-point lines.
-    static let cardPadding = NSSize(width: 10, height: 8)
+    static let cardPadding = Scale.size(width: 10, height: 8)
     static let ring: CGFloat = 14
-    static let ringTop: CGFloat = 2
+    static let ringTop = Scale.length(2)
     static let ringDot: CGFloat = 6
-    static let line: CGFloat = 18
+    static let line = Scale.length(18)
 }
 
 /// Update project ⌥⌘T: merge or rebase the upstream into the branch.

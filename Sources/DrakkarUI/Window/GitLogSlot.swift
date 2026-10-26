@@ -12,13 +12,13 @@ enum GitLogMetrics {
     /// Height a dragged panel always leaves the work area above it: the tab strip and the panes in
     /// Workspaces.
     static let workAreaReserve: CGFloat = 160
-    static let headerHeight: CGFloat = 34
-    static let titleWidth: CGFloat = 60
-    static let hideWidth: CGFloat = 28
-    static let hideHeight: CGFloat = 26
+    static let headerHeight = Scale.length(34)
+    static let titleWidth = Scale.length(60)
+    static let hideWidth = Scale.length(28)
+    static let hideHeight = Scale.length(26)
     static let hideIcon: CGFloat = 14
-    static let hideRight: CGFloat = 8
-    static let hideTop: CGFloat = 4
+    static let hideRight = Scale.length(8)
+    static let hideTop = Scale.length(4)
 }
 
 /// The frame of the Git log panel (⌘9) at the bottom of the work area in every mode: title row with

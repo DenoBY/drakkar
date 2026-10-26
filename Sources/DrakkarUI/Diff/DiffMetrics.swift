@@ -2,6 +2,8 @@ import AppKit
 
 /// Geometry and fonts of diff rows, shared by Review, the commit diff tab, the Commit dialog and the
 /// edits in a session transcript.
+///
+/// Rows, gutter and fold strips are code, so they keep the base sizes whatever Interface font size is.
 package struct DiffMetrics {
     /// Which line numbers the gutter shows.
     package nonisolated enum NumberColumns: Sendable, Equatable {
@@ -25,26 +27,26 @@ package struct DiffMetrics {
     /// diff, with no empty band between them.
     package let topPadding: CGFloat = 0
     /// Space below the last row.
-    package let bottomPadding: CGFloat = Theme.Space.s8
+    package let bottomPadding: CGFloat = Theme.Space.Base.s8
 
     /// Column for note dots; clicking a line number adds a note there.
-    package let noteColumn: CGFloat = Theme.Space.s16
+    package let noteColumn: CGFloat = Theme.Space.Base.s16
     /// Space left of the note column: Review's 4 points keep the background of ↶ off the diff's edge.
     package let noteInset: CGFloat
     /// Fewest digits a number column is sized for.
     package let minimumNumberDigits = 2
     /// Space between a line number and the column's right edge.
-    package let numberPadding: CGFloat = Theme.Space.s8
-    package let signColumn: CGFloat = Theme.Space.s20
+    package let numberPadding: CGFloat = Theme.Space.Base.s8
+    package let signColumn: CGFloat = Theme.Space.Base.s20
     /// Left inset of the text on hunk header and fold rows.
     package let bannerInset: CGFloat = 32
     /// Space after the longest line before the document's right edge, when that line is cut off.
-    package let trailingPadding: CGFloat = Theme.Space.s16
+    package let trailingPadding: CGFloat = Theme.Space.Base.s16
     /// Space kept between a search hit scrolled into view sideways and the edges of the code.
-    package let revealMargin: CGFloat = Theme.Space.s16
+    package let revealMargin: CGFloat = Theme.Space.Base.s16
 
     /// Final: space between the number and its column edge.
-    package let finalNumberPadding: CGFloat = Theme.Space.s10
+    package let finalNumberPadding: CGFloat = Theme.Space.Base.s10
     /// Final: width of the change bar in the margin.
     package let finalBarWidth: CGFloat = 3
     /// Final: height of the red tick where code was cut.
@@ -55,14 +57,14 @@ package struct DiffMetrics {
     /// Width of the change map beside the scroll view, its left border included.
     package let changeMapWidth: CGFloat = 10
     /// Inset of change marks from the sides of the map.
-    package let changeMapInset: CGFloat = Theme.Space.s2
+    package let changeMapInset: CGFloat = Theme.Space.Base.s2
     /// Smallest change mark, so a one-line change in a long file is still visible.
-    package let changeMapMinimumMark: CGFloat = Theme.Space.s2
+    package let changeMapMinimumMark: CGFloat = Theme.Space.Base.s2
 
     package let numberColumns: NumberColumns
 
     /// Width of the menu of picked lines.
-    package static let lineMenuWidth: CGFloat = 330
+    package static let lineMenuWidth = Scale.length(330)
     /// How far into the code the menu opens when a key, not a click, opens it.
     package static let lineMenuIndent: CGFloat = 160
     /// The "Copied …" notice fades sooner than other notices: after 3 s.
@@ -83,7 +85,7 @@ package struct DiffMetrics {
         let style = Theme.Text.code
         let font = style.nsFont
         codeFont = font
-        foldFont = Theme.Text.small.nsFont
+        foldFont = Theme.Text.Base.small.nsFont
         advance = ("0" as NSString).size(withAttributes: [.font: font]).width
         rowHeight = style.lineHeight
         baseline = ((style.lineHeight - (font.ascender - font.descender)) / 2 + font.ascender).rounded()

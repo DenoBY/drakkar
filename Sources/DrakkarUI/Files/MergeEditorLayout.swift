@@ -2,32 +2,33 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// Sizes of the Merge… editor.
+/// Sizes of the Merge… editor: the toolbar and column titles follow Interface font size, the columns keep
+/// the code's size.
 enum MergeEditorMetrics {
     /// The card: as wide as the default window less the dialog margins, 800 high; both shrink with the window.
     static let width: CGFloat = 1376
     static let height: CGFloat = 800
     /// The toolbar over the columns: 40 high, `padding: 0 12px; gap: 8px`.
-    static let toolbarHeight: CGFloat = 40
-    static let toolbarPadding: CGFloat = 12
-    static let toolbarGap: CGFloat = 8
+    static let toolbarHeight = Scale.length(40)
+    static let toolbarPadding = Scale.length(12)
+    static let toolbarGap = Scale.length(8)
     /// ↑ ↓ and the fold button: 24-point squares; the arrows 14, the fold icon 16.
     static let iconButton: CGFloat = 24
     static let arrowIcon: CGFloat = 14
     static let foldIcon: CGFloat = 16
     /// The toolbar's buttons of non-conflicting changes: 26 high, `padding: 0 8px; gap: 6px`.
-    static let toolButtonHeight: CGFloat = 26
-    static let toolButtonPadding: CGFloat = 8
-    static let toolButtonGap: CGFloat = 6
+    static let toolButtonHeight = Scale.length(26)
+    static let toolButtonPadding = Scale.length(8)
+    static let toolButtonGap = Scale.length(6)
     /// The toolbar's separators: 1 × 18.
-    static let separatorHeight: CGFloat = 18
+    static let separatorHeight = Scale.length(18)
     /// The counter at the right: a 7-point dot 6 before the words.
-    static let summaryGap: CGFloat = 6
+    static let summaryGap = Scale.length(6)
     /// Column titles: 32 high, `padding: 0 12px 0 10px; gap: 8px`.
-    static let headerHeight: CGFloat = 32
-    static let headerLeft: CGFloat = 10
-    static let headerRight: CGFloat = 12
-    static let headerGap: CGFloat = 8
+    static let headerHeight = Scale.length(32)
+    static let headerLeft = Scale.length(10)
+    static let headerRight = Scale.length(12)
+    static let headerGap = Scale.length(8)
     /// Columns: line numbers in 30 (6 of it padding), the code 8 past them, a 44 gutter between columns.
     static let numberColumn: CGFloat = 30
     static let numberPadding: CGFloat = 6
@@ -45,9 +46,9 @@ enum MergeEditorMetrics {
     static let foldStrip: CGFloat = 24
     static let foldGap: CGFloat = 10
     /// The `synced file` tag after the folder: 18 high, `padding: 0 6px`, 10 after the title.
-    static let tagHeight: CGFloat = 18
-    static let tagPadding: CGFloat = 6
-    static let accessoryGap: CGFloat = 10
+    static let tagHeight = Scale.length(18)
+    static let tagPadding = Scale.length(6)
+    static let accessoryGap = Scale.length(10)
 }
 
 /// Fonts of the Merge… editor between the token sizes.

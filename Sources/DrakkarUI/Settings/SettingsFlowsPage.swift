@@ -14,48 +14,53 @@ import os
 /// rows `padding-left: 26px`, group names 10.5 points at `padding: 6px 10px 2px 50px`; the ⋯ 24 × 22,
 /// its menu 280 wide; a plugin's tag `padding: 1px 6px`.
 enum FlowsSettingsMetrics {
-    static let listWidth: CGFloat = 180
-    static let columnGap: CGFloat = 20
-    static let listItemInsets = EdgeInsets(top: 6, leading: 10, bottom: 6, trailing: 10)
+    static let listWidth = Scale.length(180)
+    static let columnGap = Scale.length(20)
+    static let listItemInsets = EdgeInsets(
+        top: Scale.length(6),
+        leading: Scale.length(10),
+        bottom: Scale.length(6),
+        trailing: Scale.length(10)
+    )
     /// The name and the note under it: `gap: 1px`.
-    static let listItemGap: CGFloat = 1
-    static let listNoteSize: Double = 11.5
-    static let newFlowHeight: CGFloat = 30
+    static let listItemGap = Scale.length(1)
+    static let listNoteSize = Scale.font(11.5)
+    static let newFlowHeight = Scale.length(30)
     static let plusIcon: CGFloat = 11
     static let chevron: CGFloat = 10
     static let moreIcon: CGFloat = 14
-    static let headGap: CGFloat = 18
+    static let headGap = Scale.length(18)
     /// Wide enough for the longest group name on the right, `When claude sees it fits`.
-    static let addMenuWidth: CGFloat = 340
-    static let flowMenuWidth: CGFloat = 250
-    static let importMenuWidth: CGFloat = 330
-    static let projectsWidth: CGFloat = 320
-    static let historyWidth: CGFloat = 360
-    static let linesPadding: CGFloat = 4
+    static let addMenuWidth = Scale.length(340)
+    static let flowMenuWidth = Scale.length(250)
+    static let importMenuWidth = Scale.length(330)
+    static let projectsWidth = Scale.length(320)
+    static let historyWidth = Scale.length(360)
+    static let linesPadding = Scale.length(4)
     static let switchColumn: CGFloat = 28
-    static let rowMinHeight: CGFloat = 34
+    static let rowMinHeight = Scale.length(34)
     /// A closed line's name and its About under it: 18-point lines `gap: 1px`, the About on 17.
-    static let nameLineHeight: CGFloat = 18
-    static let aboutLineHeight: CGFloat = 17
-    static let aboutGap: CGFloat = 1
+    static let nameLineHeight = Scale.length(18)
+    static let aboutLineHeight = Scale.length(17)
+    static let aboutGap = Scale.length(1)
     /// An open line inside a set keeps this off the group name above it.
     static let openInSetTop: CGFloat = DesignTokens.Space.s4
-    static let rowLeading: CGFloat = 10
+    static let rowLeading = Scale.length(10)
     /// A switch and the gap after it: a nested line, and an open line's fields, start this further in.
     static let nestStep: CGFloat = switchColumn + DesignTokens.Space.s12
-    static let fieldLabelWidth: CGFloat = 96
-    static let selectWidth: CGFloat = 220
+    static let fieldLabelWidth = Scale.length(96)
+    static let selectWidth = Scale.length(220)
     /// The list of a tool check's When, wide enough for what each choice means.
-    static let whenListWidth: CGFloat = 350
+    static let whenListWidth = Scale.length(350)
     /// Between the fields of an open line; the line between its two groups has as much again
     /// around it less this.
     static let fieldGap: CGFloat = DesignTokens.Space.s8
     static let fieldGroupRule: CGFloat = DesignTokens.Space.s4
-    static let hintWidth: CGFloat = 540
-    static let actionHeight: CGFloat = 24
-    static let emptyPadding: CGFloat = 18
+    static let hintWidth = Scale.length(540)
+    static let actionHeight = Scale.length(24)
+    static let emptyPadding = Scale.length(18)
     static let emptyDash: [CGFloat] = [4, 3]
-    static let setRowMinHeight: CGFloat = 36
+    static let setRowMinHeight = Scale.length(36)
     static let setIndent: CGFloat = DesignTokens.Space.s24
     /// Between the dashed line of a set and its lines, where an open line's background starts.
     ///
@@ -66,12 +71,22 @@ enum FlowsSettingsMetrics {
     static let setAboutLeading: CGFloat =
         rowLeading + switchColumn + DesignTokens.Space.s12 + chevron
         + DesignTokens.Space.s8
-    static let setRowLeading: CGFloat = 26 - setRuleGap
-    static let subgroupSize: Double = 10.5
-    static let subgroupInsets = EdgeInsets(top: 6, leading: 50 - setRuleGap, bottom: 2, trailing: 10)
+    static let setRowLeading = Scale.length(26) - setRuleGap
+    static let subgroupSize = Scale.font(10.5)
+    static let subgroupInsets = EdgeInsets(
+        top: Scale.length(6),
+        leading: Scale.length(50) - setRuleGap,
+        bottom: Scale.length(2),
+        trailing: Scale.length(10)
+    )
     static let moreSize = CGSize(width: 24, height: 22)
-    static let setMenuWidth: CGFloat = 280
-    static let tagInsets = EdgeInsets(top: 1, leading: 6, bottom: 1, trailing: 6)
+    static let setMenuWidth = Scale.length(280)
+    static let tagInsets = EdgeInsets(
+        top: Scale.length(1),
+        leading: Scale.length(6),
+        bottom: Scale.length(1),
+        trailing: Scale.length(6)
+    )
     /// The switch of a line that is on but does nothing, as in a set that is off.
     static let idleSwitchOpacity: Double = 0.5
 

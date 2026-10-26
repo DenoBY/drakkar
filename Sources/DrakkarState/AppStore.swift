@@ -105,6 +105,9 @@ package final class AppStore {
     package internal(set) var gitTreeWidth: Double?
     /// Width the user dragged the Git log's details column to, the same in every window; `nil` for the default.
     package internal(set) var gitDetailsWidth: Double?
+    /// Share of the Git log's details height the user dragged the commit's files to, the same in every window;
+    /// `nil` for the default.
+    package internal(set) var gitCommitFilesShare: Double?
     /// Sizes the user dragged resizable dialogs to, by dialog, the same in every project; a dialog not
     /// listed opens at its default size.
     package internal(set) var dialogSizes: [String: DialogSize] = [:]
@@ -476,6 +479,16 @@ package final class AppStore {
     package func resizeGitDetails(to width: Double?) {
         guard gitDetailsWidth != width else { return }
         gitDetailsWidth = width
+        scheduleSave()
+    }
+
+    /// Keeps the share of the Git log's details height the commit's files take, for every window and the next
+    /// launch.
+    ///
+    /// - Parameter share: From 0 to 1, already within limits; `nil` goes back to the default.
+    package func resizeGitCommitFiles(to share: Double?) {
+        guard gitCommitFilesShare != share else { return }
+        gitCommitFilesShare = share
         scheduleSave()
     }
 
@@ -1116,6 +1129,7 @@ package final class AppStore {
                 gitLogHeight: gitLogHeight,
                 gitTreeWidth: gitTreeWidth,
                 gitDetailsWidth: gitDetailsWidth,
+                gitCommitFilesShare: gitCommitFilesShare,
                 dialogs: dialogSizes
             ),
             links: links
@@ -1173,6 +1187,7 @@ package final class AppStore {
         gitLogHeight = state.panels.gitLogHeight
         gitTreeWidth = state.panels.gitTreeWidth
         gitDetailsWidth = state.panels.gitDetailsWidth
+        gitCommitFilesShare = state.panels.gitCommitFilesShare
         dialogSizes = state.panels.dialogs
         links = state.links
         // Tabs of a project removed from Welcome wait for Open folder only while its folder is

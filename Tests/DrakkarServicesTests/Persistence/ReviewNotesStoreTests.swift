@@ -47,7 +47,8 @@ struct ReviewNotesStoreTests {
         )
         outdated.isOutdated = true
         let rows = [
-            DiffExcerpt.Row(kind: .added, text: "a()", line: 3), DiffExcerpt.Row(kind: .removed, text: "b()", line: 4),
+            DiffExcerpt.Row(kind: .added, text: "a()", line: 3),
+            DiffExcerpt.Row(kind: .removed, text: "b()", line: 4),
         ]
         let range = LineNote(
             note: ReviewNote(

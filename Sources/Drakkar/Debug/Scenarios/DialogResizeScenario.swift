@@ -51,7 +51,8 @@ enum DialogResizeScenario {
         } expect: {
             let dialog = try s.ui.requireDialog("Commit to", in: window)
             _ = try s.ui.button("Commit 2 files", in: window, inside: dialog)
-            try ScenarioCheckFailure.requireEqual(dialog.frame.width, 920, "the width of Commit")
+            // 920 at Interface font size 13, scaled as the window is.
+            try ScenarioCheckFailure.requireEqual(dialog.frame.width, Scale.length(920), "the width of Commit")
             natural = dialog.frame.size
         }
         await s.shot("commit-default", of: window)

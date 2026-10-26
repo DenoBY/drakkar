@@ -7,29 +7,29 @@ import DrakkarState
 /// The project close dialog is 640 wide, Close the pane and Close the tab 480, the first-commit
 /// dialog 520 and "Set up workspaces for …?" 480 with its lines 6 apart.
 private enum ProjectDialogMetrics {
-    static let closeWidth: CGFloat = 640
-    static let closePaneWidth: CGFloat = 480
-    static let firstCommitWidth: CGFloat = 520
-    static let setUpWidth: CGFloat = 480
-    static let setUpSpacing: CGFloat = 6
+    static let closeWidth = Scale.length(640)
+    static let closePaneWidth = Scale.length(480)
+    static let firstCommitWidth = Scale.length(520)
+    static let setUpWidth = Scale.length(480)
+    static let setUpSpacing = Scale.length(6)
     /// One line of the close dialog: 18 points, 400 wide before the dialog sizes it.
-    static let lineHeight: CGFloat = 18
-    static let lineWidth: CGFloat = 400
+    static let lineHeight = Scale.length(18)
+    static let lineWidth = Scale.length(400)
     /// The status line: dot 8 points at 5 down, text after a 16-point column, detail 6 points after.
-    static let dotTop: CGFloat = 5
-    static let dotColumn: CGFloat = 16
-    static let detailGap: CGFloat = 6
+    static let dotTop = Scale.length(5)
+    static let dotColumn = Scale.length(16)
+    static let detailGap = Scale.length(6)
     /// The note under "Don't ask again" lines up with its text: checkbox 14 + gap 8.
-    static let noteIndent: CGFloat = 22
+    static let noteIndent = Metrics.checkboxSize + DesignTokens.Space.s8
     /// `✻ fix-reattach?` after the title: name in mono 13, 4 points after the glyph, 20 tall.
-    static let nameFont: CGFloat = 13
-    static let nameGap: CGFloat = 4
-    static let nameHeight: CGFloat = 20
+    static let nameFont = Scale.font(13)
+    static let nameGap = Scale.length(4)
+    static let nameHeight = Scale.length(20)
     /// A tab of Close other tabs: glyph centred in 16 points, name and programs 8 apart, rows 4
     /// apart; the programs in mono 12.
-    static let tabGlyphColumn: CGFloat = 16
-    static let tabRowGap: CGFloat = 4
-    static let programFont: CGFloat = 12
+    static let tabGlyphColumn = Scale.length(16)
+    static let tabRowGap = Scale.length(4)
+    static let programFont = Scale.font(12)
     /// Tabs listed by name in Close other tabs; more are counted.
     static let listedTabs = 6
 }
@@ -229,7 +229,7 @@ enum ProjectDialogs {
             .foregroundColor: Theme.Color.textBody.nsColor,
         ]
         let command: [NSAttributedString.Key: Any] = [
-            .font: DesignTokens.Text.code.nsFont,
+            .font: Typography.monoRow,
             .foregroundColor: Theme.Color.textPrimary.nsColor,
         ]
         let text = NSMutableAttributedString()

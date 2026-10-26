@@ -7,24 +7,24 @@ private enum TitleBarMetrics {
     /// A traffic light circle; the window buttons are centred on it.
     static let trafficLight: CGFloat = 12
     /// Sidebar toggle, "+" and the branch widget.
-    static let button: CGFloat = 28
+    static let button = Scale.length(28)
     /// The branch widget at its widest: a longer name is cut in the middle.
-    static let branchMaxWidth: CGFloat = 360
+    static let branchMaxWidth = Scale.length(360)
     /// Gap between the Git log button and the branch widget.
-    static let logGap: CGFloat = 8
+    static let logGap = Scale.length(8)
     static let openIcon: CGFloat = 14
-    static let openGap: CGFloat = 8
+    static let openGap = Scale.length(8)
     /// Project tabs: smallest width, gap opened where a tab drops.
-    static let tabMinWidth: CGFloat = 160
-    static let dropGap: CGFloat = 24
+    static let tabMinWidth = Scale.length(160)
+    static let dropGap = Scale.length(24)
     /// After "+" of project tabs that scroll.
-    static let overflowTrailing: CGFloat = 4
+    static let overflowTrailing = Scale.length(4)
     /// The × of a project tab, the same as on the editor's file tabs: a 20-point button
     /// with a 12-point icon, 6 after the name, 8 from the right edge.
     static let closeButton: CGFloat = 20
     static let closeIcon: CGFloat = 12
-    static let closeGap: CGFloat = 6
-    static let closeRightPadding: CGFloat = 8
+    static let closeGap = Scale.length(6)
+    static let closeRightPadding = Scale.length(8)
     /// How far the mouse moves before a tab is dragged.
     static let dragThreshold: CGFloat = 6
     /// A window made from a dropped tab: its size when there is no window to copy, and where the
@@ -36,7 +36,7 @@ private enum TitleBarMetrics {
     static let branchIcon: CGFloat = 14
     static let chevron: CGFloat = 10
     /// Indent of nested rows in the branch menu.
-    static let menuIndent: CGFloat = 16
+    static let menuIndent = Scale.length(16)
     /// Branches under Recent in the branch menu.
     static let recentBranches = 3
 }

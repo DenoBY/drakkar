@@ -303,6 +303,23 @@ struct AppStateStoreTests {
         #expect(loaded.panels == PanelSizes(sidebarWidth: 340, gitLogHeight: 220))
     }
 
+    @Test("The share of the commit's files in the Git log details survives a save and load; a file without it has none")
+    func commitFilesShare() async throws {
+        let folder = try TempFolder()
+        let app = AppSupportFolder(url: folder.url)
+        var state = Self.state
+        state.panels = PanelSizes(gitDetailsWidth: 300, gitCommitFilesShare: 0.55)
+        try await FileAppStateStore(folder: app).save(state)
+        let loaded = try #require(try await FileAppStateStore(folder: app).load())
+        #expect(loaded.panels == PanelSizes(gitDetailsWidth: 300, gitCommitFilesShare: 0.55))
+
+        let older = try folder.write(
+            #"{"version": 3, "projects": [], "groups": [], "windows": [], "panels": {"gitDetailsWidth": 300}}"#,
+            to: "older.json"
+        )
+        #expect(try await FileAppStateStore(file: older).load()?.panels == PanelSizes(gitDetailsWidth: 300))
+    }
+
     @Test("Dragged dialog sizes survive a save and load")
     func dialogSizes() async throws {
         let folder = try TempFolder()

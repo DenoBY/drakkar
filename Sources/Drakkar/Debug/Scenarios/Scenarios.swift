@@ -15,6 +15,8 @@ enum Scenarios {
         ("checkout-revision", CheckoutRevisionScenario.scenario),
         ("merge-in-progress", MergeInProgressScenario.scenario),
         ("git-log-filters", GitLogFiltersScenario.scenario),
+        ("git-log-details", GitLogDetailsScenario.scenario),
+        ("interface-scale", InterfaceScaleScenario.scenario),
         ("rebase-in-progress", RebaseInProgressScenario.scenario),
         ("review-rollback", ReviewRollbackScenario.scenario),
         ("review-wide-line", ReviewWideLineScenario.scenario),

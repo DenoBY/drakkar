@@ -9,87 +9,92 @@ enum WelcomeMetrics {
     // MARK: - Sidebar
 
     /// `flex: 1 1 240px`; the main area takes the rest.
-    static let sidebarWidth: CGFloat = 240
+    static let sidebarWidth = Scale.length(240)
     /// `padding: 20px 12px 12px`.
-    static let sidebarTop: CGFloat = 20
+    static let sidebarTop = Scale.length(20)
     /// Brand row: `padding: 0 8px 20px`, a 44×36 mark, `gap: 12px`.
-    static let brandInset: CGFloat = 8
-    static let brandBottom: CGFloat = 20
+    static let brandInset = Scale.length(8)
+    static let brandBottom = Scale.length(20)
     static let brandMark = NSSize(width: 44, height: 36)
-    static let brandGap: CGFloat = 12
+    static let brandGap = Scale.length(12)
     /// Sidebar items: 32 tall, `padding: 0 10px`, `gap: 10px`, 15-point icons.
-    static let navHeight: CGFloat = 32
-    static let navPadding: CGFloat = 10
+    static let navHeight = Scale.length(32)
+    static let navPadding = Scale.length(10)
     static let navIcon: CGFloat = 15
     static let settingsIcon: CGFloat = 16
     /// The Settings row sits under a divider: `padding-top: 8px`.
-    static let footerTop: CGFloat = 8
+    static let footerTop = Scale.length(8)
 
     // MARK: - First run
 
     /// The column: `max-width: 600px; padding: 32px 24px`.
-    static let firstRunWidth: CGFloat = 600
-    static let firstRunPadding = NSSize(width: 24, height: 32)
+    static let firstRunWidth = Scale.length(600)
+    static let firstRunPadding = Scale.size(width: 24, height: 32)
     /// The big mark, 90×64.
     static let firstRunMark = NSSize(width: 90, height: 64)
     /// `margin-top` of the warning, the button and the found list.
-    static let warningGap: CGFloat = 20
-    static let buttonGap: CGFloat = 24
-    static let foundGap: CGFloat = 40
+    static let warningGap = Scale.length(20)
+    static let buttonGap = Scale.length(24)
+    static let foundGap = Scale.length(40)
     /// The claude warning: 36 tall, `padding: 4px 12px`, `gap: 10px`, an 8-point spacer before the links.
-    static let warningHeight: CGFloat = 36
-    static let warningPadding: CGFloat = 12
-    static let warningGap2: CGFloat = 10
-    static let warningSpacer: CGFloat = 8
+    static let warningHeight = Scale.length(36)
+    static let warningPadding = Scale.length(12)
+    static let warningGap2 = Scale.length(10)
+    static let warningSpacer = Scale.length(8)
     /// Found rows: 48 tall; their heading row `padding: 0 12px 8px`, 20 tall.
-    static let foundRowHeight: CGFloat = 48
-    static let foundHeadingHeight: CGFloat = 28
-    static let rowPadding: CGFloat = 12
-    static let whenWidth: CGFloat = 28
+    static let foundRowHeight = Scale.length(48)
+    static let foundHeadingHeight = Scale.length(28)
+    static let rowPadding = Scale.length(12)
+    static let whenWidth = Scale.length(28)
 
     // MARK: - Buttons and fields
 
     /// Open folder: 34 tall, `padding: 0 14px`, 14-point icon, `gap: 8px`.
-    static let primaryHeight: CGFloat = 34
-    static let primaryPadding: CGFloat = 14
+    static let primaryHeight = Scale.length(34)
+    static let primaryPadding = Scale.length(14)
     static let primaryIcon: CGFloat = 14
     /// Row buttons (Open, …): 28 tall, `padding: 0 12px`.
-    static let rowButtonHeight: CGFloat = 28
+    static let rowButtonHeight = Scale.length(28)
 
     // MARK: - List
 
     /// The bar over the list: `padding: 16px 24px`.
-    static let barPadding = NSSize(width: 24, height: 16)
+    static let barPadding = Scale.size(width: 24, height: 16)
     /// The list: `padding: 16px 24px 24px`.
-    static let listInsets = NSEdgeInsets(top: 16, left: 24, bottom: 24, right: 24)
+    static let listInsets = NSEdgeInsets(
+        top: Scale.length(16),
+        left: Scale.length(24),
+        bottom: Scale.length(24),
+        right: Scale.length(24)
+    )
     /// Group header: 36 tall, `padding: 0 12px`, `gap: 10px`.
-    static let groupHeight: CGFloat = 36
+    static let groupHeight = Scale.length(36)
     /// A project row: 56 tall header, 8-point corners, 22 points in when inside a group.
-    static let projectHeight: CGFloat = 56
+    static let projectHeight = Scale.length(56)
     static let projectRadius: CGFloat = 8
-    static let groupIndent: CGFloat = 22
+    static let groupIndent = Scale.length(22)
     static let chevron: CGFloat = 12
     /// The coloured tile with initials.
-    static let tile: CGFloat = 32
+    static let tile = Scale.length(32)
     /// The tab list under an unfolded project: `padding: 0 8px 8px 60px`, note 24 tall, rows 36.
-    static let tabsLeft: CGFloat = 60
-    static let tabsNoteHeight: CGFloat = 24
-    static let tabRowHeight: CGFloat = 36
+    static let tabsLeft = Scale.length(60)
+    static let tabsNoteHeight = Scale.length(24)
+    static let tabRowHeight = Scale.length(36)
     static let tabDot: CGFloat = 9
     /// Columns of a tab row: `16px 1.1fr 64px 2.4fr 36px`, `column-gap: 12px`.
     static let tabDotColumn: CGFloat = 16
-    static let tabPanesColumn: CGFloat = 64
-    static let tabWhenColumn: CGFloat = 36
+    static let tabPanesColumn = Scale.length(64)
+    static let tabWhenColumn = Scale.length(36)
     static let tabNameShare: CGFloat = 1.1
     static let tabActivityShare: CGFloat = 2.4
     /// The rename field: 220×24; the new group field: 200×26.
-    static let renameField = NSSize(width: 220, height: 24)
-    static let groupField = NSSize(width: 200, height: 26)
+    static let renameField = Scale.size(width: 220, height: 24)
+    static let groupField = Scale.size(width: 200, height: 26)
     /// Menus: project and group 210 wide, Move to group 190.
-    static let menuWidth: CGFloat = 210
-    static let submenuWidth: CGFloat = 190
+    static let menuWidth = Scale.length(210)
+    static let submenuWidth = Scale.length(190)
     /// The width of the delete-group confirmation.
-    static let dialogWidth: CGFloat = 440
+    static let dialogWidth = Scale.length(440)
 }
 
 /// Tile colours of projects on Welcome, picked by ``WelcomeStore/tint(of:)``.

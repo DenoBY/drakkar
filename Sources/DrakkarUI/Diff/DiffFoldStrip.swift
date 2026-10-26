@@ -29,7 +29,7 @@ struct DiffFoldStrip {
         let text = NSAttributedString(string: label, attributes: [.font: labelFont, .foregroundColor: color])
         // Dashes on both sides keep the label itself in the middle.
         let dashesWidth = dashes.size().width
-        let gap = Theme.Space.s10
+        let gap = Theme.Space.Base.s10
         let groupWidth = dashesWidth + gap + text.size().width + gap + dashesWidth
         let leftX = max(visible.minX + inset, (visible.midX - groupWidth / 2).rounded())
         let labelX = leftX + dashesWidth + gap

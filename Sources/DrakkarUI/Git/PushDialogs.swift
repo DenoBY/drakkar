@@ -4,27 +4,27 @@ import DrakkarState
 
 /// Sizes of Push and Push rejected.
 private enum PushMetrics {
-    static let width: CGFloat = 760
-    static let rejectedWidth: CGFloat = 560
+    static let width = Scale.length(760)
+    static let rejectedWidth = Scale.length(560)
     /// Commits and files side by side, at least this tall; 1 more for the divider under them.
-    static let splitHeight: CGFloat = 180
-    static let listWidth: CGFloat = 340
-    static let listPadding: CGFloat = 6
-    static let rowGap: CGFloat = 2
-    static let listHeader: CGFloat = 24
+    static let splitHeight = Scale.length(180)
+    static let listWidth = Scale.length(340)
+    static let listPadding = Scale.length(6)
+    static let rowGap = Scale.length(2)
+    static let listHeader = Scale.length(24)
     /// A commit row: two lines in `padding: 4px 8px`, at least 44 tall.
-    static let commitRow: CGFloat = 44
-    static let filesHeader: CGFloat = 30
-    static let filesPadding = NSSize(width: 6, height: 4)
+    static let commitRow = Scale.length(44)
+    static let filesHeader = Scale.length(30)
+    static let filesPadding = Scale.size(width: 6, height: 4)
     /// Push rejected: `padding: 14px 16px 0`, 12 between parts, incoming rows 28 in a `4px 10px` box.
-    static let bodyTop: CGFloat = 14
-    static let incomingRow: CGFloat = 28
-    static let incomingPadding = NSSize(width: 10, height: 4)
-    static let hintLift: CGFloat = 4
-    static let modeRow: CGFloat = 26
+    static let bodyTop = Scale.length(14)
+    static let incomingRow = Scale.length(28)
+    static let incomingPadding = Scale.size(width: 10, height: 4)
+    static let hintLift = Scale.length(4)
+    static let modeRow = Scale.length(26)
     /// The note of a push that skips the upstream: `padding: 8px 16px`, 18-point lines, a divider under it.
-    static let redirectPadding = NSSize(width: 16, height: 8)
-    static let redirectLine: CGFloat = 18
+    static let redirectPadding = Scale.size(width: 16, height: 8)
+    static let redirectLine = Scale.length(18)
 }
 
 /// Push… ⇧⌘K and, when the remote turns it down, Push rejected.
@@ -424,9 +424,9 @@ private final class OutgoingCommitRow: ClickableSurface {
     private let meta: TextLabel
 
     /// Lines of a commit row: subject 18 tall, meta 16, inside `padding: 4px 8px`.
-    private static let subjectTop: CGFloat = 5
-    private static let subjectHeight: CGFloat = 18
-    private static let metaHeight: CGFloat = 16
+    private static let subjectTop = Scale.length(5)
+    private static let subjectHeight = Scale.length(18)
+    private static let metaHeight = Scale.length(16)
 
     init(commit: Commit, isSelected: Bool) {
         subject = TextLabel(

@@ -8,7 +8,7 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, OverlayMenu 
     private let store: FilesStore
     private let search: FileSearch
     private let searchIcon = IconView(.search, size: FilesMetrics.panelIcon, color: Theme.Color.textMuted)
-    private let field = PlainField(font: FilesFonts.code, placeholder: "Text to find")
+    private let field = PlainField(font: FilesFonts.findPanelField, placeholder: "Text to find")
     private let matchCase = OptionToggle("Aa", hint: "Match case", fontSize: FilesMetrics.findPanelOptionFont)
     private let words = OptionToggle("W", hint: "Whole words", fontSize: FilesMetrics.findPanelOptionFont)
     private let regex = OptionToggle(
@@ -31,7 +31,7 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, OverlayMenu 
         cornerRadius: DesignTokens.Radius.sm
     )
     private let folderIcon = IconView(.folder, size: FilesMetrics.smallIcon, color: Theme.Color.textMuted)
-    private let folderField = PlainField(font: FilesFonts.codeCaption, placeholder: "folder/")
+    private let folderField = PlainField(font: FilesFonts.pathCaption, placeholder: "folder/")
     private let copyIcon = IconView(.branch, size: FilesMetrics.smallIcon, color: Theme.Color.statusRemote)
     private let copyLabel = TextLabel("", font: FilesFonts.monoSmall, color: Theme.Color.textMuted)
     private let includeIgnored = Checkbox("Include ignored", isOn: false, font: DesignTokens.Text.small.nsFont)
@@ -746,7 +746,7 @@ enum HitText {
 private final class HitPreview: FlippedView {
     private let header = Surface(background: Theme.Color.surfaceSidebar)
     private let icon = FileIconView(outlineSize: FilesMetrics.tabIcon)
-    private let title = TextLabel("", font: FilesFonts.codeCaption, color: Theme.Color.textMuted)
+    private let title = TextLabel("", font: FilesFonts.pathCaption, color: Theme.Color.textMuted)
     private var hit: SearchHit?
     private var first = 1
     private var lines: [String] = []
@@ -824,7 +824,7 @@ private final class HitPreview: FlippedView {
         guard let hit else { return }
         let font = FilesFonts.codeSmall
         let lineHeight = DesignTokens.Text.code.lineHeight
-        var y = FilesMetrics.findPreviewHeader + DesignTokens.Space.s4
+        var y = FilesMetrics.findPreviewHeader + DesignTokens.Space.Base.s4
         for offset in lines.indices {
             let number = first + offset
             let here = number == hit.line
@@ -917,7 +917,7 @@ package final class SearchEmptyState: FlippedView {
         paragraph.alignment = .center
         paragraph.lineBreakMode = .byWordWrapping
         let line = NSMutableAttributedString()
-        for (text, pieceFont) in [(lead, font), (query, FilesFonts.code), (tail, font)] {
+        for (text, pieceFont) in [(lead, font), (query, FilesFonts.findPanelField), (tail, font)] {
             line.append(
                 NSAttributedString(
                     string: text,
@@ -932,7 +932,7 @@ package final class SearchEmptyState: FlippedView {
         super.layout()
         let width = min(FilesMetrics.findEmptyTextWidth, bounds.width - DesignTokens.Space.s24 * 2)
         let noteHeight = note.isHidden ? 0 : note.fittingHeight(width: width)
-        let titleHeight = max(DesignTokens.Text.body.lineHeight + 2, title.fittingHeight(width: width))
+        let titleHeight = max(DesignTokens.Text.body.lineHeight + Scale.length(2), title.fittingHeight(width: width))
         let linkHeight: CGFloat = widen.isHidden ? 0 : DesignTokens.Text.small.lineHeight + DesignTokens.Space.s4
         let total =
             titleHeight + (note.isHidden ? 0 : DesignTokens.Space.s6 + noteHeight)

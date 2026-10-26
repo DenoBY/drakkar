@@ -8,6 +8,7 @@ import Testing
 /// Git details that answer from memory.
 struct FakeDetails: GitDetails {
     func commitMessage(of commit: String, in repository: URL) async throws -> String { "subject\n\nbody" }
+    func branches(containing commit: String, in repository: URL) async throws -> [String] { ["HEAD", "main"] }
     func userName(in repository: URL) async throws -> String? { "me" }
     func trackedFiles(in repository: URL) async throws -> [String] { [] }
     func numstat(from base: String, to tip: String, in repository: URL) async throws -> [DiffStat] { [] }

@@ -58,9 +58,8 @@ struct OutdatedNoteViewsTests {
         #expect(range.numbers.map(\.stringValue) == ["47", "48", "49"])
         #expect(range.code.map(\.stringValue) == ["argv = ['ssh']", "spawn(argv)", "hello()"])
 
-        let empty = try #require(
-            SavedNoteView(text: "Also test", outdated: lineNote(code: "", outdated: true), inset: 0).changed
-        )
+        let emptyNote = lineNote(code: "", outdated: true)
+        let empty = try #require(SavedNoteView(text: "Also test", outdated: emptyNote, inset: 0).changed)
         #expect(empty.caption.stringValue == "line changed")
         #expect(empty.code.isEmpty)
         #expect(empty.fittingHeight == ReviewMetrics.noteLineHeight)
@@ -86,9 +85,8 @@ struct OutdatedNoteViewsTests {
             ReviewNotesLabel.text(notes: notes, drafts: 1).string
                 == "● 3 notes in 1 file · 2 on changed lines · 1 draft"
         )
-        #expect(
-            ReviewNotesLabel.text(notes: [rangeNote()], drafts: 0).string == "● 1 note in 1 file · 1 on changed line"
-        )
+        let label = ReviewNotesLabel.text(notes: [rangeNote()], drafts: 0).string
+        #expect(label == "● 1 note in 1 file · 1 on changed line")
         #expect(ReviewNotesLabel.text(notes: [lineNote(outdated: false)], drafts: 0).string == "● 1 note in 1 file")
     }
 

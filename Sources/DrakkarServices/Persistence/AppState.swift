@@ -75,12 +75,14 @@ package struct PanelSizes: Sendable, Hashable, Codable {
     package var gitTreeWidth: Double?
     /// Width of the commit details column of the Git log panel in points.
     package var gitDetailsWidth: Double?
+    /// Share of the commit details column's height its files take, from 0 to 1; the message has the rest.
+    package var gitCommitFilesShare: Double?
     /// Sizes of the resizable dialogs by dialog, such as `commit`; a dialog not listed opens at its default size.
     package var dialogs: [String: DialogSize]
 
     // `reviewFilesWidth` of the Review tab's column is gone with the tab and ignored when read.
     private enum CodingKeys: String, CodingKey {
-        case sidebarWidth, gitLogHeight, gitTreeWidth, gitDetailsWidth, dialogs
+        case sidebarWidth, gitLogHeight, gitTreeWidth, gitDetailsWidth, gitCommitFilesShare, dialogs
     }
 
     package init(
@@ -88,12 +90,14 @@ package struct PanelSizes: Sendable, Hashable, Codable {
         gitLogHeight: Double? = nil,
         gitTreeWidth: Double? = nil,
         gitDetailsWidth: Double? = nil,
+        gitCommitFilesShare: Double? = nil,
         dialogs: [String: DialogSize] = [:]
     ) {
         self.sidebarWidth = sidebarWidth
         self.gitLogHeight = gitLogHeight
         self.gitTreeWidth = gitTreeWidth
         self.gitDetailsWidth = gitDetailsWidth
+        self.gitCommitFilesShare = gitCommitFilesShare
         self.dialogs = dialogs
     }
 
@@ -104,6 +108,7 @@ package struct PanelSizes: Sendable, Hashable, Codable {
         gitLogHeight = try? container.decodeIfPresent(Double.self, forKey: .gitLogHeight)
         gitTreeWidth = try? container.decodeIfPresent(Double.self, forKey: .gitTreeWidth)
         gitDetailsWidth = try? container.decodeIfPresent(Double.self, forKey: .gitDetailsWidth)
+        gitCommitFilesShare = try? container.decodeIfPresent(Double.self, forKey: .gitCommitFilesShare)
         let dialogs = try? container.decodeIfPresent([String: ReadableSize].self, forKey: .dialogs)
         self.dialogs = (dialogs ?? nil)?.compactMapValues(\.size) ?? [:]
     }

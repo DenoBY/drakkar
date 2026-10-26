@@ -7,65 +7,76 @@ enum SettingsMetrics {
     static let windowSize = NSSize(width: 1100, height: 760)
     static let minimumSize = NSSize(width: 860, height: 520)
     /// The page list: 232 wide, `padding: 12px`, items 32 tall with `gap: 2px`.
-    static let navWidth: CGFloat = 232
-    static let navItemHeight: CGFloat = 32
-    static let navItemPadding: CGFloat = 10
+    static let navWidth = Scale.length(232)
+    static let navItemHeight = Scale.length(32)
+    static let navItemPadding = Scale.length(10)
     static let navIcon: CGFloat = 15
     /// Search fields: 28 tall, 13-point magnifier, 12.5-point text.
-    static let searchHeight: CGFloat = 28
+    static let searchHeight = Scale.length(28)
     static let searchIcon: CGFloat = 13
-    static let fieldFont: Double = 12.5
+    static let fieldFont = Scale.font(12.5)
     /// The page: `padding: 20px 28px 28px`, `gap: 24px` between groups, rows `gap: 12px`.
-    static let pageInsets = EdgeInsets(top: 20, leading: 28, bottom: 28, trailing: 28)
-    static let leadWidth: CGFloat = 640
+    static let pageInsets = EdgeInsets(
+        top: Scale.length(20),
+        leading: Scale.length(28),
+        bottom: Scale.length(28),
+        trailing: Scale.length(28)
+    )
+    static let leadWidth = Scale.length(640)
     /// A row: 184-point label column, `column-gap: 16px`; the label sits 5 points down.
-    static let labelWidth: CGFloat = 184
-    static let labelTop: CGFloat = 5
-    static let hintWidth: CGFloat = 560
+    static let labelWidth = Scale.length(184)
+    static let labelTop = Scale.length(5)
+    static let hintWidth = Scale.length(560)
     /// The switch: 28×16 track, 12-point knob; its sentence 10 points after; hints under it 38 in.
     static let switchSize = CGSize(width: 28, height: 16)
     static let knob: CGFloat = 12
-    static let switchHintIndent: CGFloat = 38
+    static let switchHintIndent = switchSize.width + Scale.length(10)
     /// Segments 24 tall in a 1-point inset track; dropdowns 260 wide; paths up to 480.
-    static let segmentHeight: CGFloat = 24
+    static let segmentHeight = Scale.length(24)
     static let segmentRadius: CGFloat = 5
     /// The compact segments of a flow line: 22 tall in a 7-point-radius track.
-    static let compactSegmentHeight: CGFloat = 22
+    static let compactSegmentHeight = Scale.length(22)
     static let compactTrackRadius: CGFloat = 7
-    static let selectWidth: CGFloat = 260
+    static let selectWidth = Scale.length(260)
     static let selectChevron: CGFloat = 10
     static let selectTick: CGFloat = 12
-    static let menuMaxHeight: CGFloat = 320
+    static let menuMaxHeight = Scale.length(320)
     /// A narrow dropdown, such as Committed in Workspace settings, still opens a list this wide.
-    static let menuMinWidth: CGFloat = 200
+    static let menuMinWidth = Scale.length(200)
     /// A dropdown choice with what it means under its label: `padding: 6px 10px`, `gap: 1px`, the
     /// meaning 11.5 points.
-    static let menuDetailRowHeight: CGFloat = 46
-    static let menuDetailSize: Double = 11.5
-    static let menuDetailGap: CGFloat = 1
+    static let menuDetailRowHeight = Scale.length(46)
+    static let menuDetailSize = Scale.font(11.5)
+    static let menuDetailGap = Scale.length(1)
     /// The note under a dropdown's options lines up with their labels.
-    static let menuNoteIndent: CGFloat = 30
-    static let pathWidth: CGFloat = 480
+    static let menuNoteIndent = Scale.length(30)
+    static let pathWidth = Scale.length(480)
     /// Scrollback is 110 wide; Location with its two buttons up to 520.
-    static let scrollbackWidth: CGFloat = 110
-    static let locationWidth: CGFloat = 520
+    static let scrollbackWidth = Scale.length(110)
+    static let locationWidth = Scale.length(520)
     /// The steppers' ranges: interface 12–15, terminal 10–18 points.
     static let interfaceSizes: ClosedRange<Double> = 12...15
     static let terminalSizes: ClosedRange<Double> = 10...18
     /// The size stepper: 28-point buttons around a 52-point value.
-    static let stepperButton: CGFloat = 28
-    static let stepperValue: CGFloat = 52
-    /// The terminal preview: up to 520 wide, `padding: 10px 12px`, `line-height: 1.55`.
+    static let stepperButton = Scale.length(28)
+    static let stepperValue = Scale.length(52)
+    /// The terminal preview: up to 520 wide, `padding: 10px 12px`, `line-height: 1.55`; at Terminal font
+    /// size, so not scaled.
     static let previewWidth: CGFloat = 520
     static let previewLineHeight: CGFloat = 1.55
     /// A multi-line field: at least 58 tall, `padding: 6px 10px`, 19-point lines.
-    static let editorMinHeight: CGFloat = 58
-    static let editorInsets = EdgeInsets(top: 6, leading: 10, bottom: 6, trailing: 10)
-    static let editorLine: CGFloat = 19
+    static let editorMinHeight = Scale.length(58)
+    static let editorInsets = EdgeInsets(
+        top: Scale.length(6),
+        leading: Scale.length(10),
+        bottom: Scale.length(6),
+        trailing: Scale.length(10)
+    )
+    static let editorLine = Scale.length(19)
     /// A command field: one line tall until the command has more.
     static let commandMinHeight: CGFloat = editorInsets.top + editorLine + editorInsets.bottom
     /// Keymap rows 28 tall, group rows 26.
-    static let keyGroupHeight: CGFloat = 26
+    static let keyGroupHeight = Scale.length(26)
 }
 
 extension RGBA {
@@ -82,8 +93,20 @@ extension View {
 }
 
 /// Fonts of the Settings window, scaled by Appearance › Interface font size.
+///
+/// The rest of the window takes a new size after a restart; this text follows the stepper at once.
 struct SettingsFonts {
+    /// The factor over the sizes of this run, which are scaled already.
     var scale: Double
+
+    /// The fonts at Interface font size `fontSize` while the run draws at ``InterfaceScale/factor``.
+    init(fontSize: Double) {
+        scale = InterfaceScale.factor(forFontSize: fontSize) / InterfaceScale.factor
+    }
+
+    init(scale: Double) {
+        self.scale = scale
+    }
 
     func font(_ style: TextStyle, size: Double? = nil) -> Font {
         Font(style.resized(to: (size ?? style.size) * scale))
