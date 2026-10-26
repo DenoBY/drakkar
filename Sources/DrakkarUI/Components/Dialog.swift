@@ -47,12 +47,16 @@ package protocol DialogBody: NSView {
     /// False while the body has nothing to give extra height to in a resized dialog, such as a closed
     /// list: the card keeps its default height then.
     var stretchesHeight: Bool { get }
+    /// True when a body that ``fitsShorterHeight`` opens at the full height it asks for, as far as the
+    /// window allows, rather than at half the window: an editor that fills the card.
+    var opensAtFullHeight: Bool { get }
 }
 
 extension DialogBody {
     package var fitsShorterHeight: Bool { false }
     package func shortestHeight(forWidth width: CGFloat) -> CGFloat { height(forWidth: width) }
     package var stretchesHeight: Bool { true }
+    package var opensAtFullHeight: Bool { false }
 
     /// Height the body is given beyond what it asks for, in a dialog the user made taller; its list or
     /// text area takes it.
@@ -65,8 +69,8 @@ extension DialogBody {
 ///
 /// The card is never taller than the window less the margins: the title row and the footer stay put
 /// and the body scrolls, with a line over the footer while it does. A body that ``DialogBody/fitsShorterHeight``
-/// grows the card only to half the window, or to its shortest height when that is taller, and scrolls whole
-/// only when the window is too short for that. A focused field of the body, and a view passed to
+/// grows the card only to half the window, or to its shortest height when that is taller (to its full height
+/// when it ``DialogBody/opensAtFullHeight``), and scrolls whole only when the window is too short for that. A focused field of the body, and a view passed to
 /// ``reveal(_:)``, are scrolled into sight.
 ///
 /// A dialog with a ``DialogSizeKey`` is resizable: any edge or corner drags it, both sides at once so it
@@ -82,6 +86,11 @@ package final class DialogView: Surface {
     package var onDefault: (() -> Void)?
     /// Return alone is left to the fields of the body; only ⌘Return runs the default.
     package var requiresCommandForDefault = false
+    /// Keeps the key hint in the footer row right after the buttons at the left, instead of on a row of its own
+    /// under them.
+    package var hintBesideLeadingButtons = false {
+        didSet { needsLayout = true }
+    }
 
     private let titleRow = Surface()
     private let titleLabel: TextLabel
@@ -92,8 +101,8 @@ package final class DialogView: Surface {
     private let footerLine = Surface()
     private var focusObservation: NSKeyValueObservation?
     private let hint: TextLabel
-    private let buttons: [ChromeButton]
-    private let leadingButtons: [ChromeButton]
+    private var buttons: [ChromeButton]
+    private var leadingButtons: [ChromeButton]
     private let dialogWidth: CGFloat
     private weak var host: OverlayHost?
     private let sizeKey: DialogSizeKey?
@@ -112,7 +121,7 @@ package final class DialogView: Surface {
     ///   - hint: Keyboard hint at the left of the footer: `⌘↵ create · Esc close`.
     ///   - buttons: Footer buttons at the right, left to right.
     ///   - leadingButtons: Footer buttons at the left, left to right, such as `Nothing to set up`; with
-    ///     them the key hint moves to a row of its own under the buttons.
+    ///     them the key hint, unless empty, moves to a row of its own under the buttons.
     ///   - sizeKey: Makes the dialog resizable, its size kept under this key; `nil` keeps it fixed.
     package init(
         title: String,
@@ -222,6 +231,24 @@ package final class DialogView: Surface {
         }
         if let box = view.enclosingScrollView, box !== bodyScroll, box.isDescendant(of: bodyDocument) { view = box }
         reveal(view)
+    }
+
+    /// Replaces the footer's key hint and buttons, for a dialog whose actions change while it stays open.
+    ///
+    /// - Parameters:
+    ///   - hint: Keyboard hint, empty for none.
+    ///   - buttons: Buttons at the right, left to right.
+    ///   - leadingButtons: Buttons at the left, left to right.
+    package func setFooter(hint: String, buttons: [ChromeButton], leadingButtons: [ChromeButton] = []) {
+        let kept = Set((buttons + leadingButtons).map(ObjectIdentifier.init))
+        for button in self.leadingButtons + self.buttons where !kept.contains(ObjectIdentifier(button)) {
+            button.removeFromSuperview()
+        }
+        self.hint.stringValue = hint
+        self.buttons = buttons
+        self.leadingButtons = leadingButtons
+        for button in leadingButtons + buttons where button.superview !== self { addSubview(button) }
+        if host != nil { bodyDidResize() } else { needsLayout = true }
     }
 
     /// Re-measures after the body changed its height.
@@ -342,8 +369,13 @@ package final class DialogView: Surface {
         return super.hitTest(point)
     }
 
+    /// Whether the key hint sits on a row of its own under buttons at the left.
+    private var hasHintRow: Bool {
+        !leadingButtons.isEmpty && !hint.stringValue.isEmpty && !hintBesideLeadingButtons
+    }
+
     private var footerHeight: CGFloat {
-        guard !leadingButtons.isEmpty else { return Metrics.dialogButtonHeight + DialogMetrics.footerPadding * 2 }
+        guard hasHintRow else { return Metrics.dialogButtonHeight + DialogMetrics.footerPadding * 2 }
         return DialogMetrics.footerPadding + Metrics.dialogButtonHeight + DialogMetrics.hintRowGap
             + DialogMetrics.hintRowHeight + DialogMetrics.hintRowBottom
     }
@@ -362,7 +394,7 @@ package final class DialogView: Surface {
         let bodyWidth = width - DialogMetrics.border * 2
         let chrome = Metrics.dialogTitleHeight + footerHeight
         var tallest = limit.height
-        if body.fitsShorterHeight {
+        if body.fitsShorterHeight, !body.opensAtFullHeight {
             tallest = min(tallest, max(chrome + body.shortestHeight(forWidth: bodyWidth), host.bounds.height / 2))
         }
         let natural = max(chrome, min(chrome + body.height(forWidth: bodyWidth), tallest))
@@ -413,6 +445,11 @@ package final class DialogView: Surface {
             button.frame = NSRect(x: left, y: buttonTop, width: width, height: Metrics.dialogButtonHeight)
             left += width + DesignTokens.Space.s8
         }
+        if hintBesideLeadingButtons {
+            place(hint, x: left, top: footerTop, height: footerHeight, width: max(0, right - left))
+            return
+        }
+        guard hasHintRow else { return }
         let hintTop = buttonTop + Metrics.dialogButtonHeight + DialogMetrics.hintRowGap
         place(hint, x: inset, top: hintTop, height: DialogMetrics.hintRowHeight, width: bounds.width - inset * 2)
     }

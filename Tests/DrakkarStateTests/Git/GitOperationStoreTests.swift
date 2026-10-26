@@ -43,7 +43,7 @@ struct GitOperationStoreTests {
         #expect(store.canCommit == false)
         #expect(store.changes.first { $0.path == "a.py" }?.kind == .conflicted)
         #expect(store.changes.first { $0.path == "b.py" }?.kind == .modified)
-        #expect(store.resolveHints == ["a.py": "Opens the file in Files with its conflict markers"])
+        #expect(store.resolveHints == ["a.py": "Opens Merge…: both versions beside the result"])
         // A file with markers is never checked for the user; a resolved one is.
         #expect(store.checked.contains("a.py") == false)
         #expect(store.checked.contains("b.py"))
@@ -303,15 +303,6 @@ struct OperationTextTests {
         #expect(OperationText.confirmEffect(stop) == effect)
     }
 
-    @Test("Abort and the comparison's HEAD count the same commits as replayed")
-    func droppedCommitsMatchHead() {
-        let heads = ["(origin/main)", "(origin/main + commit 1)", "(origin/main + commits 1–2)"]
-        for (step, head) in zip(1...3, heads) {
-            let stop = operation(.rebase(step: step, total: 5), unmerged: ["a"], conflicted: ["a"])
-            #expect(OperationText.compareHead(stop).note == head)
-        }
-    }
-
     @Test("At an edit stop the commit is made, and Abort drops it too")
     func editStopDropsItsCommit() {
         var stop = operation(.rebase(step: 1, total: 3), unmerged: [], conflicted: [])
@@ -335,8 +326,25 @@ struct OperationTextTests {
                 == "Continue in the bar above goes on: the rebase commits each replayed commit itself"
         )
         let binary = operation(.merge, unmerged: ["a", "logo.bin"], conflicted: ["a", "logo.bin"])
-        #expect(OperationText.resolveHint("a", of: binary) == "Opens the file in Files with its conflict markers")
+        #expect(OperationText.resolveHint("a", of: binary) == "Opens Merge…: both versions beside the result")
         #expect(OperationText.resolveHint("logo.bin", of: binary) == "Resolve it in a terminal: git add or git rm")
+    }
+
+    @Test("Merge… names the branch on the left and what comes in on the right, a rebase's left by its commit")
+    func mergeSides() {
+        let merge = operation(.merge)
+        #expect(OperationText.mergeLeft(merge) == .init(name: "main", role: "current"))
+        #expect(OperationText.mergeRight(merge) == .init(name: "origin/main", role: "incoming"))
+        #expect(OperationText.mergeResult(merge) == "main after the merge")
+        let rebase = operation(.rebase(step: 2, total: 5))
+        #expect(OperationText.mergeLeft(rebase) == .init(name: "main", role: "commit 2 of 5"))
+        #expect(OperationText.mergeRight(rebase) == .init(name: "origin/main", role: "onto"))
+        #expect(OperationText.mergeResult(rebase) == "main after the rebase")
+        #expect(OperationText.resolveBarHint(merge).hasPrefix("Opens Conflicts"))
+        #expect(
+            OperationText.fileBar(rebase, conflicts: 2) == "Rebase stopped at commit 2 of 5 · 2 conflicts in this file"
+        )
+        #expect(OperationText.fileBar(merge, conflicts: 1) == "Merge in progress · 1 conflict in this file")
     }
 
     @Test("Skip names the commit it leaves out, what is lost and what comes next, as the board writes it")

@@ -90,6 +90,9 @@ package final class ReviewStore {
     /// Workspaces merged by their own agent with `delete`, by the id of that agent's pane: they go once
     /// its turn ends (``runDeferredDelete(afterTurnOf:)``).
     @ObservationIgnored var deferredDeletes: [String: DeferredDelete] = [:]
+    /// The Conflicts dialog of each workspace as it was last shown, by ``key(_:)``: Close keeps what was
+    /// resolved, and Resolve… opens it again; the synced files' choices live only here.
+    @ObservationIgnored var conflictSessions: [String: ConflictsFacts] = [:]
 
     static let log = Logger(subsystem: "dev.drakkar", category: "git")
     /// The remote whose default branch and branch copies are the found bases.
@@ -124,6 +127,7 @@ package final class ReviewStore {
         foundBases[key] = nil
         pullRequestBases[key] = nil
         lastFiles[key] = nil
+        conflictSessions[key] = nil
     }
 
     var services: ReviewServices? { center?.services }
@@ -418,7 +422,7 @@ package final class ReviewStore {
             foundBase = base
             self.comparison = comparison
             commitsAhead = ahead
-            targetMergeRefusal = Self.refusal(into: into, uncommitted: parentUncommitted)
+            targetMergeRefusal = refusal(into: into, uncommitted: parentUncommitted)
             if agent != nil || agentFiles != ReviewAgentFiles() { take(agent) }
             apply(found, lines: lines, facts: facts)
             // On the default branch itself there is no pull request to look for.

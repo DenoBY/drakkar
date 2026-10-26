@@ -195,7 +195,7 @@ extension ReviewStore {
             additions: stats.reduce(0) { $0 + ($1.additions ?? 0) },
             deletions: stats.reduce(0) { $0 + ($1.deletions ?? 0) },
             uncommittedInTarget: uncommittedInTarget,
-            refusal: linkRefusal ?? Self.refusal(into: into, uncommitted: uncommittedInTarget),
+            refusal: linkRefusal ?? refusal(into: into, uncommitted: uncommittedInTarget),
             message: message.text,
             squashMessage: defaultSquashMessage(of: workspace, commits: facts.commits, branch: branch, task: task),
             task: task,
@@ -233,10 +233,15 @@ extension ReviewStore {
         }
     }
 
-    /// A parent workspace with uncommitted changes refuses the merge: its agent may be writing there,
-    /// so they are not put aside as the main checkout's are.
-    static func refusal(into target: MergeTarget, uncommitted: Int) -> MergeRefusal? {
-        target.isParent && uncommitted > 0 ? .parentHasUncommittedChanges : nil
+    /// A parent workspace refuses the merge while a merge or rebase stopped halfway in it, as its last count
+    /// read it, and while it holds uncommitted changes: its agent may be writing there, so they are not put
+    /// aside as the main checkout's are.
+    func refusal(into target: MergeTarget, uncommitted: Int) -> MergeRefusal? {
+        guard target.isParent else { return nil }
+        if let parent = project?.workspace(at: target.folder), let stopped = parent.stoppedOperation {
+            return .parentStopped(parent: parent.name, isMerge: stopped.isMerge)
+        }
+        return uncommitted > 0 ? .parentHasUncommittedChanges : nil
     }
 
     /// Merges the workspace of the open Merge dialog into its target: the parent workspace's branch, in
@@ -292,12 +297,36 @@ extension ReviewStore {
     /// Runs a merge once its checks passed and the workspace is claimed for it: the Merge dialog's, or
     /// one an agent asked for, which shows its outcome in notices only, never in a dialog.
     ///
+    /// - Parameters:
+    ///   - facts: What the merge goes by.
+    ///   - way: Merge commit, squash or rebase.
+    ///   - deleteAfter: Deletes the workspace after a clean merge.
+    ///   - asker: Who waits for it.
+    ///   - synced: The synced files' choices of Conflicts, written once every check passed, right before git.
     /// - Returns: How it ended; the notices tell the user the same.
     @discardableResult
-    func merge(_ facts: MergeFacts, way: MergeWay, deleteAfter: Bool, asker: MergeAsker) async -> MergeEnd {
+    func merge(
+        _ facts: MergeFacts,
+        way: MergeWay,
+        deleteAfter: Bool,
+        asker: MergeAsker,
+        synced: SyncedChoices? = nil
+    ) async -> MergeEnd {
         guard let project else { return .stopped(nil) }
-        let workspace = facts.workspace
-        if let stopped = await checkBeforeMerge(facts, way: way, asker: asker) { return stopped }
+        if let stopped = await checkBeforeMerge(
+            facts,
+            way: way,
+            deleteAfter: deleteAfter,
+            asker: asker,
+            pending: synced?.paths ?? []
+        ) {
+            return stopped
+        }
+        if let synced {
+            guard await synced.write() else { return .stopped(nil) }
+            // Re-check after await: the dialog may have been closed or the workspace deleted meanwhile.
+            guard isStillAsked(asker), isCurrent(facts.workspace) else { return .stopped(nil) }
+        }
         let outcome: MergeOutcome
         do {
             outcome = try await project.services.git.merge(
@@ -324,13 +353,12 @@ extension ReviewStore {
             )
             // Re-check after await: the merge dialog may have been closed meanwhile.
             guard isStillAsked(asker) else { return .stopped(nil) }
-            let conflict = ConflictFacts(
-                workspace: workspace,
-                branch: facts.branch,
-                target: facts.target,
+            let conflict = Self.conflict(
+                facts,
                 files: files,
                 withUncommittedChanges: withUncommitted,
-                folder: facts.into.folder
+                way: way,
+                deleteAfter: deleteAfter
             )
             if case .dialog = asker { show(.conflict(conflict)) }
             return .conflicted(conflict)
@@ -342,12 +370,52 @@ extension ReviewStore {
         }
     }
 
+    /// What "Can't merge cleanly" shows for a merge of `facts` that stops on `files`, with what Resolve myself
+    /// goes on with: the way, Delete workspace after merge and the messages the Merge dialog left.
+    private static func conflict(
+        _ facts: MergeFacts,
+        files: [ConflictFile],
+        withUncommittedChanges: Bool,
+        way: MergeWay,
+        deleteAfter: Bool
+    ) -> ConflictFacts {
+        var conflict = ConflictFacts(
+            workspace: facts.workspace,
+            branch: facts.branch,
+            target: facts.target,
+            files: files,
+            withUncommittedChanges: withUncommittedChanges,
+            folder: facts.into.folder
+        )
+        conflict.way = way
+        conflict.deleteAfter = deleteAfter
+        conflict.message = facts.message
+        conflict.squashMessage = facts.squashMessage
+        return conflict
+    }
+
     /// Reads again right before git what a merge goes by; returns how it stopped when anything refuses it.
-    private func checkBeforeMerge(_ facts: MergeFacts, way: MergeWay, asker: MergeAsker) async -> MergeEnd? {
+    ///
+    /// The synced files at `pending` count as resolved: their choices are written once this passes.
+    private func checkBeforeMerge(
+        _ facts: MergeFacts,
+        way: MergeWay,
+        deleteAfter: Bool,
+        asker: MergeAsker,
+        pending: Set<String>
+    ) async -> MergeEnd? {
         if let stopped = await isAsShown(facts, asker: asker) { return stopped }
         if facts.into.isParent, let stopped = await parentIsClean(facts, asker: asker) { return stopped }
         if let stopped = await addsNoAgentLink(facts, way: way, asker: asker) { return stopped }
-        if facts.workspace.syncsAgentFiles, let stopped = await agentFilesMergeCleanly(facts, asker: asker) {
+        if facts.workspace.syncsAgentFiles,
+            let stopped = await agentFilesMergeCleanly(
+                facts,
+                way: way,
+                deleteAfter: deleteAfter,
+                asker: asker,
+                pending: pending
+            )
+        {
             return stopped
         }
         // Last before git: an agent that started working meanwhile would see its branch rewritten.
@@ -358,11 +426,20 @@ extension ReviewStore {
     /// Checks the workspace's agent files before anything is merged: ones both it and the target changed
     /// in the same lines stop the merge as code conflicts do, listed with them in "Can't merge cleanly".
     ///
+    /// The files at `pending` are left out: a choice for each is written before git merges.
     /// - Returns: `nil` when they join cleanly; the conflict, shown in the dialog the dialog's merge
     ///   asked for, or a stop when the dialog was closed or the workspace deleted meanwhile.
-    private func agentFilesMergeCleanly(_ facts: MergeFacts, asker: MergeAsker) async -> MergeEnd? {
+    private func agentFilesMergeCleanly(
+        _ facts: MergeFacts,
+        way: MergeWay,
+        deleteAfter: Bool,
+        asker: MergeAsker,
+        pending: Set<String>
+    ) async -> MergeEnd? {
         guard let project else { return .stopped(nil) }
-        let agentFiles = await project.agentFileMergeConflicts(of: facts.workspace)
+        let agentFiles = await project.agentFileMergeConflicts(of: facts.workspace).filter {
+            !pending.contains($0.path)
+        }
         // Re-check after await: the dialog may have been closed or the workspace deleted meanwhile.
         guard isStillAsked(asker), isCurrent(facts.workspace) else { return .stopped(nil) }
         guard !agentFiles.isEmpty else { return nil }
@@ -378,13 +455,12 @@ extension ReviewStore {
             )
         }
         guard isStillAsked(asker) else { return .stopped(nil) }
-        let conflict = ConflictFacts(
-            workspace: facts.workspace,
-            branch: facts.branch,
-            target: facts.target,
+        let conflict = Self.conflict(
+            facts,
             files: code + agentFiles,
             withUncommittedChanges: false,
-            folder: facts.into.folder
+            way: way,
+            deleteAfter: deleteAfter
         )
         if case .dialog = asker { show(.conflict(conflict)) }
         return .conflicted(conflict)
@@ -582,7 +658,7 @@ extension ReviewStore {
         }
         let nested = project.inventory.map { project.nested(in: $0, of: facts.into.folder) } ?? []
         let uncommitted = status.excluding(nested: nested).changes.count
-        guard let refusal = Self.refusal(into: facts.into, uncommitted: uncommitted) else { return nil }
+        guard let refusal = refusal(into: facts.into, uncommitted: uncommitted) else { return nil }
         if case .dialog = asker {
             var refused = facts
             refused.uncommittedInTarget = uncommitted
@@ -1109,6 +1185,10 @@ extension ReviewStore {
     @discardableResult
     package func renameAndPush(_ workspace: WorkspaceModel, type: String?, name: String) async -> Bool {
         guard canPush(workspace), !isRunning else { return false }
+        if let stopped = stoppedRefusal(of: workspace, title: "Not pushed") {
+            notice = stopped
+            return false
+        }
         let newName = BranchName.compose(type: type, name: name)
         isRunning = true
         defer { isRunning = false }
@@ -1155,6 +1235,10 @@ extension ReviewStore {
     /// instead, where the branch gets its name.
     package func push(_ workspace: WorkspaceModel) async {
         guard canPush(workspace), !isRunning else { return }
+        if let stopped = stoppedRefusal(of: workspace, title: "Not pushed") {
+            notice = stopped
+            return
+        }
         isRunning = true
         do {
             let facts = try await copyFacts(of: workspace, base: mainBranch)
@@ -1191,6 +1275,12 @@ extension ReviewStore {
         }
     }
 
+    /// The notice that refuses a push or a pull request while a merge or rebase stopped in the workspace;
+    /// `nil` when none did.
+    private func stoppedRefusal(of workspace: WorkspaceModel, title: String) -> ReviewNotice? {
+        workspace.stoppedOperation.map { .failure(title: title, detail: FinishBlock.stopped($0).reason + ".") }
+    }
+
     private func pushBranch(_ branch: String, as remote: String, in workspace: WorkspaceModel) async throws {
         guard let project else { return }
         try await project.services.git.push(
@@ -1217,6 +1307,10 @@ extension ReviewStore {
     /// Opens the Create pull request dialog and checks whether `gh` is ready; nothing when a PR is open.
     package func beginPullRequest(_ workspace: WorkspaceModel) async {
         guard canPush(workspace), let project, openPullRequest(of: workspace) == nil else { return }
+        if let stopped = stoppedRefusal(of: workspace, title: "No pull request") {
+            notice = stopped
+            return
+        }
         do {
             let base = baseBranch(of: workspace)
             let facts = try await copyFacts(of: workspace, base: base)

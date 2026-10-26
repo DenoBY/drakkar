@@ -30,6 +30,8 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         options: DiffView.Options(lines: .review, noteInset: ReviewMetrics.diffNoteInset, namesUnreadable: true)
     )
     private let footer = ReviewFooter()
+    /// Over the files while a merge or rebase of the target stopped halfway in the workspace: Abort, Resolve….
+    private let operationBar = OperationBar(.resolve)
     /// Over the diff of an agent file that was not carried.
     private let agentConflictBar = AgentFileConflictBar()
     private var liftsNotices = false
@@ -73,8 +75,9 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         diffView.mode = openMode.openingMode
         emptyLine.alignment = .center
         emptyLine.isHidden = true
-        [header, agentConflictBar, diffView, emptyLine, footer].forEach(addSubview)
+        [header, operationBar, agentConflictBar, diffView, emptyLine, footer].forEach(addSubview)
         wireAgentFiles()
+        wireOperationBar()
         fileList.onSelect = { [weak self] path in
             guard let self else { return }
             // Picking the file shown again keeps the note being written.
@@ -152,6 +155,30 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         }
     }
 
+    /// Resolve… opens Conflicts again on the stop; Abort asks first when it loses something, as in Conflicts.
+    private func wireOperationBar() {
+        operationBar.isHidden = true
+        operationBar.onContinue = { [weak self] in
+            guard let self, let target = store.target else { return }
+            Task { await self.store.openConflicts(of: target) }
+        }
+        operationBar.onAbort = { [weak self] in
+            guard let self, let target = store.target, let shown = target.stoppedOperation else { return }
+            let store = store
+            // Abort undoes only the stop the user saw: the bar's, or the one the question names.
+            Task { [weak self] in
+                guard let question = await store.stoppedAbortQuestion(of: target) else {
+                    await store.abortStopped(target, operation: shown)
+                    return
+                }
+                guard let window = self?.window else { return }
+                OperationAbortQuestion.ask(question.operation, changes: question.changes, in: window) {
+                    Task { await store.abortStopped(target, operation: question.operation) }
+                }
+            }
+        }
+    }
+
     // MARK: - Linked workspace
 
     /// The status link: the agent's tab, which for the member `claude` does not run in is the primary's.
@@ -220,6 +247,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
             drafts: draftHints,
             isOpen: store.isAgentFilesOpen
         )
+        showOperation(store.canMerge(target) ? target.stoppedOperation : nil)
         showAgentConflict(store.selectedAgentConflict, base: agentFiles.baseName, copy: store.name(of: target))
         fileList.show(
             files,
@@ -233,9 +261,18 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         footer.show(store: store, project: project, target: target, notes: notes, drafts: drafts.count)
         footer.isHidden = !store.showsFooter
         diffView.rollsBackBlocks = store.rollsBackBlocks
+        diffView.rollbackRefusal = store.blockRollbackRefusal
         showNotes(notes.filter { $0.note.path == selection?.file.path })
         updateEmptyState(target: target, isEmpty: store.groups.tracked.isEmpty && selection == nil && !store.isLoading)
         reloadWhenChanged(project, target)
+        needsLayout = true
+    }
+
+    /// The yellow bar over the files while a merge or rebase waits in the workspace.
+    private func showOperation(_ operation: GitOperation?) {
+        if let operation { operationBar.show(operation, isBusy: store.isRunning) }
+        guard operationBar.isHidden != (operation == nil) else { return }
+        operationBar.isHidden = operation == nil
         needsLayout = true
     }
 
@@ -369,9 +406,12 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         let footerHeight = footer.isHidden ? 0 : ReviewMetrics.footerHeight
         header.frame = NSRect(x: 0, y: 0, width: bounds.width, height: headerHeight)
         footer.frame = NSRect(x: 0, y: bounds.height - footerHeight, width: bounds.width, height: footerHeight)
+        let operationHeight = operationBar.isHidden ? 0 : operationBar.height(forWidth: bounds.width)
+        operationBar.frame = NSRect(x: 0, y: headerHeight, width: bounds.width, height: operationHeight)
+        let barTop = headerHeight + operationHeight
         let barHeight = agentConflictBar.isHidden ? 0 : ReviewMetrics.agentConflictBarHeight
-        agentConflictBar.frame = NSRect(x: 0, y: headerHeight, width: bounds.width, height: barHeight)
-        let bodyTop = headerHeight + barHeight
+        agentConflictBar.frame = NSRect(x: 0, y: barTop, width: bounds.width, height: barHeight)
+        let bodyTop = barTop + barHeight
         let bodyHeight = max(0, bounds.height - bodyTop - footerHeight)
         let diffX: CGFloat = 0
         let diffWidth = bounds.width
@@ -1113,6 +1153,9 @@ private final class ReviewFooter: Surface {
     private let notesLabel = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textBody)
     private let mergedDot = StatusDotView(.done, diameter: Metrics.dotMedium)
     private let mergedLabel = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textBody)
+    /// Beside a grey Merge while a merge or rebase stopped in the workspace: `Finish or abort the merge of main
+    /// first`.
+    private let stoppedLabel = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
     private enum Kind { case workspace, merged, main, copy }
     private var kind = Kind.workspace
     /// Send's whole title; a narrow footer shows `Send` with it in the tooltip.
@@ -1145,7 +1188,7 @@ private final class ReviewFooter: Surface {
         split.more.toolTip = "Merge, push or create a PR"
         [
             notesLabel, send, copy, clear, delete, openTerminal, split, copyMain, more, mergedDot, mergedLabel,
-            deleteMerged,
+            deleteMerged, stoppedLabel,
         ]
         .forEach(addSubview)
     }
@@ -1198,6 +1241,12 @@ private final class ReviewFooter: Surface {
         let refusal = store.targetMergeRefusal
         split.main.toolTip = block?.reason ?? refusal?.reason
         split.main.isEnabled = !store.isRunning && block == nil && refusal == nil
+        if case .stopped = block, kind == .workspace {
+            stoppedLabel.stringValue = block?.reason ?? ""
+            stoppedLabel.isHidden = false
+        } else {
+            stoppedLabel.isHidden = true
+        }
         split.more.isEnabled = !store.isRunning
         mergedLabel.stringValue = "merged into \(into) · nothing left to merge"
         needsLayout = true
@@ -1270,6 +1319,15 @@ private final class ReviewFooter: Surface {
         switch kind {
         case .workspace, .copy:
             if kind == .workspace { trailing(split) }
+            if !stoppedLabel.isHidden {
+                // The reason gives way to the notes' label before Delete does.
+                let full = width(of: stoppedLabel)
+                let shown = min(full, max(0, right - x - width(of: delete) - gap))
+                right -= shown
+                place(stoppedLabel, x: right, height: bounds.height, width: shown)
+                stoppedLabel.toolTip = shown < full ? stoppedLabel.stringValue : nil
+                right -= gap
+            }
             trailing(delete)
             if kind == .copy { trailing(openTerminal) }
             layoutNotes()

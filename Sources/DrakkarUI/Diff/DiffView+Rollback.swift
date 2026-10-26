@@ -13,7 +13,7 @@ extension DiffView {
     /// Rolls back the blocks under the selection or the cursor (Rollback this change, ⌥⌘Z).
     func rollBackPicked() {
         let blocks = pickedBlocks()
-        guard !blocks.isEmpty else { return }
+        guard !blocks.isEmpty, rollbackRefusal == nil else { return }
         delegate?.diffView(self, rollBack: blocks)
     }
 
@@ -41,7 +41,7 @@ extension DiffView {
     /// - Parameter point: The mouse in the rows' coordinates; `nil` when it left them. Without it the
     ///   mouse is looked up, for a scroll or rows that changed under a still mouse.
     func updateRollbackHover(at point: NSPoint? = nil) {
-        guard rollsBackBlocks, mode != .final, let window, document != nil else {
+        guard rollsBackBlocks, rollbackRefusal == nil, mode != .final, let window, document != nil else {
             hideRollbackButton()
             return
         }

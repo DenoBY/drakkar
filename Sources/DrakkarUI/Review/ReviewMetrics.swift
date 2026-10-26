@@ -145,7 +145,11 @@ enum ReviewMetrics {
     // MARK: - Dialogs
 
     static let dialogWidth: CGFloat = 540
-    static let conflictWidth: CGFloat = 560
+    /// Can't merge cleanly: 620 wide, so Cancel, Resolve myself, Ask claude and the key hint fit its footer.
+    static let conflictWidth: CGFloat = 620
+    /// Conflicts: 720 wide; its questions before starting 440.
+    static let conflictsWidth: CGFloat = 720
+    static let conflictsQuestionWidth: CGFloat = 440
     static let pullRequestWidth: CGFloat = 720
     /// Grey boxes inside dialogs: 8-point corners, `padding: 8px 10px`.
     static let boxPadding: CGFloat = 10
@@ -163,7 +167,6 @@ enum ReviewMetrics {
     static let checkboxHint: CGFloat = 22
     static let iconColumn: CGFloat = 16
     static let dialogIcon: CGFloat = 14
-    static let openEditorHeight: CGFloat = 26
     /// The pull request form: a 112-point label column, fields 30 tall, description at least 140.
     static let formLabelWidth: CGFloat = 112
     static let formRowGap: CGFloat = 10
@@ -177,12 +180,36 @@ enum ReviewMetrics {
     static let checkboxRow: CGFloat = 26
     /// The branch icon next to a name in a dialog title.
     static let branchIcon: CGFloat = 13
-    /// Padding of the conflict list (`4px 6px 4px 10px`) and the REMOVED box (`4px 10px`).
-    static let conflictBoxInsets = NSEdgeInsets(top: 4, left: 10, bottom: 4, right: 6)
+    /// Padding of the conflict list and the REMOVED box: `4px 10px`.
+    static let conflictBoxInsets = NSEdgeInsets(top: 4, left: 10, bottom: 4, right: 10)
     static let removedBoxInsets = NSEdgeInsets(top: 4, left: 10, bottom: 4, right: 10)
     /// The tick and the dash of the Rollback check boxes, as fractions of the box.
     static let tick: [CGPoint] = [CGPoint(x: 0.25, y: 0.52), CGPoint(x: 0.43, y: 0.70), CGPoint(x: 0.76, y: 0.32)]
     static let dash: [CGPoint] = [CGPoint(x: 0.28, y: 0.5), CGPoint(x: 0.72, y: 0.5)]
+
+    // MARK: - Conflicts
+
+    /// The table: columns `minmax(0, 1fr) 108px 108px` 8 apart, a 28-tall header with `padding: 0 14px 0 12px`
+    /// and 4 under it, rows 28 tall `margin: 0 4px; padding: 0 10px 0 8px` with 6-point corners, 4 under the
+    /// last; the buttons beside it 168 wide, 12 from it and 8 apart.
+    static let conflictsSide: CGFloat = 108
+    static let conflictsColumnGap: CGFloat = 8
+    static let conflictsHeader: CGFloat = 28
+    static let conflictsHeaderLeft: CGFloat = 12
+    static let conflictsHeaderRight: CGFloat = 14
+    static let conflictsRow: CGFloat = 28
+    static let conflictsRowMargin: CGFloat = 4
+    static let conflictsRowLeft: CGFloat = 8
+    static let conflictsRowRight: CGFloat = 10
+    static let conflictsButtons: CGFloat = 168
+    static let conflictsButtonsGap: CGFloat = 12
+    /// The summary once all is resolved: rows 28 tall, `padding: 0 10px`, in a box with `padding: 4px 0`.
+    static let resolvedInsets = NSEdgeInsets(top: 4, left: 10, bottom: 4, right: 10)
+    /// The rebase strip on top of the body: `min-height: 40px; padding: 4px 16px`, 14 before the lead.
+    static let rebaseBarHeight: CGFloat = 40
+    static let rebaseBarPadding: CGFloat = 16
+    /// The green dot before `All 4 files resolved.`, 8 before the text.
+    static let resolvedDot: CGFloat = 8
 
     // MARK: - Rollback and Delete
 

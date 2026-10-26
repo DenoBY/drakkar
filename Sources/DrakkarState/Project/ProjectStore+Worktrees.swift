@@ -447,11 +447,14 @@ extension ProjectStore {
             // New files are not in the line counts, yet they are what "Commit first" asks for; Drakkar's
             // tools report these files too.
             let inside = inventory.map { nested(in: $0, of: copy.path) } ?? []
-            let status = try? await services.git.status(in: copy.path).excluding(nested: inside)
+            let read = try? await services.git.status(in: copy.path)
+            let status = read?.excluding(nested: inside)
+            let operation = await stoppedOperation(in: copy, status: read)
             // Re-check after await: the copy may have been removed meanwhile.
             guard copies.contains(where: { $0 === copy }) else { return false }
             copy.update(commitsAhead: ahead)
             copy.update(uncommitted: status?.changes.count)
+            copy.update(operation: operation)
             if let ahead, let head = status?.head, base == mergeTarget(of: copy).branch {
                 noteMergeOutside(copy, ahead: ahead, head: head, target: base)
             } else {
@@ -459,6 +462,18 @@ extension ProjectStore {
             }
         }
         return true
+    }
+
+    /// The merge or rebase stopped in the workspace `copy`, read with its `status`; the one known before
+    /// when it cannot be read.
+    private func stoppedOperation(in copy: WorkspaceModel, status: StatusSnapshot?) async -> GitOperation? {
+        guard let status else { return copy.stoppedOperation }
+        do {
+            return try await services.git.operationInProgress(in: copy.path, status: status)
+        } catch {
+            Self.log.error("Reading a workspace's stop failed: \(String(describing: error), privacy: .private)")
+            return copy.stoppedOperation
+        }
     }
 
     /// Marks `copy` merged when `target`, the branch it merges into, took the commit it was ahead at.

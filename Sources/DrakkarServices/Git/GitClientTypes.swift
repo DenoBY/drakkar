@@ -23,6 +23,9 @@ package enum GitError: Error, Sendable, Hashable {
     case unresolvedConflicts(paths: [String])
     /// The stopped merge (or rebase) is no longer the one the user looked at.
     case operationChanged(isMerge: Bool)
+    /// The file at `path` changed on disk since its resolution was made against it, as when an agent wrote
+    /// it meanwhile: nothing was written over it.
+    case changedOnDisk(path: String)
     /// The target had staged changes right before a squash, which its commit would take along.
     case stagedChanges
     /// Git exited with an error; `message` is its first line of stderr, `output` all of stderr.
@@ -156,9 +159,68 @@ package enum UncommittedRestore: Sendable, Hashable {
 package enum MergeOutcome: Sendable, Hashable {
     /// The branch is in; `head` is the new commit of the target branch.
     case merged(head: String, uncommitted: UncommittedRestore)
-    /// Nothing changed: the merge would conflict on these paths.
+    /// Nothing changed: the merge would conflict on these paths, or the rebase stopped on them at one of the
+    /// branch's commits and was undone.
     ///
     /// `withUncommittedChanges` is true when the branch merges cleanly into the last
     /// commit and only the uncommitted changes of the target are in the way.
     case conflicted(paths: [String], withUncommittedChanges: Bool)
+}
+
+/// How a merge or rebase started in a working copy ended up.
+package enum OperationStart: Sendable, Hashable {
+    /// git stopped, conflicted or not: the merge before its commit, the rebase at one of the commits it replays.
+    case stopped(GitOperation)
+    /// It went through without stopping: the rebase replayed every commit, or the merge had nothing to bring.
+    case finished
+}
+
+/// A side of a stopped merge or rebase, named the same for both, whichever one git calls ours.
+package enum ConflictSide: Sendable, Hashable, CaseIterable {
+    /// The branch it runs on (``GitOperation/branch``): the one checked out for a merge, the one replayed
+    /// for a rebase.
+    case branch
+    /// What comes in (``GitOperation/incoming``): the branch merged, or the one rebased onto.
+    case incoming
+
+    /// Returns the index stage that holds this side's version of a file `stop` could not merge.
+    ///
+    /// The one place where Drakkar's sides become git's: a merge keeps the branch checked out, so it is
+    /// ours (stage 2) and what comes in is theirs (stage 3); a rebase checks out what it replays onto and
+    /// replays the branch's commits on top of it, so git calls that ours and the branch's commit theirs.
+    package func stage(at stop: GitOperation) -> Int {
+        switch (self, stop.isMerge) {
+        case (.branch, true), (.incoming, false): 2
+        case (.incoming, true), (.branch, false): 3
+        }
+    }
+}
+
+/// What a side of a stopped merge or rebase did to a file it could not merge.
+package enum ConflictChange: Sendable, Hashable {
+    case modified
+    case added
+    /// Deleted, or not there at all: as when the other side added the file under a name of its own.
+    case deleted
+}
+
+/// A file a stopped merge or rebase could not merge, with what each side did to it.
+package struct UnmergedFile: Sendable, Hashable {
+    package var path: String
+    package var branch: ConflictChange
+    package var incoming: ConflictChange
+
+    package init(path: String, branch: ConflictChange, incoming: ConflictChange) {
+        self.path = path
+        self.branch = branch
+        self.incoming = incoming
+    }
+
+    /// Returns what `side` did to the file.
+    package func change(on side: ConflictSide) -> ConflictChange {
+        switch side {
+        case .branch: branch
+        case .incoming: incoming
+        }
+    }
 }

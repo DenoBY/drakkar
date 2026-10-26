@@ -407,6 +407,32 @@ package final class CommitStore {
         await finishOperation { project, copy in await project.skipOperation(operation, in: copy) }
     }
 
+    /// Returns true when Resolve… of `path` opens Merge…: a text file the stop still waits on.
+    package func opensMerge(_ path: String) -> Bool {
+        operation.map { ConflictMerge.opens(path, of: $0) } ?? false
+    }
+
+    /// Reads `path` of the stop for Merge… (Resolve… of a text conflict); `nil` when it does not open, the
+    /// reason under the message.
+    package func openMerge(_ path: String) async -> ConflictMerge? {
+        guard phase == .ready, let operation, ConflictMerge.opens(path, of: operation) else { return nil }
+        let copy = copy
+        do {
+            let merge = try await project.conflictMerge(path, of: operation, in: copy.path)
+            // Re-check after await: another copy may have been picked meanwhile.
+            return copy === self.copy ? merge : nil
+        } catch {
+            if copy === self.copy { self.error = error.detail }
+            return nil
+        }
+    }
+
+    /// Resolves the file of `merge` with Merge…'s result `text` (Apply), then reads the copy again; a refusal
+    /// shows under the message.
+    package func applyMerge(_ merge: ConflictMerge, text: String) async {
+        await finishOperation { project, _ in await project.applyConflictMerge(merge, text: text) }
+    }
+
     private func finishOperation(_ run: (ProjectStore, WorkspaceModel) async -> String?) async {
         guard phase == .ready else { return }
         phase = .committing

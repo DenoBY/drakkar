@@ -1,7 +1,8 @@
 import DrakkarCore
 import Foundation
 
-/// Reads a file of the work tree that git could not merge, without following a link and in bounded memory.
+/// Reads a file of the work tree that git could not merge, without following a link and in bounded memory;
+/// writes its resolution the same way, only over the file it was made against.
 enum WorkTreeFile {
     /// What the file says of its conflict.
     enum TextState: Equatable {
@@ -54,6 +55,50 @@ enum WorkTreeFile {
             if scanner.found { return true }
         }
         return false
+    }
+
+    /// Returns the bytes of the regular file at `path`; `nil` for a link, a folder, any other kind of file,
+    /// a missing one or one that cannot be read.
+    static func contents(at path: String) -> Data? {
+        guard let handle = openRegular(path) else { return nil }
+        return try? handle.readToEnd() ?? Data()
+    }
+
+    /// Writes `contents` over the regular file at `path`, keeping its mode, only while it still holds
+    /// `expected`; with `expected` `nil`, creates it only while there is none.
+    ///
+    /// The file is compared and written through one descriptor opened without following a link, so only
+    /// a write in the moment between the two goes unseen.
+    /// - Returns: False when the file is no longer `expected`: it changed, went, or a link or another kind
+    ///   of file took its place; nothing is written then.
+    /// - Throws: `POSIXError` when the file could not be opened, read or written.
+    static func replace(with contents: Data, expecting expected: Data?, at path: String) throws -> Bool {
+        guard let expected else { return try create(contents, at: path) }
+        let descriptor = open(path, O_RDWR | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard descriptor >= 0 else {
+            // Gone, or a link or a folder in its place.
+            if [ENOENT, ELOOP, EISDIR].contains(errno) { return false }
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
+        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        var info = stat()
+        guard fstat(descriptor, &info) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        guard info.st_mode & S_IFMT == S_IFREG, try handle.readToEnd() ?? Data() == expected else { return false }
+        guard ftruncate(descriptor, 0) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        try handle.seek(toOffset: 0)
+        try handle.write(contentsOf: contents)
+        return true
+    }
+
+    /// Creates the file at `path` with `contents`; false when anything is there already.
+    private static func create(_ contents: Data, at path: String) throws -> Bool {
+        let descriptor = open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o644)
+        guard descriptor >= 0 else {
+            if errno == EEXIST { return false }
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
+        try FileHandle(fileDescriptor: descriptor, closeOnDealloc: true).write(contentsOf: contents)
+        return true
     }
 
     /// Opens `path` for reading when it is a regular file; the check is made on the opened file, so a

@@ -161,9 +161,13 @@ struct GitMergeTests {
         #expect(repo.read("feature.txt") == nil)
     }
 
-    @Test("Rebase leaves a worktree with uncommitted changes as it is: git refuses, nothing goes to the stash")
-    func rebaseKeepsUncommitted() async throws {
+    @Test(
+        "Rebase leaves a worktree with uncommitted changes as it is, rebase.autoStash or not: git refuses, nothing goes to the stash",
+        arguments: [false, true]
+    )
+    func rebaseKeepsUncommitted(autoStash: Bool) async throws {
         let (repo, worktree) = try await workspace(changing: "shared.txt", to: "line\nfeature\n")
+        try await repo.git("config", "rebase.autoStash", String(autoStash))
         try repo.write("main-only.txt", "main\n")
         try await repo.commitAll("main moved")
         try repo.write("shared.txt", "line\nfeature\ndraft\n", in: worktree)

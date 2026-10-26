@@ -33,7 +33,7 @@ enum SessionsScenario {
     )
     /// Words only the reply of ``cart`` has: found in its transcript, the reply is there.
     static let replyWords = "running total"
-    /// The file ``cart``'s agent edits, in the project.
+    /// The file the agent of ``cart`` edits, in the project.
     static let editedFile = "cart.py"
     /// A hunk of `structuredPatch`, as Claude Code records an edit.
     struct EditHunk {

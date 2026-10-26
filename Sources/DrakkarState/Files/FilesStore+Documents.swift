@@ -294,8 +294,6 @@ extension FilesStore {
     /// Opens the comparison of the buffer with the version on disk (Show difference).
     package func compareWithDisk(_ document: EditorDocument) {
         guard let conflict = document.conflict, case .changed(let text) = conflict.kind else { return }
-        // One comparison at a time in place of the code: the agent's change is the one to decide now.
-        document.conflictComparison = nil
         document.merge = Self.mergeSession(
             base: document.savedText,
             mine: document.buffer,
