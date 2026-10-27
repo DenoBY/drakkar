@@ -37,14 +37,12 @@ final class GroupDeleteDialog {
             summary = nil
             blocked = reason
         }
-        run = FilledButton(
-            summary?.isBusy == true ? "Delete anyway" : "Delete workspace",
-            fill: Theme.Color.statusError
-        )
+        let title = facts.copyFolder == nil ? "Delete workspace" : "Delete agent worktree"
+        run = FilledButton(summary?.isBusy == true ? "Delete anyway" : title, fill: Theme.Color.statusError)
         let cancel = ChromeButton("Cancel", style: .plain)
         let label = TextLabel(facts.workspace.name, font: Typography.monoRow, color: Theme.Color.textPrimary)
         view = DialogView(
-            title: "Delete workspace",
+            title: title,
             accessory: InlineRow([
                 (TextLabel("✻", font: Typography.glyph, color: Theme.Color.accent), 0),
                 (label, DesignTokens.Space.s6),
@@ -187,6 +185,11 @@ final class GroupDeleteDialog {
 
     /// The sentence over the lists.
     private func intro() -> String {
+        if facts.copyFolder != nil {
+            let projects = ReviewNaming.plural(removals.count, "project", "projects")
+            return "\(facts.workspace.name) holds the copies of \(projects). Delete removes each, then the folder. "
+                + "One Undo brings all of it back."
+        }
         let count = facts.members.count
         let projects = ReviewNaming.plural(count, "project", "projects")
         let folder = facts.keptFiles.isEmpty ? "then the folder" : "then the links to the root; the folder stays"

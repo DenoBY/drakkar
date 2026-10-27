@@ -61,7 +61,7 @@ package final class ReviewCoordinator {
         }
         hooks.deleteWorkspace = { [weak self] project, workspace in
             guard let store = self?.store(for: project) else { return }
-            if project.workspaceGroup(of: workspace) != nil {
+            if project.workspaceGroup(of: workspace) != nil || project.isGroupCopy(workspace) {
                 Self.beginGroupDelete(workspace, store: store, in: Self.window(of: project))
                 return
             }
@@ -69,10 +69,14 @@ package final class ReviewCoordinator {
         }
     }
 
-    /// Opens Delete of a workspace of several repositories once its projects are read: one dialog for all.
+    /// Opens Delete of a workspace of several repositories, or of a subagent's copy of one, once its projects
+    /// are read: one dialog for all.
     private static func beginGroupDelete(_ workspace: WorkspaceModel, store: ReviewStore, in window: NSWindow?) {
         Task { [weak window] in
-            let facts = await store.freshGroupDeleteFacts(of: workspace)
+            let isCopy = store.project?.isGroupCopy(workspace) == true
+            let facts =
+                isCopy
+                ? await store.freshGroupCopyDeleteFacts(of: workspace) : await store.freshGroupDeleteFacts(of: workspace)
             // Re-check after await: the window may have closed meanwhile.
             guard let facts, let window else { return }
             GroupDeleteDialog(facts, store: store).show(in: window)

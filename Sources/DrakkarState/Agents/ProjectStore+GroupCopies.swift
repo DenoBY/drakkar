@@ -187,6 +187,12 @@ extension ProjectStore {
         return model
     }
 
+    /// True when the row `copy` stands for a subagent's copy of a workspace of several repositories, which goes
+    /// only as a whole.
+    package func isGroupCopy(_ copy: WorkspaceModel) -> Bool {
+        groupCopy(of: copy) != nil
+    }
+
     /// The subagent's copy of a workspace of several repositories that the row `copy` stands for: the row of
     /// a root without git, or the root's own copy; `nil` for any other copy and in a project's own store.
     func groupCopy(of copy: WorkspaceModel) -> GroupCopy? {

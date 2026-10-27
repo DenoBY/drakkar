@@ -17,6 +17,9 @@ package struct GroupDeleteFacts {
     package var keptFiles: [String]
     /// What Delete does unless the user picks otherwise: the branches as Settings say, nothing confirmed.
     package var defaultChoice: RemovalChoice
+    /// The folder of the subagent's copy of the workspace this Delete removes, the row `workspace` standing
+    /// for it; `nil` for the workspace itself.
+    package var copyFolder: URL?
 
     /// Every removal in the order it runs: the projects first, the root's own worktree last.
     var removals: [ProjectRemoval] { members + (root.map { [$0] } ?? []) }
@@ -47,7 +50,7 @@ package struct GroupDeleteFacts {
 }
 
 /// Why Delete of a workspace of several repositories does not run.
-private struct GroupDeleteRefusal: Error {
+struct GroupDeleteRefusal: Error {
     let reason: String
 }
 
@@ -99,6 +102,10 @@ extension ReviewStore {
     ///   - facts: What the user saw.
     ///   - choice: What the user confirmed and what happens to the branches; it applies to every project.
     package func runGroupDelete(_ facts: GroupDeleteFacts, choice: RemovalChoice) async {
+        guard facts.copyFolder == nil else {
+            await runGroupCopyDelete(facts, choice: choice)
+            return
+        }
         let workspace = facts.workspace
         let key = PathKey.normalized(workspace.path)
         guard let project, let app = project.app, !isRunning else { return }
@@ -145,7 +152,7 @@ extension ReviewStore {
     }
 
     /// True while a setup runs, or a removal is under way, in any worktree the Delete of `facts` removes.
-    private static func runsSetup(in facts: GroupDeleteFacts, app: AppStore) -> Bool {
+    static func runsSetup(in facts: GroupDeleteFacts, app: AppStore) -> Bool {
         facts.removals.contains { removal in
             removal.snapshot.members.contains { member in app.allStores.contains { $0.runsCommand(at: member.path) } }
         }
@@ -338,7 +345,7 @@ extension ReviewStore {
     }
 
     /// The store that reads the repository at `root`: the folder's own or a member.
-    private func groupStore(at root: URL) -> ProjectStore? {
+    func groupStore(at root: URL) -> ProjectStore? {
         guard let project else { return nil }
         let key = PathKey.normalized(root)
         return ([project] + project.members).first { PathKey.normalized($0.project.root) == key }
@@ -405,7 +412,7 @@ extension ReviewStore {
 
     /// The steps of every project, the root's own last; a confirmation `choice` lacks or a blocked project
     /// gives why not.
-    private static func plans(
+    static func plans(
         of facts: GroupDeleteFacts,
         choice: RemovalChoice
     ) -> Result<[[RemovalStep]], GroupDeleteRefusal> {
@@ -426,7 +433,7 @@ extension ReviewStore {
     }
 
     /// Returns what got riskier in any project since `old` was shown, `nil` when nothing did.
-    private static func change(
+    static func change(
         of fresh: GroupDeleteFacts,
         since old: GroupDeleteFacts,
         choice: RemovalChoice

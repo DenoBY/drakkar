@@ -729,6 +729,9 @@ package struct ProjectRemoval {
     /// True while that agent works or waits.
     package var agentBusy: Bool
     var snapshot: RemovalSnapshot
+    /// The worktree a subagent's copy was made from, which `branch -d` asks about its branch; `nil` for a
+    /// workspace's worktree.
+    var madeFrom: URL?
 
     /// The repository's folder name, such as `frontend`.
     package var repository: String { projectRoot.standardizedFileURL.lastPathComponent }

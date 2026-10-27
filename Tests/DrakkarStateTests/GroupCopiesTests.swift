@@ -78,6 +78,46 @@ struct GroupCopiesTests {
         #expect(fixture.disk.exists(copy.appending(path: "web/shared.txt")))
     }
 
+    @Test("Delete of the copy takes the copy of every project, its work once confirmed, then its folder; one Undo")
+    func deleteTakesTheWholeCopy() async throws {
+        let fixture = try await agent.fixture()
+        let root = fixture.root
+        let copy = try await keptCopy(fixture, name: "d1")
+        try fixture.disk.write("feature.txt", "done\n", in: copy.appending(path: "web"))
+        await agent.refresh(fixture)
+        let row = try #require(root.agentWorktrees(under: fixture.model.path, tab: nil).first)
+        #expect(root.isGroupCopy(row))
+        let review = fixture.disk.center.store(for: root)
+
+        let facts = try #require(await review.freshGroupCopyDeleteFacts(of: row))
+
+        #expect(facts.removals.map(\.repository) == ["api", "web"])
+        guard case .needsConfirmation(let summary) = facts.outcome(for: facts.defaultChoice) else {
+            Issue.record("Delete did not ask about web's work: \(facts.outcome(for: facts.defaultChoice))")
+            return
+        }
+        #expect(summary.losesWork)
+        // Unconfirmed, nothing goes.
+        await review.runGroupDelete(facts, choice: facts.defaultChoice)
+        #expect(fixture.disk.exists(copy.appending(path: "web/feature.txt")))
+
+        var choice = facts.defaultChoice
+        choice.confirmedLosingWork = true
+        choice.confirmedBusy = true
+        await review.runGroupDelete(facts, choice: choice)
+
+        guard case .deleted(_, _, _, _, let undo?)? = review.notice else {
+            Issue.record("expected a deleted notice with Undo, got \(String(describing: review.notice))")
+            return
+        }
+        #expect(!fixture.disk.exists(copy))
+        #expect(fixture.disk.app.workspaceGroups.contains { $0.id == fixture.group.id })
+        #expect(fixture.disk.exists(fixture.model.path.appending(path: "api")))
+        await review.undoDelete(undo)
+        #expect(fixture.disk.exists(copy.appending(path: "api/shared.txt")))
+        #expect(fixture.disk.exists(copy.appending(path: "web/feature.txt")))
+    }
+
     @Test("Work in one project's copy keeps the whole copy from Clean up and is named")
     func workKeepsTheWholeCopy() async throws {
         let fixture = try await agent.fixture()
