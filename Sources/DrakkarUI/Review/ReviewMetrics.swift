@@ -171,6 +171,8 @@ enum ReviewMetrics {
     static let boxPaddingTop = Scale.length(8)
     static let boxRow = Scale.length(28)
     static let commitRow = Scale.length(24)
+    /// A project's row in the Merge and Create pull requests dialogs of a workspace of several repositories.
+    static let groupProjectRow = Scale.length(36)
     /// Merge lists this many commits until Show all.
     static let foldedCommits = 5
     static let summaryRow = Scale.length(24)

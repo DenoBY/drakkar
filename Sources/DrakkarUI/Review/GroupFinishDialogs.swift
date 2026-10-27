@@ -5,27 +5,29 @@ import DrakkarState
 /// The rows of a workspace of several repositories in its Merge and Create pull requests dialogs: the
 /// project, then what goes where.
 @MainActor
-private enum GroupRows {
-    /// `▢ api   2 commits      feature/login → main`, a row per project.
+enum GroupRows {
+    /// `▢ api   2 commits      feature/login → main`, a row per project, a divider between rows.
     static func box(_ projects: [GroupFinishProject], detail: (GroupFinishProject) -> [BoxRow.Part]) -> DialogBox {
-        let box = DialogBox(
-            padding: NSEdgeInsets(
-                top: ReviewMetrics.boxPaddingTop,
-                left: ReviewMetrics.boxPadding,
-                bottom: ReviewMetrics.boxPaddingTop,
-                right: ReviewMetrics.boxPadding
-            )
-        )
-        let rows = projects.map { project -> (NSView, CGFloat) in
+        box(projects.map { (name: $0.name, detail: detail($0)) })
+    }
+
+    /// The box of `rows`, each a project's name and what follows it.
+    static func box(_ rows: [(name: String, detail: [BoxRow.Part])]) -> DialogBox {
+        let box = DialogBox(padding: NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 0))
+        box.border = Theme.Color.borderControl
+        box.cornerRadius = DesignTokens.Radius.sm
+        let views = rows.enumerated().map { index, row -> (NSView, CGFloat) in
             let folder = IconView(.folder, size: ReviewMetrics.dialogIcon, color: Theme.Color.textMuted)
-            let name = TextLabel(project.name, font: Typography.row, color: Theme.Color.textPrimary)
+            let name = TextLabel(row.name, font: Typography.row, color: Theme.Color.textPrimary)
             let head: [BoxRow.Part] = [
                 .init(view: folder, width: ReviewMetrics.dialogIcon),
                 .init(view: name, gapBefore: DesignTokens.Space.s10),
             ]
-            return (BoxRow(head + detail(project)), ReviewMetrics.commitRow)
+            let view = GroupProjectBoxRow(BoxRow(head + row.detail))
+            if index > 0 { view.dividers = [.top] }
+            return (view, ReviewMetrics.groupProjectRow)
         }
-        box.set(rows)
+        box.set(views)
         return box
     }
 
@@ -51,6 +53,29 @@ private enum GroupRows {
         let list = names.joined(separator: ", ")
         return names.count == 1
             ? " \(list) has no commits and is left out." : " \(list) have no commits and are left out."
+    }
+}
+
+/// One project's row of ``GroupRows``: its parts inset from the box's sides, the divider across the box.
+@MainActor
+final class GroupProjectBoxRow: Surface {
+    private let content: BoxRow
+
+    init(_ content: BoxRow) {
+        self.content = content
+        super.init()
+        addSubview(content)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    override func layout() {
+        super.layout()
+        let inset = ReviewMetrics.boxPadding
+        content.frame = NSRect(x: inset, y: 0, width: max(0, bounds.width - inset * 2), height: bounds.height)
     }
 }
 
