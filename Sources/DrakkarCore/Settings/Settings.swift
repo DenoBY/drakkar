@@ -24,7 +24,7 @@ package struct Settings: Sendable, Hashable, Codable {
     package var keepAwakeWhileWorking = true
 
     // Appearance
-    package var interfaceFontSize: Double = 14
+    package var interfaceFontSize: Double = 13
     package var terminalFont = DesignTokens.Font.mono
     package var terminalFontSize: Double = 12
 

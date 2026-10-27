@@ -95,10 +95,10 @@ struct SettingsDecodingTests {
         #expect(trimmed.branchTypes == ["feature", "fix"])
     }
 
-    @Test("Interface font size is 14 unless the file says otherwise")
+    @Test("Interface font size is 13 unless the file says otherwise")
     func interfaceFontSizeDefault() throws {
-        #expect(try decode("{}").interfaceFontSize == 14)
-        #expect(try decode(#"{"interfaceFontSize": 13}"#).interfaceFontSize == 13)
+        #expect(try decode("{}").interfaceFontSize == 13)
+        #expect(try decode(#"{"interfaceFontSize": 15}"#).interfaceFontSize == 15)
     }
 
     @Test("An older file's one closing switch goes to Close tab; Close pane starts on once")
