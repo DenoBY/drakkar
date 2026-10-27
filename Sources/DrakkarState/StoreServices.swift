@@ -412,6 +412,15 @@ package struct WorkspaceCreationError: Sendable, Hashable {
     /// Worktrees a failed workspace of several repositories made and could not remove again; each stays as an
     /// ordinary workspace of its project ("Delete it…", "Keep it").
     package var leftBehind: [URL] = []
+
+    /// What the card calls the workspace: in a folder of several repositories the typed name, which
+    /// ``suggestedName`` follows, since the folder is `ws-N` whatever the branch; else the name tried.
+    package var shownName: String {
+        guard !request.projects.isEmpty, let typed = request.branchName.map({ BranchName.slug(from: $0) }),
+            !typed.isEmpty
+        else { return name }
+        return typed
+    }
 }
 
 /// What the close dialog asks about.

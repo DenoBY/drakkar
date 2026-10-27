@@ -153,6 +153,13 @@ extension ProjectStore {
     /// of several repositories.
     package func groupWorkspaceForm() async -> GroupWorkspaceForm? {
         guard owner == nil, case .multiRepo = repository else { return nil }
+        // Right after the folder opens its projects may not be read yet: each would offer HEAD as its branch.
+        for repository in rootRepositories where repository.store.main.branch == nil {
+            let store = repository.store
+            if store.repository.isGit { await store.refreshGit() } else { await store.refreshRepository() }
+        }
+        // Re-check after await: the folder may have closed meanwhile.
+        guard !isClosed else { return nil }
         let projects = rootRepositories.map { repository in
             GroupFormProject(
                 name: repository.project.name,

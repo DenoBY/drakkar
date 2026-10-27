@@ -166,6 +166,34 @@ struct GroupWorktreesTests {
         #expect(try await branchExists("feature/login", in: root.project("api")))
     }
 
+    @Test("A project whose post-checkout hook fails has its own worktree and branch taken back with the others")
+    func hookRefuses() async throws {
+        let root = try await root()
+        // git makes web's worktree, then fails with the hook.
+        let hook = root.project("web").appending(path: ".git/hooks/post-checkout")
+        try Data("#!/bin/sh\necho refused >&2\nexit 1\n".utf8).write(to: hook)
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o755],
+            ofItemAtPath: hook.path(percentEncoded: false)
+        )
+        let options = try await options(root, projects: ["api", "web"])
+        do {
+            _ = try await manager.createGroup(options, progress: nil, added: nil)
+            Issue.record("expected the creation to fail")
+        } catch {
+            #expect(error.project == root.project("web"))
+            #expect(error.leftBehind.isEmpty)
+        }
+        for name in ["api", "web"] {
+            #expect(try await worktreeCount(root.project(name)) == 1)
+            #expect(try await !branchExists("feature/login", in: root.project(name)))
+        }
+        let folders = try FileManager.default.contentsOfDirectory(
+            atPath: options.layout.workspacesFolder(project: root.url).path(percentEncoded: false)
+        )
+        #expect(folders.isEmpty)
+    }
+
     @Test("A branch taken in one project stops the creation before anything is made")
     func branchTaken() async throws {
         let root = try await root()

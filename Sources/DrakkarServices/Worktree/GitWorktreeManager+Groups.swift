@@ -214,7 +214,10 @@ extension GitWorktreeManager {
                 try await addWorktree(at: path, project: project.project, marker: marker)
                 added.append((project.project, path))
             } catch {
-                let leftBehind = await rollBack(added, branch: branch, folder: folder)
+                var made = added
+                // git may refuse after making the worktree, as when a post-checkout hook fails: it goes back too.
+                if await holdsWorktree(at: path, on: branch, in: project.project) { made.append((project.project, path)) }
+                let leftBehind = await rollBack(made, branch: branch, folder: folder)
                 throw GroupCreationError(
                     project: project.project,
                     error: Self.worktreeError(error),
@@ -223,6 +226,14 @@ extension GitWorktreeManager {
             }
         }
         return AddedGroup(name: name, branch: branch, folder: folder, worktrees: added.map(\.worktree), ports: ports)
+    }
+
+    /// True when git lists a worktree of `project` at `path` on `branch`: one a refused `worktree add` made.
+    private func holdsWorktree(at path: URL, on branch: String, in project: URL) async -> Bool {
+        guard let listed = try? await git.worktrees(in: project) else { return false }
+        // git prints `/private/var` where the path may say `/var`.
+        let key = WorktreeGroupPath.key(path.resolvingSymlinksInPath())
+        return listed.contains { WorktreeGroupPath.key($0.path.resolvingSymlinksInPath()) == key && $0.branch == branch }
     }
 
     /// The typed name, checked in every project and in the root's folder of workspaces, or the next free one.

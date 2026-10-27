@@ -55,7 +55,7 @@ package final class WorkspaceErrorCard: Surface {
     init(_ error: WorkspaceCreationError) {
         let leftBehind = !error.leftBehind.isEmpty
         title = TextLabel(
-            "\(error.name) not created",
+            "\(error.shownName) not created",
             style: DesignTokens.Text.bodyStrong,
             color: Theme.Color.textPrimary
         )

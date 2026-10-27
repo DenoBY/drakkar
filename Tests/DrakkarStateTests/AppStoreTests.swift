@@ -660,4 +660,22 @@ struct PaneTreeTests {
         #expect(ProjectStore.nextName(after: "ws-4") == "ws-5")
         #expect(ProjectStore.nextName(after: "ring-buffer") == "ring-buffer-2")
     }
+
+    @Test("The card of a workspace of several repositories names what was typed, which its next name follows")
+    func groupCardName() {
+        func error(_ request: NewWorkspaceRequest) -> WorkspaceCreationError {
+            WorkspaceCreationError(
+                name: "ws-1",
+                explanation: "",
+                suggestedName: "refunds-2",
+                agent: .claude,
+                request: request
+            )
+        }
+        let projects = [GroupProject(projectRoot: URL(filePath: "/tmp/ivroshe/api"))]
+        #expect(error(NewWorkspaceRequest(branchName: "Refunds", projects: projects)).shownName == "refunds")
+        // Nothing typed: the folder's name, as the row would read.
+        #expect(error(NewWorkspaceRequest(projects: projects)).shownName == "ws-1")
+        #expect(error(NewWorkspaceRequest(branchName: "refunds")).shownName == "ws-1")
+    }
 }
