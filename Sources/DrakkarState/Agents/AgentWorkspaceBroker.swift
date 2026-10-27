@@ -10,8 +10,8 @@ import Foundation
 /// (``ReviewStore/mergeForAgent(_:deleteAfter:title:caller:)``) and `delete_workspace` its Delete
 /// (``ReviewStore/deleteForAgent(_:caller:)``); the other tools read the models and run no git. No tool
 /// pushes, and none merges or deletes but those two, which the user asks for (SEC-5). In a folder of several
-/// repositories the tools that make, merge or delete workspaces and `add_workspace_project` check their
-/// arguments against the folder's projects, then refuse: Drakkar makes no workspace of several yet.
+/// repositories the workspaces are of several (``WorkspaceGroup``): `create_workspaces` takes each task's
+/// projects, `add_workspace_project` adds one, and `merge_workspace` refuses such a workspace for now.
 @MainActor  // Spelled out: a nonisolated Sendable protocol would make the class nonisolated.
 final class AgentWorkspaceBroker: MCPToolHandler {
     weak var app: AppStore?
@@ -37,11 +37,15 @@ final class AgentWorkspaceBroker: MCPToolHandler {
         if let branch = workspace.branch { place += " on branch \(branch)" }
         lines.append(place + " (folder \(WorkspaceEnvironment.path(of: workspace.path))).")
         if !workspace.isMain {
-            let own = ([workspace.path] + info.linked.map(\.worktree)).map(WorkspaceEnvironment.path(of:))
-            lines.append(
-                "Edit only files in \(own.joined(separator: ", ")); the main checkout and other workspaces are "
-                    + "read-only from here."
-            )
+            if let group = project.workspaceGroup(of: workspace) {
+                lines += Self.groupLines(of: group, in: project)
+            } else {
+                let own = ([workspace.path] + info.linked.map(\.worktree)).map(WorkspaceEnvironment.path(of:))
+                lines.append(
+                    "Edit only files in \(own.joined(separator: ", ")); the main checkout and other workspaces are "
+                        + "read-only from here."
+                )
+            }
             let parent = project.parentWorkspace(of: workspace) ?? project.main
             let parentBranch = parent.branch.map { " on branch \($0)" } ?? ""
             lines.append("Its parent is \(describe(parent, in: project))\(parentBranch); merges go there.")
@@ -60,7 +64,7 @@ final class AgentWorkspaceBroker: MCPToolHandler {
         }
         lines += fullSetupLines(of: workspace, in: project)
         if Self.rootProjects(of: project) != nil {
-            // A workspace's projects and the read-only rest come with the workspace of several repositories.
+            // A workspace's projects are told with where it edits.
             if workspace.isMain { lines.append(Self.projectsLine(project.repository.projects, readOnly: [])) }
         } else {
             let others = openProjects(besides: project)
@@ -113,7 +117,7 @@ final class AgentWorkspaceBroker: MCPToolHandler {
         case DrakkarMCPTools.deleteWorkspace:
             return await deleteWorkspace(arguments, for: info, agentID: agentID)
         case DrakkarMCPTools.addWorkspaceProject:
-            return addWorkspaceProject(arguments, for: info)
+            return await addWorkspaceProject(arguments, for: info)
         default:
             return .error("Drakkar has no tool \(tool).")
         }
@@ -220,8 +224,9 @@ final class AgentWorkspaceBroker: MCPToolHandler {
         if Self.rootProjects(of: info.project) == nil {
             object["projects"] = .array(openProjects(besides: info.project).map(LSPAny.string))
         } else if info.workspace.isMain {
-            // A workspace's projects and the read-only rest come with the workspace of several repositories.
             object["projects"] = .array(Self.mainProjectFacts(of: info.project))
+        } else if let group = info.project.workspaceGroup(of: info.workspace) {
+            object.merge(Self.groupFacts(of: group, in: info.project), uniquingKeysWith: { _, group in group })
         }
         if let branch = info.workspace.branch {
             object["branch"] = .string(branch)

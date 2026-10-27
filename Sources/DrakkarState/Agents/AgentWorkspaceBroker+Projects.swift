@@ -17,17 +17,51 @@ extension AgentWorkspaceBroker {
         .error("Drakkar cannot \(action) in a project of several repositories yet.")
     }
 
-    /// `add_workspace_project`: one more project of the folder in a workspace of the caller's project.
-    func addWorkspaceProject(_ arguments: [String: LSPAny], for info: AgentInfo) -> MCPToolResult {
-        guard let names = Self.rootProjects(of: info.project) else {
+    /// `add_workspace_project`: one more project of the folder in a workspace of the caller's project, as Add
+    /// project in the workspace row's menu does.
+    ///
+    /// An agent in a workspace adds to its own and its child workspaces; the main checkout's agent to any
+    /// workspace of the project. The user sees the same notice as for Add project.
+    func addWorkspaceProject(_ arguments: [String: LSPAny], for info: AgentInfo) async -> MCPToolResult {
+        let project = info.project
+        guard let names = Self.rootProjects(of: project) else {
             return .error(
                 "\(DrakkarMCPTools.addWorkspaceProject) is only for a project of several repositories; "
-                    + "\(info.project.project.name) is one repository."
+                    + "\(project.project.name) is one repository."
             )
         }
+        let asked: AddWorkspaceProjectArguments
         switch AddWorkspaceProjectArguments.parse(arguments, rootProjects: names) {
+        case .success(let parsed): asked = parsed
         case .failure(let error): return .error(error.message)
-        case .success: return Self.notYetInSeveral("add projects to workspaces")
+        }
+        let workspace: WorkspaceModel
+        let named: [String: LSPAny] = asked.workspace.map { ["workspace": .string($0)] } ?? [:]
+        switch target(of: named, for: info, to: .addProject) {
+        case .workspace(let found): workspace = found
+        case .refused(let error): return error
+        }
+        let name = project.toolName(of: workspace)
+        guard let group = project.workspaceGroup(of: workspace),
+            let root = project.repository.projects.first(where: { $0.name == asked.project })
+        else { return .error("\(name) is not a workspace of \(project.project.name)'s projects.") }
+        if let member = group.member(of: root.path) {
+            return .error(
+                "\(asked.project) is in \(name) already, at \(WorkspaceEnvironment.path(of: member.worktree))."
+            )
+        }
+        switch await project.addProject(root.path, to: workspace) {
+        case .failure(let failure):
+            return .error("\(asked.project) not added to \(name): \(failure.message)")
+        case .success:
+            let member = project.workspaceGroup(of: workspace)?.member(of: root.path)
+            let path = member?.worktree ?? WorkspaceGroup.memberFolder(of: root.path, root: group.root, in: group.folder)
+            let base = member.map { " from \($0.base)" } ?? ""
+            let who = workspace === info.workspace ? "You" : "Its agent"
+            return MCPToolResult(
+                text: "Added \(asked.project) to \(name) at \(WorkspaceEnvironment.path(of: path)), on branch "
+                    + "\(group.branch)\(base). \(who) may edit it now."
+            )
         }
     }
 
@@ -67,21 +101,88 @@ extension AgentWorkspaceBroker {
         }
     }
 
+    /// Each project of a workspace of several repositories with its worktree's row as the project's store
+    /// lists it; `nil` before that store read it.
+    static func memberModels(
+        of group: WorkspaceGroup,
+        in project: ProjectStore
+    ) -> [(name: String, member: WorkspaceGroup.Member, model: WorkspaceModel?)] {
+        let rootKey = PathKey.normalized(project.project.root)
+        return group.members.map { member in
+            let key = PathKey.normalized(member.project)
+            let store = key == rootKey ? project : project.members.first { PathKey.normalized($0.project.root) == key }
+            let worktree = PathKey.normalized(member.worktree)
+            let model = store?.workspaces.first { PathKey.normalized($0.path) == worktree }
+            return (member.project.standardizedFileURL.lastPathComponent, member, model)
+        }
+    }
+
+    /// What `workspace_info` says of a workspace of several repositories: the projects its agent may change,
+    /// each with its worktree, base and branch, and the others at their original folders, read-only.
+    static func groupFacts(of group: WorkspaceGroup, in project: ProjectStore) -> [String: LSPAny] {
+        let projects = memberModels(of: group, in: project).map { name, member, model -> LSPAny in
+            [
+                "project": .string(name),
+                "path": .string(WorkspaceEnvironment.path(of: member.worktree)),
+                "base": .string(member.base),
+                "branch": .string(model?.branch ?? group.branch),
+            ]
+        }
+        let readOnly = project.projectsLeftOut(of: group).map { root -> LSPAny in
+            [
+                "project": .string(root.standardizedFileURL.lastPathComponent),
+                "path": .string(WorkspaceEnvironment.path(of: root)),
+            ]
+        }
+        return ["projects": .array(projects), "read_only": .array(readOnly)]
+    }
+
+    /// What `list_workspaces` and `workspace_status` say of each project of a workspace of several
+    /// repositories: its name, branch, commits ahead and uncommitted files, as its store last read them.
+    static func groupCounts(of group: WorkspaceGroup, in project: ProjectStore) -> [LSPAny] {
+        memberModels(of: group, in: project).map { name, _, model in
+            var object: [String: LSPAny] = ["project": .string(name), "branch": .string(model?.branch ?? group.branch)]
+            if let ahead = model?.commitsAhead { object["commits_ahead"] = .number(Double(ahead)) }
+            if let uncommitted = model?.uncommittedCount { object["uncommitted_files"] = .number(Double(uncommitted)) }
+            return .object(object)
+        }
+    }
+
+    /// The instructions' lines on a workspace of several repositories: its projects at their worktrees, the
+    /// others at their original folders, and where its agent edits.
+    static func groupLines(of group: WorkspaceGroup, in project: ProjectStore) -> [String] {
+        let own = memberModels(of: group, in: project).map { name, member, _ in
+            RootProject(name: name, path: member.worktree, isRoot: false)
+        }
+        let readOnly = project.projectsLeftOut(of: group).map { root in
+            RootProject(name: root.standardizedFileURL.lastPathComponent, path: root, isRoot: false)
+        }
+        let folders = own.map { WorkspaceEnvironment.path(of: $0.path) }
+        let others = ["the main checkout"] + (readOnly.isEmpty ? [] : ["the projects left out"]) + ["other workspaces"]
+        return [
+            projectsLine(own, readOnly: readOnly, inWorkspace: true),
+            "Edit only files in \(folders.joined(separator: ", ")); \(WorkspaceTaskArguments.list(others)) are "
+                + "read-only from here.",
+        ]
+    }
+
     /// The instructions' line on the projects of a folder of several repositories.
     ///
     /// - Parameters:
     ///   - projects: The projects the agent may change, each at its folder: in the main checkout all of them,
     ///     in a workspace those it holds.
     ///   - readOnly: The projects a workspace lacks, each at its original folder.
+    ///   - inWorkspace: True in a workspace, false in the main checkout.
     /// - Returns: One line naming each project and its folder, the read-only ones apart.
-    static func projectsLine(_ projects: [RootProject], readOnly: [RootProject]) -> String {
+    static func projectsLine(_ projects: [RootProject], readOnly: [RootProject], inWorkspace: Bool = false) -> String {
         func listed(_ projects: [RootProject]) -> String {
             WorkspaceTaskArguments.list(projects.map { "\($0.name) in \(WorkspaceEnvironment.path(of: $0.path))" })
         }
-        guard !readOnly.isEmpty else {
+        guard inWorkspace else {
             return "This project is a folder of several git repositories, a project each: \(listed(projects))."
         }
-        return "This workspace holds projects \(listed(projects)), of a folder of several git repositories; "
-            + "the other projects are read-only here, and you read them in place: \(listed(readOnly))."
+        let holds = "This workspace holds projects \(listed(projects)), of a folder of several git repositories"
+        guard !readOnly.isEmpty else { return holds + "." }
+        return holds + "; the other projects are read-only here, and you read them in place: \(listed(readOnly))."
     }
 }

@@ -10,12 +10,13 @@ extension AgentWorkspaceBroker {
     /// workspace of the project. The answer is plain sentences the agent can act on; the user sees Review's
     /// notices.
     func mergeWorkspace(_ arguments: [String: LSPAny], for info: AgentInfo, agentID: String) async -> MCPToolResult {
-        if Self.rootProjects(of: info.project) != nil { return Self.notYetInSeveral("merge workspaces") }
         let workspace: WorkspaceModel
         switch target(of: arguments, for: info, to: .merge) {
         case .workspace(let found): workspace = found
         case .refused(let error): return error
         }
+        // Review's Merge would merge and delete the root's own repository alone.
+        if info.project.workspaceGroup(of: workspace) != nil { return Self.notYetInSeveral("merge workspaces") }
         guard let review = app?.reviews?.presentedStore(for: info.project) ?? info.project.review else {
             return .error("Drakkar's Review is not ready yet. Try again in a few seconds.")
         }
@@ -24,12 +25,22 @@ extension AgentWorkspaceBroker {
 
     /// What `merge_workspace` or `delete_workspace` does to a workspace, as its errors name it.
     enum WorkspaceAction {
-        case merge, delete
+        case merge, delete, addProject
 
         var verb: String {
             switch self {
             case .merge: "merge"
             case .delete: "delete"
+            case .addProject: "add projects to"
+            }
+        }
+
+        /// The verb after "the agent in the main checkout".
+        var verbs: String {
+            switch self {
+            case .merge: "merges"
+            case .delete: "deletes"
+            case .addProject: "adds projects to"
             }
         }
 
@@ -38,6 +49,7 @@ extension AgentWorkspaceBroker {
             switch self {
             case .merge: "main is the project's main checkout: it has nothing to merge into. Name a workspace."
             case .delete: "main is the project's main checkout: it cannot be deleted. Name a workspace."
+            case .addProject: "main is the project's main checkout: it has every project already. Name a workspace."
             }
         }
     }
@@ -79,7 +91,7 @@ extension AgentWorkspaceBroker {
         else {
             return .refused(
                 .error(
-                    "Only the agent in the main checkout \(action.verb)s other workspaces; from \(info.workspaceName) "
+                    "Only the agent in the main checkout \(action.verbs) other workspaces; from \(info.workspaceName) "
                         + "you may \(action.verb) only \(info.workspaceName) itself and its child workspaces."
                 )
             )

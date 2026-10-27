@@ -28,6 +28,9 @@ package struct ChildWorkspaceRequest: Sendable, Hashable {
     ///
     /// One project makes an ordinary child of that project's half. Ignored for any other parent.
     package var repos: [String]?
+    /// The projects the child takes in a folder of several repositories, each with where its branch starts;
+    /// empty in a single repository.
+    package var projects: [ChildWorkspaceProject]
 
     package init(
         task: String,
@@ -35,7 +38,8 @@ package struct ChildWorkspaceRequest: Sendable, Hashable {
         type: String? = nil,
         base: ChildWorkspaceBase = .parent,
         alsoIn: String? = nil,
-        repos: [String]? = nil
+        repos: [String]? = nil,
+        projects: [ChildWorkspaceProject] = []
     ) {
         self.task = task
         self.name = name
@@ -43,6 +47,7 @@ package struct ChildWorkspaceRequest: Sendable, Hashable {
         self.base = base
         self.alsoIn = alsoIn
         self.repos = repos
+        self.projects = projects
     }
 }
 
@@ -212,6 +217,16 @@ extension ProjectStore {
         observer: ChildCreationObserver? = nil
     ) async -> [ChildWorkspaceResult] {
         guard app?.settings.agentsCanCreateWorkspaces ?? true else { return requests.map { _ in .failure(.disabled) } }
+        if case .multiRepo = repository {
+            return await newGroupChildWorkspaces(
+                parent: parent,
+                requests: requests,
+                notifies: notifies,
+                asker: asker,
+                requester: requester,
+                observer: observer
+            )
+        }
         guard case .git(let hasCommits) = repository else {
             return requests.map { _ in .failure(.creation(.notARepository)) }
         }
@@ -428,7 +443,7 @@ extension ProjectStore {
 
     /// Why `name`, with its branch `branch`, cannot be a new child's in the projects at `roots`; `nil` when
     /// it is free.
-    private func nameConflict(
+    func nameConflict(
         _ name: String,
         branch: String,
         in roots: [URL],
@@ -515,7 +530,7 @@ extension ProjectStore {
 
     /// True when a new workspace's setup is one the user did not type and neither approved as it is now
     /// nor skipped without a question about it open, so it waits for "Run this setup?".
-    private func setupNeedsApproval() -> Bool {
+    func setupNeedsApproval() -> Bool {
         let settings = workspaceSettings()
         guard settings.setup != nil, !settings.isApproved, let commands = settings.approvable else { return false }
         return !skipsWithoutAsking(commands)

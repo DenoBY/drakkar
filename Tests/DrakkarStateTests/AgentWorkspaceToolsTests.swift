@@ -346,7 +346,7 @@ struct AgentWorkspaceToolsTests {
         #expect(fixture.project.workspaces.count == 1)
     }
 
-    @Test("In a folder of several repositories main's agent learns its projects; tools needing a group refuse for now")
+    @Test("In a folder of several repositories main's agent learns its projects; a task must name them")
     func folderOfSeveral() async throws {
         let disk = try await DiskWorkspaces(repositories: ["ivroshe/web", "ivroshe/api"])
         let root = disk.repo("ivroshe")
@@ -393,19 +393,10 @@ struct AgentWorkspaceToolsTests {
         alsoIn["also_in"] = "gb2b"
         let refused = await call(DrakkarMCPTools.createWorkspaces, ["tasks": [.object(alsoIn)]])
         #expect(refused.text.hasPrefix("tasks[0].also_in is not for a project of several repositories"))
-        let create = await call(DrakkarMCPTools.createWorkspaces, ["tasks": [.object(task)]])
-        #expect(create.isError)
-        #expect(create.text == "Drakkar cannot create workspaces in a project of several repositories yet.")
-
         let unknown = await call(DrakkarMCPTools.addWorkspaceProject, ["project": "docs"])
         #expect(unknown.text == "`project` names docs, which is no project here; the projects are api and web.")
         let add = await call(DrakkarMCPTools.addWorkspaceProject, ["project": "API", "workspace": "form"])
-        #expect(add.text == "Drakkar cannot add projects to workspaces in a project of several repositories yet.")
-        for tool in [DrakkarMCPTools.mergeWorkspace, DrakkarMCPTools.deleteWorkspace] {
-            let result = await call(tool, ["workspace": "form"])
-            #expect(result.isError)
-            #expect(result.text.hasSuffix("workspaces in a project of several repositories yet."))
-        }
+        #expect(add.text == "No workspace form in ivroshe; list_workspaces shows the workspaces by name.")
         #expect(project.workspaces.isEmpty)
     }
 

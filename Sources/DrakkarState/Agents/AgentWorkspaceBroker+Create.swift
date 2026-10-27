@@ -28,7 +28,6 @@ extension AgentWorkspaceBroker {
         case .success(let parsed): tasks = parsed
         case .failure(let error): return .error(error.message)
         }
-        if rootProjects != nil { return Self.notYetInSeveral("create workspaces") }
         let project = info.project
         let asked = tasks.map(Self.request(from:))
         let key = CreationCall.Key(agentID: agentID, parent: ObjectIdentifier(info.workspace), requests: asked)
@@ -111,20 +110,23 @@ extension AgentWorkspaceBroker {
     }
 
     private static func request(from task: WorkspaceTaskArguments) -> ChildWorkspaceRequest {
-        let base: ChildWorkspaceBase =
-            switch task.base {
-            case .parent: .parent
-            case .main: .main
-            case .ref(let ref): .ref(ref)
-            }
-        return ChildWorkspaceRequest(
+        ChildWorkspaceRequest(
             task: task.task,
             name: task.name,
             type: task.type,
-            base: base,
+            base: base(task.base),
             alsoIn: task.alsoIn,
-            repos: task.repos
+            repos: task.repos,
+            projects: task.projects.map { ChildWorkspaceProject(name: $0.name, base: base($0.base)) }
         )
+    }
+
+    private static func base(_ base: WorkspaceTaskArguments.Base) -> ChildWorkspaceBase {
+        switch base {
+        case .parent: .parent
+        case .main: .main
+        case .ref(let ref): .ref(ref)
+        }
     }
 
     /// Returns the request with a base that means the main folder read as `@main`.
@@ -135,19 +137,29 @@ extension AgentWorkspaceBroker {
     private static func resolvingMain(_ request: ChildWorkspaceRequest, in project: ProjectStore) async
         -> ChildWorkspaceRequest
     {
-        guard case .ref(let ref) = request.base else { return request }
         var resolved = request
-        if ref == project.main.branch {
-            resolved.base = .main
-        } else if ref == "main" {
-            do {
-                if try await !project.services.git.branchExists(ref, in: project.project.root) { resolved.base = .main }
-            } catch {
-                // git cannot tell: the name stays a ref, and adding the worktree says what is wrong with it.
-                return request
-            }
+        resolved.base = await resolvingMain(request.base, in: project)
+        // In a folder of several repositories, each project by its own main checkout.
+        let stores = projectStores(of: project)
+        for index in resolved.projects.indices {
+            guard let store = stores.first(where: { $0.project.name == resolved.projects[index].name })?.store
+            else { continue }
+            resolved.projects[index].base = await resolvingMain(resolved.projects[index].base, in: store)
         }
         return resolved
+    }
+
+    /// Returns `base` as `.main` when it names the main folder's branch of `project`.
+    private static func resolvingMain(_ base: ChildWorkspaceBase, in project: ProjectStore) async -> ChildWorkspaceBase {
+        guard case .ref(let ref) = base else { return base }
+        if ref == project.main.branch { return .main }
+        guard ref == "main", project.repository.isGit else { return base }
+        do {
+            return try await project.services.git.branchExists(ref, in: project.project.root) ? base : .main
+        } catch {
+            // git cannot tell: the name stays a ref, and adding the worktree says what is wrong with it.
+            return base
+        }
     }
 
     /// One task's object: `{workspace, branch, path, status, project?, linked?}`, `workspace` being its

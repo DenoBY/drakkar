@@ -75,6 +75,17 @@ extension ProjectStore {
             let model =
                 known[key]
                 ?? WorkspaceModel(path: group.folder, isMain: false, branch: group.branch, folderName: group.name)
+            if known[key] == nil {
+                // No marker keeps the folder's origin: the record does, so a child stays under its parent.
+                model.update(
+                    origin: WorkspaceOrigin(
+                        parent: group.parent,
+                        parentBranch: nil,
+                        task: group.task,
+                        createdBy: group.createdBy
+                    )
+                )
+            }
             model.groupID = group.id
             model.update(branch: group.branch)
             if model.ports == nil, let ports = memberPorts(of: group) { model.update(ports: ports) }

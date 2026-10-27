@@ -83,8 +83,10 @@ extension ProjectStore {
     /// Marks an agent's child workspace merged when its branch is wholly in its parent's, and removes it
     /// when nothing there can be lost.
     private func checkMerged(_ child: WorkspaceModel) async {
-        guard child.createdBy == .agent, child.isWorkspace, child.availability == .present, child.branch != nil,
-            !finishingByUser.contains(PathKey.normalized(child.path))
+        // A workspace of several repositories goes only whole: one project's worktree removed alone would
+        // leave the rest, or take the folder that holds them.
+        guard child.createdBy == .agent, child.isWorkspace, child.groupID == nil, child.availability == .present,
+            child.branch != nil, !finishingByUser.contains(PathKey.normalized(child.path))
         else { return }
         let link = app?.link(of: child)
         var halves: [MergedHalf] = []

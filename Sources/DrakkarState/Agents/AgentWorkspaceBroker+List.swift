@@ -118,9 +118,10 @@ extension AgentWorkspaceBroker {
                 }
             )
         }
-        // A workspace's projects come with the workspace of several repositories.
         if workspace.isMain, Self.rootProjects(of: project) != nil {
             object["projects"] = .array(Self.mainProjectCounts(of: project))
+        } else if let group = project.workspaceGroup(of: workspace) {
+            object["projects"] = .array(Self.groupCounts(of: group, in: project))
         }
         return object
     }
