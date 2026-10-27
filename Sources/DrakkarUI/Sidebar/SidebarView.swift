@@ -90,7 +90,7 @@ package final class SidebarView: Surface {
                 item.show(dot: .hidden, count: "")
             }
         }
-        modeItems.first { $0.mode == .review }?.isHidden = !project.repository.isGit
+        modeItems.first { $0.mode == .review }?.isHidden = !project.repository.hasRepositories
         let content = sidebarContent(for: project.mode, project: project)
         if scroll.documentView !== content { scroll.documentView = content }
         scroll.isHidden = content == nil
@@ -262,7 +262,7 @@ package final class StatusBarView: Surface {
         )
         // The title bar shows the main checkout's branch; the bar adds only a different one.
         branch.attributedStringValue =
-            project.repository.isGit && workspace.isMain || retired != nil
+            project.repository.hasRepositories && workspace.isMain || retired != nil
             ? NSAttributedString() : branchText(project, workspace: workspace)
         let items = countItems(project.counts)
         for (index, label) in counts.enumerated() {
@@ -310,7 +310,7 @@ package final class StatusBarView: Surface {
 
     private func branchText(_ project: ProjectStore, workspace: WorkspaceModel) -> NSAttributedString {
         let font = DesignTokens.Text.monoSmall.nsFont
-        guard project.repository.isGit else {
+        guard project.repository.hasRepositories else {
             return NSAttributedString(
                 string: "no git",
                 attributes: [.font: font, .foregroundColor: Theme.Color.textMuted.nsColor]

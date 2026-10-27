@@ -162,7 +162,8 @@ private final class SessionsStatusBar: SessionsBarView {
     private func render() {
         let project = store.project
         // The title bar shows the main checkout's branch; the bar adds only what differs.
-        let branch: [NSAttributedString] = project.repository.isGit ? [] : [StatusText.make("no git")]
+        let branch: [NSAttributedString] =
+            project.repository.hasRepositories ? [] : [StatusText.make("no git")]
         guard let viewer = store.viewer else {
             let total = store.listed?.total ?? 0
             let sessions = total == 1 ? "1 session" : "\(total) sessions"

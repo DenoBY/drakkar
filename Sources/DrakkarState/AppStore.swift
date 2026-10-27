@@ -213,6 +213,27 @@ package final class AppStore {
         windows.flatMap(\.projects)
     }
 
+    /// Every project store: the open projects, each followed by the hidden members of a folder of several
+    /// repositories.
+    ///
+    /// Work that follows git, copies, the trash or ports goes over these; what a window shows, over
+    /// ``projects``.
+    package var allStores: [ProjectStore] {
+        projects.flatMap { [$0] + $0.members }
+    }
+
+    /// The stores of the repository at `root` among ``allStores``: a member and the project of its own
+    /// window may both read it.
+    func stores(at root: URL) -> [ProjectStore] {
+        let key = PathKey.normalized(root)
+        return allStores.filter { PathKey.normalized($0.project.root) == key }
+    }
+
+    /// True while `store` is open: in a window, or a member of a project that is.
+    func isOpen(_ store: ProjectStore) -> Bool {
+        window(of: store.owner ?? store) != nil
+    }
+
     // MARK: - Start
 
     /// Loads settings, starts the hook server, restores the saved windows.
@@ -271,7 +292,7 @@ package final class AppStore {
         watchAgentsForSleep()
         watchWorkspaceHolds()
         trash.startSweeping { [weak self] in
-            (self?.settings ?? Settings(), self?.projects.map(\.project.root) ?? [])
+            (self?.settings ?? Settings(), self?.allStores.map(\.project.root) ?? [])
         }
         isReady = true
         // Changes made while the windows were restored were not saved yet.
@@ -324,9 +345,14 @@ package final class AppStore {
         }
     }
 
+    /// Opens the launch folder when it is a repository or holds repositories on its first level.
     private func openFirstRepository(at directory: URL) async {
         do {
-            guard try await services.git.repositoryRoot(containing: directory) != nil else { return }
+            if try await services.git.repositoryRoot(containing: directory) == nil,
+                await services.files.nestedRepositories(in: directory).isEmpty
+            {
+                return
+            }
         } catch {
             Self.log.error("Launch folder check failed: \(String(describing: error), privacy: .private)")
             return
@@ -345,7 +371,8 @@ package final class AppStore {
 
     // MARK: - Projects and windows
 
-    /// Opens a folder as a project: its repository root, or the folder itself without git.
+    /// Opens a folder as a project: its repository root, or the folder itself without git; a folder that
+    /// holds repositories on its first level is one project of several (``RepositoryState/multiRepo(_:)``).
     ///
     /// An open project is selected instead; a new one goes to `window`, or a new window.
     @discardableResult
@@ -1108,7 +1135,9 @@ package final class AppStore {
         }
         fetchTask = Task { [weak self] in
             for await report in reports {
-                await self?.project(at: report.repository)?.refresh(after: report.outcome)
+                for store in self?.stores(at: report.repository) ?? [] {
+                    await store.refresh(after: report.outcome)
+                }
             }
         }
     }
@@ -1122,27 +1151,35 @@ package final class AppStore {
     /// - Returns: The task that fetches and refreshes; `nil` when no fetch starts.
     @discardableResult
     package func fetchOnActivation(of window: WindowModel) -> Task<Void, Never>? {
-        guard FetchScheduler.interval(from: settings) != nil,
-            let project = window.selectedProject, project.repository.isGit
-        else { return nil }
-        let root = project.project.root
+        guard FetchScheduler.interval(from: settings) != nil, let project = window.selectedProject else { return nil }
+        // A folder of several fetches each of its repositories.
+        let roots = ([project] + project.members).filter(\.repository.isGit).map(\.project.root)
+        guard !roots.isEmpty else { return nil }
         let fetcher = services.fetcher
         return Task { [weak self] in
-            let outcome: FetchOutcome
-            do {
-                outcome = try await fetcher.fetch(root, unlessFetchedWithin: Self.activationFetchAge)
-            } catch {
-                Self.log.error("Activation fetch failed: \(String(describing: error), privacy: .private)")
-                return
+            for root in roots {
+                let outcome: FetchOutcome
+                do {
+                    outcome = try await fetcher.fetch(root, unlessFetchedWithin: Self.activationFetchAge)
+                } catch {
+                    Self.log.error("Activation fetch failed: \(String(describing: error), privacy: .private)")
+                    continue
+                }
+                for store in self?.stores(at: root) ?? [] {
+                    await store.refresh(after: outcome)
+                }
             }
-            await self?.project(at: root)?.refresh(after: outcome)
         }
     }
 
     private static let activationFetchAge = Duration.seconds(60)
 
+    /// The repositories to fetch: of every store, members included, each once.
     private func repositoryRoots() -> [URL] {
-        projects.filter { $0.repository.isGit }.map(\.project.root)
+        var seen = Set<String>()
+        return allStores.filter { $0.repository.isGit }.map(\.project.root).filter {
+            seen.insert(PathKey.normalized($0)).inserted
+        }
     }
 
     // MARK: - Persistence

@@ -14,6 +14,11 @@ package final class ProjectStore: Identifiable {
     package var id: URL { project.root }
     package let project: Project
     package internal(set) var repository: RepositoryState = .unknown
+    /// Hidden stores of the repositories on the first level of a folder of several, in the order of
+    /// ``RepositoryState/projects``; the root's own repository is this store.
+    package internal(set) var members: [ProjectStore] = []
+    /// The folder of several this store is a hidden member of; `nil` for a project with a window.
+    @ObservationIgnored package private(set) weak var owner: ProjectStore?
     /// The project's own checkout: YOUR BRANCH, or YOUR FOLDER without git.
     package let main: WorkspaceModel
     /// Workspaces of the project, in the workspace root and the old in-repository folder, in creation
@@ -124,6 +129,10 @@ package final class ProjectStore: Identifiable {
     /// Focus changes so far; stamps ``PaneModel/focusOrder``.
     @ObservationIgnored var focusCount = 0
     @ObservationIgnored var watchTask: Task<Void, Never>?
+    /// True from ``startWatching()`` to ``stopWatching()``; a member watches without a stream of its own.
+    @ObservationIgnored var isWatching = false
+    /// Checks which repositories a folder of several holds after its first level changed.
+    @ObservationIgnored var projectsCheck: Task<Void, Never>?
     /// Streams on the workspaces folder outside the project and on `<common dir>/worktrees` outside it,
     /// by normalized path.
     @ObservationIgnored var folderWatchTasks: [String: Task<Void, Never>] = [:]
@@ -209,10 +218,11 @@ package final class ProjectStore: Identifiable {
 
     static let log = Logger(subsystem: "dev.drakkar", category: "project")
 
-    init(project: Project, services: StoreServices, app: AppStore?) {
+    init(project: Project, services: StoreServices, app: AppStore?, owner: ProjectStore? = nil) {
         self.project = project
         self.services = services
         self.app = app
+        self.owner = owner
         main = WorkspaceModel(path: project.root, isMain: true, branch: nil, folderName: project.name)
         let preferences = app?.preferences(for: project.root)
         setupCommand = preferences?.setupCommand
@@ -340,6 +350,18 @@ package final class ProjectStore: Identifiable {
         return main.branch ?? inProgress?.branch ?? "HEAD"
     }
 
+    /// The branch the title bar shows: the main checkout's; in a folder of several repositories, the
+    /// branch all of them are on, else how many branches they are on, such as `3 branches`.
+    package var branchSummary: String {
+        guard case .multiRepo = repository else { return mainName }
+        let stores = (repository.isGit ? [self] : []) + members
+        var names: [String] = []
+        for name in stores.map(\.mainName) where !names.contains(name) {
+            names.append(name)
+        }
+        return names.count == 1 ? names[0] : "\(names.count) branches"
+    }
+
     /// The title of a tab in the strip.
     package func title(of tab: TabModel) -> String {
         if let customTitle = tab.customTitle { return customTitle }
@@ -447,16 +469,17 @@ package final class ProjectStore: Identifiable {
         let tabsText = count == 0 ? "no tabs open" : (count == 1 ? "1 tab" : "\(count) tabs")
         switch repository {
         case .git(hasCommits: false): return "no commits yet · \(tabsText)"
-        case .git where trackedChangeCount > 0: return "uncommitted · \(tabsText)"
+        case .git where trackedChangeCount > 0, .multiRepo where trackedChangeCount > 0:
+            return "uncommitted · \(tabsText)"
         default: return tabsText
         }
     }
 
     // MARK: - Mode and panels
 
-    /// Switches the work area; a folder without git has no Review.
+    /// Switches the work area; a folder without repositories has no Review.
     package func show(_ mode: WorkMode) {
-        guard mode != .review || repository.isGit else { return }
+        guard mode != .review || repository.hasRepositories else { return }
         self.mode = mode
         app?.visibilityChanged()
         app?.scheduleSave()
@@ -467,9 +490,9 @@ package final class ProjectStore: Identifiable {
         isSidebarHidden.toggle()
     }
 
-    /// Shows or hides the Git log; a folder without git has none.
+    /// Shows or hides the Git log; a folder without repositories has none.
     package func toggleGitLog() {
-        guard repository.isGit else { return }
+        guard repository.hasRepositories else { return }
         isGitLogOpen.toggle()
     }
 
@@ -484,7 +507,8 @@ package final class ProjectStore: Identifiable {
     func load() async {
         await refreshRepository()
         startWatching()
-        await tellMergeStashes()
+        // A member has no window to tell it in.
+        if owner == nil { await tellMergeStashes() }
         // Subagents of an earlier run are gone: their clean copies have nothing left to give.
         let copies = subagentCopies().map(\.copy)
         if let app {
@@ -513,6 +537,7 @@ package final class ProjectStore: Identifiable {
     }
 
     func stopWatching() {
+        isWatching = false
         watchTask?.cancel()
         sessionsTask?.cancel()
         refreshTask?.cancel()
@@ -523,6 +548,8 @@ package final class ProjectStore: Identifiable {
         busyProcessWatch?.cancel()
         repositoryRetry?.cancel()
         repositoryRetry = nil
+        projectsCheck?.cancel()
+        projectsCheck = nil
         folderWatchTasks.values.forEach { $0.cancel() }
         folderWatchTasks = [:]
         watchTask = nil
@@ -540,6 +567,8 @@ package final class ProjectStore: Identifiable {
     /// Stops every pane: the project is closing.
     func close() {
         isClosed = true
+        for member in members { member.close() }
+        members = []
         app?.agentsStopped(tabs.flatMap(\.orderedPanes))
         stopWatching()
         // Closed while it loaded: the layout went back to Welcome and must not open here.

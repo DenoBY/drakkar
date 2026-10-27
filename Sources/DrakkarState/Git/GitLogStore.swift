@@ -146,6 +146,15 @@ package final class GitLogStore {
         defer { if current == generation { rereadSelection(since: selection) } }
         let root = project.project.root
         let git = project.services.git
+        // A folder of several repositories that is none itself has no history of its own: git is not asked.
+        guard project.repository.isGit else {
+            refs = []
+            loaded = []
+            error = nil
+            isLoading = false
+            applyText()
+            return
+        }
         do {
             let hasCommits = try await git.hasCommits(in: root)
             guard current == generation else { return }

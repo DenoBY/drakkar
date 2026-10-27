@@ -127,10 +127,10 @@ package final class TitleBarView: Surface {
         let hidden = selected?.isSidebarHidden ?? false
         sidebarButton.isOn = hidden
         sidebarButton.toolTip = hidden ? "Show sidebar (⌘B)" : "Hide sidebar (⌘B)"
-        if let selected, selected.repository.isGit {
+        if let selected, selected.repository.hasRepositories {
             branchButton.isHidden = false
             branchButton.show(
-                branch: selected.mainName,
+                branch: selected.branchSummary,
                 ahead: selected.ahead,
                 behind: selected.behind,
                 upstreamHint: UpstreamText.branchHint(
@@ -144,7 +144,7 @@ package final class TitleBarView: Surface {
         } else {
             branchButton.isHidden = true
         }
-        logButton.isHidden = !(selected?.repository.isGit ?? false)
+        logButton.isHidden = !(selected?.repository.hasRepositories ?? false)
         logButton.isOn = selected?.isGitLogOpen ?? false
         needsLayout = true
     }
@@ -513,7 +513,8 @@ package final class TitleBarView: Surface {
     // MARK: - Branch menu
 
     private func showBranchMenu() {
-        guard let project = model.selectedProject, let nsWindow = window else { return }
+        // The menu's git actions run in the root folder: one that is no repository has none to offer.
+        guard let project = model.selectedProject, project.repository.isGit, let nsWindow = window else { return }
         branchButton.isOn = true
         Task { [weak self] in
             let refs = await project.branchRefs()

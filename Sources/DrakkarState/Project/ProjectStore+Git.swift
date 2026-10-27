@@ -7,16 +7,25 @@ extension ProjectStore {
     private static let refreshDelay = Duration.milliseconds(400)
     static let watchLatency = Duration.milliseconds(300)
 
-    /// Checks whether the folder is a repository, then reads branches, worktrees and changes.
+    /// Checks whether the folder is a repository or holds repositories on its first level, then reads
+    /// branches, worktrees and changes; the repositories it holds get a member store each.
     func refreshRepository() async {
         let root = project.root
+        let added: [ProjectStore]
         do {
-            if try await services.git.repositoryRoot(containing: root) == nil {
-                repository = .plainFolder
+            let isGit = try await services.git.repositoryRoot(containing: root) != nil
+            // A member's own nested repositories are not projects: only the first level of the root is.
+            let nested = owner == nil ? await services.files.nestedRepositories(in: root) : []
+            let hasCommits = isGit ? try await services.git.hasCommits(in: root) : nil
+            // Re-check after await: a closed project makes no members.
+            guard !isClosed else { return }
+            repository = Self.repositoryState(of: project.root, hasCommits: hasCommits, nested: nested)
+            added = adoptMembers(nested)
+            if !isGit {
+                repositoryRetryDelay = nil
+                await loadMembers(added)
                 return
             }
-            let hasCommits = try await services.git.hasCommits(in: root)
-            repository = .git(hasCommits: hasCommits)
             // Agents put their worktrees in .claude/worktrees; keep those copies out of git status.
             if let exclude = try? await services.git.gitPath("info/exclude", in: root) {
                 try? await WorkspaceFiles.excludeClaudeWorktrees(excludeFile: exclude)
@@ -29,12 +38,13 @@ extension ProjectStore {
             // stays one, an unchecked folder offers no git init, and git is asked again.
             Self.log.error("Repository check failed: \(String(describing: error), privacy: .private)")
             // Re-check after await: a project closed meanwhile asks git no more.
-            guard !Task.isCancelled, app?.window(of: self) != nil else { return }
+            guard !Task.isCancelled, app?.isOpen(self) == true else { return }
             scheduleRepositoryRetry()
             return
         }
         repositoryRetryDelay = nil
         await refreshGit()
+        await loadMembers(added)
     }
 
     private func scheduleRepositoryRetry() {
@@ -61,7 +71,7 @@ extension ProjectStore {
         let inventory = await readInventory()
         do {
             try await refreshMainStatus(inventory: inventory)
-            guard case .git(true) = repository, let inventory else { return }
+            guard repository.rootHasCommits == true, let inventory else { return }
             // A list read before a workspace was created would drop it again, and its tab with it.
             // Creations still copying or setting up don't hold the list back: `adopt` leaves them out.
             // Overlapping refreshes may end in any order: one started earlier must not put its older
@@ -103,7 +113,7 @@ extension ProjectStore {
     ///
     /// No commit or ref moved, so their commit counts come from what was kept.
     func refreshUnwatchedCopies() async {
-        guard repository == .git(hasCommits: true) else { return }
+        guard repository.rootHasCommits == true else { return }
         let unwatched = (agentWorktrees.values.joined() + externalWorktrees).filter { $0.availability == .present }
         guard !unwatched.isEmpty else { return }
         await refreshCounts(of: unwatched)
@@ -118,7 +128,7 @@ extension ProjectStore {
     /// Reads again what `scope` covers: everything, or only the copies and the main checkout the
     /// changed paths touch.
     func refreshGit(_ scope: GitRefreshScope) async {
-        guard case .paths(let paths) = scope, repository == .git(hasCommits: true), let router = refreshRouter()
+        guard case .paths(let paths) = scope, repository.rootHasCommits == true, let router = refreshRouter()
         else {
             await refreshGit()
             return
@@ -166,7 +176,7 @@ extension ProjectStore {
         if upstream != self.upstream { self.upstream = upstream }
         uncommittedCount = status.changes.count
         trackedChangeCount = status.changes.filter { $0.kind != .untracked }.count
-        if case .git(false) = repository, status.head != nil { repository = .git(hasCommits: true) }
+        if repository.rootHasCommits == false, status.head != nil { repository = repository.withRootCommit }
         let mainStats = try await git.numstat(.workingTree, paths: [], in: root)
         main.update(additions: mainStats.additionsTotal, deletions: mainStats.deletionsTotal)
         do {
@@ -285,22 +295,37 @@ extension ProjectStore {
         path.hasSuffix("/\(WorkspaceConfig.relativePath)") || path.hasSuffix("/.worktreeinclude")
     }
 
+    /// Follows the project folder on disk; a member takes the events of its folder from its owner's stream
+    /// (``routeToMembers(_:)``) and counts no sessions, as no window shows it.
     func startWatching() {
-        guard watchTask == nil else { return }
+        guard !isWatching else { return }
+        isWatching = true
+        guard owner == nil else {
+            updateFolderWatches()
+            return
+        }
         let changes = services.fileWatcher.changes(under: project.root, latency: Self.watchLatency)
         watchTask = Task { [weak self] in
             for await events in changes {
                 guard let self else { return }
-                if self.repository == .plainFolder { continue }
-                if events.isEmpty || events.contains(where: { Self.isWorkspaceConfig($0.path) }) {
-                    self.workspaceConfigRevision += 1
-                    self.promoteSharedDatabaseStrips()
-                }
-                self.scheduleRefresh(for: events)
+                // A plain folder, and a folder of several that is no repository itself, have nothing more to read.
+                guard let own = self.routeToMembers(events), self.repository.isGit || self.repository == .unknown
+                else { continue }
+                self.takeEvents(own)
             }
         }
         updateFolderWatches()
         restartSessionCount()
+    }
+
+    /// Refreshes what a batch of events under the project folder can change; an empty batch stands for
+    /// events that were dropped.
+    func takeEvents(_ events: [FileEvent]) {
+        if events.isEmpty || events.contains(where: { Self.isWorkspaceConfig($0.path) }) {
+            workspaceConfigRevision += 1
+            promoteSharedDatabaseStrips()
+        }
+        scheduleRefresh(for: events)
     }
 
     /// Counts the interactive sessions of the root and every workspace, removed ones too, again after

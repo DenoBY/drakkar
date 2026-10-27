@@ -119,6 +119,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
     func render() {
         guard let project else { return }
         let isGit = project.repository.isGit
+        let hasRepositories = project.repository.hasRepositories
         let activeTab = project.activeTab
         var order: [Slot] = []
         shownElsewhere = []
@@ -167,12 +168,18 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             }
         }
 
-        noGit.isHidden = isGit || project.repository == .unknown
+        noGit.isHidden = hasRepositories || project.repository == .unknown
         if !noGit.isHidden {
             order.append(Slot(noGit, WorkspacesSidebarMetrics.noGitHeight, WorkspacesSidebarMetrics.sectionGap))
         }
 
-        renderWorkspaces(project, isGit: isGit, activeTab: activeTab, into: &order, tabRows: &shownTabRows)
+        renderWorkspaces(
+            project,
+            hasRepositories: hasRepositories,
+            activeTab: activeTab,
+            into: &order,
+            tabRows: &shownTabRows
+        )
         for (id, row) in tabRows where !shownTabRows.contains(id) {
             row.removeFromSuperview()
             tabRows[id] = nil
@@ -192,7 +199,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
 
     private func renderWorkspaces(
         _ project: ProjectStore,
-        isGit: Bool,
+        hasRepositories: Bool,
         activeTab: TabModel?,
         into order: inout [Slot],
         tabRows shownTabRows: inout Set<UUID>
@@ -200,8 +207,8 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         let views: [NSView] = [
             workspacesTitle, workspacesCount, noWorkspaces, newWorkspace, externalHeader,
         ]
-        views.forEach { $0.isHidden = !isGit }
-        guard isGit else {
+        views.forEach { $0.isHidden = !hasRepositories }
+        guard hasRepositories else {
             creatingRows.values.forEach { $0.removeFromSuperview() }
             creatingRows.removeAll()
             rows.values.forEach { $0.removeFromSuperview() }

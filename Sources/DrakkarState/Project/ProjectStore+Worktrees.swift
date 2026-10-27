@@ -817,7 +817,7 @@ extension ProjectStore {
     ///
     /// Each folder is watched once it exists; the refresh after the first workspace is made starts it.
     func updateFolderWatches() {
-        guard watchTask != nil else { return }
+        guard isWatching else { return }
         let wanted = watchedFolders()
         for (key, task) in folderWatchTasks where wanted[key] == nil {
             task.cancel()

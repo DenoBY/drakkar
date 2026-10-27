@@ -146,7 +146,7 @@ package final class ProjectView: FlippedView {
     }
 
     private func updateGitLog() {
-        let open = project.isGitLogOpen && project.repository.isGit
+        let open = project.isGitLogOpen && project.repository.hasRepositories
         if open, gitLog == nil {
             let slot = GitLogSlot(body: hooks.gitLogPanel?(project)) { [weak project] in project?.toggleGitLog() }
             addSubview(slot, positioned: .below, relativeTo: sidebar)

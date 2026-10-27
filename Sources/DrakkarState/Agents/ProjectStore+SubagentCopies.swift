@@ -379,7 +379,7 @@ extension AppStore {
             matches = { copy, marker in activity.agentID(of: marker, at: copy.path).map(ended.contains) ?? false }
         }
         var found = false
-        for project in projects {
+        for project in allStores {
             let copies = project.subagentCopies().filter { matches($0.copy, $0.marker) }.map(\.copy)
             found = found || !copies.isEmpty
             project.scheduleSubagentCopyChecks(of: copies)
@@ -409,7 +409,7 @@ extension AppStore {
             subagentActivity.endPane(pane.agentID, session: pane.sessionID)
         }
         if subagentActivity != before { subagentRuns += 1 }
-        for project in projects {
+        for project in allStores {
             project.scheduleSubagentCopyChecks(of: project.subagentCopies().map(\.copy))
         }
     }
@@ -429,7 +429,7 @@ extension AppStore {
     private func freeUnstartedCopies(after event: HookEvent) {
         // Most events end no turn: no need to walk the copies.
         guard event.backgroundAgents != nil, event.subagentID == nil else { return }
-        for project in projects {
+        for project in allStores {
             let unstarted = project.subagentCopies().compactMap { copy, marker in
                 subagentActivity.unstartedAgent(of: marker, endingTurn: event).map { (copy: copy, agent: $0) }
             }

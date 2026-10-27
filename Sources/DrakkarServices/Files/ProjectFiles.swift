@@ -260,7 +260,9 @@ package struct SystemProjectFiles: ProjectFiles {
         var folders: [String] = []
         for entry in entries {
             if entry.hasSuffix("/") {
-                if !holdsRepository(root.appending(path: entry, directoryHint: .isDirectory)) { folders.append(entry) }
+                if !NestedRepositories.holdsRepository(root.appending(path: entry, directoryHint: .isDirectory)) {
+                    folders.append(entry)
+                }
             } else if !NoisePaths.alwaysHidden.contains((entry as NSString).lastPathComponent) {
                 files.append(entry)
             }
@@ -298,12 +300,8 @@ package struct SystemProjectFiles: ProjectFiles {
     /// Whether the walk leaves `url` out: always-hidden names, and a folder with its own `.git`, which is
     /// a nested worktree or repository whoever made it.
     private static func isLeftOut(_ url: URL, isFolder: Bool) -> Bool {
-        NoisePaths.alwaysHidden.contains(url.lastPathComponent) || (isFolder && holdsRepository(url))
-    }
-
-    /// Whether `folder` has a `.git` entry, a directory (repository) or a file (linked worktree).
-    private static func holdsRepository(_ folder: URL) -> Bool {
-        FileManager.default.fileExists(atPath: folder.appending(path: ".git").path(percentEncoded: false))
+        NoisePaths.alwaysHidden.contains(url.lastPathComponent)
+            || (isFolder && NestedRepositories.holdsRepository(url))
     }
 
     @concurrent

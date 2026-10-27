@@ -215,7 +215,7 @@ extension AppStore {
 
     /// The trashed worktrees whose teardown failed, newest first, as the trash holds them now.
     private func readFailedTeardowns() async -> [TrashedWorktree] {
-        await trash.failedTeardowns(settings: settings, projects: projects.map(\.project.root))
+        await trash.failedTeardowns(settings: settings, projects: allStores.map(\.project.root))
     }
 
     /// Shows `notice` in place of the entry's earlier one.

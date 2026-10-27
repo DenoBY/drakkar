@@ -519,7 +519,7 @@ extension ReviewStore {
             member.busy.contains { if case .setup = $0 { true } else { false } }
         }
         for member in running {
-            for store in project?.app?.projects ?? [] {
+            for store in project?.app?.allStores ?? [] {
                 await store.stopSetup(at: member.path)
             }
         }

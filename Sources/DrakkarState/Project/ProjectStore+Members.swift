@@ -1,0 +1,128 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+
+/// The repositories of a folder of several: each has a hidden member store, which reads its git, while
+/// the folder's own store watches the disk for all of them.
+extension ProjectStore {
+    /// The state of a project folder from what was found in it.
+    ///
+    /// - Parameters:
+    ///   - root: The project folder.
+    ///   - hasCommits: Whether the folder's own repository has a commit; `nil` when the folder is none.
+    ///   - nested: The repositories on its first level.
+    /// - Returns: A folder of several when `nested` holds any, else a repository or a plain folder.
+    static func repositoryState(of root: URL, hasCommits: Bool?, nested: [URL]) -> RepositoryState {
+        guard !nested.isEmpty else { return hasCommits.map { .git(hasCommits: $0) } ?? .plainFolder }
+        let own = hasCommits == nil ? [] : [RootProject(name: root.lastPathComponent, path: root, isRoot: true)]
+        let projects = own + nested.map { RootProject(name: $0.lastPathComponent, path: $0, isRoot: false) }
+        return .multiRepo(MultiRepoRoot(projects: projects, rootHasCommits: hasCommits))
+    }
+
+    /// Makes a member store for each repository of `folders` that has none and closes the members of those
+    /// gone.
+    ///
+    /// - Returns: The new members, not loaded yet.
+    func adoptMembers(_ folders: [URL]) -> [ProjectStore] {
+        let existing = Dictionary(members.map { (PathKey.normalized($0.project.root), $0) }) { first, _ in first }
+        var added: [ProjectStore] = []
+        let wanted = folders.map { folder in
+            if let member = existing[PathKey.normalized(folder)] { return member }
+            let member = ProjectStore(project: Project(root: folder), services: services, app: app, owner: self)
+            added.append(member)
+            return member
+        }
+        for member in members where !wanted.contains(where: { $0 === member }) {
+            member.close()
+        }
+        if !wanted.elementsEqual(members, by: ===) { members = wanted }
+        return added
+    }
+
+    /// Reads the repositories of new members, side by side.
+    func loadMembers(_ added: [ProjectStore]) async {
+        guard !added.isEmpty else { return }
+        await withDiscardingTaskGroup { group in
+            for member in added {
+                group.addTask { await member.load() }
+            }
+        }
+    }
+
+    /// Hands each event inside a member's folder to that member and returns the others; a change on the
+    /// first level checks again which repositories the folder holds.
+    ///
+    /// - Returns: The events of the folder itself; `nil` when every one went to a member. An empty batch,
+    ///   which stands for dropped events, reaches every member and comes back.
+    func routeToMembers(_ events: [FileEvent]) -> [FileEvent]? {
+        if mayChangeProjects(events) { scheduleProjectsCheck() }
+        guard !members.isEmpty else { return events }
+        guard !events.isEmpty else {
+            for member in members { member.takeEvents([]) }
+            return events
+        }
+        let folders = members.map { (member: $0, spellings: WorktreeEventFilter.spellings(of: $0.project.root)) }
+        var own: [FileEvent] = []
+        var routed: [(member: ProjectStore, events: [FileEvent])] = []
+        for event in events {
+            let path = event.path.hasSuffix("/") ? event.path : event.path + "/"
+            if let folder = folders.first(where: { $0.spellings.contains(where: path.hasPrefix) }) {
+                if let index = routed.firstIndex(where: { $0.member === folder.member }) {
+                    routed[index].events.append(event)
+                } else {
+                    routed.append((folder.member, [event]))
+                }
+                continue
+            }
+            own.append(event)
+            // Dropped events above a member's folder: it reads everything again too.
+            guard event.flags.contains(.mustRescan) else { continue }
+            for folder in folders where folder.spellings.contains(where: { $0.hasPrefix(path) }) {
+                folder.member.takeEvents([])
+            }
+        }
+        for (member, events) in routed {
+            member.takeEvents(events)
+        }
+        return own.isEmpty ? nil : own
+    }
+
+    /// Whether `events` may add or remove a repository on the first level: a folder there, its `.git` or
+    /// `.gitmodules` changed, or events were dropped.
+    private func mayChangeProjects(_ events: [FileEvent]) -> Bool {
+        guard owner == nil else { return false }
+        if events.isEmpty || events.contains(where: { $0.flags.contains(.mustRescan) }) { return true }
+        let roots = WorktreeEventFilter.spellings(of: project.root)
+        return events.contains { event in
+            guard let root = roots.first(where: { event.path.hasPrefix($0) }) else { return false }
+            let parts = event.path.dropFirst(root.count).split(separator: "/")
+            switch parts.count {
+            case 1: return event.flags.contains(.isDirectory) || parts[0] == ".gitmodules"
+            case 2: return parts[1] == ".git"
+            default: return false
+            }
+        }
+    }
+
+    /// Checks soon which repositories the folder holds; bursts of calls make one check.
+    private func scheduleProjectsCheck() {
+        guard projectsCheck == nil else { return }
+        projectsCheck = Task { [weak self] in
+            try? await Task.sleep(for: Self.watchLatency)
+            guard let self, !Task.isCancelled else { return }
+            self.projectsCheck = nil
+            await self.checkProjects()
+        }
+    }
+
+    /// Reads the repository state again when the repositories on the first level are not those shown.
+    func checkProjects() async {
+        guard owner == nil, repository != .unknown else { return }
+        let nested = await services.files.nestedRepositories(in: project.root)
+        // Re-check after await: the project may have closed meanwhile.
+        guard !isClosed else { return }
+        let shown = repository.projects.filter { !$0.isRoot }.map { PathKey.normalized($0.path) }
+        guard nested.map(PathKey.normalized) != shown else { return }
+        await refreshRepository()
+    }
+}

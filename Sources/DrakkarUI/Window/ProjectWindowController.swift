@@ -282,7 +282,8 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     }
 
     private func showNewWorkspaceDialog(for project: ProjectStore, filledWith request: NewWorkspaceRequest? = nil) {
-        guard project.repository.isGit else { return }
+        // The form makes a workspace of one repository: a folder of several has none of that kind.
+        guard case .git = project.repository else { return }
         if case .git(hasCommits: false) = project.repository {
             Task { await project.newWorkspace(agent: .claude) }
             return
@@ -444,7 +445,12 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     ///
     /// In the Review mode it changes nothing: the review stays on its copy, file and line.
     @objc package func showReview(_ sender: Any?) {
-        guard let project, project.repository.isGit, project.mode != .review else { return }
+        guard let project, project.repository.hasRepositories, project.mode != .review else { return }
+        // A folder of several that is no repository itself has no copy of its own to point the review at.
+        guard project.repository.isGit else {
+            project.show(.review)
+            return
+        }
         hooks.review?(project, hooks.currentCopy(of: project))
     }
 
@@ -583,13 +589,8 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
 
     package func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         guard let project else { return false }
-        let git = project.repository.isGit
+        if let enabled = gitAction(menuItem.action, isEnabledIn: project.repository) { return enabled }
         switch menuItem.action {
-        case #selector(newWorkspace(_:)), #selector(newWorkspaceWithOptions(_:)), #selector(toggleGitLog(_:)),
-            #selector(showReview(_:)), #selector(commitChanges(_:)),
-            #selector(pushBranch(_:)),
-            #selector(updateProject(_:)), #selector(newBranch(_:)):
-            return git
         case #selector(closePane(_:)):
             // Files closes its own tabs with ⌘W; a hidden terminal pane must not close instead.
             return project.mode == .workspaces
@@ -610,6 +611,23 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
             return true
         default:
             return true
+        }
+    }
+
+    /// Whether a git item of the menu is on for a project in `repository`; `nil` for other items.
+    private func gitAction(_ action: Selector?, isEnabledIn repository: RepositoryState) -> Bool? {
+        switch action {
+        case #selector(newWorkspace(_:)), #selector(newWorkspaceWithOptions(_:)):
+            // The form makes a workspace of one repository: a folder of several has none of that kind.
+            if case .git = repository { return true }
+            return false
+        case #selector(toggleGitLog(_:)), #selector(showReview(_:)):
+            return repository.hasRepositories
+        case #selector(commitChanges(_:)), #selector(pushBranch(_:)), #selector(updateProject(_:)),
+            #selector(newBranch(_:)):
+            return repository.isGit
+        default:
+            return nil
         }
     }
 }
