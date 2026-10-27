@@ -161,12 +161,6 @@ package final class PushStore {
         outgoing.filter { selection.contains($0.hash) }
     }
 
-    /// The one selected commit, `nil` for all changes or several commits.
-    package var selectedHash: String? {
-        guard case .commits(let hashes) = selection, hashes.count == 1 else { return nil }
-        return hashes.first
-    }
-
     /// The files of the selection: everything that leaves, one commit's files, or the files of several added up
     /// as ``summed(_:)`` does; of several, those read so far.
     package var selectedFiles: [GitFileEntry] {

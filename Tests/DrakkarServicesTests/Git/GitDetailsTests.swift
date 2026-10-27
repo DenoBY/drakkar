@@ -40,21 +40,19 @@ struct GitDetailsTests {
         #expect(try await git.upstream(of: "lonely", in: repo.url) == nil)
     }
 
-    @Test("Unpushed counts: from the empty tree before any push, else from where they start, summed when several")
-    func unpushedNumstat() async throws {
+    @Test("Unpushed files: from the empty tree before any push, else from the pushed start that holds the others")
+    func unpushedChangedFilesStart() async throws {
         let origin = try await TempRepository(bare: true)
         let repo = try await TempRepository()
         try repo.write("a.txt", "a\n")
         _ = try await repo.commitAll("a")
         try repo.write("a.txt", "a\nb\n")
         _ = try await repo.commitAll("b")
-        let beforeAnyPush = try await git.unpushedNumstat(of: "HEAD", in: repo.url)
-        #expect(beforeAnyPush == [DiffStat(path: "a.txt", additions: 2, deletions: 0)])
+        let beforeAnyPush = try await git.unpushedChangedFiles(of: "HEAD", in: repo.url)
+        #expect(beforeAnyPush == [FileChange(path: "a.txt", kind: .added, additions: 2, deletions: 0)])
 
         _ = try await repo.git("remote", "add", "origin", origin.url.path(percentEncoded: false))
         _ = try await repo.git("push", "-q", "origin", "HEAD:refs/heads/main")
-        #expect(try await git.unpushedNumstat(of: "HEAD", in: repo.url).isEmpty)
-
         let start = try await repo.git("branch", "--show-current").trimmingCharacters(in: .whitespacesAndNewlines)
         _ = try await repo.git("switch", "-q", "-c", "other")
         try repo.write("other.txt", "other\n")
@@ -65,29 +63,8 @@ struct GitDetailsTests {
         _ = try await repo.commitAll("mine")
         _ = try await repo.git("merge", "-q", "--no-edit", "origin/other")
         // Two pushed starts, the first commit and origin/other, which holds it: other.txt is pushed already.
-        let merged = try await git.unpushedNumstat(of: "HEAD", in: repo.url)
-        #expect(merged == [DiffStat(path: "mine.txt", additions: 1, deletions: 0)])
-    }
-
-    @Test("Unpushed counts from starts none of which holds the others are summed, merges left out")
-    func unpushedNumstatIndependentStarts() async throws {
-        let origin = try await TempRepository(bare: true)
-        let repo = try await TempRepository()
-        try repo.write("a.txt", "a\n")
-        _ = try await repo.commitAll("a")
-        _ = try await repo.git("remote", "add", "origin", origin.url.path(percentEncoded: false))
-        _ = try await repo.git("push", "-q", "origin", "HEAD:refs/heads/main")
-        let start = try await repo.git("branch", "--show-current").trimmingCharacters(in: .whitespacesAndNewlines)
-        _ = try await repo.git("switch", "-q", "--orphan", "other")
-        try repo.write("other.txt", "other\n")
-        _ = try await repo.commitAll("other")
-        _ = try await repo.git("push", "-q", "origin", "other")
-        _ = try await repo.git("switch", "-q", start)
-        try repo.write("mine.txt", "mine\n")
-        _ = try await repo.commitAll("mine")
-        _ = try await repo.git("merge", "-q", "--no-edit", "--allow-unrelated-histories", "origin/other")
-        let summed = try await git.unpushedNumstat(of: "HEAD", in: repo.url)
-        #expect(summed == [DiffStat(path: "mine.txt", additions: 1, deletions: 0)])
+        let merged = try await git.unpushedChangedFiles(of: "HEAD", in: repo.url)
+        #expect(merged == [FileChange(path: "mine.txt", kind: .added, additions: 1, deletions: 0)])
     }
 
     @Test("Files of several commits in one read: the root one from nothing, a merge against its first parent")

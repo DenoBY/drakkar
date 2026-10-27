@@ -12,7 +12,6 @@ struct FakeDetails: GitDetails {
     func userName(in repository: URL) async throws -> String? { "me" }
     func trackedFiles(in repository: URL) async throws -> [String] { [] }
     func numstat(from base: String, to tip: String, in repository: URL) async throws -> [DiffStat] { [] }
-    func unpushedNumstat(of tip: String, in repository: URL) async throws -> [DiffStat] { [] }
     func unpushedChangedFiles(of tip: String, in repository: URL) async throws -> [FileChange]? { [] }
     func changedFiles(ofCommits commits: [String], in repository: URL) async throws -> [String: [FileChange]] {
         [:]

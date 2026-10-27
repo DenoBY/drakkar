@@ -212,7 +212,7 @@ package final class BranchTitle: FlippedView {
     private let summary = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let trailing = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
 
-    /// Creates the accessory; set its text with ``show(branch:arrow:target:summary:trailing:trailingSummary:)``.
+    /// Creates the accessory; set its text with ``show(branch:arrow:target:summary:trailing:)``.
     package init() {
         super.init(frame: .zero)
         chevron.isHidden = true
@@ -251,8 +251,7 @@ package final class BranchTitle: FlippedView {
         arrow: String? = nil,
         target: String? = nil,
         summary: NSAttributedString? = nil,
-        trailing: String? = nil,
-        trailingSummary: NSAttributedString? = nil
+        trailing: String? = nil
     ) {
         name.stringValue = branch
         if let arrow, let target {
@@ -263,11 +262,7 @@ package final class BranchTitle: FlippedView {
             self.target.stringValue = ""
         }
         self.summary.attributedStringValue = summary ?? NSAttributedString()
-        if let trailingSummary {
-            self.trailing.attributedStringValue = trailingSummary
-        } else {
-            self.trailing.stringValue = trailing ?? ""
-        }
+        self.trailing.stringValue = trailing ?? ""
         needsLayout = true
     }
 

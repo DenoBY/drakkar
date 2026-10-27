@@ -23,6 +23,14 @@ struct DialogSizingTests {
         #expect(DialogSizing.leadingPane(340, defaultWidth: 760, bodyWidth: 758) == 340)
     }
 
+    @Test("A dragged leading pane stays at its minimum or wider and leaves the other pane its minimum")
+    func draggedPane() {
+        #expect(DialogSizing.draggedPane(300.4, minimum: 240, trailingMinimum: 360, bodyWidth: 798) == 300)
+        #expect(DialogSizing.draggedPane(100, minimum: 240, trailingMinimum: 360, bodyWidth: 798) == 240)
+        #expect(DialogSizing.draggedPane(600, minimum: 240, trailingMinimum: 360, bodyWidth: 798) == 438)
+        #expect(DialogSizing.draggedPane(600, minimum: 240, trailingMinimum: 360, bodyWidth: 500) == 240)
+    }
+
     @Test("Commit gives the message a quarter of the extra height up to 180, the files and the diff the rest")
     func commitHeights() {
         let regular = CommitLayout(width: 918, spare: 0, isFirstCommit: false)

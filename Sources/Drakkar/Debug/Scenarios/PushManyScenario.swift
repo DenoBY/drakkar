@@ -275,8 +275,8 @@ enum PushManyScenario {
         )
     }
 
-    /// Fails unless the long `branch` is cut in the middle in the dialog's title, clear of the summary after
-    /// it, and in the title bar's branch widget, each with the whole name in its tooltip.
+    /// Fails unless the long `branch` is cut in the middle in the dialog's title, clear of the target after it,
+    /// and in the title bar's branch widget, each with the whole name in its tooltip.
     private static func requireBranchCut(
         _ branch: String,
         in dialog: DialogView,

@@ -23,15 +23,10 @@ package protocol GitDetails: Sendable {
     /// Returns line counts per file from the fork point of `base` and `tip` to `tip` (`base...tip`).
     func numstat(from base: String, to tip: String, in repository: URL) async throws -> [DiffStat]
 
-    /// Returns line counts per file of what the commits of `tip` that no remote-tracking branch has change
-    /// together, as a push of a branch without an upstream sends them.
-    ///
-    /// One diff from where those commits start, so a line added and removed again counts as nothing; when
-    /// they start from several commits, as after a merge of something pushed, each commit is added up.
-    func unpushedNumstat(of tip: String, in repository: URL) async throws -> [DiffStat]
-
-    /// Returns the files the commits of `tip` that no remote-tracking branch has change together, as one diff
-    /// from where those commits start, the way ``unpushedNumstat(of:in:)`` counts them.
+    /// Returns the files the commits of `tip` that no remote-tracking branch has change together, as a push of a
+    /// branch without an upstream sends them: one diff from where those commits start, so a line added and
+    /// removed again counts as nothing; after a merge of something pushed, from the pushed commit that holds the
+    /// other starts, without what the merge brought.
     ///
     /// `nil` when they start from several commits none of which holds the others: there is no one diff, and
     /// each commit's files are to be added up.
@@ -91,22 +86,6 @@ extension CLIGitClient: GitDetails {
         return GitParser.numstat(try await git(arguments, in: repository).stdoutText)
     }
 
-    package func unpushedNumstat(of tip: String, in repository: URL) async throws -> [DiffStat] {
-        switch try await unpushedStart(of: tip, in: repository) {
-        case .nothingUnpushed:
-            return []
-        case .commit(let start):
-            let arguments = ["diff"] + GitOutput.numstatArguments + [start, tip, "--"]
-            return GitParser.numstat(try await git(arguments, in: repository).stdoutText)
-        case .independent:
-            // `--format=` leaves only the counts, one commit after another; merges are left out, they bring what
-            // is pushed already.
-            let arguments =
-                ["log", "--format=", "--no-merges"] + GitOutput.numstatArguments + Self.unpushed(tip) + ["--"]
-            return Self.summedByPath(GitParser.numstat(try await git(arguments, in: repository).stdoutText))
-        }
-    }
-
     package func unpushedChangedFiles(of tip: String, in repository: URL) async throws -> [FileChange]? {
         switch try await unpushedStart(of: tip, in: repository) {
         case .nothingUnpushed:
@@ -156,23 +135,6 @@ extension CLIGitClient: GitDetails {
         guard tips.count <= 1 else { return .independent }
         if let first = tips.first { return .commit(first) }
         return .commit(try await emptyTree(in: repository))
-    }
-
-    /// One entry per path with the counts of all of `stats` for it; a binary file in any of them stays binary.
-    static func summedByPath(_ stats: [DiffStat]) -> [DiffStat] {
-        var order: [String] = []
-        var byPath: [String: DiffStat] = [:]
-        for stat in stats {
-            guard var sum = byPath[stat.path] else {
-                order.append(stat.path)
-                byPath[stat.path] = stat
-                continue
-            }
-            sum.additions = stat.additions.flatMap { added in sum.additions.map { $0 + added } }
-            sum.deletions = stat.deletions.flatMap { removed in sum.deletions.map { $0 + removed } }
-            byPath[stat.path] = sum
-        }
-        return order.compactMap { byPath[$0] }
     }
 
     package func upstream(of branch: String, in repository: URL) async throws -> UpstreamRef? {
