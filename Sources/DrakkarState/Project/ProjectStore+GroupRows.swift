@@ -44,9 +44,16 @@ package struct GroupRow: Sendable, Hashable {
     package var deletions: Int
     /// The projects with commits on the workspace's branch, which Merge and PR take.
     package var withCommits: Int
+    /// The projects with lines changed or uncommitted files.
+    package var changed: Int
 
     /// The row's labels of ``names``.
     package var projects: GroupRowProjects { GroupRowProjects(names) }
+
+    /// How many projects the row's Merge and Push and create PRs name, as ``GroupFinishCount`` counts them.
+    package var finishCount: Int {
+        GroupFinishCount.of(withCommits: withCommits, changed: changed, all: names.count)
+    }
 }
 
 /// A project of the folder that a workspace lacks, as Add project › offers it: `infra  from main`.
@@ -81,6 +88,7 @@ extension ProjectStore {
         var additions = 0
         var deletions = 0
         var withCommits = 0
+        var changed = 0
         for member in group.members {
             let key = PathKey.normalized(member.project)
             if key != rootKey { names.append(member.project.standardizedFileURL.lastPathComponent) }
@@ -92,12 +100,14 @@ extension ProjectStore {
             additions += model.additions
             deletions += model.deletions
             if (model.commitsAhead ?? 0) > 0 { withCommits += 1 }
+            if model.additions + model.deletions > 0 || (model.uncommittedCount ?? 0) > 0 { changed += 1 }
         }
         return GroupRow(
             names: names,
             additions: additions,
             deletions: deletions,
-            withCommits: withCommits
+            withCommits: withCommits,
+            changed: changed
         )
     }
 

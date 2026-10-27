@@ -6,7 +6,7 @@ import DrakkarState
 /// project, then what goes where.
 @MainActor
 private enum GroupRows {
-    /// `api   2 commits   feature/login → main`, a row per project.
+    /// `▢ api   2 commits      feature/login → main`, a row per project.
     static func box(_ projects: [GroupFinishProject], detail: (GroupFinishProject) -> [BoxRow.Part]) -> DialogBox {
         let box = DialogBox(
             padding: NSEdgeInsets(
@@ -17,14 +17,19 @@ private enum GroupRows {
             )
         )
         let rows = projects.map { project -> (NSView, CGFloat) in
+            let folder = IconView(.folder, size: ReviewMetrics.dialogIcon, color: Theme.Color.textMuted)
             let name = TextLabel(project.name, font: Typography.row, color: Theme.Color.textPrimary)
-            return (BoxRow([.init(view: name)] + detail(project)), ReviewMetrics.commitRow)
+            let head: [BoxRow.Part] = [
+                .init(view: folder, width: ReviewMetrics.dialogIcon),
+                .init(view: name, gapBefore: DesignTokens.Space.s10),
+            ]
+            return (BoxRow(head + detail(project)), ReviewMetrics.commitRow)
         }
         box.set(rows)
         return box
     }
 
-    /// A muted mono part of a row, `feature/login → main`.
+    /// A muted mono part of a row, `2 commits`.
     static func mono(_ text: String, stretches: Bool = false) -> BoxRow.Part {
         .init(
             view: TextLabel(text, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted),
@@ -33,12 +38,31 @@ private enum GroupRows {
         )
     }
 
+    /// Where the project goes, at the row's right end: `feature/login → main`.
+    static func route(_ text: String) -> BoxRow.Part {
+        let label = TextLabel(text, style: DesignTokens.Text.monoSmall, color: Theme.Color.textBody)
+        label.alignment = .right
+        return .init(view: label, stretches: true, gapBefore: DesignTokens.Space.s10)
+    }
+
     /// `docs has no commits and is left out.`, empty without such projects.
     static func leftOut(_ names: [String]) -> String {
         guard !names.isEmpty else { return "" }
         let list = names.joined(separator: ", ")
         return names.count == 1
             ? " \(list) has no commits and is left out." : " \(list) have no commits and are left out."
+    }
+}
+
+/// The titles of Merge and Push and create PRs of a workspace of several repositories, for the count
+/// ``GroupFinishCount`` gives: `Merge 2 projects…`, `Push and create 2 PRs…`.
+enum GroupFinishTitle {
+    static func merge(_ count: Int) -> String {
+        "Merge " + ReviewNaming.plural(count, "project", "projects") + "…"
+    }
+
+    static func pullRequests(_ count: Int) -> String {
+        count > 1 ? "Push and create \(count) PRs…" : "Push and create PR…"
     }
 }
 
@@ -62,7 +86,7 @@ final class GroupMergeDialog {
         let box = GroupRows.box(facts.projects) { project in
             [
                 GroupRows.mono(ReviewNaming.plural(project.commits.count, "commit", "commits")),
-                GroupRows.mono("\(project.branch) → \(project.into.branch)", stretches: true),
+                GroupRows.route("\(project.branch) → \(project.into.branch)"),
             ]
         }
         let note =
@@ -143,8 +167,8 @@ final class GroupPullRequestDialog {
         let label = TextLabel("Title", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
         let box = GroupRows.box(facts.projects) { project in
             [
-                GroupRows.mono(facts.repositories[project.name] ?? project.name, stretches: true),
-                GroupRows.mono("→ \(project.into.branch)"),
+                GroupRows.mono(facts.repositories[project.name] ?? project.name),
+                GroupRows.route("→ \(project.into.branch)"),
             ]
         }
         let note = DialogParts.note(

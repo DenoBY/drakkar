@@ -366,9 +366,15 @@ final class ReviewView: FlippedView, DiffViewDelegate {
     private func updateEmptyState(target: WorkspaceModel, isEmpty: Bool) {
         let name = store.name(of: target)
         let base = store.compareBase ?? (store.showsProjects ? "its bases" : store.mainBranch)
+        // Each project of a workspace of several went into its own branch: `main and develop`.
+        var branches: [String] = []
+        for slice in store.projects where !branches.contains(slice.mergeBranch) { branches.append(slice.mergeBranch) }
+        let into =
+            store.isGroup(target) && !branches.isEmpty
+            ? branches.joined(separator: " and ") : store.mergeTarget(of: target).name
         let reason =
             target.isMerged && !target.isMain
-            ? "Everything in \(name) is in \(store.mergeTarget(of: target).name) now."
+            ? "Everything in \(name) is in \(into) now."
             : (store.comparison == .sinceBase
                 ? "\(name) has no changes against \(base)."
                 : "\(name) has no uncommitted changes.")
@@ -1066,6 +1072,14 @@ private final class ReviewHeader: Surface {
         status.label.color =
             agentStatus == .needsYou && !target.isMain ? Theme.Color.statusWaiting : Theme.Color.textBody
         showLink(of: target, project: project)
+        if store.isGroup(target), store.shownGroupConflict(of: target) != nil {
+            // Until the conflict is resolved, the stopped merge outweighs the agent's word.
+            dot.style = .error
+            dot.isHidden = false
+            dot.showsHalo = false
+            status.label.stringValue = "merge stopped"
+            status.label.color = Theme.Color.statusError
+        }
         status.needsDisplay = true
         if store.showsProjects {
             // One chip for the projects' pull requests, `api#41 · web#17`; each part opens its own.
@@ -1336,7 +1350,7 @@ private final class ReviewFooter: Surface {
     /// Resolve myself and Ask claude to resolve, after the merge of a workspace of several repositories
     /// stopped on a conflict in one of its projects.
     let resolveMine = ChromeButton("Resolve myself", style: .secondary)
-    let askClaude = ChromeButton("Ask ✻ claude to resolve", style: .secondary)
+    let askClaude = ChromeButton("Ask ✻ claude to resolve", style: .primary)
     /// Copy and Clear when the footer is too narrow for them.
     let more = ChromeButton(icon: .more, style: .secondary)
     private let notesLabel = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textBody)
@@ -1345,6 +1359,8 @@ private final class ReviewFooter: Surface {
     /// Beside a grey Merge while a merge or rebase stopped in the workspace: `Finish or abort the merge of main
     /// first`.
     private let stoppedLabel = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
+    /// Before the line of a merge of a workspace of several repositories that stopped on a conflict.
+    private let stoppedDot = StatusDotView(.error, diameter: Metrics.dotMedium)
     private enum Kind { case workspace, merged, main, copy, conflict }
     private var kind = Kind.workspace
     /// Send's whole title; a narrow footer shows `Send` with it in the tooltip.
@@ -1370,14 +1386,14 @@ private final class ReviewFooter: Surface {
         dividers = [.top]
         clear.textColor = Theme.Color.textMuted
         delete.textColor = Theme.Color.textMuted
-        for button in [copy, copyMain, deleteMerged, openTerminal, more, resolveMine, askClaude] {
+        for button in [copy, copyMain, deleteMerged, openTerminal, more, resolveMine] {
             button.textColor = Theme.Color.textPrimary
         }
         more.setAccessibilityLabel("More note actions")
         split.more.toolTip = "Merge, push or create a PR"
         [
             notesLabel, send, copy, clear, delete, openTerminal, split, copyMain, more, mergedDot, mergedLabel,
-            deleteMerged, stoppedLabel, resolveMine, askClaude,
+            deleteMerged, stoppedLabel, stoppedDot, resolveMine, askClaude,
         ]
         .forEach(addSubview)
     }
@@ -1393,6 +1409,8 @@ private final class ReviewFooter: Surface {
         split.isHidden = kind != .workspace
         resolveMine.isHidden = kind != .conflict
         askClaude.isHidden = kind != .conflict
+        stoppedDot.isHidden = kind != .conflict
+        stoppedLabel.color = kind == .conflict ? Theme.Color.textBody : Theme.Color.textMuted
         resolveMine.isEnabled = !store.isRunning
         askClaude.isEnabled = !store.isRunning
         openTerminal.isHidden = kind != .copy
@@ -1442,7 +1460,7 @@ private final class ReviewFooter: Surface {
         if store.targetProjects.count == 1 {
             split.main.title = "Merge into \(store.projects.first?.mergeBranch ?? store.mainBranch)…"
         } else {
-            split.main.title = "Merge \(slices.isEmpty ? store.targetProjects.count : slices.count) projects…"
+            split.main.title = GroupFinishTitle.merge(store.groupFinishCount)
             split.main.toolTip =
                 split.main.toolTip
                 ?? slices.map { "Merge \($0.facts.branch ?? "") into \($0.mergeBranch) in \($0.project.name)" }
@@ -1451,11 +1469,8 @@ private final class ReviewFooter: Surface {
         if let summary = store.groupMergedSummary(of: target) {
             mergedLabel.stringValue = "merged · \(summary)"
         }
-        guard kind == .conflict, let conflict = store.groupConflict(of: target) else { return }
-        let files = conflict.files.map { (conflict.project.map { $0 + "/" } ?? "") + $0.path }
-        var text = "Merge stopped: conflict in " + files.joined(separator: ", ")
-        if !conflict.putBack.isEmpty { text += " · " + conflict.putBack.joined(separator: ", ") + " put back" }
-        stoppedLabel.stringValue = text
+        guard kind == .conflict, let conflict = store.shownGroupConflict(of: target) else { return }
+        stoppedLabel.stringValue = conflict.stoppedNote
         stoppedLabel.isHidden = false
     }
 
@@ -1467,7 +1482,7 @@ private final class ReviewFooter: Surface {
         if !store.canMerge(target) { return .copy }
         guard store.isGroup(target) else { return store.isTargetMerged ? .merged : .workspace }
         if store.groupMergedSummary(of: target) != nil { return .merged }
-        if store.groupConflict(of: target) != nil, store.groupMergeBlock(of: target) == nil { return .conflict }
+        if store.shownGroupConflict(of: target) != nil { return .conflict }
         return .workspace
     }
 
@@ -1531,10 +1546,13 @@ private final class ReviewFooter: Surface {
             trailing(askClaude)
             trailing(resolveMine)
             let full = width(of: stoppedLabel)
-            let shown = min(full, max(0, right - x))
+            let dotWidth = Metrics.dotMedium + DesignTokens.Space.s6
+            let shown = min(full, max(0, right - x - dotWidth))
             right -= shown
             place(stoppedLabel, x: right, height: bounds.height, width: shown)
             stoppedLabel.toolTip = shown < full ? stoppedLabel.stringValue : nil
+            right -= dotWidth
+            place(stoppedDot, x: right, height: bounds.height, width: Metrics.dotMedium)
             right -= gap
             layoutNotes()
         case .workspace, .copy:

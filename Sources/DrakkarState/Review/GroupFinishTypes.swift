@@ -214,3 +214,25 @@ extension GroupProjectEnd {
         }
     }
 }
+
+extension ConflictFacts {
+    /// The footer's line after the merge of a workspace of several repositories stopped here: `Merge stopped:
+    /// conflict in web/README.md · api not merged`, naming what became of the other projects.
+    package var stoppedNote: String {
+        let prefix = project.map { $0 + "/" } ?? ""
+        var parts = ["Merge stopped: conflict in " + files.map { prefix + $0.path }.joined(separator: ", ")]
+        if !putBack.isEmpty { parts.append(putBack.joined(separator: ", ") + " put back") }
+        if !notMerged.isEmpty { parts.append(notMerged.joined(separator: ", ") + " not merged") }
+        return parts.joined(separator: " · ")
+    }
+}
+
+/// How many projects Merge and Push and create PRs of a workspace of several repositories name: those with
+/// commits, as they are the ones that go; before any, those with changes, which a Commit gives commits;
+/// before those, every project.
+package enum GroupFinishCount {
+    /// The count for a workspace of `all` projects.
+    package static func of(withCommits: Int, changed: Int, all: Int) -> Int {
+        withCommits > 0 ? withCommits : changed > 0 ? changed : all
+    }
+}

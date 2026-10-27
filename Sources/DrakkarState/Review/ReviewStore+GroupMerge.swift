@@ -84,6 +84,16 @@ extension ReviewStore {
         projects.filter { !$0.facts.commits.isEmpty }
     }
 
+    /// How many projects Merge and Push and create PRs of the reviewed workspace of several repositories
+    /// name, as ``GroupFinishCount`` counts them.
+    package var groupFinishCount: Int {
+        GroupFinishCount.of(
+            withCommits: projectsWithCommits.count,
+            changed: projects.filter { !$0.facts.status.changes.isEmpty }.count,
+            all: targetProjects.count
+        )
+    }
+
     /// What the last Merge of the workspace `workspace` of several repositories put in, a line per project:
     /// `api → main`; `nil` when it was not merged here or has commits again.
     package func groupMergedSummary(of workspace: WorkspaceModel) -> String? {
@@ -569,6 +579,7 @@ extension ReviewStore {
             shown.project = member.name
             shown.group = workspace
             shown.putBack = result.projects.filter { $0.state == .putBack }.map(\.project)
+            shown.notMerged = result.projects.filter { $0.state == .notReached }.map(\.project)
             groupConflicts[key] = shown
             if caller == nil { show(.conflict(shown)) }
             if result.projects.contains(where: { if case .kept = $0.state { true } else { false } }) {
@@ -660,6 +671,12 @@ extension ReviewStore {
     /// nothing merged since; the footer names its project.
     package func groupConflict(of workspace: WorkspaceModel) -> ConflictFacts? {
         groupConflicts[Self.key(workspace)]
+    }
+
+    /// The conflict Review shows for the workspace `workspace` of several repositories: the last Merge's,
+    /// while no merge or rebase stopped in one of its projects since and it still has commits to merge.
+    package func shownGroupConflict(of workspace: WorkspaceModel) -> ConflictFacts? {
+        groupMergeBlock(of: workspace) == nil ? groupConflict(of: workspace) : nil
     }
 
     /// Shows "Can't merge cleanly" again for the conflict the footer names.

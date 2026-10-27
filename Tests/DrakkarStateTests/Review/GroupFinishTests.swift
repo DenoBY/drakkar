@@ -114,7 +114,14 @@ struct GroupFinishTests {
         #expect(conflict.project == "web")
         #expect(conflict.files.map(\.path) == ["shared.txt"])
         #expect(conflict.putBack.isEmpty)
+        #expect(conflict.notMerged == ["api"])
+        #expect(conflict.stoppedNote == "Merge stopped: conflict in web/shared.txt · api not merged")
+        var later = conflict
+        later.putBack = ["api"]
+        later.notMerged = ["infra"]
+        #expect(later.stoppedNote == "Merge stopped: conflict in web/shared.txt · api put back · infra not merged")
         #expect(setup.review.groupConflict(of: setup.model)?.project == "web")
+        #expect(setup.review.shownGroupConflict(of: setup.model)?.project == "web")
 
         // Resolve myself goes on in web's own review, in its worktree.
         await setup.review.resolveMyself()

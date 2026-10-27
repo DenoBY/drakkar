@@ -863,13 +863,9 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         let group = project.groupRow(of: workspace)
         // The root's full setup is its window's: a workspace of several repositories never runs it.
         let fullSetup = group == nil ? Self.fullSetupItems(for: path, in: project) : []
-        // Merge and PR take the projects with commits; before any, every project of the workspace.
-        let projectCount = group.map {
-            $0.withCommits > 0 ? $0.withCommits : $0.projects.shown.count + $0.projects.more
-        }
-        let isSeveral = (projectCount ?? 1) > 1
-        let mergeTitle = isSeveral ? "Merge \(projectCount ?? 0) projects…" : "Merge into \(mergeInto)…"
-        let pullRequestTitle = isSeveral ? "Push and create \(projectCount ?? 0) PRs…" : "Push and create PR…"
+        let several = group.flatMap { $0.names.count > 1 ? $0 : nil }
+        let mergeTitle = several.map { GroupFinishTitle.merge($0.finishCount) } ?? "Merge into \(mergeInto)…"
+        let pullRequestTitle = GroupFinishTitle.pullRequests(several?.finishCount ?? 1)
         let addProject: [MenuEntry] = group == nil ? [] : [.divider, .item(addProjectItem(to: workspace, in: project))]
         let entries: [MenuEntry] =
             stopSetup + [

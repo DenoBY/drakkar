@@ -591,6 +591,8 @@ package struct ConflictFacts {
     package var group: WorkspaceModel?
     /// The projects of that workspace merged before this one stopped and put back since: `api`.
     package var putBack: [String] = []
+    /// The projects of that workspace with commits the merge never reached: `api`.
+    package var notMerged: [String] = []
 }
 
 /// The agent-file edits a Delete loses with one worktree, not carried to its base: git holds none of

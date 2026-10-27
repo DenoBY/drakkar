@@ -74,6 +74,32 @@ struct MultiRepoReviewTests {
         )
     }
 
+    @Test("Merge and PR count the projects with commits; before any, those with changes; before those, all")
+    func finishCount() async throws {
+        let (disk, root) = try await plainRoot(["api", "web", "docs"])
+        let model = try await workspace(disk, root, ["api", "web", "docs"])
+        let review = disk.center.store(for: root)
+        review.review(model)
+        #expect(await eventuallyOnDisk { !review.isLoading && review.projects.count == 3 })
+        #expect(review.groupFinishCount == 3)
+        #expect(root.groupRow(of: model)?.finishCount == 3)
+
+        try disk.write("shared.txt", "api\n", in: model.path.appending(path: "api"))
+        try disk.write("shared.txt", "web\n", in: model.path.appending(path: "web"))
+        for member in root.members { await member.refreshGit() }
+        review.review(model)
+        #expect(await loaded(review, files: 2))
+        #expect(review.groupFinishCount == 2)
+        #expect(root.groupRow(of: model)?.finishCount == 2)
+
+        _ = try await disk.commitAll("Change api", in: model.path.appending(path: "api"))
+        for member in root.members { await member.refreshGit() }
+        review.review(model)
+        #expect(await eventuallyOnDisk { !review.isLoading && review.projectsWithCommits.count == 1 })
+        #expect(review.groupFinishCount == 1)
+        #expect(root.groupRow(of: model)?.finishCount == 1)
+    }
+
     @Test("Rollback and Add to git act on the file's own project")
     func actionsByProject() async throws {
         let (disk, root) = try await plainRoot(["api", "web"])

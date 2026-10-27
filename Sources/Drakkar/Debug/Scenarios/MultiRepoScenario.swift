@@ -398,6 +398,8 @@ enum MultiRepoScenario {
             )
             _ = try s.ui.changedFileRow("api/README.md", in: window)
             _ = try s.ui.changedFileRow("web/README.md", in: window)
+            // Before any commit Merge counts the projects with changes: infra has none.
+            _ = try s.ui.button("Merge 2 projects…", in: window)
         }
         await s.shot("review", of: window)
     }
@@ -447,12 +449,13 @@ enum MultiRepoScenario {
             try ScenarioCheckFailure.requireEqual(subject, start("infra"), "infra's last commit")
             try s.check(notice, "the notice “Committed in 2 projects”", got: "none seen")
             // Review reads the commits: nothing uncommitted is left, Merge takes the two projects.
-            _ = try s.ui.button("Merge 2 projects…", in: window)
+            let merge = try s.ui.button("Merge 2 projects…", in: window)
+            try s.check(merge.isEnabled, "Merge 2 projects… enabled", got: "disabled")
         }
     }
 
     /// web's main changed README.md too: Merge 2 projects… stops on the conflict in web before touching any
-    /// project, the dialog and the footer name web.
+    /// project, the dialog and the footer name web, the header reads merge stopped.
     private static func mergeConflict(
         root: URL,
         workspace: WorkspaceModel,
@@ -506,14 +509,16 @@ enum MultiRepoScenario {
             try s.user.press(try s.ui.button("Cancel", in: window, inside: dialog))
         } expect: {
             try s.check(s.ui.dialog("Can’t merge cleanly", in: window) == nil, "the dialog closed", got: "open")
-            _ = try s.ui.label("Merge stopped: conflict in web/README.md", in: window)
+            _ = try s.ui.label("Merge stopped: conflict in web/README.md · api not merged", in: window)
+            _ = try s.ui.label("merge stopped", in: window)
             _ = try s.ui.button("Resolve myself", in: window)
+            _ = try s.ui.button("Ask ✻ claude to resolve", in: window)
         }
         await s.shot("merge-stopped", of: window)
     }
 
     /// web's main drops its change: Merge 2 projects… from the row's menu merges api and web, each into its
-    /// own main; infra, without commits, stays out.
+    /// own main; infra, without commits, stays out; Review's footer then says where each went.
     private static func merge(
         root: URL,
         project: ProjectStore,
@@ -575,6 +580,15 @@ enum MultiRepoScenario {
             )
         }
         await s.shot("merged", of: window)
+
+        try await s.step("Press ⌘3 (Review)") {
+            try s.user.press("3", .command, in: window)
+        } expect: {
+            _ = try s.ui.label("merged · api → main, web → main", in: window)
+            _ = try s.ui.label("Everything in \(workspace.name) is in main now.", in: window)
+            _ = try s.ui.button("Delete workspace…", in: window)
+        }
+        await s.shot("merged-review", of: window)
     }
 
     /// ⌘9 reads every project's commits; Project › infra keeps infra's.

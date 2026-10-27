@@ -215,19 +215,16 @@ package final class ReviewCoordinator {
     /// Merge N projects… / Push branch / Push and create N PRs… of a workspace of several repositories.
     private func showGroupEndMenu(store: ReviewStore, workspace: WorkspaceModel, anchor: NSView, in window: NSWindow) {
         let ahead = store.target === workspace ? store.projectsWithCommits : []
-        let count = ahead.count
+        let count = store.groupFinishCount
         let single = store.targetProjects.count == 1
         let mergeTitle =
-            single ? "Merge into \(ahead.first?.mergeBranch ?? store.mainBranch)…" : "Merge \(max(count, 1)) projects…"
+            single ? "Merge into \(ahead.first?.mergeBranch ?? store.mainBranch)…" : GroupFinishTitle.merge(count)
         var merge = MenuItem(mergeTitle, icon: .merge) { Task { await store.beginGroupMerge(workspace) } }
         merge.note =
             ahead.isEmpty ? "local" : ahead.map { "\($0.project.name) → \($0.mergeBranch)" }.joined(separator: " · ")
         var push = MenuItem("Push branch", icon: .push) { Task { await store.pushGroup(workspace) } }
         push.note = ahead.isEmpty ? "origin" : "in " + ahead.map(\.project.name).joined(separator: ", ")
-        var pullRequest = MenuItem(
-            count > 1 ? "Push and create \(count) PRs…" : "Push and create PR…",
-            icon: .pullRequest
-        ) {
+        var pullRequest = MenuItem(GroupFinishTitle.pullRequests(single ? 1 : count), icon: .pullRequest) {
             Task { await store.beginGroupPullRequests(workspace) }
         }
         pullRequest.note = "GitHub"
