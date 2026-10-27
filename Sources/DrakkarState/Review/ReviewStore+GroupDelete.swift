@@ -180,17 +180,24 @@ extension ReviewStore {
         var kept: [WorkspaceGroup.Member] = []
         var firstProblem: ReviewNotice?
         for (removal, steps) in zip(facts.members, plans) {
-            let result = await removeGroupMember(removal, steps: steps, of: group, app: app, batch: batch)
+            let result = await removeGroupMember(removal, steps: steps, choice: choice, of: group, batch: batch)
             app.trash.keep(result.trashed, batch: batch, group: group)
             notice = nil
-            let gone = report(result, name: "\(workspace.name) in \(removal.repository)", undo: nil)
+            let gone = report(
+                result,
+                name: "\(workspace.name) in \(removal.repository)",
+                target: removal.base,
+                undo: nil
+            )
             if !gone, let member = group.member(of: removal.projectRoot) { kept.append(member) }
             if case .failure = notice { firstProblem = firstProblem ?? notice }
         }
         notice = nil
         let rootPlan = facts.root == nil ? nil : plans.last
         var folderStays = !kept.isEmpty
-        if !folderStays { folderStays = await removeGroupFolder(facts, plan: rootPlan, app: app, batch: batch) }
+        if !folderStays {
+            folderStays = await removeGroupFolder(facts, plan: rootPlan, choice: choice, app: app, batch: batch)
+        }
         if folderStays {
             keepWhatStayed(of: facts, kept: kept, app: app)
         } else {
@@ -241,6 +248,7 @@ extension ReviewStore {
     private func removeGroupFolder(
         _ facts: GroupDeleteFacts,
         plan: [RemovalStep]?,
+        choice: RemovalChoice,
         app: AppStore,
         batch: UUID
     ) async -> Bool {
@@ -274,9 +282,9 @@ extension ReviewStore {
                 return true
             }
         }
-        let result = await removeGroupMember(root, steps: plan, of: group, app: app, batch: batch)
+        let result = await removeGroupMember(root, steps: plan, choice: choice, of: group, batch: batch)
         app.trash.keep(result.trashed, batch: batch, group: group)
-        let gone = report(result, name: facts.workspace.name, undo: nil)
+        let gone = report(result, name: facts.workspace.name, target: root.base, undo: nil)
         if !gone { await linkRootFilesAgain(of: group) }
         return !gone
     }
@@ -297,18 +305,22 @@ extension ReviewStore {
     }
 
     /// Runs the plan of one project's worktree, in the store that reads its repository.
+    ///
+    /// A branch `choice` deletes with `-D` only because its tip was verified in its base goes at the purge only
+    /// while that base still holds it.
     private func removeGroupMember(
         _ removal: ProjectRemoval,
         steps: [RemovalStep],
+        choice: RemovalChoice,
         of group: WorkspaceGroup,
-        app: AppStore,
         batch: UUID
     ) async -> RemovalResult {
-        guard let project else { return RemovalResult(skipped: steps) }
+        guard let project, let app = project.app else { return RemovalResult(skipped: steps) }
         await stopLeftBehind(in: removal.snapshot)
         // The folder is `<location>/<root key>/<name>`: the trash goes in the location, as every workspace's.
         let location = group.folder.deletingLastPathComponent().deletingLastPathComponent()
-        let trash = TrashRequest(root: location, batch: batch)
+        let verifiedIn = removal.snapshot.forcesVerifiedTip(choice) ? removal.base : nil
+        let trash = TrashRequest(root: location, batch: batch, mergedInto: verifiedIn)
         let preferences = app.preferences(for: removal.projectRoot)
         guard let store = groupStore(at: removal.projectRoot) else {
             return await project.services.worktrees.remove(
@@ -351,6 +363,13 @@ extension ReviewStore {
         // A root that is a repository has its window's teardown, which never runs for a workspace.
         if PathKey.normalized(member.project) == PathKey.normalized(group.root) { snapshot.teardown = nil }
         guard let removed = snapshot.targetMember else { return nil }
+        // `branch -d` checks the main checkout's branch: a project wholly merged into a base the main checkout
+        // is not on goes with `-D` at the tip that base holds, as a workspace's branch does.
+        if let store = groupStore(at: member.project), let main = store.main.branch, member.base != main,
+            removed.mergedIntoBase, removed.uniqueCommits == 0, let branch = removed.branch
+        {
+            snapshot.squashedAtTip = try await store.services.git.commitCount("\(main)..\(branch)", in: member.project) > 0
+        }
         let folder = PathKey.normalized(group.folder)
         let tabs = project.tabs.filter { PathKey.normalized($0.workspacePath) == folder && $0.retirement == nil }
         return ProjectRemoval(

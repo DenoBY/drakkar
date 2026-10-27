@@ -178,6 +178,63 @@ struct ReviewFinishIntoBaseTests {
         #expect(!disk.exists(holder.path.appending(path: "login.txt")))
     }
 
+    @Test("Delete of a workspace merged into its base checked out nowhere: merged, its branch goes at the purge")
+    func deleteMergedIntoBase() async throws {
+        let setup = try await setup()
+        let disk = setup.disk
+        await setup.review.beginMerge(setup.workspace)
+        await setup.review.runMerge(.mergeCommit, deleteAfter: false)
+        #expect(setup.workspace.isMerged)
+
+        await setup.review.beginDelete(setup.workspace)
+        let facts = try setup.review.deleteDialog()
+        #expect(facts.target == "develop")
+        #expect(facts.unmergedCommits == 0)
+        #expect(facts.removed.mergedIntoBase)
+        await setup.review.runDelete(choice: facts.defaultChoice)
+
+        guard case .deleted(let title, let detail, _, _, _) = setup.review.notice else {
+            Issue.record("expected a deleted notice, got \(String(describing: setup.review.notice))")
+            return
+        }
+        #expect(title == "\(setup.workspace.name) deleted")
+        #expect(!detail.contains("not merged"))
+        let trash = disk.workspacesRoot.appending(path: TrashedWorktree.rootTrashFolder, directoryHint: .isDirectory)
+        let record = try #require(WorktreeTrash.records(in: trash).first)
+        // `branch -d` in the main checkout, on main, would refuse it: it goes at the tip develop holds.
+        #expect(record.deleteBranch == .force)
+        #expect(record.mergedInto == "develop")
+        await disk.app.trash.purgeWaiting()
+        #expect(try await disk.git("branch", "--list", "feature/login", in: setup.repo).isEmpty)
+    }
+
+    @Test("Delete of a workspace not merged into its base names the base, not the main checkout's branch")
+    func deleteUnmergedNamesBase() async throws {
+        let setup = try await setup()
+        let disk = setup.disk
+        // main has the commit, develop does not: measured against main it would look merged.
+        try await disk.git("merge", "--quiet", "feature/login", in: setup.repo)
+        await setup.project.refreshGit()
+
+        await setup.review.beginDelete(setup.workspace)
+        var choice = try setup.review.deleteDialog().defaultChoice
+        #expect(try setup.review.deleteDialog().target == "develop")
+        #expect(try setup.review.deleteDialog().unmergedCommits == 1)
+        #expect(try !setup.review.deleteDialog().removed.mergedIntoBase)
+        choice.deleteBranch = .ifMerged
+        choice.confirmedLosingWork = true
+        await setup.review.runDelete(choice: choice)
+
+        guard case .deleted(let title, let detail, _, _, _) = setup.review.notice else {
+            Issue.record("expected a deleted notice, got \(String(describing: setup.review.notice))")
+            return
+        }
+        #expect(title == "Deleted \(setup.workspace.name); a branch stays")
+        #expect(detail.contains("feature/login is not merged into develop"))
+        await disk.app.trash.purgeWaiting()
+        #expect(try await !disk.git("branch", "--list", "feature/login", in: setup.repo).isEmpty)
+    }
+
     @Test("A base that is no local branch merges into the main checkout's branch")
     func remoteBaseGoesToMain() async throws {
         let setup = try await setup(base: "main~0")

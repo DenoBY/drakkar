@@ -12,8 +12,9 @@ struct RemovalSnapshot {
     var members: [RemovedWorktree]
     /// The project's teardown command when the target is a workspace.
     var teardown: String?
-    /// True when the target sits at the tip a squash merge, or a merge into its parent workspace, took,
-    /// with nothing outside it, while main lacks its commits (`branch -d` would refuse it).
+    /// True when the target sits at the tip a squash merge, or a merge into its parent workspace or a base
+    /// the main checkout is not on, took, with nothing outside it, while the main checkout's branch lacks its
+    /// commits (`branch -d` would refuse it).
     ///
     /// Its branch may then go with `branch -D` where Settings say "when merged". Only the target is
     /// verified so.
@@ -552,8 +553,11 @@ extension ReviewStore {
         guard let project else { throw CancellationError() }
         // The dialog counts unsent notes, the ones kept from the last launch too.
         await notesReady()
-        let facts = try await copyFacts(of: workspace, base: mainBranch)
-        var snapshot = try await removalSnapshot(of: workspace, mergedTip: mergedTip)
+        // Work is measured against where Merge goes: a workspace made from `develop` is merged once `develop`
+        // has it, whichever branch the main checkout is on.
+        let target = mergeTarget(of: workspace).branch
+        let facts = try await copyFacts(of: workspace, base: target)
+        var snapshot = try await removalSnapshot(of: workspace, base: target, mergedTip: mergedTip)
         guard let removed = snapshot.targetMember else { throw RemovalReadError.notListed }
         // The branch Drakkar's hook made for an agent's copy is no branch of the user's: once merged it goes
         // with the copy (`-d`), whatever the setting for workspace branches says.
@@ -561,10 +565,16 @@ extension ReviewStore {
             workspace.copyState != nil && SubagentCopy.isCopyBranch(facts.branch ?? workspace.branch ?? "")
         let settingsChoice = project.app?.settings.defaultBranchChoice ?? .ifMerged
         let choice = RemovalChoice(deleteBranch: ownsCopyBranch ? .ifMerged : settingsChoice)
-        // At the squashed tip every change is in main. A branch whose commits main already has (a merge from a
-        // terminal) keeps `-d`: git checks it then.
-        snapshot.squashedAtTip =
-            mergedTip != nil && removed.head == mergedTip && removed.uniqueCommits == 0 && !facts.commits.isEmpty
+        // At the squashed tip every change is in the target, as is a branch wholly merged into a target the
+        // main checkout is not on. `branch -d` checks the main checkout's branch: a branch whose commits that
+        // branch already has (a merge from a terminal) keeps `-d`, as git checks it then.
+        let verifiedTip = mergedTip ?? (target != mainBranch && removed.mergedIntoBase ? removed.head : nil)
+        if let verifiedTip, removed.head == verifiedTip, removed.uniqueCommits == 0,
+            let branch = facts.branch ?? workspace.branch
+        {
+            let root = project.project.root
+            snapshot.squashedAtTip = try await project.services.git.commitCount("\(mainBranch)..\(branch)", in: root) > 0
+        }
         let lostAgentFiles = await lostAgentFiles(in: snapshot, of: project)
         let folder = PathKey.normalized(workspace.path)
         let root = PathKey.normalized(project.project.root) + "/"
@@ -576,7 +586,7 @@ extension ReviewStore {
             unsentNotes: notes(of: workspace).count,
             uncommitted: removed.uncommitted,
             unmergedCommits: facts.commits.count,
-            target: mainBranch,
+            target: target,
             agent: tab.map(\.primaryKind),
             agentBusy: project.tabs(for: workspace).contains(where: \.isBusy),
             isMerged: workspace.isMerged,
@@ -625,12 +635,15 @@ extension ReviewStore {
         return lost
     }
 
-    /// Reads the worktrees a removal of `workspace` takes from a fresh worktree list.
-    private func removalSnapshot(of workspace: WorkspaceModel, mergedTip: String?) async throws -> RemovalSnapshot {
+    /// Reads the worktrees a removal of `workspace` takes from a fresh worktree list, their work measured
+    /// against `base`.
+    private func removalSnapshot(of workspace: WorkspaceModel, base: String, mergedTip: String?) async throws
+        -> RemovalSnapshot
+    {
         guard let project else { throw CancellationError() }
         return try await removalSnapshot(
             of: workspace.path,
-            in: RemovalContext(project: project, base: mainBranch),
+            in: RemovalContext(project: project, base: base),
             mergedTip: mergedTip
         )
     }
@@ -687,8 +700,10 @@ extension ReviewStore {
             )
             return false
         }
-        // Read before anything goes: the target is the parent's branch while the parent is listed.
-        let verifiedIn = snapshot.forcesVerifiedTip(choice) ? mergeTarget(of: workspace).branch : nil
+        // Read before anything goes: the target is the parent's branch while the parent is listed, the base
+        // while git lists the workspace's marker.
+        let base = mergeTarget(of: workspace).branch
+        let verifiedIn = snapshot.forcesVerifiedTip(choice) ? base : nil
         let keys = Set(snapshot.members.map { PathKey.normalized($0.path) })
         // An agent's Delete has no dialog that agreed to stop one: read right before the tabs retire and
         // their agents end, as a prompt typed since the checks would start a turn there.
@@ -717,6 +732,7 @@ extension ReviewStore {
         let gone = report(
             result,
             name: workspace.name,
+            target: base,
             undo: result.trashed.isEmpty ? nil : DeleteUndo(batch: batch, name: workspace.name)
         )
         // A folder that stayed keeps its agents, stopped.
@@ -785,7 +801,7 @@ extension ReviewStore {
     ///
     /// A teardown readied for the trash runs at the purge, so a reason it will not run is told in the
     /// future tense; one that ran because a folder was erased instead tells how it ended.
-    func report(_ result: RemovalResult, name: String, undo: DeleteUndo?) -> Bool {
+    func report(_ result: RemovalResult, name: String, target: String, undo: DeleteUndo?) -> Bool {
         var title: String?
         // After Undo the agent's edit is not where it was: it says where to look.
         var details = result.steps.compactMap(\.setAside).map { "\($0.file) moved to \($0.folder)/." }
@@ -809,7 +825,7 @@ extension ReviewStore {
                 title = title ?? "Deleted \(name); a branch stays"
                 let only =
                     commits > 0 ? ", " + ReviewNaming.plural(commits, "commit is", "commits are") + " only there" : ""
-                details.append("\(branch) is not merged into \(mainBranch)\(only).")
+                details.append("\(branch) is not merged into \(target)\(only).")
             case (let step, .failed(let reason)) where !step.continuesOnFailure:
                 stopped = reason
             case (.dropStaleEntry(let url), .failed(let reason)):

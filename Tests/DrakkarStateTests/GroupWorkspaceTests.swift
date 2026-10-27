@@ -318,6 +318,40 @@ struct GroupWorkspaceTests {
         #expect(try groupModel(in: root).groupID == group.id)
     }
 
+    @Test("Delete measures each project against its base: one merged into a base not checked out goes at its tip")
+    func deleteMeasuresAgainstBase() async throws {
+        let (disk, root) = try await plainRoot()
+        let api = disk.repo("ivroshe/api")
+        try await disk.git("branch", "develop", in: api)
+        var request = request(disk, ["api", "web"], in: "ivroshe")
+        request.projects[0].base = "develop"
+        await root.newWorkspace(request)
+        let group = try #require(disk.app.workspaceGroups.first)
+        let apiKey = PathKey.normalized(api)
+        let worktree = try #require(group.members.first { PathKey.normalized($0.project) == apiKey }?.worktree)
+        try disk.write("login.txt", "login\n", in: worktree)
+        try await disk.commitAll("Login form", in: worktree)
+        // develop takes it; main, where the main checkout is, does not.
+        try await disk.git("branch", "-f", "develop", "feature/login", in: api)
+        for member in root.members { await member.refreshGit() }
+        let review = disk.center.store(for: root)
+        let facts = try #require(try await review.groupDeleteFacts(of: try groupModel(in: root)))
+        let removal = try #require(facts.members.first { $0.repository == "api" })
+        #expect(removal.base == "develop")
+        #expect(removal.removed.mergedIntoBase)
+
+        await review.runGroupDelete(facts, choice: facts.defaultChoice)
+        #expect(disk.app.workspaceGroups.isEmpty)
+        let trash = disk.workspacesRoot.appending(path: TrashedWorktree.rootTrashFolder, directoryHint: .isDirectory)
+        let record = try #require(
+            WorktreeTrash.records(in: trash).first { PathKey.normalized(URL(filePath: $0.projectRoot)) == apiKey }
+        )
+        #expect(record.deleteBranch == .force)
+        #expect(record.mergedInto == "develop")
+        await disk.app.trash.purgeWaiting()
+        #expect(try await disk.git("branch", "--list", "feature/login", in: api).isEmpty)
+    }
+
     @Test("The root's own setup, copy list and teardown are its window's: none runs for its workspace")
     func rootSettingsStayTheRoots() async throws {
         let (disk, root) = try await repositoryRoot()
