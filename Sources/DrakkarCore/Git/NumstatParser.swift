@@ -39,18 +39,25 @@ extension GitParser {
         }
     }
 
-    /// Parses `git log --format=%x01%H --raw --numstat -z` over several commits: the files each one changes.
+    /// Parses `git log --format='%x01%H %P' --raw --numstat -z` over several commits: the files each one changes.
     ///
-    /// - Parameter output: The text git printed: for each commit `\u{1}`, its hash and a NUL, then its raw
-    ///   records and line counts as ``changedFiles(_:)`` reads them.
-    /// - Returns: The changes of each commit by its hash; a commit that changes nothing has none.
-    package static func changedFilesByCommit(_ output: String) -> [String: [FileChange]] {
-        var byCommit: [String: [FileChange]] = [:]
+    /// - Parameter output: The text git printed: for each commit `\u{1}`, its hash, its parents and a NUL, then its
+    ///   raw records and line counts as ``changedFiles(_:)`` reads them.
+    /// - Returns: The changes of each commit by its hash, with its first parent; a commit that changes nothing has
+    ///   none.
+    package static func changedFilesByCommit(_ output: String) -> [String: CommitChanges] {
+        var byCommit: [String: CommitChanges] = [:]
         for chunk in output.split(separator: "\u{1}") {
             guard let end = chunk.firstIndex(of: "\0") else { continue }
-            // A newline parts the hash from the records, when there are any.
+            let header = chunk[..<end].split(separator: " ")
+            guard let hash = header.first else { continue }
+            // A newline parts the header from the records, when there are any.
             let records = chunk[chunk.index(after: end)...].drop { $0 == "\n" }
-            byCommit[String(chunk[..<end])] = changedFiles(String(records))
+            byCommit[String(hash)] = CommitChanges(
+                hash: String(hash),
+                parent: header.dropFirst().first.map(String.init),
+                changes: changedFiles(String(records))
+            )
         }
         return byCommit
     }

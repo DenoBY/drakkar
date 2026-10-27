@@ -127,6 +127,12 @@ package final class PushStore {
     @ObservationIgnored private let details: any GitDetails
     /// Commits whose files are being read or were read.
     @ObservationIgnored private var requestedFiles: Set<String> = []
+    /// Diffs over the spans of files that several selected commits touch, by span: those files' line counts.
+    private var spanFiles: [CommitSpan: [FileChange]] = [:]
+    /// The paths each span's diff is read over.
+    private var spanPathsRead: [CommitSpan: Set<String>] = [:]
+    /// The paths each span's diff is being read or was read over.
+    @ObservationIgnored private var spanPathsRequested: [CommitSpan: Set<String>] = [:]
 
     private static let outgoingLimit = 500
 
@@ -162,13 +168,44 @@ package final class PushStore {
         outgoing.filter { selection.contains($0.hash) }
     }
 
-    /// The files of the selection: everything that leaves, one commit's files, or the files of several added up
-    /// as ``summed(_:)`` does; of several, those read so far.
+    /// The files of the selection: everything that leaves, one commit's files, or the files of several as one
+    /// change, zipped as ``ChangeZip/files(of:)`` does, of the commits read so far.
+    ///
+    /// A file several of them touch has the line counts of its diff across them; while that is being read, their
+    /// counts added up, so the list stays as it is and only the numbers change.
     package var selectedFiles: [GitFileEntry] {
         guard case .commits = selection else { return totals }
         let commits = selectedCommits
         if commits.count == 1 { return files[commits[0].hash] ?? [] }
-        return Self.summed(commits.reversed().compactMap { files[$0.hash] })
+        return selectedZip.map { file in
+            let counts = file.span.flatMap { span in
+                spanPathsRead[span]?.isSuperset(of: file.paths) == true ? spanFiles[span] ?? [] : nil
+            }
+            return GitFileEntry(change: file.change(counts: counts))
+        }
+    }
+
+    /// The files of the selected commits read so far, zipped oldest first.
+    private var selectedZip: [ZippedChange] {
+        ChangeZip.files(
+            of: selectedCommits.reversed().compactMap { commit in
+                files[commit.hash].map { entries in
+                    CommitChanges(
+                        hash: commit.hash,
+                        parent: commit.parents.first,
+                        changes: entries.map {
+                            FileChange(
+                                path: $0.path,
+                                oldPath: $0.oldPath,
+                                kind: $0.kind,
+                                additions: $0.additions,
+                                deletions: $0.deletions
+                            )
+                        }
+                    )
+                }
+            }
+        )
     }
 
     /// True when the author of `commit` is shown: someone else made it, or git has no `user.name`.
@@ -349,8 +386,8 @@ package final class PushStore {
     }
 
     /// The files from the fork point when there is an upstream; a new branch's from where its unpushed commits
-    /// start, or each of them but merges added up when they start from several commits none of which holds the
-    /// others.
+    /// start, or each of them but merges zipped as ``ChangeZip/files(of:)`` does when they start from several
+    /// commits none of which holds the others.
     private func outgoingFiles(root: URL) async throws -> [GitFileEntry] {
         if hasUpstream, let target {
             let changes = try await project.services.git.changedFiles(.committedSinceMergeBase(base: target), in: root)
@@ -362,47 +399,14 @@ package final class PushStore {
         // Every unpushed commit, not only the ones listed; merges are left out: they bring what is pushed already.
         let commits = try await details.unpushedCommits(of: "HEAD", in: root)
         let read = try await details.changedFiles(ofCommits: commits, in: root)
-            .mapValues { $0.map(GitFileEntry.init(change:)) }
         let listed = Set(outgoing.map(\.hash))
         for hash in commits where listed.contains(hash) {
-            files[hash] = read[hash] ?? []
+            files[hash] = read[hash]?.changes.map(GitFileEntry.init(change:)) ?? []
             requestedFiles.insert(hash)
         }
-        return Self.summed(commits.compactMap { read[$0] })
-    }
-
-    /// The files of several commits as one change, given oldest first: line counts add up by path; a file the
-    /// first of them adds is added and one the last of them deletes is deleted, and one both is left out; a
-    /// rename is as the last of them names it, any other change is modified.
-    static func summed(_ commits: [[GitFileEntry]]) -> [GitFileEntry] {
-        var order: [String] = []
-        var first: [String: FileChangeKind] = [:]
-        var byPath: [String: GitFileEntry] = [:]
-        for entry in commits.joined() {
-            guard var sum = byPath[entry.path] else {
-                order.append(entry.path)
-                first[entry.path] = entry.kind
-                byPath[entry.path] = entry
-                continue
-            }
-            sum.kind = entry.kind
-            sum.oldPath = entry.oldPath
-            sum.additions = entry.additions.flatMap { added in sum.additions.map { $0 + added } }
-            sum.deletions = entry.deletions.flatMap { removed in sum.deletions.map { $0 + removed } }
-            byPath[entry.path] = sum
-        }
-        return order.compactMap { path in
-            guard var sum = byPath[path] else { return nil }
-            switch (first[path] == .added, sum.kind == .deleted) {
-            case (true, true): return nil
-            case (true, false): sum.kind = .added
-            case (false, true): break
-            case (false, false):
-                if sum.kind != .renamed, sum.kind != .copied { sum.kind = .modified }
-            }
-            if sum.kind != .renamed, sum.kind != .copied { sum.oldPath = nil }
-            return sum
-        }
+        let zipped = ChangeZip.files(of: commits.compactMap { read[$0] })
+        let counts = try await details.changedFiles(over: ChangeZip.spans(of: zipped), in: root)
+        return zipped.map { file in GitFileEntry(change: file.change(counts: file.span.flatMap { counts[$0] })) }
     }
 
     // MARK: - Selection
@@ -454,19 +458,51 @@ package final class PushStore {
         select(outgoing[min(next, outgoing.count - 1)].hash)
     }
 
-    /// Reads the files of the selected commits not read yet, all with one git process.
+    /// Reads the files of the selected commits not read yet, all with one git process, then the diffs of the files
+    /// several of them touch.
     private func readSelectedFiles() {
         guard case .commits(let hashes) = selection else { return }
         let missing = outgoing.map(\.hash).filter { hashes.contains($0) && !requestedFiles.contains($0) }
-        guard !missing.isEmpty else { return }
+        guard !missing.isEmpty else { return readSelectedSpans() }
         requestedFiles.formUnion(missing)
         Task {
             do {
                 let read = try await details.changedFiles(ofCommits: missing, in: copy.path)
-                for hash in missing { files[hash] = read[hash].map { $0.map(GitFileEntry.init(change:)) } ?? [] }
+                for hash in missing { files[hash] = read[hash]?.changes.map(GitFileEntry.init(change:)) ?? [] }
             } catch {
                 gitLog.error("Files of outgoing commits unreadable: \(String(describing: error), privacy: .private)")
                 for hash in missing { files[hash] = [] }
+            }
+            // The selection may have changed meanwhile: the diffs are of the one there is now.
+            readSelectedSpans()
+        }
+    }
+
+    /// Reads the diffs over the spans of files several selected commits touch, once every selected commit's files
+    /// are in: a git process per span, over the paths not read yet.
+    private func readSelectedSpans() {
+        guard case .commits(let hashes) = selection, hashes.count > 1,
+            selectedCommits.allSatisfy({ files[$0.hash] != nil })
+        else { return }
+        // A file's paths are read together, so that git sees a rename whole.
+        let wanted = ChangeZip.spans(
+            of: selectedZip.filter { file in
+                file.span.map { spanPathsRequested[$0]?.isSuperset(of: file.paths) != true } ?? false
+            }
+        )
+        guard !wanted.isEmpty else { return }
+        for (span, paths) in wanted { spanPathsRequested[span, default: []].formUnion(paths) }
+        Task {
+            do {
+                let read = try await details.changedFiles(over: wanted, in: copy.path)
+                for (span, paths) in wanted {
+                    // Newest first: a file read again is found in the read that named all its paths.
+                    spanFiles[span] = (read[span] ?? []) + (spanFiles[span] ?? [])
+                    spanPathsRead[span, default: []].formUnion(paths)
+                }
+            } catch {
+                // The files keep their commits' counts added up.
+                gitLog.error("Diffs of selected commits unreadable: \(String(describing: error), privacy: .private)")
             }
         }
     }

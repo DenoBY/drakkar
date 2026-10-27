@@ -14,9 +14,12 @@ struct FakeDetails: GitDetails {
     func numstat(from base: String, to tip: String, in repository: URL) async throws -> [DiffStat] { [] }
     func unpushedChangedFiles(of tip: String, in repository: URL) async throws -> [FileChange]? { [] }
     func unpushedCommits(of tip: String, in repository: URL) async throws -> [String] { [] }
-    func changedFiles(ofCommits commits: [String], in repository: URL) async throws -> [String: [FileChange]] {
+    func changedFiles(ofCommits commits: [String], in repository: URL) async throws -> [String: CommitChanges] {
         [:]
     }
+    func changedFiles(over spans: [CommitSpan: [String]], in repository: URL) async throws
+        -> [CommitSpan: [FileChange]]
+    { [:] }
     func upstream(of branch: String, in repository: URL) async throws -> UpstreamRef? { nil }
     func remotes(in repository: URL) async throws -> [String] { ["origin"] }
     func pushRemote(of branch: String, in repository: URL) async throws -> String? { nil }

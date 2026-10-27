@@ -118,8 +118,26 @@ struct PushStoreSelectionTests {
         #expect(store.selectedFiles.map(\.path) == ["f3.txt"])
     }
 
-    @Test("Commits selected together add up by file; a file added and then deleted among them is left out")
-    func summedCommits() async throws {
+    /// Lines `git diff --numstat` counts in `paths` from `base` to `tip`.
+    private func gitCounts(_ pushed: Pushed, _ base: String, _ tip: String, _ paths: String...) async throws -> [Int] {
+        let line = try await pushed.disk.git(
+            ["diff", "--numstat", "--find-renames", base, tip, "--"] + paths,
+            in: pushed.repo
+        )
+        return line.split(separator: "\t").prefix(2).compactMap { Int($0) }
+    }
+
+    /// Selects every outgoing commit.
+    private func selectAll(_ store: PushStore) {
+        guard let first = store.outgoing.first, let last = store.outgoing.last else { return }
+        store.select(first.hash)
+        store.extendSelection(to: last.hash)
+    }
+
+    @Test(
+        "A file several selected commits change is one, with the counts of git's diff; added and then deleted is left out"
+    )
+    func zippedCommits() async throws {
         let pushed = try await Pushed()
         try pushed.disk.write("tmp.txt", "for a while\n", in: pushed.repo)
         try pushed.disk.write("f.txt", "a\n", in: pushed.repo)
@@ -136,12 +154,71 @@ struct PushStoreSelectionTests {
         store.select(hashes[0])
         store.toggle(hashes[1])
         #expect(await filesRead(store))
-        #expect(
-            store.selectedFiles == [
-                GitFileEntry(path: "f.txt", kind: .added, additions: 2, deletions: 0),
-                GitFileEntry(path: "shared.txt", kind: .modified, additions: 2, deletions: 2),
-            ]
-        )
+        #expect(try await gitCounts(pushed, "origin/main", "HEAD", "shared.txt") == [1, 1])
+        let zipped = [
+            GitFileEntry(path: "f.txt", kind: .added, additions: 2, deletions: 0),
+            GitFileEntry(path: "shared.txt", kind: .modified, additions: 1, deletions: 1),
+        ]
+        #expect(await eventually { store.selectedFiles == zipped })
+    }
+
+    @Test("A merge selected with the commits it merged has their files once, with the counts of git's diff")
+    func mergeWithItsCommits() async throws {
+        let pushed = try await Pushed()
+        try await pushed.disk.git("switch", "--quiet", "-c", "side", in: pushed.repo)
+        try await commit("x.txt", "one\n", in: pushed)
+        try await commit("x.txt", "one\ntwo\n", in: pushed)
+        try await commit("shared.txt", "one\nmore\n", in: pushed)
+        try await pushed.disk.git("switch", "--quiet", "main", in: pushed.repo)
+        try await pushed.disk.git("merge", "--quiet", "--no-ff", "--no-edit", "side", in: pushed.repo)
+
+        let store = await loaded(pushed)
+        #expect(store.outgoing.count == 4)
+        selectAll(store)
+        #expect(await filesRead(store))
+        #expect(try await gitCounts(pushed, "origin/main", "HEAD", "x.txt") == [2, 0])
+        #expect(try await gitCounts(pushed, "origin/main", "HEAD", "shared.txt") == [1, 0])
+        let once = [
+            GitFileEntry(path: "x.txt", kind: .added, additions: 2, deletions: 0),
+            GitFileEntry(path: "shared.txt", kind: .modified, additions: 1, deletions: 0),
+        ]
+        #expect(await eventually { store.selectedFiles == once })
+    }
+
+    @Test("A file changed three times, a line put back among them, has the counts of git's diff, not their sum")
+    func lineEditedBack() async throws {
+        let pushed = try await Pushed()
+        try await commit("f.txt", "a\nb\nc\n", in: pushed)
+        try await pushed.disk.git("push", "--quiet", "origin", "main", in: pushed.repo)
+        try await commit("f.txt", "a\nB\nc\n", in: pushed)
+        try await commit("f.txt", "a\nB\nc\nd\n", in: pushed)
+        try await commit("f.txt", "a\nb\nc\nd\n", in: pushed)
+
+        let store = await loaded(pushed)
+        #expect(store.outgoing.count == 3)
+        selectAll(store)
+        #expect(await filesRead(store))
+        #expect(try await gitCounts(pushed, "origin/main", "HEAD", "f.txt") == [1, 0])
+        let edited = [GitFileEntry(path: "f.txt", kind: .modified, additions: 1, deletions: 0)]
+        #expect(await eventually { store.selectedFiles == edited })
+    }
+
+    @Test("A file renamed and then changed is one, under its new name")
+    func renamedThenChanged() async throws {
+        let pushed = try await Pushed()
+        let lines = (1...10).map { "line \($0)\n" }.joined()
+        try await commit("old.txt", lines, in: pushed)
+        try await pushed.disk.git("push", "--quiet", "origin", "main", in: pushed.repo)
+        try await pushed.disk.git("mv", "old.txt", "new.txt", in: pushed.repo)
+        try await pushed.disk.commitAll("move", in: pushed.repo)
+        try await commit("new.txt", lines + "eleven\n", in: pushed)
+
+        let store = await loaded(pushed)
+        selectAll(store)
+        #expect(await filesRead(store))
+        #expect(try await gitCounts(pushed, "origin/main", "HEAD", "old.txt", "new.txt") == [1, 0])
+        let renamed = [GitFileEntry(path: "new.txt", oldPath: "old.txt", kind: .renamed, additions: 1, deletions: 0)]
+        #expect(await eventually { store.selectedFiles == renamed })
     }
 
     /// Makes `feature` from `main` that deletes `shared.txt` and adds `mine.txt`, then gets `emptyCommits`, merges
@@ -184,14 +261,15 @@ struct PushStoreSelectionTests {
         try #require(result.succeeded, "\(result.stderrText)")
     }
 
-    @Test("A branch without upstream that merged two pushed branches of their own adds up its commits, not theirs")
+    @Test("A branch without upstream that merged two pushed branches of their own zips its commits, not theirs")
     func independentStarts() async throws {
         let pushed = try await Pushed()
         try await mergedTwoPushedBranches(pushed)
+        try await commit("mine.txt", "mine!\nmore\n", in: pushed)
 
         let store = await loaded(pushed)
         #expect(store.redirect == nil)
-        #expect(store.outgoing.count == 4)
+        #expect(store.outgoing.count == 5)
         #expect(
             store.totals == [
                 GitFileEntry(path: "mine.txt", kind: .added, additions: 2, deletions: 0),
@@ -202,7 +280,7 @@ struct PushStoreSelectionTests {
         #expect(store.files[first]?.map(\.path) == ["mine.txt", "shared.txt"])
     }
 
-    @Test("Of independent starts, all changes add up every commit of the branch, also the ones past those listed")
+    @Test("Of independent starts, all changes zip every commit of the branch, also the ones past those listed")
     func independentStartsPastListed() async throws {
         let pushed = try await Pushed()
         try await mergedTwoPushedBranches(pushed, emptyCommits: 500)

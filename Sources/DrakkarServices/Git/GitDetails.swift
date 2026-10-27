@@ -36,9 +36,15 @@ package protocol GitDetails: Sendable {
     /// files add up to what a push sends when ``unpushedChangedFiles(of:in:)`` is `nil`.
     func unpushedCommits(of tip: String, in repository: URL) async throws -> [String]
 
-    /// Returns the files each of `commits` changes, by hash, read with one git process: a merge against its first
-    /// parent, a root commit against the empty tree, as ``GitClient/changedFiles(_:in:)`` shows one commit.
-    func changedFiles(ofCommits commits: [String], in repository: URL) async throws -> [String: [FileChange]]
+    /// Returns the files each of `commits` changes, with its first parent, by hash, read with one git process: a merge
+    /// against its first parent, a root commit against the empty tree, as ``GitClient/changedFiles(_:in:)`` shows one
+    /// commit.
+    func changedFiles(ofCommits commits: [String], in repository: URL) async throws -> [String: CommitChanges]
+
+    /// Returns what the commits of each span did to its paths together: the diff from the span's base, the empty
+    /// tree when it has none, to its tip, read with a git process per span.
+    func changedFiles(over spans: [CommitSpan: [String]], in repository: URL) async throws
+        -> [CommitSpan: [FileChange]]
 
     /// Returns the remote and remote branch `branch` pushes to, `nil` when it has no upstream.
     func upstream(of branch: String, in repository: URL) async throws -> UpstreamRef?
@@ -107,13 +113,37 @@ extension CLIGitClient: GitDetails {
         return try await git(arguments, in: repository).stdoutText.split(whereSeparator: \.isNewline).map(String.init)
     }
 
-    package func changedFiles(ofCommits commits: [String], in repository: URL) async throws -> [String: [FileChange]] {
+    package func changedFiles(ofCommits commits: [String], in repository: URL) async throws -> [String: CommitChanges] {
         guard !commits.isEmpty else { return [:] }
         // On stdin: every commit of a long-lived branch would outgrow the argument list.
         let arguments = ["log"] + GitOutput.commitsChangedFilesArguments + ["--stdin", "--"]
         let hashes = Data(commits.map { "\($0)\n" }.joined().utf8)
         return GitParser.changedFilesByCommit(try await git(arguments, in: repository, input: hashes).stdoutText)
     }
+
+    package func changedFiles(over spans: [CommitSpan: [String]], in repository: URL) async throws
+        -> [CommitSpan: [FileChange]]
+    {
+        var empty: String?
+        var read: [CommitSpan: [FileChange]] = [:]
+        for (span, paths) in spans {
+            let base: String
+            if let named = span.base ?? empty {
+                base = named
+            } else {
+                base = try await emptyTree(in: repository)
+                empty = base
+            }
+            // Past a few thousand paths the arguments outgrow what a process takes: the whole diff holds them too.
+            let pathspec = paths.count > Self.spanPathLimit ? ["--"] : ["--"] + Set(paths).sorted().map(Self.literal)
+            let arguments = ["diff"] + GitOutput.changedFilesArguments + [base, span.tip] + pathspec
+            read[span] = GitParser.changedFiles(try await git(arguments, in: repository).stdoutText)
+        }
+        return read
+    }
+
+    /// The most paths a span's diff names.
+    private static let spanPathLimit = 2000
 
     /// Where the commits of a tip that no remote-tracking branch has start from.
     private enum UnpushedStart {

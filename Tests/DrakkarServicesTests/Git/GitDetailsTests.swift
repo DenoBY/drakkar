@@ -85,14 +85,42 @@ struct GitDetailsTests {
         let files = try await git.changedFiles(ofCommits: [merge, deletion, root], in: repo.url)
         #expect(Set(files.keys) == [merge, deletion, root])
         #expect(
-            files[root] == [
+            files[root]?.changes == [
                 FileChange(path: "a.txt", kind: .added, additions: 1, deletions: 0),
                 FileChange(path: "x.txt", kind: .added, additions: 1, deletions: 0),
             ]
         )
-        #expect(files[deletion] == [FileChange(path: "x.txt", kind: .deleted, additions: 0, deletions: 1)])
-        #expect(files[merge] == [FileChange(path: "s.txt", kind: .added, additions: 1, deletions: 0)])
+        #expect(files[root]?.parent == nil)
+        #expect(files[deletion]?.changes == [FileChange(path: "x.txt", kind: .deleted, additions: 0, deletions: 1)])
+        #expect(files[deletion]?.parent == root)
+        #expect(files[merge]?.changes == [FileChange(path: "s.txt", kind: .added, additions: 1, deletions: 0)])
+        #expect(files[merge]?.parent == deletion)
         #expect(try await git.changedFiles(ofCommits: [], in: repo.url).isEmpty)
+    }
+
+    @Test(
+        "Files of spans in one read each: from the empty tree before a root, a rename with its old path, only the paths"
+    )
+    func changedFilesOverSpans() async throws {
+        let repo = try await TempRepository()
+        let lines = (1...10).map { "line \($0)\n" }.joined()
+        try repo.write("a.txt", lines)
+        try repo.write("other.txt", "other\n")
+        let root = try await repo.commitAll("root")
+        _ = try await repo.git("mv", "a.txt", "b.txt")
+        try repo.write("other.txt", "changed\n")
+        _ = try await repo.commitAll("move")
+        try repo.write("b.txt", lines + "eleven\n")
+        let edit = try await repo.commitAll("edit")
+
+        let fromRoot = CommitSpan(base: nil, tip: edit)
+        let fromMove = CommitSpan(base: root, tip: edit)
+        let read = try await git.changedFiles(over: [fromRoot: ["b.txt"], fromMove: ["a.txt", "b.txt"]], in: repo.url)
+        #expect(read[fromRoot] == [FileChange(path: "b.txt", kind: .added, additions: 11, deletions: 0)])
+        #expect(
+            read[fromMove] == [FileChange(path: "b.txt", oldPath: "a.txt", kind: .renamed, additions: 1, deletions: 0)]
+        )
+        #expect(try await git.changedFiles(over: [:], in: repo.url).isEmpty)
     }
 
     @Test("Unpushed files: one diff with kinds from where they start; from independent starts nil, and commits listed")
