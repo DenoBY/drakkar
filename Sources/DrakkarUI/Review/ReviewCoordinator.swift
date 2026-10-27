@@ -76,7 +76,8 @@ package final class ReviewCoordinator {
             let isCopy = store.project?.isGroupCopy(workspace) == true
             let facts =
                 isCopy
-                ? await store.freshGroupCopyDeleteFacts(of: workspace) : await store.freshGroupDeleteFacts(of: workspace)
+                ? await store.freshGroupCopyDeleteFacts(of: workspace)
+                : await store.freshGroupDeleteFacts(of: workspace)
             // Re-check after await: the window may have closed meanwhile.
             guard let facts, let window else { return }
             GroupDeleteDialog(facts, store: store).show(in: window)

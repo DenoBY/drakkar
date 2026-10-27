@@ -168,13 +168,15 @@ extension FilesStore {
         return found + linked.filter { !seen.contains($0.path) }
     }
 
-    /// Finds the lines that match in the root's files the folder of a workspace of several repositories links
-    /// to, which git does not follow: in the folder of several itself, without the index as the root's own
-    /// files are, their paths as in the workspace's folder. Empty for any other copy, and for a root that is a
-    /// repository unless the search reads ignored files: it links only those.
+    /// Finds the lines that match in the root's files the folder of a workspace of several repositories links to.
+    ///
+    /// Git does not follow those links: they are searched in the folder of several itself, without the index as
+    /// the root's own files are, their paths as in the workspace's folder. Empty for any other copy, and for a
+    /// root that is a repository unless the search reads ignored files: it links only those.
     private func searchRootLinks(_ request: TextSearchRequest, in copy: URL, limit: Int) async throws -> [GrepLine] {
         let key = PathKey.normalized(copy)
-        guard limit > 0, let project, let group = project.workspaceGroups.first(where: { PathKey.normalized($0.folder) == key })
+        guard limit > 0, let project,
+            let group = project.workspaceGroups.first(where: { PathKey.normalized($0.folder) == key })
         else { return [] }
         let isRepository = project.repository.isGit
         if isRepository, !request.includesIgnored { return [] }
@@ -182,7 +184,9 @@ extension FilesStore {
         let names = try await files.entries(of: copy).filter { $0.link != nil }.map(\.name)
         let linked = await project.services.worktrees.rootLinks(among: names, in: copy, root: group.root)
         guard !linked.isEmpty else { return [] }
-        if let folder = request.folder, let first = folder.split(separator: "/").first, !linked.contains(String(first)) {
+        if let folder = request.folder, let first = folder.split(separator: "/").first,
+            !linked.contains(String(first))
+        {
             return []
         }
         // Everything of the root but the linked entries is left out: its projects, the agents' files, the location.

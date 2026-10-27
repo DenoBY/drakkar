@@ -126,7 +126,8 @@ struct GroupFinishTests {
 
         for (repo, before) in [(setup.api, apiBefore), (setup.web, webBefore)] {
             #expect(try await disk.git("rev-parse", "HEAD^1", in: repo) == before)
-            #expect(try await disk.git("rev-list", "--parents", "-1", "HEAD", in: repo).split(separator: " ").count == 2)
+            let parents = try await disk.git("rev-list", "--parents", "-1", "HEAD", in: repo)
+            #expect(parents.split(separator: " ").count == 2)
         }
         #expect(try String(contentsOf: setup.web.appending(path: "shared.txt"), encoding: .utf8) == "web\n")
         guard case .groupFinished(let report)? = setup.review.notice else {

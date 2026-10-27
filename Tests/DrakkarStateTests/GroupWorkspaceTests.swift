@@ -140,7 +140,10 @@ struct GroupWorkspaceTests {
         let hook = disk.repo("ivroshe/web").appending(path: ".git/hooks/post-checkout")
         try FileManager.default.createDirectory(at: hook.deletingLastPathComponent(), withIntermediateDirectories: true)
         try "#!/bin/sh\necho 'post-checkout: refused' >&2\nexit 1\n".write(to: hook, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: hook.path(percentEncoded: false))
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o755],
+            ofItemAtPath: hook.path(percentEncoded: false)
+        )
 
         await root.newWorkspace(request(disk, ["api", "web"], in: "ivroshe"))
 

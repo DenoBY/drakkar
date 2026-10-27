@@ -573,7 +573,8 @@ extension ReviewStore {
             let branch = facts.branch ?? workspace.branch
         {
             let root = project.project.root
-            snapshot.squashedAtTip = try await project.services.git.commitCount("\(mainBranch)..\(branch)", in: root) > 0
+            let ahead = try await project.services.git.commitCount("\(mainBranch)..\(branch)", in: root)
+            snapshot.squashedAtTip = ahead > 0
         }
         let lostAgentFiles = await lostAgentFiles(in: snapshot, of: project)
         let folder = PathKey.normalized(workspace.path)

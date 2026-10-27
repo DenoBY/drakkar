@@ -166,7 +166,11 @@ struct MultiRepoFilesTests {
             limit: 100
         )
         #expect(notes.map(\.path) == ["notes/plan.md"])
-        let web = try await files.searchProjects(TextSearchRequest(pattern: "needle", folder: "web"), in: folder, limit: 100)
+        let web = try await files.searchProjects(
+            TextSearchRequest(pattern: "needle", folder: "web"),
+            in: folder,
+            limit: 100
+        )
         #expect(web.isEmpty)
         withExtendedLifetime(disk) {}
     }

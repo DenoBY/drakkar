@@ -249,7 +249,9 @@ extension ReviewStore {
                 }
             }
             for member in members {
-                guard try await git.remoteBranchExists(name, remote: "origin", in: member.place.folder) else { continue }
+                guard try await git.remoteBranchExists(name, remote: "origin", in: member.place.folder) else {
+                    continue
+                }
                 let free = try await freeGroupName(near: name, in: members)
                 return .takenOnOrigin(suggestion: free, project: member.place.name)
             }
@@ -479,8 +481,10 @@ extension ReviewStore {
 nonisolated enum PullRequestLinks {
     static let prefix = "Goes with "
 
-    /// `body` with its line of links set to `line`: the last one replaced where it stands, else `line` added at
-    /// the end after a blank line. The rest stays as it is.
+    /// Sets the line of links of `body` to `line`.
+    ///
+    /// The last one is replaced where it stands, else `line` is added at the end after a blank line. The rest
+    /// stays as it is.
     static func linking(_ body: String, line: String) -> String {
         var lines = body.components(separatedBy: "\n")
         if let index = lines.lastIndex(where: { $0.hasPrefix(prefix) }) {

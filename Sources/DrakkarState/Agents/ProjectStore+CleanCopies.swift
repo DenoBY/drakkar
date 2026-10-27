@@ -214,7 +214,9 @@ extension ProjectStore {
                 return .staying(store.reason(for: verdict, of: part.copy) ?? .inUse)
             }
             let checked = CopyCleanupPlan.Going(copy: part.copy, head: head)
-            going.append(GroupCopyPart(store: store, going: checked, parentPath: parentPath, parentBranch: parentBranch))
+            going.append(
+                GroupCopyPart(store: store, going: checked, parentPath: parentPath, parentBranch: parentBranch)
+            )
         }
         return .going(CopyCleanupPlan.Going(copy: row, head: going[0].going.head, parts: going))
     }
@@ -413,6 +415,7 @@ extension ProjectStore {
     ///   - parentBranch: The branch that holds its commits.
     ///   - batch: The trash batch one Undo brings back.
     ///   - app: Keeps the trashed folders for Undo.
+    /// - Returns: Whether the copy went, changed since, or failed to go.
     private func trashIfStillClean(
         _ going: CopyCleanupPlan.Going,
         parentPath: URL,

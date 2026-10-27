@@ -381,7 +381,8 @@ extension ReviewStore {
         if let store, let main = store.main.branch, member.base != main || squashed,
             removed.mergedIntoBase, removed.uniqueCommits == 0, let branch = removed.branch
         {
-            snapshot.squashedAtTip = try await store.services.git.commitCount("\(main)..\(branch)", in: member.project) > 0
+            let ahead = try await store.services.git.commitCount("\(main)..\(branch)", in: member.project)
+            snapshot.squashedAtTip = ahead > 0
         }
         let folder = PathKey.normalized(group.folder)
         let tabs = project.tabs.filter { PathKey.normalized($0.workspacePath) == folder && $0.retirement == nil }

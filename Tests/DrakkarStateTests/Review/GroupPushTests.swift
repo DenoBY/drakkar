@@ -149,7 +149,8 @@ struct GroupPushTests {
             uniquingKeysWith: { _, last in last }
         )
         #expect(byProject[PathKey.normalized(setup.worktree("web"))] == "Both\n\nGoes with api#7: \(url)")
-        #expect(byProject[PathKey.normalized(setup.worktree("api"))] == "Both, by hand\r\n\r\n- [x] tested\n\nGoes with web#7: \(url)")
+        let api = byProject[PathKey.normalized(setup.worktree("api"))]
+        #expect(api == "Both, by hand\r\n\r\n- [x] tested\n\nGoes with web#7: \(url)")
     }
 
     @Test("The line of links replaces the last one where it stands and keeps the rest of the description")

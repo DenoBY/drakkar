@@ -137,7 +137,10 @@ struct GroupFinishBaseTests {
             atomically: true,
             encoding: .utf8
         )
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: hook.path(percentEncoded: false))
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o755],
+            ofItemAtPath: hook.path(percentEncoded: false)
+        )
 
         _ = try await facts(setup)
         await setup.review.runGroupMerge(.squash, deleteAfter: false)

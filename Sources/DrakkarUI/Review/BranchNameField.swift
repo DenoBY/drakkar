@@ -242,7 +242,8 @@ final class BranchNameField: FlippedView, DialogBody, NSTextFieldDelegate {
         case .pullRequest(let title):
             if let title { line.add("From the session title “\(title)”. ", small, muted) }
             if branch != current {
-                line.add(isGroup ? "Renames the branch in every project too: " : "Renames the local branch too: ", small, muted)
+                let renames = isGroup ? "Renames the branch in every project too: " : "Renames the local branch too: "
+                line.add(renames, small, muted)
                     .add(current, mono, body)
                     .add(" → ", small, muted)
                     .add(branch.isEmpty ? "…" : branch, mono, body)
