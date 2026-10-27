@@ -294,8 +294,7 @@ private class TargetMenuRow: Surface {
     override func mouseDown(with event: NSEvent) {}
 }
 
-/// A target: status dot, name over its note and the `+N −M` chip, outlined in the accent on the current
-/// target.
+/// A target: status dot, name over its note and the `+N −M` chip.
 private final class TargetRow: TargetMenuRow {
     /// How far in a child workspace sits.
     var indent: CGFloat = 0
@@ -314,10 +313,7 @@ private final class TargetRow: TargetMenuRow {
         dot = StatusDotView(look.dot, diameter: ReviewMetrics.targetDot)
         name = TextLabel(look.name, font: DesignTokens.Text.bodyStrong.nsFont, color: Theme.Color.textBody)
         note = TextLabel(look.note, style: DesignTokens.Text.caption, color: look.noteColor)
-        stat = Surface(
-            border: isCurrent ? Theme.Color.accent : Theme.Color.borderControl,
-            cornerRadius: DesignTokens.Radius.xs
-        )
+        stat = Surface(border: Theme.Color.borderControl, cornerRadius: DesignTokens.Radius.xs)
         super.init(workspace: workspace, isCurrent: isCurrent)
         counts.attributedStringValue = look.counts(font: DesignTokens.Text.monoSmall.nsFont)
         stat.addSubview(counts)
