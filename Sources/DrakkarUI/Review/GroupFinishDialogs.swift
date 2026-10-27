@@ -94,12 +94,15 @@ enum GroupFinishTitle {
 // MARK: - Merge
 
 /// Merge of a workspace of several repositories: each project with commits into its own target, all or
-/// nothing.
+/// nothing, by a merge commit or a squash; a rebase is not offered, as it cannot be put back.
 @MainActor
 final class GroupMergeDialog {
     let view: DialogView
     private weak var store: ReviewStore?
     private let facts: GroupMergeFacts
+    private var way = MergeWay.mergeCommit
+    private var ways: [ChromeButton] = []
+    private let wayHint = DialogParts.note("")
     private let checkbox = Checkbox("Delete the workspace after merging", isOn: false)
     private let run: ChromeButton
 
@@ -107,7 +110,8 @@ final class GroupMergeDialog {
         self.facts = facts
         self.store = store
         let count = facts.projects.count
-        run = ChromeButton(count > 1 ? "Merge \(count) projects" : "Merge", style: .primary)
+        run = ChromeButton("Merge", style: .primary)
+        let wayRow = FlippedView()
         let box = GroupRows.box(facts.projects) { project in
             [
                 GroupRows.mono(ReviewNaming.plural(project.commits.count, "commit", "commits")),
@@ -119,6 +123,8 @@ final class GroupMergeDialog {
             ?? DialogParts.note(Self.explanation(of: facts))
         let body = StackBody([
             .init(view: box, gapBefore: 0, stretches: true),
+            .init(view: wayRow, gapBefore: DesignTokens.Space.s12, height: ReviewMetrics.wayHeight),
+            .init(view: wayHint, gapBefore: DesignTokens.Space.s8),
             .init(view: note, gapBefore: DesignTokens.Space.s12),
             .init(view: checkbox, gapBefore: DesignTokens.Space.s12, height: ReviewMetrics.checkboxRow),
         ])
@@ -137,10 +143,47 @@ final class GroupMergeDialog {
         )
         run.isEnabled = facts.refusal == nil
         run.toolTip = facts.refusal
+        let titles: [(MergeWay, String)] = [(.mergeCommit, "Merge commit"), (.squash, "Squash"), (.rebase, "Rebase")]
+        for (choice, title) in titles {
+            let button = ChromeButton(title, style: .plain) { [weak self] in self?.pick(choice) }
+            if choice == .rebase {
+                button.isEnabled = false
+                button.toolTip = "A rebase rewrites every project's branch and can't be put back if one project fails."
+            }
+            ways.append(button)
+        }
+        WayLayout.attach(ways, to: wayRow)
         run.onPress = { [weak self] in self?.merge() }
         view.onDefault = { [weak self] in self?.merge() }
         view.onCancel = { store.closeDialog() }
         view.requiresCommandForDefault = true
+        update()
+    }
+
+    private func pick(_ choice: MergeWay) {
+        way = choice
+        update()
+    }
+
+    /// The chosen way, what it does in each project and the button's title.
+    private func update() {
+        for (index, button) in ways.enumerated() {
+            let on = MergeWay.allCases[index] == way
+            button.isOn = on
+            button.textColor = on ? Theme.Color.textPrimary : Theme.Color.textBody
+            (button.superview as? WayLayout)?.selected = ways.firstIndex { $0.isOn }
+        }
+        let count = facts.projects.count
+        let each = count > 1 ? "each project's commits" : "the commits"
+        let target = count > 1 ? "its target" : facts.projects.first?.into.branch ?? "its target"
+        wayHint.stringValue =
+            switch way {
+            case .squash: "Turns \(each) into one new commit on \(target), titled after the session."
+            default: "Keeps \(each) as they are and adds a merge commit on \(target)."
+            }
+        let verb = way == .squash ? "Squash and merge" : "Merge"
+        run.title = count > 1 ? "\(verb) \(count) projects" : verb
+        view.bodyDidResize()
     }
 
     /// All or nothing, what happens to the targets' own changes, and the projects left out.
@@ -162,8 +205,9 @@ final class GroupMergeDialog {
         guard let store, !store.isRunning, facts.refusal == nil else { return }
         run.isEnabled = false
         let deleteAfter = checkbox.isOn
+        let way = way
         Task { [weak self] in
-            await store.runGroupMerge(deleteAfter: deleteAfter)
+            await store.runGroupMerge(way, deleteAfter: deleteAfter)
             self?.run.isEnabled = true
         }
     }

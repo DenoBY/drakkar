@@ -55,16 +55,27 @@ struct GroupFinishTests {
         await root.refreshGit()
     }
 
-    /// Opens the Merge dialog and merges.
-    private func merge(_ setup: Setup) async throws -> GroupMergeFacts {
+    /// Opens the Merge dialog and merges `way`.
+    private func merge(_ setup: Setup, way: MergeWay = .mergeCommit) async throws -> GroupMergeFacts {
         await setup.review.beginGroupMerge(setup.model)
         guard case .groupMerge(let facts) = setup.review.dialog else {
             Issue.record("Merge did not open: \(String(describing: setup.review.notice))")
             throw CancellationError()
         }
         #expect(facts.refusal == nil)
-        await setup.review.runGroupMerge(deleteAfter: false)
+        await setup.review.runGroupMerge(way, deleteAfter: false)
         return facts
+    }
+
+    /// Makes git refuse every commit in `repo`, a squash's too.
+    private func refuseCommits(in repo: URL) throws {
+        let hook = repo.appending(path: ".git/hooks/pre-commit")
+        try FileManager.default.createDirectory(at: hook.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try "#!/bin/sh\nexit 1\n".write(to: hook, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o755],
+            ofItemAtPath: hook.path(percentEncoded: false)
+        )
     }
 
     private func head(_ folder: URL, _ disk: DiskWorkspaces) async throws -> String {
@@ -97,6 +108,108 @@ struct GroupFinishTests {
         }
         #expect(report.succeeded)
         #expect(report.projects.map(\.line) == ["api → main · 1 commit", "web → main · 1 commit"])
+    }
+
+    @Test("Squash makes one commit in each project's target; the workspace then counts as merged")
+    func squashesEveryProject() async throws {
+        let setup = try await setup()
+        let disk = setup.disk
+        for name in ["api", "web"] {
+            try disk.write("more.txt", "more\n", in: setup.worktree(name))
+            _ = try await disk.commitAll("More \(name)", in: setup.worktree(name))
+        }
+        await refresh(setup.root)
+        let apiBefore = try await head(setup.api, disk)
+        let webBefore = try await head(setup.web, disk)
+
+        _ = try await merge(setup, way: .squash)
+
+        for (repo, before) in [(setup.api, apiBefore), (setup.web, webBefore)] {
+            #expect(try await disk.git("rev-parse", "HEAD^1", in: repo) == before)
+            #expect(try await disk.git("rev-list", "--parents", "-1", "HEAD", in: repo).split(separator: " ").count == 2)
+        }
+        #expect(try String(contentsOf: setup.web.appending(path: "shared.txt"), encoding: .utf8) == "web\n")
+        guard case .groupFinished(let report)? = setup.review.notice else {
+            Issue.record("No notice: \(String(describing: setup.review.notice))")
+            return
+        }
+        #expect(report.succeeded)
+
+        // The branches' own commits stay outside main after a squash; the rows say they went in.
+        await refresh(setup.root)
+        setup.review.review(setup.model)
+        #expect(
+            await eventuallyOnDisk { !setup.review.isLoading && setup.review.projectsWithCommits.count == 2 },
+            "\(setup.review.projects.map(\.project.name)) \(String(describing: setup.review.loadError))"
+        )
+        #expect(setup.review.groupMergeBlock(of: setup.model) == .merged)
+        #expect(setup.review.groupPushBlock(of: setup.model) == nil)
+    }
+
+    @Test("Delete after a squash removes the workspace: its branches are in their targets at the squashed tips")
+    func squashThenDelete() async throws {
+        let setup = try await setup()
+        for name in ["api", "web"] {
+            try setup.disk.write("more.txt", "more\n", in: setup.worktree(name))
+            _ = try await setup.disk.commitAll("More \(name)", in: setup.worktree(name))
+        }
+        await refresh(setup.root)
+        await setup.review.beginGroupMerge(setup.model)
+
+        await setup.review.runGroupMerge(.squash, deleteAfter: true)
+
+        guard case .groupFinished(let report)? = setup.review.notice else {
+            Issue.record("No notice: \(String(describing: setup.review.notice))")
+            return
+        }
+        #expect(report.succeeded)
+        #expect(report.kept == nil)
+        #expect(report.deleted)
+        #expect(!setup.disk.exists(setup.worktree("api")))
+        await setup.disk.app.trash.purgeWaiting()
+        for repo in [setup.api, setup.web] {
+            #expect(try await setup.disk.git("branch", "--list", "feature/login", in: repo) == "")
+        }
+    }
+
+    @Test("A squash that fails in the second project puts the first's squash commit back")
+    func squashFailureAfterFirstPutsBack() async throws {
+        let setup = try await setup()
+        let disk = setup.disk
+        try disk.write("notes.txt", "draft\n", in: setup.api)
+        let apiBefore = try await head(setup.api, disk)
+        let webBefore = try await head(setup.web, disk)
+        try refuseCommits(in: setup.web)
+        await refresh(setup.root)
+
+        _ = try await merge(setup, way: .squash)
+
+        #expect(try await head(setup.api, disk) == apiBefore)
+        #expect(try await head(setup.web, disk) == webBefore)
+        #expect(try await disk.git("status", "--porcelain", in: setup.web).isEmpty)
+        #expect(try String(contentsOf: setup.api.appending(path: "shared.txt"), encoding: .utf8) == "one\n")
+        #expect(try String(contentsOf: setup.api.appending(path: "notes.txt"), encoding: .utf8) == "draft\n")
+        guard case .groupFinished(let report)? = setup.review.notice else {
+            Issue.record("No notice: \(String(describing: setup.review.notice))")
+            return
+        }
+        #expect(report.projects.map(\.project) == ["api", "web"])
+        #expect(report.projects.first?.state == .putBack)
+        #expect(report.retry == .merge)
+    }
+
+    @Test("A rebase is never run for a workspace of several repositories")
+    func refusesRebase() async throws {
+        let setup = try await setup()
+        let apiBefore = try await head(setup.api, setup.disk)
+
+        _ = try await merge(setup, way: .rebase)
+
+        #expect(try await head(setup.api, setup.disk) == apiBefore)
+        guard case .groupMerge = setup.review.dialog else {
+            Issue.record("The dialog closed: \(String(describing: setup.review.notice))")
+            return
+        }
     }
 
     @Test("Merge carries the edits of the root's synced files back into a root without git")

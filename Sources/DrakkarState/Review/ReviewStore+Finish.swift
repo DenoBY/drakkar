@@ -140,7 +140,7 @@ extension ReviewStore {
     }
 
     /// The squash commit's message before any edit.
-    private func defaultSquashMessage(of workspace: WorkspaceModel, commits: [Commit], branch: String, task: String?)
+    func defaultSquashMessage(of workspace: WorkspaceModel, commits: [Commit], branch: String, task: String?)
         -> String
     {
         let title = project?.tab(for: workspace)?.agentPane?.sessionTitle

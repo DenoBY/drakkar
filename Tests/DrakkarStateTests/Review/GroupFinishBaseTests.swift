@@ -119,6 +119,40 @@ struct GroupFinishBaseTests {
         #expect(report.projects.first?.state == .putBack)
     }
 
+    @Test("A squash that fails in the second project moves the first's base, squashed without a folder, back")
+    func squashFailureAfterNowherePutsBack() async throws {
+        let setup = try await setup()
+        let disk = setup.disk
+        let developBefore = try await disk.git("rev-parse", "develop", in: setup.api)
+        let webBefore = try await disk.git("rev-parse", "HEAD", in: setup.web)
+        let hook = setup.web.appending(path: ".git/hooks/pre-commit")
+        try FileManager.default.createDirectory(at: hook.deletingLastPathComponent(), withIntermediateDirectories: true)
+        // Records that api's squash commit, one parent on develop, was in when web's commit was refused.
+        let check =
+            "test \"$(git -C '\(setup.api.path(percentEncoded: false))' rev-parse develop^1)\" = \(developBefore) "
+            + "&& test -z \"$(git -C '\(setup.api.path(percentEncoded: false))' rev-parse -q --verify develop^2)\" "
+            + "&& touch '\(disk.base.path(percentEncoded: false))/api-squashed'"
+        try "#!/bin/sh\nunset $(git rev-parse --local-env-vars)\n\(check)\nexit 1\n".write(
+            to: hook,
+            atomically: true,
+            encoding: .utf8
+        )
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: hook.path(percentEncoded: false))
+
+        _ = try await facts(setup)
+        await setup.review.runGroupMerge(.squash, deleteAfter: false)
+
+        #expect(disk.exists(disk.base.appending(path: "api-squashed")))
+        #expect(try await disk.git("rev-parse", "develop", in: setup.api) == developBefore)
+        #expect(try await disk.git("rev-parse", "HEAD", in: setup.web) == webBefore)
+        guard case .groupFinished(let report)? = setup.review.notice else {
+            Issue.record("No notice: \(String(describing: setup.review.notice))")
+            return
+        }
+        #expect(report.projects.map(\.project) == ["api", "web"])
+        #expect(report.projects.first?.state == .putBack)
+    }
+
     @Test("A base checked out in another folder refuses the merge, naming the project and the folder")
     func baseElsewhereRefuses() async throws {
         let setup = try await setup()

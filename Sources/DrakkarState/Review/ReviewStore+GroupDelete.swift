@@ -351,12 +351,16 @@ extension ReviewStore {
         app: AppStore
     ) async throws -> ProjectRemoval? {
         guard let project else { return nil }
+        let store = groupStore(at: member.project)
         let context =
-            groupStore(at: member.project).map { RemovalContext(project: $0, base: member.base) }
+            store.map { RemovalContext(project: $0, base: member.base) }
             ?? RemovalContext.at(member.project, base: member.base, app: app, services: project.services)
+        let key = PathKey.normalized(member.worktree)
+        // The tip a squash took: at it the branch's commits are in the base although git's history says not.
+        let mergedTip = store?.copies.first { PathKey.normalized($0.path) == key }?.mergedTip
         var snapshot: RemovalSnapshot
         do {
-            snapshot = try await removalSnapshot(of: member.worktree, in: context, mergedTip: nil)
+            snapshot = try await removalSnapshot(of: member.worktree, in: context, mergedTip: mergedTip)
         } catch RemovalReadError.notListed {
             return nil
         }
@@ -364,8 +368,10 @@ extension ReviewStore {
         if PathKey.normalized(member.project) == PathKey.normalized(group.root) { snapshot.teardown = nil }
         guard let removed = snapshot.targetMember else { return nil }
         // `branch -d` checks the main checkout's branch: a project wholly merged into a base the main checkout
-        // is not on goes with `-D` at the tip that base holds, as a workspace's branch does.
-        if let store = groupStore(at: member.project), let main = store.main.branch, member.base != main,
+        // is not on, or squashed at its tip, goes with `-D` at the tip that base holds, as a workspace's
+        // branch does.
+        let squashed = mergedTip != nil && removed.head == mergedTip
+        if let store, let main = store.main.branch, member.base != main || squashed,
             removed.mergedIntoBase, removed.uniqueCommits == 0, let branch = removed.branch
         {
             snapshot.squashedAtTip = try await store.services.git.commitCount("\(main)..\(branch)", in: member.project) > 0

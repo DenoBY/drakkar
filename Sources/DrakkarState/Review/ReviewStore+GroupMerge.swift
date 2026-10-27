@@ -74,9 +74,21 @@ extension ReviewStore {
     package func groupMergeBlock(of workspace: WorkspaceModel) -> FinishBlock? {
         if let stopped = stoppedProject(of: workspace) { return .stoppedIn(stopped.operation, project: stopped.name) }
         guard target === workspace, !projects.isEmpty else { return nil }
-        if projects.contains(where: { !$0.facts.commits.isEmpty }) { return nil }
+        let withCommits = projects.filter { !$0.facts.commits.isEmpty }
+        if !withCommits.isEmpty { return squashedIn(withCommits, of: workspace) ? .merged : nil }
         if mergedGroups[Self.key(workspace)] != nil { return .merged }
         return projects.contains { !$0.facts.status.changes.isEmpty } ? .commitFirst : .noCommits
+    }
+
+    /// True when every project of `slices` was merged at the tip it is on now: a squash leaves the branch's
+    /// own commits outside its target, which then still counts them.
+    private func squashedIn(_ slices: [ReviewProjectSlice], of workspace: WorkspaceModel) -> Bool {
+        guard let project else { return false }
+        let members = project.groupMembers(of: workspace)
+        return slices.allSatisfy { slice in
+            guard let row = members.first(where: { $0.place == slice.project })?.worktree else { return false }
+            return row.isMerged && row.mergedTip == slice.facts.status.head
+        }
     }
 
     /// The projects of the reviewed workspace of several repositories that have commits to merge, as its
@@ -229,9 +241,13 @@ extension ReviewStore {
     /// Merges the workspace of the open Merge dialog of several repositories, all of its projects with
     /// commits or none; deletes it afterwards when asked and nothing would be lost.
     ///
-    /// - Parameter deleteAfter: Deletes the workspace and its branches after a merge that went in whole.
-    package func runGroupMerge(deleteAfter: Bool) async {
-        guard case .groupMerge(let facts) = dialog, !isRunning, facts.refusal == nil else { return }
+    /// - Parameters:
+    ///   - way: A merge commit or a squash in every project; a rebase is refused, as a rebased branch cannot
+    ///     be put back should a later project fail.
+    ///   - deleteAfter: Deletes the workspace and its branches after a merge that went in whole.
+    package func runGroupMerge(_ way: MergeWay = .mergeCommit, deleteAfter: Bool) async {
+        guard case .groupMerge(var facts) = dialog, !isRunning, facts.refusal == nil, way != .rebase else { return }
+        facts.way = way
         let generation = dialogGeneration
         let result = await mergeGroupClaimed(facts, asker: .dialog(generation: generation))
         guard let result else { return }
@@ -277,7 +293,7 @@ extension ReviewStore {
         if case .dialog(let generation) = asker { closeDialog(ifStill: generation) }
         var merged: [GroupMerged] = []
         for (index, project) in facts.projects.enumerated() {
-            switch await mergeOne(project, title: facts.title) {
+            switch await mergeOne(project, of: facts) {
             case .merged(let done):
                 merged.append(done)
             case .failed(let failed):
@@ -392,13 +408,13 @@ extension ReviewStore {
         return nil
     }
 
-    /// Merges one project in the second phase.
+    /// Merges one project of `facts` in the second phase, by a merge commit or a squash as `facts` says.
     ///
     /// Git merges with the target's uncommitted changes held in the stash; a parent workspace's stay where
-    /// they are. A base checked out nowhere is merged without a folder. What undoes the merge is the merge
-    /// commit's first parent, read after it: a commit the target took between a read before and the merge
-    /// would go with the undo.
-    private func mergeOne(_ member: GroupFinishProject, title: String?) async -> GroupStep {
+    /// they are. A base checked out nowhere is merged without a folder. What undoes the merge is the first
+    /// parent of the commit it made, read after it: a commit the target took between a read before and the
+    /// merge would go with the undo.
+    private func mergeOne(_ member: GroupFinishProject, of facts: GroupMergeFacts) async -> GroupStep {
         guard let project else {
             return .failed(member, .failed("The project closed."))
         }
@@ -407,8 +423,7 @@ extension ReviewStore {
         let before: String
         let outcome: MergeOutcome
         do {
-            let message = Self.mergeMessage(of: member, title: title)
-            let strategy = MergeStrategy.mergeCommit(message: message.text)
+            let strategy = strategy(of: member, in: facts)
             if into.checkout == .nowhere {
                 guard let tip = try await git.revision(into.revision, in: into.folder) else {
                     throw GitError.commandFailed(command: "rev-parse", status: 1, message: "\(into.branch) is gone")
@@ -449,7 +464,13 @@ extension ReviewStore {
             var done = GroupMerged(project: member, previous: nil, head: head, stash: nil)
             if case .setAside(let commit) = uncommitted { done.stash = commit }
             do {
-                done.previous = try await madeOn(head, before: before, merging: member.tip ?? member.branch, in: into)
+                done.previous = try await madeOn(
+                    head,
+                    before: before,
+                    merging: member.tip ?? member.branch,
+                    way: facts.way,
+                    in: into
+                )
             } catch {
                 // In, with nothing known to undo it by: it stays, and the projects before it go back.
                 var end = GroupProjectEnd(
@@ -466,14 +487,25 @@ extension ReviewStore {
 
     /// The commit the merge of `incoming` made `head` on, its first parent; `nil` when the merge made no
     /// commit, `head` being the target as it was before (`before`).
-    private func madeOn(_ head: String, before: String, merging incoming: String, in into: MergeTarget) async throws
-        -> String?
-    {
+    ///
+    /// A merge commit has `incoming` as its second parent; a squash commit has no second parent at all.
+    private func madeOn(
+        _ head: String,
+        before: String,
+        merging incoming: String,
+        way: MergeWay,
+        in into: MergeTarget
+    ) async throws -> String? {
         guard head != before, let project else { return nil }
         let git = project.services.git
-        guard let second = try await git.revision("\(head)^2", in: into.folder),
-            try await git.revision("\(incoming)^{commit}", in: into.folder) == second
-        else { return nil }
+        let second = try await git.revision("\(head)^2", in: into.folder)
+        if way == .squash {
+            guard second == nil else { return nil }
+        } else {
+            guard let second, try await git.revision("\(incoming)^{commit}", in: into.folder) == second else {
+                return nil
+            }
+        }
         return try await git.revision("\(head)^1", in: into.folder)
     }
 
@@ -531,6 +563,7 @@ extension ReviewStore {
                 target: member.into.branch,
                 state: .merged(commits: member.commits.count)
             )
+            end.commit = done.head
             end.stash = await restore(done)
             ends.append(end)
         }
@@ -550,6 +583,21 @@ extension ReviewStore {
             Self.log.error("Restoring a target's changes failed: \(String(describing: error), privacy: .private)")
             return stash
         }
+    }
+
+    /// How one project of `facts` merges: a merge commit, or a squash commit titled after the session.
+    private func strategy(of member: GroupFinishProject, in facts: GroupMergeFacts) -> MergeStrategy {
+        guard facts.way == .squash else {
+            return .mergeCommit(message: Self.mergeMessage(of: member, title: facts.title).text)
+        }
+        let task = project?.workspaceGroup(of: facts.workspace)?.task
+        let message = defaultSquashMessage(
+            of: facts.workspace,
+            commits: member.commits,
+            branch: member.branch,
+            task: task
+        )
+        return .squash(message: message)
     }
 
     /// The merge commit's message of one project: `title` as its subject when an agent gave one.
@@ -590,7 +638,8 @@ extension ReviewStore {
         let key = Self.key(workspace)
         if result.isMerged {
             for end in facts.projects {
-                end.worktree.markMerged(tip: end.tip)
+                let commit = result.projects.first { $0.project == end.name }?.commit
+                end.worktree.markMerged(tip: end.tip, commit: commit)
             }
             mergedGroups[key] = facts.projects.map { "\($0.name) → \($0.into.branch)" }.joined(separator: ", ")
             groupConflicts[key] = nil
@@ -615,6 +664,7 @@ extension ReviewStore {
                 folder: member.into.folder
             )
             shown.message = Self.mergeMessage(of: member, title: facts.title).text
+            shown.way = facts.way
             shown.project = member.name
             shown.group = workspace
             shown.putBack = result.projects.filter { $0.state == .putBack }.map(\.project)

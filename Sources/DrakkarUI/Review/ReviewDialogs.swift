@@ -306,7 +306,7 @@ private final class MergeDialog {
 }
 
 /// Lays the three way buttons out in equal thirds, the chosen one with an accent border.
-private final class WayLayout: FlippedView {
+final class WayLayout: FlippedView {
     var selected: Int? {
         didSet { needsDisplay = true }
     }

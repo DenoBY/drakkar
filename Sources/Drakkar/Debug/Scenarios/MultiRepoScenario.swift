@@ -548,6 +548,10 @@ enum MultiRepoScenario {
         } expect: {
             let dialog = try s.ui.requireDialog(title, in: window)
             _ = try s.ui.button("Merge 2 projects", in: window, inside: dialog)
+            _ = try s.ui.button("Merge commit", in: window, inside: dialog)
+            _ = try s.ui.button("Squash", in: window, inside: dialog)
+            let rebase = try s.ui.button("Rebase", in: window, inside: dialog)
+            try s.check(!rebase.isEnabled, "Rebase disabled: it can't be put back", got: "enabled")
         }
         var notice = false
         try await s.step("Click Merge 2 projects", within: .seconds(30)) {

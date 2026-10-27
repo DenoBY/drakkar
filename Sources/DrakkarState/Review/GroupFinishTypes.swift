@@ -43,6 +43,9 @@ package struct GroupMergeFacts {
     /// What the branch did, the subject of every merge commit an agent asked for; `nil` keeps each
     /// project's default.
     package var title: String?
+    /// A merge commit or a squash in every project; a rebase is never offered, as a rebased branch cannot be
+    /// put back should a later project fail.
+    package var way = MergeWay.mergeCommit
 }
 
 /// What Create pull requests of a workspace of several repositories shows: each project with commits, its
@@ -90,6 +93,8 @@ package nonisolated struct GroupProjectEnd: Sendable, Hashable {
     package var state: State
     /// The stash commit the target's uncommitted changes stay in when they could not come back.
     package var stash: String?
+    /// The commit a merge made the target, once the project went in.
+    package var commit: String?
 
     package init(project: String, target: String, state: State, stash: String? = nil) {
         self.project = project
