@@ -34,7 +34,12 @@ struct PushStoreSelectionTests {
         try await pushed.disk.git("rm", "--quiet", "shared.txt", in: pushed.repo)
         try await commit("new.txt", "new\n", in: pushed)
         try await pushed.disk.git(
-            "commit", "--quiet", "--allow-empty", "--author=Anna <anna@example.com>", "-m", "Anna's",
+            "commit",
+            "--quiet",
+            "--allow-empty",
+            "--author=Anna <anna@example.com>",
+            "-m",
+            "Anna's",
             in: pushed.repo
         )
 
@@ -152,7 +157,11 @@ struct PushStoreSelectionTests {
         try await commit("mine.txt", "mine\n", in: pushed)
         for side in ["left", "right"] {
             try await pushed.disk.git(
-                "merge", "--quiet", "--no-edit", "--allow-unrelated-histories", "origin/\(side)",
+                "merge",
+                "--quiet",
+                "--no-edit",
+                "--allow-unrelated-histories",
+                "origin/\(side)",
                 in: pushed.repo
             )
         }

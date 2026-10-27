@@ -93,7 +93,8 @@ package final class PushStore {
     package private(set) var target: String?
     /// Commits the remote does not have yet, newest first.
     package private(set) var outgoing: [Commit] = []
-    /// Files of the outgoing commits read so far, by hash; read when a commit is selected.
+    /// Files of the outgoing commits read so far, by hash: of the commits selected, and of those all changes adds
+    /// up when a new branch's commits start from several pushed commits.
     package private(set) var files: [String: [GitFileEntry]] = [:]
     /// Everything that leaves, one entry per file.
     package private(set) var totals: [GitFileEntry] = []

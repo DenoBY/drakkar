@@ -344,7 +344,11 @@ private final class PushBody: FlippedView, DialogBody {
     /// Width of the commits: the one dragged to within limits, else the default share of the dialog.
     private var listWidth: CGFloat {
         guard let wantedListWidth else {
-            return DialogSizing.leadingPane(PushMetrics.listWidth, defaultWidth: PushMetrics.width, bodyWidth: bounds.width)
+            return DialogSizing.leadingPane(
+                PushMetrics.listWidth,
+                defaultWidth: PushMetrics.width,
+                bodyWidth: bounds.width
+            )
         }
         return DialogSizing.draggedPane(
             CGFloat(wantedListWidth),
