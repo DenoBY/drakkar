@@ -452,15 +452,19 @@ extension ProjectStore {
     ///   - workspace: The workspace's row.
     /// - Returns: The row, or why the project was not added.
     package func addProject(_ root: URL, to workspace: WorkspaceModel) async -> GroupProjectResult {
-        guard var group = workspaceGroup(of: workspace) else { return .failure(.notARepository) }
+        guard let group = workspaceGroup(of: workspace) else { return .failure(.notARepository) }
         let key = PathKey.normalized(root)
         guard let project = repository.projects.first(where: { PathKey.normalized($0.path) == key }), !project.isRoot
         else { return .failure(.unavailable("\(root.lastPathComponent) is not a project of \(self.project.name).")) }
         guard group.member(of: project.path) == nil else {
             return .failure(.unavailable("\(project.name) is in \(workspace.name) already."))
         }
-        // Before the first await: a second Add of the same project is refused here.
-        let adding = "\(group.id.uuidString) \(key)"
+        // Before the first await: a second Add of the same project, or one into a workspace being merged or
+        // deleted, is refused here; Delete in turn waits for the Add.
+        if finishingByUser.contains(PathKey.normalized(workspace.path)) {
+            return .failure(.unavailable("\(workspace.name) is being merged or deleted. Try again when that is done."))
+        }
+        let adding = Self.addingKey(project.path, to: group.id)
         guard addingProjects.insert(adding).inserted else {
             return .failure(.unavailable("\(project.name) is being added to \(workspace.name)."))
         }
@@ -484,22 +488,49 @@ extension ProjectStore {
         } catch {
             return .failure(.unavailable(Self.message(of: error)))
         }
-        // Re-check after await: the record may have changed meanwhile.
-        group = workspaceGroups.first { $0.id == group.id } ?? group
+        return await keepAdded(created, project: project, base: options.base, to: workspace, of: group.id)
+    }
+
+    /// Puts the worktree `created` of `project` in the record of the workspace `id` and tells how it went.
+    ///
+    /// A workspace that went meanwhile leaves the worktree an ordinary workspace of its project: a record
+    /// kept now would bring the workspace back.
+    private func keepAdded(
+        _ created: CreatedWorkspace,
+        project: RootProject,
+        base: String,
+        to workspace: WorkspaceModel,
+        of id: UUID
+    ) async -> GroupProjectResult {
+        if let run = created.setupRun {
+            services.workspaceRuns.record(run, as: .setup, in: PathKey.normalized(created.workspace.path))
+        }
+        let key = PathKey.normalized(project.path)
+        let member = members.first { PathKey.normalized($0.project.root) == key }
+        // Re-check after await: the workspace may have gone meanwhile.
+        guard var group = workspaceGroups.first(where: { $0.id == id }),
+            workspaces.contains(where: { $0 === workspace }), workspaceGroup(of: workspace)?.id == id
+        else {
+            await app?.clearGroupID(of: created.workspace.path)
+            member?.scheduleRefresh()
+            let folder = created.workspace.path.lastPathComponent
+            return .failure(
+                .unavailable(
+                    "\(workspace.name) went while \(project.name) was being added. Its worktree \(folder) stays as "
+                        + "an ordinary workspace of \(project.name)."
+                )
+            )
+        }
         if group.member(of: project.path) == nil {
             group.members.append(
                 WorkspaceGroup.Member(
                     project: project.path,
                     worktree: created.workspace.path.resolvingSymlinksInPath(),
-                    base: options.base
+                    base: base
                 )
             )
         }
         app?.keepGroup(group)
-        if let run = created.setupRun {
-            services.workspaceRuns.record(run, as: .setup, in: PathKey.normalized(created.workspace.path))
-        }
-        let member = members.first { PathKey.normalized($0.project.root) == key }
         if let problem = Self.setupProblem(of: created) {
             notice = .failure(title: "Added \(project.name) to \(workspace.name) with problems", detail: problem)
         } else {
@@ -507,12 +538,24 @@ extension ProjectStore {
                 project.name,
                 to: workspace,
                 branch: group.branch,
-                base: options.base,
+                base: base,
                 setup: member?.workspaceSettings().setup
             )
         }
         member?.scheduleRefresh()
         return .success(workspace)
+    }
+
+    /// True while ``addProject(_:to:)`` adds a project to the workspace of several repositories `id`.
+    func isAddingProject(to id: UUID) -> Bool {
+        let prefix = Self.addingKey(nil, to: id)
+        return addingProjects.contains { $0.hasPrefix(prefix) }
+    }
+
+    /// The key of `addingProjects` for an Add of the project at `root` to the workspace `id`; with no root,
+    /// what every Add to that workspace starts with.
+    private static func addingKey(_ root: URL?, to id: UUID) -> String {
+        "\(id.uuidString) " + (root.map(PathKey.normalized) ?? "")
     }
 
     /// What went wrong with the copy or setup of a project whose own window is not there to show it.

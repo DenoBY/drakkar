@@ -102,6 +102,14 @@ extension ReviewStore {
         let workspace = facts.workspace
         let key = PathKey.normalized(workspace.path)
         guard let project, let app = project.app, !isRunning else { return }
+        // The Add would keep the record of a workspace gone; while Delete holds it, no Add starts.
+        if project.isAddingProject(to: facts.group.id) {
+            notice = .failure(
+                title: "\(workspace.name) not deleted",
+                detail: "A project is being added to it. Try again once that is done."
+            )
+            return
+        }
         guard project.finishingByUser.insert(key).inserted else {
             notice = Self.busyNotice(workspace, "not deleted")
             return

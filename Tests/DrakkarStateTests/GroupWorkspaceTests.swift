@@ -10,8 +10,13 @@ import Testing
 @Suite("Workspaces of a folder of several repositories", .serialized)
 struct GroupWorkspaceTests {
     /// `ivroshe` without git holding `api`, `web` and `docs`, opened.
-    private func plainRoot() async throws -> (disk: DiskWorkspaces, root: ProjectStore) {
-        let disk = try await DiskWorkspaces(repositories: ["ivroshe/api", "ivroshe/web", "ivroshe/docs"])
+    private func plainRoot(
+        serviceRunner: (any ProcessRunner)? = nil
+    ) async throws -> (disk: DiskWorkspaces, root: ProjectStore) {
+        let disk = try await DiskWorkspaces(
+            repositories: ["ivroshe/api", "ivroshe/web", "ivroshe/docs"],
+            serviceRunner: serviceRunner
+        )
         try disk.write("compose.yml", "services: {}\n", in: disk.repo("ivroshe"))
         let root = await disk.open(disk.repo("ivroshe"))
         return (disk, root)
@@ -120,6 +125,84 @@ struct GroupWorkspaceTests {
             Issue.record("a project is added once")
             return
         }
+    }
+
+    @Test("An Add whose workspace went meanwhile keeps no record of it: the new worktree is an ordinary one")
+    func addIntoGoneWorkspace() async throws {
+        let runner = SteppingInRunner(environment: DiskWorkspaces.environment)
+        let (disk, root) = try await plainRoot(serviceRunner: runner)
+        await root.newWorkspace(request(disk, ["api"], in: "ivroshe"))
+        let model = try groupModel(in: root)
+        let group = try #require(disk.app.workspaceGroups.first)
+        let docs = disk.repo("ivroshe/docs")
+        let app = disk.app
+        runner.stepIn(
+            before: { request, arguments in
+                arguments.starts(with: ["worktree", "add"]) && SteppingInRunner.runs(request, in: docs)
+            },
+            step: { _ in await MainActor.run { app.forgetGroup(group.id) } }
+        )
+
+        guard case .failure(let failure) = await root.addProject(docs, to: model) else {
+            Issue.record("docs was added to a workspace that went")
+            return
+        }
+
+        #expect(failure.message.hasSuffix("stays as an ordinary workspace of docs."))
+        #expect(!disk.app.workspaceGroups.contains { $0.member(of: docs) != nil })
+        let worktree = WorkspaceGroup.memberFolder(of: docs, root: group.root, in: group.folder)
+        #expect(disk.exists(worktree))
+        let marker = try await WorktreeMarkerStore(git: disk.client).read(in: worktree)
+        #expect(marker != nil)
+        #expect(marker?.groupID == nil)
+    }
+
+    @Test("Delete waits for an Add into the workspace, and Add for a Merge or Delete of it")
+    func addAndDeleteWaitForEachOther() async throws {
+        let runner = SteppingInRunner(environment: DiskWorkspaces.environment)
+        let (disk, root) = try await plainRoot(serviceRunner: runner)
+        await root.newWorkspace(request(disk, ["api"], in: "ivroshe"))
+        for member in root.members { await member.refreshGit() }
+        let model = try groupModel(in: root)
+        let review = disk.center.store(for: root)
+        let docs = disk.repo("ivroshe/docs")
+        let refusal = Mutex<String?>(nil)
+        runner.stepIn(
+            before: { request, arguments in
+                arguments.starts(with: ["worktree", "add"]) && SteppingInRunner.runs(request, in: docs)
+            },
+            step: { _ in
+                let detail = await Self.deleteNow(model, in: review)
+                refusal.withLock { $0 = detail }
+            }
+        )
+
+        guard case .success = await root.addProject(docs, to: model) else {
+            Issue.record("docs was not added")
+            return
+        }
+
+        #expect(refusal.withLock { $0 } == "A project is being added to it. Try again once that is done.")
+        let group = try #require(disk.app.workspaceGroups.first)
+        #expect(group.members.map(\.project.lastPathComponent) == ["api", "docs"])
+        #expect(disk.exists(group.folder))
+
+        root.finishingByUser.insert(PathKey.normalized(model.path))
+        guard case .failure(let failure) = await root.addProject(disk.repo("ivroshe/web"), to: model) else {
+            Issue.record("web was added to a workspace being merged or deleted")
+            return
+        }
+        root.finishingByUser.remove(PathKey.normalized(model.path))
+        #expect(failure.message == "\(model.name) is being merged or deleted. Try again when that is done.")
+        #expect(disk.app.workspaceGroups.first?.member(of: disk.repo("ivroshe/web")) == nil)
+    }
+
+    /// Runs Delete of `model` as its dialog would, and returns the detail of the notice it ends with.
+    private static func deleteNow(_ model: WorkspaceModel, in review: ReviewStore) async -> String? {
+        guard let facts = try? await review.groupDeleteFacts(of: model) else { return "no facts" }
+        await review.runGroupDelete(facts, choice: facts.defaultChoice)
+        if case .failure(_, let detail)? = review.notice { return detail }
+        return nil
     }
 
     @Test("The row of a root without git reads merged once its projects with commits are, until one gets more")
