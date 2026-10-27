@@ -1,0 +1,173 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+import Testing
+
+@testable import DrakkarState
+
+@Suite("Push selection", .serialized, .timeLimit(.minutes(2)))
+@MainActor
+struct PushStoreSelectionTests {
+    /// Commits a change to `path` in the repository and returns the commit.
+    @discardableResult
+    private func commit(_ path: String, _ content: String, in pushed: Pushed) async throws -> String {
+        try pushed.disk.write(path, content, in: pushed.repo)
+        return try await pushed.disk.commitAll("change \(path)", in: pushed.repo)
+    }
+
+    /// Push of the repository's branch, loaded.
+    private func loaded(_ pushed: Pushed) async -> PushStore {
+        let store = pushed.pushStore()
+        await store.load()
+        return store
+    }
+
+    /// Waits until the files of the selected commits are read.
+    private func filesRead(_ store: PushStore) async -> Bool {
+        await eventually { store.selectedCommits.allSatisfy { store.files[$0.hash] != nil } }
+    }
+
+    @Test("Push opens on all changes: a deleted file is marked deleted, and only someone else's author is shown")
+    func opensOnAllChanges() async throws {
+        let pushed = try await Pushed()
+        try await pushed.disk.git("config", "user.name", "Test Author", in: pushed.repo)
+        try await pushed.disk.git("rm", "--quiet", "shared.txt", in: pushed.repo)
+        try await commit("new.txt", "new\n", in: pushed)
+        try await pushed.disk.git(
+            "commit", "--quiet", "--allow-empty", "--author=Anna <anna@example.com>", "-m", "Anna's",
+            in: pushed.repo
+        )
+
+        let store = await loaded(pushed)
+        #expect(store.selection == .allChanges)
+        #expect(store.anchor == nil)
+        #expect(store.selectedCommits.isEmpty)
+        #expect(
+            store.selectedFiles == [
+                GitFileEntry(path: "new.txt", kind: .added, additions: 1, deletions: 0),
+                GitFileEntry(path: "shared.txt", kind: .deleted, additions: 0, deletions: 1),
+            ]
+        )
+        #expect(store.totalAdditions == 1)
+        #expect(store.totalDeletions == 1)
+        #expect(store.outgoing.map(\.author) == ["Anna", "Test Author"])
+        #expect(store.outgoing.map(store.showsAuthor(of:)) == [true, false])
+    }
+
+    @Test("⌘-click adds and takes out, the last taken out shows all changes; ⇧-click spans from the anchor")
+    func clicks() async throws {
+        let pushed = try await Pushed()
+        for index in 1...4 { try await commit("f\(index).txt", "\(index)\n", in: pushed) }
+        let store = await loaded(pushed)
+        let hashes = store.outgoing.map(\.hash)
+        try #require(hashes.count == 4)
+
+        store.toggle(hashes[1])
+        #expect(store.selection == .commits([hashes[1]]))
+        store.toggle(hashes[3])
+        #expect(store.selection == .commits([hashes[1], hashes[3]]))
+        #expect(store.anchor == hashes[3])
+        #expect(await filesRead(store))
+        #expect(store.selectedFiles.map(\.path) == ["f1.txt", "f3.txt"])
+        store.toggle(hashes[3])
+        #expect(store.selection == .commits([hashes[1]]))
+        store.toggle(hashes[1])
+        #expect(store.selection == .allChanges)
+        #expect(store.anchor == nil)
+
+        store.select(hashes[0])
+        store.extendSelection(to: hashes[2])
+        #expect(store.selection == .commits(Set(hashes[0...2])))
+        #expect(store.anchor == hashes[0])
+        store.extendSelection(to: hashes[1])
+        #expect(store.selection == .commits(Set(hashes[0...1])))
+        #expect(await filesRead(store))
+        #expect(store.selectedFiles.map(\.path) == ["f3.txt", "f4.txt"])
+    }
+
+    @Test("↑↓ go one commit from the anchor; ↑ from the first shows all changes, ↓ from it the first commit")
+    func arrows() async throws {
+        let pushed = try await Pushed()
+        for index in 1...3 { try await commit("f\(index).txt", "\(index)\n", in: pushed) }
+        let store = await loaded(pushed)
+        let hashes = store.outgoing.map(\.hash)
+        try #require(hashes.count == 3)
+
+        store.step(by: -1)
+        #expect(store.selection == .allChanges)
+        store.step(by: 1)
+        #expect(store.selection == .commits([hashes[0]]))
+        store.step(by: -1)
+        #expect(store.selection == .allChanges)
+
+        store.select(hashes[1])
+        store.extendSelection(to: hashes[2])
+        store.step(by: 1)
+        #expect(store.selection == .commits([hashes[2]]))
+        store.step(by: 1)
+        #expect(store.selection == .commits([hashes[2]]))
+        store.step(by: -1)
+        store.step(by: -1)
+        #expect(store.selection == .commits([hashes[0]]))
+        #expect(await filesRead(store))
+        #expect(store.selectedFiles.map(\.path) == ["f3.txt"])
+    }
+
+    @Test("Commits selected together add up by file; a file added and then deleted among them is left out")
+    func summedCommits() async throws {
+        let pushed = try await Pushed()
+        try pushed.disk.write("tmp.txt", "for a while\n", in: pushed.repo)
+        try pushed.disk.write("f.txt", "a\n", in: pushed.repo)
+        try pushed.disk.write("shared.txt", "one\ntwo\n", in: pushed.repo)
+        try await pushed.disk.commitAll("add", in: pushed.repo)
+        try await pushed.disk.git("rm", "--quiet", "tmp.txt", in: pushed.repo)
+        try pushed.disk.write("f.txt", "a\nb\n", in: pushed.repo)
+        try pushed.disk.write("shared.txt", "three\n", in: pushed.repo)
+        try await pushed.disk.commitAll("change", in: pushed.repo)
+
+        let store = await loaded(pushed)
+        let hashes = store.outgoing.map(\.hash)
+        try #require(hashes.count == 2)
+        store.select(hashes[0])
+        store.toggle(hashes[1])
+        #expect(await filesRead(store))
+        #expect(
+            store.selectedFiles == [
+                GitFileEntry(path: "f.txt", kind: .added, additions: 2, deletions: 0),
+                GitFileEntry(path: "shared.txt", kind: .modified, additions: 2, deletions: 2),
+            ]
+        )
+    }
+
+    @Test("A branch without upstream that merged two pushed branches of their own adds up its commits, not theirs")
+    func independentStarts() async throws {
+        let pushed = try await Pushed()
+        for side in ["left", "right"] {
+            try await pushed.disk.git("switch", "--quiet", "--orphan", side, in: pushed.repo)
+            try await commit("\(side).txt", "\(side)\n", in: pushed)
+            try await pushed.disk.git("push", "--quiet", "origin", side, in: pushed.repo)
+        }
+        try await pushed.disk.git("switch", "--quiet", "-c", "feature", "main", in: pushed.repo)
+        try await pushed.disk.git("rm", "--quiet", "shared.txt", in: pushed.repo)
+        try await commit("mine.txt", "mine\n", in: pushed)
+        for side in ["left", "right"] {
+            try await pushed.disk.git(
+                "merge", "--quiet", "--no-edit", "--allow-unrelated-histories", "origin/\(side)",
+                in: pushed.repo
+            )
+        }
+        try await commit("mine.txt", "mine\nmore\n", in: pushed)
+
+        let store = await loaded(pushed)
+        #expect(store.redirect == nil)
+        #expect(store.outgoing.count == 4)
+        #expect(
+            store.totals == [
+                GitFileEntry(path: "mine.txt", kind: .added, additions: 2, deletions: 0),
+                GitFileEntry(path: "shared.txt", kind: .deleted, additions: 0, deletions: 1),
+            ]
+        )
+        let first = try #require(store.outgoing.last?.hash)
+        #expect(store.files[first]?.map(\.path) == ["mine.txt", "shared.txt"])
+    }
+}
