@@ -171,11 +171,17 @@ final class FakeGit: GitClient, Sendable {
         _ branch: String,
         named name: String,
         strategy: MergeStrategy,
-        stashingUncommitted: Bool,
+        uncommitted: MergeUncommitted,
         in repository: URL
     ) async throws -> MergeOutcome {
         .merged(head: "", uncommitted: .nothingToRestore)
     }
+
+    func restoreUncommitted(_ stash: String, in repository: URL) async throws -> UncommittedRestore { .restored }
+
+    func undoMerge(into branch: String, merged: String, previous: String, in repository: URL) async throws
+        -> MergeUndo
+    { .undone }
 
     func operationInProgress(in repository: URL, status: StatusSnapshot?) async throws -> GitOperation? {
         self.repository.withLock { $0.operation }

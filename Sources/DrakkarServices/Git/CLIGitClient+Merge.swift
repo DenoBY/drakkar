@@ -5,7 +5,7 @@ extension GitClient {
     /// Merges `branch` into the branch checked out in `repository`, its uncommitted changes put aside
     /// in the stash meanwhile.
     package func merge(_ branch: String, strategy: MergeStrategy, in repository: URL) async throws -> MergeOutcome {
-        try await merge(branch, named: branch, strategy: strategy, stashingUncommitted: true, in: repository)
+        try await merge(branch, named: branch, strategy: strategy, uncommitted: .stashed, in: repository)
     }
 
     /// Returns the merge or rebase that stopped halfway in the working copy, reading its status;
@@ -62,7 +62,7 @@ extension CLIGitClient {
         _ branch: String,
         named name: String,
         strategy: MergeStrategy,
-        stashingUncommitted: Bool,
+        uncommitted: MergeUncommitted,
         in repository: URL
     ) async throws -> MergeOutcome {
         let status = try await status(in: repository)
@@ -82,7 +82,7 @@ extension CLIGitClient {
 
         // Without the stash, git itself refuses a merge that would overwrite an uncommitted file.
         let stash =
-            status.changes.isEmpty || !stashingUncommitted
+            status.changes.isEmpty || uncommitted == .leftInPlace
             ? nil : try await stashUncommitted(before: name, in: repository)
         let stopped: [String]?
         do {
@@ -97,7 +97,38 @@ extension CLIGitClient {
         }
         let head = Self.trimmed(try await git(["rev-parse", "HEAD"], in: repository))
         guard let stash else { return .merged(head: head, uncommitted: .nothingToRestore) }
+        if uncommitted == .stashedUntilRestored { return .merged(head: head, uncommitted: .setAside(commit: stash)) }
         return .merged(head: head, uncommitted: try await restore(stash, in: repository))
+    }
+
+    package func restoreUncommitted(_ stash: String, in repository: URL) async throws -> UncommittedRestore {
+        try await restore(stash, in: repository)
+    }
+
+    package func undoMerge(
+        into branch: String,
+        merged: String,
+        previous: String,
+        in repository: URL
+    ) async throws -> MergeUndo {
+        let status = try await status(in: repository)
+        if status.branch == branch {
+            guard status.head == merged else { return .kept(.moved(head: status.head)) }
+            guard status.changes.isEmpty else { return .kept(.uncommittedChanges(paths: status.changes.map(\.path))) }
+            // `--merge`, not `--hard`: a file changed after the check makes git refuse rather than lose it.
+            try await git(["reset", "--merge", "--quiet", previous], in: repository)
+            return .undone
+        }
+        if let worktree = try await worktrees(in: repository).first(where: { $0.branch == branch }) {
+            return .kept(.checkedOutElsewhere(worktree.path))
+        }
+        let ref = "refs/heads/\(branch)"
+        let tip = try await git(["rev-parse", "--verify", "--quiet", ref], in: repository, accepting: [0, 1])
+        let current = tip.succeeded ? Self.trimmed(tip) : nil
+        guard current == merged else { return .kept(.moved(head: current)) }
+        // The old value makes it a compare-and-swap: git refuses should the branch move after the read.
+        try await git(["update-ref", "-m", "Drakkar: undo merge", ref, previous, merged], in: repository)
+        return .undone
     }
 
     /// Returns the paths where the target's uncommitted changes meet the merge, `nil` when none.

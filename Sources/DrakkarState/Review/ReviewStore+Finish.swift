@@ -335,7 +335,7 @@ extension ReviewStore {
                 mergedRevision(way, facts: facts),
                 named: facts.branch,
                 strategy: strategy(way, facts: facts),
-                stashingUncommitted: !facts.into.isParent,
+                uncommitted: facts.into.isParent ? .leftInPlace : .stashed,
                 in: facts.into.folder
             )
         } catch {

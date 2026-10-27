@@ -153,6 +153,39 @@ package enum UncommittedRestore: Sendable, Hashable {
     case restored
     /// They clash with the merged files and stay in the stash, under this commit.
     case keptInStash(commit: String)
+    /// They wait in the stash under this commit, as the merge was asked to, for `restoreUncommitted`.
+    case setAside(commit: String)
+}
+
+/// What a merge does with the uncommitted changes of the folder it merges in.
+package enum MergeUncommitted: Sendable, Hashable {
+    /// They stay where they are and git's own checks guard them, for a folder where an agent works.
+    case leftInPlace
+    /// They go into the stash for the merge and come back right after it.
+    case stashed
+    /// They go into the stash for the merge and stay there, ``UncommittedRestore/setAside(commit:)``, until
+    /// `restoreUncommitted` puts them back: for one of several merges that all go in, or are all undone,
+    /// before any folder gets its changes back.
+    case stashedUntilRestored
+}
+
+/// Result of `undoMerge`.
+package enum MergeUndo: Sendable, Hashable {
+    /// The branch is back on the commit it had before the merge, the files of the folder it is checked out
+    /// in with it.
+    case undone
+    /// Nothing changed, for this reason.
+    case kept(MergeKeptReason)
+}
+
+/// Why `undoMerge` left a branch as it is.
+package enum MergeKeptReason: Sendable, Hashable {
+    /// The branch is no longer on the merge: it moved on to `head`, or is gone (`nil`).
+    case moved(head: String?)
+    /// The folder where the branch is checked out has uncommitted changes, at these paths.
+    case uncommittedChanges(paths: [String])
+    /// The branch is checked out in another folder, whose files moving the branch would leave behind.
+    case checkedOutElsewhere(URL)
 }
 
 /// Result of `merge`.
