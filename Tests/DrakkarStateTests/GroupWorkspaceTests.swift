@@ -11,11 +11,13 @@ import Testing
 struct GroupWorkspaceTests {
     /// `ivroshe` without git holding `api`, `web` and `docs`, opened.
     private func plainRoot(
-        serviceRunner: (any ProcessRunner)? = nil
+        serviceRunner: (any ProcessRunner)? = nil,
+        fileWatcher: any FileWatcher = FakeWatcher()
     ) async throws -> (disk: DiskWorkspaces, root: ProjectStore) {
         let disk = try await DiskWorkspaces(
             repositories: ["ivroshe/api", "ivroshe/web", "ivroshe/docs"],
-            serviceRunner: serviceRunner
+            serviceRunner: serviceRunner,
+            fileWatcher: fileWatcher
         )
         try disk.write("compose.yml", "services: {}\n", in: disk.repo("ivroshe"))
         let root = await disk.open(disk.repo("ivroshe"))
@@ -23,8 +25,10 @@ struct GroupWorkspaceTests {
     }
 
     /// `shop`, a repository that ignores the `api` and `web` repositories inside it, opened.
-    private func repositoryRoot() async throws -> (disk: DiskWorkspaces, root: ProjectStore) {
-        let disk = try await DiskWorkspaces(repositories: ["shop", "shop/api", "shop/web"])
+    private func repositoryRoot(
+        fileWatcher: any FileWatcher = FakeWatcher()
+    ) async throws -> (disk: DiskWorkspaces, root: ProjectStore) {
+        let disk = try await DiskWorkspaces(repositories: ["shop", "shop/api", "shop/web"], fileWatcher: fileWatcher)
         try disk.write(".gitignore", "api/\nweb/\n", in: disk.repo("shop"))
         try await disk.commitAll("Ignore the projects", in: disk.repo("shop"))
         try disk.write("notes.txt", "todo\n", in: disk.repo("shop"))
@@ -125,6 +129,36 @@ struct GroupWorkspaceTests {
             Issue.record("a project is added once")
             return
         }
+    }
+
+    @Test(
+        "An edit in a project's worktree of a workspace reaches that project's store from the folder's stream",
+        arguments: [false, true]
+    )
+    func worktreeEditsReachProjects(rootIsRepository: Bool) async throws {
+        let watcher = FeedableWatcher()
+        let (disk, root) =
+            rootIsRepository ? try await repositoryRoot(fileWatcher: watcher) : try await plainRoot(fileWatcher: watcher)
+        let name = rootIsRepository ? "shop" : "ivroshe"
+        await root.newWorkspace(request(disk, ["api", "web"], in: name))
+        #expect(root.workspaceError == nil)
+        for member in root.members { await member.refreshGit() }
+        await root.refreshGit()
+        let model = try groupModel(in: root)
+        let api = try #require(root.groupMembers(of: model).first { $0.place.name == "api" }).worktree
+        #expect(api.uncommittedCount == 0)
+        let folder = try #require(root.watchedFolders().values.first)
+        #expect(await eventually { watcher.watched.contains(folder.path(percentEncoded: false)) })
+
+        // The refreshes the creation asked for are over: from here only an event reads the worktree again.
+        #expect(await eventuallyOnDisk { ([root] + root.members).allSatisfy { $0.refreshTask == nil } })
+        try disk.write("shared.txt", "one\ntwo\n", in: api.path)
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(api.uncommittedCount == 0)
+        let file = api.path.appending(path: "shared.txt").path(percentEncoded: false)
+        watcher.send([FileEvent(path: file, flags: .modified)], under: folder)
+
+        #expect(await eventuallyOnDisk { api.uncommittedCount == 1 })
     }
 
     @Test("An Add whose workspace went meanwhile keeps no record of it: the new worktree is an ordinary one")

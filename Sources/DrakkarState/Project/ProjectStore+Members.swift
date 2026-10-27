@@ -113,6 +113,61 @@ extension ProjectStore {
         return own.isEmpty ? nil : own
     }
 
+    /// Hands each event inside a project's worktree of a workspace of this folder of several repositories to
+    /// the store that reads that project, and returns the others.
+    ///
+    /// The worktrees lie in the folder's workspaces folder, `<location>/<root key>/<name>/<project>`: only
+    /// the folder's stream sees them, and the folder's refresh reads none of them.
+    ///
+    /// - Returns: The events of no project's worktree; `nil` when every one went to a project. An empty batch,
+    ///   which stands for dropped events, reaches every project with a worktree there and comes back.
+    func routeToGroupMembers(_ events: [FileEvent]) -> [FileEvent]? {
+        guard owner == nil, !members.isEmpty else { return events }
+        let worktrees = groupWorktrees()
+        guard !worktrees.isEmpty else { return events }
+        var own: [FileEvent] = []
+        var routed: [(store: ProjectStore, events: [FileEvent])] = []
+        func route(_ events: [FileEvent], to store: ProjectStore) {
+            if let index = routed.firstIndex(where: { $0.store === store }) {
+                routed[index].events += events
+            } else {
+                routed.append((store, events))
+            }
+        }
+        if events.isEmpty {
+            for worktree in worktrees { route([], to: worktree.store) }
+        }
+        for event in events {
+            let path = event.path.hasSuffix("/") ? event.path : event.path + "/"
+            if let worktree = worktrees.first(where: { $0.spellings.contains(where: path.hasPrefix) }) {
+                route([event], to: worktree.store)
+                continue
+            }
+            own.append(event)
+            // Dropped events above a worktree: its project reads everything again too.
+            guard event.flags.contains(.mustRescan) else { continue }
+            for worktree in worktrees where worktree.spellings.contains(where: { $0.hasPrefix(path) }) {
+                route([event], to: worktree.store)
+            }
+        }
+        for (store, events) in routed { store.scheduleRefresh(for: events) }
+        return events.isEmpty || !own.isEmpty ? own : nil
+    }
+
+    /// Every project's worktree of the workspaces of this folder that a member reads, with that member and
+    /// the spellings of its path.
+    private func groupWorktrees() -> [(store: ProjectStore, spellings: [String])] {
+        workspaceGroups.flatMap { group in
+            group.members.compactMap { member in
+                let key = PathKey.normalized(member.project)
+                guard let store = members.first(where: { PathKey.normalized($0.project.root) == key }) else {
+                    return nil
+                }
+                return (store, WorktreeEventFilter.spellings(of: member.worktree))
+            }
+        }
+    }
+
     /// Whether `events` may add or remove a repository on the first level: a folder there, its `.git` or
     /// `.gitmodules` changed, or events were dropped.
     private func mayChangeProjects(_ events: [FileEvent]) -> Bool {

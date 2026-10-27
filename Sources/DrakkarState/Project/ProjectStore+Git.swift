@@ -34,6 +34,7 @@ extension ProjectStore {
                 }
                 await loadMembers(added)
                 syncGroupModels()
+                updateFolderWatches()
                 return
             }
             // Agents put their worktrees in .claude/worktrees; keep those copies out of git status.
@@ -79,7 +80,12 @@ extension ProjectStore {
     /// Reads the branch, worktrees and line counts again; of overlapping calls, the worktree list of the
     /// one started last is shown.
     package func refreshGit() async {
-        guard repository.isGit else { return }
+        guard repository.isGit else {
+            // A folder of several without git has its workspaces folder to watch all the same: the events of
+            // its projects' worktrees there go to their stores.
+            if repository.hasRepositories { updateFolderWatches() }
+            return
+        }
         let generation = workspaceGeneration
         refreshesStarted += 1
         let number = refreshesStarted

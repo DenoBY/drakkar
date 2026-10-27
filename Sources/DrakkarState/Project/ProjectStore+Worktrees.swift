@@ -825,7 +825,9 @@ extension ProjectStore {
             folderWatchTasks[key] = Task { [weak self] in
                 for await events in changes {
                     guard let self else { return }
-                    self.scheduleRefresh(for: events)
+                    // A project's worktree of a workspace of several repositories is its own store's to read.
+                    guard let own = self.routeToGroupMembers(events) else { continue }
+                    self.scheduleRefresh(for: own)
                 }
             }
         }
