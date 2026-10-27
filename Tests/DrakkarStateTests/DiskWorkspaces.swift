@@ -43,6 +43,8 @@ final class DiskWorkspaces {
     let locator = FakeLocator()
     private(set) var app: AppStore
     private(set) var center: ReviewCenter
+    /// The descriptions Review asked `gh` to set on pull requests.
+    let pullRequestEdits: PullRequestEdits
     /// The services' hook server and sessions, process runner and file watcher; silent fakes, the
     /// harness's runner and a watcher that never reports unless a test passes its own.
     private let claude: ClaudeDoubles
@@ -139,7 +141,9 @@ final class DiskWorkspaces {
             .worktrees(removals)
             .locating(with: locator)
         )
-        center = Self.reviewCenter()
+        let edits = PullRequestEdits()
+        pullRequestEdits = edits
+        center = Self.reviewCenter(edits: edits)
         app.reviews = center
         for name in repositories {
             let repo = base.appending(path: name, directoryHint: .isDirectory)
@@ -204,10 +208,10 @@ final class DiskWorkspaces {
         )
     }
 
-    private static func reviewCenter() -> ReviewCenter {
+    private static func reviewCenter(edits: PullRequestEdits) -> ReviewCenter {
         ReviewCenter(
             services: ReviewServices(
-                github: ReviewGitHub(),
+                github: ReviewGitHub(edits: edits),
                 trash: { _ in },
                 readFile: { _ in nil },
                 fileSize: { _ in nil },
@@ -239,7 +243,7 @@ final class DiskWorkspaces {
             .worktrees(removals)
             .locating(with: locator)
         )
-        center = Self.reviewCenter()
+        center = Self.reviewCenter(edits: pullRequestEdits)
         app.reviews = center
         await app.start(launchDirectory: nil)
     }

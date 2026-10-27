@@ -57,6 +57,9 @@ package struct GroupPullRequestFacts {
     package var leftOut: [String]
     package var title: String
     package var body: String
+    /// The name offered for a `ws-N` branch no project pushed yet, which every project's branch takes before
+    /// the push; `nil` once it has a name.
+    package var proposal: BranchProposal?
 }
 
 /// How one project of a workspace of several repositories came out of a Merge, Push or pull request.

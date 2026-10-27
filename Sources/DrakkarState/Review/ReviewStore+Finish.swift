@@ -1139,6 +1139,7 @@ extension ReviewStore {
     /// A taken name comes with a free one next to it, such as `feature/login-redirect-2`.
     package func checkBranchName(_ name: String, for workspace: WorkspaceModel) async -> PushNameCheck {
         guard !name.isEmpty, BranchName.isValid(name) else { return .invalid }
+        if isGroup(workspace) { return await checkGroupBranchName(name, for: workspace) }
         if name == mainBranch { return .mainBranch }
         let renames = name != workspace.branch
         do {
@@ -1177,12 +1178,12 @@ extension ReviewStore {
     }
 
     /// Why `name` cannot be the workspace's branch for its first push, `nil` when it can.
-    private func branchNameProblem(_ name: String, for workspace: WorkspaceModel) async -> String? {
+    func branchNameProblem(_ name: String, for workspace: WorkspaceModel) async -> String? {
         await checkBranchName(name, for: workspace).problem(for: name)
     }
 
     /// Why a rename did not happen.
-    private enum RenameStop {
+    enum RenameStop {
         /// The name cannot be used, or the workspace changed meanwhile.
         case name(String)
         /// The branch is in use: ``renameRefusal(of:)``.
@@ -1192,7 +1193,8 @@ extension ReviewStore {
     /// Returns why the branch of `workspace` must not be renamed now, `nil` when it may.
     ///
     /// An agent working in the workspace, or waiting for the user, would find its branch gone under it;
-    /// another copy with the branch checked out would be left on a name that no longer exists.
+    /// another copy with the branch checked out would be left on a name that no longer exists. In a workspace
+    /// of several repositories that holds for every project, and the refusal names the project.
     package func renameRefusal(of workspace: WorkspaceModel) -> String? {
         guard let project, let branch = workspace.branch else { return nil }
         let tabs = project.tabs(for: workspace)
@@ -1200,6 +1202,14 @@ extension ReviewStore {
         if !busy.isEmpty {
             let state = busy.contains { $0.displayStatus == .needsYou } ? "needs you" : "is working"
             return "An agent in \(workspace.name) \(state). Rename the branch when it stops."
+        }
+        if isGroup(workspace) {
+            for member in project.groupMembers(of: workspace) {
+                let store = member.store
+                let holder = ([store.main] + store.copies).first { $0 !== member.worktree && $0.branch == branch }
+                if let holder { return "\(branch) is checked out in \(holder.name) too, in \(member.place.name)." }
+            }
+            return nil
         }
         let holder = ([project.main] + project.copies).first { $0 !== workspace && $0.branch == branch }
         if let holder { return "\(branch) is checked out in \(holder.name) too." }
@@ -1228,7 +1238,8 @@ extension ReviewStore {
     /// Gives a not yet pushed branch its name, here and on origin, then pushes it and sets the upstream.
     ///
     /// The name must be free locally and on origin; the local branch is renamed (`git branch -m`) before
-    /// the push, so the branch has one name in both places.
+    /// the push, so the branch has one name in both places. A workspace of several repositories renames it in
+    /// every project, all or none, then pushes each project with commits.
     ///
     /// - Parameters:
     ///   - workspace: The workspace whose branch is pushed.
@@ -1237,12 +1248,14 @@ extension ReviewStore {
     /// - Returns: True when the branch went to origin.
     @discardableResult
     package func renameAndPush(_ workspace: WorkspaceModel, type: String?, name: String) async -> Bool {
-        guard canPush(workspace), !isRunning, !isGroup(workspace) else { return false }
+        guard canPush(workspace), !isRunning else { return false }
+        let newName = BranchName.compose(type: type, name: name)
+        // A workspace of several repositories renames the branch in every project first.
+        if isGroup(workspace) { return await pushGroup(workspace, renamingTo: newName) }
         if let stopped = stoppedRefusal(of: workspace, title: "Not pushed") {
             notice = stopped
             return false
         }
-        let newName = BranchName.compose(type: type, name: name)
         isRunning = true
         defer { isRunning = false }
         do {

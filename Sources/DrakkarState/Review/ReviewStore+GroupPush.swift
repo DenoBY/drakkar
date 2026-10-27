@@ -47,16 +47,23 @@ extension ReviewStore {
     /// - Parameters:
     ///   - workspace: The workspace's row in the folder's project.
     ///   - prefixes: Pushes only these projects: Retry of the ones that failed.
-    package func pushGroup(_ workspace: WorkspaceModel, only prefixes: [String]? = nil) async {
-        guard isGroup(workspace), !isRunning else { return }
+    ///   - name: The name the `ws-N` branch takes in every project before the push, all or none
+    ///     (``nameGroupBranch(of:to:title:)``); `nil` pushes it as it is.
+    /// - Returns: True when the push ran, whatever each project's outcome; false when it did not start.
+    @discardableResult
+    package func pushGroup(_ workspace: WorkspaceModel, only prefixes: [String]? = nil, renamingTo name: String? = nil)
+        async -> Bool
+    {
+        guard isGroup(workspace), !isRunning else { return false }
         isRunning = true
         defer { isRunning = false }
+        if let name, !(await nameGroupBranch(of: workspace, to: name, title: "Not pushed")) { return false }
         let projects: [GroupFinishProject]
         switch await finishingProjects(of: workspace, only: prefixes) {
         case .success(let found): projects = found
         case .failure(let refusal):
             notice = .failure(title: "Not pushed", detail: refusal.reason + ".")
-            return
+            return false
         }
         var ends: [GroupProjectEnd] = []
         var failed: [String] = []
@@ -77,6 +84,7 @@ extension ReviewStore {
             )
         )
         if target === workspace { reload() }
+        return true
     }
 
     /// Pushes one project's branch under the name it has on origin, or its own.
@@ -123,6 +131,7 @@ extension ReviewStore {
         for member in projects {
             if let name = await originName(in: member.place.folder) { repositories[member.name] = name }
         }
+        let proposal = await groupBranchProposal(of: workspace)
         let all = project.groupMembers(of: workspace).map(\.place.name)
         let commits = projects.flatMap(\.commits)
         let title =
@@ -143,7 +152,8 @@ extension ReviewStore {
                     repositories: repositories,
                     leftOut: all.filter { name in !projects.contains { $0.name == name } },
                     title: title,
-                    body: ReviewNaming.pullRequestBody(commits: commits)
+                    body: ReviewNaming.pullRequestBody(commits: commits),
+                    proposal: proposal
                 )
             )
         )
@@ -157,16 +167,201 @@ extension ReviewStore {
     ///   - title: Title of every pull request.
     ///   - body: Description of every pull request, before the line of links.
     ///   - isDraft: Opens them as drafts.
-    package func createGroupPullRequests(title: String, body: String, isDraft: Bool) async {
+    ///   - branch: The name a `ws-N` branch takes in every project first, all or none; `nil` keeps the name.
+    package func createGroupPullRequests(title: String, body: String, isDraft: Bool, branch: String? = nil) async {
         guard case .groupPullRequest(let facts) = dialog, github == .ready, !isRunning else { return }
         guard !title.trimmingCharacters(in: .whitespaces).isEmpty else { return }
         let generation = dialogGeneration
+        var projects = facts.projects
+        if let branch, branch != facts.branch {
+            isRunning = true
+            let named = await nameGroupBranch(of: facts.workspace, to: branch, title: "Pick another name")
+            if named {
+                // The projects are read again: each one's branch has the new name now.
+                let prefixes = facts.projects.map(\.place.prefix)
+                switch await finishingProjects(of: facts.workspace, only: prefixes) {
+                case .success(let found): projects = found
+                case .failure(let refusal):
+                    notice = .failure(title: "No pull request", detail: refusal.reason + ".")
+                    isRunning = false
+                    return
+                }
+                if dialogGeneration == generation, case .groupPullRequest(var shown) = dialog {
+                    shown.branch = branch
+                    shown.projects = projects
+                    shown.proposal = nil
+                    dialog = .groupPullRequest(shown)
+                }
+            }
+            isRunning = false
+            guard named else { return }
+        }
         await openPullRequests(
-            facts.projects,
+            projects,
             of: facts.workspace,
             text: PullRequestText(title: title, body: body, isDraft: isDraft),
             closing: generation
         )
+    }
+
+    // MARK: - Branch name
+
+    /// The name offered for the `ws-N` branch of the workspace `workspace` of several repositories before its
+    /// first push, as for a workspace of one; `nil` when the branch has a name or a project's branch is on
+    /// origin already, which keeps it.
+    package func groupBranchProposal(of workspace: WorkspaceModel) async -> BranchProposal? {
+        guard isGroup(workspace), let proposal = proposedBranchName(for: workspace) else { return nil }
+        do {
+            return try await pushedProject(of: workspace) == nil ? proposal : nil
+        } catch {
+            // Push reads the projects again and tells what failed.
+            return nil
+        }
+    }
+
+    /// The first project of `workspace` whose branch is on origin already, `nil` when none is.
+    ///
+    /// - Throws: git's error reading a project's status.
+    private func pushedProject(of workspace: WorkspaceModel) async throws -> String? {
+        guard let project else { throw CancellationError() }
+        for member in project.groupMembers(of: workspace) {
+            guard try await project.services.git.status(in: member.place.folder).upstream != nil else { continue }
+            return member.place.name
+        }
+        return nil
+    }
+
+    /// Checks whether `name` can be the branch of every project of the workspace `workspace` of several
+    /// repositories, here and on each project's origin; a taken name names the first project that has it,
+    /// with a name free in all of them.
+    func checkGroupBranchName(_ name: String, for workspace: WorkspaceModel) async -> PushNameCheck {
+        guard let project else { return .free }
+        let members = project.groupMembers(of: workspace)
+        if members.contains(where: { $0.store.main.branch == name }) { return .mainBranch }
+        let git = project.services.git
+        do {
+            // A name other than the branch's own must be free locally too, since the branch is renamed to it.
+            if name != workspace.branch {
+                for member in members {
+                    guard try await git.branchExists(name, in: member.place.folder) else { continue }
+                    let free = try await freeGroupName(near: name, in: members)
+                    return .takenLocally(suggestion: free, project: member.place.name)
+                }
+            }
+            for member in members {
+                guard try await git.remoteBranchExists(name, remote: "origin", in: member.place.folder) else { continue }
+                let free = try await freeGroupName(near: name, in: members)
+                return .takenOnOrigin(suggestion: free, project: member.place.name)
+            }
+            return .free
+        } catch {
+            Self.log.error("Checking a branch name failed: \(String(describing: error), privacy: .private)")
+            // The rename checks again and fails on its own; the dialog must not block on this.
+            return .free
+        }
+    }
+
+    /// Returns `name-2`, `name-3`… up to `name-9`, the first free in every project, here and on its origin.
+    private func freeGroupName(near name: String, in members: [GroupMember]) async throws -> String? {
+        guard let git = project?.services.git else { return nil }
+        for number in 2...9 {
+            let candidate = "\(name)-\(number)"
+            var free = true
+            for member in members where free {
+                let folder = member.place.folder
+                if try await git.branchExists(candidate, in: folder) {
+                    free = false
+                } else if try await git.remoteBranchExists(candidate, remote: "origin", in: folder) {
+                    free = false
+                }
+            }
+            if free { return candidate }
+        }
+        return nil
+    }
+
+    /// Gives the branch of every project of the workspace `workspace` of several repositories the name
+    /// `name`, all or none; false, with a notice titled `title` for a name that cannot be used, when the
+    /// branch does not have it.
+    ///
+    /// A project's branch already on origin keeps the name it has there, so none is renamed then.
+    func nameGroupBranch(of workspace: WorkspaceModel, to name: String, title: String) async -> Bool {
+        guard let current = workspace.branch else {
+            notice = .failure(title: title, detail: "\(workspace.name) has no branch checked out.")
+            return false
+        }
+        guard name != current else { return true }
+        if let stopped = stoppedProject(of: workspace) {
+            let reason = FinishBlock.stoppedIn(stopped.operation, project: stopped.name).reason
+            notice = .failure(title: "Not renamed", detail: reason)
+            return false
+        }
+        do {
+            if let pushed = try await pushedProject(of: workspace) {
+                notice = .failure(title: "Not renamed", detail: "\(current) is on origin in \(pushed) already.")
+                return false
+            }
+            switch try await renameGroup(workspace, from: current, to: name) {
+            case .name(let problem)?:
+                notice = .failure(title: title, detail: problem)
+                return false
+            case .busy(let refusal)?:
+                notice = .failure(title: "Not renamed", detail: refusal)
+                return false
+            case nil:
+                return true
+            }
+        } catch {
+            notice = .failure(title: "Not renamed", detail: ProjectStore.message(of: error))
+            return false
+        }
+    }
+
+    /// Renames the branch of every project of `workspace` from `current` to `name` after checking the name
+    /// is free in each, here and on its origin, and that no project's branch is in use; returns why it did
+    /// not, `nil` once every project's branch is called `name`.
+    ///
+    /// A rename git refuses halfway puts the projects already renamed back, so the workspace keeps one
+    /// branch.
+    ///
+    /// - Throws: git's error when a rename fails; the projects renamed before it have their old name again.
+    private func renameGroup(_ workspace: WorkspaceModel, from current: String, to name: String) async throws
+        -> RenameStop?
+    {
+        guard let project else { throw CancellationError() }
+        if let problem = await branchNameProblem(name, for: workspace) { return .name(problem) }
+        let members = project.groupMembers(of: workspace)
+        // Re-check after await: the workspace may have gone or switched branches meanwhile, a project may not be
+        // listed yet, or its agent may have woken up.
+        guard isCurrent(workspace), workspace.branch == current, let group = project.workspaceGroup(of: workspace),
+            members.count == group.members.count, members.allSatisfy({ $0.worktree.branch == current })
+        else {
+            return .name("\(workspace.name) changed meanwhile. Try again.")
+        }
+        if let refusal = renameRefusal(of: workspace) { return .busy(refusal) }
+        var renamed: [GroupMember] = []
+        do {
+            for member in members {
+                try await member.store.renameBranch(of: member.worktree, from: current, to: name)
+                renamed.append(member)
+            }
+        } catch {
+            for member in renamed.reversed() {
+                do {
+                    try await member.store.renameBranch(of: member.worktree, from: name, to: current)
+                } catch {
+                    Self.log.error("Renaming a branch back failed: \(String(describing: error), privacy: .private)")
+                }
+            }
+            throw error
+        }
+        // A project added later takes the record's branch; the row of a root without git shows it.
+        if var record = project.workspaceGroup(of: workspace) {
+            record.branch = name
+            project.app?.keepGroup(record)
+        }
+        workspace.update(branch: name)
+        return nil
     }
 
     /// Retry of a pull requests notice: opens them again in the projects with `prefixes`.
@@ -239,7 +434,10 @@ extension ReviewStore {
     }
 
     /// Ends the description of each pull request just opened with a line linking those of the workspace's
-    /// other projects: `Goes with web#17: https://github.com/…/pull/17`.
+    /// other projects: `Goes with web#17: https://github.com/…/pull/17`; the open ones made before, by an
+    /// earlier run that Retry follows, get the line again with the new ones in it.
+    ///
+    /// Every description is `body` and the line, as the run that opened it wrote it.
     private func link(
         _ created: [(member: GroupFinishProject, request: PullRequest)],
         in workspace: WorkspaceModel,
@@ -247,26 +445,35 @@ extension ReviewStore {
     )
         async
     {
-        guard let project, let github = services?.github else { return }
-        let all = project.groupMembers(of: workspace).compactMap { member -> (name: String, open: ReviewPullRequest)? in
+        guard !created.isEmpty, let project, let github = services?.github else { return }
+        // The ones just opened are among them: each was kept as it opened.
+        let all = project.groupMembers(of: workspace).compactMap { member -> OpenPullRequest? in
             guard let open = pullRequests[PathKey.normalized(member.place.folder)],
                 open.state == .open || open.state == .draft
             else { return nil }
-            return (member.place.name, open)
+            return OpenPullRequest(project: member.place.name, folder: member.place.folder, request: open)
         }
-        for made in created {
-            let others = all.filter { $0.name != made.member.name }
+        for open in all {
+            let others = all.filter { $0.project != open.project }
             guard !others.isEmpty else { continue }
-            let links = others.map { "\($0.name)#\($0.open.number): \($0.open.url.absoluteString)" }
+            let links = others.map { "\($0.project)#\($0.request.number): \($0.request.url.absoluteString)" }
                 .joined(separator: " · ")
-            let linked = (body.isEmpty ? "" : body + "\n\n") + "Goes with " + links
+            let text = (body.isEmpty ? "" : body + "\n\n") + "Goes with " + links
             do {
-                try await github.editPullRequestBody(made.request.number, body: linked, in: made.member.place.folder)
+                try await github.editPullRequestBody(open.request.number, body: text, in: open.folder)
             } catch {
                 Self.log.error("Linking a pull request failed: \(String(describing: error), privacy: .private)")
             }
         }
     }
+}
+
+/// The open pull request of one project of a workspace of several repositories.
+private struct OpenPullRequest {
+    var project: String
+    /// The project's worktree, where `gh` finds its repository.
+    var folder: URL
+    var request: ReviewPullRequest
 }
 
 /// What every pull request of a workspace of several repositories says.

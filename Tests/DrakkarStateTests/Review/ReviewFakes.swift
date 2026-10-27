@@ -569,7 +569,23 @@ struct ReviewGitHub: GitHubClient {
         }
     }
 
-    func editPullRequestBody(_ number: Int, body: String, in repository: URL) async throws {}
+    /// Keeps the descriptions `gh` is asked to set; `nil` forgets them.
+    var edits: PullRequestEdits?
+
+    func editPullRequestBody(_ number: Int, body: String, in repository: URL) async throws {
+        edits?.all.withLock { $0.append(PullRequestEdits.Edit(number: number, body: body, repository: repository)) }
+    }
+}
+
+/// The descriptions of pull requests `gh` was asked to set, in order.
+final class PullRequestEdits: Sendable {
+    struct Edit: Sendable, Hashable {
+        var number: Int
+        var body: String
+        var repository: URL
+    }
+
+    let all = Mutex<[Edit]>([])
 }
 
 /// A project on the Review fakes, with its review store.

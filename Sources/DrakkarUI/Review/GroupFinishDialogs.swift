@@ -154,6 +154,8 @@ final class GroupPullRequestDialog {
     private weak var store: ReviewStore?
     private let facts: GroupPullRequestFacts
     private let titleField: FieldBox
+    /// The name of a `ws-N` branch no project pushed yet, for every project; `nil` for a branch that has a name.
+    private let nameField: BranchNameField?
     private let create: FilledButton
     private let error = DialogParts.note("", color: Theme.Color.statusError)
     private var loop: ObservationLoop?
@@ -164,6 +166,18 @@ final class GroupPullRequestDialog {
         let count = facts.projects.count
         create = FilledButton(count > 1 ? "Create \(count) PRs" : "Create PR", fill: Theme.Color.accent)
         titleField = FieldBox(text: facts.title, font: DesignTokens.Text.body.nsFont)
+        nameField = facts.proposal.map { proposal in
+            BranchNameField(
+                type: proposal.type,
+                name: proposal.name,
+                current: proposal.current,
+                types: store.project?.app?.settings.branchTypes ?? BranchName.defaultTypes,
+                note: .pullRequest(sessionTitle: proposal.sessionTitle),
+                noteGap: DesignTokens.Space.s4,
+                workspace: facts.workspace,
+                store: store
+            )
+        }
         let label = TextLabel("Title", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
         let box = GroupRows.box(facts.projects) { project in
             [
@@ -176,13 +190,22 @@ final class GroupPullRequestDialog {
                 ? "One title and description for all; each pull request gets a line linking the others. "
                 : "") + "Pushes the branch first." + GroupRows.leftOut(facts.leftOut)
         )
-        let body = StackBody([
-            .init(view: label, gapBefore: 0),
+        var rows: [StackBody.Item] = []
+        if let nameField {
+            let nameLabel = TextLabel("Name", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
+            rows += [
+                .init(view: nameLabel, gapBefore: 0),
+                .init(view: nameField, gapBefore: DesignTokens.Space.s4),
+            ]
+        }
+        rows += [
+            .init(view: label, gapBefore: rows.isEmpty ? 0 : DesignTokens.Space.s12),
             .init(view: titleField, gapBefore: DesignTokens.Space.s4, height: ReviewMetrics.formFieldHeight),
             .init(view: box, gapBefore: DesignTokens.Space.s12, stretches: true),
             .init(view: note, gapBefore: DesignTokens.Space.s12),
             .init(view: error, gapBefore: DesignTokens.Space.s6),
-        ])
+        ]
+        let body = StackBody(rows)
         view = DialogView(
             title: count > 1 ? "Create \(count) pull requests" : "Create pull request",
             accessory: DialogParts.branch(facts.branch),
@@ -195,15 +218,19 @@ final class GroupPullRequestDialog {
         view.onDefault = { [weak self] in self?.submit() }
         view.onCancel = { store.closeDialog() }
         view.requiresCommandForDefault = true
+        nameField?.onChange = { [weak self] in
+            self?.render()
+            self?.view.bodyDidResize()
+        }
         loop = ObservationLoop { [weak self] in self?.render() }
     }
 
-    /// Focus for the title once the dialog is shown.
-    var firstField: NSView { titleField.field }
+    /// Focus for the name of a `ws-N` branch, else the title, once the dialog is shown.
+    var firstField: NSView { nameField?.field ?? titleField.field }
 
     private func render() {
         guard let store else { return }
-        create.isEnabled = store.github == .ready && !store.isRunning
+        create.isEnabled = store.github == .ready && !store.isRunning && nameField?.problem == nil
         let text: String =
             switch store.github {
             case .notInstalled: "GitHub CLI is not installed: brew install gh, then gh auth login, then try again."
@@ -217,10 +244,11 @@ final class GroupPullRequestDialog {
     }
 
     private func submit() {
-        guard let store, store.github == .ready, !store.isRunning else { return }
+        guard let store, store.github == .ready, !store.isRunning, nameField?.problem == nil else { return }
         let title = titleField.field.stringValue
         let body = facts.body
+        let branch = nameField?.branch
         create.isEnabled = false
-        Task { await store.createGroupPullRequests(title: title, body: body, isDraft: false) }
+        Task { await store.createGroupPullRequests(title: title, body: body, isDraft: false, branch: branch) }
     }
 }

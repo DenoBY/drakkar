@@ -90,14 +90,38 @@ package final class ReviewCoordinator {
 
     /// Pushes a workspace branch; a `ws-N` branch that is not on origin yet is named in Push branch first.
     private func push(_ workspace: WorkspaceModel, store: ReviewStore, in window: NSWindow?) {
+        if store.isGroup(workspace) {
+            pushGroup(workspace, store: store, in: window)
+            return
+        }
         let isPushed = store.target === workspace && store.targetFacts?.status.upstream != nil
-        // A workspace of several repositories pushes each project's branch under the name it has.
-        guard !isPushed, !store.isGroup(workspace), let proposal = store.proposedBranchName(for: workspace),
-            let window
-        else {
+        guard !isPushed, let proposal = store.proposedBranchName(for: workspace), let window else {
             Task { await store.push(workspace) }
             return
         }
+        showPushDialog(workspace, proposal: proposal, store: store, in: window)
+    }
+
+    /// Pushes every project's branch of a workspace of several repositories; a `ws-N` branch no project
+    /// pushed yet is named in Push branch first, for all of them.
+    private func pushGroup(_ workspace: WorkspaceModel, store: ReviewStore, in window: NSWindow?) {
+        Task { [weak self, weak window] in
+            let proposal = await store.groupBranchProposal(of: workspace)
+            // Re-check after await: the window may have closed meanwhile.
+            guard let self, let proposal, let window else {
+                await store.pushGroup(workspace)
+                return
+            }
+            self.showPushDialog(workspace, proposal: proposal, store: store, in: window)
+        }
+    }
+
+    private func showPushDialog(
+        _ workspace: WorkspaceModel,
+        proposal: BranchProposal,
+        store: ReviewStore,
+        in window: NSWindow
+    ) {
         let dialog = PushBranchDialog(workspace, proposal: proposal, store: store)
         dialog.onClose = { [weak self, weak dialog] in
             if self?.pushDialog === dialog { self?.pushDialog = nil }
@@ -218,7 +242,9 @@ package final class ReviewCoordinator {
         var merge = MenuItem(mergeTitle, icon: .merge) { Task { await store.beginGroupMerge(workspace) } }
         merge.note =
             ahead.isEmpty ? "local" : ahead.map { "\($0.project.name) → \($0.mergeBranch)" }.joined(separator: " · ")
-        var push = MenuItem("Push branch", icon: .push) { Task { await store.pushGroup(workspace) } }
+        var push = MenuItem("Push branch", icon: .push) { [weak self, weak window] in
+            self?.pushGroup(workspace, store: store, in: window)
+        }
         push.note = ahead.isEmpty ? "origin" : "in " + ahead.map(\.project.name).joined(separator: ", ")
         var pullRequest = MenuItem(GroupFinishTitle.pullRequests(single ? 1 : count), icon: .pullRequest) {
             Task { await store.beginGroupPullRequests(workspace) }

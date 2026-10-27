@@ -853,10 +853,12 @@ package nonisolated enum PushNameCheck: Sendable, Hashable {
     case invalid
     /// It is the main branch's name.
     case mainBranch
-    /// A local branch has it already; `suggestion` is free in both places.
-    case takenLocally(suggestion: String?)
-    /// origin has a branch with it already; `suggestion` is free in both places.
-    case takenOnOrigin(suggestion: String?)
+    /// A local branch has it already; `suggestion` is free in both places. `project` names the project of a
+    /// workspace of several repositories that has it, `nil` for a workspace of one.
+    case takenLocally(suggestion: String?, project: String? = nil)
+    /// origin has a branch with it already; `suggestion` is free in both places. `project` names the project
+    /// of a workspace of several repositories whose origin has it, `nil` for a workspace of one.
+    case takenOnOrigin(suggestion: String?, project: String? = nil)
 
     /// One sentence on why the name cannot be used, `nil` when it can.
     package func problem(for name: String) -> String? {
@@ -864,9 +866,14 @@ package nonisolated enum PushNameCheck: Sendable, Hashable {
         case .free: nil
         case .invalid: "Git does not accept \(name) as a branch name."
         case .mainBranch: "\(name) is the main branch."
-        case .takenLocally: "A local branch \(name) exists already."
-        case .takenOnOrigin: "origin already has a branch \(name)."
+        case .takenLocally(_, let project): "A local branch \(name) exists already\(Self.place(project))."
+        case .takenOnOrigin(_, let project): "origin already has a branch \(name)\(Self.place(project))."
         }
+    }
+
+    /// ` in web` for a project, empty without one.
+    package static func place(_ project: String?) -> String {
+        project.map { " in \($0)" } ?? ""
     }
 }
 
