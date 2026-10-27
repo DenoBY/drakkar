@@ -44,6 +44,11 @@ struct PaneSubagents: Equatable {
     var statusUnderAsk: AgentStatus?
     /// What the agent itself asked under that question, while it was asking too.
     var askUnder: AgentAsk?
+    /// The background tasks the agent itself started since its last `Stop`, by id.
+    private(set) var startedInTurn: Set<String> = []
+    /// True from a `Stop` whose list misses a task started in its turn until the agent's next prompt: that
+    /// task ended in the turn, and Claude Code wakes the agent with its result right after.
+    private(set) var wakeExpected = false
 
     mutating func start(_ id: String) {
         running.insert(id)
@@ -73,9 +78,23 @@ struct PaneSubagents: Equatable {
         owners.take(event)
     }
 
-    /// Notes the task a subagent's event says it started.
+    /// Notes the task an event says the agent or one of its subagents started.
     mutating func noteStartedTask(of event: HookEvent) {
         owners.note(event)
+        // A subagent's task wakes that subagent, not the agent.
+        if event.subagentID == nil, let task = event.startedTaskID { startedInTurn.insert(task) }
+    }
+
+    /// Takes the end of the agent's turn whose `Stop` lists `running`, the background tasks that still run;
+    /// `nil` when it has no list.
+    mutating func endTurn(running: Set<String>?) {
+        wakeExpected = running.map { !startedInTurn.isSubset(of: $0) } ?? false
+        startedInTurn = []
+    }
+
+    /// Takes Claude Code's prompt that woke the agent: the wake it was expecting came.
+    mutating func woke() {
+        wakeExpected = false
     }
 
     /// Forgets which tasks subagent `id` started: it is over, so a task of it still listed is the agent's.
@@ -187,7 +206,7 @@ struct PaneSubagents: Equatable {
     /// or other tasks run waits for them.
     func resting(_ status: AgentStatus) -> AgentStatus {
         switch status {
-        case .done where hasWork, .waiting: .waiting(agents: workingAgents.count, tasks: taskCounts)
+        case .done where hasWork || wakeExpected, .waiting: .waiting(agents: workingAgents.count, tasks: taskCounts)
         default: status
         }
     }
@@ -229,6 +248,8 @@ extension PaneModel {
             // the next `Stop`'s list tells which still run. Claude Code's prompt that wakes the agent with
             // a background task's result continues the work.
             subagents = subagents.forgettingWork()
+        case .userPromptSubmit:
+            subagents.woke()
         case .sessionEnd:
             subagents = PaneSubagents()
         case .postToolUse where event.toolStatus == "completed":
@@ -240,6 +261,8 @@ extension PaneModel {
         case .stop, .stopFailure:
             if let list = event.backgroundAgents { subagents.take(list) }
             subagents.take(tasksOf: event)
+            // A failed turn wakes nobody.
+            subagents.endTurn(running: event.name == .stop ? event.backgroundTasks.map { Set($0.keys) } : nil)
             // A turn ends only once a foreground subagent's question is over: one still up is a
             // background subagent's.
             if let asker = subagents.asking, !subagents.running.contains(asker) { _ = subagents.endAsk() }

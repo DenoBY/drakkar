@@ -72,21 +72,45 @@ extension AppStore {
                 busyChildren[child.key] = busy
                 continue
             }
-            guard let busy = busyChildren.removeValue(forKey: child.key), let workspace = child.workspace,
-                let report = report(of: child, busy: busy)
-            else { continue }
+            guard let busy = busyChildren.removeValue(forKey: child.key), let workspace = child.workspace else {
+                continue
+            }
+            guard let report = report(of: child, busy: busy) else {
+                // Its claude went idle without a turn: its Stop may still come, after the registry said idle.
+                if !child.agents.isEmpty { busyChildren[child.key] = busy }
+                continue
+            }
             workspaceReports[child.key] = WorkspaceReportEntry(report: report, workspace: workspace, date: Date())
         }
         busyChildren = busyChildren.filter { present.contains($0.key) }
-        workspaceReports = workspaceReports.filter { present.contains($0.key) }
+        workspaceReports = keptReports(present: present)
         serveReportWaits(holds: holds)
     }
+
+    /// The reports of the children in `present`, and those not given yet of children gone since, such as one
+    /// that merged itself and was deleted: under a key of their own, which a new workspace in the same
+    /// folder does not take.
+    private func keptReports(present: Set<String>) -> [String: WorkspaceReportEntry] {
+        var kept: [String: WorkspaceReportEntry] = [:]
+        for (key, entry) in workspaceReports {
+            if present.contains(key) {
+                kept[key] = entry
+            } else if !entry.delivered {
+                kept[key.hasPrefix(Self.goneKeyPrefix) ? key : Self.goneKeyPrefix + UUID().uuidString] = entry
+            }
+        }
+        return kept
+    }
+
+    /// The start of the key of a report whose workspace is gone.
+    private static let goneKeyPrefix = "gone:"
 
     /// The report of `child`, still busy, whose claude ended a turn not reported yet and waits for its
     /// background work, which then counts as reported; `nil` otherwise.
     private func interimReport(of child: WorkspaceHolds.ChildState, busy: inout BusyChild) -> WorkspaceReport? {
         let statuses = child.agents.map(\.ownDisplayStatus)
-        guard !child.isPreparing, statuses.contains(where: \.isWaiting),
+        // Waiting for nothing listed, its claude is woken within a moment: no pause to report.
+        guard !child.isPreparing, statuses.contains(where: { $0.isWaiting && $0 != .waiting(agents: 0) }),
             statuses.allSatisfy({ $0.isWaiting || !$0.isBusy }), let end = busy.newTurnEnd(of: child.agents)
         else { return nil }
         busy.reported = end.date

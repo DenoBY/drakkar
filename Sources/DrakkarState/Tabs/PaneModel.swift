@@ -82,7 +82,14 @@ package final class PaneModel: Identifiable {
     /// Status from the agent's hooks; shells stay idle.
     package internal(set) var status: AgentStatus = .idle
     /// From launch until the agent's first hook event: the row says "starting".
+    ///
+    /// An agent launched with its prompt starts until that prompt is submitted, past its `SessionStart`.
     package internal(set) var isStarting = false
+    /// True from a launch with its prompt already sent until the agent's first event after `SessionStart`.
+    var startsWithPrompt = false
+    /// Set for a moment after the registry made the agent idle, until its next hook event: the `Stop` of its
+    /// turn may come just after.
+    var idleSettle: UUID?
     /// The tool the agent waits on or runs, such as `Bash`.
     package internal(set) var statusDetail: String?
     /// What the agent asks of the user while it needs them, from the event that asked; `nil` when that

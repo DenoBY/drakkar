@@ -383,7 +383,8 @@ enum WorkspaceScenario {
     }
 
     /// The claude in your branch deletes `name`, a workspace an agent made, as the user asked:
-    /// `delete_workspace` is refused while that workspace's agent starts, then deletes it with its branch.
+    /// `delete_workspace` is refused while that workspace's agent starts, its `SessionStart` included, then
+    /// deletes it with its branch once the agent has done its task.
     private static func deleteByAgent(
         _ name: String,
         claude: PaneModel,
@@ -413,10 +414,26 @@ enum WorkspaceScenario {
             try s.check(screen.contains(refused), "the refusal in claude's pane", got: s.tail(screen))
             try s.check(s.disk.exists(workspace.path), "\(name) still there", got: "gone")
         }
-        try await s.prepare("The agent of \(name) has started and waits for a prompt") {
+        try await s.prepare("The agent of \(name) has started; its task is not submitted yet") {
             s.app.store.handle(HookEvent(name: .sessionStart, sessionID: name, agentID: agent.agentID))
         }
-        try await s.step("claude calls delete_workspace again", within: .seconds(30)) {
+        try await s.step("claude calls delete_workspace again: its agent still starts", within: .seconds(30)) {
+            s.user.type(call, in: window)
+        } expect: {
+            let screen = try s.ui.screen(of: claude).replacingOccurrences(of: "\n", with: "")
+            let refused = "Not deleted: \(name)'s agent is still working."
+            try s.check(
+                screen.components(separatedBy: refused).count == 3,
+                "a second refusal in claude's pane",
+                got: s.tail(screen)
+            )
+            try s.check(s.disk.exists(workspace.path), "\(name) still there", got: "gone")
+        }
+        try await s.prepare("The agent of \(name) has done its task") {
+            s.app.store.handle(HookEvent(name: .userPromptSubmit, sessionID: name, agentID: agent.agentID))
+            s.app.store.handle(HookEvent(name: .stop, sessionID: name, agentID: agent.agentID))
+        }
+        try await s.step("claude calls delete_workspace once more", within: .seconds(30)) {
             s.user.type(call, in: window)
         } expect: {
             let screen = try s.ui.screen(of: claude).replacingOccurrences(of: "\n", with: "")

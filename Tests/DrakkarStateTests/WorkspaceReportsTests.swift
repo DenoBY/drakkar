@@ -276,6 +276,155 @@ struct WorkspaceReportsTests {
         #expect(creator.sent(await creator.store.waitForReports(ofAgent: creator.pane.agentID)) == nil)
     }
 
+    @Test("A child's SessionStart before its prompt keeps the creator's wait, which then gets the report")
+    func childSessionStartKeepsWait() async throws {
+        let creator = try await creator()
+        let earlier = Set(creator.project.workspaces.map(\.path))
+        let result = await AgentWorkspaceBroker(app: creator.store).call(
+            tool: DrakkarMCPTools.createWorkspaces,
+            arguments: ["tasks": [["task": "Build the form", "name": "form", "type": "feature"]]],
+            agentID: creator.pane.agentID
+        )
+        #expect(!result.isError, "\(result.text)")
+        creator.send(.stop)
+        let wait = await creator.waitForReports()
+        #expect(await eventually { creator.project.creatingWorkspaces.isEmpty })
+        let workspace = try #require(creator.project.workspaces.first { !earlier.contains($0.path) })
+        let agent = try #require(creator.project.tabs(for: workspace).first?.agentPane)
+
+        creator.send(.sessionStart, session: "child-form", source: "startup", to: agent)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(creator.store.waitsForReports(creator.pane))
+        creator.send(.userPromptSubmit, session: "child-form", source: "user", to: agent)
+        creator.send(.stop, session: "child-form", message: "Form built.", to: agent)
+        let name = creator.project.toolName(of: workspace)
+        #expect(creator.sent(await wait.value) == report("Workspace \(name) finished:\nForm built."))
+    }
+
+    /// Has the agent in `pane` make workspace `name` and returns its agent, not started yet.
+    private func spawn(_ name: String, by pane: PaneModel, of creator: Creator) async throws -> PaneModel {
+        let earlier = Set(creator.project.workspaces.map(\.path))
+        let result = await AgentWorkspaceBroker(app: creator.store).call(
+            tool: DrakkarMCPTools.createWorkspaces,
+            arguments: ["tasks": [["task": .string("Build the \(name)"), "name": .string(name), "type": "feature"]]],
+            agentID: pane.agentID
+        )
+        #expect(!result.isError, "\(result.text)")
+        #expect(await eventually { creator.project.creatingWorkspaces.isEmpty })
+        let workspace = try #require(creator.project.workspaces.first { !earlier.contains($0.path) })
+        return try #require(creator.project.tabs(for: workspace).first?.agentPane)
+    }
+
+    @Test("A child whose own child finishes holds its creator until it is woken with that report and ends its turn")
+    func nestedChildHoldsUntilWoken() async throws {
+        let creator = try await creator()
+        let child = try await child(of: creator)
+        let grandchild = try await spawn("grid", by: child.pane, of: creator)
+        creator.send(.userPromptSubmit, session: "child-grid", source: "user", to: grandchild)
+        creator.send(.stop, session: "child-form", message: "Made grid, waiting.", to: child.pane)
+        let childWait = Task { await creator.store.waitForReports(ofAgent: child.pane.agentID) }
+        #expect(await eventually { creator.store.reportWaits[child.pane.id] != nil })
+        creator.send(.stop)
+        let wait = await creator.waitForReports()
+
+        creator.send(.stop, session: "child-grid", message: "Grid built.", to: grandchild)
+        #expect(creator.sent(await childWait.value)?.contains("Grid built.") == true)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(creator.store.waitsForReports(creator.pane))
+        creator.send(.userPromptSubmit, session: "child-form", source: "system", to: child.pane)
+        creator.send(.stop, session: "child-form", message: "Form built on the grid.", to: child.pane)
+        #expect(creator.sent(await wait.value) == report("Workspace \(child.name) finished:\nForm built on the grid."))
+    }
+
+    @Test("A child whose task ends in its turn holds its creator for the wake with the task's result")
+    func taskEndedInTurnHolds() async throws {
+        let creator = try await creator()
+        let child = try await child(of: creator)
+        creator.send(.stop)
+        let wait = await creator.waitForReports()
+        creator.store.handle(
+            HookEvent(
+                name: .postToolUse,
+                sessionID: "child-form",
+                agentID: child.pane.agentID,
+                toolName: "Bash",
+                startedTaskID: "b1"
+            )
+        )
+        creator.send(.stop, session: "child-form", message: "Tests started.", shells: [:], to: child.pane)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(child.pane.status == .waiting(agents: 0))
+        #expect(creator.store.waitsForReports(creator.pane))
+        creator.send(.userPromptSubmit, session: "child-form", source: "system", to: child.pane)
+        creator.send(.stop, session: "child-form", message: "All tests pass.", shells: [:], to: child.pane)
+        #expect(creator.sent(await wait.value) == report("Workspace \(child.name) finished:\nAll tests pass."))
+    }
+
+    @Test("A child whose task ends in its turn and that is not woken finishes after the grace")
+    func taskEndedInTurnWithoutWake() async throws {
+        let creator = try await creator()
+        creator.store.agentWakeGrace = .milliseconds(100)
+        let child = try await child(of: creator)
+        creator.send(.stop)
+        let wait = await creator.waitForReports()
+        creator.store.handle(
+            HookEvent(
+                name: .postToolUse,
+                sessionID: "child-form",
+                agentID: child.pane.agentID,
+                toolName: "Bash",
+                startedTaskID: "b1"
+            )
+        )
+        creator.send(.stop, session: "child-form", message: "Read the tests' output.", shells: [:], to: child.pane)
+        #expect(creator.sent(await wait.value) == report("Workspace \(child.name) finished:\nRead the tests' output."))
+    }
+
+    @Test("The report of a child deleted before the creator's Stop still reaches it")
+    func deletedChildReportKept() async throws {
+        let creator = try await creator()
+        let child = try await child(of: creator)
+        creator.send(.stop, session: "child-form", message: "Merged and done.", to: child.pane)
+        #expect(await eventually { creator.store.workspaceReports.count == 1 })
+        let workspace = try #require(creator.project.workspaces.first { $0.path == child.pane.directory })
+        if let tab = creator.project.tab(of: child.pane) { creator.project.removeTab(tab) }
+        creator.project.workspaces.removeAll { $0 === workspace }
+        #expect(await eventually { creator.store.workspaceReports.keys.allSatisfy { $0.hasPrefix("gone:") } })
+
+        creator.send(.stop)
+        let answer = await creator.store.waitForReports(ofAgent: creator.pane.agentID)
+        #expect(creator.sent(answer) == report("Workspace \(child.name) finished:\nMerged and done."))
+    }
+
+    @Test("A child the registry makes idle before its Stop arrives still reports that Stop")
+    func registryIdleBeforeStop() async throws {
+        let creator = try await creator()
+        let child = try await child(of: creator)
+        creator.send(.stop)
+        let wait = await creator.waitForReports()
+        let session = try #require(child.pane.sessionID)
+        creator.store.adoptRegistry([
+            LiveSession(pid: 4321, sessionID: session, status: .idle, statusUpdatedAt: Date().addingTimeInterval(1))
+        ])
+        #expect(child.pane.status == .idle)
+        // The count of the idle child, before its Stop.
+        try await Task.sleep(for: .milliseconds(100))
+        creator.send(.stop, session: "child-form", message: "Form built.", to: child.pane)
+        #expect(creator.sent(await wait.value) == report("Workspace \(child.name) finished:\nForm built."))
+    }
+
+    @Test("A child whose prompt does not come after its SessionStart stops holding its creator after the grace")
+    func promptThatNeverComes() async throws {
+        let creator = try await creator()
+        creator.store.promptGrace = .milliseconds(100)
+        let agent = try await spawn("form", by: creator.pane, of: creator)
+        #expect(await eventually { agent.command != nil })
+        creator.send(.sessionStart, session: "child-form", source: "startup", to: agent)
+        #expect(creator.pane.holdingWorkspaces == 1)
+        #expect(await eventually { creator.pane.holdingWorkspaces == 0 })
+        #expect(!agent.isStarting)
+    }
+
     @Test("A child that waits for the user has not finished: nothing is delivered until it does")
     func needsYouIsNotFinished() async throws {
         let creator = try await creator()
@@ -459,7 +608,7 @@ struct WorkspaceReportsTests {
         #expect(creator.sent(await creator.store.waitForReports(ofAgent: creator.pane.agentID)) == nil)
     }
 
-    @Test("A child whose claude comes up idle without ending a turn reports nothing; one whose tab is closed, its stop")
+    @Test("A child whose session ends before its prompt reports nothing; one whose tab is closed, its stop")
     func idleAndStopped() async throws {
         let creator = try await creator()
         let earlier = Set(creator.project.workspaces.map(\.path))
@@ -473,8 +622,12 @@ struct WorkspaceReportsTests {
         let workspace = try #require(creator.project.workspaces.first { !earlier.contains($0.path) })
         let tab = try #require(creator.project.tabs(for: workspace).first)
         let agent = try #require(tab.agentPane)
-        // Up, and idle: as a restored claude, it never ended a turn.
+        // Up, its prompt not submitted yet: it still starts.
         creator.send(.sessionStart, session: "child-form", to: agent)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(creator.pane.holdingWorkspaces == 1)
+        // Gone idle without a turn.
+        creator.send(.sessionEnd, session: "child-form", to: agent)
         // The count that released the creator made the reports first.
         #expect(await eventually { creator.pane.holdingWorkspaces == 0 })
         #expect(creator.store.workspaceReports.isEmpty)

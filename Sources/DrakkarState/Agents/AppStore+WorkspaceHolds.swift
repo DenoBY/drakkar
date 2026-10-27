@@ -223,7 +223,10 @@ struct WorkspaceHolds {
     /// True when `pane` is busy, its own children holding it counted.
     private mutating func isBusy(_ pane: PaneModel) -> Bool {
         let own = pane.ownDisplayStatus
-        return own.isBusy || (own == .done && !holding(pane.id).isEmpty)
+        if own == .idle, pane.idleSettle != nil { return true }
+        guard own == .done else { return own.isBusy }
+        // Its last workspace let it go just now: the reports wake it, or the count releases it first.
+        return !holding(pane.id).isEmpty || pane.holdingWorkspaces > 0 || pane.awaitedReportWake != nil
     }
 
     /// True when the claude of `pane` ended in error, or is done and about to be: the release by a failed

@@ -166,6 +166,9 @@ package final class AppStore {
     /// of its workspaces, has to take them up before its turn counts as over; Claude Code wakes it within a
     /// second.
     @ObservationIgnored package var agentWakeGrace = Duration.seconds(3)
+    /// How long an agent launched with its prompt may start after its `SessionStart` before that prompt is
+    /// submitted; Claude Code submits it within a second.
+    @ObservationIgnored var promptGrace = Duration.seconds(30)
     /// How often the background shells of an agent that waits for them are checked for servers.
     @ObservationIgnored var serverProbeInterval = Duration.seconds(3)
     /// How long after its first check a background shell may still turn out a server: servers bind within
@@ -684,9 +687,23 @@ package final class AppStore {
                     // A starting pane may share its session with a claude outside Drakkar for a moment.
                     if !pane.isStarting, pane.exit == nil { pane.processID = entries[0].pid }
                     pane.adopt(entries[0])
+                    if pane.status == .idle, before.isBusy { settleIdle(of: pane) }
                     statusChanged(of: pane, in: tab, of: project, from: before)
                 }
             }
+        }
+    }
+
+    /// Keeps the agent in `pane`, made idle by the registry, holding the agent that created its workspace for
+    /// ``agentWakeGrace``, unless a hook event comes first: the registry may tell of the end of a turn before
+    /// its `Stop` does.
+    private func settleIdle(of pane: PaneModel) {
+        let id = UUID()
+        pane.idleSettle = id
+        Task { [weak self] in
+            guard let grace = self?.agentWakeGrace else { return }
+            try? await Task.sleep(for: grace)
+            if pane.idleSettle == id { pane.idleSettle = nil }
         }
     }
 
@@ -736,6 +753,27 @@ package final class AppStore {
         if wasInShell != pane.isInShell { scheduleSave() }
         statusChanged(of: pane, in: tab, of: project, from: before)
         if pane.status == .waiting(agents: 0), statusBefore != pane.status { awaitWake(of: pane) }
+        if event.name == .sessionStart, pane.startsWithPrompt { awaitPrompt(of: pane) }
+    }
+
+    /// Ends the start of an agent launched with its prompt when the prompt is not submitted within
+    /// ``promptGrace`` of its `SessionStart`, such as one stopped at a question in its terminal: it shows
+    /// idle and holds the agent that created its workspace no more.
+    private func awaitPrompt(of pane: PaneModel) {
+        let agentID = pane.agentID
+        let generation = pane.generation
+        Task { [weak self] in
+            guard let self else { return }
+            try? await Task.sleep(for: promptGrace)
+            // Re-check after the wait: the prompt may have come, the pane relaunched or closed.
+            guard let place = place(ofAgent: agentID), place.pane.generation == generation,
+                place.pane.startsWithPrompt
+            else { return }
+            let before = place.pane.displayStatus
+            place.pane.isStarting = false
+            place.pane.startsWithPrompt = false
+            statusChanged(of: place.pane, in: place.tab, of: place.project, from: before)
+        }
     }
 
     /// Deletes a workspace its own agent merged with `delete` once that agent's turn is over.
@@ -1230,7 +1268,14 @@ extension PaneModel {
 
     /// Updates status, session, title and what the agent asks from one of its hook events.
     func apply(_ event: HookEvent) {
-        isStarting = false
+        // A hook event says what the registry's idle only guessed.
+        idleSettle = nil
+        // Idle between its SessionStart and its prompt, a workspace's agent would release the agent that
+        // created the workspace for a moment, and that agent's wait for the report would end with nothing.
+        if event.name != .sessionStart || !startsWithPrompt {
+            isStarting = false
+            startsWithPrompt = false
+        }
         let asks = event.agentStatus == .needsYou
         applyStatus(of: event, ask: asks ? event.ask(root: PathKey.normalized(directory), home: Self.home) : nil)
         // What a subagent runs is not the agent's; its question set its own detail.

@@ -130,6 +130,7 @@ extension ProjectStore {
             pane.generation += 1
         case .claude:
             pane.isStarting = true
+            if case .request = start { pane.startsWithPrompt = true } else { pane.startsWithPrompt = false }
             pane.status = .idle
             pane.subagents = PaneSubagents()
             if case .resume(let session) = start {
