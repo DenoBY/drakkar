@@ -277,6 +277,17 @@ struct UserInput {
             throw ScenarioCheckFailure(expected: "“\(name)” pressed", actual: "disabled or not pressable")
         }
     }
+
+    /// Puts the keyboard in a text field or editor as VoiceOver does, by focusing it.
+    ///
+    /// A click would do the same while the app is active; a press sent straight to a text view waits in its
+    /// own loop for a mouse-up that never comes.
+    ///
+    /// - Throws: ``ScenarioCheckFailure`` when the view is not shown whole, after scrolling to it.
+    func focus(_ view: NSView) throws(ScenarioCheckFailure) {
+        try UIProbe.revealWhole(view, UIProbe.name(of: view))
+        view.setAccessibilityFocused(true)
+    }
 }
 
 /// A key with its modifiers, compared as a menu compares its key equivalents: `N` with ⌘ is ⇧⌘N.
