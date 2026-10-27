@@ -282,6 +282,20 @@ package struct GitWorktreeManager: WorktreeManager {
         return created
     }
 
+    /// Gives the root's synced files their own copy with a snapshot, as a workspace's are
+    /// (``AgentFileCopies``), and the root's `.drakkar/`: through a link the agent and setup would write
+    /// into the root itself.
+    package func provideRootFiles(_ root: URL, into folder: URL, preferences: ProjectPreferences) async
+        -> [FailedCopy]
+    {
+        let settings = ProjectWorkspaceSettings.read(project: root, preferences: preferences)
+        await AgentFileCopies.provide(from: root, into: folder, roots: settings.syncedRoots, runner: runner)
+        if case .failed(let failures) = await copyDrakkarFolder(from: root, to: folder, for: .setup) {
+            return failures
+        }
+        return []
+    }
+
     /// Runs the setup command of `settings` in a workspace that was just made, as `prepare` does last.
     ///
     /// - Returns: How it ended and its run, `nil` when there is no setup command.

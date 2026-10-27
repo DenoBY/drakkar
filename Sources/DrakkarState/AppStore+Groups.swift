@@ -35,8 +35,8 @@ extension AppStore {
         scheduleSave()
     }
 
-    /// Brings back a workspace of several repositories after Undo of its Delete: its record, and the
-    /// links to the root's files in its folder.
+    /// Brings back a workspace of several repositories after Undo of its Delete: its record, the links to
+    /// the root's files in its folder and, without git in the root, its copies of the root's synced files.
     ///
     /// Only a whole one comes back: a member that stayed in the trash, or was erased instead, leaves the
     /// others ordinary workspaces of their projects, as a rolled back creation does.
@@ -55,6 +55,9 @@ extension AppStore {
             into: group.folder,
             leaving: workspaceGroupProjects(of: group.root) + [location]
         )
+        if group.member(of: group.root) == nil {
+            _ = await services.worktrees.provideRootFiles(group.root, into: group.folder, preferences: preferences(for: group.root))
+        }
         keepGroup(group)
     }
 

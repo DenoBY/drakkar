@@ -94,8 +94,12 @@ struct GroupWorktreesTests {
         #expect(created.branch == "feature/login")
         #expect(created.folder.deletingLastPathComponent().deletingLastPathComponent().lastPathComponent == "location")
         let names = try FileManager.default.contentsOfDirectory(atPath: created.folder.path(percentEncoded: false))
-        // docs is read from the root; the agent files take copies of their own, not links.
-        #expect(Set(names) == ["api", "web", "compose.yml", "root-setup.txt"])
+        // docs is read from the root; the agent files take copies of their own, not links, noted beside them.
+        #expect(
+            Set(names) == ["api", "web", "compose.yml", "root-setup.txt", "CLAUDE.md", ".claude", ".drakkar-notes"]
+        )
+        let claude = created.folder.appending(path: "CLAUDE.md").path(percentEncoded: false)
+        #expect((try? FileManager.default.destinationOfSymbolicLink(atPath: claude)) == nil)
         let link = try FileManager.default.destinationOfSymbolicLink(
             atPath: created.folder.appending(path: "compose.yml").path(percentEncoded: false)
         )
@@ -246,5 +250,42 @@ struct GroupWorktreesTests {
         let marker = try await manager.markers.read(in: added.workspace.path)
         #expect(marker?.groupID == options.id)
         #expect(marker?.ports == created.ports)
+    }
+
+    @Test("A root without git gives the folder its own CLAUDE.md and .claude; Carry takes their edits back to the root")
+    func carriesRootAgentFiles() async throws {
+        let root = try await root()
+        try root.folder.write(".drakkar/setup.sh", "echo set up\n")
+        let options = try await options(root, projects: ["api"], rootSetup: "sh .drakkar/setup.sh > root-setup.txt")
+        let created = try await manager.createGroup(options, progress: nil, added: nil)
+        let folder = created.folder
+        #expect(created.root.failedCopies.isEmpty)
+        // The root's `.drakkar/` comes along without git to note it: its setup runs with it.
+        #expect(created.root.setup?.succeeded == true)
+        #expect(try String(contentsOf: folder.appending(path: "root-setup.txt"), encoding: .utf8) == "set up\n")
+        #expect(try String(contentsOf: folder.appending(path: "CLAUDE.md"), encoding: .utf8) == "root rules\n")
+        #expect(FileManager.default.fileExists(atPath: folder.appending(path: ".claude/settings.json").path(percentEncoded: false)))
+        #expect(FileManager.default.fileExists(atPath: folder.appending(path: ".drakkar/setup.sh").path(percentEncoded: false)))
+        try Data("root rules\nand the workspace's\n".utf8).write(to: folder.appending(path: "CLAUDE.md"))
+        try root.folder.write(".claude/skills/new/SKILL.md", "skill\n", in: folder)
+        let sync = AgentFilesSync(git: TempRepository.client)
+        let base = AgentFilesBase(folder: root.url, ref: "HEAD")
+        // Without git no merge carries them by itself.
+        guard case .unchanged = await sync.check(folder, base: base, mergedTip: nil) else {
+            Issue.record("A folder without git was carried without Carry")
+            return
+        }
+        #expect(try String(contentsOf: root.url.appending(path: "CLAUDE.md"), encoding: .utf8) == "root rules\n")
+        let carry = try await sync.carry(.toBase, copy: folder, base: base)
+        #expect(carry.conflicts.isEmpty)
+        #expect(Set(carry.carried.map(\.path)) == ["CLAUDE.md", ".claude/skills/new/SKILL.md"])
+        #expect(
+            try String(contentsOf: root.url.appending(path: "CLAUDE.md"), encoding: .utf8)
+                == "root rules\nand the workspace's\n"
+        )
+        #expect(
+            try String(contentsOf: root.url.appending(path: ".claude/skills/new/SKILL.md"), encoding: .utf8)
+                == "skill\n"
+        )
     }
 }

@@ -75,10 +75,16 @@ enum EditGuard {
         func within(_ folders: [String], _ path: String) -> Bool {
             folders.contains { AgentEditScope.contains($0, path) }
         }
-        let allowed = spellings(of: given, cwd: cwd).allSatisfy { path in
+        let paths = spellings(of: given, cwd: cwd)
+        let allowed = paths.allSatisfy { path in
             within(own, path) || (!within(readOnly, path) && within(open, path))
         }
-        return allowed ? nil : deny(scope.refusal(of: given))
+        guard !allowed else { return nil }
+        let project = scope.projectsLeftOut.first { project in
+            let folder = resolved([project])
+            return paths.contains { within(folder, $0) }
+        }
+        return deny(scope.refusal(of: given, inProject: project))
     }
 
     private static func resolved(_ folders: [URL]) -> [String] {

@@ -571,6 +571,12 @@ package protocol WorktreeManager: Sendable {
     /// - Throws: `WorktreeError.git` when git cannot list a project's worktrees or branches.
     func nextFreeGroupName(in options: GroupWorkspaceOptions, excluding: Set<String>) async throws -> String
 
+    /// Gives the folder of a workspace whose root is no repository the root's synced files and `.drakkar/`,
+    /// its own copies, as its creation does; after Undo of its Delete, which took them.
+    ///
+    /// - Returns: What could not be copied.
+    func provideRootFiles(_ root: URL, into folder: URL, preferences: ProjectPreferences) async -> [FailedCopy]
+
     /// Creates a workspace of a folder of several repositories: its folder and a worktree of each chosen
     /// project on one new branch, all of them or none.
     ///
@@ -709,6 +715,10 @@ package protocol WorktreeManager: Sendable {
 }
 
 extension WorktreeManager {
+    package func provideRootFiles(_ root: URL, into folder: URL, preferences: ProjectPreferences) async
+        -> [FailedCopy]
+    { [] }
+
     /// Creates the workspace and says it was added once all of it is done: for managers that add,
     /// copy and set up in one step.
     package func create(

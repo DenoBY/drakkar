@@ -80,6 +80,51 @@ package struct WorkspaceGroup: Sendable, Hashable, Codable, Identifiable {
         WorktreeClassifier.directoryPath(path).hasPrefix(WorktreeClassifier.directoryPath(folder))
     }
 
+    /// Returns what the agent learns when a session starts in the workspace's folder: its projects, each a
+    /// repository of its own on the workspace's branch, the projects it reads in place, and how its
+    /// subagents' copies come back.
+    ///
+    /// - Parameter leftOut: The main checkouts of the folder's projects the workspace does not have.
+    package func sessionContext(leftOut: [URL]) -> String {
+        let place = WorkspaceEnvironment.path(of: folder)
+        let own = members.map { member in
+            let name = member.project.standardizedFileURL.lastPathComponent
+            return "\(name) at \(WorkspaceEnvironment.path(of: member.worktree)) (from \(member.base))"
+        }
+        var lines = [
+            "This is workspace \(name) of \(root.standardizedFileURL.lastPathComponent), a folder of several git "
+                + "repositories, at \(place). Its projects, each a separate git repository on branch \(branch): "
+                + own.joined(separator: ", ") + ". Commit each project's changes in its own folder.",
+            "The folder's other files link to the folder of all projects: they are read-only from here.",
+        ]
+        if !leftOut.isEmpty {
+            let paths = leftOut.map { "\($0.standardizedFileURL.lastPathComponent) at \(WorkspaceEnvironment.path(of: $0))" }
+            lines.append(
+                "Not in this workspace, read in place and read-only: " + paths.joined(separator: ", ")
+                    + ". To change one, add it with the add_workspace_project tool."
+            )
+        }
+        lines.append(
+            "A subagent's worktree copy of this workspace holds a copy of every project, each on the copy's own "
+                + "branch: merge that branch in each project where it has commits."
+        )
+        return lines.joined(separator: "\n")
+    }
+
+    /// Returns the folder of the subagent's copy of a workspace that `projectCopy`, a project's copy made by
+    /// the `worktree-create` hook, is in: the copy itself for the root's own, else the folder holding it.
+    ///
+    /// - Parameters:
+    ///   - projectCopy: One project's copy.
+    ///   - project: That project's main checkout, as its marker names it.
+    ///   - root: The folder of several repositories.
+    package static func copyFolder(of projectCopy: URL, project: URL, root: URL) -> URL {
+        guard WorktreeClassifier.directoryPath(project) != WorktreeClassifier.directoryPath(root) else {
+            return projectCopy
+        }
+        return projectCopy.standardizedFileURL.deletingLastPathComponent()
+    }
+
     /// Returns where the worktree of the project at `project` goes: the folder itself for the root, else
     /// `<folder>/<project folder name>`.
     package static func memberFolder(of project: URL, root: URL, in folder: URL) -> URL {

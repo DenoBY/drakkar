@@ -115,7 +115,8 @@ extension ProjectStore {
         for store in [self] + members {
             for entry in store.inventory?.entries ?? [] {
                 // A worktree just removed may still be in a list read before.
-                guard let marker = entry.marker, let id = marker.groupID, !entry.worktree.isPrunable,
+                guard let marker = entry.marker, let id = marker.groupID, marker.createdBy != .subagent,
+                    !entry.worktree.isPrunable,
                     services.files.kind(of: entry.worktree.path) == .folder
                 else { continue }
                 found[id, default: []].append((entry, marker))

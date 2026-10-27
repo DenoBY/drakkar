@@ -162,7 +162,7 @@ package enum RootFileLinks {
 
     /// Names never linked: git's folder, Finder's file, the agents' files and Drakkar's folder.
     static var ownNames: Set<String> {
-        Set([".git", ".DS_Store", DrakkarFolder.name] + AgentFileSet.all.flatMap(\.roots))
+        Set([".git", ".DS_Store", DrakkarFolder.name, PlainWorkspaceNotes.name] + AgentFileSet.all.flatMap(\.roots))
     }
 
     /// Links each entry of `root` that `folder` lacks into it, by the same name.
@@ -222,4 +222,114 @@ package enum RootFileLinks {
         else { return false }
         return WorktreeGroupPath.key(URL(filePath: destination)) == WorktreeGroupPath.key(root.appending(path: name))
     }
+}
+
+/// The folder of a subagent's copy of a workspace of a folder of several repositories, which the
+/// `worktree-create` hook fills with a copy of each project.
+package enum GroupCopyFolder {
+    private static let log = Logger(subsystem: "dev.drakkar", category: "worktree")
+
+    /// The projects' copies on disk: the folder itself when it is a git work tree, then each folder on its
+    /// first level that is one, links left out.
+    package static func projectCopies(in folder: URL) -> [URL] {
+        let files = FileManager.default
+        let path = folder.path(percentEncoded: false)
+        var copies: [URL] = []
+        for name in ((try? files.contentsOfDirectory(atPath: path)) ?? []).sorted() {
+            let entry = folder.appending(path: name, directoryHint: .isDirectory)
+            var info = stat()
+            guard lstat(entry.path(percentEncoded: false), &info) == 0, (info.st_mode & S_IFMT) == S_IFDIR,
+                hasGit(entry)
+            else { continue }
+            copies.append(entry)
+        }
+        return (hasGit(folder) ? [folder] : []) + copies
+    }
+
+    /// Removes the folder of a copy whose projects' copies are gone, when nothing but the hook's links is
+    /// left in it; a folder without git is no worktree that git removes.
+    ///
+    /// - Returns: False when it holds anything else, which keeps it.
+    @discardableResult
+    package static func removeIfOnlyLinks(_ folder: URL) -> Bool {
+        let files = FileManager.default
+        let path = folder.path(percentEncoded: false)
+        guard let names = try? files.contentsOfDirectory(atPath: path) else { return true }
+        let links = names.filter { name in
+            var info = stat()
+            return lstat(folder.appending(path: name).path(percentEncoded: false), &info) == 0
+                && (info.st_mode & S_IFMT) == S_IFLNK
+        }
+        guard links.count == names.count else { return false }
+        do {
+            // Removing a link never touches what it points to.
+            for name in links {
+                try files.removeItem(atPath: folder.appending(path: name).path(percentEncoded: false))
+            }
+            try files.removeItem(atPath: path)
+            return true
+        } catch {
+            log.error("Removing a copy's folder failed: \(String(describing: error), privacy: .private)")
+            return false
+        }
+    }
+
+    private static func hasGit(_ folder: URL) -> Bool {
+        var info = stat()
+        return lstat(folder.appending(path: ".git").path(percentEncoded: false), &info) == 0
+    }
+}
+
+/// What a worktree's gitdir holds for Drakkar, kept for the folder of a workspace of several repositories
+/// whose root is no repository: the snapshot and record of its synced files and the note of its copied
+/// `.drakkar/`.
+///
+/// The folder has no gitdir, so the notes live hidden in it: they go to the trash and come back with it.
+package enum PlainWorkspaceNotes {
+    /// The notes' folder name inside the workspace's folder.
+    package static let name = ".drakkar-notes"
+
+    /// `<folder>/.drakkar-notes` for a folder git does not hold, `nil` for any worktree or checkout.
+    package static func folder(of workspace: URL) -> URL? {
+        var info = stat()
+        guard lstat(workspace.appending(path: ".git").path(percentEncoded: false), &info) != 0 else { return nil }
+        return workspace.appending(path: name, directoryHint: .isDirectory)
+    }
+
+    /// `name` in the notes of `workspace`, the folder made first; `nil` for a folder git holds.
+    static func file(_ name: String, of workspace: URL) throws -> URL? {
+        guard let notes = folder(of: workspace) else { return nil }
+        try FileManager.default.createDirectory(at: notes, withIntermediateDirectories: true)
+        return notes.appending(path: name)
+    }
+
+    /// Removes from the folder of a workspace without git what Drakkar put there, before the folder goes: the
+    /// synced files at `roots` and the `.drakkar/` it copied, when unchanged, then the notes.
+    ///
+    /// - Parameters:
+    ///   - workspace: The workspace's folder.
+    ///   - roots: The synced roots its record took; empty when they hold edits not carried, which stay.
+    package static func removeOwnCopies(in workspace: URL, roots: [String]) {
+        guard let notes = folder(of: workspace) else { return }
+        let files = FileManager.default
+        var paths = roots.map { workspace.appending(path: $0) }
+        let copied = notes.appending(path: GitWorktreeManager.copiedFolderFile)
+        if let data = files.contents(atPath: copied.path(percentEncoded: false)),
+            let recorded = try? JSONDecoder().decode([String: String].self, from: data),
+            DrakkarFolder.contents(in: workspace) == recorded
+        {
+            paths.append(workspace.appending(path: DrakkarFolder.name, directoryHint: .isDirectory))
+        }
+        for path in paths + [notes] {
+            var info = stat()
+            guard lstat(path.path(percentEncoded: false), &info) == 0 else { continue }
+            do {
+                try files.removeItem(at: path)
+            } catch {
+                log.error("Removing Drakkar's copy failed: \(String(describing: error), privacy: .private)")
+            }
+        }
+    }
+
+    private static let log = Logger(subsystem: "dev.drakkar", category: "worktree")
 }

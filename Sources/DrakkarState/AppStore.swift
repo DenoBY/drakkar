@@ -153,6 +153,9 @@ package final class AppStore {
     /// What the hooks told about subagents and sessions this run, so Drakkar never removes the copy
     /// of a subagent that may still work in it.
     @ObservationIgnored var subagentActivity = SubagentActivity()
+    /// The folders of subagents' copies of workspaces of several repositories being checked for removal, by
+    /// normalized path: each project's store asks for its own copy, and one check takes them all.
+    @ObservationIgnored var removingGroupCopies: Set<String> = []
     /// Review of every open project, for an agent's `merge_workspace` while Review may be closed.
     ///
     /// The composition root sets it.
@@ -609,7 +612,7 @@ package final class AppStore {
                 claude: executable,
                 agentID: pane.agentID,
                 in: pane.directory,
-                additionalDirectories: project.linkedDirectories(of: tab),
+                additionalDirectories: project.additionalDirectories(of: tab),
                 pluginFolder: pluginFolder
             )
             pane.sessionID = launch.sessionID

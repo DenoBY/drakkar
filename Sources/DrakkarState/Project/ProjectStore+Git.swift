@@ -23,6 +23,15 @@ extension ProjectStore {
             added = adoptMembers(nested)
             if !isGit {
                 repositoryRetryDelay = nil
+                // Where the folder's workspaces and their subagents' copies go: no repository gives it.
+                if !nested.isEmpty {
+                    let settings = app?.settings ?? Settings()
+                    worktreeLayout = try? await services.worktrees.groupLayout(
+                        for: root,
+                        isRepository: false,
+                        settings: settings
+                    )
+                }
                 await loadMembers(added)
                 syncGroupModels()
                 return

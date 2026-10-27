@@ -17,12 +17,22 @@ package struct AgentEditScope: Sendable, Hashable {
     /// The main checkouts and the other workspaces of the project, refused even inside a folder that
     /// is writable otherwise, such as a project kept in a temporary folder.
     package var readOnly: [URL]
+    /// The projects of a folder of several repositories that the workspace left out, at their main checkouts:
+    /// read-only too, and the refusal tells how to get one.
+    package var projectsLeftOut: [URL]
 
-    package init(name: String, folders: [URL], extraFolders: [URL] = [], readOnly: [URL] = []) {
+    package init(
+        name: String,
+        folders: [URL],
+        extraFolders: [URL] = [],
+        readOnly: [URL] = [],
+        projectsLeftOut: [URL] = []
+    ) {
         self.name = name
         self.folders = folders
         self.extraFolders = extraFolders
         self.readOnly = readOnly
+        self.projectsLeftOut = projectsLeftOut
     }
 
     /// Returns true when the absolute `path` is `folder` itself or lies inside it.
@@ -35,8 +45,18 @@ package struct AgentEditScope: Sendable, Hashable {
     }
 
     /// Returns the reason the agent reads when an edit of `path` is refused.
-    package func refusal(of path: String) -> String {
+    ///
+    /// - Parameters:
+    ///   - path: The file as the tool named it.
+    ///   - project: The project left out of the workspace that holds the file, `nil` for any other place.
+    package func refusal(of path: String, inProject project: URL? = nil) -> String {
         let own = folders.map(WorkspaceEnvironment.path(of:)).joined(separator: ", ")
+        if let project {
+            let other = project.standardizedFileURL.lastPathComponent
+            return "Drakkar refused this edit: \(path) is in project \(other), which workspace \(name) does not "
+                + "have; it is read-only from here. To change it, add \(other) to this workspace with the "
+                + "add_workspace_project tool, then edit it in the workspace's own folder."
+        }
         return "Drakkar refused this edit: \(path) is outside workspace \(name). "
             + "In this workspace you edit only files in \(own); the main checkout and other workspaces are "
             + "read-only from here."

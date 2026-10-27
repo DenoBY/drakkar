@@ -162,4 +162,47 @@ struct EditGuardTests {
         #expect(!EditGuard.checks(HookEvent(name: .preToolUse, sessionID: "s", toolName: "Bash")))
         #expect(!EditGuard.checks(HookEvent(name: .postToolUse, sessionID: "s", toolName: "Write")))
     }
+
+    @Test("In a workspace of several repositories its projects are open; a project left out, the root and another workspace are not")
+    func workspaceOfSeveral() throws {
+        let temp = try TempFolder()
+        let root = try temp.folder("ivroshe")
+        try temp.write("a", to: "ivroshe/compose.yml")
+        let docs = try temp.folder("ivroshe/docs")
+        let folder = try temp.folder("location/ivroshe-1/ws-1")
+        let api = try temp.folder("location/ivroshe-1/ws-1/api")
+        let other = try temp.folder("location/ivroshe-1/ws-2")
+        try FileManager.default.createSymbolicLink(
+            at: folder.appending(path: "compose.yml"),
+            withDestinationURL: root.appending(path: "compose.yml")
+        )
+        let scope = AgentEditScope(
+            name: "ws-1",
+            folders: [folder, api],
+            readOnly: [root, docs, other],
+            projectsLeftOut: [docs]
+        )
+        func reply(_ path: URL) -> String? {
+            let input: [String: Any] = [
+                "hook_event_name": "PreToolUse", "session_id": "s-1", "tool_name": "Edit",
+                "cwd": WorkspaceEnvironment.path(of: folder),
+                "tool_input": ["file_path": path.path(percentEncoded: false), "content": "x"],
+            ]
+            let body = (try? JSONSerialization.data(withJSONObject: input)) ?? Data()
+            guard let output = EditGuard.output(for: body, scope: scope, writable: []),
+                let json = try? JSONSerialization.jsonObject(with: output) as? [String: Any],
+                let hook = json["hookSpecificOutput"] as? [String: String]
+            else { return nil }
+            return hook["permissionDecisionReason"]
+        }
+        #expect(reply(api.appending(path: "src/a.ts")) == nil)
+        #expect(reply(folder.appending(path: "notes.md")) == nil)
+        let leftOut = try #require(reply(docs.appending(path: "README.md")))
+        #expect(leftOut.contains("is in project docs, which workspace ws-1 does not have"))
+        #expect(leftOut.contains("add_workspace_project"))
+        let throughLink = try #require(reply(folder.appending(path: "compose.yml")))
+        #expect(throughLink.contains("outside workspace ws-1"))
+        #expect(!throughLink.contains("add_workspace_project"))
+        #expect(reply(other.appending(path: "api/a.ts")) != nil)
+    }
 }

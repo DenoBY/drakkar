@@ -440,7 +440,11 @@ package final class WorkspaceModel: Identifiable {
     /// Takes what its marker records: link, ports, ids, the branch it was made on, who asked, its origin.
     private func update(marker: DrakkarWorktreeMarker) {
         if linkID != marker.linkID { linkID = marker.linkID }
-        if groupID != marker.groupID { groupID = marker.groupID }
+        // A subagent's copy of a project of such a workspace names it too, but is no project of it.
+        let group = marker.createdBy == .subagent ? nil : marker.groupID
+        if groupID != group { groupID = group }
+        // Listed before the hook wrote its marker, a project's copy in such a copy went by its project's folder.
+        if marker.createdBy == .subagent, folderName != marker.name { folderName = marker.name }
         if let block = marker.ports { update(ports: block) }
         if markerID != marker.id { markerID = marker.id }
         if markerBranch != marker.branch { markerBranch = marker.branch }

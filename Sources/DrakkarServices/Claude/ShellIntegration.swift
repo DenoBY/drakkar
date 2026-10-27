@@ -54,7 +54,8 @@ package struct ShellIntegration: Sendable, Hashable {
     ///   - paneID: The pane's `agentID`, which hook requests carry back.
     ///   - shell: The shell command line, `nil` for the login shell from `SHELL`.
     ///   - inherited: The environment the pane would get otherwise.
-    ///   - additionalDirectories: The other worktrees of the linked workspace the pane runs in.
+    ///   - additionalDirectories: The other worktrees of the linked workspace the pane runs in, or the
+    ///     projects the workspace of a folder of several left out.
     ///   - flowPlugins: The folder of flow plugins of the pane's project, `nil` for none.
     /// - Returns: Variables that libghostty sets on top of everything else, its own zsh `ZDOTDIR`
     ///   included; `.zshenv` here passes control back to Ghostty's integration.

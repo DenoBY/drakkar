@@ -24,8 +24,11 @@ package enum WorkspaceEnvironment {
     /// The folder the `worktree-create` hook puts subagents' copies in, `WorktreeLocation.agentsPath`;
     /// every pane of a project under a workspace root gets it, the main checkout's too.
     package static let agentWorktrees = "DRAKKAR_AGENT_WORKTREES"
+    /// The folder of a workspace of a folder of several repositories, where its agent runs: the
+    /// `worktree-create` hook makes a copy of every project of it for a subagent started anywhere inside.
+    package static let group = "DRAKKAR_WORKSPACE_GROUP"
     /// The variables Drakkar sets per workspace, but for `DRAKKAR_LINKED_*`.
-    private static let names: Set<String> = [workspace, index, key, port, portBase, portCount, agentWorktrees]
+    private static let names: Set<String> = [workspace, index, key, port, portBase, portCount, agentWorktrees, group]
 
     /// Returns whether Drakkar sets `name` per workspace; its own environment never holds one, so each
     /// workspace, the main checkout and other worktrees get only their own.

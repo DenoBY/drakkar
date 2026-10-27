@@ -894,6 +894,9 @@ extension ProjectStore {
             } else {
                 return [:]
             }
+            if let group = workspaceGroup(of: workspace) {
+                own[WorkspaceEnvironment.group] = WorkspaceEnvironment.path(of: group.folder)
+            }
             own.merge(WorkspaceEnvironment.variables(ports: workspace.ports)) { _, port in port }
             agentsName = own[WorkspaceEnvironment.workspace]
         } else {
@@ -937,5 +940,21 @@ extension ProjectStore {
     func linkedDirectories(of tab: TabModel) -> [URL] {
         guard let workspace = workspaces.first(where: { $0.path == tab.workspacePath }) else { return [] }
         return app?.linkedDirectories(for: workspace) ?? []
+    }
+
+    /// The folders the agent in `tab` reads beside its own, which `claude` gets with `--add-dir`: the other
+    /// members of a linked workspace, or the projects a workspace of a folder of several left out, read in
+    /// place.
+    func additionalDirectories(of tab: TabModel) -> [URL] {
+        guard let workspace = workspaces.first(where: { $0.path == tab.workspacePath }),
+            let group = workspaceGroup(of: workspace)
+        else { return linkedDirectories(of: tab) }
+        return projectsLeftOut(of: group)
+    }
+
+    /// The main checkouts of this folder's projects that `group` does not have: its agent reads them in
+    /// place and edits none of them.
+    func projectsLeftOut(of group: WorkspaceGroup) -> [URL] {
+        repository.projects.filter { !$0.isRoot && group.member(of: $0.path) == nil }.map(\.path)
     }
 }

@@ -389,8 +389,11 @@ extension AppStore {
         // or in a folder inside it. A wrong guess costs one refresh.
         let stoppedInCopy =
             event.name == .subagentStop && event.subagentID.map { SubagentCopy.mayBeCopy(event.cwd, of: $0) } == true
-        if !found, event.toolWorktreePath != nil || stoppedInCopy, let agentID = event.agentID {
-            place(ofAgent: agentID)?.project.scheduleRefresh()
+        if !found, event.toolWorktreePath != nil || stoppedInCopy, let agentID = event.agentID,
+            let project = place(ofAgent: agentID)?.project
+        {
+            // A copy of a workspace of several repositories is one per project: their stores list them.
+            for store in [project] + project.members { store.scheduleRefresh() }
         }
     }
 }
@@ -554,6 +557,8 @@ extension ProjectStore {
     ///   - copy: An agent's copy whose work was just read; any other is left alone.
     ///   - commits: The commits of the copy and of its parent's branch that work was read at.
     func scheduleRemovalCheck(of copy: WorkspaceModel, at commits: CopyCommits) {
+        // A copy read before the hook wrote its marker is sent once a refresh reads the marker.
+        guard subagentMarker(of: copy) != nil else { return }
         // Agent-file edits do not count: the check carries merged ones first.
         let holdsWork = copy.uncommittedCount != 0 || (copy.commitsAhead != 0 && !copy.changesInParent)
         guard !holdsWork else {
@@ -586,7 +591,22 @@ extension ProjectStore {
     /// What uses it is Drakkar's own: a live subagent, a Drakkar tab, a process of Drakkar's tabs inside.
     /// Clean up also counts every process of the user and Claude's live locks there; this check, run on
     /// the hooks' events and refreshes, does not walk them.
+    ///
+    /// A project's copy in a subagent's copy of a workspace of several repositories goes only with the
+    /// copies of all the other projects (``AppStore/removeGroupCopyIfClean(containing:in:)``).
     private func removeIfClean(_ copy: WorkspaceModel) async {
+        if let app, subagentMarker(of: copy)?.groupID != nil {
+            await app.removeGroupCopyIfClean(containing: copy, in: self)
+            return
+        }
+        guard let clean = await cleanForRemoval(copy) else { return }
+        await remove(clean)
+    }
+
+    /// Checks a subagent's copy as ``removeIfClean(_:)`` does, without removing it.
+    ///
+    /// - Returns: What removing it needs, `nil` when it stays.
+    func cleanForRemoval(_ copy: WorkspaceModel) async -> CleanCopy? {
         guard let app, copy.availability == .present, tabs(for: copy).isEmpty,
             let marker = subagentMarker(of: copy), !isOtherDrakkars(marker),
             let entry = inventoryEntry(of: copy), !holdsCopies(copy),
@@ -594,11 +614,11 @@ extension ProjectStore {
         else {
             // Kept before git was asked: the next refresh tries again, as cheaply.
             copy.removalCheckedAt = nil
-            return
+            return nil
         }
         guard copy.branch == marker.branch else {
             await adoptRenamedBranch(of: copy, marker: marker)
-            return
+            return nil
         }
         let git = services.git
         // The copy it was made in may be gone: then it goes by the workspace it is shown under.
@@ -611,7 +631,7 @@ extension ProjectStore {
         do {
             let inside = inventory.map { nested(in: $0, of: copy.path) } ?? []
             let status = try await git.status(in: copy.path).excluding(nested: inside)
-            guard let tip = status.head else { return }
+            guard let tip = status.head else { return nil }
             head = tip
             var beyond: Int?
             if head != marker.base {
@@ -625,7 +645,7 @@ extension ProjectStore {
                     base: marker.base,
                     commitsBeyondParent: beyond
                 )
-            else { return }
+            else { return nil }
             // Its merged agent files go to its parent first.
             await syncAgentFiles(of: copy)
             // No tab of the copy shows the processes its agent left there, so those of Drakkar's tabs count.
@@ -633,16 +653,18 @@ extension ProjectStore {
             // Read last: edits still not carried keep it, as git holds none of them.
             let edits = await uncarriedAgentFiles(of: copy)
             copy.update(agentFileEdits: edits)
-            guard !edits.keepsCopy else { return }
+            guard !edits.keepsCopy else { return nil }
             // Re-check after await: the subagent, a tab or a process may have come back to the copy,
             // or it may be gone. `worktree remove` without `--force` still refuses new changes, and
             // `deleteBranch` keeps a branch that got new commits.
-            guard !Task.isCancelled, agentWorktrees.values.joined().contains(where: { $0 === copy }) else { return }
+            guard !Task.isCancelled, agentWorktrees.values.joined().contains(where: { $0 === copy }) else {
+                return nil
+            }
             guard busy.isEmpty else {
                 // The process watch checks it again once those processes are gone.
                 copy.update(busy: Array(busy))
                 watchBusyProcesses()
-                return
+                return nil
             }
             guard tabs(for: copy).isEmpty, !holdsCopies(copy), subagentMarker(of: copy) == marker,
                 copy.branch == marker.branch,
@@ -650,19 +672,37 @@ extension ProjectStore {
                 !app.subagentActivity.mayWork(in: marker, at: copy.path, liveSessions: app.liveClaudeSessions)
             else {
                 copy.removalCheckedAt = nil
-                return
+                return nil
             }
-            try await git.removeWorktree(at: copy.path, force: .none, in: project.root)
+        } catch {
+            Self.log.error("Checking a subagent's copy failed: \(String(describing: error), privacy: .private)")
+            // Git may fail for a moment: the next refresh tries again.
+            copy.removalCheckedAt = nil
+            return nil
+        }
+        return CleanCopy(copy: copy, marker: marker, head: head, parentRef: parentRef)
+    }
+
+    /// Removes a copy ``cleanForRemoval(_:)`` found clean: `worktree remove` without `--force`, which still
+    /// refuses new changes, then its branch while the parent's branch still holds it.
+    ///
+    /// - Returns: False when git refused the removal; the next refresh tries again.
+    @discardableResult
+    func remove(_ clean: CleanCopy) async -> Bool {
+        let copy = clean.copy
+        do {
+            try await services.git.removeWorktree(at: copy.path, force: .none, in: project.root)
         } catch {
             Self.log.error("Removing a subagent's copy failed: \(String(describing: error), privacy: .private)")
             // Git may fail for a moment: the next refresh tries again.
             copy.removalCheckedAt = nil
-            return
+            return false
         }
         Self.log.info("Removed a subagent's clean copy \(copy.path.path(percentEncoded: false), privacy: .private)")
         noteWorkspaceRemoved()
-        await deleteBranch(of: marker, removedAt: head, parentRef: parentRef)
+        await deleteBranch(of: clean.marker, removedAt: clean.head, parentRef: clean.parentRef)
         scheduleRefresh()
+        return true
     }
 
     /// Lets the next refresh send to the removal check the copies that copies gone from the list were made in.

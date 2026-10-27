@@ -93,6 +93,9 @@ extension GitWorktreeManager {
             into: folder,
             leaving: options.allProjects + [location]
         )
+        if !options.projects.contains(where: { WorktreeGroupPath.key($0.project) == rootKey }) {
+            root.failedCopies += await provideRootFiles(options.root, into: folder, preferences: options.rootPreferences)
+        }
         var members: [CreatedWorkspace] = []
         let others = options.orderedProjects.filter { WorktreeGroupPath.key($0.project) != rootKey }
         for project in others {

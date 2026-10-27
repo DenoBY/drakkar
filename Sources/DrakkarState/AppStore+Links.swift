@@ -229,8 +229,9 @@ extension AppStore {
 
     /// Returns the context a session or subagent starting in the pane `agentID` gets.
     ///
-    /// A session (`SessionStart`) gets the Always rules of its project's flow; in a linked workspace
-    /// both a session and a subagent (`SubagentStart`) get the other repositories of the task. The rules
+    /// A session (`SessionStart`) gets the Always rules of its project's flow and, in a workspace of a folder
+    /// of several, its projects; in a linked workspace both a session and a subagent (`SubagentStart`) get
+    /// the other repositories of the task. The rules
     /// stay out of subagents: a role has its own instructions. A session resumed, cleared or compacted
     /// also gets the reports of the workspaces its agent created that it has not had yet
     /// (``missedReports(for:session:source:)``).
@@ -254,8 +255,16 @@ extension AppStore {
             reports = missedReports(for: place.pane, session: session, source: source)
         }
         let linked = await linkedSessionContext(place)
-        let parts = [linked, rules, reports].compactMap(\.self)
+        let group = event == .sessionStart ? groupSessionContext(place) : nil
+        let parts = [linked, group, rules, reports].compactMap(\.self)
         return parts.isEmpty ? nil : parts.joined(separator: "\n\n")
+    }
+
+    /// The projects of the workspace of a folder of several `place` runs in; `nil` for any other workspace.
+    private func groupSessionContext(_ place: AgentPlace) -> String? {
+        let project = place.project
+        guard let group = project.workspaceGroup(of: project.workspace(of: place.tab)) else { return nil }
+        return group.sessionContext(leftOut: project.projectsLeftOut(of: group))
     }
 
     /// The other repositories of the linked workspace of `place`; `nil` when it is not linked.

@@ -26,7 +26,7 @@ extension ProjectStore {
     /// Only a parent listed with a row per tab, several tabs and its folder there, splits its copies:
     /// under one with a single tab every copy is in its own row.
     package func agentWorktrees(under parentPath: URL, tab: UUID?) -> [WorkspaceModel] {
-        let copies = agentWorktrees[parentPath] ?? []
+        let copies = (agentWorktrees[parentPath] ?? []) + groupCopies(under: parentPath)
         guard listsTabRows(at: parentPath) else { return tab == nil ? copies : [] }
         return copies.filter { ownerTab(of: $0)?.id == tab }
     }

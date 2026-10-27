@@ -241,6 +241,12 @@ extension ReviewStore {
         // Drakkar's links are no work of anyone's: they go before git checks the folder, and come back with it.
         RootFileLinks.unlink(root: group.root, in: group.folder)
         guard let root = facts.root, let plan else {
+            // Drakkar's own copies of the root's synced files and `.drakkar/` go too, unless they hold edits.
+            let agentFiles = project.services.agentFiles
+            if !(await ProjectStore.uncarriedAgentFiles(at: group.folder, in: agentFiles)).keepsCopy {
+                let roots = await agentFiles.record(of: group.folder)?.roots ?? []
+                PlainWorkspaceNotes.removeOwnCopies(in: group.folder, roots: roots)
+            }
             let path = group.folder.path(percentEncoded: false)
             let left = (try? FileManager.default.contentsOfDirectory(atPath: path)) ?? []
             if left.allSatisfy({ $0 == ".DS_Store" }) { try? FileManager.default.removeItem(atPath: path) }
@@ -322,14 +328,16 @@ extension ReviewStore {
         )
     }
 
-    /// The files in the folder of a root without git that are neither a project's worktree nor a link to
-    /// the root.
+    /// The files in the folder of a root without git that are neither a project's worktree, a link to the root
+    /// nor Drakkar's copy of the root's synced files or `.drakkar/`.
     private static func keptFiles(in group: WorkspaceGroup) -> [String] {
         let names =
             (try? FileManager.default.contentsOfDirectory(atPath: group.folder.path(percentEncoded: false))) ?? []
         let members = Set(group.members.map { $0.worktree.standardizedFileURL.lastPathComponent })
+        // Drakkar's copies of the root's own files go with the folder, unless edited.
+        let own = Set([".DS_Store", DrakkarFolder.name, PlainWorkspaceNotes.name] + AgentFileSet.claude.roots)
         return names.filter { name in
-            name != ".DS_Store" && !members.contains(name)
+            !own.contains(name) && !members.contains(name)
                 && !RootFileLinks.isLink(name, in: group.folder, root: group.root)
         }.sorted()
     }
