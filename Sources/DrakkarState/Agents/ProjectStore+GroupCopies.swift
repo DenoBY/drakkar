@@ -62,11 +62,16 @@ extension AppStore {
             guard let ready = await part.store.cleanForRemoval(part.copy) else { return }
             clean.append((part.store, ready))
         }
-        // Re-check after await: a tab may have opened there meanwhile.
-        guard !holdsTabs(inside: folder, of: group) else { return }
         let depth = { (part: (store: ProjectStore, copy: CleanCopy)) in part.copy.copy.path.pathComponents.count }
-        for part in clean.sorted(by: { depth($0) > depth($1) }) {
+        var left = clean.sorted { depth($0) > depth($1) }
+        while let part = left.first {
+            // Re-check after await, right before each removal and without one in between: a project's copy
+            // checked first may have got a tab, a subagent or a process while the others were checked or went.
+            guard !holdsTabs(inside: folder, of: group), left.allSatisfy({ $0.store.isStillClean($0.copy) }) else {
+                return
+            }
             guard await part.store.remove(part.copy) else { return }
+            left.removeFirst()
         }
         let key = PathKey.normalized(folder)
         if !clean.contains(where: { PathKey.normalized($0.copy.copy.path) == key }) {

@@ -23,8 +23,11 @@ struct GroupAgentTests {
 
     /// `ivroshe` without git holding `api`, `web` and `docs`, and its workspace `ws-1` of `api` and `web` with a
     /// shell tab whose pane reports as the workspace's agent.
-    func fixture() async throws -> Fixture {
-        let disk = try await DiskWorkspaces(repositories: ["ivroshe/api", "ivroshe/web", "ivroshe/docs"])
+    func fixture(serviceRunner: (any ProcessRunner)? = nil) async throws -> Fixture {
+        let disk = try await DiskWorkspaces(
+            repositories: ["ivroshe/api", "ivroshe/web", "ivroshe/docs"],
+            serviceRunner: serviceRunner
+        )
         await disk.app.start(launchDirectory: nil)
         try disk.write("compose.yml", "services: {}\n", in: disk.repo("ivroshe"))
         let root = await disk.open(disk.repo("ivroshe"))
@@ -186,5 +189,35 @@ struct GroupAgentTests {
         send(fixture, .subagentStop, subagent: "g2", cwd: copy)
         #expect(await eventuallyOnDisk { !fixture.disk.exists(copy) })
         #expect(await settled(fixture))
+    }
+
+    @Test("A subagent back in a clean copy while one of its projects goes keeps the projects not gone yet")
+    func subagentBackKeepsTheRest() async throws {
+        let runner = SteppingInRunner(environment: DiskWorkspaces.environment)
+        let fixture = try await fixture(serviceRunner: runner)
+        send(fixture, .sessionStart)
+        send(fixture, .subagentStart, subagent: "g4")
+        let copy = try await makeCopy(fixture, name: "agent-g4")
+        await refresh(fixture)
+        let (app, agent, session) = (fixture.disk.app, fixture.agent, Self.session)
+        let inside = "/" + copy.lastPathComponent + "/"
+        runner.stepIn(
+            before: { _, arguments in
+                arguments.starts(with: ["worktree", "remove"]) && arguments.contains { $0.contains(inside) }
+            },
+            step: { _ in
+                await MainActor.run {
+                    app.handle(
+                        HookEvent(name: .subagentStart, sessionID: session, agentID: agent, subagentID: "g4", cwd: nil)
+                    )
+                }
+            }
+        )
+
+        send(fixture, .subagentStop, subagent: "g4", cwd: copy)
+
+        #expect(await eventuallyOnDisk { ["api", "web"].contains { !fixture.disk.exists(copy.appending(path: $0)) } })
+        #expect(await settled(fixture))
+        #expect(["api", "web"].contains { fixture.disk.exists(copy.appending(path: "\($0)/shared.txt")) })
     }
 }

@@ -666,6 +666,8 @@ extension ProjectStore {
                 watchBusyProcesses()
                 return nil
             }
+            // What ``isStillClean(_:)`` goes by until the removal.
+            copy.update(busy: [])
             guard tabs(for: copy).isEmpty, !holdsCopies(copy), subagentMarker(of: copy) == marker,
                 copy.branch == marker.branch,
                 status.branch == marker.branch,
@@ -681,6 +683,17 @@ extension ProjectStore {
             return nil
         }
         return CleanCopy(copy: copy, marker: marker, head: head, parentRef: parentRef)
+    }
+
+    /// True while the copy ``cleanForRemoval(_:)`` found clean still is, as far as Drakkar knows without
+    /// asking git or the system: listed, its marker as read, no tab, copy made in it or busy process, and no
+    /// subagent that may work there.
+    func isStillClean(_ clean: CleanCopy) -> Bool {
+        let copy = clean.copy
+        guard let app, agentWorktrees.values.joined().contains(where: { $0 === copy }) else { return false }
+        return tabs(for: copy).isEmpty && !holdsCopies(copy) && subagentMarker(of: copy) == clean.marker
+            && copy.branch == clean.marker.branch && (copy.busyReasons ?? []).isEmpty
+            && !app.subagentActivity.mayWork(in: clean.marker, at: copy.path, liveSessions: app.liveClaudeSessions)
     }
 
     /// Removes a copy ``cleanForRemoval(_:)`` found clean: `worktree remove` without `--force`, which still
