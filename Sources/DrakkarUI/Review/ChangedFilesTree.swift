@@ -39,6 +39,8 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
     var onUnversionedFold: ((Bool) -> Void)?
     /// ↑ on the first row or ↓ on the last: the owner may move the keyboard to the row past that edge.
     var onPastEdge: ((TreeEdge) -> Void)?
+    /// `vs <base> ▾` of a project row was clicked: the project's prefix and the view to open its base list under.
+    var onProjectBase: ((String, NSView) -> Void)?
     /// Whether a folder row shows how many changed files are in it; SYNCED FILES does not.
     var countsFolderFiles = true
     /// Whether a click gives the tree the keyboard and moves its current row.
@@ -70,6 +72,7 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
 
     private struct Shown: Equatable {
         var files: [ReviewFile]
+        var projects: [ReviewTreeProject]
         var selected: String?
         var notes: [String: Int]
         var drafts: [String: String]
@@ -80,6 +83,7 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
 
     private struct Built: Equatable {
         var files: [ReviewFile]
+        var projects: [ReviewTreeProject]
         var notes: [String: Int]
         var drafts: [String: String]
         var unversionedOpen: Bool
@@ -93,6 +97,8 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
     ///
     /// - Parameters:
     ///   - files: The changed files.
+    ///   - projects: The projects of a copy of several repositories, each heading its files; fewer than two
+    ///     show none.
     ///   - selected: The file shown next to the tree.
     ///   - notes: Notes per path.
     ///   - drafts: The hint of the pencil of each path with a note draft, such as `Unsaved note on line 19`.
@@ -103,6 +109,7 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
     ///   - resetFolds: Opens every folder again, as for another commit.
     func show(
         _ files: [ReviewFile],
+        projects: [ReviewTreeProject] = [],
         selected: String?,
         notes: [String: Int] = [:],
         drafts: [String: String] = [:],
@@ -118,6 +125,7 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
         }
         let wanted = Shown(
             files: files,
+            projects: projects,
             selected: selected,
             notes: notes,
             drafts: drafts,
@@ -163,6 +171,7 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
         }
         let wanted = Built(
             files: shown.files,
+            projects: shown.projects,
             notes: shown.notes,
             drafts: shown.drafts,
             unversionedOpen: shown.unversionedOpen,
@@ -182,7 +191,12 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
         subviews.forEach { $0.removeFromSuperview() }
         var y: CGFloat = 0
         let width = frame.width
-        rows = ReviewTree.groupedRows(shown.files, collapsed: collapsed, unversionedOpen: shown.unversionedOpen)
+        rows = ReviewTree.groupedRows(
+            shown.files,
+            projects: shown.projects,
+            collapsed: collapsed,
+            unversionedOpen: shown.unversionedOpen
+        )
         rowViews = rows.map { row in
             let view = rowView(row, shown: shown)
             // No autoresizing: `resize` sets the rows' width itself, and a mask would widen them a
@@ -215,11 +229,27 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
             folder.onToggle = { [weak self] in self?.clickToggle(key) }
             folder.onSelect = { [weak self] in self?.clickSelect(key) }
             return folder
-        case .unversioned(let fileCount):
-            let group = GroupRow(count: fileCount, open: shown.unversionedOpen)
+        case .unversioned(let fileCount, let depth, _):
+            let group = GroupRow(count: fileCount, depth: depth, open: shown.unversionedOpen)
             group.onToggle = { [weak self] in self?.clickToggle(key) }
             group.onSelect = { [weak self] in self?.clickSelect(key) }
             return group
+        case .project(let project, let additions, let deletions):
+            let inside = row.scope.files(in: shown.files)
+            let projectRow = ProjectRow(
+                project,
+                additions: additions,
+                deletions: deletions,
+                notes: inside.reduce(0) { $0 + (shown.notes[$1.path] ?? 0) },
+                open: !collapsed.contains(key)
+            )
+            projectRow.onToggle = { [weak self] in self?.clickToggle(key) }
+            projectRow.onSelect = { [weak self] in self?.clickSelect(key) }
+            projectRow.onBase = { [weak self, weak projectRow] in
+                guard let self, let projectRow else { return }
+                onProjectBase?(project.prefix, projectRow.baseAnchor)
+            }
+            return projectRow
         case .file(let file, let depth):
             let fileRow = FileRow(
                 file,
@@ -265,7 +295,7 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
 
     /// Opens or closes the folder or the group keyed `key`.
     private func toggle(_ key: String) {
-        if key == ReviewTreeRow.unversionedKey {
+        if rows.first(where: { $0.key == key })?.isUnversionedGroup == true {
             setUnversionedOpen(!(shown?.unversionedOpen ?? false))
         } else if collapsed.contains(key) {
             collapsed.remove(key)
@@ -292,7 +322,7 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
     /// Closes every folder and the UNVERSIONED group.
     func collapseAll() {
         guard let shown else { return }
-        let folders = ReviewTree.folders(shown.files)
+        let folders = ReviewTree.folders(shown.files, projects: shown.projects)
         guard collapsed != folders || shown.unversionedOpen else { return }
         collapsed = folders
         setUnversionedOpen(false)
@@ -638,8 +668,10 @@ private final class GroupRow: TreeRow {
     private let chevron: IconView
     private let title = DialogParts.caps("UNVERSIONED")
     private let count: TextLabel
+    private let depth: Int
 
-    init(count: Int, open: Bool) {
+    init(count: Int, depth: Int, open: Bool) {
+        self.depth = depth
         chevron = IconView(
             open ? .chevronDown : .chevronRight,
             size: ReviewMetrics.chevron,
@@ -666,7 +698,7 @@ private final class GroupRow: TreeRow {
     override func layout() {
         super.layout()
         let gap = DesignTokens.Space.s6
-        var x = rowStart(0)
+        var x = rowStart(depth)
         place(chevron, x: x, height: bounds.height)
         x += ReviewMetrics.chevron + gap
         let right = bounds.width - ReviewMetrics.fileRowPadding
@@ -683,9 +715,132 @@ private final class GroupRow: TreeRow {
         }
         // As a folder row: a click selects, the chevron or a double click toggles.
         let x = convert(event.locationInWindow, from: nil).x
+        let start = rowStart(depth)
+        let onChevron = x >= start - DesignTokens.Space.s6 && x <= start + ReviewMetrics.chevron + DesignTokens.Space.s6
+        if event.clickCount >= 2 || onChevron { onToggle?() } else { onSelect?() }
+    }
+}
+
+/// A project row of a copy of several repositories: chevron, folder icon, the project's name, `vs <base> ▾`
+/// that opens its base list, notes and the lines its tracked files add and remove.
+private final class ProjectRow: TreeRow {
+    var onToggle: (() -> Void)?
+    var onSelect: (() -> Void)?
+    /// `vs <base> ▾` was clicked.
+    var onBase: (() -> Void)?
+    /// What the base list opens under.
+    var baseAnchor: NSView { base }
+    private let chevron: IconView
+    private let icon = FileIconView(.folder)
+    private let name: TextLabel
+    private let base = ProjectBase()
+    private let notes: TextLabel?
+    private let stat: TextLabel
+
+    init(_ project: ReviewTreeProject, additions: Int, deletions: Int, notes: Int, open: Bool) {
+        chevron = IconView(
+            open ? .chevronDown : .chevronRight,
+            size: ReviewMetrics.chevron,
+            color: Theme.Color.textMuted
+        )
+        name = TextLabel(project.name, font: ReviewType.folder, color: Theme.Color.textPrimary)
+        self.notes =
+            notes > 0 ? TextLabel("● \(notes)", style: DesignTokens.Text.monoSmall, color: Theme.Color.accentText) : nil
+        stat = RichText.counts(additions, deletions, font: DesignTokens.Text.monoSmall.nsFont).label()
+        super.init()
+        base.show(project.base)
+        base.onPress = { [weak self] in self?.onBase?() }
+        [chevron, icon, name, base, stat].forEach(addSubview)
+        if let notes = self.notes { addSubview(notes) }
+        showsPointingHand = true
+        setAccessibilityRole(.button)
+        setAccessibilityLabel(project.name + (project.base.map { " vs \($0)" } ?? ""))
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    override func layout() {
+        super.layout()
+        let gap = DesignTokens.Space.s6
+        var x = rowStart(0)
+        place(chevron, x: x, height: bounds.height)
+        x += ReviewMetrics.chevron + gap
+        place(icon, x: x, height: bounds.height)
+        x += FileIcon.slot + gap
+        var right = bounds.width - ReviewMetrics.fileRowPadding - measured(stat).width
+        place(stat, x: right)
+        if let notes {
+            right -= gap + measured(notes).width
+            place(notes, x: right)
+        }
+        let nameWidth = min(measured(name).width, max(0, right - gap - x))
+        place(name, x: x, width: nameWidth)
+        x += nameWidth + gap
+        let baseSize = base.fittingSize
+        let baseWidth = min(baseSize.width, max(0, right - gap - x))
+        base.isHidden = base.isEmpty || baseWidth <= 0
+        base.frame = NSRect(x: x, y: (bounds.height - baseSize.height) / 2, width: baseWidth, height: baseSize.height)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        if event.modifierFlags.contains(.control) {
+            rightMouseDown(with: event)
+            return
+        }
+        // As a folder row: a click selects, the chevron or a double click toggles.
+        let x = convert(event.locationInWindow, from: nil).x
         let start = rowStart(0)
         let onChevron = x >= start - DesignTokens.Space.s6 && x <= start + ReviewMetrics.chevron + DesignTokens.Space.s6
         if event.clickCount >= 2 || onChevron { onToggle?() } else { onSelect?() }
+    }
+}
+
+/// `vs main ▾` of a project row: its base, which opens the project's base list.
+private final class ProjectBase: Surface {
+    var onPress: (() -> Void)?
+    private let label = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+    private let arrow = IconView(.chevronDown, size: ReviewMetrics.chevron, color: Theme.Color.textMuted)
+
+    /// True when the project has no base to show.
+    var isEmpty: Bool { label.stringValue.isEmpty }
+
+    init() {
+        super.init()
+        showsPointingHand = true
+        [label, arrow].forEach(addSubview)
+        setAccessibilityRole(.button)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    func show(_ base: String?) {
+        label.stringValue = base.map { "vs \($0)" } ?? ""
+        toolTip = base.map { "Compared with \($0): click to pick another base" }
+        setAccessibilityLabel(label.stringValue)
+    }
+
+    override var fittingSize: NSSize {
+        NSSize(
+            width: label.fittingWidth + DesignTokens.Space.s4 + ReviewMetrics.chevron,
+            height: max(label.fittingSize.height, ReviewMetrics.chevron)
+        )
+    }
+
+    override func layout() {
+        super.layout()
+        let arrowX = bounds.width - ReviewMetrics.chevron
+        place(arrow, x: arrowX, height: bounds.height)
+        place(label, x: 0, height: bounds.height, width: max(0, arrowX - DesignTokens.Space.s4))
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        onPress?()
     }
 }
 

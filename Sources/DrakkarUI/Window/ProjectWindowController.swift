@@ -446,11 +446,6 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     /// In the Review mode it changes nothing: the review stays on its copy, file and line.
     @objc package func showReview(_ sender: Any?) {
         guard let project, project.repository.hasRepositories, project.mode != .review else { return }
-        // A folder of several that is no repository itself has no copy of its own to point the review at.
-        guard project.repository.isGit else {
-            project.show(.review)
-            return
-        }
         hooks.review?(project, hooks.currentCopy(of: project))
     }
 
@@ -543,9 +538,10 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         selectTab(by: -1)
     }
 
-    /// Opens Commit for the copy of the current context (⌘K).
+    /// Opens Commit for the copy of the current context (⌘K); in a folder of several repositories, one commit
+    /// across its projects.
     @objc package func commitChanges(_ sender: Any?) {
-        guard let project, project.repository.isGit else { return }
+        guard let project, project.repository.hasRepositories else { return }
         commit(project, allFiles: false)
     }
 
@@ -633,10 +629,8 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
             // The form makes a workspace of one repository: a folder of several has none of that kind.
             if case .git = repository { return true }
             return false
-        case #selector(toggleGitLog(_:)), #selector(showReview(_:)):
+        case #selector(toggleGitLog(_:)), #selector(showReview(_:)), #selector(commitChanges(_:)):
             return repository.hasRepositories
-        case #selector(commitChanges(_:)):
-            return repository.isGit
         case #selector(pushBranch(_:)), #selector(updateProject(_:)), #selector(newBranch(_:)):
             // A folder of several runs them in each of its repositories.
             return repository.hasRepositories

@@ -75,6 +75,11 @@ package final class ReviewFileList: Surface {
         get { tree.onUnversionedFold }
         set { tree.onUnversionedFold = newValue }
     }
+    /// `vs <base> ▾` of a project was clicked: its prefix and the view to open its base list under.
+    var onProjectBase: ((String, NSView) -> Void)? {
+        get { tree.onProjectBase }
+        set { tree.onProjectBase = newValue }
+    }
     private let header = TextLabel("CHANGED FILES", style: DesignTokens.Text.labelCaps, color: Theme.Color.textMuted)
     private let count = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let noFiles = TextLabel("No changed files", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
@@ -160,6 +165,7 @@ package final class ReviewFileList: Surface {
     ///
     /// - Parameters:
     ///   - files: The changed files, untracked ones among them.
+    ///   - projects: The projects of a copy of several repositories, each heading its files.
     ///   - tracked: How many are tracked: the header's count, which leaves the UNVERSIONED group out.
     ///   - selected: The file in the diff.
     ///   - notes: Notes per path.
@@ -168,6 +174,7 @@ package final class ReviewFileList: Surface {
     ///   - isLoading: True while the changes are read: an empty list says nothing yet.
     func show(
         _ files: [ReviewFile],
+        projects: [ReviewTreeProject] = [],
         tracked: Int,
         selected: String?,
         notes: [String: Int],
@@ -181,7 +188,14 @@ package final class ReviewFileList: Surface {
             count.stringValue = total
             needsLayout = true
         }
-        tree.show(files, selected: selected, notes: notes, drafts: drafts, unversionedOpen: unversionedOpen)
+        tree.show(
+            files,
+            projects: projects,
+            selected: selected,
+            notes: notes,
+            drafts: drafts,
+            unversionedOpen: unversionedOpen
+        )
         let showsFiles = !files.isEmpty || !shows.agentFiles
         if shows.files != showsFiles {
             shows.files = showsFiles

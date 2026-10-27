@@ -26,10 +26,10 @@ enum ReviewTreeMenu {
         let rollback = rollbackItem(scope, store: store, files: files)
         let addToGit = addItem(scope, store: store, count: untracked.count)
         switch scope {
-        case .all:
+        case .all, .project:
             // Add to git lives on the UNVERSIONED group.
             return [.item(rollback)]
-        case .unversioned:
+        case .unversioned, .projectUnversioned:
             // The group is no folder: nothing to copy or reveal.
             return [.item(addToGit), .item(deleteItem(scope, files: files, store: store, keymap: keymap))]
         case .file, .folder, .unversionedFolder:
@@ -95,14 +95,14 @@ enum ReviewTreeMenu {
         var delete = MenuItem(
             "Delete…",
             icon: .trash,
-            key: scope == .unversioned ? nil : Keymap.keys(of: .delete, in: keymap)
+            key: scope.isUnversionedGroup ? nil : Keymap.keys(of: .delete, in: keymap)
         ) { [weak store] in
             guard let store else { return }
             perform(.delete, scope, store: store, window: nil)
         }
         delete.isDestructive = true
         delete.isEnabled = files.contains { $0.kind != .deleted }
-        if files.count > 1 || scope == .unversioned {
+        if files.count > 1 || scope.isUnversionedGroup {
             delete.note = ReviewNaming.plural(files.count, "file", "files")
         }
         return delete
@@ -139,7 +139,7 @@ enum ReviewTreeMenu {
     private static func isFolder(_ scope: ReviewScope) -> Bool {
         switch scope {
         case .folder, .unversionedFolder: true
-        case .file, .unversioned, .all: false
+        case .file, .unversioned, .projectUnversioned, .project, .all: false
         }
     }
 }

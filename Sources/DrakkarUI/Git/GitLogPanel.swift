@@ -994,7 +994,7 @@ final class GitLogPanel: FlippedView {
         switch scope {
         case .file(let path): (path, false)
         case .folder(let path), .unversionedFolder(let path): (path, true)
-        case .unversioned, .all: nil
+        case .unversioned, .projectUnversioned, .project, .all: nil
         }
     }
 

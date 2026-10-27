@@ -39,9 +39,10 @@ struct BranchMenuProjectsTests {
                 "Update all projects", "Commit…", "Push…", "New branch in all projects…", "Projects", "api", "web",
             ]
         )
-        #expect(rows.map(\.key) == ["⌥⌘T", nil, "⇧⌘K", "⌥⌘N", nil, nil, nil])
-        // Commit of several projects at once is not here: each commits from its own menu.
-        #expect(rows[1].isEnabled == false)
+        #expect(rows.map(\.key) == ["⌥⌘T", "⌘K", "⇧⌘K", "⌥⌘N", nil, nil, nil])
+        // One commit across the projects: nothing is changed, so no project is named.
+        #expect(rows[1].isEnabled)
+        #expect(rows[1].detail == nil)
         // Nothing is ahead of an upstream: Push… has no project to push.
         #expect(rows[2].isEnabled == false)
         #expect(rows[2].note == "up to date")

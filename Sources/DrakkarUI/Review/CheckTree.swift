@@ -17,6 +17,9 @@ final class CheckTree: FlippedView {
         /// Whether the root is open when its owner keeps that, as the Commit window does for UNVERSIONED;
         /// `nil` lets the tree fold it, open at first.
         var isOpen: Bool?
+        /// The folder of the project of a copy of several repositories the section holds, `web/`: the root
+        /// is the project, named as in CHANGED FILES, and its folders start below it. `nil` for a caps root.
+        var project: String?
     }
 
     /// Runs with the paths of the row whose box was clicked: one file, or every file inside.
@@ -162,14 +165,14 @@ final class CheckTree: FlippedView {
             let folded = Set(
                 collapsed.compactMap { key in key.hasPrefix(root.key) ? String(key.dropFirst(root.key.count)) : nil }
             )
-            for row in ReviewTree.rows(section.files, collapsed: folded) {
+            for row in ReviewTree.rows(section.files, under: section.project ?? "", collapsed: folded) {
                 switch row {
                 case .folder(let path, let name, let depth, let fileCount, _):
                     rows.append(.folder(section: index, path: path, name: name, depth: depth + 1, fileCount: fileCount))
                 case .file(let file, let depth):
                     rows.append(.file(file, depth: depth + 1))
-                case .unversioned:
-                    // `ReviewTree.rows` does not group.
+                case .unversioned, .project:
+                    // `ReviewTree.rows` neither groups nor heads projects.
                     break
                 }
             }
@@ -186,12 +189,15 @@ final class CheckTree: FlippedView {
         let box = Self.boxState(FileChecks.state(of: paths(of: row), checked: checked))
         switch row {
         case .root(let section):
+            let isProject = sections[section].project != nil
             view = CheckTreeRow(
                 depth: 0,
                 isOpen: isOpen(row),
                 state: box,
-                icon: nil,
-                name: DialogParts.caps(sections[section].title),
+                icon: isProject ? .folder : nil,
+                name: isProject
+                    ? TextLabel(sections[section].title, font: ReviewType.folder, color: Theme.Color.textPrimary)
+                    : DialogParts.caps(sections[section].title),
                 trailing: TextLabel(
                     ReviewNaming.plural(sections[section].files.count, "file", "files"),
                     style: mono,

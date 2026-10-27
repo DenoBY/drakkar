@@ -71,6 +71,7 @@ extension ReviewStore {
     /// The branches the base list offers below the found base: local ones, then origin's, without
     /// busy branches (``freeRefs(_:busy:)``), the target's own branch and the found base.
     package func baseChoices() async -> [BaseBranch] {
+        if let sole = soleProject { return await baseChoices(inProject: sole.project.prefix) }
         guard let project, let target else { return [] }
         let refs = await project.branchRefs()
         // Re-check after await: the review may have moved to another copy.

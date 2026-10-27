@@ -882,7 +882,7 @@ enum BranchMenu {
     ///   - root: The folder's project.
     ///   - projects: Each repository with its branches and tags, in the order of the list.
     ///   - hooks: The window's actions.
-    /// - Returns: The menu's rows; Commit… is off, as a commit with one message in every project is not offered.
+    /// - Returns: The menu's rows; Commit… commits with one message in each project of the current copy.
     static func rootEntries(
         for root: ProjectStore,
         projects: [(repository: RootRepository, refs: [BranchRef])],
@@ -904,11 +904,15 @@ enum BranchMenu {
         var update = action("Update all projects", .update, "⌥⌘T") { $0.updateAllProjects?($1) }
         update.titleCount = counts.behind
         entries.append(.item(update))
-        // Each project commits from its own menu.
-        var commit = MenuItem("Commit…", icon: .commit)
-        commit.isEnabled = false
-        commit.note = "in each project"
-        commit.hint = "Commit in a project from its menu under Projects"
+        // One message, a commit in each project with checked files.
+        var commit = action("Commit…", .commit, "⌘K") { hooks, root in
+            hooks.commit?(
+                root,
+                CommitRequest(copy: hooks.currentCopy(of: root), allFiles: false, message: nil) { _ in }
+            )
+        }
+        let changed = projects.filter { $0.repository.store.uncommittedCount > 0 }.map(\.repository.project.name)
+        commit.detail = changed.isEmpty ? nil : "in " + changed.joined(separator: ", ")
         entries.append(.item(commit))
         var push = action("Push…", .push, "⇧⌘K") { $0.pushAllProjects?($1) }
         let pushing = projects.filter { $0.repository.store.ahead > 0 }.map(\.repository.project.name)

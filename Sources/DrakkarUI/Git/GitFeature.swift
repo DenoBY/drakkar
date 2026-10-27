@@ -215,7 +215,7 @@ package final class GitFeature {
     /// Opens the Commit window; resolves to its model once it is shown, `nil` when it is not.
     @discardableResult
     package func showCommit(_ project: ProjectStore, request: CommitRequest) async -> CommitStore? {
-        guard project.repository.isGit, !state(of: project).isPresenting else {
+        guard project.repository.hasRepositories, !state(of: project).isPresenting else {
             request.completion(false)
             return nil
         }
@@ -241,6 +241,7 @@ package final class GitFeature {
             let copy = store.copy
             Task { await self.state(of: project).log.reload() }
             self.hooks?.committed?(self.host(of: project), copy)
+            self.showCommits(store.projectCommits, for: project)
             guard push else { return }
             if copy.isMain || store.upstream != nil {
                 Task { await self.showPush(project, copy: copy, force: store.isAmending && store.lastCommitIsPushed) }
@@ -254,6 +255,24 @@ package final class GitFeature {
             return nil
         }
         return store
+    }
+
+    /// Tells what a commit across the projects of a folder of several made, a line per project:
+    /// `api · 3 files · 4f2a91c`.
+    private func showCommits(_ commits: [ProjectCommit], for project: ProjectStore) {
+        guard !commits.isEmpty, let window = noticeWindow(for: project) else { return }
+        let lines = commits.map { commit in
+            ([commit.project, GitText.count(commit.files, "file")] + (commit.hash.map { [GitText.short($0)] } ?? []))
+                .joined(separator: " · ")
+        }
+        NoticeView(
+            mark: .dot(.done),
+            title: "Committed in \(GitText.count(commits.count, "project"))",
+            detail: lines.joined(separator: "\n"),
+            links: [],
+            detailLines: lines.count
+        )
+        .show(in: window)
     }
 
     // MARK: - Branch actions

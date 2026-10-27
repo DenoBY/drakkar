@@ -37,7 +37,8 @@ package nonisolated struct ReviewServices: Sendable {
 /// A changed file in the CHANGED FILES list.
 package nonisolated struct ReviewFile: Sendable, Hashable, Identifiable {
     package var id: String { path }
-    /// Path relative to the working copy's root.
+    /// Path relative to the working copy's root; in a copy of several repositories it starts with the
+    /// project's folder, `web/src/a.ts`.
     package var path: String
     /// Previous path of a renamed file.
     package var oldPath: String?
@@ -48,6 +49,9 @@ package nonisolated struct ReviewFile: Sendable, Hashable, Identifiable {
     package var unreadable: UnreadableText?
     /// True for a file listed only for its notes: it no longer differs, so nothing acts on it but the notes.
     package var isKeptForNotes: Bool
+    /// The ``CopyProject/prefix`` of the project that holds the file in a copy of several repositories,
+    /// `web/`; empty for the root's own files and in a copy of one.
+    package var projectPrefix = ""
 
     package init(
         path: String,
@@ -119,30 +123,54 @@ package nonisolated struct ReviewFile: Sendable, Hashable, Identifiable {
     }
 }
 
-/// A row of the CHANGED FILES tree: a folder or a file, `depth` levels below the root, or the UNVERSIONED
-/// group that holds the files git does not track yet.
+/// A project of a copy of several repositories as the CHANGED FILES tree heads its files.
+package nonisolated struct ReviewTreeProject: Sendable, Hashable {
+    /// The project's name: `web`.
+    package var name: String
+    /// Where its files' paths start: `web/`, empty for the root's own repository.
+    package var prefix: String
+    /// The base the review compares the project with, `vs main` on its row; `nil` when it has none.
+    package var base: String?
+
+    package init(name: String, prefix: String, base: String? = nil) {
+        self.name = name
+        self.prefix = prefix
+        self.base = base
+    }
+}
+
+/// A row of the CHANGED FILES tree: a folder or a file, `depth` levels below the root, the UNVERSIONED
+/// group that holds the files git does not track yet, or, in a copy of several repositories, a project that
+/// heads its own folders, files and group.
 package nonisolated enum ReviewTreeRow: Sendable, Hashable {
     /// A folder; `path` is its full path, `name` the shown name: a chain of folders that each hold only the
     /// next folder is one row, `app/Domains`. `isUnversioned` marks a folder inside the UNVERSIONED group,
     /// which may share its path with a folder of the tracked tree.
     case folder(path: String, name: String, depth: Int, fileCount: Int, isUnversioned: Bool = false)
     case file(ReviewFile, depth: Int)
-    /// The UNVERSIONED group, the last row of CHANGED FILES; its files are one level below it.
-    case unversioned(fileCount: Int)
+    /// The UNVERSIONED group, the last row of CHANGED FILES or of a project; its files are one level below it.
+    /// `project` is the prefix of the project it belongs to, `nil` outside a copy of several.
+    case unversioned(fileCount: Int, depth: Int = 0, project: String? = nil)
+    /// A project with changed files, `vs <base>` and the lines its tracked files add and remove.
+    case project(ReviewTreeProject, additions: Int, deletions: Int)
 
     /// The key of the group row and the prefix of the keys of the folders inside it; no git path holds NUL.
     package static let unversionedKey = "\u{0}unversioned"
+    /// The prefix of the keys of the project rows.
+    package static let projectKey = "\u{0}project\u{0}"
 
-    /// The full path of the folder or file, empty for the group.
+    /// The full path of the folder or file, the prefix of a project, empty for the group.
     package var path: String {
         switch self {
         case .folder(let path, _, _, _, _): path
         case .file(let file, _): file.path
         case .unversioned: ""
+        case .project(let project, _, _): project.prefix
         }
     }
 
-    /// What the cursor and folding keep: unique across the tracked tree, the group and the folders in it.
+    /// What the cursor and folding keep: unique across the tracked tree, the groups, the folders in them and
+    /// the projects.
     ///
     /// A tracked folder's or a file's key is its path.
     package var key: String {
@@ -150,7 +178,8 @@ package nonisolated enum ReviewTreeRow: Sendable, Hashable {
         case .folder(let path, _, _, _, let isUnversioned):
             isUnversioned ? Self.unversionedKey + "/" + path : path
         case .file(let file, _): file.path
-        case .unversioned: Self.unversionedKey
+        case .unversioned(_, _, let project): project.map { Self.unversionedKey + "\u{0}" + $0 } ?? Self.unversionedKey
+        case .project(let project, _, _): Self.projectKey + project.prefix
         }
     }
 
@@ -160,26 +189,35 @@ package nonisolated enum ReviewTreeRow: Sendable, Hashable {
         case .folder(let path, _, _, _, let isUnversioned):
             if isUnversioned { .unversionedFolder(path) } else { .folder(path) }
         case .file(let file, _): .file(file.path)
-        case .unversioned: .unversioned
+        case .unversioned(_, _, let project): project.map(ReviewScope.projectUnversioned) ?? .unversioned
+        case .project(let project, _, _): .project(project.prefix)
         }
     }
 
-    /// True for a row that folds: a folder or the group.
+    /// True for a row that folds: a folder, a group or a project.
     package var folds: Bool {
         if case .file = self { return false }
         return true
     }
 
-    /// The row for keyboard moves; a folder is open unless its key is in `collapsed`, the group while
-    /// `unversionedOpen`.
+    /// True for an UNVERSIONED group row, whose fold its owner keeps.
+    package var isUnversionedGroup: Bool {
+        if case .unversioned = self { return true }
+        return false
+    }
+
+    /// The row for keyboard moves; a folder or a project is open unless its key is in `collapsed`, a group
+    /// while `unversionedOpen`.
     package func node(collapsed: Set<String>, unversionedOpen: Bool = true) -> TreeNode {
         switch self {
         case .folder(_, _, let depth, _, _):
             TreeNode(depth: depth, isFolder: true, isExpanded: !collapsed.contains(key))
         case .file(_, let depth):
             TreeNode(depth: depth, isFolder: false, isExpanded: false)
-        case .unversioned:
-            TreeNode(depth: 0, isFolder: true, isExpanded: unversionedOpen)
+        case .unversioned(_, let depth, _):
+            TreeNode(depth: depth, isFolder: true, isExpanded: unversionedOpen)
+        case .project:
+            TreeNode(depth: 0, isFolder: true, isExpanded: !collapsed.contains(key))
         }
     }
 }
@@ -188,29 +226,68 @@ package nonisolated enum ReviewTreeRow: Sendable, Hashable {
 package nonisolated enum ReviewTree {
     /// Builds the rows of `files` as they are, folders before files at every level, leaving out what is
     /// inside folders whose keys are in `collapsed`.
-    package static func rows(_ files: [ReviewFile], collapsed: Set<String> = []) -> [ReviewTreeRow] {
-        tree(files, depth: 0, collapsed: collapsed, isUnversioned: false)
+    ///
+    /// - Parameters:
+    ///   - files: The files, each path starting with `prefix`.
+    ///   - prefix: The folder of a project the files are in, `web/`: its folders start below it.
+    ///   - collapsed: Keys of the closed folders.
+    /// - Returns: The rows top to bottom.
+    package static func rows(_ files: [ReviewFile], under prefix: String = "", collapsed: Set<String> = [])
+        -> [ReviewTreeRow]
+    {
+        tree(files, depth: 0, prefix: prefix, collapsed: collapsed, isUnversioned: false)
     }
 
     /// Builds CHANGED FILES: the tree of tracked files, then the UNVERSIONED group with the untracked
     /// files one level below it while `unversionedOpen`; without untracked files there is no group.
     ///
+    /// In a copy of several repositories each project with changed files is a row of its own, in the order
+    /// of `projects`, with its tree and its group one level below it; a project without changes has no row.
+    ///
     /// - Parameters:
     ///   - files: The changed files, untracked ones among them.
-    ///   - collapsed: Keys (``ReviewTreeRow/key``) of the closed folders.
-    ///   - unversionedOpen: True when the group shows its files.
+    ///   - projects: The projects of a copy of several repositories; fewer than two show no project rows.
+    ///   - collapsed: Keys (``ReviewTreeRow/key``) of the closed folders and projects.
+    ///   - unversionedOpen: True when the groups show their files.
     /// - Returns: The rows top to bottom.
     package static func groupedRows(
         _ files: [ReviewFile],
+        projects: [ReviewTreeProject] = [],
         collapsed: Set<String> = [],
         unversionedOpen: Bool
     ) -> [ReviewTreeRow] {
+        guard projects.count > 1 else {
+            return group(files, of: nil, collapsed: collapsed, unversionedOpen: unversionedOpen)
+        }
+        var rows: [ReviewTreeRow] = []
+        for project in projects {
+            let own = files.filter { $0.projectPrefix == project.prefix }
+            guard !own.isEmpty else { continue }
+            let counts = ReviewFileGroups(own)
+            let row = ReviewTreeRow.project(project, additions: counts.additions, deletions: counts.deletions)
+            rows.append(row)
+            guard !collapsed.contains(row.key) else { continue }
+            rows += group(own, of: project.prefix, collapsed: collapsed, unversionedOpen: unversionedOpen)
+        }
+        return rows
+    }
+
+    /// The tracked tree of `files`, then their UNVERSIONED group: at the top, or one level below the project
+    /// with the prefix `project`, its folders starting below the project's.
+    private static func group(
+        _ files: [ReviewFile],
+        of project: String?,
+        collapsed: Set<String>,
+        unversionedOpen: Bool
+    ) -> [ReviewTreeRow] {
+        let depth = project == nil ? 0 : 1
+        let prefix = project ?? ""
         let split = ReviewFileGroups(files)
-        var rows = tree(split.tracked, depth: 0, collapsed: collapsed, isUnversioned: false)
+        var rows = tree(split.tracked, depth: depth, prefix: prefix, collapsed: collapsed, isUnversioned: false)
         guard !split.unversioned.isEmpty else { return rows }
-        rows.append(.unversioned(fileCount: split.unversioned.count))
+        rows.append(.unversioned(fileCount: split.unversioned.count, depth: depth, project: project))
         if unversionedOpen {
-            rows += tree(split.unversioned, depth: 1, collapsed: collapsed, isUnversioned: true)
+            rows += tree(split.unversioned, depth: depth + 1, prefix: prefix, collapsed: collapsed, isUnversioned: true)
         }
         return rows
     }
@@ -218,23 +295,26 @@ package nonisolated enum ReviewTree {
     private static func tree(
         _ files: [ReviewFile],
         depth: Int,
+        prefix: String,
         collapsed: Set<String>,
         isUnversioned: Bool
     ) -> [ReviewTreeRow] {
-        let root = ReviewFolder(name: "", path: "")
-        for file in files { root.insert(file) }
+        let root = ReviewFolder(name: "", path: String(prefix.dropLast()))
+        for file in files { root.insert(file, below: prefix) }
         var rows: [ReviewTreeRow] = []
         root.flatten(into: &rows, depth: depth, collapsed: collapsed, isUnversioned: isUnversioned)
         return rows
     }
 
-    /// The keys of every folder row of CHANGED FILES, inside the UNVERSIONED group too: the keys Collapse
-    /// all puts in `collapsed`.
-    package static func folders(_ files: [ReviewFile]) -> Set<String> {
+    /// The keys of every folder and project row of CHANGED FILES, inside the UNVERSIONED groups too: the keys
+    /// Collapse all puts in `collapsed`.
+    package static func folders(_ files: [ReviewFile], projects: [ReviewTreeProject] = []) -> Set<String> {
         Set(
-            groupedRows(files, unversionedOpen: true).compactMap {
-                if case .folder = $0 { return $0.key }
-                return nil
+            groupedRows(files, projects: projects, unversionedOpen: true).compactMap {
+                switch $0 {
+                case .folder, .project: $0.key
+                case .file, .unversioned: nil
+                }
             }
         )
     }
@@ -255,7 +335,7 @@ package nonisolated enum ReviewTree {
         seen: inout Set<String>,
         collapsed: inout Set<String>
     ) {
-        for row in rows(untracked) {
+        for row in folderRows(untracked) {
             guard case .folder(let path, _, _, _, _) = row, seen.insert(keyPrefix + path).inserted else { continue }
             if let reveal, reveal.hasPrefix(path + "/") { continue }
             collapsed.insert(keyPrefix + path)
@@ -269,29 +349,40 @@ package nonisolated enum ReviewTree {
         keyPrefix: String,
         collapsed: inout Set<String>
     ) {
-        for row in rows(untracked) {
+        for row in folderRows(untracked) {
             if case .folder(let folder, _, _, _, _) = row, path.hasPrefix(folder + "/") {
                 collapsed.remove(keyPrefix + folder)
             }
         }
     }
 
+    /// The rows of `files` built under each project's folder, as CHANGED FILES shows them.
+    private static func folderRows(_ files: [ReviewFile]) -> [ReviewTreeRow] {
+        Dictionary(grouping: files, by: \.projectPrefix).flatMap { prefix, files in rows(files, under: prefix) }
+    }
+
     /// What Expand all and Collapse all can do with the shown `rows`.
     ///
-    /// Expand all leaves the UNVERSIONED group as it is, so a closed group gives it nothing to do; Collapse
+    /// Expand all leaves the UNVERSIONED groups as they are, so a closed group gives it nothing to do; Collapse
     /// all closes an open group too.
     package static func folds(_ rows: [ReviewTreeRow], collapsed: Set<String>, unversionedOpen: Bool) -> TreeFolds {
-        let folders = rows.filter { if case .folder = $0 { true } else { false } }
+        let folders = rows.filter {
+            switch $0 {
+            case .folder, .project: true
+            case .file, .unversioned: false
+            }
+        }
         let canExpand = folders.contains { collapsed.contains($0.key) }
         let canCollapse =
             folders.contains { !collapsed.contains($0.key) }
-            || (unversionedOpen && rows.contains { if case .unversioned = $0 { true } else { false } })
+            || (unversionedOpen && rows.contains(where: \.isUnversionedGroup))
         return TreeFolds(canExpand: canExpand, canCollapse: canCollapse)
     }
 
-    /// Files in the order CHANGED FILES shows them: tracked ones in tree order, then the untracked ones.
-    package static func ordered(_ files: [ReviewFile]) -> [ReviewFile] {
-        groupedRows(files, unversionedOpen: true).compactMap {
+    /// Files in the order CHANGED FILES shows them: tracked ones in tree order, then the untracked ones; in a
+    /// copy of several repositories so for each project in turn.
+    package static func ordered(_ files: [ReviewFile], projects: [ReviewTreeProject] = []) -> [ReviewFile] {
+        groupedRows(files, projects: projects, unversionedOpen: true).compactMap {
             if case .file(let file, _) = $0 { return file }
             return nil
         }
@@ -333,9 +424,10 @@ private nonisolated final class ReviewFolder {
         files.count + folders.values.reduce(0) { $0 + $1.fileCount }
     }
 
-    func insert(_ file: ReviewFile) {
+    /// Puts `file` in its folder, its path read from below `prefix`.
+    func insert(_ file: ReviewFile, below prefix: String) {
         var folder = self
-        for part in file.path.split(separator: "/").dropLast().map(String.init) {
+        for part in file.path.dropFirst(prefix.count).split(separator: "/").dropLast().map(String.init) {
             let child =
                 folder.folders[part]
                 ?? ReviewFolder(name: part, path: folder.path.isEmpty ? part : folder.path + "/" + part)

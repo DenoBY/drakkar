@@ -118,13 +118,9 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         header.alsoIn.onPress = { [weak self] in self?.openLinkedReview() }
         header.linkChip.onPress = { [weak self] in self?.openLinkedReview() }
         header.compare.onUncommitted = { [weak store] in store?.compare(.uncommitted) }
-        header.compare.onBase = { [weak self] anchor in
-            guard let self else { return }
-            if store.comparison == .sinceBase {
-                Task { await self.showBaseMenu(from: anchor) }
-            } else {
-                store.compare(.sinceBase)
-            }
+        header.compare.onBase = { [weak self] anchor in self?.pressBase(anchor) }
+        fileList.onProjectBase = { [weak self] prefix, anchor in
+            Task { await self?.showBaseMenu(from: anchor, project: prefix) }
         }
         header.commits.onPress = { [weak self] in
             guard let self else { return }
@@ -251,6 +247,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         showAgentConflict(store.selectedAgentConflict, base: agentFiles.baseName, copy: store.name(of: target))
         fileList.show(
             files,
+            projects: store.treeProjects,
             tracked: store.groups.tracked.count,
             selected: selection?.file.path,
             notes: counts,
@@ -309,12 +306,14 @@ final class ReviewView: FlippedView, DiffViewDelegate {
     ///
     /// A hidden Review only notes it: the changes are read when it shows again.
     private func reloadWhenChanged(_ project: ProjectStore, _ target: WorkspaceModel) {
-        let signature = [
+        var signature = [
             target.gitRevision, target.additions, target.deletions, target.changedFiles,
             target.isMain ? project.uncommittedCount : target.uncommittedCount ?? -1, target.isMerged ? 1 : 0,
             // A carry or a check of the agent files changes what SYNCED FILES lists.
             target.syncsAgentFiles ? 1 : 0, target.agentFileConflicts.count,
         ]
+        // The projects of a folder of several change in their own stores.
+        signature += store.projectsSignature
         if reloadSignature.isEmpty {
             reloadSignature = signature
         } else if signature != reloadSignature {
@@ -338,11 +337,12 @@ final class ReviewView: FlippedView, DiffViewDelegate {
     /// line saying against what.
     private func updateEmptyState(target: WorkspaceModel, isEmpty: Bool) {
         let name = store.name(of: target)
+        let base = store.compareBase ?? (store.showsProjects ? "its bases" : store.mainBranch)
         let reason =
             target.isMerged && !target.isMain
             ? "Everything in \(name) is in \(store.mergeTarget(of: target).name) now."
             : (store.comparison == .sinceBase
-                ? "\(name) has no changes against \(store.compareBase ?? store.mainBranch)."
+                ? "\(name) has no changes against \(base)."
                 : "\(name) has no uncommitted changes.")
         emptyLine.stringValue = reason
         emptyLine.isHidden = !isEmpty || store.loadError != nil
@@ -813,16 +813,39 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         }
     }
 
+    /// The "vs" side of the header: it switches to "vs", or, already there, opens the base list; each
+    /// project of several picks its base on its own row instead.
+    private func pressBase(_ anchor: NSView) {
+        if store.comparison != .sinceBase {
+            store.compare(.sinceBase)
+        } else if !store.showsProjects {
+            Task { await showBaseMenu(from: anchor) }
+        }
+    }
+
     /// The base list under "vs": the found base with where it comes from, then the other branches.
-    private func showBaseMenu(from anchor: NSView) async {
+    ///
+    /// - Parameters:
+    ///   - anchor: The view the list opens under.
+    ///   - prefix: The project of a copy of several whose row's `vs <base> ▾` opened it; `nil` for the header's.
+    private func showBaseMenu(from anchor: NSView, project prefix: String? = nil) async {
         let target = store.target
-        let choices = await store.baseChoices()
-        // Re-check after await: the review may have moved to another copy or left "vs".
-        guard let window = anchor.window, store.target === target, store.comparison == .sinceBase,
-            let current = store.compareBase
+        let choices: [BaseBranch]
+        if let prefix {
+            choices = await store.baseChoices(inProject: prefix)
+        } else {
+            choices = await store.baseChoices()
+        }
+        let slice = prefix.flatMap(store.slice(of:))
+        // Re-check after await: the review may have moved to another copy or left "vs"; a project's row
+        // picks its base from either side.
+        guard let window = anchor.window, store.target === target, prefix != nil || store.comparison == .sinceBase,
+            let current = prefix == nil ? store.compareBase : slice?.compareBase
         else { return }
         func item(_ name: String, note: String?) -> MenuEntry {
-            var item = MenuItem(name, icon: .branch) { [weak store] in store?.pickBase(name) }
+            var item = MenuItem(name, icon: .branch) { [weak store] in
+                if let prefix { store?.pickBase(name, inProject: prefix) } else { store?.pickBase(name) }
+            }
             item.iconColor = Theme.Color.statusRemote
             item.monoTitle = true
             item.note = note
@@ -833,7 +856,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
             return .item(item)
         }
         var entries: [MenuEntry] = []
-        if let found = store.foundBase {
+        if let found = prefix == nil ? store.foundBase : slice?.foundBase {
             entries += [.header("FOUND"), item(found.name, note: found.note)]
         }
         if !choices.isEmpty {
@@ -932,17 +955,13 @@ private final class ReviewHeader: Surface {
     private let parent = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
     private let pullRequest = PullRequestChip()
     private let stats = TextLabel("", font: ReviewType.mono12, color: Theme.Color.textMuted)
-    private var pullRequestURL: URL?
     /// The parts left of the view switch that `show` asks for; `layout` hides what does not fit.
     private var shown: Set<ObjectIdentifier> = []
 
     init() {
         super.init(background: Theme.Color.surfaceChrome)
         dividers = [.bottom]
-        pullRequest.onPress = { [weak self] in
-            guard let self, let url = self.pullRequestURL else { return }
-            self.onPullRequest?(url)
-        }
+        pullRequest.onOpen = { [weak self] url in self?.onPullRequest?(url) }
         [dot, name, linkChip, parent, compare, pullRequest, stats, commits, alsoIn, status, modes].forEach(addSubview)
     }
 
@@ -968,10 +987,13 @@ private final class ReviewHeader: Surface {
         parent.isHidden = madeFrom == nil
         let base = store.compareBase
         // Without a base there is nothing but uncommitted changes to show.
-        compare.isHidden = base == nil
+        compare.isHidden = !store.canCompareWithBase
         if let base {
             let found = store.foundBase
             compare.show(store.comparison, base: base, label: found?.name == base ? found?.label : nil)
+        } else if store.canCompareWithBase {
+            // Several projects, each against its own base on its row.
+            compare.show(store.comparison, base: "base")
         }
         // As CHANGED FILES and the target chip count: untracked files left out.
         let groups = store.groups
@@ -993,6 +1015,12 @@ private final class ReviewHeader: Surface {
         let baseName = into.isParent && base == into.branch ? into.name : base ?? ""
         commits.label.stringValue =
             store.comparesWithOwnRemote ? "\(ahead) not pushed" : "\(ahead) ahead of \(baseName)"
+        commits.toolTip = nil
+        if store.showsProjects {
+            // Each project is ahead of its own base: the hint names them.
+            commits.label.stringValue = "\(store.commitsAhead) ahead"
+            commits.toolTip = store.projectsAheadHint
+        }
         commits.needsDisplay = true
         // The switch says what your branch shows; a workspace links to its agent.
         status.isHidden = target.isMain
@@ -1001,13 +1029,23 @@ private final class ReviewHeader: Surface {
             agentStatus == .needsYou && !target.isMain ? Theme.Color.statusWaiting : Theme.Color.textBody
         showLink(of: target, project: project)
         status.needsDisplay = true
-        if let request = store.targetPullRequest {
+        if store.showsProjects {
+            // One chip for the projects' pull requests, `api#41 · web#17`; each part opens its own.
+            let parts = store.projectPullRequests.map { project, request in
+                PullRequestChip.Part(
+                    text: "\(project)#\(request.number)",
+                    hint: "\(project): PR #\(request.number) · \(request.word)",
+                    url: request.url
+                )
+            }
+            pullRequest.isHidden = parts.isEmpty
+            pullRequest.show(parts)
+        } else if let request = store.targetPullRequest {
             pullRequest.isHidden = false
-            pullRequest.label.stringValue = "PR #\(request.number) · \(request.word)"
-            pullRequestURL = request.url
+            pullRequest.show([PullRequestChip.Part(text: "PR #\(request.number) · \(request.word)", url: request.url)])
         } else {
             pullRequest.isHidden = true
-            pullRequestURL = nil
+            pullRequest.show([])
         }
         shown = Set(leftViews.filter { !$0.isHidden }.map(ObjectIdentifier.init))
         needsLayout = true
@@ -1131,17 +1169,27 @@ private final class ReviewHeader: Surface {
     }
 }
 
-/// `PR #12 · open`: opens the pull request in the browser.
+/// `PR #12 · open`, or the pull requests of several projects in one chip, `api#41 · web#17`: a click on a
+/// part opens its pull request in the browser.
 private final class PullRequestChip: Surface {
-    let label = TextLabel("", font: ReviewType.mono12, color: Theme.Color.statusWorking)
-    var onPress: (() -> Void)?
+    /// One pull request of the chip.
+    struct Part: Equatable {
+        var text: String
+        var hint: String?
+        var url: URL
+    }
+
+    var onOpen: ((URL) -> Void)?
     private let icon = IconView(.pullRequest, size: ReviewMetrics.prChipIcon, color: Theme.Color.statusWorking)
+    private var parts: [Part] = []
+    private var labels: [TextLabel] = []
+    /// The `·` between the parts.
+    private var dots: [TextLabel] = []
 
     init() {
         super.init(border: Theme.Color.borderControl, cornerRadius: DesignTokens.Radius.xs)
         showsPointingHand = true
         addSubview(icon)
-        addSubview(label)
     }
 
     @available(*, unavailable)
@@ -1149,25 +1197,53 @@ private final class PullRequestChip: Surface {
         fatalError("init(coder:) is not supported")
     }
 
+    /// Shows `parts` in order; the same parts again change nothing.
+    func show(_ parts: [Part]) {
+        guard parts != self.parts else { return }
+        self.parts = parts
+        (labels + dots).forEach { $0.removeFromSuperview() }
+        labels = parts.map { part in
+            let label = TextLabel(part.text, font: ReviewType.mono12, color: Theme.Color.statusWorking)
+            label.toolTip = part.hint
+            return label
+        }
+        dots = parts.dropFirst().map { _ in TextLabel("·", font: ReviewType.mono12, color: Theme.Color.textMuted) }
+        (labels + dots).forEach(addSubview)
+        setAccessibilityLabel(parts.map(\.text).joined(separator: ", "))
+        needsLayout = true
+    }
+
     override var fittingSize: NSSize {
-        let width = DesignTokens.Space.s8 * 2 + ReviewMetrics.prChipIcon + DesignTokens.Space.s6 + label.fittingWidth
+        let gap = DesignTokens.Space.s6
+        let texts =
+            (labels + dots).reduce(0) { $0 + $1.fittingWidth } + CGFloat(max(0, labels.count + dots.count - 1)) * gap
+        let width = DesignTokens.Space.s8 * 2 + ReviewMetrics.prChipIcon + gap + texts
         return NSSize(width: width, height: ReviewMetrics.prChipHeight)
     }
 
     override func layout() {
         super.layout()
-        let x = DesignTokens.Space.s8
+        let gap = DesignTokens.Space.s6
+        var x = DesignTokens.Space.s8
         place(icon, x: x, height: bounds.height)
-        place(
-            label,
-            x: x + ReviewMetrics.prChipIcon + DesignTokens.Space.s6,
-            height: bounds.height,
-            width: label.fittingWidth
-        )
+        x += ReviewMetrics.prChipIcon + gap
+        for (index, label) in labels.enumerated() {
+            if index > 0 {
+                let dot = dots[index - 1]
+                place(dot, x: x, height: bounds.height, width: dot.fittingWidth)
+                x += dot.fittingWidth + gap
+            }
+            place(label, x: x, height: bounds.height, width: label.fittingWidth)
+            x += label.fittingWidth + gap
+        }
     }
 
     override func mouseDown(with event: NSEvent) {
-        onPress?()
+        let x = convert(event.locationInWindow, from: nil).x
+        // A click off every part, on the icon or a dot, opens the nearest one before it.
+        let index = labels.lastIndex { $0.frame.minX <= x } ?? 0
+        guard parts.indices.contains(index) else { return }
+        onOpen?(parts[index].url)
     }
 }
 
