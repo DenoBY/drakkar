@@ -373,7 +373,7 @@ private final class LabeledCode: FlippedView, DialogBody {
 
 /// The setup's output in a scrolling, selectable mono field.
 private final class OutputView: FlippedView, DialogBody {
-    private let scroll = NSScrollView()
+    private let scroll = ChromeScrollView()
     private let text = NSTextView()
 
     init(_ output: String) {
