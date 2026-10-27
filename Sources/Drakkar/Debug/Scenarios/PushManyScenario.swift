@@ -10,9 +10,11 @@ import Foundation
 /// The long branch is cut in the middle in the dialog's title and in the title bar, whole in their tooltips.
 /// In the big window the dialog opens at half the window's height with the commits in it, never growing to it
 /// from an empty list, and the commits scroll. In the smallest
-/// the dialog fits with Push whole and opens on All changes with every file in the tree, the last commit is
-/// reached by scrolling, ↓ moves the selection and keeps it in sight, ⌘-click adds a commit to it, a click on a
-/// folder or a file of the tree leaves ↓ with the commits, and Push sends them to the remote. Then a teammate
+/// the dialog fits with Push whole and opens on All changes with every file in the tree, the edge between the
+/// commits and the files keeps the width it is dragged to when Push opens again and a double click puts the
+/// default back, the last commit is reached by scrolling, ↓ moves the selection and keeps it in sight, ⌘-click
+/// adds a commit to it, a click on a folder or a file of the tree leaves ↓ with the commits, ⇧-click selects a
+/// range, Collapse all and Expand all fold and open the tree, and Push sends them to the remote. Then a teammate
 /// pushes 30 commits first: Push rejected fits and offers its actions, and its body scrolls to every one of
 /// their commits and to how Update and push goes while the footer stays whole. Last, with a file changed, Update project opens at its full size with the
 /// note on uncommitted changes in it, never growing by the note once the fetch is done.
@@ -28,6 +30,8 @@ enum PushManyScenario {
             "Sources/DrakkarUI/Git/GitFeature.swift",
             "Sources/DrakkarUI/Git/GitViews.swift",
             "Sources/DrakkarUI/Review/ChangedFilesTree.swift",
+            "Sources/DrakkarUI/Components/DividerHandle.swift",
+            "Sources/DrakkarUI/Components/TreeControls.swift",
             "Sources/DrakkarState/Git/PushStore.swift",
             "Sources/DrakkarState/App/DialogOpening.swift",
             "Sources/DrakkarUI/Components/Dialog.swift",
@@ -36,8 +40,11 @@ enum PushManyScenario {
             "⇧⌘K with \(outgoing) commits on a long branch: in a window that fills the screen the dialog opens at "
             + "most half its height, not growing as the commits come, and they scroll; in a 760×420 window the "
             + "dialog fits, Push is whole, All changes shows every file in the tree, "
+            + "the commits keep the width their edge is dragged to when Push opens again, a double click on it "
+            + "puts the default back, "
             + "the last commit is reached by scrolling, ↓ moves the selection into sight, ⌘-click selects two, "
-            + "after a click on a folder or a file of the tree ↓ still moves through the commits, Push sends them; "
+            + "after a click on a folder or a file of the tree ↓ still moves through the commits, ⇧-click selects "
+            + "a range, Collapse all and Expand all fold and open the tree, Push sends them; "
             + "after a teammate's \(theirs) commits Push rejected fits with its actions and scrolls to all of them; "
             + "with a file changed, ⌥⌘T opens Update project at its full size with the note on it"
     ) { s in
@@ -117,6 +124,45 @@ enum PushManyScenario {
         }
         await s.shot("push-open", of: window)
 
+        let defaultWidth = try commitsColumn(in: try s.ui.requireDialog("Push", in: window), s: s).frame.width
+        let draggedWidth = defaultWidth - edgeDrag
+        try await s.step("Drag the edge between the commits and the files \(Int(edgeDrag)) to the left") {
+            let dialog = try s.ui.requireDialog("Push", in: window)
+            try s.user.drag(at: try commitsEdge(in: dialog, s: s), by: NSSize(width: -edgeDrag, height: 0), in: window)
+        } expect: {
+            let dialog = try s.ui.requireDialog("Push", in: window)
+            let width = try commitsColumn(in: dialog, s: s).frame.width
+            try ScenarioCheckFailure.requireEqual(width, draggedWidth, "the width of the commits")
+            let kept = s.app.store.pushCommitsWidth
+            try ScenarioCheckFailure.requireEqual(kept, Double(draggedWidth), "the width of the commits kept")
+        }
+
+        try await s.step("Press Esc") {
+            s.user.pressInFocus("\u{1b}", [], in: window)
+        } expect: {
+            try s.check(s.ui.dialog("Push", in: window) == nil, "Push closed", got: "still open")
+        }
+
+        try await s.step("Press ⇧⌘K again: the commits keep the width they were dragged to") {
+            try s.user.press("K", .command, in: window)
+        } expect: {
+            let dialog = try s.ui.requireDialog("Push", in: window)
+            let width = try commitsColumn(in: dialog, s: s).frame.width
+            try ScenarioCheckFailure.requireEqual(width, draggedWidth, "the width of the commits")
+            try requireCommitsKeyboard(in: window, s: s)
+        }
+
+        try await s.step("Double-click the edge between the commits and the files") {
+            let dialog = try s.ui.requireDialog("Push", in: window)
+            try s.user.doubleClick(at: try commitsEdge(in: dialog, s: s), in: window)
+        } expect: {
+            let dialog = try s.ui.requireDialog("Push", in: window)
+            let width = try commitsColumn(in: dialog, s: s).frame.width
+            try ScenarioCheckFailure.requireEqual(width, defaultWidth, "the width of the commits")
+            try s.check(s.app.store.pushCommitsWidth == nil, "no width of the commits kept", got: "one kept")
+            try requireCommitsKeyboard(in: window, s: s)
+        }
+
         try await s.step("Scroll down the commits to the first one, “\(subject(1))”") {
             let dialog = try s.ui.requireDialog("Push", in: window)
             try UIProbe.revealWhole(try commitSubject(1, in: dialog, s: s), "“\(subject(1))”")
@@ -193,6 +239,43 @@ enum PushManyScenario {
             let dialog = try s.ui.requireDialog("Push", in: window)
             try requireSelected(hashes[3], in: dialog, s: s)
             try requireCommitsKeyboard(in: window, s: s)
+        }
+
+        // From the fourth commit, where ↓ stepped to last, to the eighth.
+        let range = 3...7
+        let rangeFiles = range.map { "steps/step-\(outgoing - $0).txt · added" }.sorted()
+        let last = outgoing - range.upperBound
+        try await s.step("⇧-click “\(subject(last))” to select the commits from the one stepped to") {
+            let dialog = try s.ui.requireDialog("Push", in: window)
+            let row = try s.found(try commitSubject(last, in: dialog, s: s).superview, "the commit's row")
+            try UIProbe.revealWhole(row, "the row “\(subject(last))”")
+            try s.user.click(at: try UIProbe.emptySpot(of: row), modifiers: .shift, in: window)
+        } expect: {
+            let dialog = try s.ui.requireDialog("Push", in: window)
+            try requireHeader(GitText.count(range.count, "commit"), in: dialog, s: s)
+            try requireHeader(GitText.count(range.count, "file"), in: dialog, s: s)
+            let files = try fileRows(in: dialog, s: s).compactMap { $0.accessibilityLabel() }
+            try ScenarioCheckFailure.requireEqual(files.sorted(), rangeFiles, "the files in the tree")
+            try requireCommitsKeyboard(in: window, s: s)
+        }
+        await s.shot("push-range-selected", of: window)
+
+        try await s.step("Click Collapse all over the files") {
+            let dialog = try s.ui.requireDialog("Push", in: window)
+            try s.user.press(try treeControl("Collapse all", in: dialog, s: s))
+        } expect: {
+            let dialog = try s.ui.requireDialog("Push", in: window)
+            let files = try fileRows(in: dialog, s: s).compactMap { $0.accessibilityLabel() }
+            try s.check(files.isEmpty, "every folder folded", got: files.joined(separator: ", "))
+        }
+
+        try await s.step("Click Expand all over the files") {
+            let dialog = try s.ui.requireDialog("Push", in: window)
+            try s.user.press(try treeControl("Expand all", in: dialog, s: s))
+        } expect: {
+            let dialog = try s.ui.requireDialog("Push", in: window)
+            let files = try fileRows(in: dialog, s: s).compactMap { $0.accessibilityLabel() }
+            try ScenarioCheckFailure.requireEqual(files.sorted(), rangeFiles, "the files in the tree")
         }
 
         var pushed = false
@@ -295,6 +378,10 @@ enum PushManyScenario {
             try s.check(s.ui.dialog("Update project", in: window) == nil, "Update project closed", got: "still open")
         }
     }
+
+    /// How far the edge between the commits and the files is dragged: in the smallest window too the commits stay
+    /// wider than their narrowest and leave the files wider than theirs.
+    private static let edgeDrag: CGFloat = 60
 
     /// The subject of commit `index`, from 1, the oldest.
     static func subject(_ index: Int) -> String {
@@ -404,6 +491,32 @@ enum PushManyScenario {
         try s.found(
             UIProbe.subtree(try filesTree(in: dialog, s: s)).first { $0.accessibilityLabel() == label },
             "the row “\(label)” in the tree"
+        )
+    }
+
+    /// The column of commits, left of the edge that drags it.
+    private static func commitsColumn(in dialog: DialogView, s: ScenarioContext) throws -> NSView {
+        let list = try s.found(
+            UIProbe.subtree(dialog).first { String(describing: type(of: $0)) == "CommitList" },
+            "the list of commits"
+        )
+        return try s.found(list.enclosingScrollView?.superview, "the column of commits")
+    }
+
+    /// The middle of the edge between the commits and the files, in the window.
+    private static func commitsEdge(in dialog: DialogView, s: ScenarioContext) throws -> NSPoint {
+        let edge = try s.found(
+            UIProbe.subtree(dialog).compactMap { $0 as? DividerHandle }.first,
+            "the edge between the commits and the files"
+        )
+        return edge.convert(NSPoint(x: edge.bounds.midX, y: edge.bounds.midY), to: nil)
+    }
+
+    /// The button over the files VoiceOver reads as `label`: `Expand all` or `Collapse all`.
+    private static func treeControl(_ label: String, in dialog: DialogView, s: ScenarioContext) throws -> ChromeButton {
+        try s.found(
+            UIProbe.subtree(dialog).compactMap { $0 as? ChromeButton }.first { $0.accessibilityLabel() == label },
+            "the “\(label)” button over the files"
         )
     }
 
