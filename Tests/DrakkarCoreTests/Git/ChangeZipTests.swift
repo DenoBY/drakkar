@@ -21,11 +21,12 @@ struct ChangeZipTests {
         FileChange(path: to, oldPath: from, kind: .renamed, additions: 0, deletions: 0)
     }
 
-    /// Zips commits `c1`, `c2`… made one after another; `c0` is the parent of the first.
-    private func zip(_ commits: [FileChange]...) -> [ZippedChange] {
+    /// Zips commits `c1`, `c2`… made in that order; `pN` is the first parent of `cN+1`, the commit before it only
+    /// when `chained`.
+    private func zip(_ commits: [FileChange]..., chained: Bool = false) -> [ZippedChange] {
         ChangeZip.files(
             of: commits.enumerated().map { index, changes in
-                CommitChanges(hash: "c\(index + 1)", parent: "c\(index)", changes: changes)
+                CommitChanges(hash: "c\(index + 1)", parent: "\(chained ? "c" : "p")\(index)", changes: changes)
             }
         )
     }
@@ -48,43 +49,50 @@ struct ChangeZipTests {
 
     @Test("A file several commits change is one, from before the first of them to after the last")
     func chained() {
-        #expect(shape(zip([modified("A")], [modified("A")])) == ["A → A c0..c2"])
+        #expect(shape(zip([modified("A")], [modified("A")])) == ["A → A p0..c2"])
         #expect(
             shape(zip([deleted("X"), modified("A")], [modified("A")], [added("B")]))
-                == ["X → ∅ only", "A → A c0..c2", "∅ → B only"]
+                == ["X → ∅ only", "A → A p0..c2", "∅ → B only"]
         )
         #expect(
             shape(zip([modified("A"), modified("X")], [modified("A")], [], [modified("X")])) == [
-                "A → A c0..c2", "X → X c0..c4",
+                "A → A p0..c2", "X → X p0..c4",
             ]
         )
-        #expect(shape(zip([added("A")], [modified("A")])) == ["∅ → A c0..c2"])
-        #expect(shape(zip([modified("A")], [], [deleted("A")])) == ["A → ∅ c0..c3"])
+        #expect(shape(zip([added("A")], [modified("A")])) == ["∅ → A p0..c2"])
+        #expect(shape(zip([modified("A")], [], [deleted("A")])) == ["A → ∅ p0..c3"])
     }
 
     @Test("A file is followed through its renames")
     func renames() {
-        #expect(shape(zip([modified("A")], [moved("A", "B")], [modified("B")])) == ["A → B c0..c3"])
-        #expect(shape(zip([moved("A", "B")], [deleted("B")])) == ["A → ∅ c0..c2"])
-        #expect(shape(zip([modified("A")], [moved("A", "B")], [moved("B", "C")])) == ["A → C c0..c3"])
+        #expect(shape(zip([modified("A")], [moved("A", "B")], [modified("B")])) == ["A → B p0..c3"])
+        #expect(shape(zip([moved("A", "B")], [deleted("B")])) == ["A → ∅ p0..c2"])
+        #expect(shape(zip([modified("A")], [moved("A", "B")], [moved("B", "C")])) == ["A → C p0..c3"])
         #expect(
             shape(zip([moved("A", "B")], [moved("B", "C"), added("A")], [moved("A", "X")]))
-                == ["A → C c0..c2", "∅ → X c1..c3"]
+                == ["A → C p0..c2", "∅ → X p1..c3"]
         )
+    }
+
+    @Test("Of commits that follow one another, every file several touch is read from before the first to the last")
+    func chain() {
+        let files = zip([modified("A")], [modified("A"), modified("B")], [modified("B")], [added("C")], chained: true)
+        #expect(shape(files) == ["A → A c0..c4", "B → B c0..c4", "∅ → C only"])
+        #expect(ChangeZip.spans(of: files) == [CommitSpan(base: "c0", tip: "c4"): ["A", "B"]])
     }
 
     @Test("Two files that swap names in one commit stay apart")
     func swap() {
-        #expect(shape(zip([moved("A", "B"), moved("B", "A")], [modified("A")])) == ["A → B only", "B → A c0..c2"])
+        #expect(shape(zip([moved("A", "B"), moved("B", "A")], [modified("A")])) == ["A → B only", "B → A p0..c2"])
     }
 
     @Test("Added and then deleted is left out; deleted and then added is modified")
     func addedAndDeleted() {
         #expect(zip([added("A")], [deleted("A")]).isEmpty)
         #expect(zip([added("A")], [moved("A", "B")], [deleted("B")]).isEmpty)
-        #expect(shape(zip([added("A")], [deleted("A")], [added("A")])) == ["∅ → A c0..c3"])
-        #expect(shape(zip([deleted("A")], [added("A")])) == ["A → A c0..c2"])
-        #expect(shape(zip([moved("A", "B")], [deleted("B")], [added("B")])) == ["A → B c0..c3"])
+        #expect(shape(zip([added("A")], [deleted("A")], [added("A")])) == ["∅ → A p0..c3"])
+        #expect(shape(zip([deleted("A")], [added("A")])) == ["A → A p0..c2"])
+        #expect(shape(zip([moved("A", "B")], [deleted("B")], [added("B")])) == ["A → B p0..c3"])
     }
 
     @Test("A merge listed with the commits it merged joins the files they changed")
@@ -150,6 +158,6 @@ struct ChangeZipTests {
     @Test("Spans are read over the paths of their files")
     func spans() {
         let files = zip([modified("A"), moved("B", "C"), added("D")], [modified("A"), modified("C")], [added("E")])
-        #expect(ChangeZip.spans(of: files) == [CommitSpan(base: "c0", tip: "c2"): ["A", "B", "C"]])
+        #expect(ChangeZip.spans(of: files) == [CommitSpan(base: "p0", tip: "c2"): ["A", "B", "C"]])
     }
 }

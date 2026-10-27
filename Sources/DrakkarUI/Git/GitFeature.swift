@@ -260,6 +260,7 @@ package final class GitFeature {
         await DialogOpening.wait(for: Task { await store.load() })
         weak var shown: DialogView?
         let close = { [weak self, weak project] in
+            store.stopReadingSpans()
             shown?.close()
             if let project { self?.dismissed(project) }
         }

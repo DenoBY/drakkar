@@ -1,9 +1,57 @@
 import DrakkarCore
 import DrakkarServices
 import Foundation
+import Synchronization
 import Testing
 
 @testable import DrakkarState
+
+/// The real git details that count the spans whose diffs are read.
+private final class CountedDetails: GitDetails {
+    let git: CLIGitClient
+    let spansRead = Mutex(0)
+
+    init(_ git: CLIGitClient) { self.git = git }
+
+    func changedFiles(over spans: [CommitSpan: [String]], in repository: URL) async throws
+        -> [CommitSpan: [FileChange]]
+    {
+        spansRead.withLock { $0 += spans.count }
+        return try await git.changedFiles(over: spans, in: repository)
+    }
+
+    func commitMessage(of commit: String, in repository: URL) async throws -> String {
+        try await git.commitMessage(of: commit, in: repository)
+    }
+    func branches(containing commit: String, in repository: URL) async throws -> [String] {
+        try await git.branches(containing: commit, in: repository)
+    }
+    func userName(in repository: URL) async throws -> String? { try await git.userName(in: repository) }
+    func trackedFiles(in repository: URL) async throws -> [String] { try await git.trackedFiles(in: repository) }
+    func numstat(from base: String, to tip: String, in repository: URL) async throws -> [DiffStat] {
+        try await git.numstat(from: base, to: tip, in: repository)
+    }
+    func unpushedChangedFiles(of tip: String, in repository: URL) async throws -> [FileChange]? {
+        try await git.unpushedChangedFiles(of: tip, in: repository)
+    }
+    func unpushedCommits(of tip: String, in repository: URL) async throws -> [String] {
+        try await git.unpushedCommits(of: tip, in: repository)
+    }
+    func changedFiles(ofCommits commits: [String], in repository: URL) async throws -> [String: CommitChanges] {
+        try await git.changedFiles(ofCommits: commits, in: repository)
+    }
+    func upstream(of branch: String, in repository: URL) async throws -> UpstreamRef? {
+        try await git.upstream(of: branch, in: repository)
+    }
+    func remotes(in repository: URL) async throws -> [String] { try await git.remotes(in: repository) }
+    func pushRemote(of branch: String, in repository: URL) async throws -> String? {
+        try await git.pushRemote(of: branch, in: repository)
+    }
+    func pushDefault(in repository: URL) async throws -> String? { try await git.pushDefault(in: repository) }
+    func createdFrom(_ branch: String, in repository: URL) async throws -> String? {
+        try await git.createdFrom(branch, in: repository)
+    }
+}
 
 @Suite("Push selection", .serialized, .timeLimit(.minutes(2)))
 @MainActor
@@ -203,6 +251,36 @@ struct PushStoreSelectionTests {
         #expect(await eventually { store.selectedFiles == edited })
     }
 
+    @Test("A ⇧-range of commits that follow one another reads every file's counts with one diff")
+    func chainReadOnce() async throws {
+        let pushed = try await Pushed()
+        try await commit("f.txt", "f\n", in: pushed)
+        try await commit("g.txt", "g\n", in: pushed)
+        try await pushed.disk.git("push", "--quiet", "origin", "main", in: pushed.repo)
+        try await commit("f.txt", "f\nF\n", in: pushed)
+        try pushed.disk.write("g.txt", "g\nG\n", in: pushed.repo)
+        try await commit("f.txt", "f\n", in: pushed)
+        try await commit("g.txt", "g\nH\n", in: pushed)
+        try await commit("h.txt", "h\n", in: pushed)
+
+        let details = CountedDetails(pushed.disk.client)
+        let store = PushStore(project: pushed.project, details: details)
+        await store.load()
+        #expect(store.outgoing.count == 4)
+        selectAll(store)
+        #expect(await filesRead(store))
+        let hashes = store.outgoing.map(\.hash)
+        #expect(try await gitCounts(pushed, "\(hashes[3])^", hashes[2], "f.txt") == [])
+        #expect(try await gitCounts(pushed, "\(hashes[2])^", hashes[1], "g.txt") == [1, 0])
+        let counted = [
+            GitFileEntry(path: "f.txt", kind: .modified, additions: 0, deletions: 0),
+            GitFileEntry(path: "g.txt", kind: .modified, additions: 1, deletions: 0),
+            GitFileEntry(path: "h.txt", kind: .added, additions: 1, deletions: 0),
+        ]
+        #expect(await eventually { store.selectedFiles == counted })
+        #expect(details.spansRead.withLock { $0 } == 1)
+    }
+
     @Test("A file renamed and then changed is one, under its new name")
     func renamedThenChanged() async throws {
         let pushed = try await Pushed()
@@ -265,11 +343,10 @@ struct PushStoreSelectionTests {
     func independentStarts() async throws {
         let pushed = try await Pushed()
         try await mergedTwoPushedBranches(pushed)
-        try await commit("mine.txt", "mine!\nmore\n", in: pushed)
 
         let store = await loaded(pushed)
         #expect(store.redirect == nil)
-        #expect(store.outgoing.count == 5)
+        #expect(store.outgoing.count == 4)
         #expect(
             store.totals == [
                 GitFileEntry(path: "mine.txt", kind: .added, additions: 2, deletions: 0),
@@ -278,6 +355,29 @@ struct PushStoreSelectionTests {
         )
         let first = try #require(store.outgoing.last?.hash)
         #expect(store.files[first]?.map(\.path) == ["mine.txt", "shared.txt"])
+    }
+
+    @Test("Of independent starts, a file the merge of a pushed commit also changed counts only the branch's lines")
+    func independentStartsMergedLines() async throws {
+        let pushed = try await Pushed()
+        let lines = (1...20).map { "\($0)\n" }.joined()
+        try await commit("f.txt", lines, in: pushed)
+        try await pushed.disk.git("push", "--quiet", "origin", "main", in: pushed.repo)
+        try await pushed.disk.git("switch", "--quiet", "-c", "side", in: pushed.repo)
+        try await commit("f.txt", lines + (1...10).map { "side \($0)\n" }.joined(), in: pushed)
+        try await pushed.disk.git("push", "--quiet", "origin", "side", in: pushed.repo)
+        try await pushed.disk.git("switch", "--quiet", "main", in: pushed.repo)
+        try await commit("g.txt", "g\n", in: pushed)
+        try await pushed.disk.git("push", "--quiet", "origin", "main", in: pushed.repo)
+        try await pushed.disk.git("switch", "--quiet", "-c", "feature", in: pushed.repo)
+        try await commit("f.txt", "a1\n" + lines, in: pushed)
+        try await pushed.disk.git("merge", "--quiet", "--no-edit", "origin/side", in: pushed.repo)
+        let merged = try await pushed.disk.git("show", "HEAD:f.txt", in: pushed.repo)
+        try await commit("f.txt", merged.replacingOccurrences(of: "a1\n", with: "a1\na2\n") + "\n", in: pushed)
+
+        let store = await loaded(pushed)
+        #expect(store.outgoing.count == 3)
+        #expect(store.totals == [GitFileEntry(path: "f.txt", kind: .modified, additions: 2, deletions: 0)])
     }
 
     @Test("Of independent starts, all changes zip every commit of the branch, also the ones past those listed")

@@ -42,7 +42,8 @@ package protocol GitDetails: Sendable {
     func changedFiles(ofCommits commits: [String], in repository: URL) async throws -> [String: CommitChanges]
 
     /// Returns what the commits of each span did to its paths together: the diff from the span's base, the empty
-    /// tree when it has none, to its tip, read with a git process per span.
+    /// tree when it has none, to its tip, read with a git process per span, one after another; cancelling stops the
+    /// read under way.
     func changedFiles(over spans: [CommitSpan: [String]], in repository: URL) async throws
         -> [CommitSpan: [FileChange]]
 
@@ -134,16 +135,19 @@ extension CLIGitClient: GitDetails {
                 base = try await emptyTree(in: repository)
                 empty = base
             }
-            // Past a few thousand paths the arguments outgrow what a process takes: the whole diff holds them too.
-            let pathspec = paths.count > Self.spanPathLimit ? ["--"] : ["--"] + Set(paths).sorted().map(Self.literal)
-            let arguments = ["diff"] + GitOutput.changedFilesArguments + [base, span.tip] + pathspec
+            try Task.checkCancellation()
+            let named = Set(paths).sorted().map(Self.literal)
+            // Too long for the arguments of a process: the whole diff holds the paths too.
+            let fits = named.reduce(0) { $0 + $1.utf8.count + 1 } <= Self.pathspecBytes
+            let arguments = ["diff"] + GitOutput.changedFilesArguments + [base, span.tip, "--"] + (fits ? named : [])
             read[span] = GitParser.changedFiles(try await git(arguments, in: repository).stdoutText)
         }
         return read
     }
 
-    /// The most paths a span's diff names.
-    private static let spanPathLimit = 2000
+    /// The most bytes of paths a span's diff names: a quarter of macOS's 1 MB `ARG_MAX`, which the environment
+    /// shares.
+    private static let pathspecBytes = 256 * 1024
 
     /// Where the commits of a tip that no remote-tracking branch has start from.
     private enum UnpushedStart {

@@ -108,12 +108,24 @@ package enum ChangeZip {
     /// before it left them, so two files that swap names in one commit stay apart. A merge listed with the commits
     /// it merged changes the same files again: an add or delete of a file already added or deleted, or a rename to
     /// where it already is, joins that file.
+    ///
+    /// When each commit is the first parent of the next, every file several of them touch has the span of them all:
+    /// the others leave it as it is, so one diff reads them all.
     /// - Parameter commits: The commits, oldest first, each against its first parent.
     /// - Returns: The files in the order the commits first touch them.
     package static func files(of commits: [CommitChanges]) -> [ZippedChange] {
         var zipper = Zipper()
         for commit in commits { zipper.add(commit) }
-        return zipper.runs.compactMap(\.zipped)
+        let files = zipper.runs.compactMap(\.zipped)
+        guard let first = commits.first, let last = commits.last,
+            zip(commits, commits.dropFirst()).allSatisfy({ $1.parent == $0.hash })
+        else { return files }
+        let whole = CommitSpan(base: first.parent, tip: last.hash)
+        return files.map { file in
+            var spanned = file
+            if spanned.span != nil { spanned.span = whole }
+            return spanned
+        }
     }
 
     /// Returns the paths to read the diff of each span over, for the files several commits touch.
