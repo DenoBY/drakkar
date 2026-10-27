@@ -1,0 +1,377 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+
+/// A workspace of a folder of several repositories as Delete would remove it: each project's worktree by
+/// the rules of its own repository, then the folder.
+package struct GroupDeleteFacts {
+    /// The workspace's row in the folder's project.
+    package var workspace: WorkspaceModel
+    package var group: WorkspaceGroup
+    /// Every project's worktree but the root's own, as its repository's removal sees it.
+    package var members: [LinkedRemoval]
+    /// The root's own worktree, the folder itself, when the root is a repository.
+    package var root: LinkedRemoval?
+    /// Files in the folder of a root without git that no project holds and that are no link to the root:
+    /// they keep the folder, the projects' worktrees go.
+    package var keptFiles: [String]
+    /// What Delete does unless the user picks otherwise: the branches as Settings say, nothing confirmed.
+    package var defaultChoice: RemovalChoice
+
+    /// Every removal in the order it runs: the projects first, the root's own worktree last.
+    var removals: [LinkedRemoval] { members + (root.map { [$0] } ?? []) }
+
+    /// Returns what the removal needs before it can run with `choice`: every project's confirmations in one
+    /// summary, blocked when any project is.
+    package func outcome(for choice: RemovalChoice) -> DeleteOutcome {
+        var merged: RemovalSummary?
+        for outcome in removals.map({ $0.outcome(for: choice) }) {
+            switch outcome {
+            case .ready:
+                continue
+            case .blocked:
+                return outcome
+            case .needsConfirmation(let summary):
+                guard var combined = merged else {
+                    merged = summary
+                    continue
+                }
+                combined.entries += summary.entries
+                combined.losesWork = combined.losesWork || summary.losesWork
+                combined.isBusy = combined.isBusy || summary.isBusy
+                merged = combined
+            }
+        }
+        return merged.map(DeleteOutcome.needsConfirmation) ?? .ready
+    }
+}
+
+/// Why Delete of a workspace of several repositories does not run.
+private struct GroupDeleteRefusal: Error {
+    let reason: String
+}
+
+extension ReviewStore {
+    // MARK: - Workspace of several repositories
+
+    /// Reads what Delete of a workspace of several repositories shows and removes.
+    ///
+    /// A project git no longer lists is left out: its record goes with the workspace.
+    ///
+    /// - Parameter workspace: The workspace's row in the folder's project.
+    /// - Returns: The facts, `nil` when the row is no such workspace.
+    /// - Throws: git's error when a project's worktrees cannot be read.
+    package func groupDeleteFacts(of workspace: WorkspaceModel) async throws -> GroupDeleteFacts? {
+        guard let project, let app = project.app, let group = project.workspaceGroup(of: workspace) else {
+            return nil
+        }
+        let rootKey = PathKey.normalized(group.root)
+        var members: [LinkedRemoval] = []
+        var root: LinkedRemoval?
+        for member in group.members {
+            guard let removal = try await groupRemoval(of: member, in: group, app: app) else { continue }
+            if PathKey.normalized(member.project) == rootKey {
+                root = removal
+            } else {
+                members.append(removal)
+            }
+        }
+        let settingsChoice = app.settings.defaultBranchChoice
+        return GroupDeleteFacts(
+            workspace: workspace,
+            group: group,
+            members: members,
+            root: root,
+            keptFiles: project.repository.isGit ? [] : Self.keptFiles(in: group),
+            defaultChoice: RemovalChoice(deleteBranch: settingsChoice)
+        )
+    }
+
+    /// Deletes a workspace of several repositories as the user confirmed `facts`: every project's worktree,
+    /// each through its own repository's plan and teardown, then the folder; all into one trash batch, so
+    /// one Undo brings the whole workspace back.
+    ///
+    /// Everything is read again first. When a project now holds work or is busy beyond what `facts` showed,
+    /// or needs a confirmation `choice` lacks, nothing is removed. A project whose removal stops keeps the
+    /// folder and stays in the workspace.
+    ///
+    /// - Parameters:
+    ///   - facts: What the user saw.
+    ///   - choice: What the user confirmed and what happens to the branches; it applies to every project.
+    package func runGroupDelete(_ facts: GroupDeleteFacts, choice: RemovalChoice) async {
+        let workspace = facts.workspace
+        let key = PathKey.normalized(workspace.path)
+        guard let project, let app = project.app, !isRunning else { return }
+        guard project.finishingByUser.insert(key).inserted else {
+            notice = Self.busyNotice(workspace, "not deleted")
+            return
+        }
+        isRunning = true
+        defer {
+            isRunning = false
+            project.finishingByUser.remove(key)
+        }
+        guard let fresh = await freshGroupDeleteFacts(of: workspace) else { return }
+        // Re-check after await: the workspace may have been deleted meanwhile.
+        guard isCurrent(workspace) else { return }
+        if let change = Self.change(of: fresh, since: facts, choice: choice) {
+            notice = .failure(title: "\(workspace.name) not deleted: it changed", detail: change)
+            return
+        }
+        let plans: [[RemovalStep]]
+        switch Self.plans(of: fresh, choice: choice) {
+        case .success(let steps):
+            plans = steps
+        case .failure(let refusal):
+            notice = .failure(title: "\(workspace.name) not deleted", detail: refusal.reason)
+            return
+        }
+        if Self.runsSetup(in: fresh, app: app) {
+            notice = .failure(
+                title: "\(workspace.name) not deleted",
+                detail: "Its setup is running. Try again once it ends."
+            )
+            return
+        }
+        await removeGroup(fresh, plans: plans, choice: choice, app: app)
+    }
+
+    /// True while a setup runs, or a removal is under way, in any worktree the Delete of `facts` removes.
+    private static func runsSetup(in facts: GroupDeleteFacts, app: AppStore) -> Bool {
+        facts.removals.contains { removal in
+            removal.snapshot.members.contains { member in app.allStores.contains { $0.runsCommand(at: member.path) } }
+        }
+    }
+
+    /// Reads the facts again right before Delete; `nil`, with a notice when git failed, when there is
+    /// nothing to delete.
+    private func freshGroupDeleteFacts(of workspace: WorkspaceModel) async -> GroupDeleteFacts? {
+        do {
+            return try await groupDeleteFacts(of: workspace)
+        } catch {
+            notice = .failure(title: "\(workspace.name) not deleted", detail: Self.removalMessage(error))
+            return nil
+        }
+    }
+
+    /// Runs the plans of `facts`, the projects first and the root's own worktree last, and tells what happened.
+    private func removeGroup(
+        _ facts: GroupDeleteFacts,
+        plans: [[RemovalStep]],
+        choice: RemovalChoice,
+        app: AppStore
+    ) async {
+        guard let project else { return }
+        let workspace = facts.workspace
+        let group = facts.group
+        let batch = UUID()
+        let worktrees = facts.removals.flatMap(\.snapshot.members).map(\.path) + [group.folder]
+        // The agent runs in the folder and writes into every project: none may run while one goes.
+        let keys = Set(worktrees.map(PathKey.normalized))
+        for store in app.projects { store.retireTabs(at: keys, mergedInto: nil, batch: batch) }
+        var kept: [WorkspaceGroup.Member] = []
+        var firstProblem: ReviewNotice?
+        for (removal, steps) in zip(facts.members, plans) {
+            let result = await removeGroupMember(removal, steps: steps, of: group, app: app, batch: batch)
+            app.trash.keep(result.trashed, batch: batch, group: group)
+            notice = nil
+            let gone = report(result, name: "\(workspace.name) in \(removal.repository)", undo: nil)
+            if !gone, let member = group.member(of: removal.projectRoot) { kept.append(member) }
+            if case .failure = notice { firstProblem = firstProblem ?? notice }
+        }
+        notice = nil
+        let rootPlan = facts.root == nil ? nil : plans.last
+        var folderStays = !kept.isEmpty
+        if !folderStays { folderStays = await removeGroupFolder(facts, plan: rootPlan, app: app, batch: batch) }
+        if folderStays {
+            keepWhatStayed(of: facts, kept: kept, app: app)
+        } else {
+            app.forgetGroup(group.id)
+            for copy in project.copies where keys.contains(PathKey.normalized(copy.path)) {
+                if target === copy { pick(project.main) }
+                forget(copyAt: copy.path)
+            }
+        }
+        // The members first: the root makes records from the markers they list.
+        for store in project.members + [project] { await store.refreshGit() }
+        project.syncGroupModels()
+        notice = notice ?? firstProblem ?? Self.deletedNotice(facts, folderStays: folderStays, batch: batch, app: app)
+        // A folder that stayed keeps its agents, stopped.
+        app.restoreRetiredTabs(batch: batch, in: worktrees)
+    }
+
+    /// Keeps the record of a workspace whose folder stayed with the projects that did not go: it is still
+    /// the workspace.
+    private func keepWhatStayed(of facts: GroupDeleteFacts, kept: [WorkspaceGroup.Member], app: AppStore) {
+        let rootKey = facts.root.map { PathKey.normalized($0.projectRoot) }
+        var rest = facts.group
+        rest.members = rest.members.filter { kept.contains($0) || PathKey.normalized($0.project) == rootKey }
+        if rest.members.isEmpty { app.forgetGroup(rest.id) } else { app.keepGroup(rest) }
+    }
+
+    /// The notice after a Delete that went through, with Undo while the trash holds what it took.
+    private static func deletedNotice(
+        _ facts: GroupDeleteFacts,
+        folderStays: Bool,
+        batch: UUID,
+        app: AppStore
+    ) -> ReviewNotice {
+        let name = facts.workspace.name
+        return .deleted(
+            title: folderStays ? "Deleted \(name); its folder stays" : "\(name) deleted",
+            detail: facts.keptFiles.isEmpty ? "" : "Not deleted: " + facts.keptFiles.joined(separator: ", "),
+            teardownFailed: false,
+            output: nil,
+            undo: app.trash.holds(batch) ? DeleteUndo(batch: batch, name: name) : nil
+        )
+    }
+
+    /// Removes the folder once every project's worktree went: the root's own worktree through its plan, or,
+    /// without git in the root, the links to the root and the folder when nothing else is left in it.
+    ///
+    /// - Returns: True when the folder stays.
+    private func removeGroupFolder(
+        _ facts: GroupDeleteFacts,
+        plan: [RemovalStep]?,
+        app: AppStore,
+        batch: UUID
+    ) async -> Bool {
+        guard let project else { return true }
+        let group = facts.group
+        // Drakkar's links are no work of anyone's: they go before git checks the folder, and come back with it.
+        RootFileLinks.unlink(root: group.root, in: group.folder)
+        guard let root = facts.root, let plan else {
+            let path = group.folder.path(percentEncoded: false)
+            let left = (try? FileManager.default.contentsOfDirectory(atPath: path)) ?? []
+            if left.allSatisfy({ $0 == ".DS_Store" }) { try? FileManager.default.removeItem(atPath: path) }
+            return project.services.files.kind(of: group.folder) == .folder
+        }
+        let result = await removeGroupMember(root, steps: plan, of: group, app: app, batch: batch)
+        app.trash.keep(result.trashed, batch: batch, group: group)
+        let gone = report(result, name: facts.workspace.name, undo: nil)
+        if !gone {
+            RootFileLinks.link(root: group.root, into: group.folder, leaving: project.repository.projects.map(\.path))
+        }
+        return !gone
+    }
+
+    /// Runs the plan of one project's worktree, in the store that reads its repository.
+    private func removeGroupMember(
+        _ removal: LinkedRemoval,
+        steps: [RemovalStep],
+        of group: WorkspaceGroup,
+        app: AppStore,
+        batch: UUID
+    ) async -> RemovalResult {
+        guard let project else { return RemovalResult(skipped: steps) }
+        await stopLeftBehind(in: removal.snapshot)
+        // The folder is `<location>/<root key>/<name>`: the trash goes in the location, as every workspace's.
+        let location = group.folder.deletingLastPathComponent().deletingLastPathComponent()
+        let trash = TrashRequest(root: location, batch: batch)
+        let preferences = app.preferences(for: removal.projectRoot)
+        guard let store = groupStore(at: removal.projectRoot) else {
+            return await project.services.worktrees.remove(
+                plan: steps,
+                in: removal.projectRoot,
+                preferences: preferences,
+                trash: trash
+            )
+        }
+        if removal.snapshot.members.contains(where: { store.runsCommand(at: $0.path) }) {
+            return RemovalResult(skipped: steps)
+        }
+        let result = await store.removeWorktrees(plan: steps, preferences: preferences, trash: trash)
+        return result
+    }
+
+    /// The store that reads the repository at `root`: the folder's own or a member.
+    private func groupStore(at root: URL) -> ProjectStore? {
+        guard let project else { return nil }
+        let key = PathKey.normalized(root)
+        return ([project] + project.members).first { PathKey.normalized($0.project.root) == key }
+    }
+
+    /// Reads one project's worktree as Delete would remove it; `nil` when git no longer lists it.
+    private func groupRemoval(
+        of member: WorkspaceGroup.Member,
+        in group: WorkspaceGroup,
+        app: AppStore
+    ) async throws -> LinkedRemoval? {
+        guard let project else { return nil }
+        let context =
+            groupStore(at: member.project).map { RemovalContext(project: $0, base: member.base) }
+            ?? RemovalContext.at(member.project, base: member.base, app: app, services: project.services)
+        let snapshot: RemovalSnapshot
+        do {
+            snapshot = try await removalSnapshot(of: member.worktree, in: context, mergedTip: nil)
+        } catch RemovalReadError.notListed {
+            return nil
+        }
+        guard let removed = snapshot.targetMember else { return nil }
+        let folder = PathKey.normalized(group.folder)
+        let tabs = project.tabs.filter { PathKey.normalized($0.workspacePath) == folder && $0.retirement == nil }
+        return LinkedRemoval(
+            projectRoot: member.project,
+            base: member.base,
+            removed: removed,
+            children: snapshot.members.filter { !snapshot.isTarget($0) },
+            teardown: snapshot.teardown,
+            agent: tabs.first?.primaryKind,
+            agentBusy: tabs.contains(where: \.isBusy),
+            snapshot: snapshot
+        )
+    }
+
+    /// The files in the folder of a root without git that are neither a project's worktree nor a link to
+    /// the root.
+    private static func keptFiles(in group: WorkspaceGroup) -> [String] {
+        let names =
+            (try? FileManager.default.contentsOfDirectory(atPath: group.folder.path(percentEncoded: false))) ?? []
+        let members = Set(group.members.map { $0.worktree.standardizedFileURL.lastPathComponent })
+        return names.filter { name in
+            name != ".DS_Store" && !members.contains(name)
+                && !RootFileLinks.isLink(name, in: group.folder, root: group.root)
+        }.sorted()
+    }
+
+    /// The steps of every project, the root's own last; a confirmation `choice` lacks or a blocked project
+    /// gives why not.
+    private static func plans(
+        of facts: GroupDeleteFacts,
+        choice: RemovalChoice
+    ) -> Result<[[RemovalStep]], GroupDeleteRefusal> {
+        var plans: [[RemovalStep]] = []
+        for removal in facts.removals {
+            switch removal.snapshot.plan(choice) {
+            case .success(.steps(let steps)):
+                plans.append(steps)
+            case .success(.needsConfirmation):
+                return .failure(
+                    GroupDeleteRefusal(reason: "Confirm the work that would be lost and the worktrees in use first.")
+                )
+            case .failure(let error):
+                return .failure(GroupDeleteRefusal(reason: "\(removal.repository): \(RemovalSnapshot.reason(error))"))
+            }
+        }
+        return .success(plans)
+    }
+
+    /// Returns what got riskier in any project since `old` was shown, `nil` when nothing did.
+    private static func change(
+        of fresh: GroupDeleteFacts,
+        since old: GroupDeleteFacts,
+        choice: RemovalChoice
+    ) -> String? {
+        for removal in fresh.removals {
+            let key = PathKey.normalized(removal.removed.path)
+            guard let before = old.removals.first(where: { PathKey.normalized($0.removed.path) == key }) else {
+                return "\(removal.repository) is in it now."
+            }
+            if let change = removal.snapshot.change(since: before.snapshot, choice: choice) {
+                return "\(removal.repository): \(change)"
+            }
+        }
+        let added = Set(fresh.keptFiles).subtracting(old.keptFiles).sorted()
+        return added.isEmpty ? nil : "New files in its folder: " + added.joined(separator: ", ")
+    }
+}

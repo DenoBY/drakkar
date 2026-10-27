@@ -118,6 +118,8 @@ package final class AppStore {
     package internal(set) var links: [WorkspaceLink] = []
     /// What the last check of each link found, by link id; a link not checked yet counts as linked.
     package internal(set) var linkStates: [UUID: LinkState] = [:]
+    /// Workspaces of folders of several repositories, open or not.
+    package internal(set) var workspaceGroups: [WorkspaceGroup] = []
     /// Roots, normalized, of the projects whose language servers the user answered with Not now.
     ///
     /// Not saved: the question comes back after a relaunch, and closing the project does not bring it back.
@@ -1220,7 +1222,8 @@ package final class AppStore {
                 pushCommitsWidth: pushCommitsWidth,
                 dialogs: dialogSizes
             ),
-            links: links
+            links: links,
+            workspaceGroups: workspaceGroups
         )
     }
 
@@ -1279,6 +1282,7 @@ package final class AppStore {
         pushCommitsWidth = state.panels.pushCommitsWidth
         dialogSizes = state.panels.dialogs
         links = state.links
+        workspaceGroups = state.workspaceGroups
         // Tabs of a project removed from Welcome wait for Open folder only while its folder is
         // there; a listed project keeps them even then, its disk may just not be mounted yet.
         let listed = Set(knownProjects.map { PathKey.normalized($0.root) })

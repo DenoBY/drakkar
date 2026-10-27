@@ -12,11 +12,15 @@ extension ProjectStore {
     /// commit" dialog opens, in a project never set up "Set up workspaces for …?" asks first
     /// (``StoreServices/asksFirstWorkspaceSetup``), a refused creation replaces its "creating…" row
     /// with an error card, a branch or name problem shows as a notice. Other projects in
-    /// `request.alsoIn` make it a linked workspace (``newLinkedWorkspace(_:)``).
+    /// `request.alsoIn` make it a linked workspace (``newLinkedWorkspace(_:)``); in a folder of several
+    /// repositories it takes the projects of `request.projects` (``newGroupWorkspace(_:)``).
     ///
     /// - Parameter request: Branch, base and what starts in the new tab.
     package func newWorkspace(_ request: NewWorkspaceRequest = NewWorkspaceRequest()) async {
-        guard case .git(let hasCommits) = repository else { return }
+        guard case .git(let hasCommits) = repository else {
+            await newWorkspaceOfSeveral(request)
+            return
+        }
         guard hasCommits else {
             dialog = .firstCommit(agent: request.agent, request: request)
             return
@@ -45,6 +49,13 @@ extension ProjectStore {
         case .refused(let error):
             workspaceError = error
         }
+    }
+
+    /// Creates a workspace of a folder of several repositories; nothing in a folder without any.
+    private func newWorkspaceOfSeveral(_ request: NewWorkspaceRequest) async {
+        guard case .multiRepo = repository else { return }
+        workspaceError = nil
+        await newGroupWorkspace(request)
     }
 
     /// Creates a workspace with the defaults for `agent`.

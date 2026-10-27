@@ -24,11 +24,17 @@ extension ProjectStore {
             if !isGit {
                 repositoryRetryDelay = nil
                 await loadMembers(added)
+                syncGroupModels()
                 return
             }
             // Agents put their worktrees in .claude/worktrees; keep those copies out of git status.
             if let exclude = try? await services.git.gitPath("info/exclude", in: root) {
                 try? await WorkspaceFiles.excludeClaudeWorktrees(excludeFile: exclude)
+                // The repositories inside are projects of their own, not untracked folders of the root's;
+                // their worktrees sit in the root's workspaces the same way.
+                for folder in nested {
+                    try? await WorkspaceFiles.excludeFolder(folder.lastPathComponent, excludeFile: exclude)
+                }
             }
             // A project whose scripts sat in .drakkar/ before Drakkar kept them out of git, such as one set
             // up by an earlier version, gets the line now.

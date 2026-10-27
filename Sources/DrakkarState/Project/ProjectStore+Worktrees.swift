@@ -32,6 +32,7 @@ extension ProjectStore {
         let entries = inventory.entries.filter { entry in
             // The checkout the project was opened from may itself be a linked worktree.
             entry.kind != .main && PathKey.normalized(entry.worktree.path) != projectKey
+                && !isOthersGroupWorktree(entry)
         }
         let known = Dictionary(
             copies.map { (PathKey.normalized($0.path), $0) },
@@ -64,6 +65,7 @@ extension ProjectStore {
         placeUnplacedLayouts(listed: listed)
         watchFilter = eventFilter(for: inventory)
         forgetGoneNames(savedNames, keeping: Set(workspaces.map { PathKey.normalized($0.path) }))
+        (owner ?? self).syncGroupModels()
     }
 
     /// Returns the model for a listed worktree, the known one updated or a new one; `nil` when its folder

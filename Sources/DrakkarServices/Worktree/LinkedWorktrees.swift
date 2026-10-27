@@ -95,24 +95,6 @@ package struct CreatedLink: Sendable, Hashable {
     }
 }
 
-/// Something a failed linked creation made and could not take back.
-package struct RollbackFailure: Sendable, Hashable {
-    /// Root of the project it is in.
-    package var project: URL
-    /// The worktree that stays, as an ordinary workspace; `nil` when only the branch stays.
-    package var worktree: URL?
-    package var branch: String
-    /// Git's message.
-    package var reason: String
-
-    package init(project: URL, worktree: URL?, branch: String, reason: String) {
-        self.project = project
-        self.worktree = worktree
-        self.branch = branch
-        self.reason = reason
-    }
-}
-
 /// Why a linked workspace was not created.
 package struct LinkedCreationError: Error, Sendable, Hashable {
     /// Root of the project that refused.

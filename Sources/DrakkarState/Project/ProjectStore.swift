@@ -195,6 +195,8 @@ package final class ProjectStore: Identifiable {
     @ObservationIgnored var ownReleasedNames = 0
     /// Branches promised to workspaces being created, before git has made them.
     @ObservationIgnored var reservedBranches: Set<String> = []
+    /// Projects being added to a workspace of several repositories, by the workspace's id and the project.
+    @ObservationIgnored var addingProjects: Set<String> = []
     /// Names chosen for agents' child workspaces whose creation has not reserved its branch yet, lowercased.
     @ObservationIgnored var reservedChildNames: Set<String> = []
     /// Workspaces asked for a block of ports this run, by normalized path.
@@ -297,9 +299,11 @@ package final class ProjectStore: Identifiable {
         return workspace(at: tab.workspacePath) ?? main
     }
 
-    /// The working copy at `path`: the main checkout, a workspace, an agent's copy or an external worktree.
+    /// The working copy at `path`: the main checkout, a workspace, an agent's copy or an external worktree;
+    /// in a folder of several repositories, the workspace one of whose projects' worktrees is there too.
     package func workspace(at path: URL) -> WorkspaceModel? {
-        path == main.path ? main : copies.first { $0.path == path }
+        if path == main.path { return main }
+        return copies.first { $0.path == path } ?? groupWorkspace(withMemberAt: path)
     }
 
     /// Every working copy but the main checkout: workspaces, agents' copies, external worktrees.

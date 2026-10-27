@@ -446,6 +446,44 @@ struct AppStateStoreTests {
         #expect(loaded.windows.count == 1)
     }
 
+    @Test("Workspaces of folders of several repositories survive a save and load; a file without them has none")
+    func workspaceGroups() async throws {
+        let folder = try TempFolder()
+        let app = AppSupportFolder(url: folder.url)
+        let root = URL(filePath: "/Users/dev/Projects/ivroshe/", directoryHint: .isDirectory)
+        let workspace = URL(
+            filePath: "/Users/dev/.drakkar/worktrees/ivroshe-1a2b3c4d/ws-2/",
+            directoryHint: .isDirectory
+        )
+        let group = WorkspaceGroup(
+            name: "ws-2",
+            branch: "feature/payments",
+            root: root,
+            folder: workspace,
+            members: [
+                WorkspaceGroup.Member(
+                    project: root.appending(path: "api", directoryHint: .isDirectory),
+                    worktree: workspace.appending(path: "api", directoryHint: .isDirectory),
+                    base: "main"
+                )
+            ],
+            task: "Payments",
+            createdBy: .agent
+        )
+        var state = Self.state
+        state.workspaceGroups = [group]
+        try await FileAppStateStore(folder: app).save(state)
+        let loaded = try #require(try await FileAppStateStore(folder: app).load())
+        #expect(loaded.workspaceGroups == [group])
+        let old = try folder.write(
+            #"""
+            {"version": 3, "projects": [], "groups": [], "windows": [{"projects": []}]}
+            """#,
+            to: "old.json"
+        )
+        #expect(try #require(try await FileAppStateStore(file: old).load()).workspaceGroups.isEmpty)
+    }
+
     @Test("The mode and the Review position of a project survive a save and load")
     func reviewMode() async throws {
         let folder = try TempFolder()

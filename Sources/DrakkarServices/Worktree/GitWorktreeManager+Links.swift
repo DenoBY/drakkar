@@ -1,6 +1,5 @@
 import DrakkarCore
 import Foundation
-import os
 
 /// The worktrees of a linked workspace once added, before anything is copied into them.
 private struct AddedLink: Sendable {
@@ -13,8 +12,6 @@ private struct AddedLink: Sendable {
 }
 
 extension GitWorktreeManager {
-    private static let linkLog = Logger(subsystem: "dev.drakkar", category: "worktree")
-
     package func nextFreeLinkName(in members: [LinkedMemberOptions], excluding: Set<String>) async throws -> String {
         // Not while a worktree is being added: git fails to list one whose files it has not written yet.
         try await addGate.run { try await freeLinkName(in: members, excluding: excluding) }
@@ -48,7 +45,7 @@ extension GitWorktreeManager {
     ) async throws(LinkedCreationError) -> CreatedLink {
         let members = options.members
         guard let root = options.primary.layout.root else {
-            throw LinkedCreationError(project: options.primary.project, error: .linksNeedWorkspaceRoot)
+            throw LinkedCreationError(project: options.primary.project, error: .needsWorkspaceRoot)
         }
         for member in members {
             let hasCommits = try await refusal(by: member.project) {
@@ -137,11 +134,7 @@ extension GitWorktreeManager {
                 added.append((member.project, folder))
                 ports.append(marker.ports)
             } catch {
-                let leftBehind = await rollBack(
-                    added,
-                    branch: branch,
-                    linkFolder: folders[0].deletingLastPathComponent()
-                )
+                let leftBehind = await rollBack(added, branch: branch, folder: folders[0].deletingLastPathComponent())
                 throw LinkedCreationError(
                     project: member.project,
                     error: Self.worktreeError(error),
@@ -196,64 +189,6 @@ extension GitWorktreeManager {
         return chosen
     }
 
-    /// Takes back the worktrees a failed linked creation added, newest first.
-    ///
-    /// - Returns: What could not be removed: a worktree stays as an ordinary workspace, without the link id.
-    private func rollBack(
-        _ added: [(project: URL, worktree: URL)],
-        branch: String,
-        linkFolder: URL
-    ) async -> [RollbackFailure] {
-        var failures: [RollbackFailure] = []
-        for (project, worktree) in added.reversed() {
-            do {
-                // Without force: the worktree was added a moment ago, so git refuses only when
-                // something else has written there since, and that is not ours to delete.
-                try await git.removeWorktree(at: worktree, force: .none, in: project)
-            } catch {
-                await forgetLink(of: worktree)
-                failures.append(
-                    RollbackFailure(project: project, worktree: worktree, branch: branch, reason: Self.reason(error))
-                )
-                continue
-            }
-            do {
-                // `-D` is safe: chooseBranch checked the branch did not exist, so this creation made it
-                // a moment ago and it holds no commit of anyone's.
-                try await git.deleteBranch(branch, force: true, in: project)
-            } catch {
-                failures.append(
-                    RollbackFailure(project: project, worktree: nil, branch: branch, reason: Self.reason(error))
-                )
-            }
-        }
-        Self.removeIfEmpty(linkFolder)
-        return failures
-    }
-
-    /// Clears the link id of a worktree that stays after a failed creation: its link was never saved.
-    private func forgetLink(of worktree: URL) async {
-        do {
-            try await setLinkID(nil, of: worktree)
-        } catch {
-            Self.linkLog.error(
-                "Clearing the link of a kept worktree failed: \(String(describing: error), privacy: .private)"
-            )
-        }
-    }
-
-    /// Removes the `links/<ws-N>` folder a rolled back creation leaves empty.
-    private static func removeIfEmpty(_ folder: URL) {
-        let path = folder.path(percentEncoded: false)
-        guard let entries = try? FileManager.default.contentsOfDirectory(atPath: path), entries.isEmpty else { return }
-        do {
-            try FileManager.default.removeItem(atPath: path)
-        } catch {
-            // An empty folder only takes a name: the next free ws-N skips it.
-            linkLog.error("Removing an empty link folder failed: \(String(describing: error), privacy: .private)")
-        }
-    }
-
     /// Runs `body`, turning its error into a refusal by `project`.
     private func refusal<T>(
         by project: URL,
@@ -263,14 +198,6 @@ extension GitWorktreeManager {
             return try await body()
         } catch {
             throw LinkedCreationError(project: project, error: Self.worktreeError(error))
-        }
-    }
-
-    private static func worktreeError(_ error: any Error) -> WorktreeError {
-        switch error {
-        case let error as WorktreeError: error
-        case let error as GitError: .git(error)
-        default: .fileOperationFailed(path: "", reason: error.localizedDescription)
         }
     }
 }

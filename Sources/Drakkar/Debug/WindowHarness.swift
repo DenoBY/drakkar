@@ -1323,7 +1323,7 @@ private actor DemoWorktrees: WorktreeManager {
         _ options: LinkedWorkspaceOptions,
         progress: (@Sendable (CopyProgress) -> Void)?
     ) async throws(LinkedCreationError) -> CreatedLink {
-        throw LinkedCreationError(project: options.primary.project, error: .linksNeedWorkspaceRoot)
+        throw LinkedCreationError(project: options.primary.project, error: .needsWorkspaceRoot)
     }
 
     func setLinkID(_ id: UUID?, of worktree: URL) async throws {}

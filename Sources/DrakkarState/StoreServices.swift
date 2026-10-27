@@ -252,6 +252,9 @@ package struct NewWorkspaceRequest: Sendable, Hashable {
     package var agent: AgentKind
     /// Other projects that get the same workspace, making it a linked one; the form offers one.
     package var alsoIn: [AlsoIn]
+    /// The projects of a folder of several repositories the workspace takes, each with its base; empty in
+    /// a project of one repository.
+    package var projects: [GroupProject]
     /// What the workspace is made to do, kept in its marker; the form has no field for it.
     package var task: String?
     /// The workspace this one is made from, `nil` for the main checkout; the marker keeps it.
@@ -272,6 +275,7 @@ package struct NewWorkspaceRequest: Sendable, Hashable {
         base: String? = nil,
         agent: AgentKind = .claude,
         alsoIn: [AlsoIn] = [],
+        projects: [GroupProject] = [],
         task: String? = nil,
         parent: URL? = nil,
         parentBranch: String? = nil,
@@ -284,6 +288,7 @@ package struct NewWorkspaceRequest: Sendable, Hashable {
         self.base = base
         self.agent = agent
         self.alsoIn = alsoIn
+        self.projects = projects
         self.task = task
         self.parent = parent
         self.parentBranch = parentBranch
@@ -296,6 +301,26 @@ package struct NewWorkspaceRequest: Sendable, Hashable {
 /// Another project in a New workspace request ("Also in"): it gets a worktree on the same branch.
 package struct AlsoIn: Sendable, Hashable {
     /// Root of the project's main checkout.
+    package var projectRoot: URL
+    /// Branch or commit its worktree starts from, `nil` for the branch of its main checkout.
+    package var base: String?
+    /// The worktree of that project the new one is made from, `nil` for its main checkout.
+    package var parent: URL?
+    /// The branch of `parent` at creation.
+    package var parentBranch: String?
+
+    package init(projectRoot: URL, base: String? = nil, parent: URL? = nil, parentBranch: String? = nil) {
+        self.projectRoot = projectRoot
+        self.base = base
+        self.parent = parent
+        self.parentBranch = parentBranch
+    }
+}
+
+/// A project of a folder of several repositories in a New workspace request: it gets a worktree in the
+/// workspace's folder.
+package struct GroupProject: Sendable, Hashable {
+    /// Root of the project's main checkout: the folder itself or a repository on its first level.
     package var projectRoot: URL
     /// Branch or commit its worktree starts from, `nil` for the branch of its main checkout.
     package var base: String?

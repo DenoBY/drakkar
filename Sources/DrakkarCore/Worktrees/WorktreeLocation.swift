@@ -2,8 +2,9 @@ import Foundation
 
 /// Where Drakkar puts workspace folders outside the repository.
 ///
-/// `<root>/<repo key>/<name>` for a workspace, `<root>/links/<link>/<repo>` for one repository of a
-/// linked workspace, `<root>/<repo key>/agents/<workspace>/<name>` for a subagent's copy.
+/// `<root>/<repo key>/<name>` for a workspace, `<root>/<root key>/<name>/<project>` for a project of a
+/// workspace of a folder of several repositories (``WorkspaceGroup``), `<root>/links/<link>/<repo>` for one
+/// repository of a linked workspace, `<root>/<repo key>/agents/<workspace>/<name>` for a subagent's copy.
 package enum WorktreeLocation {
     /// The default of the Location setting.
     package static let defaultRoot = "~/.drakkar/worktrees"

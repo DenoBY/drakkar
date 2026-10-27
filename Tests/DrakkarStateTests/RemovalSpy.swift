@@ -90,6 +90,34 @@ final class RemovalSpy: WorktreeManager {
         return read
     }
 
+    func groupLayout(for root: URL, isRepository: Bool, settings: Settings) async throws -> WorktreeLayout {
+        try await inner.groupLayout(for: root, isRepository: isRepository, settings: settings)
+    }
+
+    func nextFreeGroupName(in options: GroupWorkspaceOptions, excluding: Set<String>) async throws -> String {
+        try await inner.nextFreeGroupName(in: options, excluding: excluding)
+    }
+
+    func createGroup(
+        _ options: GroupWorkspaceOptions,
+        progress: (@Sendable (CopyProgress) -> Void)?,
+        added: (@Sendable (URL) -> Void)?
+    ) async throws(GroupCreationError) -> CreatedGroup {
+        try await inner.createGroup(options, progress: progress, added: added)
+    }
+
+    func addGroupProject(
+        _ project: GroupProjectOptions,
+        to group: WorkspaceGroup,
+        ports: PortBlock?
+    ) async throws -> CreatedWorkspace {
+        try await inner.addGroupProject(project, to: group, ports: ports)
+    }
+
+    func setGroupID(_ id: UUID?, of worktree: URL) async throws {
+        try await inner.setGroupID(id, of: worktree)
+    }
+
     func nextFreeLinkName(in members: [LinkedMemberOptions], excluding: Set<String>) async throws -> String {
         try await inner.nextFreeLinkName(in: members, excluding: excluding)
     }

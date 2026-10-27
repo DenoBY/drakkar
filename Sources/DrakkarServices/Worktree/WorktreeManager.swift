@@ -423,8 +423,8 @@ package enum WorktreeError: Error, Sendable, Hashable {
     case syncedFilesNotLinked(URL)
     case fileOperationFailed(path: String, reason: String)
     /// The Location setting keeps workspaces inside the repository, where the members of a linked
-    /// workspace cannot sit side by side.
-    case linksNeedWorkspaceRoot
+    /// workspace, or the projects of a folder of several repositories, cannot sit side by side.
+    case needsWorkspaceRoot
     case git(GitError)
 }
 
@@ -553,6 +553,62 @@ package protocol WorktreeManager: Sendable {
     /// repositories' own trash.
     func trashedWorktrees(settings: Settings, projects: [URL]) async -> [TrashedWorktree]
 
+    // MARK: - Workspaces of a folder of several repositories
+
+    /// Returns where the workspaces of a folder of several repositories go: `<location>/<root key>/`.
+    ///
+    /// - Parameters:
+    ///   - root: The folder of several repositories.
+    ///   - isRepository: True when the folder is a repository itself: its key is then its own.
+    ///   - settings: The Location setting.
+    /// - Returns: The layout; its `workspacesFolder(project:)` of the root holds the workspaces' folders.
+    /// - Throws: `WorktreeError.git` when git cannot find the root repository's common dir.
+    func groupLayout(for root: URL, isRepository: Bool, settings: Settings) async throws -> WorktreeLayout
+
+    /// Returns the smallest `ws-N` free in every project of the folder and beside the folder's workspaces,
+    /// and not in `excluding`.
+    ///
+    /// - Throws: `WorktreeError.git` when git cannot list a project's worktrees or branches.
+    func nextFreeGroupName(in options: GroupWorkspaceOptions, excluding: Set<String>) async throws -> String
+
+    /// Creates a workspace of a folder of several repositories: its folder and a worktree of each chosen
+    /// project on one new branch, all of them or none.
+    ///
+    /// The folder is `<location>/<root key>/<name>/`; a root that is a repository has its worktree there,
+    /// every other project at `<folder>/<project>`. Every worktree is added first, the root's own first, each
+    /// with Drakkar's marker carrying `options.id` and the workspace's one block of ports. When one fails,
+    /// those already added go again with their branches, newest first; one that cannot stays as an ordinary
+    /// workspace of its project. Only then are the root's files outside the projects linked into the
+    /// folder and each project copied into and set up; the root's setup runs last, in the folder.
+    ///
+    /// - Parameters:
+    ///   - options: The id, name, branch and chosen projects.
+    ///   - progress: Called now and then while files are copied, with the total over all projects.
+    ///   - added: Called once, off the main actor, with the folder as soon as every worktree is added.
+    /// - Returns: The name, branch, folder and ports, and what each copy and setup did.
+    /// - Throws: `GroupCreationError` naming the project that refused and what the rollback left behind.
+    func createGroup(
+        _ options: GroupWorkspaceOptions,
+        progress: (@Sendable (CopyProgress) -> Void)?,
+        added: (@Sendable (URL) -> Void)?
+    ) async throws(GroupCreationError) -> CreatedGroup
+
+    /// Adds a project to a workspace of a folder of several repositories: a worktree at
+    /// `<folder>/<project>` on the workspace's branch, made from `project.base`, with the workspace's
+    /// ports, then the project's copy and setup.
+    ///
+    /// - Parameters:
+    ///   - project: The project, its base and its own settings.
+    ///   - group: The workspace.
+    ///   - ports: The workspace's block of ports.
+    /// - Returns: The new worktree with what its copy and setup did.
+    /// - Throws: `WorktreeError` when no worktree was added, `.branchTaken` when the project has the branch.
+    func addGroupProject(
+        _ project: GroupProjectOptions,
+        to group: WorkspaceGroup,
+        ports: PortBlock?
+    ) async throws -> CreatedWorkspace
+
     // MARK: - Linked workspaces
 
     /// Returns the smallest `ws-N` free in every member project and among the linked workspaces'
@@ -605,6 +661,15 @@ package protocol WorktreeManager: Sendable {
     ///   - worktree: The worktree folder; it must exist, since git locates the gitdir from it.
     /// - Throws: `GitError` when git cannot locate the gitdir, `WorktreeError` when the marker cannot be written.
     func setLinkID(_ id: UUID?, of worktree: URL) async throws
+
+    /// Writes the workspace of several repositories a worktree is a project of into its marker; a worktree
+    /// without a marker is left alone.
+    ///
+    /// - Parameters:
+    ///   - id: The workspace's id, `nil` to make it an ordinary workspace of its project.
+    ///   - worktree: The worktree folder; it must exist, since git locates the gitdir from it.
+    /// - Throws: `GitError` when git cannot locate the gitdir, `WorktreeError` when the marker cannot be written.
+    func setGroupID(_ id: UUID?, of worktree: URL) async throws
 
     /// Writes a branch's new name into the marker of the worktree it was made for, after a rename.
     ///
@@ -674,6 +739,37 @@ extension WorktreeManager {
         added?(created.members.map(\.workspace))
         return created
     }
+
+    /// Makes no workspace of several repositories: for managers that only make workspaces of one.
+    package func groupLayout(for root: URL, isRepository: Bool, settings: Settings) async throws -> WorktreeLayout {
+        try await layout(for: root, settings: settings)
+    }
+
+    /// Names the first `ws-N`: for managers that only make workspaces of one repository.
+    package func nextFreeGroupName(in options: GroupWorkspaceOptions, excluding: Set<String>) async throws -> String {
+        "\(WorkspaceEnvironment.namePrefix)1"
+    }
+
+    /// Refuses: for managers that only make workspaces of one repository.
+    package func createGroup(
+        _ options: GroupWorkspaceOptions,
+        progress: (@Sendable (CopyProgress) -> Void)?,
+        added: (@Sendable (URL) -> Void)?
+    ) async throws(GroupCreationError) -> CreatedGroup {
+        throw GroupCreationError(project: options.root, error: .needsWorkspaceRoot)
+    }
+
+    /// Refuses: for managers that only make workspaces of one repository.
+    package func addGroupProject(
+        _ project: GroupProjectOptions,
+        to group: WorkspaceGroup,
+        ports: PortBlock?
+    ) async throws -> CreatedWorkspace {
+        throw WorktreeError.needsWorkspaceRoot
+    }
+
+    /// Keeps no group: for managers whose workspaces have no markers.
+    package func setGroupID(_ id: UUID?, of worktree: URL) async throws {}
 
     /// Gives no ports: for managers whose workspaces have no markers.
     package func assignPorts(to worktrees: [URL], in project: URL, layout: WorktreeLayout) async -> [URL: PortBlock] {

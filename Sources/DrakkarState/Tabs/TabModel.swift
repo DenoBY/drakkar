@@ -306,6 +306,9 @@ package final class WorkspaceModel: Identifiable {
     @ObservationIgnored private(set) var wasAhead = false
     /// The linked workspace the copy belongs to, as its marker says; `nil` for an ordinary one.
     package internal(set) var linkID: UUID?
+    /// The workspace of a folder of several repositories the copy is, or is a project of
+    /// (``WorkspaceGroup/id``); `nil` for any other copy.
+    package internal(set) var groupID: UUID?
     /// The workspace's block of ports, as its marker says; `nil` for the main checkout and other copies.
     package internal(set) var ports: PortBlock?
     /// Branch checked out there.
@@ -437,6 +440,7 @@ package final class WorkspaceModel: Identifiable {
     /// Takes what its marker records: link, ports, ids, the branch it was made on, who asked, its origin.
     private func update(marker: DrakkarWorktreeMarker) {
         if linkID != marker.linkID { linkID = marker.linkID }
+        if groupID != marker.groupID { groupID = marker.groupID }
         if let block = marker.ports { update(ports: block) }
         if markerID != marker.id { markerID = marker.id }
         if markerBranch != marker.branch { markerBranch = marker.branch }

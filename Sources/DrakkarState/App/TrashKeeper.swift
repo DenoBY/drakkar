@@ -24,6 +24,8 @@ final class TrashKeeper {
         var records: [TrashedWorktree]
         /// The linked workspace Delete both dissolved; Undo links its members again.
         var link: WorkspaceLink?
+        /// The workspace of several repositories Delete removed; Undo brings its record back.
+        var group: WorkspaceGroup?
         var isBusy = false
         var timer: Task<Void, Never>?
     }
@@ -51,11 +53,12 @@ final class TrashKeeper {
     /// Remembers what a removal trashed and purges it once the Undo window closes.
     ///
     /// Several removals of one Delete, such as the members of a linked workspace, share `batch`.
-    func keep(_ records: [TrashedWorktree], batch: UUID, link: WorkspaceLink? = nil) {
+    func keep(_ records: [TrashedWorktree], batch: UUID, link: WorkspaceLink? = nil, group: WorkspaceGroup? = nil) {
         guard !records.isEmpty else { return }
         var kept = batches[batch] ?? Batch(records: [])
         kept.records += records
         kept.link = kept.link ?? link
+        kept.group = kept.group ?? group
         if kept.timer == nil {
             let wait = undo
             kept.timer = Task { [weak self] in
@@ -65,6 +68,11 @@ final class TrashKeeper {
             }
         }
         batches[batch] = kept
+    }
+
+    /// Returns true while what `batch` put in the trash can be undone.
+    func holds(_ batch: UUID) -> Bool {
+        batches[batch].map { !$0.isBusy } ?? false
     }
 
     /// Returns true when the worktree that was at `path` is in the trash with Undo still offered.
@@ -194,12 +202,18 @@ extension AppStore {
         guard let kept = trash.takeForUndo(batch) else { return nil }
         let failures = await services.worktrees.restore(kept.records)
         if let link = kept.link, failures.isEmpty { await relinkIfWhole(link) }
-        for root in Set(kept.records.map(\.projectRoot)) {
-            await project(at: URL(filePath: root, directoryHint: .isDirectory))?.refreshGit()
+        if let group = kept.group { await restoreGroup(group) }
+        // A project of a folder of several repositories is read by a member store, which no window shows;
+        // the members go first, as the folder's own store reads its workspaces from them.
+        let readers = Set(kept.records.map(\.projectRoot)).flatMap { root in
+            stores(at: URL(filePath: root, directoryHint: .isDirectory))
         }
+        for store in readers.sorted(by: { $0.owner != nil && $1.owner == nil }) { await store.refreshGit() }
+        if let group = kept.group { project(at: group.root)?.syncGroupModels() }
         restoreRetiredTabs(
             batch: batch,
             in: kept.records.map { URL(filePath: $0.originalPath, directoryHint: .isDirectory) }
+                + (kept.group.map { [$0.folder] } ?? [])
         )
         return failures
     }

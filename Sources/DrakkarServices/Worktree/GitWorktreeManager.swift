@@ -190,6 +190,7 @@ package struct GitWorktreeManager: WorktreeManager {
     ///   - base: The ref the branch starts from.
     ///   - project: Root of the main checkout.
     ///   - linkID: The linked workspace it belongs to, `nil` for an ordinary one.
+    ///   - groupID: The workspace of a folder of several repositories it is a project of, `nil` for none.
     ///   - parent: The workspace it is made from, `nil` for the main checkout.
     ///   - parentBranch: The branch of `parent` at creation.
     ///   - task: What the workspace is made to do.
@@ -201,6 +202,7 @@ package struct GitWorktreeManager: WorktreeManager {
         base: String,
         project: URL,
         linkID: UUID?,
+        groupID: UUID? = nil,
         parent: URL? = nil,
         parentBranch: String? = nil,
         task: String? = nil,
@@ -215,6 +217,7 @@ package struct GitWorktreeManager: WorktreeManager {
             parent: parent.map { $0.resolvingSymlinksInPath().path(percentEncoded: false) },
             parentBranch: parentBranch,
             linkID: linkID,
+            groupID: groupID,
             task: task,
             createdBy: createdBy
         )
@@ -224,7 +227,8 @@ package struct GitWorktreeManager: WorktreeManager {
     /// files of `agentFilesBase` git ignores (``AgentFileCopies``) and runs the setup command.
     ///
     /// The workspace exists by then: failures go into the result, never into a throw. Setup sees the
-    /// name `workspace` carries, a linked member's the link's, the `linked` other members and `ports`.
+    /// name `workspace` carries, a linked member's the link's, the `linked` other members and `ports`;
+    /// without `runsSetup` it does not run, for a caller that runs it later.
     /// Cancelled once `setupStarted` was called, only the setup stops: it ends as `.cancelled`.
     func prepare(
         _ workspace: Workspace,
@@ -234,6 +238,7 @@ package struct GitWorktreeManager: WorktreeManager {
         agentFilesBase: URL? = nil,
         preferences: ProjectPreferences,
         progress: (@Sendable (CopyProgress) -> Void)?,
+        runsSetup: Bool = true,
         setupStarted: (@Sendable (String) -> Void)? = nil
     ) async -> CreatedWorkspace {
         var created = CreatedWorkspace(workspace: workspace, ports: ports)
@@ -263,20 +268,35 @@ package struct GitWorktreeManager: WorktreeManager {
         {
             created.failedCopies += failures
         }
-        if let command = settings.setup {
-            var place = CommandPlace(workspace: workspace.path, project: project, use: .setup)
-            if let setupStarted { place.starting = { setupStarted(command) } }
-            let ran = await run(
-                command,
-                settings: settings,
-                preferences: preferences,
-                in: place,
-                environment: Self.scriptEnvironment(name: workspace.name, linked: linked, ports: ports)
-            )
-            created.setup = ran.outcome
-            created.setupRun = ran.run
-        }
+        guard runsSetup else { return created }
+        let ran = await runSetup(
+            settings: settings,
+            in: workspace.path,
+            project: project,
+            preferences: preferences,
+            environment: Self.scriptEnvironment(name: workspace.name, linked: linked, ports: ports),
+            setupStarted: setupStarted
+        )
+        created.setup = ran?.outcome
+        created.setupRun = ran?.run
         return created
+    }
+
+    /// Runs the setup command of `settings` in a workspace that was just made, as `prepare` does last.
+    ///
+    /// - Returns: How it ended and its run, `nil` when there is no setup command.
+    func runSetup(
+        settings: ProjectWorkspaceSettings,
+        in workspace: URL,
+        project: URL,
+        preferences: ProjectPreferences,
+        environment: [String: String],
+        setupStarted: (@Sendable (String) -> Void)? = nil
+    ) async -> RanCommand? {
+        guard let command = settings.setup else { return nil }
+        var place = CommandPlace(workspace: workspace, project: project, use: .setup)
+        if let setupStarted { place.starting = { setupStarted(command) } }
+        return await run(command, settings: settings, preferences: preferences, in: place, environment: environment)
     }
 
     package func setup(_ workspace: URL, in project: URL, preferences: ProjectPreferences) async -> SetupOutcome? {

@@ -384,7 +384,8 @@ struct RemovalContext {
         if !entry.worktree.isPrunable {
             let nested = inventory.nestedByCopy.first { PathKey.normalized($0.key) == key }?.value ?? []
             let status = try await git.status(in: path).excluding(nested: nested)
-            uncommitted = status.changes.map(\.path)
+            // Links Drakkar made to the files of a folder of several repositories are no one's work.
+            uncommitted = status.changes.map(\.path).filter { !RootFileLinks.isLink($0, in: path, root: root) }
             head = status.head ?? head
         }
         let branch = entry.worktree.isDetached ? nil : entry.worktree.branch
@@ -430,7 +431,8 @@ extension ReviewStore {
     /// It reads the worktrees removed with it, what keeps each busy, the work each holds and what the
     /// removal needs; the dialog's ``DeleteFacts/outcome`` says whether the user must confirm first.
     package func beginDelete(_ workspace: WorkspaceModel) async {
-        guard !workspace.isMain, project != nil else { return }
+        // A workspace of several repositories goes with all its projects: ``runGroupDelete(_:choice:)``.
+        guard !workspace.isMain, let project, project.workspaceGroup(of: workspace) == nil else { return }
         do {
             let facts = try await deleteFacts(of: workspace, mergedTip: workspace.mergedTip)
             // Re-check after await: the workspace may have been deleted meanwhile.
@@ -447,7 +449,9 @@ extension ReviewStore {
     /// Everything is read again first. When the worktrees now hold work or are busy beyond what the
     /// dialog showed, nothing is removed and the dialog shows the new state.
     package func runDelete(choice: RemovalChoice) async {
-        guard case .delete(let facts) = dialog, !isRunning else { return }
+        guard case .delete(let facts) = dialog, !isRunning, project?.workspaceGroup(of: facts.workspace) == nil else {
+            return
+        }
         let generation = dialogGeneration
         let workspace = facts.workspace
         let key = PathKey.normalized(workspace.path)

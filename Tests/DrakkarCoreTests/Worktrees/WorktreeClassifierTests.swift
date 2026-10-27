@@ -94,17 +94,27 @@ struct WorktreeClassifierTests {
         #expect(result[2].lock == nil)
     }
 
-    @Test("Only the exact workspace depth under the root counts as a workspace")
+    @Test("Only the exact workspace depths under the root count as a workspace")
     func workspaceDepth() {
         let entries = [
             entry("/Users/me/repo"),
             entry("/Users/me/.drakkar/worktrees/repo-0011aabb"),
-            entry("/Users/me/.drakkar/worktrees/repo-0011aabb/ws-1/sub"),
+            entry("/Users/me/.drakkar/worktrees/repo-0011aabb/ws-1/sub/deeper"),
             entry("/Users/me/.drakkar/worktrees/links/ws-3"),
             entry("/Users/me/repo/.worktrees/ws-1/nested"),
         ]
         let kinds = WorktreeClassifier.classify(entries: entries, gitdirFacts: [:], context: context).map(\.kind)
         #expect(kinds == [.main, .external, .external, .external, .external])
+    }
+
+    @Test("A project of a workspace of several repositories is a workspace by its depth before its marker lands")
+    func groupMemberDepth() {
+        let entries = [
+            entry("/Users/me/repo"),
+            entry("/Users/me/.drakkar/worktrees/ivroshe-0011aabb/ws-1/repo"),
+        ]
+        let kinds = WorktreeClassifier.classify(entries: entries, gitdirFacts: [:], context: context).map(\.kind)
+        #expect(kinds == [.main, .workspace])
     }
 
     @Test("A subagent's copy from the WorktreeCreate hook is Claude's, under the workspace its marker names")

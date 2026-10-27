@@ -192,7 +192,8 @@ package enum WorktreeClassifier {
         return workspace.map { entries[$0].path }
     }
 
-    /// Returns the name of the workspace at `<root>/<repo key>/<name>/` or `<root>/links/<name>/<repo>/`.
+    /// Returns the name of the workspace at `<root>/<repo key>/<name>/`, `<root>/<root key>/<name>/<project>/`
+    /// or `<root>/links/<name>/<repo>/`.
     private static func workspaceName(_ path: String, root: URL?) -> String? {
         guard let root, let components = relativeComponents(path, under: directoryPath(root)),
             components.count >= 2
@@ -202,14 +203,15 @@ package enum WorktreeClassifier {
         return String(components[1])
     }
 
-    /// Returns whether a path is `<root>/<repo key>/<name>/` or `<root>/links/<link>/<repo>/`.
+    /// Returns whether a path is `<root>/<repo key>/<name>/`, a project of a folder of several repositories at
+    /// `<root>/<root key>/<name>/<project>/`, or `<root>/links/<link>/<repo>/`.
     private static func isWorkspaceFolder(_ path: String, root: URL?) -> Bool {
-        // Exact depth, so an agent's copy nested inside a workspace is not taken for one.
+        // Exact depths, so an agent's copy nested inside a workspace is not taken for one.
         guard let root, let components = relativeComponents(path, under: directoryPath(root)) else {
             return false
         }
         return components.first.map(String.init) == WorktreeLocation.linksFolder
-            ? components.count == 3 : components.count == 2
+            ? components.count == 3 : components.count == 2 || components.count == 3
     }
 
     private static func parent(

@@ -308,7 +308,7 @@ extension ProjectStore {
     ) -> WorkspaceCreationError {
         let name = options.name ?? ""
         var card = Self.creationError(failure.error, name: name, agent: request.agent, request: request)
-        if case .linksNeedWorkspaceRoot = failure.error {
+        if case .needsWorkspaceRoot = failure.error {
             card.explanation =
                 "Linked workspaces go in the workspace Location, which is inside the repository now. Nothing was created."
             return card
