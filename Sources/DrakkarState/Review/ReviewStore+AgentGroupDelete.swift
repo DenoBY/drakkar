@@ -103,7 +103,10 @@ extension ReviewStore {
 
     /// Leaves the caller's own workspace of several repositories to go once its turn ends.
     ///
-    /// - Parameter merged: True when the agent merged it first, false for a Delete by itself.
+    /// - Parameters:
+    ///   - workspace: The caller's own workspace.
+    ///   - caller: The agent whose turn's end deletes it.
+    ///   - merged: True when the agent merged it first, false for a Delete by itself.
     func deferGroupDelete(_ workspace: WorkspaceModel, caller: String, merged: Bool) {
         let tabs = project.map { Set($0.tabs(for: workspace).map(\.id)) } ?? []
         deferredDeletes[caller] = DeferredDelete(workspace: workspace, facts: nil, tabs: tabs, merged: merged)
