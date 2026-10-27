@@ -151,6 +151,10 @@ extension ReviewStore {
         guard let project, canMerge(workspace) else {
             return refuse(&report, "\(workspace.name) is not a workspace: only workspaces merge.")
         }
+        // Its projects merge together through ``mergeGroupForAgent(_:deleteAfter:caller:)``.
+        if isGroup(workspace) {
+            return refuse(&report, "\(workspace.name) holds several projects: they merge together, by project.")
+        }
         if let reason = detachedParentRefusal(of: workspace, into: into) { return refuse(&report, reason) }
         if let open = openDialogName(of: workspace) {
             return refuse(&report, "\(workspace.name) is open in Review's \(open) dialog.")
@@ -231,6 +235,8 @@ extension ReviewStore {
         case .conflict(let facts) where facts.workspace === workspace: "Merge"
         case .conflicts(let facts) where facts.workspace === workspace: "Conflicts"
         case .delete(let facts) where facts.workspace === workspace: "Delete"
+        case .groupMerge(let facts) where facts.workspace === workspace: "Merge"
+        case .groupPullRequest(let facts) where facts.workspace === workspace: "Create pull requests"
         default: nil
         }
     }

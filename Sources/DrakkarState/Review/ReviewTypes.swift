@@ -584,6 +584,13 @@ package struct ConflictFacts {
     var squashMessage = ""
     /// What Resolve myself asks before it starts, `nil` while it asks nothing.
     package var resolveFirst: ResolveFirst?
+    /// The project of a workspace of several repositories whose merge stopped, `web`; `nil` for a workspace
+    /// of one.
+    package var project: String?
+    /// The workspace of several repositories ``workspace`` is a project of; `nil` for a workspace of one.
+    package var group: WorkspaceModel?
+    /// The projects of that workspace merged before this one stopped and put back since: `api`.
+    package var putBack: [String] = []
 }
 
 /// The agent-file edits a Delete loses with one worktree, not carried to its base: git holds none of
@@ -913,6 +920,10 @@ package enum ReviewDialog {
     case rollback(RollbackFacts)
     case trash(TrashFacts)
     case pullRequest(PullRequestFacts)
+    /// Merge of a workspace of several repositories: every project with commits, all or none.
+    case groupMerge(GroupMergeFacts)
+    /// Create pull requests of a workspace of several repositories: one per project with commits.
+    case groupPullRequest(GroupPullRequestFacts)
 }
 
 /// What Undo on a Delete notice brings back.
@@ -975,4 +986,7 @@ package nonisolated enum ReviewNotice: Sendable, Hashable {
     case rolledBack(title: String, detail: String)
     /// Nothing was rolled back: the file changed on disk since its diff was shown; the diff reloads.
     case changedOnDisk(path: String)
+    /// Merge, Push or pull requests of a workspace of several repositories: a line per project, Retry for
+    /// what failed.
+    case groupFinished(GroupFinishReport)
 }

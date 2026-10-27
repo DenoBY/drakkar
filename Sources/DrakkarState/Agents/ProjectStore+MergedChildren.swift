@@ -59,12 +59,15 @@ extension ProjectStore {
     }
 
     /// The agents' children whose merge `copy` changing may decide.
+    ///
+    /// A project's worktree in a workspace of several repositories is left out: removed alone, it would
+    /// leave the workspace without that project.
     private func mergeCandidates(after copy: WorkspaceModel) -> [WorkspaceModel] {
         if copy.isMain {
-            return workspaces.filter { $0.createdBy == .agent && !mergeTarget(of: $0).isParent }
+            return workspaces.filter { $0.createdBy == .agent && $0.groupID == nil && !mergeTarget(of: $0).isParent }
         }
-        let own = copy.createdBy == .agent && copy.isWorkspace ? [copy] : []
-        return own + children(of: copy).filter { $0.createdBy == .agent }
+        let own = copy.createdBy == .agent && copy.isWorkspace && copy.groupID == nil ? [copy] : []
+        return own + children(of: copy).filter { $0.createdBy == .agent && $0.groupID == nil }
     }
 
     /// True when the tabs of `workspace` hold only what Drakkar may close by itself: agents that

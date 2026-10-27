@@ -60,6 +60,11 @@ package final class ReviewStore {
     ///
     /// Its parent workspace holds uncommitted changes; the footer and its menu say so before the dialog opens.
     package internal(set) var targetMergeRefusal: MergeRefusal?
+    /// What the last Merge of each workspace of several repositories put in, by ``key(_:)``: `api → main, web →
+    /// main`; the footer says it while no project has commits again.
+    var mergedGroups: [String: String] = [:]
+    /// The conflict that stopped the last Merge of each workspace of several repositories, by ``key(_:)``.
+    var groupConflicts: [String: ConflictFacts] = [:]
     /// Bases picked in the base list, by branch; they last until the project closes.
     var pickedBases: [String: String] = [:]
     /// The comparison chosen per copy, by ``key(_:)``; a copy not in it starts from

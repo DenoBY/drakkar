@@ -151,6 +151,10 @@ extension ReviewStore {
     /// Opens the Merge dialog for a workspace.
     package func beginMerge(_ workspace: WorkspaceModel) async {
         guard canMerge(workspace) else { return }
+        if isGroup(workspace) {
+            await beginGroupMerge(workspace)
+            return
+        }
         do {
             guard var facts = try await mergeFacts(of: workspace) else {
                 notice = .failure(title: "Nothing to merge", detail: "\(workspace.name) has no branch checked out.")
@@ -220,10 +224,13 @@ extension ReviewStore {
     ///
     /// The target keeps its synced files out of git, and git replaces ignored files without asking: the
     /// link an agent's copy got for them, once committed, would take their place and they would be lost.
-    func agentLinkRefusal(merging revision: String, into target: String, in folder: URL) async throws
-        -> MergeRefusal?
-    {
-        guard let project else { throw CancellationError() }
+    func agentLinkRefusal(
+        merging revision: String,
+        into target: String,
+        in folder: URL,
+        of store: ProjectStore? = nil
+    ) async throws -> MergeRefusal? {
+        guard let project = store ?? project else { throw CancellationError() }
         let git = project.services.git
         var roots = SyncPreset.all.map(\.path)
         roots += project.workspaceSettings().sync.filter { !roots.contains($0) }
@@ -974,7 +981,7 @@ extension ReviewStore {
 
     /// Conflicting files with the number of conflicts in each, read from git's trial merge into the
     /// branch checked out in `folder`.
-    private func conflictFiles(
+    func conflictFiles(
         _ paths: [String],
         branch: String,
         counted: Bool,
@@ -1005,8 +1012,10 @@ extension ReviewStore {
     /// says why.
     package func askAgentToResolve() async {
         guard case .conflict(let facts) = dialog, let project, !isRunning else { return }
-        guard let pane = runningAgent(of: facts.workspace), project.tab(of: pane) != nil else {
-            tellAgentNotRunning(in: facts.workspace)
+        // A project of a workspace of several repositories has no agent of its own: the workspace's resolves.
+        let holder = facts.group ?? facts.workspace
+        guard let pane = runningAgent(of: holder), project.tab(of: pane) != nil else {
+            tellAgentNotRunning(in: holder)
             return
         }
         closeDialog()
@@ -1021,7 +1030,7 @@ extension ReviewStore {
         }
         // Re-check after await: claude may have exited or its tab closed meanwhile.
         guard pane.exit == nil, let tab = project.tab(of: pane) else {
-            tellAgentNotRunning(in: facts.workspace)
+            tellAgentNotRunning(in: holder)
             return
         }
         let prompt = ReviewNaming.resolvePrompt(
@@ -1033,7 +1042,7 @@ extension ReviewStore {
         )
         project.activate(tab)
         if center?.sendToAgent?(project, pane, prompt) != true {
-            notice = .failure(title: "Not sent", detail: "The terminal of \(facts.workspace.name) is not ready yet.")
+            notice = .failure(title: "Not sent", detail: "The terminal of \(holder.name) is not ready yet.")
         }
     }
 
@@ -1187,7 +1196,7 @@ extension ReviewStore {
     /// - Returns: True when the branch went to origin.
     @discardableResult
     package func renameAndPush(_ workspace: WorkspaceModel, type: String?, name: String) async -> Bool {
-        guard canPush(workspace), !isRunning else { return false }
+        guard canPush(workspace), !isRunning, !isGroup(workspace) else { return false }
         if let stopped = stoppedRefusal(of: workspace, title: "Not pushed") {
             notice = stopped
             return false
@@ -1238,6 +1247,10 @@ extension ReviewStore {
     /// instead, where the branch gets its name.
     package func push(_ workspace: WorkspaceModel) async {
         guard canPush(workspace), !isRunning else { return }
+        if isGroup(workspace) {
+            await pushGroup(workspace)
+            return
+        }
         if let stopped = stoppedRefusal(of: workspace, title: "Not pushed") {
             notice = stopped
             return
@@ -1292,7 +1305,7 @@ extension ReviewStore {
         )
     }
 
-    private static func pushMessage(_ error: any Error) -> String {
+    static func pushMessage(_ error: any Error) -> String {
         if case GitError.pushRejected = error {
             return "origin has commits this branch does not have. Bring them in first, then push again."
         }
@@ -1309,6 +1322,10 @@ extension ReviewStore {
 
     /// Opens the Create pull request dialog and checks whether `gh` is ready; nothing when a PR is open.
     package func beginPullRequest(_ workspace: WorkspaceModel) async {
+        if isGroup(workspace) {
+            await beginGroupPullRequests(workspace)
+            return
+        }
         guard canPush(workspace), let project, openPullRequest(of: workspace) == nil else { return }
         if let stopped = stoppedRefusal(of: workspace, title: "No pull request") {
             notice = stopped
@@ -1409,10 +1426,10 @@ extension ReviewStore {
     }
 
     /// `github.com/owner/repo` of origin, `nil` without one.
-    private func originName() async -> String? {
+    func originName(in folder: URL? = nil) async -> String? {
         guard let project else { return nil }
         do {
-            let url = try await project.services.git.remoteURL(name: "origin", in: project.project.root)
+            let url = try await project.services.git.remoteURL(name: "origin", in: folder ?? project.project.root)
             return url.map(ReviewNaming.displayName(ofRemoteURL:))
         } catch {
             Self.log.error("Reading origin's URL failed: \(String(describing: error), privacy: .private)")
@@ -1492,7 +1509,7 @@ extension ReviewStore {
         dialog = .pullRequest(facts)
     }
 
-    private static func gitHubMessage(_ error: any Error) -> String {
+    static func gitHubMessage(_ error: any Error) -> String {
         switch error {
         case GitHubError.notInstalled: "GitHub CLI is not installed: brew install gh"
         case GitHubError.signedOut: "GitHub CLI is not signed in: gh auth login"

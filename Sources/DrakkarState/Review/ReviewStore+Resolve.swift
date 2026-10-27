@@ -19,6 +19,13 @@ extension ReviewStore {
         guard case .conflict(var facts) = dialog, !facts.withUncommittedChanges, let project, !isRunning else {
             return
         }
+        // A project of a workspace of several repositories resolves in the review of its own repository.
+        if let review = memberReview(of: facts) {
+            closeDialog()
+            review.show(.conflict(facts))
+            await review.resolveMyself(anyway: anyway)
+            return
+        }
         let workspace = facts.workspace
         let generation = dialogGeneration
         let into = project.mergeTarget(of: workspace)

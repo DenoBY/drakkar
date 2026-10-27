@@ -311,6 +311,14 @@ extension ReviewStore {
     /// Merges the workspace into its target once Conflicts left nothing to resolve, as Merge does.
     private func mergeResolved(_ facts: ConflictsFacts, generation: Int) async {
         let workspace = facts.workspace
+        // A project of a workspace of several repositories goes in with the others: its Merge opens.
+        if let holding = groupHolding(workspace) {
+            conflictSessions[Self.key(workspace)] = nil
+            closeDialog(ifStill: generation)
+            holding.review.groupConflicts[Self.key(holding.group)] = nil
+            await holding.review.beginGroupMerge(holding.group)
+            return
+        }
         var merge: MergeFacts
         do {
             guard let read = try await mergeFacts(of: workspace) else {

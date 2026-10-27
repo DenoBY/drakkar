@@ -94,4 +94,8 @@ package protocol GitHubClient: Sendable {
     /// - Returns: The pull request, `nil` when none is the branch's.
     /// - Throws: `GitHubError`.
     func pullRequest(forBranch branch: String, head: String?, in repository: URL) async throws -> PullRequest?
+
+    /// Replaces the description of the pull request `number` of the repository of `repository` with `body`.
+    /// - Throws: `GitHubError`.
+    func editPullRequestBody(_ number: Int, body: String, in repository: URL) async throws
 }

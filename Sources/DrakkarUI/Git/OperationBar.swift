@@ -79,12 +79,17 @@ final class OperationBar: Surface {
         fatalError("init(coder:) is not supported")
     }
 
-    /// Shows `operation`; `isBusy` greys the buttons while one of them runs.
-    func show(_ operation: GitOperation, isBusy: Bool) {
+    /// Shows `operation`; `isBusy` greys the buttons while one of them runs. `project` names the project of
+    /// a folder of several repositories it stopped in: `web · `.
+    func show(_ operation: GitOperation, isBusy: Bool, project: String? = nil) {
         let parts = OperationText.summary(operation)
         let small = DesignTokens.Text.small.nsFont
         let text = NSMutableAttributedString(
-            attributedString: GitFormat.text(parts.lead, small, Theme.Color.textPrimary)
+            attributedString: GitFormat.text(
+                (project.map { "\($0) · " } ?? "") + parts.lead,
+                small,
+                Theme.Color.textPrimary
+            )
         )
         let mono = DesignTokens.Text.monoSmall.resized(to: OperationMetrics.refFont)
         text.append(GitFormat.text(parts.incoming, mono, Theme.Color.textPrimary))

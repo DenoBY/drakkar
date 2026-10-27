@@ -13,7 +13,8 @@ package struct ReviewProjectSlice: Sendable {
     package var compareBase: String?
     /// Commits of the project since it left ``compareBase``; 0 outside "vs".
     package var commitsAhead: Int
-    /// The branch the project's work goes into: the ref its worktree was made from, else its main checkout's.
+    /// The branch the project's work goes into: where its Merge goes, else the ref its worktree was made from or
+    /// its main checkout's.
     package var mergeBranch: String
 }
 
@@ -249,7 +250,11 @@ extension ReviewStore {
         guard let project else { throw CancellationError() }
         let git = project.services.git
         let status = try await project.status(of: place, in: workspace, among: places)
-        let mergeBranch = place.base ?? project.store(of: place)?.main.branch ?? "HEAD"
+        // Where its Merge goes: its main checkout's branch, or a child's parent workspace's.
+        let member = workspace.isMain ? nil : project.groupMembers(of: workspace).first { $0.place == place }
+        let mergeBranch =
+            member.map { $0.store.mergeTarget(of: $0.worktree).branch }
+            ?? place.base ?? project.store(of: place)?.main.branch ?? "HEAD"
         var commits: [Commit] = []
         if !workspace.isMain, let branch = status.branch {
             commits = try await git.log(LogQuery(scope: .revisions(["\(mergeBranch)..\(branch)"])), in: place.root)

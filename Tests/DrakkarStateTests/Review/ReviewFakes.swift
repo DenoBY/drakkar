@@ -571,6 +571,8 @@ struct ReviewGitHub: GitHubClient {
             return $0.pullRequest
         }
     }
+
+    func editPullRequestBody(_ number: Int, body: String, in repository: URL) async throws {}
 }
 
 /// A project on the Review fakes, with its review store.

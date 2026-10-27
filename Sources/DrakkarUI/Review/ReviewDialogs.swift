@@ -36,6 +36,12 @@ enum ReviewDialogs {
         case .pullRequest(let facts):
             let owner = PullRequestDialog(facts, store: store)
             return (owner.view, owner)
+        case .groupMerge(let facts):
+            let owner = GroupMergeDialog(facts, store: store)
+            return (owner.view, owner)
+        case .groupPullRequest(let facts):
+            let owner = GroupPullRequestDialog(facts, store: store)
+            return (owner.view, owner)
         }
     }
 }
