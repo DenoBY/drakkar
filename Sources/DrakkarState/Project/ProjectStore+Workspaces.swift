@@ -294,6 +294,13 @@ extension ProjectStore {
         await newWorkspace(request)
     }
 
+    /// Tries the failed creation again as it was asked, for a refusal the name did not cause.
+    package func retryWorkspace() async {
+        guard let error = workspaceError else { return }
+        workspaceError = nil
+        await newWorkspace(error.request)
+    }
+
     /// Removes the error card of a workspace that was not created.
     package func dismissWorkspaceError() {
         workspaceError = nil
@@ -393,6 +400,7 @@ extension ProjectStore {
     ) -> WorkspaceCreationError {
         let gitMessage: String?
         let explanation: String
+        var cause = WorkspaceRefusalCause.name
         switch error {
         case WorktreeError.nameTaken:
             gitMessage = nil
@@ -406,15 +414,21 @@ extension ProjectStore {
         case WorktreeError.fileOperationFailed(_, let reason):
             gitMessage = reason
             explanation = "The folder could not be made. Nothing was created."
+            cause = .other
         default:
             let message = message(of: error)
             gitMessage = message
-            explanation =
-                message.contains("already checked out") || message.contains("already used by worktree")
-                ? "The branch is in use by another folder. Nothing was created."
-                : "Git refused to create it. Nothing was created."
+            // Git says only in words that the branch or the folder is someone else's.
+            if message.contains("already checked out") || message.contains("already used by worktree") {
+                explanation = "The branch is in use by another folder. Nothing was created."
+            } else if message.contains("already exists") {
+                explanation = "Git found the branch or the folder there already. Nothing was created."
+            } else {
+                explanation = "Git refused to create it. Nothing was created."
+                cause = .other
+            }
         }
-        return WorkspaceCreationError(
+        var card = WorkspaceCreationError(
             name: name,
             explanation: explanation,
             gitMessage: gitMessage,
@@ -422,6 +436,8 @@ extension ProjectStore {
             agent: agent,
             request: request
         )
+        card.cause = cause
+        return card
     }
 
     /// `ws-4` → `ws-5`; any other name gets `-2`.

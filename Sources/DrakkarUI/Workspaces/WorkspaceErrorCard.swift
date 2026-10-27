@@ -30,6 +30,8 @@ private enum ErrorCardMetrics {
 enum WorkspaceErrorAction {
     /// `Use ws-5`: the same request with the suggested name.
     case useSuggested
+    /// `Try again`: the same request with the same name, for a refusal the name did not cause.
+    case tryAgain
     case showFolder
     /// `Delete it…`: the Delete dialog of a worktree the rollback could not remove.
     case deleteLeftBehind
@@ -118,10 +120,10 @@ package final class WorkspaceErrorCard: Surface {
                 button("Keep it", .plain, .dismiss),
             ]
         }
-        return [
-            button("Use \(error.suggestedName)", .primary, .useSuggested),
-            button("Show folder", .secondary, .showFolder),
-        ]
+        let again =
+            error.cause == .name
+            ? button("Use \(error.suggestedName)", .primary, .useSuggested) : button("Try again", .primary, .tryAgain)
+        return [again, button("Show folder", .secondary, .showFolder)]
     }
 
     private var textX: CGFloat { ErrorCardMetrics.padding + Metrics.dotLarge + ErrorCardMetrics.dotGap }

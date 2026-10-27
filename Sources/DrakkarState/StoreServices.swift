@@ -412,6 +412,8 @@ package struct WorkspaceCreationError: Sendable, Hashable {
     /// Worktrees a failed workspace of several repositories made and could not remove again; each stays as an
     /// ordinary workspace of its project ("Delete it…", "Keep it").
     package var leftBehind: [URL] = []
+    /// What git refused, which decides what the card offers: the next name, or the same one again.
+    package var cause: WorkspaceRefusalCause = .other
 
     /// What the card calls the workspace: in a folder of several repositories the typed name, which
     /// ``suggestedName`` follows, since the folder is `ws-N` whatever the branch; else the name tried.
@@ -421,6 +423,16 @@ package struct WorkspaceCreationError: Sendable, Hashable {
         else { return name }
         return typed
     }
+}
+
+/// What made git refuse a new workspace.
+package enum WorkspaceRefusalCause: Sendable, Hashable {
+    /// The name or its branch: taken, checked out in another folder, or not a usable name. Only another name
+    /// helps (`Use ws-5`).
+    case name
+    /// Anything else, such as a failing hook or a folder that could not be made: the same name may work once
+    /// it is fixed (`Try again`).
+    case other
 }
 
 /// What the close dialog asks about.

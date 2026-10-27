@@ -99,6 +99,7 @@ struct ProjectStoreTests {
         #expect(error.name == "ws-1")
         #expect(error.suggestedName == "ws-2")
         #expect(error.explanation == "The branch is in use by another folder. Nothing was created.")
+        #expect(error.cause == .name)
         #expect(project.workspaces.isEmpty)
         await project.retryWorkspaceWithSuggestedName()
         #expect(project.workspaceError == nil)

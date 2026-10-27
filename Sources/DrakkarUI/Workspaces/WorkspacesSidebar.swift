@@ -556,6 +556,8 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             switch action {
             case .useSuggested:
                 Task { await project.retryWorkspaceWithSuggestedName() }
+            case .tryAgain:
+                Task { await project.retryWorkspace() }
             case .showFolder:
                 NSWorkspace.shared.activateFileViewerSelecting([project.workspacesFolderToReveal()])
             case .deleteLeftBehind:

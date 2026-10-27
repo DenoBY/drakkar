@@ -40,7 +40,8 @@ enum MultiRepoWorkspaceScenario {
         summary:
             "A folder of api and web: ⌘N checks both, web's Based on menu lists main from the main folder and "
             + "picks develop; web's failing post-checkout hook stops Create with the card “\(name) not created” "
-            + "and no worktree left, its Use … makes the workspace once the hook is gone; its claude's SessionStart "
+            + "and no worktree left, its Try again makes the workspace under that name once the hook is gone; its "
+            + "claude's SessionStart "
             + "hears both projects; a subagent's copy holds api and web and goes once the subagent stops; Delete "
             + "lists API and WEB, Undo brings it all back"
     ) { s in
@@ -143,8 +144,8 @@ enum MultiRepoWorkspaceScenario {
     }
 
     /// web's post-checkout hook fails, as a broken one does: git refuses the worktree in web after api's was
-    /// made, Drakkar takes api's back and the card offers the next name; without the hook that makes the
-    /// workspace.
+    /// made, Drakkar takes api's back and the card offers to try again, as the name is not what failed; without
+    /// the hook that makes the workspace under the typed name.
     ///
     /// The form cannot see this coming: a branch made meanwhile it catches itself (`Taken in web`).
     private static func createRefused(
@@ -167,7 +168,6 @@ enum MultiRepoWorkspaceScenario {
             )
             return hook
         }
-        var suggested: String?
         try await s.step("Click Create workspace", within: .seconds(40)) {
             let dialog = try s.ui.requireDialog("New workspace", in: window)
             try s.user.press(try s.ui.button("Create workspace", in: window, inside: dialog))
@@ -182,7 +182,7 @@ enum MultiRepoWorkspaceScenario {
                 got: s.ui.summary(of: window)
             )
             let texts = UIProbe.subtree(card).compactMap { ($0 as? NSTextField)?.stringValue }
-            // What was typed, not the folder's ws-N: Use … offers the name after it.
+            // What was typed, not the folder's ws-N.
             try s.check(
                 texts.first == "\(name) not created",
                 "“\(name) not created”",
@@ -198,8 +198,10 @@ enum MultiRepoWorkspaceScenario {
                 "git's message from web",
                 got: texts.joined(separator: " | ")
             )
+            // A failing hook is not the name's fault: the same name is offered again, not the next one.
+            _ = try s.ui.button("Try again", in: window, inside: card)
             let use = UIProbe.subtree(card).compactMap { $0 as? ChromeButton }.first { $0.title.hasPrefix("Use ") }
-            suggested = try s.found(use, "Use … on the card").title.dropFirst("Use ".count).description
+            try s.check(use == nil, "no Use … on the card", got: use?.title ?? "")
             _ = try s.ui.button("Show folder", in: window, inside: card)
             try s.check(!project.workspaces.contains { $0.groupID != nil }, "no workspace made", got: "one made")
             for repo in projects.map({ root.appending(path: $0, directoryHint: .isDirectory) }) {
@@ -212,15 +214,14 @@ enum MultiRepoWorkspaceScenario {
             }
         }
         await s.shot("not-created", of: window)
-        let next = try s.found(suggested, "the suggested name")
         try await s.prepare("The user deletes web's post-checkout hook") {
             try FileManager.default.removeItem(at: hook)
         }
 
         var made: WorkspaceModel?
-        try await s.step("Click Use \(next)", within: .seconds(40)) {
+        try await s.step("Click Try again", within: .seconds(40)) {
             let card = try s.found(s.ui.views(in: window).compactMap { $0 as? WorkspaceErrorCard }.first, "the card")
-            try s.user.press(try s.ui.button("Use \(next)", in: window, inside: card))
+            try s.user.press(try s.ui.button("Try again", in: window, inside: card))
         } expect: {
             let workspace = try s.found(
                 project.workspaces.first { $0.groupID != nil },
@@ -229,7 +230,7 @@ enum MultiRepoWorkspaceScenario {
             )
             try s.check(!project.isPreparing(workspace), "\(workspace.name) made", got: "still being made")
             let group = try s.found(project.workspaceGroup(of: workspace), "its record")
-            try s.check(group.branch.hasSuffix("/\(next)"), "the branch …/\(next)", got: group.branch)
+            try s.check(group.branch.hasSuffix("/\(name)"), "the branch …/\(name)", got: group.branch)
             let webMember = try s.found(group.members.first { $0.project.lastPathComponent == "web" }, "web in it")
             try ScenarioCheckFailure.requireEqual(webMember.base, "develop", "web's base")
             try s.check(

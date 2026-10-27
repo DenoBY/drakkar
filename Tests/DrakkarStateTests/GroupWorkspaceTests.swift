@@ -134,6 +134,26 @@ struct GroupWorkspaceTests {
         #expect(try await disk.listedWorktrees(in: disk.repo("ivroshe/api")).count == 1)
     }
 
+    @Test("A failing hook in one project offers Try again, which keeps the name and makes it once the hook is gone")
+    func hookRefusalTriesAgain() async throws {
+        let (disk, root) = try await plainRoot()
+        let hook = disk.repo("ivroshe/web").appending(path: ".git/hooks/post-checkout")
+        try FileManager.default.createDirectory(at: hook.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try "#!/bin/sh\necho 'post-checkout: refused' >&2\nexit 1\n".write(to: hook, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: hook.path(percentEncoded: false))
+
+        await root.newWorkspace(request(disk, ["api", "web"], in: "ivroshe"))
+
+        let card = try #require(root.workspaceError)
+        #expect(card.cause == .other)
+        #expect(card.gitMessage?.hasPrefix("web: ") == true)
+        #expect(disk.app.workspaceGroups.isEmpty)
+        try FileManager.default.removeItem(at: hook)
+        await root.retryWorkspace()
+        #expect(root.workspaceError == nil)
+        #expect(disk.app.workspaceGroups.first?.branch == "feature/login")
+    }
+
     @Test("Add project puts a worktree of another project in the folder, on the workspace's branch")
     func addsProject() async throws {
         let (disk, root) = try await plainRoot()

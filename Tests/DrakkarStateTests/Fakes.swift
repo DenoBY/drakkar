@@ -321,6 +321,8 @@ final class FakeGit: GitClient, Sendable {
 final class FakeWorktrees: WorktreeManager, Sendable {
     let git: FakeGit
     let failNext = Mutex(false)
+    /// The error the next creation throws instead of creating, as a failing hook makes git do.
+    let nextError = Mutex<WorktreeError?>(nil)
     /// Makes listing the worktrees fail, as when git cannot run.
     let failList = Mutex(false)
     let createdOptions = Mutex<[WorkspaceOptions]>([])
@@ -437,6 +439,11 @@ final class FakeWorktrees: WorktreeManager, Sendable {
         reports: CreationReports
     ) async throws -> CreatedWorkspace {
         let name = options.name ?? "ws-1"
+        if let error = nextError.withLock({ value in
+            defer { value = nil }; return value
+        }) {
+            throw error
+        }
         if failNext.withLock({ value in
             defer { value = false }; return value
         }) {
