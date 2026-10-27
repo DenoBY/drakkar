@@ -116,6 +116,10 @@ private final class MergeDialog {
         showCommits()
         for (choice, title) in titles {
             let button = ChromeButton(title, style: .plain) { [weak self] in self?.pick(choice) }
+            if choice == .rebase, let reason = facts.into.rebaseRefusal {
+                button.isEnabled = false
+                button.toolTip = reason + "."
+            }
             ways.append(button)
             wayRow.addSubview(button)
         }
@@ -208,6 +212,9 @@ private final class MergeDialog {
         } else if facts.into.isParent {
             "Checked for conflicts first, \(facts.target) is not touched until it is clean. The merge "
                 + "happens in \(folderName(of: facts, store: store)), where its claude works."
+        } else if facts.into.checkout == .nowhere {
+            "Checked for conflicts first, \(facts.target) is not touched until it is clean. \(facts.target) is "
+                + "not checked out anywhere, so the merge is written without a folder."
         } else if facts.uncommittedInTarget > 0 {
             "Checked for conflicts first, \(facts.target) is not touched until it is clean. Your "
                 + ReviewNaming.plural(facts.uncommittedInTarget, "uncommitted change", "uncommitted changes")

@@ -150,6 +150,8 @@ extension ReviewStore {
         let git = project.services.git
         let status = try await git.status(in: member.place.folder)
         guard let branch = status.branch ?? member.worktree.branch else { return nil }
+        // A base checked out nowhere is merged into only once read as a local branch.
+        await member.store.readLocalBranches()
         let into = member.store.mergeTarget(of: member.worktree)
         let commits = try await git.log(
             LogQuery(scope: .revisions(["\(into.branch)..\(branch)"])),
@@ -168,9 +170,11 @@ extension ReviewStore {
     }
 
     /// Uncommitted files of the folder a project's merge goes into, the other projects' folders and the
-    /// links to the root's files left out when that folder is a copy of the folder of several.
+    /// links to the root's files left out when that folder is a copy of the folder of several; none for a
+    /// merge without a folder.
     private func uncommittedInTarget(_ into: MergeTarget) async throws -> Int {
         guard let project else { throw CancellationError() }
+        guard into.checkout == .inFolder else { return 0 }
         let key = PathKey.normalized(into.folder)
         let copy =
             into.isParent
@@ -187,10 +191,12 @@ extension ReviewStore {
 
     /// Why a project's merge cannot run, naming the project; `nil` when it can.
     ///
-    /// A merge or rebase stopped where it goes, and a parent workspace with uncommitted changes, which its
-    /// agent may be writing, refuse it.
+    /// A base checked out in another folder, a merge or rebase stopped where it goes, and a parent workspace
+    /// with uncommitted changes, which its agent may be writing, refuse it.
     private func targetRefusal(of project: GroupFinishProject) -> String? {
         let name = project.name
+        if let refused = Self.elsewhereRefusal(of: project) { return refused }
+        guard project.into.checkout == .inFolder else { return nil }
         let holder = project.into.isParent ? project.store.workspace(at: project.into.folder) : project.store.main
         if let stopped = holder?.stoppedOperation {
             let what = stopped.isMerge ? "merge" : "rebase"
@@ -200,6 +206,13 @@ extension ReviewStore {
             return "The parent workspace has uncommitted changes in \(name) — commit them first"
         }
         return nil
+    }
+
+    /// `web: develop is checked out in ws-2` for a project whose base is checked out in another folder;
+    /// `nil` for any other.
+    private static func elsewhereRefusal(of project: GroupFinishProject) -> String? {
+        guard case .elsewhere(let place) = project.into.checkout else { return nil }
+        return "\(project.name): " + MergeRefusal.checkedOutElsewhere(branch: project.into.branch, place: place).reason
     }
 
     /// Merges the workspace of the open Merge dialog of several repositories, all of its projects with
@@ -303,7 +316,11 @@ extension ReviewStore {
             if let stop { return GroupRefusal(reason: stop, ends: untouched(member, .failed(stop))) }
             let check: MergeTreeResult
             do {
-                check = try await git.checkMerge(member.tip ?? member.branch, into: "HEAD", in: member.into.folder)
+                check = try await git.checkMerge(
+                    member.tip ?? member.branch,
+                    into: member.into.revision,
+                    in: member.into.folder
+                )
             } catch {
                 let detail = ProjectStore.message(of: error)
                 return GroupRefusal(reason: "\(member.name): \(detail)", ends: untouched(member, .failed(detail)))
@@ -312,6 +329,7 @@ extension ReviewStore {
                 let files = await conflictFiles(
                     check.conflictedPaths,
                     branch: member.tip ?? member.branch,
+                    into: member.into.revision,
                     counted: true,
                     in: member.into.folder
                 )
@@ -330,8 +348,11 @@ extension ReviewStore {
         guard let project else { throw CancellationError() }
         let git = project.services.git
         let status = try await git.status(in: member.place.folder)
-        let target = try await git.status(in: member.into.folder)
-        let operation = try await git.operationInProgress(in: member.into.folder, status: target)
+        // A branch checked out nowhere has no folder to read: the merge moves it only from its tip.
+        let inFolder = member.into.checkout == .inFolder
+        let target = inFolder ? try await git.status(in: member.into.folder) : nil
+        var operation: GitOperation?
+        if let target { operation = try await git.operationInProgress(in: member.into.folder, status: target) }
         let uncommitted = member.into.isParent ? try await uncommittedInTarget(member.into) : 0
         let link = try await agentLinkRefusal(
             merging: member.tip ?? member.branch,
@@ -342,9 +363,8 @@ extension ReviewStore {
         // Re-check after await: the dialog may have been closed or the workspace deleted meanwhile.
         if case .dialog(let generation) = asker, dialogGeneration != generation { return "The dialog closed." }
         let moved = status.head != member.tip || status.branch != member.branch
-        let retargeted =
-            target.branch != member.into.branch || member.store.mergeTarget(of: member.worktree) != member.into
-        if moved || retargeted {
+        let switched = target.map { $0.branch != member.into.branch } ?? false
+        if moved || switched || member.store.mergeTarget(of: member.worktree) != member.into {
             let subject = "\(member.into.branch) or \(member.branch) in \(member.name)"
             if case .dialog = asker { return "\(subject) changed since the dialog opened. Open it again." }
             return "\(subject) changed while the merge started. Try again."
@@ -360,26 +380,45 @@ extension ReviewStore {
         return nil
     }
 
-    /// The second phase for one project: the target's commit read right before, then git's merge with the
-    /// target's uncommitted changes held in the stash; a parent workspace's stay where they are.
+    /// Merges one project in the second phase.
+    ///
+    /// The target's commit is read right before, then git merges with the target's uncommitted changes held
+    /// in the stash; a parent workspace's stay where they are. A base checked out nowhere is merged without
+    /// a folder.
     private func mergeOne(_ member: GroupFinishProject) async -> GroupStep {
         guard let project else {
             return .failed(member, .failed("The project closed."))
         }
         let git = project.services.git
+        let into = member.into
         let previous: String
         let outcome: MergeOutcome
         do {
-            guard let head = try await git.status(in: member.into.folder).head else { throw GitError.noCommits }
-            previous = head
-            let message = ChildMergeMessage(branch: member.branch, target: member.into.branch, commits: member.commits)
-            outcome = try await git.merge(
-                member.tip ?? member.branch,
-                named: member.branch,
-                strategy: .mergeCommit(message: message.text),
-                uncommitted: member.into.isParent ? .leftInPlace : .stashedUntilRestored,
-                in: member.into.folder
-            )
+            let message = ChildMergeMessage(branch: member.branch, target: into.branch, commits: member.commits)
+            let strategy = MergeStrategy.mergeCommit(message: message.text)
+            if into.checkout == .nowhere {
+                guard let tip = try await git.revision(into.revision, in: into.folder) else {
+                    throw GitError.commandFailed(command: "rev-parse", status: 1, message: "\(into.branch) is gone")
+                }
+                previous = tip
+                outcome = try await git.mergeWithoutCheckout(
+                    member.tip ?? member.branch,
+                    into: into.branch,
+                    at: tip,
+                    strategy: strategy,
+                    in: into.folder
+                )
+            } else {
+                guard let head = try await git.status(in: into.folder).head else { throw GitError.noCommits }
+                previous = head
+                outcome = try await git.merge(
+                    member.tip ?? member.branch,
+                    named: member.branch,
+                    strategy: strategy,
+                    uncommitted: into.isParent ? .leftInPlace : .stashedUntilRestored,
+                    in: into.folder
+                )
+            }
         } catch {
             return .failed(member, .failed(ProjectStore.message(of: error)))
         }
@@ -388,8 +427,9 @@ extension ReviewStore {
             let files = await conflictFiles(
                 paths,
                 branch: member.tip ?? member.branch,
+                into: into.revision,
                 counted: !withUncommitted,
-                in: member.into.folder
+                in: into.folder
             )
             return .failed(member, .conflicted(files, withUncommittedChanges: withUncommitted))
         case .merged(let head, let uncommitted):

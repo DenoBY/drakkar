@@ -101,6 +101,54 @@ extension CLIGitClient {
         return .merged(head: head, uncommitted: try await restore(stash, in: repository))
     }
 
+    package func mergeWithoutCheckout(
+        _ branch: String,
+        into target: String,
+        at tip: String,
+        strategy: MergeStrategy,
+        in repository: URL
+    ) async throws -> MergeOutcome {
+        // git moves a ref under a worktree without a word, leaving its files and index behind.
+        if let holder = try await worktrees(in: repository).first(where: { $0.branch == target }) {
+            throw GitError.checkedOutElsewhere(branch: target, folder: holder.path)
+        }
+        let parents: [String]
+        let message: String
+        let incoming = Self.trimmed(try await git(["rev-parse", "--verify", "\(branch)^{commit}"], in: repository))
+        switch strategy {
+        case .mergeCommit(let text):
+            parents = [tip, incoming]
+            message = text ?? "Merge branch '\(branch)' into \(target)"
+        case .squash(let text):
+            parents = [tip]
+            message = text
+        case .rebase:
+            throw GitError.rebaseNeedsCheckout(branch: target)
+        }
+        let check = try await checkMerge(incoming, into: tip, in: repository)
+        guard check.isClean else { return .conflicted(paths: check.conflictedPaths, withUncommittedChanges: false) }
+        guard let tree = check.tree else {
+            throw GitError.commandFailed(command: "merge-tree", status: 0, message: "git printed no merged tree")
+        }
+        // Already in, as `git merge` finds it: no commit to make.
+        if try await commitCount("\(tip)..\(incoming)", in: repository) == 0 {
+            return .merged(head: tip, uncommitted: .nothingToRestore)
+        }
+        let commit = Self.trimmed(
+            try await git(
+                ["commit-tree", tree] + parents.flatMap { ["-p", $0] } + ["-F", "-"],
+                in: repository,
+                input: Data(message.utf8)
+            )
+        )
+        // The old value makes it a compare-and-swap: git refuses should the branch move after the check.
+        try await git(
+            ["update-ref", "-m", "Drakkar: merge \(branch)", "refs/heads/\(target)", commit, tip],
+            in: repository
+        )
+        return .merged(head: commit, uncommitted: .nothingToRestore)
+    }
+
     package func restoreUncommitted(_ stash: String, in repository: URL) async throws -> UncommittedRestore {
         try await restore(stash, in: repository)
     }

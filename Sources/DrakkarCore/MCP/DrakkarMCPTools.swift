@@ -97,15 +97,16 @@ package enum DrakkarMCPTools {
     private static let mergeDefinition = MCPTool(
         name: mergeWorkspace,
         description: "Merge a Drakkar workspace's branch into the branch it merges into (its parent "
-            + "workspace's, else the main checkout's), as Merge in Drakkar's Review does: a merge commit, "
-            + "checked for conflicts first, carrying the workspace's synced files (CLAUDE.md, .claude). Use "
+            + "workspace's, else the branch it was made from), as Merge in Drakkar's Review does: a merge commit, "
+            + "checked for conflicts first, carrying the workspace's synced files (CLAUDE.md, .claude); a branch "
+            + "checked out in another workspace or folder is not merged into. Use "
             + "ONLY when the user asks you to merge; never on your own initiative. An agent in a workspace may "
             + "merge only its own workspace and its child workspaces; the agent in the main checkout may merge any "
             + "workspace of the project. A workspace with uncommitted changes or a working agent is not merged. On "
             + "conflicts nothing is merged and the answer says how to resolve them; call it again once they are "
             + "resolved. In a project of several repositories it merges each project of the workspace that has "
-            + "commits into that project's branch: all are checked for conflicts first, then all are merged or none, "
-            + "and the answer goes project by project.",
+            + "commits into the branch that project was made from: all are checked for conflicts first, then all are "
+            + "merged or none, and the answer goes project by project.",
         inputSchema: [
             "type": "object",
             "properties": [

@@ -242,6 +242,16 @@ final class ReviewGit: GitClient, Sendable {
         }
     }
 
+    func mergeWithoutCheckout(
+        _ branch: String,
+        into target: String,
+        at tip: String,
+        strategy: MergeStrategy,
+        in repository: URL
+    ) async throws -> MergeOutcome {
+        try await merge(branch, named: branch, strategy: strategy, uncommitted: .leftInPlace, in: repository)
+    }
+
     func restoreUncommitted(_ stash: String, in repository: URL) async throws -> UncommittedRestore { .restored }
 
     func undoMerge(into branch: String, merged: String, previous: String, in repository: URL) async throws

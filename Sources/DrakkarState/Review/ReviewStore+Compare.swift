@@ -36,7 +36,7 @@ extension ReviewStore {
             parent: await parentOfAgentCopy(workspace),
             pullRequest: pullRequestBases[Self.key(workspace)],
             defaultBranch: defaultBranch,
-            mainBranch: project.main.branch,
+            mainBranch: workspace.isMain ? project.main.branch : project.mergeTarget(of: workspace).branch,
             linkedBase: workspace.isMain ? nil : project.linkedBase(of: workspace),
             branches: Set(refs.filter { $0.kind != .tag }.map(\.name))
         )

@@ -28,6 +28,11 @@ package enum GitError: Error, Sendable, Hashable {
     case changedOnDisk(path: String)
     /// The target had staged changes right before a squash, which its commit would take along.
     case stagedChanges
+    /// A merge without a working copy found `branch` checked out in `folder`: moving the branch would leave
+    /// that folder's files behind.
+    case checkedOutElsewhere(branch: String, folder: URL)
+    /// A rebase was asked into `branch`, which is checked out nowhere: git rebases only where it is.
+    case rebaseNeedsCheckout(branch: String)
     /// Git exited with an error; `message` is its first line of stderr, `output` all of stderr.
     case commandFailed(command: String, status: Int32, message: String, output: String = "")
 }

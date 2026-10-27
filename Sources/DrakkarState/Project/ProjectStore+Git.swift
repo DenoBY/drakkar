@@ -95,6 +95,8 @@ extension ProjectStore {
                 shownRefresh = number
                 adopt(inventory)
             }
+            // Before the counts: they measure a workspace against where it merges.
+            await readLocalBranches()
             updateFolderWatches()
             await assignMissingPorts()
             await app?.verifyLinks(touching: project.root)
@@ -427,7 +429,7 @@ extension ProjectStore {
         case .noCommits: "The repository has no commits yet"
         case .stagedChanges: "Changes were staged there meanwhile; nothing merged. Commit or unstage them first."
         case .mergeInProgress, .rebaseInProgress, .updateConflicted, .operationChanged, .unresolvedConflicts,
-            .changedOnDisk:
+            .changedOnDisk, .checkedOutElsewhere, .rebaseNeedsCheckout:
             operationMessage(of: error)
         }
     }
@@ -448,6 +450,8 @@ extension ProjectStore {
                 + "\(paths.count == 1 ? "it" : "them") resolved with git add in a terminal."
         case .changedOnDisk(let path):
             "\(path) changed on disk since Merge… opened, so nothing was written. Open Merge… again."
+        case .checkedOutElsewhere(let branch, let folder): "\(branch) is checked out in \(folder.lastPathComponent)"
+        case .rebaseNeedsCheckout(let branch): MergeTarget.rebaseRefusal(into: branch)
         default: message(of: error)
         }
     }

@@ -198,8 +198,8 @@ extension ReviewStore {
                 )
             )
         }
-        // Every commit up to its tip is in the parent's branch: nothing is lost with the branch there.
-        return .success((squashed, squashed || into.isParent ? head : workspace.mergedTip))
+        // Every commit up to its tip is in the parent's branch or the base: nothing is lost with the branch there.
+        return .success((squashed, squashed || !into.isMainCheckout ? head : workspace.mergedTip))
     }
 
     /// Leaves the caller's own workspace to go once its turn ends: deleting it now would end the call.

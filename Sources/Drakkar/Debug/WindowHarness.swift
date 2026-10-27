@@ -1311,6 +1311,16 @@ private actor DemoGit: GitClient {
         .merged(head: "", uncommitted: .nothingToRestore)
     }
 
+    func mergeWithoutCheckout(
+        _ branch: String,
+        into target: String,
+        at tip: String,
+        strategy: MergeStrategy,
+        in repository: URL
+    ) async throws -> MergeOutcome {
+        .merged(head: "", uncommitted: .nothingToRestore)
+    }
+
     func restoreUncommitted(_ stash: String, in repository: URL) async throws -> UncommittedRestore { .restored }
 
     func undoMerge(into branch: String, merged: String, previous: String, in repository: URL) async throws

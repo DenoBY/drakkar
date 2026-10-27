@@ -30,7 +30,7 @@ package nonisolated struct ReviewBase: Sendable, Hashable {
         case pullRequest(number: Int)
         /// The repository's default branch: the one `origin/HEAD` points to, else `main` or `master`.
         case defaultBranch
-        /// The branch of the main checkout, which workspaces merge into.
+        /// The branch a workspace merges into: the main checkout's, or the one it was made from.
         case mainCheckout
         /// The branch (or HEAD) of the copy an agent's copy was made from.
         case parentWorkspace
@@ -86,7 +86,7 @@ nonisolated struct ReviewBaseLookup {
     var pullRequest: ReviewBase?
     /// The branch `origin/HEAD` points to, without the remote; `main` or `master` when origin has no HEAD.
     var defaultBranch: String?
-    /// The main checkout's branch.
+    /// The branch Merge goes into: the main checkout's, or the one a workspace was made from.
     var mainBranch: String?
     /// The base stored for the copy in its linked workspace, `nil` for a copy outside any link.
     var linkedBase: String?
@@ -98,7 +98,7 @@ nonisolated struct ReviewBaseLookup {
     /// Finds the base: an agent's copy or a child workspace takes its parent's branch; any other copy
     /// the target of its pull request first.
     ///
-    /// A workspace then takes the main checkout's branch, where Merge goes, and the repository's default
+    /// A workspace then takes the branch Merge goes into, and the repository's default
     /// branch last; your branch takes the default branch before the main checkout's. On the base itself,
     /// its copy on `remote`.
     ///

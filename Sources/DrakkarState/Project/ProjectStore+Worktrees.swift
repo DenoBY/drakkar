@@ -419,12 +419,13 @@ extension ProjectStore {
         app?.link(of: copy)?.member(at: copy.path)?.base
     }
 
-    /// The branch a copy is measured against by default: the parent branch a child workspace merges
-    /// into (``mergeTarget(of:)``), else its link's base, else the main checkout's.
+    /// The branch a copy is measured against by default: the branch a workspace merges into
+    /// (``mergeTarget(of:)``) when it is not the main checkout's, else its link's base, else the main
+    /// checkout's.
     package func defaultBase(of copy: WorkspaceModel) -> String {
         if copy.isWorkspace {
             let target = mergeTarget(of: copy)
-            if target.isParent { return target.branch }
+            if !target.isMainCheckout { return target.branch }
         }
         return linkedBase(of: copy) ?? main.branch ?? "HEAD"
     }

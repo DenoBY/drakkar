@@ -62,7 +62,7 @@ final class GroupMergeDialog {
         let box = GroupRows.box(facts.projects) { project in
             [
                 GroupRows.mono(ReviewNaming.plural(project.commits.count, "commit", "commits")),
-                GroupRows.mono(Self.route(of: project), stretches: true),
+                GroupRows.mono("\(project.branch) → \(project.into.branch)", stretches: true),
             ]
         }
         let note =
@@ -92,22 +92,6 @@ final class GroupMergeDialog {
         view.onDefault = { [weak self] in self?.merge() }
         view.onCancel = { store.closeDialog() }
         view.requiresCommandForDefault = true
-    }
-
-    /// `feature/login → main`, and `· made from develop` when the project's worktree came from another
-    /// branch than the one it merges into.
-    static func route(of project: GroupFinishProject) -> String {
-        route(project.branch, into: project.into.isParent ? nil : project.into.branch, from: project.place.base)
-            ?? "\(project.branch) → \(project.into.branch)"
-    }
-
-    /// `feature/login → main · made from develop`; `nil` for a parent workspace's worktree, which has no
-    /// base of its own to name.
-    static func route(_ branch: String, into target: String?, from base: String?) -> String? {
-        guard let target else { return nil }
-        let route = "\(branch) → \(target)"
-        guard let base, base != target else { return route }
-        return "\(route) · made from \(base)"
     }
 
     /// All or nothing, what happens to the targets' own changes, and the projects left out.

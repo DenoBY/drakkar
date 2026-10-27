@@ -238,6 +238,29 @@ package protocol GitClient: Sendable {
         in repository: URL
     ) async throws -> MergeOutcome
 
+    /// Merges `branch` into the local branch `target`, checked out nowhere, without a working copy.
+    ///
+    /// git's trial merge writes the merged tree (`merge-tree --write-tree`), `commit-tree` makes the merge
+    /// commit on `tip` and the branch, or the squash commit on `tip` alone, and `update-ref` moves `target`
+    /// only from `tip`. Conflicts change nothing, as with ``merge(_:named:strategy:uncommitted:in:)``.
+    ///
+    /// - Parameters:
+    ///   - branch: What goes in: a branch, named in git's default merge message, or the tip a dialog showed.
+    ///   - target: The branch merged into, a short name.
+    ///   - tip: The commit of `target` the merge was checked against.
+    ///   - strategy: Merge commit or squash; a rebase needs `target` checked out.
+    ///   - repository: Any worktree of the repository.
+    /// - Returns: `merged` with the new commit of `target`, or the paths the merge would conflict on.
+    /// - Throws: `GitError.checkedOutElsewhere` when a worktree has `target` checked out,
+    ///   `GitError.rebaseNeedsCheckout` for a rebase, git's error when `target` moved off `tip`.
+    func mergeWithoutCheckout(
+        _ branch: String,
+        into target: String,
+        at tip: String,
+        strategy: MergeStrategy,
+        in repository: URL
+    ) async throws -> MergeOutcome
+
     /// Puts back the uncommitted changes a merge set aside in the stash under `stash`.
     /// - Returns: `restored`, or `keptInStash` when they clash with the files now or are no longer
     ///   `stash@{0}`.

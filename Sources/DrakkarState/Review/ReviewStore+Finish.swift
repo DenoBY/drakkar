@@ -102,8 +102,8 @@ extension ReviewStore {
 
     /// Where Merge of `workspace` goes.
     ///
-    /// It is its parent workspace's branch while that workspace is there, else the main branch. Menus
-    /// title Merge with its ``MergeTarget/name``.
+    /// It is its parent workspace's branch while that workspace is there, else the branch it was made from
+    /// (``ProjectStore/mergeTarget(of:)``). Menus title Merge with its ``MergeTarget/name``.
     package func mergeTarget(of workspace: WorkspaceModel) -> MergeTarget {
         project?.mergeTarget(of: workspace)
             ?? MergeTarget(branch: mainBranch, folder: workspace.path, isParent: false)
@@ -177,6 +177,8 @@ extension ReviewStore {
         guard let project else { throw CancellationError() }
         // The dialog counts unsent notes, the ones kept from the last launch too.
         await notesReady()
+        // A base checked out nowhere is merged into only once read as a local branch.
+        await project.readLocalBranches()
         let into = project.mergeTarget(of: workspace)
         let base = into.branch
         let facts = try await copyFacts(of: workspace, base: base)
@@ -211,9 +213,11 @@ extension ReviewStore {
         )
     }
 
-    /// Uncommitted files of the folder a merge goes into, the worktrees nested in it left out.
+    /// Uncommitted files of the folder a merge goes into, the worktrees nested in it left out; none for a
+    /// merge without a folder.
     func uncommittedCount(in target: MergeTarget) async throws -> Int {
         guard let project else { throw CancellationError() }
+        guard target.checkout == .inFolder else { return 0 }
         guard target.isParent else { return project.uncommittedCount }
         let nested = project.inventory.map { project.nested(in: $0, of: target.folder) } ?? []
         return try await project.services.git.status(in: target.folder).excluding(nested: nested).changes.count
@@ -242,10 +246,15 @@ extension ReviewStore {
         }
     }
 
-    /// A parent workspace refuses the merge while a merge or rebase stopped halfway in it, as its last count
-    /// read it, and while it holds uncommitted changes: its agent may be writing there, so they are not put
-    /// aside as the main checkout's are.
+    /// Returns why the merge into `target` does not run, `nil` when it does.
+    ///
+    /// A base checked out in another folder refuses it. A parent workspace refuses it while a merge or
+    /// rebase stopped halfway in it, as its last count read it, and while it holds uncommitted changes: its
+    /// agent may be writing there, so they are not put aside as the main checkout's are.
     func refusal(into target: MergeTarget, uncommitted: Int) -> MergeRefusal? {
+        if case .elsewhere(let place) = target.checkout {
+            return .checkedOutElsewhere(branch: target.branch, place: place)
+        }
         guard target.isParent else { return nil }
         if let parent = project?.workspace(at: target.folder), let stopped = parent.stoppedOperation {
             return .parentStopped(parent: parent.name, isMerge: stopped.isMerge)
@@ -254,7 +263,7 @@ extension ReviewStore {
     }
 
     /// Merges the workspace of the open Merge dialog into its target: the parent workspace's branch, in
-    /// the parent's folder, or the main branch.
+    /// the parent's folder, or the branch it was made from, in the main checkout or without a folder.
     ///
     /// Git checks for conflicts first; on a conflict nothing changes and the conflict dialog opens.
     /// A parent with uncommitted changes refuses the merge, read again right before it.
@@ -338,13 +347,7 @@ extension ReviewStore {
         }
         let outcome: MergeOutcome
         do {
-            outcome = try await project.services.git.merge(
-                mergedRevision(way, facts: facts),
-                named: facts.branch,
-                strategy: strategy(way, facts: facts),
-                uncommitted: facts.into.isParent ? .leftInPlace : .stashed,
-                in: facts.into.folder
-            )
+            outcome = try await runGit(facts, way: way)
         } catch {
             dismiss(asker)
             let detail = ProjectStore.message(of: error)
@@ -357,6 +360,7 @@ extension ReviewStore {
             let files = await conflictFiles(
                 paths,
                 branch: facts.branch,
+                into: facts.into.revision,
                 counted: !withUncommitted,
                 in: facts.into.folder
             )
@@ -377,6 +381,35 @@ extension ReviewStore {
                 await finishMerged(facts, way: way, deleteAfter: deleteAfter, uncommitted: uncommitted, asker: asker)
             )
         }
+    }
+
+    /// Asks git to merge as `facts` and `way` say: in the target's folder, or without one when it is checked
+    /// out nowhere, from the commit it is on right now.
+    private func runGit(_ facts: MergeFacts, way: MergeWay) async throws -> MergeOutcome {
+        guard let project else { throw CancellationError() }
+        let git = project.services.git
+        let revision = mergedRevision(way, facts: facts)
+        let strategy = strategy(way, facts: facts)
+        let into = facts.into
+        guard into.checkout == .nowhere else {
+            return try await git.merge(
+                revision,
+                named: facts.branch,
+                strategy: strategy,
+                uncommitted: into.isParent ? .leftInPlace : .stashed,
+                in: into.folder
+            )
+        }
+        guard let tip = try await git.revision(into.revision, in: into.folder) else {
+            throw GitError.commandFailed(command: "rev-parse", status: 1, message: "\(into.branch) is gone")
+        }
+        return try await git.mergeWithoutCheckout(
+            revision,
+            into: into.branch,
+            at: tip,
+            strategy: strategy,
+            in: into.folder
+        )
     }
 
     /// What "Can't merge cleanly" shows for a merge of `facts` that stops on `files`, with what Resolve myself
@@ -413,6 +446,13 @@ extension ReviewStore {
         asker: MergeAsker,
         pending: Set<String>
     ) async -> MergeEnd? {
+        // The dialog offers neither; an agent's merge refuses them on its own.
+        let refusal = facts.into.checkout == .inFolder ? nil : refusal(into: facts.into, uncommitted: 0)?.reason
+        if let reason = refusal ?? (way == .rebase ? facts.into.rebaseRefusal : nil) {
+            dismiss(asker)
+            notice = .failure(title: "Nothing merged", detail: reason)
+            return .stopped(reason)
+        }
         if let stopped = await isAsShown(facts, asker: asker) { return stopped }
         if facts.into.isParent, let stopped = await parentIsClean(facts, asker: asker) { return stopped }
         if let stopped = await addsNoAgentLink(facts, way: way, asker: asker) { return stopped }
@@ -453,12 +493,14 @@ extension ReviewStore {
         guard isStillAsked(asker), isCurrent(facts.workspace) else { return .stopped(nil) }
         guard !agentFiles.isEmpty else { return nil }
         var code: [ConflictFile] = []
-        if let check = try? await project.services.git.checkMerge(facts.branch, into: "HEAD", in: facts.into.folder),
+        let git = project.services.git
+        if let check = try? await git.checkMerge(facts.branch, into: facts.into.revision, in: facts.into.folder),
             !check.isClean
         {
             code = await conflictFiles(
                 check.conflictedPaths,
                 branch: facts.branch,
+                into: facts.into.revision,
                 counted: true,
                 in: facts.into.folder
             )
@@ -605,7 +647,9 @@ extension ReviewStore {
         let targetBranch: String?
         do {
             workspace = try await git.status(in: facts.workspace.path)
-            targetBranch = facts.into.isParent ? facts.into.branch : try await git.status(in: facts.into.folder).branch
+            // A branch checked out nowhere has no folder to switch: the merge itself moves it only from its tip.
+            targetBranch =
+                facts.into.isMainCheckout ? try await git.status(in: facts.into.folder).branch : facts.into.branch
         } catch {
             let detail = ProjectStore.message(of: error)
             notice = .failure(title: "Nothing merged", detail: detail)
@@ -764,10 +808,11 @@ extension ReviewStore {
     ///
     /// After a merge commit or a rebase into main the branch is in main, so it goes with `branch -d`. A
     /// squash leaves the branch unmerged in git's eyes: it goes with `branch -D`, and only at the tip that
-    /// was squashed. A branch merged into a parent workspace is in the parent's branch, not in main, which
-    /// `branch -d` checks in the main checkout: it goes like a squashed one, only at the tip found in the
-    /// parent's branch. The branch follows Settings › Delete its branch when it is merged. Agents' copies
-    /// inside the workspace that hold work or are busy keep it: that needs the Delete dialog. An agent's
+    /// was squashed. A branch merged into a parent workspace, or into a base the main checkout is not on, is
+    /// in that branch, not in main, which `branch -d` checks in the main checkout: it goes like a squashed
+    /// one, only at the tip found in that branch. The branch follows Settings › Delete its branch when it
+    /// is merged. Agents' copies inside the workspace that hold work or are busy keep it: that needs the
+    /// Delete dialog. An agent's
     /// merge has no dialog where the user agreed to lose anything: ``agentKeeps(_:caller:)`` keeps
     /// the workspace for what the dialog would have listed.
     ///
@@ -838,8 +883,9 @@ extension ReviewStore {
                 unmerged: way == .squash ? facts.commits.count : 0,
                 target: facts.target
             )
-            // Every commit up to this tip is in the parent's branch: nothing is lost with the branch there.
-            if facts.into.isParent, way != .squash { mergedTip = now.status.head }
+            // Every commit up to this tip is in the parent's branch or the base: nothing is lost with the branch
+            // there, though `branch -d` checks the main checkout's.
+            if !facts.into.isMainCheckout, way != .squash { mergedTip = now.status.head }
             return (changed, mergedTip)
         } catch {
             return (ProjectStore.message(of: error), mergedTip)
@@ -972,25 +1018,29 @@ extension ReviewStore {
             let git = project.services.git
             var tip = merged
             if tip == nil { tip = try await git.status(in: workspace.path).head }
-            let commit = try await git.status(in: target.folder).head
+            let commit =
+                target.checkout == .inFolder
+                ? try await git.status(in: target.folder).head
+                : try await git.revision(target.revision, in: target.folder)
             workspace.markMerged(tip: tip, commit: commit)
         } catch {
             Self.log.error("Reading the merged tip failed: \(String(describing: error), privacy: .private)")
         }
     }
 
-    /// Conflicting files with the number of conflicts in each, read from git's trial merge into the
-    /// branch checked out in `folder`.
+    /// Conflicting files with the number of conflicts in each, read from git's trial merge into `target`:
+    /// the branch checked out in `folder`, or a branch checked out nowhere.
     func conflictFiles(
         _ paths: [String],
         branch: String,
+        into target: String = "HEAD",
         counted: Bool,
         in folder: URL
     ) async -> [ConflictFile] {
         guard counted, let project else { return paths.map { ConflictFile(path: $0, conflicts: nil) } }
         let git = project.services.git
         do {
-            let check = try await git.checkMerge(branch, into: "HEAD", in: folder)
+            let check = try await git.checkMerge(branch, into: target, in: folder)
             guard let tree = check.tree else { return paths.map { ConflictFile(path: $0, conflicts: nil) } }
             var files: [ConflictFile] = []
             for path in paths {
