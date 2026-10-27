@@ -101,13 +101,6 @@ enum GitLogDetailsScenario {
             let middle = text.convert(NSPoint(x: text.bounds.midX, y: text.visibleRect.midY), to: nil)
             try s.user.scroll(at: middle, by: NSSize(width: 0, height: 1000), in: window)
         } expect: {
-            let meta = try metaLabel(of: hash, in: window, s: s)
-            try UIProbe.requireWhole(meta, "the hash, author and date")
-            try ScenarioCheckFailure.requireEqual(
-                plain(meta.stringValue),
-                "\(GitText.short(hash)) \(author) \(date.shown)",
-                "the hash, author and date"
-            )
             let branches = try branchesLine(in: window, s: s)
             try UIProbe.requireWhole(branches, "the branches line")
             let value = plain(branches.accessibilityValue() as? String ?? "")
@@ -121,6 +114,24 @@ enum GitLogDetailsScenario {
             )
         }
         await s.shot("commit-details", of: window)
+
+        // The message's part of the column is short: the two lines of the hash, author and date and the
+        // branches line under them do not fit at once.
+        try await s.step("Scroll the commit's message up a little") {
+            let meta = try metaLabel(of: hash, in: window, s: s)
+            let hidden = meta.visibleRect.minY - meta.bounds.minY
+            let text = try messageLabel(in: window, s: s)
+            let middle = text.convert(NSPoint(x: text.bounds.midX, y: text.visibleRect.midY), to: nil)
+            try s.user.scroll(at: middle, by: NSSize(width: 0, height: -(hidden.rounded(.up) + 4)), in: window)
+        } expect: {
+            let meta = try metaLabel(of: hash, in: window, s: s)
+            try UIProbe.requireWhole(meta, "the hash, author and date")
+            try ScenarioCheckFailure.requireEqual(
+                plain(meta.stringValue),
+                "\(GitText.short(hash)) \(author) \(date.shown)",
+                "the hash, author and date"
+            )
+        }
     }
 
     /// The commit's message as `git commit -F` takes it.
