@@ -1,0 +1,175 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+import Testing
+
+@testable import DrakkarState
+
+@MainActor
+@Suite("Rows and New workspace form of a folder of several repositories", .serialized)
+struct GroupRowsTests {
+    /// `ivroshe` without git holding `api`, `web`, `infra` and `docs` and a file of its own, opened.
+    private func plainRoot() async throws -> (disk: DiskWorkspaces, root: ProjectStore) {
+        let disk = try await DiskWorkspaces(
+            repositories: ["ivroshe/api", "ivroshe/web", "ivroshe/infra", "ivroshe/docs"]
+        )
+        try disk.write("compose.yml", "services: {}\n", in: disk.repo("ivroshe"))
+        let root = await disk.open(disk.repo("ivroshe"))
+        return (disk, root)
+    }
+
+    private func request(_ disk: DiskWorkspaces, _ names: [String]) -> NewWorkspaceRequest {
+        NewWorkspaceRequest(
+            branchType: "feature",
+            branchName: "refunds",
+            agent: .shell,
+            projects: names.map { GroupProject(projectRoot: disk.repo("ivroshe/\($0)")) }
+        )
+    }
+
+    @Test("A row shows two projects and counts the rest")
+    func labels() {
+        #expect(GroupRowProjects(["api"]) == GroupRowProjects(["api"]))
+        #expect(GroupRowProjects(["api"]).shown == ["api"])
+        #expect(GroupRowProjects(["api"]).more == 0)
+        let three = GroupRowProjects(["api", "web", "docs"])
+        #expect(three.shown == ["api", "web"])
+        #expect(three.more == 1)
+    }
+
+    @Test("The root's row counts its projects and says when any has uncommitted changes")
+    func rootRow() async throws {
+        let (disk, root) = try await plainRoot()
+        #expect(root.multiRepoRootRow?.note == "4 projects")
+        try disk.write("shared.txt", "one\ntwo\n", in: disk.repo("ivroshe/web"))
+        let web = try #require(root.members.first { $0.project.name == "web" })
+        await web.refreshGit()
+        let row = try #require(root.multiRepoRootRow)
+        #expect(row.note == "4 projects · uncommitted")
+        #expect(row.additions + row.deletions > 0)
+        let api = try #require(root.members.first { $0.project.name == "api" })
+        #expect(api.multiRepoRootRow == nil)
+    }
+
+    @Test("A workspace's row names its projects; Add project offers the others from their main branch")
+    func groupRowAndAddable() async throws {
+        let (disk, root) = try await plainRoot()
+        await root.newWorkspace(request(disk, ["api", "web", "docs"]))
+        let model = try #require(root.workspaces.first { $0.groupID != nil })
+        let row = try #require(root.groupRow(of: model))
+        // In the folder's order.
+        #expect(row.projects.shown == ["api", "docs"])
+        #expect(row.projects.more == 1)
+        let addable = root.addableProjects(to: model)
+        #expect(addable.map(\.name) == ["infra"])
+        #expect(addable.first?.base == "main")
+
+        await root.addProjectFromMenu(disk.repo("ivroshe/infra"), to: model)
+        guard case .done(let title, let detail) = root.notice else {
+            Issue.record("expected a notice, got \(String(describing: root.notice))")
+            return
+        }
+        #expect(title == "Added infra to \(model.name)")
+        #expect(detail == "worktree on feature/refunds from main · no setup")
+        #expect(root.addableProjects(to: model).isEmpty)
+        #expect(root.groupRow(of: model)?.projects.more == 2)
+
+        // A second Add of the same project tells why nothing happened.
+        await root.addProjectFromMenu(disk.repo("ivroshe/infra"), to: model)
+        guard case .failure(let failed, _) = root.notice else {
+            Issue.record("expected a failure notice")
+            return
+        }
+        #expect(failed == "infra not added to \(model.name)")
+    }
+
+    @Test("The form checks nothing at first, then lists the checked projects' worktrees and the links to the root")
+    func form() async throws {
+        let (disk, root) = try await plainRoot()
+        var form = try #require(await root.groupWorkspaceForm())
+        #expect(form.projects.map(\.name) == ["api", "docs", "infra", "web"])
+        #expect(form.rootFiles == ["compose.yml"])
+        #expect(!form.canCreate)
+        #expect(form.countNote == "0 of 4 · the agent edits only checked ones")
+        #expect(form.setupNote == "no setup")
+
+        form.toggle("api")
+        form.toggle("web")
+        form.setBase("develop", of: "web")
+        #expect(form.canCreate)
+        #expect(form.countNote == "2 of 4 · the agent edits only checked ones")
+        #expect(form.leftOut.map(\.name) == ["docs", "infra"])
+        #expect(
+            form.preview(branch: "feature/refunds") == [
+                GroupFolderLine(kind: .worktree, name: "api/", note: "worktree · feature/refunds from main"),
+                GroupFolderLine(kind: .worktree, name: "web/", note: "worktree · feature/refunds from develop"),
+                GroupFolderLine(kind: .link, name: "compose.yml", note: "→ ivroshe/compose.yml"),
+            ]
+        )
+        #expect(form.requestProjects.map(\.base) == ["main", "develop"])
+        #expect(form.folder(named: "ws-1")?.lastPathComponent == "ws-1")
+
+        form.toggle("api")
+        form.toggle("web")
+        #expect(!form.canCreate)
+        // The folders live as long as the fixture.
+        withExtendedLifetime(disk) {}
+    }
+
+    @Test("The form says which checked projects leave uncommitted changes behind and which run a setup")
+    func formNotes() throws {
+        var form = GroupWorkspaceForm(
+            root: "ivroshe",
+            projects: [
+                GroupFormProject(
+                    name: "api",
+                    path: URL(filePath: "/r/api"),
+                    isRoot: false,
+                    branch: "main",
+                    hasSetup: true
+                ),
+                GroupFormProject(
+                    name: "web",
+                    path: URL(filePath: "/r/web"),
+                    isRoot: false,
+                    branch: "main",
+                    uncommitted: 3
+                ),
+            ]
+        )
+        form.toggle("api")
+        #expect(form.uncommittedNote == nil)
+        #expect(form.setupNote == "setup in api")
+        form.toggle("web")
+        #expect(form.uncommittedNote == "web has 3")
+    }
+
+    @Test("A root that is a repository is always checked; it alone cannot make a workspace")
+    func repositoryRootInForm() {
+        var form = GroupWorkspaceForm(
+            root: "shop",
+            projects: [
+                GroupFormProject(name: "shop", path: URL(filePath: "/r/shop"), isRoot: true, branch: "main"),
+                GroupFormProject(name: "web", path: URL(filePath: "/r/shop/web"), isRoot: false, branch: "main"),
+            ]
+        )
+        #expect(form.isChecked(form.projects[0]))
+        #expect(!form.canCreate)
+        form.toggle("shop")
+        #expect(form.isChecked(form.projects[0]))
+        form.toggle("web")
+        #expect(form.canCreate)
+        #expect(form.preview(branch: "ws-1").map(\.name) == ["./", "web/"])
+    }
+
+    @Test("The branch must be free in every checked project")
+    func branchProblem() async throws {
+        let (disk, root) = try await plainRoot()
+        try await disk.git("branch", "feature/refunds", in: disk.repo("ivroshe/web"))
+        let roots = [disk.repo("ivroshe/api"), disk.repo("ivroshe/web")]
+        let problem = await root.groupBranchNameProblem(type: "feature", name: "refunds", in: roots)
+        #expect(problem == .takenIn(branch: "feature/refunds", repository: "web"))
+        #expect(await root.groupBranchNameProblem(type: "feature", name: "refunds", in: [roots[0]]) == nil)
+        #expect(await root.freeBranchName(type: "feature", name: "refunds", in: roots) == "refunds-2")
+    }
+}

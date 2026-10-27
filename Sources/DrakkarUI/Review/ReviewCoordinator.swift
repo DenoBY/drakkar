@@ -61,7 +61,21 @@ package final class ReviewCoordinator {
         }
         hooks.deleteWorkspace = { [weak self] project, workspace in
             guard let store = self?.store(for: project) else { return }
+            if project.workspaceGroup(of: workspace) != nil {
+                Self.beginGroupDelete(workspace, store: store, in: Self.window(of: project))
+                return
+            }
             Task { await store.beginDelete(workspace) }
+        }
+    }
+
+    /// Opens Delete of a workspace of several repositories once its projects are read: one dialog for all.
+    private static func beginGroupDelete(_ workspace: WorkspaceModel, store: ReviewStore, in window: NSWindow?) {
+        Task { [weak window] in
+            let facts = await store.freshGroupDeleteFacts(of: workspace)
+            // Re-check after await: the window may have closed meanwhile.
+            guard let facts, let window else { return }
+            GroupDeleteDialog(facts, store: store).show(in: window)
         }
     }
 

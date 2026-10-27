@@ -174,31 +174,47 @@ package enum RootFileLinks {
     /// - Returns: The names that could not be linked, with why.
     @discardableResult
     package static func link(root: URL, into folder: URL, leaving: [URL]) -> [FailedCopy] {
-        let files = FileManager.default
         let names: [String]
         do {
-            names = try files.contentsOfDirectory(atPath: root.path(percentEncoded: false))
+            names = try linkedNames(root: root, leaving: leaving)
         } catch {
             return [FailedCopy(path: root.path(percentEncoded: false), reason: error.localizedDescription)]
         }
-        let left = leaving.map(WorktreeGroupPath.key)
         var failures: [FailedCopy] = []
-        for name in names.sorted() where !ownNames.contains(name) {
+        for name in names {
             let source = root.appending(path: name)
-            let sourceKey = WorktreeGroupPath.key(source)
-            // A project, the location or a folder holding it: never reached through a link.
-            guard !left.contains(where: { $0 == sourceKey || $0.hasPrefix(sourceKey) }) else { continue }
             let target = folder.appending(path: name).path(percentEncoded: false)
             // lstat: a dangling link is still there.
             var info = stat()
             guard lstat(target, &info) != 0 else { continue }
             do {
-                try files.createSymbolicLink(atPath: target, withDestinationPath: source.path(percentEncoded: false))
+                try FileManager.default.createSymbolicLink(
+                    atPath: target,
+                    withDestinationPath: source.path(percentEncoded: false)
+                )
             } catch {
                 failures.append(FailedCopy(path: name, reason: error.localizedDescription))
             }
         }
         return failures
+    }
+
+    /// Returns the names of the entries of `root` a workspace's folder links to, sorted.
+    ///
+    /// - Parameters:
+    ///   - root: The folder of several repositories.
+    ///   - leaving: Folders never linked: every project of the root and the workspace location.
+    /// - Returns: The names, without git's folder, the agents' files and Drakkar's folder.
+    /// - Throws: The error of reading `root`.
+    package static func linkedNames(root: URL, leaving: [URL]) throws -> [String] {
+        let names = try FileManager.default.contentsOfDirectory(atPath: root.path(percentEncoded: false))
+        let left = leaving.map(WorktreeGroupPath.key)
+        return names.sorted().filter { name in
+            guard !ownNames.contains(name) else { return false }
+            let sourceKey = WorktreeGroupPath.key(root.appending(path: name))
+            // A project, the location or a folder holding it: never reached through a link.
+            return !left.contains { $0 == sourceKey || $0.hasPrefix(sourceKey) }
+        }
     }
 
     /// Removes the links ``link(root:into:leaving:)`` made in `folder`, and nothing else.

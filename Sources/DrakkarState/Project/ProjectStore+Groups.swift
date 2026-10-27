@@ -238,7 +238,7 @@ extension ProjectStore {
 
     /// The projects a request takes, each once and in the root's order; the root's own first when the root
     /// is a repository, whether named or not.
-    private func chosenProjects(of request: NewWorkspaceRequest) -> [(project: RootProject, choice: GroupProject)] {
+    func chosenProjects(of request: NewWorkspaceRequest) -> [(project: RootProject, choice: GroupProject)] {
         let named = Dictionary(
             request.projects.map { (PathKey.normalized($0.projectRoot), $0) },
             uniquingKeysWith: { first, _ in first }
@@ -251,7 +251,7 @@ extension ProjectStore {
     }
 
     /// What the service needs to create the workspace of `request`.
-    private func groupOptions(
+    func groupOptions(
         for request: NewWorkspaceRequest,
         chosen: [(project: RootProject, choice: GroupProject)]
     ) async throws -> GroupWorkspaceOptions {
@@ -295,7 +295,7 @@ extension ProjectStore {
     }
 
     /// What is wrong with `branch` in the projects at `roots`, `nil` when every one can take it.
-    private func groupBranchProblem(_ branch: String, in roots: [URL]) async -> BranchNameProblem? {
+    func groupBranchProblem(_ branch: String, in roots: [URL]) async -> BranchNameProblem? {
         for root in roots {
             switch BranchNameProblem.check(branch, existing: await takenBranches(in: root)) {
             case .taken: return .takenIn(branch: branch, repository: root.standardizedFileURL.lastPathComponent)
@@ -416,6 +416,8 @@ extension ProjectStore {
     /// worktree at `<folder>/<project>` on the workspace's branch, made from the project's main branch,
     /// with the workspace's ports, then the project's copy and setup.
     ///
+    /// A notice says where the worktree came from, or what its setup did wrong.
+    ///
     /// - Parameters:
     ///   - root: Root of the project: a repository on the folder's first level not in the workspace.
     ///   - workspace: The workspace's row.
@@ -468,10 +470,19 @@ extension ProjectStore {
         if let run = created.setupRun {
             services.workspaceRuns.record(run, as: .setup, in: PathKey.normalized(created.workspace.path))
         }
+        let member = members.first { PathKey.normalized($0.project.root) == key }
         if let problem = Self.setupProblem(of: created) {
             notice = .failure(title: "Added \(project.name) to \(workspace.name) with problems", detail: problem)
+        } else {
+            notice = addedProjectNotice(
+                project.name,
+                to: workspace,
+                branch: group.branch,
+                base: options.base,
+                setup: member?.workspaceSettings().setup
+            )
         }
-        members.first { PathKey.normalized($0.project.root) == key }?.scheduleRefresh()
+        member?.scheduleRefresh()
         return .success(workspace)
     }
 }

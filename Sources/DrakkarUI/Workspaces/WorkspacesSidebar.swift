@@ -20,6 +20,8 @@ enum WorkspacesSidebarMetrics {
     static let noGitPadding = Scale.length(12)
     static let noGitGap = Scale.length(10)
     static let buttonHeight = Scale.length(28)
+    /// Add project › of a workspace row: `width: 260px`.
+    static let addProjectMenuWidth = Scale.length(260)
 }
 
 /// The sidebar of the Workspaces mode: YOUR BRANCH (or YOUR FOLDER) with its tabs, WORKSPACES,
@@ -77,22 +79,26 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         self.hooks = hooks
         var openOptions: (() -> Void)?
         var showMenu: ((ChromeButton) -> Void)?
+        var create: ((AgentKind) -> Void)?
         newWorkspace = SplitChromeButton(
             "New workspace",
-            onMain: { Task { @MainActor [weak project] in await project?.newWorkspace(agent: .claude) } },
+            onMain: { create?(.claude) },
             onMore: { showMenu?($0) }
         )
         super.init(frame: .zero)
         newWorkspace.more.toolTip = "Shell or options"
         openOptions = { [weak self] in self?.onNewWorkspaceWithOptions?(nil) }
-        showMenu = { [weak self] button in self?.showNewWorkspaceMenu(from: button, openOptions: openOptions) }
+        create = { [weak self] agent in self?.createWorkspace(agent: agent) }
+        showMenu = { [weak self] button in
+            self?.showNewWorkspaceMenu(from: button, openOptions: openOptions, create: create)
+        }
         mainRow.onOpen = { [weak self, weak project] in
             guard let self, let project else { return }
             self.clickRow(project.main, project: project)
         }
         mainRow.onReview = { [weak self, weak project] in
             guard let self, let project else { return }
-            self.hooks.review?(project, project.main)
+            self.reviewMain(of: project)
         }
         mainRow.onMenu = { [weak self] point in self?.showMainMenu(at: point) }
         mainRow.setAccessibilityIdentifier(Self.mainRowIdentifier)
@@ -131,26 +137,14 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             renameRow = nil
         }
 
-        ownTitle.text = isGit ? "YOUR BRANCH" : "YOUR FOLDER"
-        newWorkspace.main.toolTip = "Claude in a new workspace from \(project.mainName)"
+        let rootRow = project.multiRepoRootRow
+        ownTitle.text = isGit && rootRow == nil ? "YOUR BRANCH" : "YOUR FOLDER"
+        newWorkspace.main.toolTip =
+            rootRow == nil
+            ? "Claude in a new workspace from \(project.mainName)" : "Choose the projects of a new workspace"
         order.append(Slot(ownTitle, WorkspacesSidebarMetrics.labelHeight, 0))
-        let mainStatus = project.mainStatus
         let mainTabs = project.mainTabs
-        // Lit like a workspace row while its tab is the active one; with several tabs their rows are.
-        let isMainCurrent = mainTabs.count == 1 && activeTab === mainTabs.first
-        mainRow.show(
-            WorkspaceRowContent(
-                name: project.mainName,
-                note: project.mainNote,
-                status: mainTabs.isEmpty ? .idle : mainStatus.dotStyle,
-                noteColor: mainStatus == .needsYou
-                    ? Theme.Color.statusWaiting : (isMainCurrent ? Theme.Color.textBody : Theme.Color.textMuted),
-                isCurrent: isMainCurrent,
-                diff: isGit && (project.main.additions != 0 || project.main.deletions != 0)
-                    ? (project.main.additions, project.main.deletions) : nil,
-                context: project.mainContextMeter
-            )
-        )
+        mainRow.show(Self.mainContent(of: project, activeTab: activeTab, rootRow: rootRow))
         mainRow.showUnseen(project.unseenEvent(ofRow: project.main))
         order.append(Slot(mainRow, mainRow.height, 0))
 
@@ -195,6 +189,38 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         if let handed = project.app?.takeRowClick(in: project) {
             clickRow(handed, project: project)
         }
+    }
+
+    /// The row of the main checkout: its branch, or in a folder of several repositories the folder's name,
+    /// how many projects it holds and every project's changes.
+    private static func mainContent(
+        of project: ProjectStore,
+        activeTab: TabModel?,
+        rootRow: MultiRepoRootRow?
+    ) -> WorkspaceRowContent {
+        let mainStatus = project.mainStatus
+        let mainTabs = project.mainTabs
+        // Lit like a workspace row while its tab is the active one; with several tabs their rows are.
+        let isMainCurrent = mainTabs.count == 1 && activeTab === mainTabs.first
+        let main = project.main
+        var content = WorkspaceRowContent(
+            name: project.mainName,
+            note: project.mainNote,
+            status: mainTabs.isEmpty ? .idle : mainStatus.dotStyle,
+            noteColor: mainStatus == .needsYou
+                ? Theme.Color.statusWaiting : (isMainCurrent ? Theme.Color.textBody : Theme.Color.textMuted),
+            isCurrent: isMainCurrent,
+            diff: project.repository.isGit && (main.additions != 0 || main.deletions != 0)
+                ? (main.additions, main.deletions) : nil,
+            context: project.mainContextMeter
+        )
+        if let rootRow {
+            content.name = project.project.name
+            content.note = rootRow.note
+            content.diff =
+                rootRow.additions != 0 || rootRow.deletions != 0 ? (rootRow.additions, rootRow.deletions) : nil
+        }
+        return content
     }
 
     private func renderWorkspaces(
@@ -460,6 +486,11 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             hint: nil
         )
         content.context = project.contextMeter(for: workspace)
+        // A workspace of several repositories: its projects after the note, every project's lines.
+        if let group = project.groupRow(of: workspace) {
+            content.projects = group.projects
+            if !workspace.isMerged { content.diff = (group.additions, group.deletions) }
+        }
         if project.isPreparing(workspace) {
             // creating… and setting up: a grey ring and no counts yet.
             content.status = .idle
@@ -685,15 +716,26 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
 
     // MARK: - Menus
 
-    private func showNewWorkspaceMenu(from button: ChromeButton, openOptions: (() -> Void)?) {
+    /// "+ New workspace" and its Claude and Shell: a workspace from the main branch, or in a folder of several
+    /// repositories the form, where its projects are checked.
+    private func createWorkspace(agent: AgentKind) {
+        guard let project else { return }
+        guard !project.repository.isMultiRepo else {
+            onNewWorkspaceWithOptions?(NewWorkspaceRequest(agent: agent))
+            return
+        }
+        Task { @MainActor [weak project] in await project?.newWorkspace(agent: agent) }
+    }
+
+    private func showNewWorkspaceMenu(
+        from button: ChromeButton,
+        openOptions: (() -> Void)?,
+        create: ((AgentKind) -> Void)?
+    ) {
         guard let window, let project else { return }
-        var claude = MenuItem("Claude", glyph: "✻", key: "⌘N") {
-            Task { @MainActor [weak project] in await project?.newWorkspace(agent: .claude) }
-        }
+        var claude = MenuItem("Claude", glyph: "✻", key: "⌘N") { create?(.claude) }
         claude.iconColor = Theme.Color.accent
-        var shell = MenuItem("Shell", glyph: "❯") {
-            Task { @MainActor [weak project] in await project?.newWorkspace(agent: .shell) }
-        }
+        var shell = MenuItem("Shell", glyph: "❯") { create?(.shell) }
         shell.iconColor = Theme.Color.textMuted
         let options = MenuItem("With options…", key: "⇧⌘N") {
             openOptions?()
@@ -712,6 +754,16 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         menu.show(in: window, anchor: anchor, placement: .belowLeading) { [weak button] in button?.isOn = false }
     }
 
+    /// Review of the main checkout; a folder of several repositories that is no repository itself has no
+    /// checkout of its own, so the Review mode shows its projects.
+    private func reviewMain(of project: ProjectStore) {
+        guard project.repository.isGit else {
+            project.show(.review)
+            return
+        }
+        hooks.review?(project, project.main)
+    }
+
     private func showMainMenu(at point: NSPoint) {
         guard let window, let project else { return }
         var items: [MenuEntry] = [
@@ -721,6 +773,16 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                 }
             )
         ]
+        if project.repository.isMultiRepo, !project.repository.isGit {
+            items.append(
+                .item(
+                    MenuItem("Review", icon: .review) { [weak self, weak project] in
+                        guard let project else { return }
+                        self?.reviewMain(of: project)
+                    }
+                )
+            )
+        }
         if project.repository.isGit {
             let hooks = self.hooks
             let review = MenuItem("Review", icon: .review) { [weak project] in
@@ -799,6 +861,15 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                 ]
             } ?? []
         let fullSetup = Self.fullSetupItems(for: path, in: project)
+        let group = project.groupRow(of: workspace)
+        // Merge and PR take the projects with commits; before any, every project of the workspace.
+        let projectCount = group.map {
+            $0.withCommits > 0 ? $0.withCommits : $0.projects.shown.count + $0.projects.more
+        }
+        let isSeveral = (projectCount ?? 1) > 1
+        let mergeTitle = isSeveral ? "Merge \(projectCount ?? 0) projects…" : "Merge into \(mergeInto)…"
+        let pullRequestTitle = isSeveral ? "Push and create \(projectCount ?? 0) PRs…" : "Push and create PR…"
+        let addProject: [MenuEntry] = group == nil ? [] : [.divider, .item(addProjectItem(to: workspace, in: project))]
         let entries: [MenuEntry] =
             stopSetup + [
                 .item(
@@ -816,7 +887,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             ] + fullSetup + [
                 .item(
                     Self.finishItem(
-                        MenuItem("Merge into \(mergeInto)…", icon: .merge) { [weak project, weak workspace] in
+                        MenuItem(mergeTitle, icon: .merge) { [weak project, weak workspace] in
                             guard let project, let workspace else { return }
                             hooks.merge?(project, workspace)
                         },
@@ -834,13 +905,14 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                 ),
                 .item(
                     Self.finishItem(
-                        MenuItem("Push and create PR…", icon: .pullRequest) { [weak project, weak workspace] in
+                        MenuItem(pullRequestTitle, icon: .pullRequest) { [weak project, weak workspace] in
                             guard let project, let workspace else { return }
                             hooks.pullRequest?(project, workspace)
                         },
                         block: workspace.pushBlock
                     )
                 ),
+            ] + addProject + [
                 .item(
                     MenuItem(
                         "Rename…",
@@ -850,7 +922,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                         guard let workspace else { return }
                         project?.beginRename(.workspace(workspace.path))
                     }
-                ),
+                )
             ] + revealItems(for: workspace.path) + [
                 .divider,
                 .item(
@@ -869,6 +941,34 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         let blocked = workspace.mergeBlock != nil || workspace.pushBlock != nil || fullSetupBlocked
         let menu = PopupMenu(entries, width: Metrics.rowMenuWidth + (blocked ? 110 : 0))
         menu.show(in: window, anchor: nil, placement: .at(point))
+    }
+
+    /// Add project ›: the folder's projects the workspace lacks, each `from` the branch its worktree starts at.
+    private func addProjectItem(to workspace: WorkspaceModel, in project: ProjectStore) -> MenuItem {
+        var item = MenuItem("Add project", icon: .plus)
+        item.showsMore = true
+        item.submenu = { [weak project, weak workspace] in
+            guard let project, let workspace else {
+                return PopupMenu([], width: WorkspacesSidebarMetrics.addProjectMenuWidth)
+            }
+            let addable = project.addableProjects(to: workspace)
+            guard !addable.isEmpty else {
+                var none = MenuItem("Every project is in it")
+                none.isEnabled = false
+                return PopupMenu([.item(none)], width: WorkspacesSidebarMetrics.addProjectMenuWidth)
+            }
+            let entries: [MenuEntry] = addable.map { addable in
+                var row = MenuItem(addable.name, icon: .folder) { [weak project, weak workspace] in
+                    guard let project, let workspace else { return }
+                    Task { await project.addProjectFromMenu(addable.path, to: workspace) }
+                }
+                row.iconColor = Theme.Color.textMuted
+                row.note = "from \(addable.base)"
+                return .item(row)
+            }
+            return PopupMenu(entries, width: WorkspacesSidebarMetrics.addProjectMenuWidth)
+        }
+        return item
     }
 
     /// Reveal in Finder and Copy path; `shown` is the folder Finder opens when `path` is gone.

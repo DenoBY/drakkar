@@ -31,6 +31,12 @@ private enum RowMetrics {
     /// The × that stops a running setup, in place of the chip: 22 square, a 12-point icon.
     static let stopButton: CGFloat = 22
     static let stopIcon: CGFloat = 12
+    /// A project's label after the note of a workspace of several repositories: `height: 16px; padding: 0 5px`,
+    /// 4 apart, 8 after the note.
+    static let projectLabelHeight = Scale.length(16)
+    static let projectLabelPadding = Scale.length(5)
+    static let projectLabelGap = Scale.length(4)
+    static let projectLabelsGap = Scale.length(8)
 }
 
 /// The grid of the rows under a workspace or main: tabs, `⑂ N agent worktrees` and copies.
@@ -101,6 +107,8 @@ struct WorkspaceRowContent: Equatable {
     var context: ContextMeter?
     /// The first line of the setup a × on the right stops while it runs; `nil` hides the ×.
     var runningSetup: String?
+    /// The labels of a workspace of several repositories after the note: `api  web  +1`.
+    var projects: GroupRowProjects?
 
     /// How far in the rows under a workspace at `depth` sit: as far as its own dot.
     static func indent(ofDepth depth: Int) -> CGFloat {
@@ -117,6 +125,7 @@ struct WorkspaceRowContent: Equatable {
             && lhs.diff?.deletions == rhs.diff?.deletions && lhs.hint == rhs.hint && lhs.ringColor == rhs.ringColor
             && lhs.isLocked == rhs.isLocked && lhs.link == rhs.link && lhs.depth == rhs.depth
             && lhs.elsewhere == rhs.elsewhere && lhs.context == rhs.context && lhs.runningSetup == rhs.runningSetup
+            && lhs.projects == rhs.projects
     }
 }
 
@@ -146,6 +155,9 @@ package final class WorkspaceRowView: Surface {
     private let contextMeter = ContextMeterView()
     /// Links on a line of their own under the note, in the name's column.
     private let links = RowActionsView(indent: WorktreeRowMetrics.workspaceActionIndent)
+    /// The project labels after the note and the `+N` of those not shown.
+    private var projectLabels: [ProjectLabel] = []
+    private let moreProjects = TextLabel("", style: DesignTokens.Text.monoTiny, color: Theme.Color.textMuted)
     private var content: WorkspaceRowContent?
     /// The row's menu is open under it (a click on a row without tabs): the row looks selected.
     var isMenuOpen = false {
@@ -165,7 +177,9 @@ package final class WorkspaceRowView: Surface {
         projectTag.isHidden = true
         contextMeter.isHidden = true
         links.isHidden = true
-        [dot, name, note, chip, stopSetup, lock, linkChip, projectTag, contextMeter, links].forEach(addSubview)
+        moreProjects.isHidden = true
+        [dot, name, note, chip, stopSetup, lock, linkChip, projectTag, contextMeter, links, moreProjects]
+            .forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -222,7 +236,22 @@ package final class WorkspaceRowView: Surface {
         }
         stopSetup.isHidden = content.runningSetup == nil
         stopSetup.toolTip = content.runningSetup.map { $0.isEmpty ? "Stop setup" : "Stop setup · \($0)" }
+        showProjects(content.projects)
         toolTip = content.hint
+        needsLayout = true
+    }
+
+    /// Shows the labels of `projects` after the note, none for `nil`.
+    private func showProjects(_ projects: GroupRowProjects?) {
+        let names = projects?.shown ?? []
+        if projectLabels.map(\.text) != names {
+            projectLabels.forEach { $0.removeFromSuperview() }
+            projectLabels = names.map(ProjectLabel.init)
+            projectLabels.forEach(addSubview)
+        }
+        let more = projects?.more ?? 0
+        moreProjects.stringValue = more > 0 ? "+\(more)" : ""
+        moreProjects.isHidden = more == 0
         needsLayout = true
     }
 
@@ -293,7 +322,7 @@ package final class WorkspaceRowView: Surface {
             x += width
         }
         name.frame = NSRect(x: textX, y: top, width: nameWidth, height: nameHeight)
-        note.frame = NSRect(x: textX, y: top + nameHeight, width: textWidth, height: noteHeight)
+        layoutNote(x: textX, y: top + nameHeight, width: textWidth, height: noteHeight)
         if hasLinks {
             links.depthIndent = indent
             let linksY = Dims.blockPadding + Dims.nameLine + noteHeight + Dims.linksGap
@@ -310,6 +339,33 @@ package final class WorkspaceRowView: Surface {
                 height: meterHeight
             )
         }
+    }
+
+    /// Lays out the note's line: the note, then the project labels and `+N` while they fit.
+    private func layoutNote(x: CGFloat, y: CGFloat, width: CGFloat, height: CGFloat) {
+        typealias Dims = RowMetrics
+        let hasMore = !moreProjects.stringValue.isEmpty
+        guard !projectLabels.isEmpty || hasMore else {
+            note.frame = NSRect(x: x, y: y, width: width, height: height)
+            return
+        }
+        let noteWidth = note.stringValue.isEmpty ? 0 : min(note.fittingWidth, width)
+        note.frame = NSRect(x: x, y: y, width: noteWidth, height: height)
+        var next = x + noteWidth + (noteWidth > 0 ? Dims.projectLabelsGap : 0)
+        let end = x + width
+        // Once one does not fit, neither does anything after it.
+        var fits = true
+        for label in projectLabels {
+            let labelWidth = label.fittingWidth
+            fits = fits && next + labelWidth <= end
+            label.isHidden = !fits
+            let top = y + (height - Dims.projectLabelHeight) / 2
+            label.frame = NSRect(x: next, y: top, width: labelWidth, height: Dims.projectLabelHeight)
+            next += labelWidth + Dims.projectLabelGap
+        }
+        let moreWidth = moreProjects.fittingWidth
+        moreProjects.isHidden = !hasMore || !fits || next + moreWidth > end
+        moreProjects.frame = NSRect(x: next, y: y, width: moreWidth, height: height)
     }
 
     override package func mouseUp(with event: NSEvent) {
@@ -408,6 +464,34 @@ private final class ProjectTag: Surface {
     override func layout() {
         super.layout()
         place(label, x: RowMetrics.tagPadding, height: bounds.height, width: bounds.width - RowMetrics.tagPadding * 2)
+    }
+}
+
+/// A project of a workspace of several repositories after its row's note: `api`, outlined.
+private final class ProjectLabel: Surface {
+    private let label = TextLabel("", style: DesignTokens.Text.monoTiny, color: Theme.Color.textMuted)
+
+    var text: String { label.stringValue }
+
+    init(_ text: String) {
+        label.stringValue = text
+        super.init(border: Theme.Color.borderControl, cornerRadius: DesignTokens.Radius.xs)
+        addSubview(label)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    var fittingWidth: CGFloat {
+        label.fittingWidth + RowMetrics.projectLabelPadding * 2
+    }
+
+    override func layout() {
+        super.layout()
+        let padding = RowMetrics.projectLabelPadding
+        place(label, x: padding, height: bounds.height, width: bounds.width - padding * 2)
     }
 }
 

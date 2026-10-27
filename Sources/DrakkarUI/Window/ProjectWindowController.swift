@@ -282,7 +282,10 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     }
 
     private func showNewWorkspaceDialog(for project: ProjectStore, filledWith request: NewWorkspaceRequest? = nil) {
-        // The form makes a workspace of one repository: a folder of several has none of that kind.
+        if project.repository.isMultiRepo {
+            showNewGroupWorkspaceDialog(for: project, filledWith: request)
+            return
+        }
         guard case .git = project.repository else { return }
         if case .git(hasCommits: false) = project.repository {
             Task { await project.newWorkspace(agent: .claude) }
@@ -303,6 +306,26 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
                 guard let project else { return }
                 SetupAssistant.ask(in: project)
             }
+            dialog.show(in: window)
+        }
+    }
+
+    /// The New workspace form of a folder of several repositories: its projects to check, each with a base.
+    private func showNewGroupWorkspaceDialog(for project: ProjectStore, filledWith request: NewWorkspaceRequest?) {
+        Task { [weak self] in
+            guard var form = await project.groupWorkspaceForm() else { return }
+            if let request { form.fill(from: request) }
+            let name = await project.suggestedGroupWorkspaceName(
+                for: NewWorkspaceRequest(projects: form.requestProjects)
+            )
+            // Re-check after await: the project may have closed or another one been selected meanwhile.
+            guard let self, let window = self.window, self.model.selectedProject === project else { return }
+            let dialog = NewGroupWorkspaceDialog(project: project, form: form, suggestedName: name, filledWith: request)
+            dialog.onOpenWorkspaceSettings = { [weak self, weak project] in
+                guard let self, let project else { return }
+                self.showWorkspaceSettings(for: project)
+            }
+            dialog.onEditBranchTypes = { [weak self] in self?.hooks.openSettings?("git") }
             dialog.show(in: window)
         }
     }
@@ -392,9 +415,14 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         project?.newTab(.claude)
     }
 
-    /// Creates a workspace with claude (⌘N).
+    /// Creates a workspace with claude (⌘N); in a folder of several repositories, opens the form to check
+    /// its projects.
     @objc package func newWorkspace(_ sender: Any?) {
         guard let project else { return }
+        guard !project.repository.isMultiRepo else {
+            showNewWorkspaceDialog(for: project)
+            return
+        }
         Task { await project.newWorkspace(agent: .claude) }
     }
 
@@ -626,9 +654,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     private func gitAction(_ action: Selector?, isEnabledIn repository: RepositoryState) -> Bool? {
         switch action {
         case #selector(newWorkspace(_:)), #selector(newWorkspaceWithOptions(_:)):
-            // The form makes a workspace of one repository: a folder of several has none of that kind.
-            if case .git = repository { return true }
-            return false
+            return repository.hasRepositories
         case #selector(toggleGitLog(_:)), #selector(showReview(_:)), #selector(commitChanges(_:)):
             return repository.hasRepositories
         case #selector(pushBranch(_:)), #selector(updateProject(_:)), #selector(newBranch(_:)):

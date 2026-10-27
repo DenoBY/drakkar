@@ -143,9 +143,9 @@ extension ReviewStore {
         }
     }
 
-    /// Reads the facts again right before Delete; `nil`, with a notice when git failed, when there is
-    /// nothing to delete.
-    private func freshGroupDeleteFacts(of workspace: WorkspaceModel) async -> GroupDeleteFacts? {
+    /// Reads the facts for the Delete dialog, and again right before Delete; `nil`, with a notice when git
+    /// failed, when there is nothing to delete.
+    package func freshGroupDeleteFacts(of workspace: WorkspaceModel) async -> GroupDeleteFacts? {
         do {
             return try await groupDeleteFacts(of: workspace)
         } catch {

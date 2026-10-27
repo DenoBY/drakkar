@@ -134,9 +134,11 @@ extension ProjectStore {
         otherProjects(in: roots.map { AlsoIn(projectRoot: $0) }).map(\.projectRoot)
     }
 
-    /// This project when `root` is its own, else the open project at `root`.
+    /// This project when `root` is its own, else its member or the open project at `root`.
     func projectStore(at root: URL) -> ProjectStore? {
-        PathKey.normalized(root) == PathKey.normalized(project.root) ? self : app?.project(at: root)
+        let key = PathKey.normalized(root)
+        guard key != PathKey.normalized(project.root) else { return self }
+        return members.first { PathKey.normalized($0.project.root) == key } ?? app?.project(at: root)
     }
 
     /// What the service needs to create the linked workspace of `request`, this project as the primary.

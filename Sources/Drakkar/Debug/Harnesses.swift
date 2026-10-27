@@ -48,7 +48,8 @@ enum Harnesses {
         return true
     }
 
-    /// Draws the largest window into the file `DRAKKAR_HARNESS_SNAPSHOT=<file.png>` names.
+    /// Draws the largest window into the file `DRAKKAR_HARNESS_SNAPSHOT=<file.png>` names, with its child
+    /// windows, such as an open submenu, where they stand over it.
     ///
     /// It waits `DRAKKAR_HARNESS_SNAPSHOT_AFTER` seconds first, 8 by default. For when screencapture has
     /// no Screen Recording permission; the window's own drawing only: terminals and other Metal layers
@@ -61,18 +62,43 @@ enum Harnesses {
             try? await Task.sleep(for: .seconds(delay))
             let area = { (window: NSWindow) in window.frame.width * window.frame.height }
             let largest = NSApp.windows.filter(\.isVisible).max { area($0) < area($1) }
-            guard let view = largest?.contentView, let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds)
+            guard let largest, let view = largest.contentView,
+                let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds)
             else {
                 log.error("No window to snapshot")
                 return
             }
             view.cacheDisplay(in: view.bounds, to: bitmap)
+            drawChildWindows(of: largest, into: bitmap)
             do {
                 try bitmap.representation(using: .png, properties: [:])?.write(to: URL(filePath: path))
             } catch {
                 log.error("Snapshot not written: \(String(describing: error), privacy: .private)")
             }
         }
+    }
+
+    /// Draws each visible child window of `window` over `bitmap`, the drawing of its content view.
+    private static func drawChildWindows(of window: NSWindow, into bitmap: NSBitmapImageRep) {
+        let children = (window.childWindows ?? []).filter(\.isVisible)
+        guard !children.isEmpty, let context = NSGraphicsContext(bitmapImageRep: bitmap) else { return }
+        NSGraphicsContext.saveGraphicsState()
+        // The bitmap's size is the content view's, in points: the context draws in the window's points.
+        NSGraphicsContext.current = context
+        for child in children {
+            // The views only: the panel's own clear margin would come out white.
+            for view in child.contentView?.subviews ?? [] where !view.isHidden {
+                guard let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { continue }
+                view.cacheDisplay(in: view.bounds, to: image)
+                let frame = view.convert(view.bounds, to: nil)
+                let origin = NSPoint(
+                    x: child.frame.minX - window.frame.minX + frame.minX,
+                    y: child.frame.minY - window.frame.minY + frame.minY
+                )
+                image.draw(in: NSRect(origin: origin, size: frame.size))
+            }
+        }
+        NSGraphicsContext.restoreGraphicsState()
     }
 
     /// `DRAKKAR_WINDOW_HEIGHT=<points>` and `DRAKKAR_WINDOW_WIDTH=<points>`: the harness windows get that
