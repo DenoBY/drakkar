@@ -64,17 +64,6 @@ enum SettingsMetrics {
     /// size, so not scaled.
     static let previewWidth: CGFloat = 520
     static let previewLineHeight: CGFloat = 1.55
-    /// A multi-line field: at least 58 tall, `padding: 6px 10px`, 19-point lines.
-    static let editorMinHeight = Scale.length(58)
-    static let editorInsets = EdgeInsets(
-        top: Scale.length(6),
-        leading: Scale.length(10),
-        bottom: Scale.length(6),
-        trailing: Scale.length(10)
-    )
-    static let editorLine = Scale.length(19)
-    /// A command field: one line tall until the command has more.
-    static let commandMinHeight: CGFloat = editorInsets.top + editorLine + editorInsets.bottom
     /// Keymap rows 28 tall, group rows 26.
     static let keyGroupHeight = Scale.length(26)
 }
@@ -191,7 +180,8 @@ struct SettingsFieldBackground: ViewModifier {
     }
 }
 
-/// A search field: magnifier, placeholder, an optional `⌘F` on the right; Esc clears it.
+/// A search field: magnifier, placeholder, an optional `⌘F` on the right; Esc clears it, and once empty
+/// leaves it.
 struct SettingsSearchField: View {
     @Binding var text: String
     var placeholder: String
@@ -212,7 +202,9 @@ struct SettingsSearchField: View {
                 .font(fonts.field)
                 .foregroundStyle(Theme.Color.textPrimary.color)
                 .focused(focus)
-                .onExitCommand { text = "" }
+                .onExitCommand {
+                    if text.isEmpty { focus.wrappedValue = false } else { text = "" }
+                }
             if let shortcut {
                 Text(shortcut).font(fonts.monoSmall).foregroundStyle(Theme.Color.textMuted.color)
             }
@@ -567,7 +559,7 @@ struct SettingsLink: View {
     }
 }
 
-/// A mono text field that saves on Return and when it loses focus.
+/// A mono text field that saves on Return and when it loses focus; Esc puts back what it had.
 struct SettingsTextField: View {
     var value: String
     var placeholder: String
@@ -594,6 +586,10 @@ struct SettingsTextField: View {
             .onChange(of: value) { _, new in if !focused { text = new } }
             .onChange(of: focused) { _, isFocused in if !isFocused { commit(text) } }
             .onSubmit { commit(text) }
+            .onExitCommand {
+                text = value
+                focused = false
+            }
             // A field closed while typing in it, such as an open flow line on Done, keeps what was typed.
             .onDisappear { if text != value { commit(text) } }
     }
@@ -635,38 +631,6 @@ struct SettingsStepper: View {
         }
         .settingsButtonStyle(enabled: enabled)
         .disabled(!enabled)
-    }
-}
-
-/// A multi-line text field that grows with its text and saves when it loses focus.
-struct SettingsTextEditor: View {
-    var value: String
-    /// Monospaced, for commands and JSON.
-    var mono = false
-    var minHeight = SettingsMetrics.editorMinHeight
-    var commit: (String) -> Void
-    @State private var text = ""
-    @FocusState private var focused: Bool
-    @Environment(\.settingsFonts) private var fonts
-
-    var body: some View {
-        TextEditor(text: $text)
-            .scrollContentBackground(.hidden)
-            .scrollDisabled(true)
-            .font(mono ? fonts.mono : fonts.field)
-            .lineSpacing(SettingsMetrics.editorLine - DesignTokens.Text.small.lineHeight)
-            .foregroundStyle(Theme.Color.textPrimary.color)
-            .focused($focused)
-            // The text view keeps its own 4-point line padding on each side.
-            .padding(.horizontal, SettingsMetrics.editorInsets.leading - DesignTokens.Space.s4)
-            .padding(.vertical, SettingsMetrics.editorInsets.top)
-            .frame(maxWidth: .infinity, minHeight: minHeight, alignment: .topLeading)
-            .fixedSize(horizontal: false, vertical: true)
-            .modifier(SettingsFieldBackground())
-            .onAppear { text = value }
-            .onChange(of: value) { _, new in if !focused { text = new } }
-            .onChange(of: focused) { _, isFocused in if !isFocused, text != value { commit(text) } }
-            .onDisappear { if text != value { commit(text) } }
     }
 }
 

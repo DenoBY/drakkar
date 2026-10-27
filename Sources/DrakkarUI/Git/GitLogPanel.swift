@@ -950,6 +950,18 @@ extension GitLogPanel: NSTextFieldDelegate {
     func controlTextDidChange(_ notification: Notification) {
         store.filters.text = search.field.stringValue
     }
+
+    /// Esc clears the search, and once it is empty leaves it.
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        guard selector == #selector(NSResponder.cancelOperation(_:)) else { return false }
+        if search.field.stringValue.isEmpty {
+            window?.makeFirstResponder(nil)
+        } else {
+            search.field.stringValue = ""
+            store.filters.text = ""
+        }
+        return true
+    }
 }
 
 /// The branches column: Local and Remote, folders, branches; a click filters the log.
