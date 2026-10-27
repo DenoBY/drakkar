@@ -23,7 +23,8 @@ extension ReviewStore {
             let base = store.countBase(of: madeFrom)
             let snapshot: RemovalSnapshot
             do {
-                snapshot = try await RemovalContext(project: store, base: base).snapshot(of: part.copy.path, mergedTip: nil)
+                let context = RemovalContext(project: store, base: base)
+                snapshot = try await context.snapshot(of: part.copy.path, mergedTip: nil)
             } catch RemovalReadError.notListed {
                 continue
             }
@@ -92,23 +93,29 @@ extension ReviewStore {
             app.removingGroupCopies.remove(key)
         }
         guard let fresh = await freshGroupCopyDeleteFacts(of: facts.workspace) else { return }
-        if let change = Self.change(of: fresh, since: facts, choice: choice) {
-            notice = .failure(title: "\(name) not deleted: it changed", detail: change)
-            return
-        }
-        let plans: [[RemovalStep]]
-        switch Self.plans(of: fresh, choice: choice) {
-        case .success(let steps):
-            plans = steps
+        switch Self.copyPlans(of: fresh, since: facts, choice: choice, app: app) {
+        case .success(let plans):
+            await removeGroupCopy(fresh, plans: plans, choice: choice, folder: folder, app: app)
         case .failure(let refusal):
             notice = .failure(title: "\(name) not deleted", detail: refusal.reason)
-            return
         }
-        if Self.runsSetup(in: fresh, app: app) {
-            notice = .failure(title: "\(name) not deleted", detail: "A setup is running in it. Try again once it ends.")
-            return
+    }
+
+    /// The plan of every project's copy of `fresh`, read again right before Delete; why nothing goes when one
+    /// changed since `facts`, needs a confirmation `choice` lacks or runs a setup.
+    private static func copyPlans(
+        of fresh: GroupDeleteFacts,
+        since facts: GroupDeleteFacts,
+        choice: RemovalChoice,
+        app: AppStore
+    ) -> Result<[[RemovalStep]], GroupDeleteRefusal> {
+        if let change = change(of: fresh, since: facts, choice: choice) {
+            return .failure(GroupDeleteRefusal(reason: "It changed. \(change)"))
         }
-        await removeGroupCopy(fresh, plans: plans, choice: choice, folder: folder, app: app)
+        if runsSetup(in: fresh, app: app) {
+            return .failure(GroupDeleteRefusal(reason: "A setup is running in it. Try again once it ends."))
+        }
+        return plans(of: fresh, choice: choice)
     }
 
     /// Runs the plans of every project's copy of `facts`, the root's own last, then removes the folder.
@@ -126,14 +133,49 @@ extension ReviewStore {
         // The subagent runs in the folder and writes into every project: none may run while one goes.
         let keys = Set(worktrees.map(PathKey.normalized))
         for store in app.projects { store.retireTabs(at: keys, mergedInto: nil, batch: batch) }
-        var stopped = false
-        var touched: [ProjectStore] = [project]
-        for (removal, steps) in zip(facts.removals, plans) {
-            guard let store = groupStore(at: removal.projectRoot) else {
-                stopped = true
-                break
+        let (gone, touched) = await removeParts(of: facts, plans: plans, choice: choice, batch: batch, app: app)
+        let told = notice
+        if gone, facts.root == nil {
+            do {
+                _ = try await project.services.worktrees.removeGroupCopyFolderIfOnlyLinks(folder)
+            } catch {
+                Self.log.error("Removing a copy's folder failed: \(String(describing: error), privacy: .private)")
             }
-            if !touched.contains(where: { $0 === store }) { touched.append(store) }
+        }
+        for store in touched where store !== project { await store.refreshGit() }
+        await project.refreshGit()
+        if gone {
+            // A branch that stays is told with the Undo of the whole copy.
+            var title = "\(name) deleted"
+            var detail = ""
+            if case .deleted(let said, let more, _, _, _)? = told { (title, detail) = (said, more) }
+            notice = .deleted(
+                title: title,
+                detail: detail,
+                teardownFailed: false,
+                output: nil,
+                undo: app.trash.holds(batch) ? DeleteUndo(batch: batch, name: name) : nil
+            )
+        }
+        // A folder that stayed keeps its agents, stopped.
+        app.restoreRetiredTabs(batch: batch, in: worktrees)
+    }
+
+    /// Removes every project's copy of `facts` by its plan, each through the store of its repository, into
+    /// `batch`; stops at the first that does not go, its notice saying why.
+    ///
+    /// - Returns: Whether every one went, and the stores that removed any.
+    private func removeParts(
+        of facts: GroupDeleteFacts,
+        plans: [[RemovalStep]],
+        choice: RemovalChoice,
+        batch: UUID,
+        app: AppStore
+    ) async -> (gone: Bool, stores: [ProjectStore]) {
+        var stores: [ProjectStore] = []
+        for (removal, steps) in zip(facts.removals, plans) {
+            guard let store = groupStore(at: removal.projectRoot) else { return (false, stores) }
+            if !stores.contains(where: { $0 === store }) { stores.append(store) }
             await stopLeftBehind(in: removal.snapshot)
             let verifiedIn = removal.snapshot.forcesVerifiedTip(choice) ? removal.base : nil
             let result = await store.removeWorktrees(
@@ -150,36 +192,9 @@ extension ReviewStore {
             app.trash.keep(result.trashed, batch: batch)
             store.noteWorkspaceRemoved()
             notice = nil
-            if !report(result, name: "\(name) in \(removal.repository)", target: removal.base, undo: nil) {
-                stopped = true
-                break
-            }
+            let name = "\(facts.workspace.name) in \(removal.repository)"
+            if !report(result, name: name, target: removal.base, undo: nil) { return (false, stores) }
         }
-        let told = notice
-        if !stopped, facts.root == nil {
-            do {
-                _ = try await project.services.worktrees.removeGroupCopyFolderIfOnlyLinks(folder)
-            } catch {
-                Self.log.error("Removing a copy's folder failed: \(String(describing: error), privacy: .private)")
-            }
-        }
-        for store in touched.reversed() { await store.refreshGit() }
-        if stopped {
-            notice = told
-        } else {
-            // A branch that stays is told with the Undo of the whole copy.
-            var title = "\(name) deleted"
-            var detail = ""
-            if case .deleted(let said, let more, _, _, _)? = told { (title, detail) = (said, more) }
-            notice = .deleted(
-                title: title,
-                detail: detail,
-                teardownFailed: false,
-                output: nil,
-                undo: app.trash.holds(batch) ? DeleteUndo(batch: batch, name: name) : nil
-            )
-        }
-        // A folder that stayed keeps its agents, stopped.
-        app.restoreRetiredTabs(batch: batch, in: worktrees)
+        return (true, stores)
     }
 }
