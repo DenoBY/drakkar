@@ -231,6 +231,8 @@ struct GroupWorktreesTests {
     func rootRepository() async throws {
         let root = try await root(isRepository: true)
         try root.folder.write("notes.txt", "todo\n")
+        try root.folder.write(".env", "TOKEN=1\n")
+        try root.folder.write(".git/info/exclude", "/.env\n")
         // Its window's copy list and setup do not run for a workspace.
         let options = try await options(
             root,
@@ -244,15 +246,43 @@ struct GroupWorktreesTests {
         #expect(try await root.folder.git("rev-parse", "--abbrev-ref", "HEAD", in: created.folder) == "feature/login")
         #expect(try await manager.markers.read(in: created.folder)?.groupID == options.id)
         #expect(created.members.map(\.workspace.path.lastPathComponent) == ["web"])
-        #expect(root.folder.exists("notes.txt", in: created.folder))
+        // The root's untracked file is its own work: only what git ignores there is linked.
+        #expect(!root.folder.exists("notes.txt", in: created.folder))
+        #expect(RootFileLinks.isLink(".env", in: created.folder, root: root.url))
         let exclude = try String(contentsOf: root.url.appending(path: ".git/info/exclude"), encoding: .utf8)
         for name in ["api", "web", "docs"] {
             #expect(exclude.contains("/\(name)/"))
         }
-        // Only the link to `notes.txt` is untracked: the project inside is excluded.
+        // Nothing is untracked: the project inside and the link git ignores are left out.
         let status = try await root.folder.git("status", "--porcelain", in: created.folder)
-        #expect(status == "?? notes.txt")
-        #expect(RootFileLinks.isLink("notes.txt", in: created.folder, root: root.url))
+        #expect(status == "")
+    }
+
+    @Test("The folder's links go and come back by themselves; the folder goes only once nothing else is in it")
+    func folderLinksAndRemoval() async throws {
+        let root = try await root()
+        let folder = root.location.appending(path: "ivroshe/ws-9", directoryHint: .isDirectory)
+        let leaving = ["api", "web", "docs"].map(root.project) + [root.location]
+
+        let failed = try await manager.linkRootFiles(root.url, into: folder, leaving: leaving)
+
+        #expect(failed.isEmpty)
+        #expect(RootFileLinks.isLink("compose.yml", in: folder, root: root.url))
+        #expect(!root.folder.exists("CLAUDE.md", in: folder))
+        try root.folder.write("draft.txt", "mine\n", in: folder)
+        #expect(try await manager.groupFolderEntries(folder, root: root.url) == ["draft.txt"])
+        #expect(
+            await manager.rootLinks(among: ["compose.yml", "draft.txt"], in: folder, root: root.url) == ["compose.yml"]
+        )
+
+        try await manager.unlinkRootFiles(root.url, in: folder)
+        #expect(!root.folder.exists("compose.yml", in: folder))
+        #expect(try await !manager.removeGroupFolderIfEmpty(folder))
+        try FileManager.default.removeItem(at: folder.appending(path: "draft.txt"))
+        try root.folder.write(".DS_Store", "", in: folder)
+        #expect(try await manager.removeGroupFolderIfEmpty(folder))
+        #expect(!FileManager.default.fileExists(atPath: folder.path(percentEncoded: false)))
+        #expect(root.folder.exists("compose.yml"))
     }
 
     @Test("A project added later gets a worktree in the folder on the workspace's branch, with its ports")

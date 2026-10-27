@@ -85,11 +85,17 @@ extension GitWorktreeManager {
                 preferences: options.rootPreferences
             )
         }
-        root.failedCopies += RootFileLinks.link(
-            root: options.root,
-            into: folder,
-            leaving: options.allProjects + [location]
-        )
+        do {
+            root.failedCopies += try await linkRootFiles(
+                options.root,
+                into: folder,
+                leaving: options.allProjects + [location]
+            )
+        } catch {
+            root.failedCopies.append(
+                FailedCopy(path: options.root.path(percentEncoded: false), reason: error.localizedDescription)
+            )
+        }
         if !options.projects.contains(where: { WorktreeGroupPath.key($0.project) == rootKey }) {
             root.failedCopies += await provideRootFiles(
                 options.root,

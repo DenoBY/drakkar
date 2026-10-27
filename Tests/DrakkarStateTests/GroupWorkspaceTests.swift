@@ -29,9 +29,10 @@ struct GroupWorkspaceTests {
         fileWatcher: any FileWatcher = FakeWatcher()
     ) async throws -> (disk: DiskWorkspaces, root: ProjectStore) {
         let disk = try await DiskWorkspaces(repositories: ["shop", "shop/api", "shop/web"], fileWatcher: fileWatcher)
-        try disk.write(".gitignore", "api/\nweb/\n", in: disk.repo("shop"))
+        try disk.write(".gitignore", "api/\nweb/\n.env\n", in: disk.repo("shop"))
         try await disk.commitAll("Ignore the projects", in: disk.repo("shop"))
         try disk.write("notes.txt", "todo\n", in: disk.repo("shop"))
+        try disk.write(".env", "TOKEN=1\n", in: disk.repo("shop"))
         let root = await disk.open(disk.repo("shop"))
         return (disk, root)
     }
@@ -304,8 +305,9 @@ struct GroupWorkspaceTests {
         #expect(root.workspaceError == nil)
         let group = try #require(disk.app.workspaceGroups.first)
         #expect(!disk.exists(group.folder.appending(path: "root-setup.txt")))
-        // Linked to the root's, not copied.
-        #expect(RootFileLinks.isLink("notes.txt", in: group.folder, root: disk.repo("shop")))
+        // Not copied, nor linked: an untracked file of the root is its own work. What git ignores is linked.
+        #expect(!disk.exists(group.folder.appending(path: "notes.txt")))
+        #expect(RootFileLinks.isLink(".env", in: group.folder, root: disk.repo("shop")))
         await root.refreshGit()
         for member in root.members { await member.refreshGit() }
         let facts = try #require(try await disk.center.store(for: root).groupDeleteFacts(of: try groupModel(in: root)))
@@ -341,8 +343,8 @@ struct GroupWorkspaceTests {
         let facts = try #require(try await review.groupDeleteFacts(of: model))
         #expect(facts.members.map(\.repository) == ["web"])
         #expect(facts.root?.repository == "shop")
-        // The link to the root's file is Drakkar's, not work to confirm.
-        #expect(disk.exists(group.folder.appending(path: "notes.txt")))
+        // The link to the file the root ignores is Drakkar's, not work to confirm.
+        #expect(disk.exists(group.folder.appending(path: ".env")))
         guard case .ready = facts.outcome(for: facts.defaultChoice) else {
             Issue.record("expected nothing to confirm, got \(facts.outcome(for: facts.defaultChoice))")
             return

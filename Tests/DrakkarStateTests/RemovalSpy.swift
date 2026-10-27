@@ -126,6 +126,42 @@ final class RemovalSpy: WorktreeManager {
         try await inner.setRequester(paneID: paneID, sessionID: sessionID, of: worktree)
     }
 
+    func rootFileNames(_ root: URL, leaving: [URL]) async throws -> [String] {
+        try await inner.rootFileNames(root, leaving: leaving)
+    }
+
+    func linkRootFiles(_ root: URL, into folder: URL, leaving: [URL]) async throws -> [FailedCopy] {
+        try await inner.linkRootFiles(root, into: folder, leaving: leaving)
+    }
+
+    func unlinkRootFiles(_ root: URL, in folder: URL) async throws {
+        try await inner.unlinkRootFiles(root, in: folder)
+    }
+
+    func rootLinks(among paths: [String], in folder: URL, root: URL) async -> Set<String> {
+        await inner.rootLinks(among: paths, in: folder, root: root)
+    }
+
+    func groupFolderEntries(_ folder: URL, root: URL) async throws -> [String] {
+        try await inner.groupFolderEntries(folder, root: root)
+    }
+
+    func removeOwnRootCopies(in folder: URL, roots: [String]) async throws {
+        try await inner.removeOwnRootCopies(in: folder, roots: roots)
+    }
+
+    func removeGroupFolderIfEmpty(_ folder: URL) async throws -> Bool {
+        try await inner.removeGroupFolderIfEmpty(folder)
+    }
+
+    func groupCopyProjects(in folder: URL) async -> [URL] {
+        await inner.groupCopyProjects(in: folder)
+    }
+
+    func removeGroupCopyFolderIfOnlyLinks(_ folder: URL) async throws -> Bool {
+        try await inner.removeGroupCopyFolderIfOnlyLinks(folder)
+    }
+
     func assignPorts(to worktrees: [URL], in project: URL, layout: WorktreeLayout) async -> [URL: PortBlock] {
         await inner.assignPorts(to: worktrees, in: project, layout: layout)
     }

@@ -47,14 +47,20 @@ extension AppStore {
             }
             return
         }
-        try? FileManager.default.createDirectory(at: group.folder, withIntermediateDirectories: true)
         // The location holds `<root key>/<name>`.
         let location = group.folder.deletingLastPathComponent().deletingLastPathComponent()
-        RootFileLinks.link(
-            root: group.root,
-            into: group.folder,
-            leaving: workspaceGroupProjects(of: group.root) + [location]
-        )
+        do {
+            let failed = try await services.worktrees.linkRootFiles(
+                group.root,
+                into: group.folder,
+                leaving: workspaceGroupProjects(of: group.root) + [location]
+            )
+            for failure in failed {
+                Self.groupLog.error("Linking \(failure.path, privacy: .private) failed: \(failure.reason, privacy: .private)")
+            }
+        } catch {
+            Self.groupLog.error("Linking the root's files failed: \(String(describing: error), privacy: .private)")
+        }
         if group.member(of: group.root) == nil {
             _ = await services.worktrees.provideRootFiles(
                 group.root,

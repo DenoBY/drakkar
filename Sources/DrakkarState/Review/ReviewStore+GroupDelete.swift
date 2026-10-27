@@ -82,7 +82,7 @@ extension ReviewStore {
             group: group,
             members: members,
             root: root,
-            keptFiles: project.repository.isGit ? [] : Self.keptFiles(in: group),
+            keptFiles: project.repository.isGit ? [] : try await keptFiles(in: group),
             defaultChoice: RemovalChoice(deleteBranch: settingsChoice)
         )
     }
@@ -246,27 +246,51 @@ extension ReviewStore {
     ) async -> Bool {
         guard let project else { return true }
         let group = facts.group
+        let worktrees = project.services.worktrees
         // Drakkar's links are no work of anyone's: they go before git checks the folder, and come back with it.
-        RootFileLinks.unlink(root: group.root, in: group.folder)
+        do {
+            try await worktrees.unlinkRootFiles(group.root, in: group.folder)
+        } catch {
+            notice = .failure(title: "\(facts.workspace.name): its folder stays", detail: ProjectStore.message(of: error))
+            return true
+        }
         guard let root = facts.root, let plan else {
-            // Drakkar's own copies of the root's synced files and `.drakkar/` go too, unless they hold edits.
-            let agentFiles = project.services.agentFiles
-            if !(await ProjectStore.uncarriedAgentFiles(at: group.folder, in: agentFiles)).keepsCopy {
-                let roots = await agentFiles.record(of: group.folder)?.roots ?? []
-                PlainWorkspaceNotes.removeOwnCopies(in: group.folder, roots: roots)
+            do {
+                // Drakkar's own copies of the root's synced files and `.drakkar/` go too, unless they hold edits.
+                let agentFiles = project.services.agentFiles
+                if !(await ProjectStore.uncarriedAgentFiles(at: group.folder, in: agentFiles)).keepsCopy {
+                    let roots = await agentFiles.record(of: group.folder)?.roots ?? []
+                    try await worktrees.removeOwnRootCopies(in: group.folder, roots: roots)
+                }
+                return !(try await worktrees.removeGroupFolderIfEmpty(group.folder))
+            } catch {
+                notice = .failure(
+                    title: "\(facts.workspace.name): its folder stays",
+                    detail: ProjectStore.message(of: error)
+                )
+                return true
             }
-            let path = group.folder.path(percentEncoded: false)
-            let left = (try? FileManager.default.contentsOfDirectory(atPath: path)) ?? []
-            if left.allSatisfy({ $0 == ".DS_Store" }) { try? FileManager.default.removeItem(atPath: path) }
-            return project.services.files.kind(of: group.folder) == .folder
         }
         let result = await removeGroupMember(root, steps: plan, of: group, app: app, batch: batch)
         app.trash.keep(result.trashed, batch: batch, group: group)
         let gone = report(result, name: facts.workspace.name, undo: nil)
-        if !gone {
-            RootFileLinks.link(root: group.root, into: group.folder, leaving: project.repository.projects.map(\.path))
-        }
+        if !gone { await linkRootFilesAgain(of: group) }
         return !gone
+    }
+
+    /// Puts back the links to the root's files in the folder of `group`, which stayed.
+    private func linkRootFilesAgain(of group: WorkspaceGroup) async {
+        guard let project else { return }
+        let location = group.folder.deletingLastPathComponent().deletingLastPathComponent()
+        do {
+            _ = try await project.services.worktrees.linkRootFiles(
+                group.root,
+                into: group.folder,
+                leaving: project.repository.projects.map(\.path) + [location]
+            )
+        } catch {
+            Self.log.error("Linking the root's files again failed: \(String(describing: error), privacy: .private)")
+        }
     }
 
     /// Runs the plan of one project's worktree, in the store that reads its repository.
@@ -340,16 +364,15 @@ extension ReviewStore {
 
     /// The files in the folder of a root without git that are neither a project's worktree, a link to the root
     /// nor Drakkar's copy of the root's synced files or `.drakkar/`.
-    private static func keptFiles(in group: WorkspaceGroup) -> [String] {
-        let names =
-            (try? FileManager.default.contentsOfDirectory(atPath: group.folder.path(percentEncoded: false))) ?? []
+    ///
+    /// - Throws: The error of reading the folder.
+    private func keptFiles(in group: WorkspaceGroup) async throws -> [String] {
+        guard let project else { return [] }
+        let names = try await project.services.worktrees.groupFolderEntries(group.folder, root: group.root)
         let members = Set(group.members.map { $0.worktree.standardizedFileURL.lastPathComponent })
         // Drakkar's copies of the root's own files go with the folder, unless edited.
         let own = Set([".DS_Store", DrakkarFolder.name, PlainWorkspaceNotes.name] + AgentFileSet.claude.roots)
-        return names.filter { name in
-            !own.contains(name) && !members.contains(name)
-                && !RootFileLinks.isLink(name, in: group.folder, root: group.root)
-        }.sorted()
+        return names.filter { !own.contains($0) && !members.contains($0) }
     }
 
     /// The steps of every project, the root's own last; a confirmation `choice` lacks or a blocked project

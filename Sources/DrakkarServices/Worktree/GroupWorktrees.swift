@@ -1,6 +1,5 @@
 import DrakkarCore
 import Foundation
-import os
 
 /// One project of a workspace of a folder of several repositories.
 package struct GroupProjectOptions: Sendable, Hashable {
@@ -158,28 +157,19 @@ enum WorktreeGroupPath {
 /// The agent reads them where it runs; an edit through a link reaches the root, which is why the edit
 /// guard refuses it. The agent files and `.drakkar/` are not linked: each workspace takes its own copy.
 package enum RootFileLinks {
-    private static let log = Logger(subsystem: "dev.drakkar", category: "worktree")
-
     /// Names never linked: git's folder, Finder's file, the agents' files and Drakkar's folder.
     static var ownNames: Set<String> {
         Set([".git", ".DS_Store", DrakkarFolder.name, PlainWorkspaceNotes.name] + AgentFileSet.all.flatMap(\.roots))
     }
 
-    /// Links each entry of `root` that `folder` lacks into it, by the same name.
+    /// Links each of the entries `names` of `root` that `folder` lacks into it, by the same name.
     ///
     /// - Parameters:
+    ///   - names: Names of entries of `root`, as ``GitWorktreeManager/rootFileNames(_:leaving:)`` gives them.
     ///   - root: The folder of several repositories.
     ///   - folder: A workspace's folder.
-    ///   - leaving: Folders never linked: every project of the root and the workspace location.
     /// - Returns: The names that could not be linked, with why.
-    @discardableResult
-    package static func link(root: URL, into folder: URL, leaving: [URL]) -> [FailedCopy] {
-        let names: [String]
-        do {
-            names = try linkedNames(root: root, leaving: leaving)
-        } catch {
-            return [FailedCopy(path: root.path(percentEncoded: false), reason: error.localizedDescription)]
-        }
+    static func link(_ names: [String], of root: URL, into folder: URL) -> [FailedCopy] {
         var failures: [FailedCopy] = []
         for name in names {
             let source = root.appending(path: name)
@@ -206,7 +196,7 @@ package enum RootFileLinks {
     ///   - leaving: Folders never linked: every project of the root and the workspace location.
     /// - Returns: The names, without git's folder, the agents' files and Drakkar's folder.
     /// - Throws: The error of reading `root`.
-    package static func linkedNames(root: URL, leaving: [URL]) throws -> [String] {
+    static func linkedNames(root: URL, leaving: [URL]) throws -> [String] {
         let names = try FileManager.default.contentsOfDirectory(atPath: root.path(percentEncoded: false))
         let left = leaving.map(WorktreeGroupPath.key)
         return names.sorted().filter { name in
@@ -218,15 +208,22 @@ package enum RootFileLinks {
     }
 
     /// Removes the links ``link(root:into:leaving:)`` made in `folder`, and nothing else.
-    package static func unlink(root: URL, in folder: URL) {
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))) ?? []
+    ///
+    /// - Throws: The error of reading `folder`, or the first of removing a link; the others go all the same.
+    static func unlink(root: URL, in folder: URL) throws {
+        let path = folder.path(percentEncoded: false)
+        var info = stat()
+        guard lstat(path, &info) == 0 else { return }
+        let names = try FileManager.default.contentsOfDirectory(atPath: path)
+        var failure: (any Error)?
         for name in names where isLink(name, in: folder, root: root) {
             do {
                 try FileManager.default.removeItem(atPath: folder.appending(path: name).path(percentEncoded: false))
             } catch {
-                log.error("Removing a link to the root failed: \(String(describing: error), privacy: .private)")
+                failure = failure ?? error
             }
         }
+        if let failure { throw failure }
     }
 
     /// Returns true when `name` in `folder` is a link to the entry of `root` named so: one Drakkar made.
@@ -243,8 +240,6 @@ package enum RootFileLinks {
 /// The folder of a subagent's copy of a workspace of a folder of several repositories, which the
 /// `worktree-create` hook fills with a copy of each project.
 package enum GroupCopyFolder {
-    private static let log = Logger(subsystem: "dev.drakkar", category: "worktree")
-
     /// The projects' copies on disk: the folder itself when it is a git work tree, then each folder on its
     /// first level that is one, links left out.
     package static func projectCopies(in folder: URL) -> [URL] {
@@ -265,29 +260,26 @@ package enum GroupCopyFolder {
     /// Removes the folder of a copy whose projects' copies are gone, when nothing but the hook's links is
     /// left in it; a folder without git is no worktree that git removes.
     ///
-    /// - Returns: False when it holds anything else, which keeps it.
-    @discardableResult
-    package static func removeIfOnlyLinks(_ folder: URL) -> Bool {
+    /// - Returns: False when it holds anything else, which keeps it; true when it is gone.
+    /// - Throws: The error of removing a link or the folder.
+    static func removeIfOnlyLinks(_ folder: URL) throws -> Bool {
         let files = FileManager.default
         let path = folder.path(percentEncoded: false)
-        guard let names = try? files.contentsOfDirectory(atPath: path) else { return true }
+        var info = stat()
+        guard lstat(path, &info) == 0 else { return true }
+        let names = try files.contentsOfDirectory(atPath: path)
         let links = names.filter { name in
             var info = stat()
             return lstat(folder.appending(path: name).path(percentEncoded: false), &info) == 0
                 && (info.st_mode & S_IFMT) == S_IFLNK
         }
         guard links.count == names.count else { return false }
-        do {
-            // Removing a link never touches what it points to.
-            for name in links {
-                try files.removeItem(atPath: folder.appending(path: name).path(percentEncoded: false))
-            }
-            try files.removeItem(atPath: path)
-            return true
-        } catch {
-            log.error("Removing a copy's folder failed: \(String(describing: error), privacy: .private)")
-            return false
+        // Removing a link never touches what it points to.
+        for name in links {
+            try files.removeItem(atPath: folder.appending(path: name).path(percentEncoded: false))
         }
+        try files.removeItem(atPath: path)
+        return true
     }
 
     private static func hasGit(_ folder: URL) -> Bool {
@@ -325,7 +317,8 @@ package enum PlainWorkspaceNotes {
     /// - Parameters:
     ///   - workspace: The workspace's folder.
     ///   - roots: The synced roots its record took; empty when they hold edits not carried, which stay.
-    package static func removeOwnCopies(in workspace: URL, roots: [String]) {
+    /// - Throws: The first error of removing one; the others go all the same.
+    static func removeOwnCopies(in workspace: URL, roots: [String]) throws {
         guard let notes = folder(of: workspace) else { return }
         let files = FileManager.default
         var paths = roots.map { workspace.appending(path: $0) }
@@ -336,16 +329,16 @@ package enum PlainWorkspaceNotes {
         {
             paths.append(workspace.appending(path: DrakkarFolder.name, directoryHint: .isDirectory))
         }
+        var failure: (any Error)?
         for path in paths + [notes] {
             var info = stat()
             guard lstat(path.path(percentEncoded: false), &info) == 0 else { continue }
             do {
                 try files.removeItem(at: path)
             } catch {
-                log.error("Removing Drakkar's copy failed: \(String(describing: error), privacy: .private)")
+                failure = failure ?? error
             }
         }
+        if let failure { throw failure }
     }
-
-    private static let log = Logger(subsystem: "dev.drakkar", category: "worktree")
 }

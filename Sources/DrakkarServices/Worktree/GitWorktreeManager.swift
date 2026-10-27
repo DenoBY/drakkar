@@ -12,7 +12,7 @@ package struct GitWorktreeManager: WorktreeManager {
     private let shell: String
     let home: URL
     let markers: WorktreeMarkerStore
-    private let copier: WorkspaceCopier
+    let copier: WorkspaceCopier
     let trash: WorktreeTrash
     /// The teardowns Delete readied, kept where the repository cannot write: the purge runs only these.
     let teardowns: TrashTeardownLedger

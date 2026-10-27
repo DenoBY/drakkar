@@ -246,13 +246,16 @@ struct MultiRepoReviewTests {
     func rootLinksAreNoChanges() async throws {
         let disk = try await DiskWorkspaces(repositories: ["shop", "shop/api", "shop/web"])
         // The root ignores web; api is a folder it does not track.
-        try disk.write(".gitignore", "web/\n", in: disk.repo("shop"))
+        try disk.write(".gitignore", "web/\n.env\n", in: disk.repo("shop"))
         try await disk.git("add", ".gitignore", in: disk.repo("shop"))
         try await disk.git("commit", "--quiet", "-m", "Ignore web", in: disk.repo("shop"))
         try disk.write("notes.txt", "todo\n", in: disk.repo("shop"))
+        try disk.write(".env", "TOKEN=1\n", in: disk.repo("shop"))
         let root = await disk.open(disk.repo("shop"))
         let model = try await workspace(disk, root, ["api"], in: "shop")
-        #expect(disk.exists(model.path.appending(path: "notes.txt")))
+        // Its untracked file is its own work; what it ignores is linked.
+        #expect(!disk.exists(model.path.appending(path: "notes.txt")))
+        #expect(RootFileLinks.isLink(".env", in: model.path, root: disk.repo("shop")))
         try disk.write("shared.txt", "api\n", in: model.path.appending(path: "api"))
         try disk.write("readme.md", "root\n", in: model.path)
         let review = disk.center.store(for: root)

@@ -1,6 +1,7 @@
 import DrakkarCore
 import DrakkarServices
 import Foundation
+import os
 
 /// A subagent's copy that ``ProjectStore/cleanForRemoval(_:)`` found clean, with what its removal needs.
 struct CleanCopy {
@@ -15,6 +16,8 @@ struct CleanCopy {
 /// The subagents' copies of a workspace of a folder of several repositories: one folder with a copy of each
 /// project, each listed by its project's store, which goes as one.
 extension AppStore {
+    private static let groupCopyLog = Logger(subsystem: "dev.drakkar", category: "worktree")
+
     /// Removes the subagent's copy of a workspace of several repositories that `copy`, one project's copy, is
     /// in, when nothing uses it and the copy of every project holds nothing its parent lacks: the projects'
     /// copies first, the root's own last, then a folder without git with its links.
@@ -33,6 +36,8 @@ extension AppStore {
         let key = PathKey.normalized(folder)
         guard removingGroupCopies.insert(key).inserted else { return }
         defer { removingGroupCopies.remove(key) }
+        let onDisk = await services.worktrees.groupCopyProjects(in: folder).count
+        // Re-check after await: a tab may have opened there meanwhile.
         guard !holdsTabs(inside: folder, of: group) else {
             copy.removalCheckedAt = nil
             return
@@ -40,7 +45,7 @@ extension AppStore {
         let parts = groupCopyParts(in: folder, of: group)
         // A project's copy on disk that no store lists yet, or lists from before the hook marked it, would be
         // left behind alone: its store reads it again, and the check its work starts takes them all.
-        guard parts.count == GroupCopyFolder.projectCopies(in: folder).count else {
+        guard parts.count == onDisk else {
             let root = store.owner ?? store
             for project in [root] + root.members where !parts.contains(where: { $0.store === project }) {
                 project.scheduleRefresh()
@@ -74,8 +79,11 @@ extension AppStore {
             left.removeFirst()
         }
         let key = PathKey.normalized(folder)
-        if !clean.contains(where: { PathKey.normalized($0.copy.copy.path) == key }) {
-            GroupCopyFolder.removeIfOnlyLinks(folder)
+        guard !clean.contains(where: { PathKey.normalized($0.copy.copy.path) == key }) else { return }
+        do {
+            _ = try await services.worktrees.removeGroupCopyFolderIfOnlyLinks(folder)
+        } catch {
+            Self.groupCopyLog.error("Removing a copy's folder failed: \(String(describing: error), privacy: .private)")
         }
     }
 

@@ -647,6 +647,72 @@ package protocol WorktreeManager: Sendable {
     /// - Throws: `GitError` when git cannot locate the gitdir, `WorktreeError` when the marker cannot be written.
     func setRequester(paneID: String, sessionID: String, of worktree: URL) async throws
 
+    // MARK: - Folders of workspaces of several repositories
+
+    /// Returns the names of the entries of the folder of several repositories `root` that a workspace's
+    /// folder links to, sorted: those no project holds and, of a root that is a repository, only those git
+    /// ignores there; the others are its work, which no workspace takes.
+    ///
+    /// - Parameters:
+    ///   - root: The folder of several repositories.
+    ///   - leaving: Folders never linked: every project of the root and the workspace location.
+    /// - Throws: The error of reading `root`, `WorktreeError.git` when git cannot tell what it ignores.
+    func rootFileNames(_ root: URL, leaving: [URL]) async throws -> [String]
+
+    /// Links each entry ``rootFileNames(_:leaving:)`` names that `folder` lacks into it, by the same name;
+    /// makes `folder` first when it is gone.
+    ///
+    /// - Parameters:
+    ///   - root: The folder of several repositories.
+    ///   - folder: A workspace's folder.
+    ///   - leaving: Folders never linked: every project of the root and the workspace location.
+    /// - Returns: The names that could not be linked, with why.
+    /// - Throws: When `folder` cannot be made or the names cannot be read.
+    func linkRootFiles(_ root: URL, into folder: URL, leaving: [URL]) async throws -> [FailedCopy]
+
+    /// Removes the links to the files of `root` that ``linkRootFiles(_:into:leaving:)`` made in `folder`, and
+    /// nothing else.
+    ///
+    /// - Throws: The error of reading `folder`, or the first of removing a link; the others go all the same.
+    func unlinkRootFiles(_ root: URL, in folder: URL) async throws
+
+    /// Returns those of `paths`, relative to `folder`, that are links to the files of `root` Drakkar made: no
+    /// one's work.
+    func rootLinks(among paths: [String], in folder: URL, root: URL) async -> Set<String>
+
+    /// Returns the names in the folder of a workspace of several repositories, sorted, links to the files of
+    /// `root` left out; none when the folder is gone.
+    ///
+    /// - Throws: The error of reading `folder`.
+    func groupFolderEntries(_ folder: URL, root: URL) async throws -> [String]
+
+    /// Removes from the folder of a workspace whose root is no repository what Drakkar put there, before the
+    /// folder goes: the synced files at `roots` and the `.drakkar/` it copied, when unchanged, then its notes.
+    ///
+    /// - Parameters:
+    ///   - folder: The workspace's folder.
+    ///   - roots: The synced roots its record took; empty when they hold edits not carried, which stay.
+    /// - Throws: The first error of removing one; the others go all the same.
+    func removeOwnRootCopies(in folder: URL, roots: [String]) async throws
+
+    /// Removes the folder of a workspace whose root is no repository when nothing but Finder's file is left in
+    /// it.
+    ///
+    /// - Returns: True when the folder is gone.
+    /// - Throws: The error of reading or removing it.
+    func removeGroupFolderIfEmpty(_ folder: URL) async throws -> Bool
+
+    /// Returns the projects' copies in the folder of a subagent's copy of a workspace of several repositories:
+    /// the folder itself when it is a git work tree, then each folder on its first level that is one.
+    func groupCopyProjects(in folder: URL) async -> [URL]
+
+    /// Removes the folder of a subagent's copy of a workspace of several repositories whose projects' copies
+    /// are gone, when nothing but links is left in it.
+    ///
+    /// - Returns: False when it holds anything else, which keeps it; true when it is gone.
+    /// - Throws: The error of removing a link or the folder.
+    func removeGroupCopyFolderIfOnlyLinks(_ folder: URL) async throws -> Bool
+
     // MARK: - Ports
 
     /// Gives each workspace whose marker has no block of ports one and writes it into the marker.
@@ -717,6 +783,33 @@ extension WorktreeManager {
 
     /// Keeps no group: for managers whose workspaces have no markers.
     package func setGroupID(_ id: UUID?, of worktree: URL) async throws {}
+
+    /// Names nothing: for managers that make no workspace of several repositories.
+    package func rootFileNames(_ root: URL, leaving: [URL]) async throws -> [String] { [] }
+
+    /// Links nothing: for managers that make no workspace of several repositories.
+    package func linkRootFiles(_ root: URL, into folder: URL, leaving: [URL]) async throws -> [FailedCopy] { [] }
+
+    /// Has no links to remove: for managers that make no workspace of several repositories.
+    package func unlinkRootFiles(_ root: URL, in folder: URL) async throws {}
+
+    /// Has no links: for managers that make no workspace of several repositories.
+    package func rootLinks(among paths: [String], in folder: URL, root: URL) async -> Set<String> { [] }
+
+    /// Lists nothing: for managers that make no workspace of several repositories.
+    package func groupFolderEntries(_ folder: URL, root: URL) async throws -> [String] { [] }
+
+    /// Has no copies to remove: for managers that make no workspace of several repositories.
+    package func removeOwnRootCopies(in folder: URL, roots: [String]) async throws {}
+
+    /// Keeps the folder: for managers that make no workspace of several repositories.
+    package func removeGroupFolderIfEmpty(_ folder: URL) async throws -> Bool { false }
+
+    /// Lists no copy: for managers that make no workspace of several repositories.
+    package func groupCopyProjects(in folder: URL) async -> [URL] { [] }
+
+    /// Keeps the folder: for managers that make no workspace of several repositories.
+    package func removeGroupCopyFolderIfOnlyLinks(_ folder: URL) async throws -> Bool { false }
 
     /// Gives no ports: for managers whose workspaces have no markers.
     package func assignPorts(to worktrees: [URL], in project: URL, layout: WorktreeLayout) async -> [URL: PortBlock] {

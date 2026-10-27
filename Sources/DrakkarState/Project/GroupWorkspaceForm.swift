@@ -178,7 +178,11 @@ extension ProjectStore {
         var files: [String] = []
         if !repository.isGit {
             let leaving = repository.projects.map(\.path) + (layout?.root.map { [$0] } ?? [])
-            files = await Self.rootFileNames(project.root, leaving: leaving)
+            do {
+                files = try await services.worktrees.rootFileNames(project.root, leaving: leaving)
+            } catch {
+                Self.log.error("Reading the root's files failed: \(String(describing: error), privacy: .private)")
+            }
         }
         return GroupWorkspaceForm(
             root: project.name,
@@ -204,11 +208,5 @@ extension ProjectStore {
     package func groupBranchNameProblem(type: String?, name: String?, in roots: [URL]) async -> BranchNameProblem? {
         guard let name, !name.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
         return await groupBranchProblem(BranchName.compose(type: type, name: name), in: roots)
-    }
-
-    /// The root's entries a workspace's folder links to, read off the main actor.
-    @concurrent
-    private nonisolated static func rootFileNames(_ root: URL, leaving: [URL]) async -> [String] {
-        (try? RootFileLinks.linkedNames(root: root, leaving: leaving)) ?? []
     }
 }

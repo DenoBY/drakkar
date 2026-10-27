@@ -385,7 +385,9 @@ struct RemovalContext {
             let nested = inventory.nestedByCopy.first { PathKey.normalized($0.key) == key }?.value ?? []
             let status = try await git.status(in: path).excluding(nested: nested)
             // Links Drakkar made to the files of a folder of several repositories are no one's work.
-            uncommitted = status.changes.map(\.path).filter { !RootFileLinks.isLink($0, in: path, root: root) }
+            let changed = status.changes.map(\.path)
+            let links = await context.services.worktrees.rootLinks(among: changed, in: path, root: root)
+            uncommitted = changed.filter { !links.contains($0) }
             head = status.head ?? head
         }
         let branch = entry.worktree.isDetached ? nil : entry.worktree.branch
