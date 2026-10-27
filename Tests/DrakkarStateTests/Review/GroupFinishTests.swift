@@ -23,8 +23,12 @@ struct GroupFinishTests {
         func worktree(_ name: String) -> URL { model.path.appending(path: name) }
     }
 
-    private func setup(change: [String: String] = ["api": "api\n", "web": "web\n"]) async throws -> Setup {
+    private func setup(
+        change: [String: String] = ["api": "api\n", "web": "web\n"],
+        rootFiles: [String: String] = [:]
+    ) async throws -> Setup {
         let disk = try await DiskWorkspaces(repositories: ["ivroshe/api", "ivroshe/web"])
+        for (path, text) in rootFiles { try disk.write(path, text, in: disk.repo("ivroshe")) }
         let root = await disk.open(disk.repo("ivroshe"))
         await root.newWorkspace(
             NewWorkspaceRequest(
@@ -92,6 +96,24 @@ struct GroupFinishTests {
         }
         #expect(report.succeeded)
         #expect(report.projects.map(\.line) == ["api → main · 1 commit", "web → main · 1 commit"])
+    }
+
+    @Test("Merge carries the edits of the root's synced files back into a root without git")
+    func carriesRootAgentFiles() async throws {
+        let setup = try await setup(rootFiles: ["CLAUDE.md": "root rules\n"])
+        let copied = setup.model.path.appending(path: "CLAUDE.md")
+        #expect(try String(contentsOf: copied, encoding: .utf8) == "root rules\n")
+        try Data("root rules\nand the workspace's\n".utf8).write(to: copied)
+
+        _ = try await merge(setup)
+
+        let root = setup.disk.repo("ivroshe").appending(path: "CLAUDE.md")
+        #expect(try String(contentsOf: root, encoding: .utf8) == "root rules\nand the workspace's\n")
+        guard case .groupFinished(let report)? = setup.review.notice else {
+            Issue.record("No notice: \(String(describing: setup.review.notice))")
+            return
+        }
+        #expect(report.succeeded)
     }
 
     @Test("A conflict in the second project merges neither; the conflict names the project")

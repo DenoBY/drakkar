@@ -11,12 +11,6 @@ extension AgentWorkspaceBroker {
         return projects.isEmpty ? nil : projects.map(\.name)
     }
 
-    /// The refusal of `action`, such as `create workspaces`, which needs a workspace of several repositories
-    /// that Drakkar does not make yet.
-    static func notYetInSeveral(_ action: String) -> MCPToolResult {
-        .error("Drakkar cannot \(action) in a project of several repositories yet.")
-    }
-
     /// `add_workspace_project`: one more project of the folder in a workspace of the caller's project, as Add
     /// project in the workspace row's menu does.
     ///

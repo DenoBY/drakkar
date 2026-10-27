@@ -275,7 +275,7 @@ extension ReviewStore {
         if case .dialog(let generation) = asker { closeDialog(ifStill: generation) }
         var merged: [GroupMerged] = []
         for (index, project) in facts.projects.enumerated() {
-            switch await mergeOne(project) {
+            switch await mergeOne(project, title: facts.title) {
             case .merged(let done):
                 merged.append(done)
             case .failed(let failed):
@@ -395,7 +395,7 @@ extension ReviewStore {
     /// The target's commit is read right before, then git merges with the target's uncommitted changes held
     /// in the stash; a parent workspace's stay where they are. A base checked out nowhere is merged without
     /// a folder.
-    private func mergeOne(_ member: GroupFinishProject) async -> GroupStep {
+    private func mergeOne(_ member: GroupFinishProject, title: String?) async -> GroupStep {
         guard let project else {
             return .failed(member, .failed("The project closed."))
         }
@@ -404,7 +404,7 @@ extension ReviewStore {
         let previous: String
         let outcome: MergeOutcome
         do {
-            let message = ChildMergeMessage(branch: member.branch, target: into.branch, commits: member.commits)
+            let message = Self.mergeMessage(of: member, title: title)
             let strategy = MergeStrategy.mergeCommit(message: message.text)
             if into.checkout == .nowhere {
                 guard let tip = try await git.revision(into.revision, in: into.folder) else {
@@ -513,6 +513,14 @@ extension ReviewStore {
         }
     }
 
+    /// The merge commit's message of one project: `title` as its subject when an agent gave one.
+    private static func mergeMessage(of member: GroupFinishProject, title: String?) -> ChildMergeMessage {
+        guard let title else {
+            return ChildMergeMessage(branch: member.branch, target: member.into.branch, commits: member.commits)
+        }
+        return ChildMergeMessage(branch: member.branch, target: member.into.branch, subject: title)
+    }
+
     /// Why a merged project stays merged: `main moved on`.
     private static func sentence(_ reason: MergeKeptReason, target: String) -> String {
         switch reason {
@@ -552,14 +560,7 @@ extension ReviewStore {
                 workspace: workspace.path,
                 projects: result.projects
             )
-            if deleteAfter {
-                let deleted = await deleteGroupAfterMerge(workspace, caller: caller)
-                result.deleted = deleted.undo != nil || !isCurrent(workspace)
-                result.kept = deleted.kept
-                report.deleted = result.deleted
-                report.kept = deleted.kept
-                report.undo = deleted.undo
-            }
+            if deleteAfter { await deleteAfterGroupMerge(workspace, caller: caller, result: &result, report: &report) }
             notice = .groupFinished(report)
         } else if let conflicted = result.conflicted,
             case .conflicted(let files, let withUncommitted) = conflicted.state,
@@ -573,9 +574,7 @@ extension ReviewStore {
                 withUncommittedChanges: withUncommitted,
                 folder: member.into.folder
             )
-            shown.message =
-                ChildMergeMessage(branch: member.branch, target: member.into.branch, commits: member.commits)
-                .text
+            shown.message = Self.mergeMessage(of: member, title: facts.title).text
             shown.project = member.name
             shown.group = workspace
             shown.putBack = result.projects.filter { $0.state == .putBack }.map(\.project)
@@ -623,22 +622,45 @@ extension ReviewStore {
         return stores
     }
 
-    /// Carries the agent files of the root of the workspace `workspace` of several repositories back into
-    /// the root once its projects merged: the root without git keeps them as copies in the folder.
+    /// Carries the agent files of the workspace `workspace` of several repositories back into its root once
+    /// its projects merged.
+    ///
+    /// The root without git keeps them as copies in the folder, which no merge of git's carries; a root that
+    /// is a repository has its own worktree there, carried as any.
     func carryGroupRootAgentFiles(of workspace: WorkspaceModel) async {
-        // The root's agent files of a workspace of several repositories are carried by their own sync; it
-        // is wired here once that sync exists.
+        guard let project, PlainWorkspaceNotes.folder(of: workspace.path) != nil,
+            await project.services.agentFiles.record(of: workspace.path) != nil
+        else { return }
+        // Re-check after await: the workspace may have been deleted meanwhile.
+        guard isCurrent(workspace) else { return }
+        await project.carryAgentFiles(of: workspace, .toBase, byUser: false)
+    }
+
+    /// The Delete asked for with a merge that went in: now, or for the caller's own once its turn ends, as
+    /// deleting it now would end the call.
+    private func deleteAfterGroupMerge(
+        _ workspace: WorkspaceModel,
+        caller: String?,
+        result: inout GroupMergeResult,
+        report: inout GroupFinishReport
+    ) async {
+        if let caller, isOwn(workspace, caller: caller) {
+            deferGroupDelete(workspace, caller: caller, merged: true)
+            result.deletesAfterTurn = true
+            return
+        }
+        let deleted = await deleteGroupAfterMerge(workspace)
+        result.deleted = deleted.undo != nil || !isCurrent(workspace)
+        result.kept = deleted.kept
+        report.deleted = result.deleted
+        report.kept = deleted.kept
+        report.undo = deleted.undo
     }
 
     /// Deletes a merged workspace of several repositories when nothing would be lost and no one asks.
     ///
     /// - Returns: The Undo of the Delete when it went, why the workspace stayed otherwise.
-    private func deleteGroupAfterMerge(_ workspace: WorkspaceModel, caller: String?) async -> (
-        undo: DeleteUndo?, kept: String?
-    ) {
-        if let caller, isOwn(workspace, caller: caller) {
-            return (nil, "It is your own workspace: ask the user to delete it from Review.")
-        }
+    private func deleteGroupAfterMerge(_ workspace: WorkspaceModel) async -> (undo: DeleteUndo?, kept: String?) {
         let facts: GroupDeleteFacts
         do {
             guard let read = try await groupDeleteFacts(of: workspace) else { return (nil, nil) }
@@ -762,12 +784,16 @@ extension ReviewStore {
     ///
     /// - Parameters:
     ///   - workspace: The workspace's row in the folder's project.
-    ///   - deleteAfter: Deletes it afterwards when nothing would be lost; never the caller's own.
+    ///   - deleteAfter: Deletes it afterwards when nothing would be lost; the caller's own once its turn ends.
+    ///   - title: What the branch did, the subject of every merge commit; `nil` keeps each project's default.
     ///   - caller: The id of the calling agent's pane.
     /// - Returns: What happened, by project.
-    package func mergeGroupForAgent(_ workspace: WorkspaceModel, deleteAfter: Bool, caller: String) async
-        -> GroupMergeResult
-    {
+    package func mergeGroupForAgent(
+        _ workspace: WorkspaceModel,
+        deleteAfter: Bool,
+        title: String? = nil,
+        caller: String
+    ) async -> GroupMergeResult {
         var refused = GroupMergeResult(workspace: project?.toolName(of: workspace) ?? workspace.name)
         guard isGroup(workspace) else {
             refused.refusal = "\(workspace.name) is not a workspace of several projects."
@@ -786,7 +812,7 @@ extension ReviewStore {
             refused.refusal = "Review is running another merge, push or delete. Try again when it is done."
             return refused
         }
-        let facts: GroupMergeFacts
+        var facts: GroupMergeFacts
         do {
             guard let read = try await groupMergeFacts(of: workspace) else { return refused }
             facts = read
@@ -799,12 +825,16 @@ extension ReviewStore {
             refused.leftOut = facts.leftOut
             return refused
         }
+        facts.title = title
         guard let result = await mergeGroupClaimed(facts, asker: .agent(caller: caller)) else {
             refused.refusal = "It is being merged or removed right now. Try again when that is done."
             return refused
         }
         var answered = await finishGroupMerge(facts, result: result, deleteAfter: deleteAfter, caller: caller)
         answered.workspace = refused.workspace
+        // An agent's workspace goes once merged and idle (``ProjectStore/scheduleMergeChecks(after:)``).
+        answered.deletesByItself =
+            !deleteAfter && workspace.createdBy == .agent && answered.isMerged && !answered.deleted
         return answered
     }
 

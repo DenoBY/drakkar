@@ -40,6 +40,9 @@ package struct GroupMergeFacts {
     package var refusal: String?
     /// Unsent review notes of the workspace.
     package var unsentNotes: Int
+    /// What the branch did, the subject of every merge commit an agent asked for; `nil` keeps each
+    /// project's default.
+    package var title: String?
 }
 
 /// What Create pull requests of a workspace of several repositories shows: each project with commits, its
@@ -147,6 +150,10 @@ package nonisolated struct GroupMergeResult: Sendable, Hashable {
     package var deleted = false
     /// Why the workspace stayed although Delete was asked for.
     package var kept: String?
+    /// True when the workspace is the caller's own and goes once the caller's turn ends.
+    package var deletesAfterTurn = false
+    /// True when Drakkar removes the merged workspace by itself: an agent asked for it and no Delete was.
+    package var deletesByItself = false
 
     /// True when every project went in.
     package var isMerged: Bool {
@@ -167,7 +174,7 @@ extension GroupMergeResult {
     package var answer: String {
         var lines: [String]
         if let refusal, projects.isEmpty {
-            lines = ["Not merged: \(refusal)."]
+            lines = ["Not merged: \(refusal)" + (refusal.hasSuffix(".") ? "" : ".")]
         } else if isMerged {
             lines = ["Merged \(workspace), every project:"]
         } else if conflicted != nil {
@@ -181,6 +188,14 @@ extension GroupMergeResult {
         }
         if deleted {
             lines.append("Deleted \(workspace) with its branches.")
+        } else if deletesAfterTurn {
+            lines.append("\(workspace) is deleted with its branches when this turn ends.")
+        } else if deletesByItself {
+            let minutes = Int(TrashKeeper.undoWindow.components.seconds / 60)
+            lines.append(
+                "Drakkar deletes \(workspace) on its own once its agents stop working; Undo for "
+                    + ReviewNaming.plural(minutes, "minute", "minutes") + "."
+            )
         } else if let kept {
             lines.append("\(workspace) was kept, not deleted: \(kept)")
         }

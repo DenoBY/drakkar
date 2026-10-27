@@ -36,7 +36,23 @@ extension ProjectStore {
     /// and its tabs hold only agents that do not work, Drakkar removes it as Delete would, with Undo
     /// (SEC-5's exception to GIT-3).
     func scheduleMergeChecks(after refreshed: [WorkspaceModel]) {
-        let candidates = refreshed.flatMap(mergeCandidates(after:))
+        // A project's worktrees and branches decide the workspaces of its folder, which the folder's store checks.
+        owner?.scheduleGroupMergeChecks(after: refreshed)
+        queueMergeChecks(refreshed.flatMap(mergeCandidates(after:)))
+    }
+
+    /// Checks soon the agents' workspaces of this folder of several repositories whose merge a member's
+    /// `refreshed` worktrees or main checkout may decide.
+    private func scheduleGroupMergeChecks(after refreshed: [WorkspaceModel]) {
+        let rows = refreshed.flatMap { copy -> [WorkspaceModel] in
+            if copy.isMain { return workspaces.filter { isMergeCandidate($0) && mergeParent(of: $0) == nil } }
+            guard let row = groupWorkspace(withMemberAt: copy.path) else { return [] }
+            return ([row] + children(of: row)).filter(isMergeCandidate)
+        }
+        queueMergeChecks(rows)
+    }
+
+    private func queueMergeChecks(_ candidates: [WorkspaceModel]) {
         guard !candidates.isEmpty else { return }
         pendingMergeChecks.formUnion(candidates.map { PathKey.normalized($0.path) })
         guard mergeCheckTask == nil else { return }
@@ -59,15 +75,20 @@ extension ProjectStore {
     }
 
     /// The agents' children whose merge `copy` changing may decide.
-    ///
-    /// A project's worktree in a workspace of several repositories is left out: removed alone, it would
-    /// leave the workspace without that project.
     private func mergeCandidates(after copy: WorkspaceModel) -> [WorkspaceModel] {
         if copy.isMain {
-            return workspaces.filter { $0.createdBy == .agent && $0.groupID == nil && !mergeTarget(of: $0).isParent }
+            return workspaces.filter { isMergeCandidate($0) && !mergeTarget(of: $0).isParent }
         }
-        let own = copy.createdBy == .agent && copy.isWorkspace && copy.groupID == nil ? [copy] : []
-        return own + children(of: copy).filter { $0.createdBy == .agent && $0.groupID == nil }
+        let own = isMergeCandidate(copy) ? [copy] : []
+        return own + children(of: copy).filter(isMergeCandidate)
+    }
+
+    /// True for an agent's workspace whose merge this store checks. A workspace of a folder of several
+    /// repositories is checked whole by the folder's store: one project's worktree removed alone would leave
+    /// the workspace without that project.
+    private func isMergeCandidate(_ workspace: WorkspaceModel) -> Bool {
+        guard workspace.createdBy == .agent else { return false }
+        return workspace.groupID == nil ? workspace.isWorkspace : workspaceGroup(of: workspace) != nil
     }
 
     /// True when the tabs of `workspace` hold only what Drakkar may close by itself: agents that
@@ -86,6 +107,10 @@ extension ProjectStore {
     /// Marks an agent's child workspace merged when its branch is wholly in its parent's, and removes it
     /// when nothing there can be lost.
     private func checkMerged(_ child: WorkspaceModel) async {
+        if workspaceGroup(of: child) != nil {
+            await checkMergedGroup(child)
+            return
+        }
         // A workspace of several repositories goes only whole: one project's worktree removed alone would
         // leave the rest, or take the folder that holds them.
         guard child.createdBy == .agent, child.isWorkspace, child.groupID == nil, child.availability == .present,
@@ -331,6 +356,71 @@ extension ProjectStore {
             return nil
         }
         return steps
+    }
+
+    // MARK: - Workspaces of several repositories
+
+    /// Marks the projects of an agent's workspace of this folder of several repositories merged when each
+    /// is wholly in its target, and removes the workspace when every project is clean on its own branch and
+    /// its tabs hold only idle agents.
+    ///
+    /// It goes whole, as the agent's Delete does: one project's worktree removed alone would leave the
+    /// workspace without it.
+    private func checkMergedGroup(_ row: WorkspaceModel) async {
+        let key = PathKey.normalized(row.path)
+        guard row.createdBy == .agent, row.availability == .present, !finishingByUser.contains(key),
+            let group = workspaceGroup(of: row)
+        else { return }
+        let members = groupMembers(of: row)
+        // A project its store does not list yet is unknown: nothing is decided without it.
+        guard !members.isEmpty, members.count == group.members.count else { return }
+        var halves: [MergedHalf] = []
+        var anyOwnWork = false
+        for member in members {
+            guard !member.store.finishingByUser.contains(PathKey.normalized(member.worktree.path)),
+                let (half, ownWork) = await member.store.mergedHalf(member.worktree)
+            else { return }
+            halves.append(half)
+            anyOwnWork = anyOwnWork || ownWork
+        }
+        // A project without commits of its own is in its target from the start; one with them decides.
+        guard anyOwnWork else { return }
+        for half in halves where half.workspace.mergedTip != half.head {
+            half.workspace.markMerged(tip: half.head, commit: half.mergeCommit)
+        }
+        guard halves.allSatisfy({ $0.isClean && $0.isOwnBranch }), onlyIdleAgents(in: row) else { return }
+        await removeMergedGroup(row, into: halves[0].target)
+    }
+
+    /// Removes a merged workspace of several repositories by the agent's Delete: every project read again,
+    /// and work, a setup or anything Delete would ask about keeps it; a notice offers Undo.
+    private func removeMergedGroup(_ row: WorkspaceModel, into target: MergeTarget) async {
+        let key = PathKey.normalized(row.path)
+        guard let review = review ?? app?.reviews?.store(for: self), !removingMergedChildren.contains(key) else {
+            return
+        }
+        removingMergedChildren.insert(key)
+        defer { removingMergedChildren.remove(key) }
+        guard case .success(let facts) = await review.checkedGroupDelete(of: row) else { return }
+        // Re-check after await: the agents may have started working, or the user started a Merge or Delete.
+        guard !Task.isCancelled, workspaces.contains(where: { $0 === row }), onlyIdleAgents(in: row),
+            !finishingByUser.contains(key), !review.isRunning
+        else { return }
+        let shown = review.notice
+        await review.runGroupDelete(facts, choice: facts.defaultChoice)
+        let told = review.notice
+        review.notice = shown
+        let into = target.name
+        guard app?.workspaceGroups.contains(where: { $0.id == facts.group.id }) != true else {
+            notice = .failure(title: "\(row.name) merged into \(into) · not removed", detail: "Delete it from Review.")
+            return
+        }
+        let title = "\(row.name) merged into \(into) · removed"
+        if case .deleted(_, _, _, _, let undo?)? = told {
+            notice = .removedMerged(title: title, undo: undo)
+        } else {
+            notice = .done(title: title, detail: "")
+        }
     }
 
     /// Undo on the notice of a merged child Drakkar removed, or of Clean up: brings the folders back.

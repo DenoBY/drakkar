@@ -15,12 +15,35 @@ extension AgentWorkspaceBroker {
         case .workspace(let found): workspace = found
         case .refused(let error): return error
         }
-        // Review's Merge would merge and delete the root's own repository alone.
-        if info.project.workspaceGroup(of: workspace) != nil { return Self.notYetInSeveral("merge workspaces") }
         guard let review = app?.reviews?.presentedStore(for: info.project) ?? info.project.review else {
             return .error("Drakkar's Review is not ready yet. Try again in a few seconds.")
         }
+        // Its projects merge together, each into its own target: one repository's Merge would take the root's alone.
+        if info.project.workspaceGroup(of: workspace) != nil {
+            return await mergeGroup(workspace, in: review, arguments: arguments, agentID: agentID)
+        }
         return await merge(workspace, in: review, arguments: arguments, agentID: agentID)
+    }
+
+    /// Merges the workspace of several repositories found and allowed for `merge_workspace`, project by project.
+    private func mergeGroup(
+        _ workspace: WorkspaceModel,
+        in review: ReviewStore,
+        arguments: [String: LSPAny],
+        agentID: String
+    ) async -> MCPToolResult {
+        let title: String?
+        switch ChildMergeMessage.title(from: arguments["title"]) {
+        case .success(let read): title = read
+        case .failure(let problem): return .error(problem.message)
+        }
+        let result = await review.mergeGroupForAgent(
+            workspace,
+            deleteAfter: arguments["delete"]?.boolValue ?? false,
+            title: title,
+            caller: agentID
+        )
+        return MCPToolResult(text: result.answer, isError: !result.isMerged)
     }
 
     /// What `merge_workspace` or `delete_workspace` does to a workspace, as its errors name it.

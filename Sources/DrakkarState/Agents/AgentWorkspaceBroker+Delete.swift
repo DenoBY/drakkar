@@ -20,7 +20,11 @@ extension AgentWorkspaceBroker {
         }
         if info.project.workspaceGroup(of: workspace) != nil {
             let deletion = await review.deleteGroupForAgent(workspace, caller: agentID)
-            let isError = if case .deleted = deletion.outcome { false } else { true }
+            let isError =
+                switch deletion.outcome {
+                case .deleted, .deletesAfterTurn: false
+                case .partly, .refused: true
+                }
             return MCPToolResult(text: Self.text(of: deletion), isError: isError)
         }
         let deletion = await review.deleteForAgent(workspace, caller: agentID)
@@ -43,6 +47,8 @@ extension AgentWorkspaceBroker {
             return "Not deleted: \(reason)"
         case .deleted:
             return "Deleted \(name)\(with) in each of its projects, \(deleted); \(undo)\(branch)"
+        case .deletesAfterTurn:
+            return "\(name) is deleted\(with) in each of its projects when this turn ends.\(branch)"
         case .partly(let reason):
             return "Deleted \(name) in \(deleted) only; it stays with "
                 + WorkspaceTaskArguments.list(deletion.kept) + ": \(reason)\nFor what went, \(undo)"

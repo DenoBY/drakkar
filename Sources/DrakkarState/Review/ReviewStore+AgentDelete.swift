@@ -228,6 +228,7 @@ extension ReviewStore {
         facts.uncommittedInWorkspace = []
         let tabs = project.map { Set($0.tabs(for: workspace).map(\.id)) } ?? []
         deferredDeletes[caller] = DeferredDelete(
+            workspace: workspace,
             facts: facts,
             tabs: tabs,
             merged: false,
