@@ -199,6 +199,16 @@ struct GitHubClientTests {
         #expect(CLIGitHubClient.pick(forks + [listed(3, .closed)], head: "other")?.number == 3)
     }
 
+    @Test("The description of a pull request is read as gh view prints it")
+    func body() async throws {
+        let runner = FakeProcessRunner { _ in
+            ProcessResult(status: 0, stdout: Data(#"{"body":"Both\r\n\r\nGoes with web#7"}"#.utf8))
+        }
+        let body = try await CLIGitHubClient(runner: runner).pullRequestBody(12, in: repository)
+        #expect(body == "Both\r\n\r\nGoes with web#7")
+        #expect(runner.requests.map(\.arguments) == [["pr", "view", "12", "--json", "body"]])
+    }
+
     @Test("Availability: not installed, signed out, ready")
     func availability() async throws {
         let missing = FakeProcessRunner { _ in throw ProcessError.executableNotFound("gh") }

@@ -548,7 +548,8 @@ struct ReviewGitHub: GitHubClient {
     func availability(in repository: URL) async throws -> GitHubAvailability { .ready }
 
     func createPullRequest(_ draft: PullRequestDraft, in repository: URL) async throws -> PullRequest {
-        PullRequest(
+        edits?.bodies.withLock { $0[repository.lastPathComponent] = draft.body }
+        return PullRequest(
             number: 7,
             url: URL(string: "https://github.com/o/r/pull/7") ?? URL(filePath: "/"),
             title: draft.title,
@@ -572,8 +573,13 @@ struct ReviewGitHub: GitHubClient {
     /// Keeps the descriptions `gh` is asked to set; `nil` forgets them.
     var edits: PullRequestEdits?
 
+    func pullRequestBody(_ number: Int, in repository: URL) async throws -> String {
+        edits?.bodies.withLock { $0[repository.lastPathComponent] } ?? ""
+    }
+
     func editPullRequestBody(_ number: Int, body: String, in repository: URL) async throws {
         edits?.all.withLock { $0.append(PullRequestEdits.Edit(number: number, body: body, repository: repository)) }
+        edits?.bodies.withLock { $0[repository.lastPathComponent] = body }
     }
 }
 
@@ -586,6 +592,9 @@ final class PullRequestEdits: Sendable {
     }
 
     let all = Mutex<[Edit]>([])
+    /// Each pull request's description as GitHub holds it now, by the name of the folder `gh` ran in (`api`); a
+    /// test writes one to stand for an edit made on GitHub.
+    let bodies = Mutex<[String: String]>([:])
 }
 
 /// A project on the Review fakes, with its review store.

@@ -136,6 +136,9 @@ struct GroupPushTests {
         #expect(setup.disk.pullRequestEdits.all.withLock(\.self).isEmpty)
 
         try await setup.addOrigin(to: "web")
+        // The user edits api's description on GitHub meanwhile: Retry sets only its line of links.
+        #expect(setup.disk.pullRequestEdits.bodies.withLock { $0["api"] } == "Both")
+        setup.disk.pullRequestEdits.bodies.withLock { $0["api"] = "Both, by hand\r\n\r\n- [x] tested\r\n" }
         review.noticeShown()
         await review.retryGroupPullRequests(setup.model, prefixes: ["web/"], title: "Login", body: "Both")
 
@@ -146,6 +149,18 @@ struct GroupPushTests {
             uniquingKeysWith: { _, last in last }
         )
         #expect(byProject[PathKey.normalized(setup.worktree("web"))] == "Both\n\nGoes with api#7: \(url)")
-        #expect(byProject[PathKey.normalized(setup.worktree("api"))] == "Both\n\nGoes with web#7: \(url)")
+        #expect(byProject[PathKey.normalized(setup.worktree("api"))] == "Both, by hand\r\n\r\n- [x] tested\n\nGoes with web#7: \(url)")
+    }
+
+    @Test("The line of links replaces the last one where it stands and keeps the rest of the description")
+    func linkLine() {
+        let line = "Goes with web#8: https://github.com/o/r/pull/8"
+        #expect(PullRequestLinks.linking("", line: line) == line)
+        #expect(PullRequestLinks.linking("Both\n\n", line: line) == "Both\n\n" + line)
+        #expect(
+            PullRequestLinks.linking("Both\r\n\r\nGoes with web#7: x\r\n\r\nThanks", line: line)
+                == "Both\r\n\r\n\(line)\r\n\r\nThanks"
+        )
+        #expect(PullRequestLinks.linking("Both\n\nGoes with web#7: x", line: line) == "Both\n\n" + line)
     }
 }

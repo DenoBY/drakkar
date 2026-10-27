@@ -953,5 +953,7 @@ struct HarnessGitHub: GitHubClient {
         nil
     }
 
+    func pullRequestBody(_ number: Int, in repository: URL) async throws -> String { "" }
+
     func editPullRequestBody(_ number: Int, body: String, in repository: URL) async throws {}
 }

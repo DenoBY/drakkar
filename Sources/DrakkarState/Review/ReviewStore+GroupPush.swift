@@ -437,7 +437,8 @@ extension ReviewStore {
     /// other projects: `Goes with web#17: https://github.com/…/pull/17`; the open ones made before, by an
     /// earlier run that Retry follows, get the line again with the new ones in it.
     ///
-    /// Every description is `body` and the line, as the run that opened it wrote it.
+    /// A pull request just opened has `body`. One made before is read from GitHub first and only its line is
+    /// set: the rest of its description may have been edited there since; one that cannot be read stays.
     private func link(
         _ created: [(member: GroupFinishProject, request: PullRequest)],
         in workspace: WorkspaceModel,
@@ -453,18 +454,42 @@ extension ReviewStore {
             else { return nil }
             return OpenPullRequest(project: member.place.name, folder: member.place.folder, request: open)
         }
+        let new = Set(created.map { PathKey.normalized($0.member.place.folder) })
         for open in all {
             let others = all.filter { $0.project != open.project }
             guard !others.isEmpty else { continue }
             let links = others.map { "\($0.project)#\($0.request.number): \($0.request.url.absoluteString)" }
                 .joined(separator: " · ")
-            let text = (body.isEmpty ? "" : body + "\n\n") + "Goes with " + links
             do {
+                let current =
+                    new.contains(PathKey.normalized(open.folder))
+                    ? body : try await github.pullRequestBody(open.request.number, in: open.folder)
+                let text = PullRequestLinks.linking(current, line: PullRequestLinks.prefix + links)
+                guard text != current else { continue }
                 try await github.editPullRequestBody(open.request.number, body: text, in: open.folder)
             } catch {
                 Self.log.error("Linking a pull request failed: \(String(describing: error), privacy: .private)")
             }
         }
+    }
+}
+
+/// The line in the description of each pull request of a workspace of several repositories that links the
+/// others: `Goes with web#17: https://github.com/…/pull/17`.
+nonisolated enum PullRequestLinks {
+    static let prefix = "Goes with "
+
+    /// `body` with its line of links set to `line`: the last one replaced where it stands, else `line` added at
+    /// the end after a blank line. The rest stays as it is.
+    static func linking(_ body: String, line: String) -> String {
+        var lines = body.components(separatedBy: "\n")
+        if let index = lines.lastIndex(where: { $0.hasPrefix(prefix) }) {
+            // GitHub's editor ends lines with \r\n.
+            lines[index] = line + (lines[index].hasSuffix("\r") ? "\r" : "")
+            return lines.joined(separator: "\n")
+        }
+        let kept = body.replacingOccurrences(of: "\\s+$", with: "", options: .regularExpression)
+        return kept.isEmpty ? line : kept + "\n\n" + line
     }
 }
 
