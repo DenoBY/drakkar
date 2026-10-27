@@ -144,9 +144,9 @@ struct PushStoreSelectionTests {
         )
     }
 
-    @Test("A branch without upstream that merged two pushed branches of their own adds up its commits, not theirs")
-    func independentStarts() async throws {
-        let pushed = try await Pushed()
+    /// Makes `feature` from `main` that deletes `shared.txt` and adds `mine.txt`, then gets `emptyCommits`, merges
+    /// two pushed branches with nothing in common and adds a line to `mine.txt`.
+    private func mergedTwoPushedBranches(_ pushed: Pushed, emptyCommits: Int = 0) async throws {
         for side in ["left", "right"] {
             try await pushed.disk.git("switch", "--quiet", "--orphan", side, in: pushed.repo)
             try await commit("\(side).txt", "\(side)\n", in: pushed)
@@ -155,6 +155,7 @@ struct PushStoreSelectionTests {
         try await pushed.disk.git("switch", "--quiet", "-c", "feature", "main", in: pushed.repo)
         try await pushed.disk.git("rm", "--quiet", "shared.txt", in: pushed.repo)
         try await commit("mine.txt", "mine\n", in: pushed)
+        if emptyCommits > 0 { try await addEmptyCommits(emptyCommits, in: pushed) }
         for side in ["left", "right"] {
             try await pushed.disk.git(
                 "merge",
@@ -166,6 +167,27 @@ struct PushStoreSelectionTests {
             )
         }
         try await commit("mine.txt", "mine\nmore\n", in: pushed)
+    }
+
+    /// Adds `count` commits that change nothing to the checked-out `feature`, with one git process.
+    private func addEmptyCommits(_ count: Int, in pushed: Pushed) async throws {
+        let commit = "commit refs/heads/feature\ncommitter Test <test@example.com> 1700000000 +0000\ndata 5\nempty\n"
+        let stream = (0..<count).map { $0 == 0 ? commit + "from refs/heads/feature^0\n\n" : commit + "\n" }.joined()
+        let result = try await pushed.disk.runner.run(
+            ProcessRequest(
+                executable: "git",
+                arguments: ["fast-import", "--quiet"],
+                currentDirectory: pushed.repo,
+                input: Data(stream.utf8)
+            )
+        )
+        try #require(result.succeeded, "\(result.stderrText)")
+    }
+
+    @Test("A branch without upstream that merged two pushed branches of their own adds up its commits, not theirs")
+    func independentStarts() async throws {
+        let pushed = try await Pushed()
+        try await mergedTwoPushedBranches(pushed)
 
         let store = await loaded(pushed)
         #expect(store.redirect == nil)
@@ -178,5 +200,24 @@ struct PushStoreSelectionTests {
         )
         let first = try #require(store.outgoing.last?.hash)
         #expect(store.files[first]?.map(\.path) == ["mine.txt", "shared.txt"])
+    }
+
+    @Test("Of independent starts, all changes add up every commit of the branch, also the ones past those listed")
+    func independentStartsPastListed() async throws {
+        let pushed = try await Pushed()
+        try await mergedTwoPushedBranches(pushed, emptyCommits: 500)
+        let first = try await pushed.disk.git("rev-parse", "feature~503", in: pushed.repo)
+
+        let store = await loaded(pushed)
+        #expect(store.outgoing.count == 500)
+        #expect(!store.outgoing.contains { $0.hash == first })
+        #expect(
+            store.totals == [
+                GitFileEntry(path: "mine.txt", kind: .added, additions: 2, deletions: 0),
+                GitFileEntry(path: "shared.txt", kind: .deleted, additions: 0, deletions: 1),
+            ]
+        )
+        #expect(store.files[first] == nil)
+        #expect(store.files[store.outgoing[0].hash]?.map(\.path) == ["mine.txt"])
     }
 }

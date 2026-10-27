@@ -349,7 +349,8 @@ package final class PushStore {
     }
 
     /// The files from the fork point when there is an upstream; a new branch's from where its unpushed commits
-    /// start, or each of them added up when they start from several commits none of which holds the others.
+    /// start, or each of them but merges added up when they start from several commits none of which holds the
+    /// others.
     private func outgoingFiles(root: URL) async throws -> [GitFileEntry] {
         if hasUpstream, let target {
             let changes = try await project.services.git.changedFiles(.committedSinceMergeBase(base: target), in: root)
@@ -358,12 +359,16 @@ package final class PushStore {
         if let changes = try await details.unpushedChangedFiles(of: "HEAD", in: root) {
             return changes.map(GitFileEntry.init(change:))
         }
-        // Merges are left out: they bring what is pushed already.
-        let commits = outgoing.filter { $0.parents.count < 2 }
-        let read = try await details.changedFiles(ofCommits: commits.map(\.hash), in: root)
-        for (hash, changes) in read { files[hash] = changes.map(GitFileEntry.init(change:)) }
-        requestedFiles.formUnion(read.keys)
-        return Self.summed(commits.reversed().compactMap { files[$0.hash] })
+        // Every unpushed commit, not only the ones listed; merges are left out: they bring what is pushed already.
+        let commits = try await details.unpushedCommits(of: "HEAD", in: root)
+        let read = try await details.changedFiles(ofCommits: commits, in: root)
+            .mapValues { $0.map(GitFileEntry.init(change:)) }
+        let listed = Set(outgoing.map(\.hash))
+        for hash in commits where listed.contains(hash) {
+            files[hash] = read[hash] ?? []
+            requestedFiles.insert(hash)
+        }
+        return Self.summed(commits.compactMap { read[$0] })
     }
 
     /// The files of several commits as one change, given oldest first: line counts add up by path; a file the

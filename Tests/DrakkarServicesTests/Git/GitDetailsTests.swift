@@ -95,7 +95,7 @@ struct GitDetailsTests {
         #expect(try await git.changedFiles(ofCommits: [], in: repo.url).isEmpty)
     }
 
-    @Test("Unpushed files: one diff with the kind of each change from where they start, nil from independent starts")
+    @Test("Unpushed files: one diff with kinds from where they start; from independent starts nil, and commits listed")
     func unpushedChangedFiles() async throws {
         let origin = try await TempRepository(bare: true)
         let repo = try await TempRepository()
@@ -108,7 +108,7 @@ struct GitDetailsTests {
 
         _ = try await repo.git("rm", "-q", "gone.txt")
         try repo.write("new.txt", "new\n")
-        _ = try await repo.commitAll("change")
+        let change = try await repo.commitAll("change")
         #expect(
             try await git.unpushedChangedFiles(of: "HEAD", in: repo.url) == [
                 FileChange(path: "gone.txt", kind: .deleted, additions: 0, deletions: 1),
@@ -123,6 +123,10 @@ struct GitDetailsTests {
         _ = try await repo.git("switch", "-q", "main")
         _ = try await repo.git("merge", "-q", "--no-edit", "--allow-unrelated-histories", "origin/other")
         #expect(try await git.unpushedChangedFiles(of: "HEAD", in: repo.url) == nil)
+
+        try repo.write("more.txt", "more\n")
+        let more = try await repo.commitAll("more")
+        #expect(try await git.unpushedCommits(of: "HEAD", in: repo.url) == [change, more])
     }
 
     @Test("A commit with nothing staged fails with git's reason, not the status before it")

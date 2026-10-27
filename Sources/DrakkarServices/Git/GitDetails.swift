@@ -32,6 +32,10 @@ package protocol GitDetails: Sendable {
     /// each commit's files are to be added up.
     func unpushedChangedFiles(of tip: String, in repository: URL) async throws -> [FileChange]?
 
+    /// Returns the commits of `tip` that no remote-tracking branch has, oldest first and merges left out: those whose
+    /// files add up to what a push sends when ``unpushedChangedFiles(of:in:)`` is `nil`.
+    func unpushedCommits(of tip: String, in repository: URL) async throws -> [String]
+
     /// Returns the files each of `commits` changes, by hash, read with one git process: a merge against its first
     /// parent, a root commit against the empty tree, as ``GitClient/changedFiles(_:in:)`` shows one commit.
     func changedFiles(ofCommits commits: [String], in repository: URL) async throws -> [String: [FileChange]]
@@ -98,10 +102,17 @@ extension CLIGitClient: GitDetails {
         }
     }
 
+    package func unpushedCommits(of tip: String, in repository: URL) async throws -> [String] {
+        let arguments = ["rev-list", "--no-merges", "--reverse"] + Self.unpushed(tip) + ["--"]
+        return try await git(arguments, in: repository).stdoutText.split(whereSeparator: \.isNewline).map(String.init)
+    }
+
     package func changedFiles(ofCommits commits: [String], in repository: URL) async throws -> [String: [FileChange]] {
         guard !commits.isEmpty else { return [:] }
-        let arguments = ["log"] + GitOutput.commitsChangedFilesArguments + commits + ["--"]
-        return GitParser.changedFilesByCommit(try await git(arguments, in: repository).stdoutText)
+        // On stdin: every commit of a long-lived branch would outgrow the argument list.
+        let arguments = ["log"] + GitOutput.commitsChangedFilesArguments + ["--stdin", "--"]
+        let hashes = Data(commits.map { "\($0)\n" }.joined().utf8)
+        return GitParser.changedFilesByCommit(try await git(arguments, in: repository, input: hashes).stdoutText)
     }
 
     /// Where the commits of a tip that no remote-tracking branch has start from.
