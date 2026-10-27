@@ -194,7 +194,8 @@ extension ReviewStore {
         closing generation: Int?
     ) async {
         let (title, body) = (text.title, text.body)
-        guard let github = services?.github else { return }
+        // Re-checked here, where it is taken: Retry reads the projects first, and another run may start meanwhile.
+        guard let github = services?.github, !isRunning, isCurrent(workspace) else { return }
         isRunning = true
         defer { isRunning = false }
         var ends: [GroupProjectEnd] = []

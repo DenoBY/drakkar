@@ -1,7 +1,6 @@
 import DrakkarCore
 import DrakkarServices
 import Foundation
-import Synchronization
 import Testing
 
 @testable import DrakkarState
@@ -235,10 +234,23 @@ struct GroupFinishTests {
 
     @Test("A commit the target takes right before git merges stays in it when the merge is put back")
     func commitBeforeMergeStays() async throws {
-        let runner = CommitBeforeMergeRunner(environment: DiskWorkspaces.environment)
+        let runner = SteppingInRunner(environment: DiskWorkspaces.environment)
         let setup = try await setup(serviceRunner: runner)
         let disk = setup.disk
-        runner.folder.withLock { $0 = setup.api.path(percentEncoded: false) }
+        let api = setup.api
+        let inner = runner.inner
+        runner.stepIn(
+            before: { request, arguments in
+                arguments.starts(with: ["merge", "--no-ff"]) && SteppingInRunner.runs(request, in: api)
+            },
+            step: { request in
+                var commit = request
+                commit.arguments = ["commit", "--quiet", "--allow-empty", "-m", "Between"]
+                commit.input = nil
+                let made = try? await inner.run(commit)
+                if made?.succeeded != true { Issue.record("No commit before the merge") }
+            }
+        )
         try refuseMerges(in: setup.web)
         await refresh(setup.root)
 
@@ -250,6 +262,56 @@ struct GroupFinishTests {
             return
         }
         #expect(report.projects.first?.state == .putBack)
+    }
+
+    @Test("An agent's merge overtaken by another run of Review while it reads refuses and leaves that run's own")
+    func agentMergeRechecksAfterReading() async throws {
+        let runner = SteppingInRunner(environment: DiskWorkspaces.environment)
+        let setup = try await setup(serviceRunner: runner)
+        let review = setup.review
+        let apiBefore = try await head(setup.api, setup.disk)
+        let worktree = setup.worktree("api")
+        // The commits of api the merge would take: read after the checks before reading, for its facts only.
+        runner.stepIn(
+            before: { request, arguments in
+                arguments.first == "log" && arguments.contains("main..feature/login")
+                    && SteppingInRunner.runs(request, in: worktree)
+            },
+            step: { _ in
+                await MainActor.run { review.isRunning = true }
+            }
+        )
+
+        let result = await review.mergeGroupForAgent(setup.model, deleteAfter: false, caller: "pane-1")
+
+        #expect(!result.isMerged)
+        #expect(result.refusal == "Review is running another merge, push or delete. Try again when it is done.")
+        #expect(review.isRunning)
+        #expect(try await head(setup.api, setup.disk) == apiBefore)
+        review.isRunning = false
+    }
+
+    @Test("Retry of pull requests overtaken by another run of Review while it reads opens none")
+    func pullRequestRetryRechecksAfterReading() async throws {
+        let runner = SteppingInRunner(environment: DiskWorkspaces.environment)
+        let setup = try await setup(serviceRunner: runner)
+        let review = setup.review
+        let worktree = setup.worktree("api")
+        runner.stepIn(
+            before: { request, arguments in
+                arguments.first == "log" && arguments.contains("main..feature/login")
+                    && SteppingInRunner.runs(request, in: worktree)
+            },
+            step: { _ in
+                await MainActor.run { review.isRunning = true }
+            }
+        )
+
+        await review.retryGroupPullRequests(setup.model, prefixes: ["api/"], title: "Login", body: "")
+
+        #expect(review.isRunning)
+        #expect(review.notice == nil)
+        review.isRunning = false
     }
 
     @Test("Push that fails in one project pushes the other; Retry pushes only the one that failed")
@@ -384,66 +446,5 @@ struct GroupFinishTests {
             return
         }
         #expect(facts.refusal == "Finish or abort the merge of main in web first")
-    }
-}
-
-/// The system runner that makes a commit `Between` in `folder` right before the first `git merge --no-ff`
-/// there, as another tool committing into the target meanwhile.
-nonisolated final class CommitBeforeMergeRunner: ProcessRunner {
-    private let inner: SystemProcessRunner
-    /// The folder whose next merge gets the commit first; `nil` once it did.
-    let folder = Mutex<String?>(nil)
-
-    init(environment: [String: String]) {
-        inner = SystemProcessRunner(environment: environment)
-    }
-
-    func stream(_ request: ProcessRequest) -> AsyncThrowingStream<ProcessEvent, any Error> {
-        guard request.executable == "git", Self.isMerge(request), takeFolder(of: request) else {
-            return inner.stream(request)
-        }
-        let commit = {
-            var commit = request
-            commit.arguments = ["commit", "--quiet", "--allow-empty", "-m", "Between"]
-            commit.input = nil
-            return commit
-        }()
-        let inner = inner
-        return AsyncThrowingStream { continuation in
-            let task = Task {
-                do {
-                    let made = try await inner.run(commit)
-                    if !made.succeeded { Issue.record("No commit before the merge: \(made.stderrText)") }
-                    for try await event in inner.stream(request) { continuation.yield(event) }
-                    continuation.finish()
-                } catch {
-                    continuation.finish(throwing: error)
-                }
-            }
-            continuation.onTermination = { _ in task.cancel() }
-        }
-    }
-
-    private static func isMerge(_ request: ProcessRequest) -> Bool {
-        var arguments = request.arguments[...]
-        while arguments.first == "-c", arguments.count >= 2 { arguments = arguments.dropFirst(2) }
-        return arguments.starts(with: ["merge", "--no-ff"])
-    }
-
-    /// True when `request` runs in the folder waiting for the commit, which it takes so that only one merge
-    /// gets it.
-    private func takeFolder(of request: ProcessRequest) -> Bool {
-        guard let path = request.currentDirectory.map(Self.path) else { return false }
-        return folder.withLock { waiting in
-            guard let wanted = waiting, Self.path(URL(filePath: wanted)) == path else { return false }
-            waiting = nil
-            return true
-        }
-    }
-
-    private static func path(_ url: URL) -> String {
-        var path = url.resolvingSymlinksInPath().path(percentEncoded: false)
-        while path.count > 1, path.hasSuffix("/") { path.removeLast() }
-        return path
     }
 }

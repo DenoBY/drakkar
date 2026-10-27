@@ -242,7 +242,8 @@ extension ReviewStore {
     ///
     /// - Returns: How it ended; `nil` when the workspace was busy, with a notice.
     private func mergeGroupClaimed(_ facts: GroupMergeFacts, asker: GroupAsker) async -> GroupMergeResult? {
-        guard let project else { return nil }
+        // Another run of Review owns `isRunning` until it ends.
+        guard let project, !isRunning else { return nil }
         var claims: [(store: ProjectStore, key: String)] = []
         let wanted =
             [(project, PathKey.normalized(facts.workspace.path))]
@@ -838,17 +839,8 @@ extension ReviewStore {
             refused.refusal = "\(workspace.name) is not a workspace of several projects."
             return refused
         }
-        if dialog != nil, dialogWorkspace === workspace {
-            refused.refusal = "\(workspace.name) is open in a dialog of Review."
-            return refused
-        }
-        let busy = busyAgents(in: workspace, besides: caller)
-        if !busy.isEmpty {
-            refused.refusal = Self.busyRefusal(of: workspace, statuses: busy.map(\.displayStatus))
-            return refused
-        }
-        guard !isRunning else {
-            refused.refusal = "Review is running another merge, push or delete. Try again when it is done."
+        if let refusal = agentGroupMergeRefusal(of: workspace, caller: caller) {
+            refused.refusal = refusal
             return refused
         }
         var facts: GroupMergeFacts
@@ -864,6 +856,15 @@ extension ReviewStore {
             refused.leftOut = facts.leftOut
             return refused
         }
+        // Re-check after await: a dialog, an agent or another run of Review may have started meanwhile.
+        guard isCurrent(workspace) else {
+            refused.refusal = "\(workspace.name) is gone."
+            return refused
+        }
+        if let refusal = agentGroupMergeRefusal(of: workspace, caller: caller) {
+            refused.refusal = refusal
+            return refused
+        }
         facts.title = title
         guard let result = await mergeGroupClaimed(facts, asker: .agent(caller: caller)) else {
             refused.refusal = "It is being merged or removed right now. Try again when that is done."
@@ -875,6 +876,19 @@ extension ReviewStore {
         answered.deletesByItself =
             !deleteAfter && workspace.createdBy == .agent && answered.isMerged && !answered.deleted
         return answered
+    }
+
+    /// Why `merge_workspace` leaves the workspace `workspace` of several repositories alone now, `nil` when
+    /// it may merge: a dialog of Review open on it, an agent other than the caller's at work in it, or
+    /// another merge, push or delete of Review running.
+    private func agentGroupMergeRefusal(of workspace: WorkspaceModel, caller: String) -> String? {
+        if dialog != nil, dialogWorkspace === workspace { return "\(workspace.name) is open in a dialog of Review." }
+        let busy = busyAgents(in: workspace, besides: caller)
+        if !busy.isEmpty { return Self.busyRefusal(of: workspace, statuses: busy.map(\.displayStatus)) }
+        guard !isRunning else {
+            return "Review is running another merge, push or delete. Try again when it is done."
+        }
+        return nil
     }
 
     /// The workspace the open dialog is about, `nil` without one.
