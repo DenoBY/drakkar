@@ -307,7 +307,7 @@ package struct GitWorktreeManager: WorktreeManager {
     }
 
     /// Gives the worktree of a root that is a repository its agent files and the `.drakkar/` its checkout
-    /// lacks, as ``prepare(_:ports:linked:in:agentFilesBase:preferences:progress:runsSetup:setupStarted:)``
+    /// lacks, as ``prepare(_:ports:in:agentFilesBase:preferences:progress:runsSetup:setupStarted:)``
     /// does, without its copy list.
     func provideOwnRootFiles(_ root: URL, into folder: URL, preferences: ProjectPreferences) async
         -> [FailedCopy]

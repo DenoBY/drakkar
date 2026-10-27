@@ -1,3 +1,4 @@
+import DrakkarCore
 import Foundation
 
 /// Finds git checkouts inside a folder from their `.git` entries, without running git.
@@ -59,11 +60,9 @@ package enum NestedRepositories {
 
     /// The git directory a `.git` file names (`gitdir: <path>`), relative paths taken from `folder`.
     private static func gitdir(in file: String, of folder: URL) -> URL? {
-        guard let text = try? String(contentsOfFile: file, encoding: .utf8) else { return nil }
-        let prefix = "gitdir:"
-        guard let line = text.split(whereSeparator: \.isNewline).first, line.hasPrefix(prefix) else { return nil }
-        let path = line.dropFirst(prefix.count).trimmingCharacters(in: .whitespaces)
-        guard !path.isEmpty else { return nil }
+        guard let text = try? String(contentsOfFile: file, encoding: .utf8), let path = GitParser.gitdir(text) else {
+            return nil
+        }
         return path.hasPrefix("/")
             ? URL(filePath: path, directoryHint: .isDirectory)
             : folder.appending(path: path, directoryHint: .isDirectory)
@@ -73,17 +72,6 @@ package enum NestedRepositories {
     private static func submodulePaths(in folder: URL) -> Set<String> {
         let file = folder.appending(path: ".gitmodules").path(percentEncoded: false)
         guard let text = try? String(contentsOfFile: file, encoding: .utf8) else { return [] }
-        var paths = Set<String>()
-        for line in text.split(whereSeparator: \.isNewline) {
-            let parts = line.split(separator: "=", maxSplits: 1)
-            guard parts.count == 2, parts[0].trimmingCharacters(in: .whitespaces) == "path" else { continue }
-            var path = parts[1].trimmingCharacters(in: .whitespaces)
-            if path.hasPrefix("\""), path.hasSuffix("\""), path.count >= 2 {
-                path = String(path.dropFirst().dropLast())
-            }
-            if path.hasSuffix("/") { path.removeLast() }
-            if !path.isEmpty, !path.contains("/") { paths.insert(path) }
-        }
-        return paths
+        return GitParser.firstLevelSubmodules(text)
     }
 }
