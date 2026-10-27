@@ -52,30 +52,20 @@ struct GroupWorkspaceRowTests {
         #expect(line.starts(with: ["working", "api", "web", "+1"]))
     }
 
-    @Test("A narrow sidebar drops the labels that do not fit, the state stays")
+    @Test("A narrow sidebar drops the labels that do not fit into `+N`, the state stays")
     func narrow() {
         let row = row(note: "working", projects: ["payments-service", "web-frontend"])
         layOut(row, width: 200)
         let line = noteLine(of: row).map(\.text)
         #expect(line.first == "working")
         #expect(!line.contains("web-frontend"))
+        #expect(line.last == (line.contains("payments-service") ? "+1" : "+2"))
     }
 
-    @Test("A workspace of one repository has no labels")
-    func none() {
-        let row = WorkspaceRowView()
-        row.show(
-            WorkspaceRowContent(
-                name: "fix-login",
-                note: "needs you",
-                status: .waiting,
-                noteColor: Theme.Color.statusWaiting,
-                isCurrent: false,
-                diff: nil,
-                hint: nil
-            )
-        )
+    @Test("A longer state drops a label, not the `+N` of the rest")
+    func longNote() {
+        let row = row(note: "working · merged", projects: ["api", "web", "docs"])
         layOut(row, width: 280)
-        #expect(noteLine(of: row).map(\.text) == ["needs you"])
+        #expect(noteLine(of: row).map(\.text) == ["working · merged", "api", "+2"])
     }
 }

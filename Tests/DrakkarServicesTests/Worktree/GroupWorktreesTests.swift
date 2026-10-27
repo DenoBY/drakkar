@@ -50,8 +50,11 @@ struct GroupWorktreesTests {
         _ root: Root,
         projects names: [String],
         bases: [String: String] = [:],
-        rootSetup: String? = nil
+        rootSetup: String? = nil,
+        rootCopy: [String]? = nil
     ) async throws -> GroupWorkspaceOptions {
+        var rootPreferences = ProjectPreferences(root: root.url, setupCommand: rootSetup)
+        rootPreferences.copyPaths = rootCopy
         var projects: [GroupProjectOptions] = []
         for name in names {
             let project = name.isEmpty ? root.url : root.project(name)
@@ -60,7 +63,7 @@ struct GroupWorktreesTests {
                     project: project,
                     layout: try await manager.layout(for: project, settings: root.settings),
                     base: bases[name] ?? "main",
-                    preferences: ProjectPreferences(root: project)
+                    preferences: name.isEmpty ? rootPreferences : ProjectPreferences(root: project)
                 )
             )
         }
@@ -69,7 +72,7 @@ struct GroupWorktreesTests {
             branch: "feature/login",
             root: root.url,
             layout: try await manager.groupLayout(for: root.url, isRepository: isRepository, settings: root.settings),
-            rootPreferences: ProjectPreferences(root: root.url, setupCommand: rootSetup),
+            rootPreferences: rootPreferences,
             projects: projects,
             allProjects: (isRepository ? [root.url] : []) + ["api", "web", "docs"].map(root.project)
         )
@@ -95,9 +98,7 @@ struct GroupWorktreesTests {
         #expect(created.folder.deletingLastPathComponent().deletingLastPathComponent().lastPathComponent == "location")
         let names = try FileManager.default.contentsOfDirectory(atPath: created.folder.path(percentEncoded: false))
         // docs is read from the root; the agent files take copies of their own, not links, noted beside them.
-        #expect(
-            Set(names) == ["api", "web", "compose.yml", "root-setup.txt", "CLAUDE.md", ".claude", ".drakkar-notes"]
-        )
+        #expect(Set(names) == ["api", "web", "compose.yml", "CLAUDE.md", ".claude", ".drakkar-notes"])
         let claude = created.folder.appending(path: "CLAUDE.md").path(percentEncoded: false)
         #expect((try? FileManager.default.destinationOfSymbolicLink(atPath: claude)) == nil)
         let link = try FileManager.default.destinationOfSymbolicLink(
@@ -115,11 +116,8 @@ struct GroupWorktreesTests {
         #expect(created.ports != nil)
         #expect(created.members.map(\.workspace.path.lastPathComponent) == ["api", "web"])
         #expect(try await worktreeCount(root.project("docs")) == 1)
-        // The root's setup runs last, in the folder.
-        #expect(created.root.setup?.succeeded == true)
-        #expect(
-            root.folder.read("root-setup.txt", in: created.folder)?.contains(created.folder.lastPathComponent) == true
-        )
+        // The root's setup is its window's: it does not run in the folder.
+        #expect(created.root.setup == nil)
     }
 
     @Test("When the second project refuses, the first one's worktree, branch and the folder are removed again")
@@ -199,12 +197,22 @@ struct GroupWorktreesTests {
         #expect(created.branch == "ws-3")
     }
 
-    @Test("A root that is a repository has its worktree as the folder, the others inside, kept out of its status")
+    @Test(
+        "A root that is a repository has its worktree as the folder, the others inside, kept out of its status, and no setup or copy"
+    )
     func rootRepository() async throws {
         let root = try await root(isRepository: true)
         try root.folder.write("notes.txt", "todo\n")
-        let options = try await options(root, projects: ["", "web"])
+        // Its window's copy list and setup do not run for a workspace.
+        let options = try await options(
+            root,
+            projects: ["", "web"],
+            rootSetup: "touch root-setup.txt",
+            rootCopy: ["notes.txt"]
+        )
         let created = try await manager.createGroup(options, progress: nil, added: nil)
+        #expect(created.root.setup == nil)
+        #expect(!root.folder.exists("root-setup.txt", in: created.folder))
         #expect(try await root.folder.git("rev-parse", "--abbrev-ref", "HEAD", in: created.folder) == "feature/login")
         #expect(try await manager.markers.read(in: created.folder)?.groupID == options.id)
         #expect(created.members.map(\.workspace.path.lastPathComponent) == ["web"])
@@ -260,12 +268,20 @@ struct GroupWorktreesTests {
         let created = try await manager.createGroup(options, progress: nil, added: nil)
         let folder = created.folder
         #expect(created.root.failedCopies.isEmpty)
-        // The root's `.drakkar/` comes along without git to note it: its setup runs with it.
-        #expect(created.root.setup?.succeeded == true)
-        #expect(try String(contentsOf: folder.appending(path: "root-setup.txt"), encoding: .utf8) == "set up\n")
+        // The root's `.drakkar/` comes along without git to note it; the root's setup does not run.
+        #expect(created.root.setup == nil)
+        #expect(!root.folder.exists("root-setup.txt", in: folder))
         #expect(try String(contentsOf: folder.appending(path: "CLAUDE.md"), encoding: .utf8) == "root rules\n")
-        #expect(FileManager.default.fileExists(atPath: folder.appending(path: ".claude/settings.json").path(percentEncoded: false)))
-        #expect(FileManager.default.fileExists(atPath: folder.appending(path: ".drakkar/setup.sh").path(percentEncoded: false)))
+        #expect(
+            FileManager.default.fileExists(
+                atPath: folder.appending(path: ".claude/settings.json").path(percentEncoded: false)
+            )
+        )
+        #expect(
+            FileManager.default.fileExists(
+                atPath: folder.appending(path: ".drakkar/setup.sh").path(percentEncoded: false)
+            )
+        )
         try Data("root rules\nand the workspace's\n".utf8).write(to: folder.appending(path: "CLAUDE.md"))
         try root.folder.write(".claude/skills/new/SKILL.md", "skill\n", in: folder)
         let sync = AgentFilesSync(git: TempRepository.client)

@@ -163,12 +163,15 @@ struct EditGuardTests {
         #expect(!EditGuard.checks(HookEvent(name: .postToolUse, sessionID: "s", toolName: "Write")))
     }
 
-    @Test("In a workspace of several repositories its projects are open; a project left out, the root and another workspace are not")
+    @Test(
+        "In a workspace of several repositories its projects are open; a project left out, the root's files and another workspace are not"
+    )
     func workspaceOfSeveral() throws {
         let temp = try TempFolder()
         let root = try temp.folder("ivroshe")
         try temp.write("a", to: "ivroshe/compose.yml")
         let docs = try temp.folder("ivroshe/docs")
+        let apiMain = try temp.folder("ivroshe/api")
         let folder = try temp.folder("location/ivroshe-1/ws-1")
         let api = try temp.folder("location/ivroshe-1/ws-1/api")
         let other = try temp.folder("location/ivroshe-1/ws-2")
@@ -180,7 +183,8 @@ struct EditGuardTests {
             name: "ws-1",
             folders: [folder, api],
             readOnly: [root, docs, other],
-            projectsLeftOut: [docs]
+            projectsLeftOut: [docs],
+            sharedRoot: SharedRoot(root: root, projects: [apiMain, docs])
         )
         func reply(_ path: URL) -> String? {
             let input: [String: Any] = [
@@ -201,8 +205,14 @@ struct EditGuardTests {
         #expect(leftOut.contains("is in project docs, which workspace ws-1 does not have"))
         #expect(leftOut.contains("add_workspace_project"))
         let throughLink = try #require(reply(folder.appending(path: "compose.yml")))
-        #expect(throughLink.contains("outside workspace ws-1"))
+        #expect(throughLink.contains("is a file of the folder ivroshe itself"))
+        #expect(throughLink.contains("changed in the main folder, \(WorkspaceEnvironment.path(of: root))"))
         #expect(!throughLink.contains("add_workspace_project"))
+        let inPlace = try #require(reply(root.appending(path: "compose.yml")))
+        #expect(inPlace.contains("is a file of the folder ivroshe itself"))
+        // A project's own main checkout is not a file of the folder.
+        let project = try #require(reply(apiMain.appending(path: "src/a.ts")))
+        #expect(project.contains("outside workspace ws-1"))
         #expect(reply(other.appending(path: "api/a.ts")) != nil)
     }
 }

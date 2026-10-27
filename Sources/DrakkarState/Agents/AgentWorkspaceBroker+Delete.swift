@@ -31,7 +31,8 @@ extension AgentWorkspaceBroker {
     /// The answer to `delete_workspace` for a workspace of several repositories, project by project.
     static func text(of deletion: AgentGroupDelete) -> String {
         let name = deletion.workspace
-        let branch = deletion.keptBranch.map { " Its branch \($0) stays in each project, as Drakkar's settings say." }
+        let branch =
+            deletion.keptBranch.map { " Its branch \($0) stays in each project, as Drakkar's settings say." }
             ?? ""
         let with = deletion.keptBranch == nil ? " with its branch" : ""
         let minutes = Int(TrashKeeper.undoWindow.components.seconds / 60)

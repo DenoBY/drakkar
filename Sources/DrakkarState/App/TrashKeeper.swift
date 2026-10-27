@@ -83,13 +83,23 @@ final class TrashKeeper {
         }
     }
 
-    /// Takes a batch out of the keeper for Undo; `nil` when it is purged or being restored already.
+    /// Starts the Undo of a batch: returns it, kept busy until ``finishUndo(_:)``; `nil` when it is purged or
+    /// being restored already.
+    ///
+    /// While it is restored ``offersUndo(of:)`` stays true: a check that runs meanwhile must not take its
+    /// folders for gone for good.
     func takeForUndo(_ batch: UUID) -> Batch? {
         guard var kept = batches[batch], !kept.isBusy else { return nil }
         kept.timer?.cancel()
         kept.timer = nil
-        batches[batch] = nil
+        kept.isBusy = true
+        batches[batch] = kept
         return kept
+    }
+
+    /// Ends the Undo of a batch once its folders are back and listed.
+    func finishUndo(_ batch: UUID) {
+        batches[batch] = nil
     }
 
     /// Ends Undo for everything in the trash now and purges it, without waiting for the window to close.
@@ -200,6 +210,7 @@ extension AppStore {
     ///   being restored already.
     func undoDelete(_ batch: UUID) async -> [RestoreFailure]? {
         guard let kept = trash.takeForUndo(batch) else { return nil }
+        defer { trash.finishUndo(batch) }
         let failures = await services.worktrees.restore(kept.records)
         if let link = kept.link, failures.isEmpty { await relinkIfWhole(link) }
         if let group = kept.group { await restoreGroup(group) }

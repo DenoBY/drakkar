@@ -116,8 +116,10 @@ package struct GroupWorkspaceForm: Sendable, Hashable {
     }
 
     /// The note at the right of the settings line: `setup in api, web`, or `no setup`.
+    ///
+    /// Only projects: the root's setup is its window's and never runs for a workspace.
     package var setupNote: String {
-        let names = chosen.filter(\.hasSetup).map(\.name)
+        let names = chosen.filter { $0.hasSetup && !$0.isRoot }.map(\.name)
         return names.isEmpty ? "no setup" : "setup in " + names.joined(separator: ", ")
     }
 

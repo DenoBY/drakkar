@@ -218,14 +218,8 @@ extension ProjectStore {
     ) async -> [ChildWorkspaceResult] {
         guard app?.settings.agentsCanCreateWorkspaces ?? true else { return requests.map { _ in .failure(.disabled) } }
         if case .multiRepo = repository {
-            return await newGroupChildWorkspaces(
-                parent: parent,
-                requests: requests,
-                notifies: notifies,
-                asker: asker,
-                requester: requester,
-                observer: observer
-            )
+            let caller = ChildBatchCaller(notifies: notifies, asker: asker, requester: requester, observer: observer)
+            return await newGroupChildWorkspaces(parent: parent, requests: requests, caller: caller)
         }
         guard case .git(let hasCommits) = repository else {
             return requests.map { _ in .failure(.creation(.notARepository)) }

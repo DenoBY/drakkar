@@ -150,7 +150,8 @@ extension AgentWorkspaceBroker {
     }
 
     /// Returns `base` as `.main` when it names the main folder's branch of `project`.
-    private static func resolvingMain(_ base: ChildWorkspaceBase, in project: ProjectStore) async -> ChildWorkspaceBase {
+    private static func resolvingMain(_ base: ChildWorkspaceBase, in project: ProjectStore) async -> ChildWorkspaceBase
+    {
         guard case .ref(let ref) = base else { return base }
         if ref == project.main.branch { return .main }
         guard ref == "main", project.repository.isGit else { return base }

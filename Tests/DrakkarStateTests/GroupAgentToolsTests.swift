@@ -82,13 +82,18 @@ struct GroupAgentToolsTests {
         #expect(group.createdBy == .agent)
         #expect(group.task == "Do form")
         for member in group.members {
-            #expect(try await fixture.disk.git("rev-parse", "--abbrev-ref", "HEAD", in: member.worktree) == "feature/form")
+            #expect(
+                try await fixture.disk.git("rev-parse", "--abbrev-ref", "HEAD", in: member.worktree) == "feature/form"
+            )
         }
         #expect(!fixture.disk.exists(group.folder.appending(path: "docs")))
         #expect(model.createdBy == .agent)
         #expect(!fixture.root.tabs(for: model).isEmpty)
 
-        let taken = await fixture.call(DrakkarMCPTools.createWorkspaces, ["tasks": [Self.task("form", projects: ["docs"])]])
+        let taken = await fixture.call(
+            DrakkarMCPTools.createWorkspaces,
+            ["tasks": [Self.task("form", projects: ["docs"])]]
+        )
         #expect(taken.isError)
         #expect(taken.text.contains("A workspace named form already exists in ivroshe"))
         #expect(fixture.disk.app.workspaceGroups.count == 1)
@@ -108,7 +113,10 @@ struct GroupAgentToolsTests {
         #expect(try await disk.git("rev-parse", "--abbrev-ref", "HEAD", in: group.folder) == "feature/form")
 
         try await disk.git("branch", "feature/cart", in: disk.repo("shop"))
-        let taken = await fixture.call(DrakkarMCPTools.createWorkspaces, ["tasks": [Self.task("cart", projects: ["api"])]])
+        let taken = await fixture.call(
+            DrakkarMCPTools.createWorkspaces,
+            ["tasks": [Self.task("cart", projects: ["api"])]]
+        )
         #expect(taken.isError)
         #expect(taken.text.contains("Branch feature/cart already exists in shop"))
     }

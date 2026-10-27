@@ -104,6 +104,12 @@ extension ReviewStore {
 
     /// Why the Delete of `facts` would lose work or need the user; `nil` when it can run as is.
     private static func keeps(_ facts: GroupDeleteFacts, in project: ProjectStore) async -> String? {
+        if let reason = unsavedWork(in: facts) ?? folderRefusal(of: facts) { return reason }
+        return await uncarriedAgentFiles(of: facts, in: project)
+    }
+
+    /// Why a project's uncommitted files or commits its base lacks keep the workspace; `nil` when none do.
+    private static func unsavedWork(in facts: GroupDeleteFacts) -> String? {
         for removal in facts.removals {
             let removed = removal.removed
             if !removed.uncommitted.isEmpty {
@@ -115,6 +121,11 @@ extension ReviewStore {
                     + "it from Review, confirming the loss."
             }
         }
+        return nil
+    }
+
+    /// Why what is in the workspace's folder keeps it from a Delete without the user; `nil` when nothing does.
+    private static func folderRefusal(of facts: GroupDeleteFacts) -> String? {
         switch facts.outcome(for: facts.defaultChoice) {
         case .ready:
             break
@@ -123,10 +134,15 @@ extension ReviewStore {
         case .needsConfirmation:
             return "Something in its folder would be lost or is in use. Ask the user to delete it from Review."
         }
-        if !facts.keptFiles.isEmpty {
+        guard facts.keptFiles.isEmpty else {
             return "Files no project holds are in its folder: " + facts.keptFiles.joined(separator: ", ")
                 + ". Ask the user to delete it from Review."
         }
+        return nil
+    }
+
+    /// Why synced files with edits not carried keep the workspace; `nil` when none are.
+    private static func uncarriedAgentFiles(of facts: GroupDeleteFacts, in project: ProjectStore) async -> String? {
         let folders = [facts.group.folder] + facts.group.members.map(\.worktree)
         for folder in Set(folders.map(\.standardizedFileURL)) {
             let edits = await ProjectStore.uncarriedAgentFiles(at: folder, in: project.services.agentFiles)

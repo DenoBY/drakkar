@@ -75,18 +75,15 @@ extension GitWorktreeManager {
         }
         let rootKey = WorktreeGroupPath.key(options.root)
         var root = CreatedWorkspace(workspace: workspace(folder), ports: added.ports)
-        // The root's own copy goes first: what it copies must not land in a link to the root.
-        if let own = options.projects.first(where: { WorktreeGroupPath.key($0.project) == rootKey }) {
-            root = await prepare(
-                workspace(folder),
-                ports: added.ports,
-                in: own.project,
-                preferences: own.preferences,
-                progress: counting(copied),
-                runsSetup: false
+        // The root's copy list, setup and teardown are its window's, never a workspace's: they would run in
+        // the folder every project shares. Only its agent files and `.drakkar/` come along.
+        if options.projects.contains(where: { WorktreeGroupPath.key($0.project) == rootKey }) {
+            // Before the links: they must not land in a link to the root.
+            root.failedCopies += await provideOwnRootFiles(
+                options.root,
+                into: folder,
+                preferences: options.rootPreferences
             )
-            copied.files += root.copied.files
-            copied.bytes += root.copied.bytes
         }
         root.failedCopies += RootFileLinks.link(
             root: options.root,
@@ -94,7 +91,11 @@ extension GitWorktreeManager {
             leaving: options.allProjects + [location]
         )
         if !options.projects.contains(where: { WorktreeGroupPath.key($0.project) == rootKey }) {
-            root.failedCopies += await provideRootFiles(options.root, into: folder, preferences: options.rootPreferences)
+            root.failedCopies += await provideRootFiles(
+                options.root,
+                into: folder,
+                preferences: options.rootPreferences
+            )
         }
         var members: [CreatedWorkspace] = []
         let others = options.orderedProjects.filter { WorktreeGroupPath.key($0.project) != rootKey }
@@ -111,16 +112,6 @@ extension GitWorktreeManager {
             copied.bytes += result.copied.bytes
             members.append(result)
         }
-        // The root's setup last: it may start what the projects' setups prepared.
-        let ran = await runSetup(
-            settings: ProjectWorkspaceSettings.read(project: options.root, preferences: options.rootPreferences),
-            in: folder,
-            project: options.root,
-            preferences: options.rootPreferences,
-            environment: Self.scriptEnvironment(name: name, linked: [], ports: added.ports)
-        )
-        root.setup = ran?.outcome
-        root.setupRun = ran?.run
         return CreatedGroup(
             name: name,
             branch: branch,

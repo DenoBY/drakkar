@@ -981,7 +981,13 @@ extension WorktreeHooksTests {
 
     private static func addMember(_ setup: Setup, from project: URL, at worktree: URL, group: Group) async throws {
         try await setup.git(
-            "worktree", "add", "--quiet", "-b", "feature/x", worktree.path(percentEncoded: false), in: project
+            "worktree",
+            "add",
+            "--quiet",
+            "-b",
+            "feature/x",
+            worktree.path(percentEncoded: false),
+            in: project
         )
         let gitdir = try await setup.git("rev-parse", "--absolute-git-dir", in: worktree)
         let marker = DrakkarWorktreeMarker(
@@ -995,7 +1001,9 @@ extension WorktreeHooksTests {
         try marker.encoded().write(to: URL(filePath: gitdir).appending(path: DrakkarWorktreeMarker.fileName))
     }
 
-    @Test("A subagent in a workspace of several repositories without git gets a copy of each project, from anywhere in it")
+    @Test(
+        "A subagent in a workspace of several repositories without git gets a copy of each project, from anywhere in it"
+    )
     func copiesEveryProject() async throws {
         let setup = try await Setup()
         let group = try await Self.makeGroup(setup, rootIsRepository: false)
@@ -1026,14 +1034,21 @@ extension WorktreeHooksTests {
     func copiesRootRepository() async throws {
         let setup = try await Setup()
         let group = try await Self.makeGroup(setup, rootIsRepository: true)
-        let result = try await setup.create(name: "agent-b1", cwd: group.folder, agentWorktrees: group.agents, group: group.folder)
+        let result = try await setup.create(
+            name: "agent-b1",
+            cwd: group.folder,
+            agentWorktrees: group.agents,
+            group: group.folder
+        )
         #expect(result.succeeded, "\(result.stderrText)")
         let path = Self.lastLine(result)
         #expect(path == plainPath(group.agents) + "/agent-b1")
         for (copy, project, parent) in [
             (path, group.root, group.folder), (path + "/api", group.project("api"), group.member("api")),
         ] {
-            #expect(try await setup.git("symbolic-ref", "--short", "HEAD", in: URL(filePath: copy)) == "drakkar/agent-b1")
+            #expect(
+                try await setup.git("symbolic-ref", "--short", "HEAD", in: URL(filePath: copy)) == "drakkar/agent-b1"
+            )
             let marker = try await setup.marker(of: copy)
             #expect(marker.groupID == group.id)
             #expect(marker.parent == plainPath(parent))
@@ -1045,12 +1060,19 @@ extension WorktreeHooksTests {
         #expect(try await setup.git("status", "--porcelain", in: URL(filePath: path)) == "")
     }
 
-    @Test("Remove keeps the whole copy of a workspace while one project's copy has work; a clean one goes with its links")
+    @Test(
+        "Remove keeps the whole copy of a workspace while one project's copy has work; a clean one goes with its links"
+    )
     func removesWholeGroupCopy() async throws {
         let setup = try await Setup()
         let group = try await Self.makeGroup(setup, rootIsRepository: false)
         let path = Self.lastLine(
-            try await setup.create(name: "agent-c1", cwd: group.folder, agentWorktrees: group.agents, group: group.folder)
+            try await setup.create(
+                name: "agent-c1",
+                cwd: group.folder,
+                agentWorktrees: group.agents,
+                group: group.folder
+            )
         )
         let web = URL(filePath: path).appending(path: "web")
         try Data("two\n".utf8).write(to: web.appending(path: "file.txt"))

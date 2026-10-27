@@ -16,6 +16,18 @@ package struct ChildWorkspaceProject: Sendable, Hashable {
     }
 }
 
+/// Who asked for a batch of child workspaces and who hears how it goes.
+struct ChildBatchCaller {
+    /// True to tell the user "claude created N workspaces" unless they look at the asking tab.
+    var notifies: Bool
+    /// The tab of the agent that asks, which the notice opens.
+    var asker: TabModel?
+    /// The agent that asks, kept in the markers.
+    var requester: AgentRequester
+    /// Hears of each request as its worktree is added and as it ends.
+    var observer: ChildCreationObserver?
+}
+
 /// The child workspaces an agent makes in a folder of several repositories: each one a workspace of the
 /// folder with a worktree of every project its task names.
 extension ProjectStore {
@@ -27,16 +39,17 @@ extension ProjectStore {
     /// the parent first, as Add project does, and the child takes the branch it got there. The name must be
     /// free among the folder's workspaces and its branch in every chosen project.
     ///
-    /// - Parameters: As ``newChildWorkspaces(parent:requests:notifies:asker:requester:observer:)``.
+    /// - Parameters:
+    ///   - parent: As in ``newChildWorkspaces(parent:requests:notifies:asker:requester:observer:)``.
+    ///   - requests: As there.
+    ///   - caller: Who asked and who hears how it goes, as the rest of the parameters there.
     /// - Returns: One result per request, in the order given.
     func newGroupChildWorkspaces(
         parent: WorkspaceModel,
         requests: [ChildWorkspaceRequest],
-        notifies: Bool,
-        asker: TabModel?,
-        requester: AgentRequester,
-        observer: ChildCreationObserver?
+        caller: ChildBatchCaller
     ) async -> [ChildWorkspaceResult] {
+        let (requester, observer) = (caller.requester, caller.observer)
         guard parent.isMain || workspaceGroup(of: parent) != nil else {
             let reason = "\(toolName(of: parent)) is not a workspace of \(project.name)'s projects."
             return requests.map { _ in .failure(.creation(.unavailable(reason))) }
@@ -63,8 +76,13 @@ extension ProjectStore {
             if case .failure(let failure) = plan { observer?.finished(index, .failure(failure)) }
         }
         let results = await createGroupChildren(planned, observer: observer)
-        if notifies {
-            app?.notifyCreated(results.compactMap { try? $0.get().name }, parent: parent, in: self, asker: asker)
+        if caller.notifies {
+            app?.notifyCreated(
+                results.compactMap { try? $0.get().name },
+                parent: parent,
+                in: self,
+                asker: caller.asker
+            )
         }
         return results
     }

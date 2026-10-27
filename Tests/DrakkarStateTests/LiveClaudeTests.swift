@@ -1225,13 +1225,17 @@ struct LiveClaudeTests {
         // Drakkar removes the clean copy once its subagent stops: the copy of each project, with git.
         #expect(await eventuallyOnDisk { !disk.exists(copy) })
         let removed = runner.gitStatuses.withLock { results in
-            results.filter { $0.command.starts(with: ["worktree", "remove"]) && $0.status == 0 }.compactMap(\.command.last)
+            results.filter { $0.command.starts(with: ["worktree", "remove"]) && $0.status == 0 }.compactMap(
+                \.command.last
+            )
         }
         LiveClaude.report("22: removed \(removed)")
         let copyKey = PathKey.normalized(copy)
-        #expect(Set(removed.map { PathKey.normalized(URL(filePath: $0, directoryHint: .isDirectory)) }) == [
-            copyKey + "/api", copyKey + "/web",
-        ])
+        #expect(
+            Set(removed.map { PathKey.normalized(URL(filePath: $0, directoryHint: .isDirectory)) }) == [
+                copyKey + "/api", copyKey + "/web",
+            ]
+        )
 
         let entered = try await claude(
             "Run `pwd` with the Bash tool and answer with the path only.",

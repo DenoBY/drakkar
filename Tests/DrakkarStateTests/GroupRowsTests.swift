@@ -60,6 +60,7 @@ struct GroupRowsTests {
         // In the folder's order.
         #expect(row.projects.shown == ["api", "docs"])
         #expect(row.projects.more == 1)
+        #expect(row.names == ["api", "docs", "web"])
         let addable = root.addableProjects(to: model)
         #expect(addable.map(\.name) == ["infra"])
         #expect(addable.first?.base == "main")
@@ -144,12 +145,18 @@ struct GroupRowsTests {
         #expect(form.uncommittedNote == "web has 3")
     }
 
-    @Test("A root that is a repository is always checked; it alone cannot make a workspace")
+    @Test("A root that is a repository is always checked, runs no setup, and alone cannot make a workspace")
     func repositoryRootInForm() {
         var form = GroupWorkspaceForm(
             root: "shop",
             projects: [
-                GroupFormProject(name: "shop", path: URL(filePath: "/r/shop"), isRoot: true, branch: "main"),
+                GroupFormProject(
+                    name: "shop",
+                    path: URL(filePath: "/r/shop"),
+                    isRoot: true,
+                    branch: "main",
+                    hasSetup: true
+                ),
                 GroupFormProject(name: "web", path: URL(filePath: "/r/shop/web"), isRoot: false, branch: "main"),
             ]
         )
@@ -160,6 +167,8 @@ struct GroupRowsTests {
         form.toggle("web")
         #expect(form.canCreate)
         #expect(form.preview(branch: "ws-1").map(\.name) == ["./", "web/"])
+        // The root's setup is its window's: only the projects' run.
+        #expect(form.setupNote == "no setup")
     }
 
     @Test("The branch must be free in every checked project")

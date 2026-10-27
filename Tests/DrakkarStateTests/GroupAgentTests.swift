@@ -70,7 +70,10 @@ struct GroupAgentTests {
             )
         )
         #expect(made.succeeded, "\(made.stderrText)")
-        return URL(filePath: made.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines), directoryHint: .isDirectory)
+        return URL(
+            filePath: made.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines),
+            directoryHint: .isDirectory
+        )
     }
 
     /// Reads every repository of the folder again, the projects first.
@@ -132,6 +135,9 @@ struct GroupAgentTests {
         let refusal = scope.refusal(of: docs.appending(path: "README.md").path(percentEncoded: false), inProject: docs)
         #expect(refusal.contains("is in project docs, which workspace"))
         #expect(refusal.contains("add_workspace_project"))
+        // The root has no git: its files are links to one original.
+        #expect(scope.sharedRoot.map { PathKey.normalized($0.root) } == PathKey.normalized(root.main.path))
+        #expect(scope.sharedRoot?.projects.count == 3)
     }
 
     @Test("A subagent's copy holds every project, shows once under the workspace, and goes whole once all are merged")
@@ -143,7 +149,8 @@ struct GroupAgentTests {
         let copy = try await makeCopy(fixture, name: "agent-g1")
         let environment = root.workspaceEnvironment(of: fixture.tab)
         #expect(
-            WorkspaceEnvironment.path(of: copy) == (environment[WorkspaceEnvironment.agentWorktrees] ?? "") + "/agent-g1"
+            WorkspaceEnvironment.path(of: copy) == (environment[WorkspaceEnvironment.agentWorktrees] ?? "")
+                + "/agent-g1"
         )
         await refresh(fixture)
         let rows = root.agentWorktrees(under: fixture.model.path, tab: nil)

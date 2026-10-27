@@ -230,7 +230,9 @@ struct WorktreeEdgeCaseTests {
             return
         }
         // No Undo waits for it any more, as for an entry an earlier run left.
-        _ = disk.app.trash.takeForUndo(try #require(undo).batch)
+        let batch = try #require(undo).batch
+        _ = disk.app.trash.takeForUndo(batch)
+        disk.app.trash.finishUndo(batch)
         let later = Date().addingTimeInterval(TrashKeeper.maxAge + 1)
         await disk.app.trash.sweep(settings: disk.app.settings, projects: [repo], now: later)
         let notice = try #require(disk.app.teardownNotices.first)

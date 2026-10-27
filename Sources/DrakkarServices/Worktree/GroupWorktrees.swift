@@ -46,7 +46,8 @@ package struct GroupWorkspaceOptions: Sendable, Hashable {
     package var root: URL
     /// From `WorktreeManager.groupLayout(for:isRepository:settings:)`: where the workspace's folder goes.
     package var layout: WorktreeLayout
-    /// The root's own setup and approvals, run in the workspace's folder after the projects'.
+    /// The root's own preferences, for the agent files it syncs: its setup, teardown and copy list are its
+    /// window's and never run for a workspace.
     package var rootPreferences: ProjectPreferences
     /// The chosen projects; the root's own, when it is a repository, has `project` equal to `root`.
     package var projects: [GroupProjectOptions]
@@ -106,8 +107,7 @@ package struct CreatedGroup: Sendable, Hashable {
     package var folder: URL
     /// The one block of ports every project shares, as their markers keep it; `nil` when none was free.
     package var ports: PortBlock?
-    /// The workspace's folder: what the root's own copy did when the root is a repository, and the root's
-    /// setup.
+    /// The workspace's folder, with the root's files that failed to come along; it runs no setup.
     package var root: CreatedWorkspace
     /// Every chosen project but the root's own, with what its copy and setup did, in the order added.
     package var members: [CreatedWorkspace]

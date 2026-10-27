@@ -341,31 +341,47 @@ package final class WorkspaceRowView: Surface {
         }
     }
 
-    /// Lays out the note's line: the note, then the project labels and `+N` while they fit.
+    /// Lays out the note's line: the note, then the project labels and `+N`.
+    ///
+    /// A label that does not fit joins the `+N` count: labels go from the last one, `+N` stays while it
+    /// fits itself.
     private func layoutNote(x: CGFloat, y: CGFloat, width: CGFloat, height: CGFloat) {
         typealias Dims = RowMetrics
-        let hasMore = !moreProjects.stringValue.isEmpty
-        guard !projectLabels.isEmpty || hasMore else {
+        let counted = content?.projects?.more ?? 0
+        guard !projectLabels.isEmpty || counted > 0 else {
             note.frame = NSRect(x: x, y: y, width: width, height: height)
             return
         }
         let noteWidth = note.stringValue.isEmpty ? 0 : min(note.fittingWidth, width)
         note.frame = NSRect(x: x, y: y, width: noteWidth, height: height)
-        var next = x + noteWidth + (noteWidth > 0 ? Dims.projectLabelsGap : 0)
+        let start = x + noteWidth + (noteWidth > 0 ? Dims.projectLabelsGap : 0)
         let end = x + width
-        // Once one does not fit, neither does anything after it.
-        var fits = true
-        for label in projectLabels {
-            let labelWidth = label.fittingWidth
-            fits = fits && next + labelWidth <= end
-            label.isHidden = !fits
+        let widths = projectLabels.map(\.fittingWidth)
+        var kept = widths.count
+        while kept > 0, start + labelsWidth(widths, kept: kept, more: counted + widths.count - kept) > end {
+            kept -= 1
+        }
+        let more = counted + widths.count - kept
+        moreProjects.stringValue = more > 0 ? "+\(more)" : ""
+        var next = start
+        for (index, label) in projectLabels.enumerated() {
+            label.isHidden = index >= kept
             let top = y + (height - Dims.projectLabelHeight) / 2
-            label.frame = NSRect(x: next, y: top, width: labelWidth, height: Dims.projectLabelHeight)
-            next += labelWidth + Dims.projectLabelGap
+            label.frame = NSRect(x: next, y: top, width: widths[index], height: Dims.projectLabelHeight)
+            if index < kept { next += widths[index] + Dims.projectLabelGap }
         }
         let moreWidth = moreProjects.fittingWidth
-        moreProjects.isHidden = !hasMore || !fits || next + moreWidth > end
+        moreProjects.isHidden = more == 0 || next + moreWidth > end
         moreProjects.frame = NSRect(x: next, y: y, width: moreWidth, height: height)
+    }
+
+    /// Width of the first `kept` labels of `widths` with the `+N` of `more` after them.
+    private func labelsWidth(_ widths: [CGFloat], kept: Int, more: Int) -> CGFloat {
+        typealias Dims = RowMetrics
+        let labels = widths.prefix(kept).reduce(0) { $0 + $1 + Dims.projectLabelGap }
+        guard more > 0 else { return labels - Dims.projectLabelGap }
+        moreProjects.stringValue = "+\(more)"
+        return labels + moreProjects.fittingWidth
     }
 
     override package func mouseUp(with event: NSEvent) {

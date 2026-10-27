@@ -345,7 +345,7 @@ extension ProjectStore {
         return nil
     }
 
-    /// Keeps the record, lists the workspace and starts its agent in the folder once the root's setup ended.
+    /// Keeps the record, lists the workspace and starts its agent in the folder.
     private func adoptGroup(
         _ created: CreatedGroup,
         options: GroupWorkspaceOptions,
@@ -390,7 +390,8 @@ extension ProjectStore {
                 services.workspaceRuns.record(run, as: .setup, in: PathKey.normalized(member.workspace.path))
             }
         }
-        finishSetup(created.root.setup, run: created.root.setupRun, in: folder, agent: request.agent, agentRuns: false)
+        // The folder runs no setup of its own: the root's is its window's, the projects' ran in their folders.
+        finishSetup(nil, run: nil, in: folder, agent: request.agent, agentRuns: false)
         for member in members { member.scheduleRefresh() }
         scheduleRefresh()
         syncGroupModels()

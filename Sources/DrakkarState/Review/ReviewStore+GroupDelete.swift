@@ -307,12 +307,14 @@ extension ReviewStore {
         let context =
             groupStore(at: member.project).map { RemovalContext(project: $0, base: member.base) }
             ?? RemovalContext.at(member.project, base: member.base, app: app, services: project.services)
-        let snapshot: RemovalSnapshot
+        var snapshot: RemovalSnapshot
         do {
             snapshot = try await removalSnapshot(of: member.worktree, in: context, mergedTip: nil)
         } catch RemovalReadError.notListed {
             return nil
         }
+        // A root that is a repository has its window's teardown, which never runs for a workspace.
+        if PathKey.normalized(member.project) == PathKey.normalized(group.root) { snapshot.teardown = nil }
         guard let removed = snapshot.targetMember else { return nil }
         let folder = PathKey.normalized(group.folder)
         let tabs = project.tabs.filter { PathKey.normalized($0.workspacePath) == folder && $0.retirement == nil }

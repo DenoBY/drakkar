@@ -585,7 +585,8 @@ package protocol WorktreeManager: Sendable {
     /// with Drakkar's marker carrying `options.id` and the workspace's one block of ports. When one fails,
     /// those already added go again with their branches, newest first; one that cannot stays as an ordinary
     /// workspace of its project. Only then are the root's files outside the projects linked into the
-    /// folder and each project copied into and set up; the root's setup runs last, in the folder.
+    /// folder and each project copied into and set up in its own folder by its own settings; the root's
+    /// copy list, setup and teardown are its window's and do not run.
     ///
     /// - Parameters:
     ///   - options: The id, name, branch and chosen projects.

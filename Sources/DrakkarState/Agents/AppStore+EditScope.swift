@@ -36,12 +36,19 @@ extension AppStore {
         let others = listed.map(\.path).filter { !own.contains(PathKey.normalized($0)) }
         let main = home == project.main.path ? [] : [project.main.path]
         let leftOut = group.map(project.projectsLeftOut(of:)) ?? []
+        // A root that is a repository has a worktree of its own in the workspace; any other is linked to.
+        let sharedRoot = group.flatMap { group in
+            group.member(of: group.root) == nil
+                ? SharedRoot(root: group.root, projects: project.repository.projects.filter { !$0.isRoot }.map(\.path))
+                : nil
+        }
         return AgentEditScope(
             name: workspace.map(project.toolName(of:)) ?? folder.lastPathComponent,
             folders: folders,
             extraFolders: extra,
             readOnly: main + linked.map(\.projectRoot) + leftOut + others,
-            projectsLeftOut: leftOut
+            projectsLeftOut: leftOut,
+            sharedRoot: sharedRoot
         )
     }
 }

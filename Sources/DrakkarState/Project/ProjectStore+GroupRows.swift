@@ -38,11 +38,15 @@ package struct GroupRowProjects: Sendable, Hashable {
 /// What a workspace row of a folder of several repositories shows besides an ordinary one's: its projects
 /// and the lines changed in all of them.
 package struct GroupRow: Sendable, Hashable {
-    package var projects: GroupRowProjects
+    /// The name of every project but the root, in the members' order: the status bar lists them all.
+    package var names: [String]
     package var additions: Int
     package var deletions: Int
     /// The projects with commits on the workspace's branch, which Merge and PR take.
     package var withCommits: Int
+
+    /// The row's labels of ``names``.
+    package var projects: GroupRowProjects { GroupRowProjects(names) }
 }
 
 /// A project of the folder that a workspace lacks, as Add project › offers it: `infra  from main`.
@@ -90,7 +94,7 @@ extension ProjectStore {
             if (model.commitsAhead ?? 0) > 0 { withCommits += 1 }
         }
         return GroupRow(
-            projects: GroupRowProjects(names),
+            names: names,
             additions: additions,
             deletions: deletions,
             withCommits: withCommits

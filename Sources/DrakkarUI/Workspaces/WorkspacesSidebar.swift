@@ -860,8 +860,9 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                     .divider,
                 ]
             } ?? []
-        let fullSetup = Self.fullSetupItems(for: path, in: project)
         let group = project.groupRow(of: workspace)
+        // The root's full setup is its window's: a workspace of several repositories never runs it.
+        let fullSetup = group == nil ? Self.fullSetupItems(for: path, in: project) : []
         // Merge and PR take the projects with commits; before any, every project of the workspace.
         let projectCount = group.map {
             $0.withCommits > 0 ? $0.withCommits : $0.projects.shown.count + $0.projects.more

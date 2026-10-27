@@ -85,6 +85,7 @@ package struct WorkspaceGroup: Sendable, Hashable, Codable, Identifiable {
     /// subagents' copies come back.
     ///
     /// - Parameter leftOut: The main checkouts of the folder's projects the workspace does not have.
+    /// - Returns: The context's lines, joined by newlines.
     package func sessionContext(leftOut: [URL]) -> String {
         let place = WorkspaceEnvironment.path(of: folder)
         let own = members.map { member in
@@ -98,7 +99,9 @@ package struct WorkspaceGroup: Sendable, Hashable, Codable, Identifiable {
             "The folder's other files link to the folder of all projects: they are read-only from here.",
         ]
         if !leftOut.isEmpty {
-            let paths = leftOut.map { "\($0.standardizedFileURL.lastPathComponent) at \(WorkspaceEnvironment.path(of: $0))" }
+            let paths = leftOut.map {
+                "\($0.standardizedFileURL.lastPathComponent) at \(WorkspaceEnvironment.path(of: $0))"
+            }
             lines.append(
                 "Not in this workspace, read in place and read-only: " + paths.joined(separator: ", ")
                     + ". To change one, add it with the add_workspace_project tool."
@@ -118,6 +121,7 @@ package struct WorkspaceGroup: Sendable, Hashable, Codable, Identifiable {
     ///   - projectCopy: One project's copy.
     ///   - project: That project's main checkout, as its marker names it.
     ///   - root: The folder of several repositories.
+    /// - Returns: The folder of the workspace's copy.
     package static func copyFolder(of projectCopy: URL, project: URL, root: URL) -> URL {
         guard WorktreeClassifier.directoryPath(project) != WorktreeClassifier.directoryPath(root) else {
             return projectCopy

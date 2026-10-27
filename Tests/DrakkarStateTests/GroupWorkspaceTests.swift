@@ -177,6 +177,25 @@ struct GroupWorkspaceTests {
         #expect(try groupModel(in: root).groupID == group.id)
     }
 
+    @Test("The root's own setup, copy list and teardown are its window's: none runs for its workspace")
+    func rootSettingsStayTheRoots() async throws {
+        let (disk, root) = try await repositoryRoot()
+        #expect(
+            root.saveWorkspaceSettings(setup: "touch root-setup.txt", teardown: "touch gone.txt", copy: ["notes.txt"])
+        )
+        await root.newWorkspace(request(disk, ["web"], in: "shop"))
+        #expect(root.workspaceError == nil)
+        let group = try #require(disk.app.workspaceGroups.first)
+        #expect(!disk.exists(group.folder.appending(path: "root-setup.txt")))
+        // Linked to the root's, not copied.
+        #expect(RootFileLinks.isLink("notes.txt", in: group.folder, root: disk.repo("shop")))
+        await root.refreshGit()
+        for member in root.members { await member.refreshGit() }
+        let facts = try #require(try await disk.center.store(for: root).groupDeleteFacts(of: try groupModel(in: root)))
+        #expect(facts.root?.teardown == nil)
+        #expect(facts.root?.snapshot.hasTeardown == false)
+    }
+
     @Test("The root repository keeps its projects out of its status with info/exclude")
     func excludesProjects() async throws {
         let (disk, _) = try await repositoryRoot()

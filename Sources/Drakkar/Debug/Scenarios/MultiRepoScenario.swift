@@ -242,6 +242,8 @@ enum MultiRepoScenario {
                 "the labels api and web on the row",
                 got: texts.joined(separator: " | ")
             )
+            let projects = group.members.map { $0.project.lastPathComponent }.joined(separator: ", ")
+            _ = try s.ui.label("⎇ \(group.branch) · \(projects)", in: window)
             let tab = try s.found(project.activeTab, "an active tab")
             try s.check(project.workspace(of: tab) === workspace, "the workspace's tab in front", got: "another")
             try s.check(same(tab.workspacePath, group.folder), "its tab in the folder", got: tab.workspacePath.path())
@@ -295,6 +297,16 @@ enum MultiRepoScenario {
             let screen = try s.ui.screen(of: pane).replacingOccurrences(of: "\n", with: "")
             let refusals = screen.components(separatedBy: FakeClaude.editRefused).count - 1
             try s.check(refusals == 2, "a second refusal", got: s.tail(screen))
+            try s.check(
+                screen.contains("is a file of the folder \(root.lastPathComponent) itself"),
+                "the reason says Makefile is the root's own file",
+                got: s.tail(screen)
+            )
+            try s.check(
+                screen.contains("changed in the main folder"),
+                "the reason names the main folder",
+                got: s.tail(screen)
+            )
         }
     }
 
@@ -552,6 +564,15 @@ enum MultiRepoScenario {
             try ScenarioCheckFailure.requireEqual(try await s.disk.hash(in: infra), infraHead, "infra's main")
             try s.check(workspace.isMerged, "\(workspace.name) marked merged", got: "not merged")
             try s.check(notice, "the notice “Merged \(workspace.name)”", got: "none seen")
+            // The longer note leaves less room: a label goes, the count of the rest stays.
+            let row = try s.ui.workspaceRow(workspace.name, in: window)
+            let texts = UIProbe.subtree(row).compactMap { $0 as? NSTextField }
+                .filter { !$0.isHiddenOrHasHiddenAncestor }.map(\.stringValue)
+            try s.check(
+                texts.contains { $0.hasPrefix("+") && Int($0.dropFirst()) != nil },
+                "+N on the row",
+                got: texts.joined(separator: " | ")
+            )
         }
         await s.shot("merged", of: window)
     }

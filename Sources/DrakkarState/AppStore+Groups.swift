@@ -56,7 +56,11 @@ extension AppStore {
             leaving: workspaceGroupProjects(of: group.root) + [location]
         )
         if group.member(of: group.root) == nil {
-            _ = await services.worktrees.provideRootFiles(group.root, into: group.folder, preferences: preferences(for: group.root))
+            _ = await services.worktrees.provideRootFiles(
+                group.root,
+                into: group.folder,
+                preferences: preferences(for: group.root)
+            )
         }
         keepGroup(group)
     }

@@ -20,19 +20,24 @@ package struct AgentEditScope: Sendable, Hashable {
     /// The projects of a folder of several repositories that the workspace left out, at their main checkouts:
     /// read-only too, and the refusal tells how to get one.
     package var projectsLeftOut: [URL]
+    /// The root without git of a workspace of a folder of several repositories, whose files the
+    /// workspace's folder links to: read-only too, and the refusal says where they are changed.
+    package var sharedRoot: SharedRoot?
 
     package init(
         name: String,
         folders: [URL],
         extraFolders: [URL] = [],
         readOnly: [URL] = [],
-        projectsLeftOut: [URL] = []
+        projectsLeftOut: [URL] = [],
+        sharedRoot: SharedRoot? = nil
     ) {
         self.name = name
         self.folders = folders
         self.extraFolders = extraFolders
         self.readOnly = readOnly
         self.projectsLeftOut = projectsLeftOut
+        self.sharedRoot = sharedRoot
     }
 
     /// Returns true when the absolute `path` is `folder` itself or lies inside it.
@@ -49,7 +54,9 @@ package struct AgentEditScope: Sendable, Hashable {
     /// - Parameters:
     ///   - path: The file as the tool named it.
     ///   - project: The project left out of the workspace that holds the file, `nil` for any other place.
-    package func refusal(of path: String, inProject project: URL? = nil) -> String {
+    ///   - isRootFile: True when the file is one of ``sharedRoot``'s own, outside its projects.
+    /// - Returns: The reason, addressed to the agent.
+    package func refusal(of path: String, inProject project: URL? = nil, isRootFile: Bool = false) -> String {
         let own = folders.map(WorkspaceEnvironment.path(of:)).joined(separator: ", ")
         if let project {
             let other = project.standardizedFileURL.lastPathComponent
@@ -57,8 +64,29 @@ package struct AgentEditScope: Sendable, Hashable {
                 + "have; it is read-only from here. To change it, add \(other) to this workspace with the "
                 + "add_workspace_project tool, then edit it in the workspace's own folder."
         }
+        if isRootFile, let root = sharedRoot?.root {
+            let folder = root.standardizedFileURL.lastPathComponent
+            return "Drakkar refused this edit: \(path) is a file of the folder \(folder) itself, not of one of "
+                + "its projects. Every workspace of \(folder) links to this one original, so it is read-only "
+                + "from here: files of the folder are changed in the main folder, "
+                + "\(WorkspaceEnvironment.path(of: root)), not in a workspace. In this workspace you edit only "
+                + "files in \(own)."
+        }
         return "Drakkar refused this edit: \(path) is outside workspace \(name). "
             + "In this workspace you edit only files in \(own); the main checkout and other workspaces are "
             + "read-only from here."
+    }
+}
+
+/// A folder of several repositories without git, as an edit scope knows it: its own files, outside its
+/// projects, are shared by every workspace through links.
+package struct SharedRoot: Sendable, Hashable {
+    package var root: URL
+    /// The main checkouts of every project of the folder.
+    package var projects: [URL]
+
+    package init(root: URL, projects: [URL]) {
+        self.root = root
+        self.projects = projects
     }
 }

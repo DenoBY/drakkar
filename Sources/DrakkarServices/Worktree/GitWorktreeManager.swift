@@ -296,6 +296,21 @@ package struct GitWorktreeManager: WorktreeManager {
         return []
     }
 
+    /// Gives the worktree of a root that is a repository its agent files and the `.drakkar/` its checkout
+    /// lacks, as ``prepare(_:ports:linked:in:agentFilesBase:preferences:progress:runsSetup:setupStarted:)``
+    /// does, without its copy list.
+    func provideOwnRootFiles(_ root: URL, into folder: URL, preferences: ProjectPreferences) async
+        -> [FailedCopy]
+    {
+        let settings = ProjectWorkspaceSettings.read(project: root, preferences: preferences)
+        await AgentFileCopies.provide(from: root, into: folder, roots: settings.syncedRoots, runner: runner)
+        let drakkar = folder.appending(path: DrakkarFolder.name, directoryHint: .isDirectory)
+        guard !FileManager.default.fileExists(atPath: drakkar.path(percentEncoded: false)),
+            case .failed(let failures) = await copyDrakkarFolder(from: root, to: folder, for: .setup)
+        else { return [] }
+        return failures
+    }
+
     /// Runs the setup command of `settings` in a workspace that was just made, as `prepare` does last.
     ///
     /// - Returns: How it ended and its run, `nil` when there is no setup command.

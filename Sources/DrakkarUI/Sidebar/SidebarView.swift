@@ -320,12 +320,19 @@ package final class StatusBarView: Surface {
             string: "⎇ ",
             attributes: [.font: font, .foregroundColor: Theme.Color.statusRemote.nsColor]
         )
-        // Only a workspace has a Merge to name; an agent's copy or an external worktree has none.
+        // Only a workspace has a Merge to name; an agent's copy or an external worktree has none. A
+        // workspace of several repositories merges each project into its own branch: the bar names its
+        // branch and projects instead.
         let name =
-            workspace.isMain
-            ? project.mainName
-            : workspace.isWorkspace
-                ? "\(workspace.name) → \(project.mergeTarget(of: workspace).name)" : workspace.name
+            if workspace.isMain {
+                project.mainName
+            } else if let group = project.workspaceGroup(of: workspace), let row = project.groupRow(of: workspace) {
+                Self.groupBranch(group.branch, projects: row.names)
+            } else if workspace.isWorkspace {
+                "\(workspace.name) → \(project.mergeTarget(of: workspace).name)"
+            } else {
+                workspace.name
+            }
         text.append(
             NSAttributedString(
                 string: name,
@@ -333,6 +340,12 @@ package final class StatusBarView: Surface {
             )
         )
         return text
+    }
+
+    /// Returns what the bar says of a workspace of several repositories on `branch`:
+    /// `feature/payments · api, web, docs`.
+    static func groupBranch(_ branch: String, projects: [String]) -> String {
+        projects.isEmpty ? branch : "\(branch) · \(projects.joined(separator: ", "))"
     }
 
     /// Returns where a copy at `path` is: `<name>/<path inside the project>` inside the project's

@@ -29,7 +29,10 @@ extension FilesStore {
                 let name = member.worktree.standardizedFileURL.lastPathComponent
                 return PathKey.normalized(member.worktree) == key
                     ? CopyRepository(folder: copy, prefix: "")
-                    : CopyRepository(folder: copy.appending(path: name, directoryHint: .isDirectory), prefix: name + "/")
+                    : CopyRepository(
+                        folder: copy.appending(path: name, directoryHint: .isDirectory),
+                        prefix: name + "/"
+                    )
             }
             .sorted { $0.prefix < $1.prefix }
         }

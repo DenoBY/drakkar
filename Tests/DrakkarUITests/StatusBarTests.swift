@@ -41,4 +41,11 @@ struct StatusBarTests {
         let forms = StatusBarFit.shortenings(of: "/Volumes/ssd/wt/ws-3")
         #expect(forms == ["/Volumes/…/wt/ws-3", "/Volumes/…/ws-3", "ws-3"])
     }
+
+    @Test("A workspace of several repositories shows its branch and its projects, not a Merge target")
+    func groupBranch() {
+        let shown = StatusBarView.groupBranch("feature/payments-v2", projects: ["api", "web", "docs"])
+        #expect(shown == "feature/payments-v2 · api, web, docs")
+        #expect(StatusBarView.groupBranch("feature/payments-v2", projects: []) == "feature/payments-v2")
+    }
 }

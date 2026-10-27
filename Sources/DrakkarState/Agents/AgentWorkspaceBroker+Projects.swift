@@ -55,7 +55,8 @@ extension AgentWorkspaceBroker {
             return .error("\(asked.project) not added to \(name): \(failure.message)")
         case .success:
             let member = project.workspaceGroup(of: workspace)?.member(of: root.path)
-            let path = member?.worktree ?? WorkspaceGroup.memberFolder(of: root.path, root: group.root, in: group.folder)
+            let path =
+                member?.worktree ?? WorkspaceGroup.memberFolder(of: root.path, root: group.root, in: group.folder)
             let base = member.map { " from \($0.base)" } ?? ""
             let who = workspace === info.workspace ? "You" : "Its agent"
             return MCPToolResult(
@@ -102,30 +103,31 @@ extension AgentWorkspaceBroker {
     }
 
     /// Each project of a workspace of several repositories with its worktree's row as the project's store
-    /// lists it; `nil` before that store read it.
-    static func memberModels(
-        of group: WorkspaceGroup,
-        in project: ProjectStore
-    ) -> [(name: String, member: WorkspaceGroup.Member, model: WorkspaceModel?)] {
+    /// lists it.
+    static func memberModels(of group: WorkspaceGroup, in project: ProjectStore) -> [GroupMemberModel] {
         let rootKey = PathKey.normalized(project.project.root)
         return group.members.map { member in
             let key = PathKey.normalized(member.project)
             let store = key == rootKey ? project : project.members.first { PathKey.normalized($0.project.root) == key }
             let worktree = PathKey.normalized(member.worktree)
             let model = store?.workspaces.first { PathKey.normalized($0.path) == worktree }
-            return (member.project.standardizedFileURL.lastPathComponent, member, model)
+            return GroupMemberModel(
+                name: member.project.standardizedFileURL.lastPathComponent,
+                member: member,
+                model: model
+            )
         }
     }
 
     /// What `workspace_info` says of a workspace of several repositories: the projects its agent may change,
     /// each with its worktree, base and branch, and the others at their original folders, read-only.
     static func groupFacts(of group: WorkspaceGroup, in project: ProjectStore) -> [String: LSPAny] {
-        let projects = memberModels(of: group, in: project).map { name, member, model -> LSPAny in
+        let projects = memberModels(of: group, in: project).map { entry -> LSPAny in
             [
-                "project": .string(name),
-                "path": .string(WorkspaceEnvironment.path(of: member.worktree)),
-                "base": .string(member.base),
-                "branch": .string(model?.branch ?? group.branch),
+                "project": .string(entry.name),
+                "path": .string(WorkspaceEnvironment.path(of: entry.member.worktree)),
+                "base": .string(entry.member.base),
+                "branch": .string(entry.model?.branch ?? group.branch),
             ]
         }
         let readOnly = project.projectsLeftOut(of: group).map { root -> LSPAny in
@@ -140,8 +142,11 @@ extension AgentWorkspaceBroker {
     /// What `list_workspaces` and `workspace_status` say of each project of a workspace of several
     /// repositories: its name, branch, commits ahead and uncommitted files, as its store last read them.
     static func groupCounts(of group: WorkspaceGroup, in project: ProjectStore) -> [LSPAny] {
-        memberModels(of: group, in: project).map { name, _, model in
-            var object: [String: LSPAny] = ["project": .string(name), "branch": .string(model?.branch ?? group.branch)]
+        memberModels(of: group, in: project).map { entry in
+            let model = entry.model
+            var object: [String: LSPAny] = [
+                "project": .string(entry.name), "branch": .string(model?.branch ?? group.branch),
+            ]
             if let ahead = model?.commitsAhead { object["commits_ahead"] = .number(Double(ahead)) }
             if let uncommitted = model?.uncommittedCount { object["uncommitted_files"] = .number(Double(uncommitted)) }
             return .object(object)
@@ -151,8 +156,8 @@ extension AgentWorkspaceBroker {
     /// The instructions' lines on a workspace of several repositories: its projects at their worktrees, the
     /// others at their original folders, and where its agent edits.
     static func groupLines(of group: WorkspaceGroup, in project: ProjectStore) -> [String] {
-        let own = memberModels(of: group, in: project).map { name, member, _ in
-            RootProject(name: name, path: member.worktree, isRoot: false)
+        let own = memberModels(of: group, in: project).map { entry in
+            RootProject(name: entry.name, path: entry.member.worktree, isRoot: false)
         }
         let readOnly = project.projectsLeftOut(of: group).map { root in
             RootProject(name: root.standardizedFileURL.lastPathComponent, path: root, isRoot: false)
@@ -185,4 +190,13 @@ extension AgentWorkspaceBroker {
         guard !readOnly.isEmpty else { return holds + "." }
         return holds + "; the other projects are read-only here, and you read them in place: \(listed(readOnly))."
     }
+}
+
+/// A project of a workspace of several repositories: its worktree and the row its project's store lists for it.
+struct GroupMemberModel {
+    /// The project's folder name.
+    let name: String
+    let member: WorkspaceGroup.Member
+    /// `nil` before the project's store read the worktree.
+    let model: WorkspaceModel?
 }
