@@ -122,6 +122,31 @@ struct GroupWorkspaceTests {
         }
     }
 
+    @Test("The row of a root without git reads merged once its projects with commits are, until one gets more")
+    func rowFollowsMergedProjects() async throws {
+        let (disk, root) = try await plainRoot()
+        await root.newWorkspace(request(disk, ["api", "web"], in: "ivroshe"))
+        let model = try groupModel(in: root)
+        let group = try #require(disk.app.workspaceGroups.first)
+        let api = try #require(group.member(of: disk.repo("ivroshe/api"))?.worktree)
+        let web = try #require(group.member(of: disk.repo("ivroshe/web"))?.worktree)
+        try disk.write("pay.txt", "pay\n", in: api)
+        let tip = try await disk.commitAll("Take payments", in: api)
+        for member in root.members { await member.refreshGit() }
+        #expect(!model.isMerged)
+
+        let apiRow = try #require(root.groupMembers(of: model).first { $0.place.name == "api" }?.worktree)
+        apiRow.markMerged(tip: tip)
+        root.syncGroupModels()
+        // web has no commits: it takes no part, api went in.
+        #expect(model.isMerged)
+
+        try disk.write("checkout.txt", "checkout\n", in: web)
+        _ = try await disk.commitAll("Add checkout", in: web)
+        for member in root.members { await member.refreshGit() }
+        #expect(!model.isMerged)
+    }
+
     @Test("Delete in a root without git takes the projects, then the links and the folder; Undo brings them back")
     func deletesPlainRootGroup() async throws {
         let (disk, root) = try await plainRoot()

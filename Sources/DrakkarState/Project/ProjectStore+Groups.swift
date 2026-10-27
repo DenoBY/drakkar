@@ -89,6 +89,7 @@ extension ProjectStore {
             model.groupID = group.id
             model.update(branch: group.branch)
             if model.ports == nil, let ports = memberPorts(of: group) { model.update(ports: ports) }
+            syncMerged(model)
             let present = services.files.kind(of: group.folder) == .folder
             if !present {
                 guard !tabs(for: model).isEmpty else { continue }
@@ -108,6 +109,22 @@ extension ProjectStore {
         for workspace in gone { forgetWorkspaceState(at: workspace.path) }
         restartSessionCount()
         rebuildWorkspaceTree()
+    }
+
+    /// Marks the row of a workspace of a root without git merged once its projects with commits went in.
+    ///
+    /// The projects' rows tell it: the folder has no worktree of its own. A project with new commits since
+    /// takes it back; a project its store has not listed yet changes nothing.
+    private func syncMerged(_ model: WorkspaceModel) {
+        guard let group = workspaceGroup(of: model) else { return }
+        let rows = groupMembers(of: model).map(\.worktree)
+        guard !rows.isEmpty, rows.count == group.members.count else { return }
+        let merged = rows.filter(\.isMerged)
+        if let first = merged.first, rows.allSatisfy({ $0.isMerged || $0.commitsAhead == 0 }) {
+            if !model.isMerged { model.markMerged(tip: first.mergedTip, commit: first.mergeCommit) }
+        } else if model.isMerged, rows.contains(where: { !$0.isMerged && ($0.commitsAhead ?? 0) > 0 }) {
+            model.markMerged(tip: nil)
+        }
     }
 
     /// The block of ports the projects' markers keep, `nil` until a member store read one.
