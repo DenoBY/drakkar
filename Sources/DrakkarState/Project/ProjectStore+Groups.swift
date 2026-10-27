@@ -51,9 +51,14 @@ extension ProjectStore {
     /// makes the record again; a project a marker adds to a known one joins it. A root that is a
     /// repository lists each folder as its own worktree; any other root gets a row per record here, which
     /// stays while it has tabs once its folder is gone.
-    func syncGroupModels() {
+    ///
+    /// - Parameter listed: The store whose list just changed: only its markers are read for records. `nil`
+    ///   reads every store's, as once the members are read.
+    func syncGroupModels(listed: ProjectStore? = nil) {
         guard owner == nil, case .multiRepo = repository, let app else { return }
-        recoverGroups(app)
+        // While the members are read, each one's list waits for the one pass after all of them.
+        if listed != nil, membersLoading > 0 { return }
+        recoverGroups(app, from: listed.map { [$0] } ?? [self] + members)
         let groups = app.workspaceGroups(of: project.root)
         for model in workspaces {
             if let group = groups.first(where: { PathKey.normalized($0.folder) == PathKey.normalized(model.path) }),
@@ -137,10 +142,11 @@ extension ProjectStore {
         return nil
     }
 
-    /// Makes records from the markers of the projects' worktrees, as the members last listed them.
-    private func recoverGroups(_ app: AppStore) {
+    /// Makes records from the markers of the projects' worktrees, as `stores` last listed them.
+    private func recoverGroups(_ app: AppStore, from stores: [ProjectStore]) {
+        groupRecoveryReads += stores.count
         var found: [UUID: [(entry: ClassifiedWorktree, marker: DrakkarWorktreeMarker)]] = [:]
-        for store in [self] + members {
+        for store in stores {
             for entry in store.inventory?.entries ?? [] {
                 // A worktree just removed may still be in a list read before.
                 guard let marker = entry.marker, let id = marker.groupID, marker.createdBy != .subagent,
@@ -162,7 +168,9 @@ extension ProjectStore {
             if var group = app.workspaceGroups.first(where: { $0.id == id }) {
                 let missing = members.filter { group.member(of: $0.project) == nil }
                 guard !missing.isEmpty else { continue }
-                group.members += missing
+                // The root's own worktree comes first, whichever list named it last.
+                let missingRoot = missing.filter { PathKey.normalized($0.project) == rootKey }
+                group.members = missingRoot + group.members + missing.filter { !missingRoot.contains($0) }
                 app.keepGroup(group)
                 continue
             }

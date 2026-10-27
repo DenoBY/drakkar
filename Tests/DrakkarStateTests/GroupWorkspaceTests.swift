@@ -98,6 +98,28 @@ struct GroupWorkspaceTests {
         #expect(try groupModel(in: root).groupID == group.id)
     }
 
+    @Test("Opening a folder of many projects makes the records from their lists in one pass, not one per project")
+    func recoversInOnePass() async throws {
+        let names = (1...8).map { "p\($0)" }
+        let disk = try await DiskWorkspaces(repositories: names.map { "many/\($0)" })
+        let first = await disk.open(disk.repo("many"))
+        await first.newWorkspace(request(disk, ["p1", "p2"], in: "many"))
+        #expect(first.workspaceError == nil)
+        let group = try #require(disk.app.workspaceGroups.first)
+        // The saved list lost: the next launch makes the record again from the markers.
+        disk.app.forgetGroup(group.id)
+        await disk.relaunch()
+
+        let root = await disk.open(disk.repo("many"))
+
+        #expect(root.members.count == names.count)
+        #expect(root.groupRecoveryReads <= 2 * (names.count + 1))
+        let found = try #require(disk.app.workspaceGroups.first)
+        #expect(found.id == group.id)
+        #expect(Set(found.members.map(\.project.lastPathComponent)) == ["p1", "p2"])
+        #expect(try groupModel(in: root).groupID == group.id)
+    }
+
     @Test("A branch taken in one chosen project is a problem before anything is made")
     func branchTaken() async throws {
         let (disk, root) = try await plainRoot()

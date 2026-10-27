@@ -65,15 +65,28 @@ extension ProjectStore {
         return added
     }
 
-    /// Reads the repositories of new members, side by side.
+    /// Reads the repositories of new members, a few side by side, then makes the records of the workspaces
+    /// of several repositories from all of their lists in one pass.
     func loadMembers(_ added: [ProjectStore]) async {
         guard !added.isEmpty else { return }
-        await withDiscardingTaskGroup { group in
-            for member in added {
+        membersLoading += 1
+        await withTaskGroup(of: Void.self) { group in
+            var waiting = added[...]
+            for member in waiting.prefix(Self.memberReadsAtOnce) {
+                group.addTask { await member.load() }
+            }
+            waiting = waiting.dropFirst(Self.memberReadsAtOnce)
+            while await group.next() != nil, let member = waiting.popFirst() {
                 group.addTask { await member.load() }
             }
         }
+        membersLoading -= 1
+        syncGroupModels()
     }
+
+    /// How many members are read at once: each read runs its git processes one after another, and a folder
+    /// of hundreds of repositories would otherwise start hundreds of them together.
+    static let memberReadsAtOnce = max(4, ProcessInfo.processInfo.activeProcessorCount)
 
     /// Hands each event inside a member's folder to that member and returns the others; a change on the
     /// first level checks again which repositories the folder holds.

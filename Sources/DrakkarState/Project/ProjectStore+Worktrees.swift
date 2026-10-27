@@ -65,7 +65,7 @@ extension ProjectStore {
         placeUnplacedLayouts(listed: listed)
         watchFilter = eventFilter(for: inventory)
         forgetGoneNames(savedNames, keeping: Set(workspaces.map { PathKey.normalized($0.path) }))
-        (owner ?? self).syncGroupModels()
+        (owner ?? self).syncGroupModels(listed: self)
     }
 
     /// Returns the model for a listed worktree, the known one updated or a new one; `nil` when its folder

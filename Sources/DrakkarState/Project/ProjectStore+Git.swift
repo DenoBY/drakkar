@@ -33,7 +33,7 @@ extension ProjectStore {
                     )
                 }
                 await loadMembers(added)
-                syncGroupModels()
+                if added.isEmpty { syncGroupModels() }
                 updateFolderWatches()
                 return
             }

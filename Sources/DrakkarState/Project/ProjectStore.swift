@@ -200,6 +200,11 @@ package final class ProjectStore: Identifiable {
     @ObservationIgnored var reservedBranches: Set<String> = []
     /// Projects being added to a workspace of several repositories, by the workspace's id and the project.
     @ObservationIgnored var addingProjects: Set<String> = []
+    /// Reads of members under way (``loadMembers(_:)``): the records of workspaces of several repositories
+    /// are made again from every member once they end, not on each member's list.
+    @ObservationIgnored var membersLoading = 0
+    /// How many inventories the records of workspaces of several repositories were made from so far.
+    @ObservationIgnored var groupRecoveryReads = 0
     /// Names chosen for agents' child workspaces whose creation has not reserved its branch yet, lowercased.
     @ObservationIgnored var reservedChildNames: Set<String> = []
     /// Workspaces asked for a block of ports this run, by normalized path.
