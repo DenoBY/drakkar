@@ -61,7 +61,11 @@ enum MultiRepoGitScenario {
             s.user.openFromFinder(root)
         } expect: {
             let project = try s.ui.project(at: root)
-            try s.check(project.repository.isMultiRepo, "\(rootName) read as several repositories", got: "\(project.repository)")
+            try s.check(
+                project.repository.isMultiRepo,
+                "\(rootName) read as several repositories",
+                got: "\(project.repository)"
+            )
             let branch = try s.ui.titleBranch(in: s.ui.projectWindow(of: root))
             try ScenarioCheckFailure.requireEqual(branch.text, "main", "the branch button")
             try s.check(
@@ -122,7 +126,11 @@ enum MultiRepoGitScenario {
             try s.check(s.ui.dialog(title, in: window) == nil, "the dialog closed", got: "still open")
             for name in projects {
                 let repo = root.appending(path: name, directoryHint: .isDirectory)
-                try ScenarioCheckFailure.requireEqual(try await s.disk.currentBranch(of: repo), allBranch, "\(name)'s branch")
+                try ScenarioCheckFailure.requireEqual(
+                    try await s.disk.currentBranch(of: repo),
+                    allBranch,
+                    "\(name)'s branch"
+                )
             }
             let branch = try s.ui.titleBranch(in: window)
             try ScenarioCheckFailure.requireEqual(branch.text, allBranch, "the branch button")

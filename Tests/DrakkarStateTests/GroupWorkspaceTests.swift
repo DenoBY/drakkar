@@ -161,7 +161,8 @@ struct GroupWorkspaceTests {
     func worktreeEditsReachProjects(rootIsRepository: Bool) async throws {
         let watcher = FeedableWatcher()
         let (disk, root) =
-            rootIsRepository ? try await repositoryRoot(fileWatcher: watcher) : try await plainRoot(fileWatcher: watcher)
+            rootIsRepository
+            ? try await repositoryRoot(fileWatcher: watcher) : try await plainRoot(fileWatcher: watcher)
         let name = rootIsRepository ? "shop" : "ivroshe"
         await root.newWorkspace(request(disk, ["api", "web"], in: name))
         #expect(root.workspaceError == nil)

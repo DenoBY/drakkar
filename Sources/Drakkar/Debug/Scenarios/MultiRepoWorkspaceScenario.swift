@@ -39,10 +39,10 @@ enum MultiRepoWorkspaceScenario {
         ).adding(Scenarios.newWorkspace, Scenarios.deleteWorkspace),
         summary:
             "A folder of api and web: ⌘N checks both, web's Based on menu lists main from the main folder and "
-                + "picks develop; web's failing post-checkout hook stops Create with the card “\(name) not created” "
-                + "and no worktree left, its Use … makes the workspace once the hook is gone; its claude's SessionStart "
-                + "hears both projects; a subagent's copy holds api and web and goes once the subagent stops; Delete "
-                + "lists API and WEB, Undo brings it all back"
+            + "picks develop; web's failing post-checkout hook stops Create with the card “\(name) not created” "
+            + "and no worktree left, its Use … makes the workspace once the hook is gone; its claude's SessionStart "
+            + "hears both projects; a subagent's copy holds api and web and goes once the subagent stops; Delete "
+            + "lists API and WEB, Undo brings it all back"
     ) { s in
         let root = try await s.prepare("Make \(rootName) without git, holding api and web; web has develop") {
             var made: [URL] = []
@@ -60,7 +60,11 @@ enum MultiRepoWorkspaceScenario {
             s.user.openFromFinder(root)
         } expect: {
             let project = try s.ui.project(at: root)
-            try s.check(project.repository.isMultiRepo, "\(rootName) read as several repositories", got: "\(project.repository)")
+            try s.check(
+                project.repository.isMultiRepo,
+                "\(rootName) read as several repositories",
+                got: "\(project.repository)"
+            )
             opened = try s.ui.projectWindow(of: root)
         }
         let window = try s.found(opened, "the window of \(rootName)")
@@ -151,11 +155,16 @@ enum MultiRepoWorkspaceScenario {
     ) async throws -> WorkspaceModel {
         let web = root.appending(path: "web", directoryHint: .isDirectory)
         let hook = try await s.prepare("web gets a post-checkout hook that fails") {
-            let hooks = URL(filePath: try await s.disk.git(["rev-parse", "--path-format=absolute", "--git-path", "hooks"], in: web))
+            let hooks = URL(
+                filePath: try await s.disk.git(["rev-parse", "--path-format=absolute", "--git-path", "hooks"], in: web)
+            )
             try FileManager.default.createDirectory(at: hooks, withIntermediateDirectories: true)
             let hook = hooks.appending(path: "post-checkout")
             try Data("#!/bin/sh\necho 'post-checkout: refused' >&2\nexit 1\n".utf8).write(to: hook)
-            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: hook.path(percentEncoded: false))
+            try FileManager.default.setAttributes(
+                [.posixPermissions: 0o755],
+                ofItemAtPath: hook.path(percentEncoded: false)
+            )
             return hook
         }
         var suggested: String?
@@ -174,7 +183,11 @@ enum MultiRepoWorkspaceScenario {
             )
             let texts = UIProbe.subtree(card).compactMap { ($0 as? NSTextField)?.stringValue }
             // What was typed, not the folder's ws-N: Use … offers the name after it.
-            try s.check(texts.first == "\(name) not created", "“\(name) not created”", got: texts.joined(separator: " | "))
+            try s.check(
+                texts.first == "\(name) not created",
+                "“\(name) not created”",
+                got: texts.joined(separator: " | ")
+            )
             try s.check(
                 texts.contains { $0.hasPrefix("web: ") && $0.hasSuffix("Nothing was created.") },
                 "“web: … Nothing was created.”",
@@ -191,7 +204,11 @@ enum MultiRepoWorkspaceScenario {
             try s.check(!project.workspaces.contains { $0.groupID != nil }, "no workspace made", got: "one made")
             for repo in projects.map({ root.appending(path: $0, directoryHint: .isDirectory) }) {
                 let live = try await s.disk.worktrees(of: repo).filter { !$0.isPrunable }
-                try s.check(live.count == 1, "no worktree left in \(repo.lastPathComponent)", got: "\(live.map(\.path))")
+                try s.check(
+                    live.count == 1,
+                    "no worktree left in \(repo.lastPathComponent)",
+                    got: "\(live.map(\.path))"
+                )
             }
         }
         await s.shot("not-created", of: window)
@@ -248,7 +265,11 @@ enum MultiRepoWorkspaceScenario {
                 "the context naming \(workspace.name) as the sidebar does, and \(rootName)",
                 got: s.tail(screen)
             )
-            try s.check(context.contains("on branch \(group.branch):"), "the branch \(group.branch)", got: s.tail(screen))
+            try s.check(
+                context.contains("on branch \(group.branch):"),
+                "the branch \(group.branch)",
+                got: s.tail(screen)
+            )
             for part in ["api at ", "(from main)", "web at ", "(from develop)", "subagent's worktree copy"] {
                 try s.check(context.contains(part), "“\(part)” in the context", got: s.tail(screen))
             }
@@ -348,7 +369,10 @@ enum MultiRepoWorkspaceScenario {
         guard result.succeeded else {
             throw ScenarioCheckFailure(expected: "worktree-create to make \(copyName)", actual: result.stderrText)
         }
-        return URL(filePath: result.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines), directoryHint: .isDirectory)
+        return URL(
+            filePath: result.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines),
+            directoryHint: .isDirectory
+        )
     }
 
     // MARK: - Delete
@@ -375,7 +399,10 @@ enum MultiRepoWorkspaceScenario {
             for caps in ["API", "WEB"] { _ = try s.ui.label(caps, in: window, inside: dialog) }
             let texts = UIProbe.subtree(dialog).compactMap { ($0 as? NSTextField)?.stringValue }
             try s.check(
-                texts.contains { $0.hasPrefix("\(workspace.name) holds 2 projects.") && $0.hasSuffix("One Undo brings all of it back.") },
+                texts.contains {
+                    $0.hasPrefix("\(workspace.name) holds 2 projects.")
+                        && $0.hasSuffix("One Undo brings all of it back.")
+                },
                 "“\(workspace.name) holds 2 projects. … One Undo brings all of it back.”",
                 got: texts.joined(separator: " | ")
             )
@@ -423,7 +450,10 @@ enum MultiRepoWorkspaceScenario {
                 )
                 try s.check(s.disk.exists(member.worktree), "its folder back", got: "gone")
             }
-            let back = try s.found(project.workspaces.first { $0.name == workspace.name }, "\(workspace.name) listed again")
+            let back = try s.found(
+                project.workspaces.first { $0.name == workspace.name },
+                "\(workspace.name) listed again"
+            )
             try s.check(project.workspaceGroup(of: back)?.id == group.id, "its record back", got: "none")
             _ = try s.ui.workspaceRow(workspace.name, in: window)
         }

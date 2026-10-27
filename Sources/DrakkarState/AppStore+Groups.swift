@@ -56,7 +56,9 @@ extension AppStore {
                 leaving: workspaceGroupProjects(of: group.root) + [location]
             )
             for failure in failed {
-                Self.groupLog.error("Linking \(failure.path, privacy: .private) failed: \(failure.reason, privacy: .private)")
+                Self.groupLog.error(
+                    "Linking \(failure.path, privacy: .private) failed: \(failure.reason, privacy: .private)"
+                )
             }
         } catch {
             Self.groupLog.error("Linking the root's files failed: \(String(describing: error), privacy: .private)")

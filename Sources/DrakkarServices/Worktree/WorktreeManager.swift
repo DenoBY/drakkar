@@ -656,6 +656,7 @@ package protocol WorktreeManager: Sendable {
     /// - Parameters:
     ///   - root: The folder of several repositories.
     ///   - leaving: Folders never linked: every project of the root and the workspace location.
+    /// - Returns: The entries' names, sorted.
     /// - Throws: The error of reading `root`, `WorktreeError.git` when git cannot tell what it ignores.
     func rootFileNames(_ root: URL, leaving: [URL]) async throws -> [String]
 

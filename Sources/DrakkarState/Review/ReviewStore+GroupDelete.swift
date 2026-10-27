@@ -251,7 +251,10 @@ extension ReviewStore {
         do {
             try await worktrees.unlinkRootFiles(group.root, in: group.folder)
         } catch {
-            notice = .failure(title: "\(facts.workspace.name): its folder stays", detail: ProjectStore.message(of: error))
+            notice = .failure(
+                title: "\(facts.workspace.name): its folder stays",
+                detail: ProjectStore.message(of: error)
+            )
             return true
         }
         guard let root = facts.root, let plan else {
