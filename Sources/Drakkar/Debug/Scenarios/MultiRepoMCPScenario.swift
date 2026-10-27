@@ -6,8 +6,8 @@ import Foundation
 
 /// The claude of a folder of several repositories makes and keeps its workspaces with Drakkar's tools:
 /// `create_workspaces` names the projects of each task, `workspace_info` in the new workspace tells its
-/// projects and the read-only rest, `add_workspace_project` brings one more in, and `delete_workspace`
-/// deletes it in every project.
+/// projects and the read-only rest, `add_workspace_project` brings one more in, `merge_workspace` merges every
+/// project with commits into its own branch or none of them, and once merged it goes by itself.
 ///
 /// The stand-in claude makes each call itself (`mcp <tool> <arguments>` in `Scripts/fake-claude.sh`) with
 /// its pane's address, token and agent id, so the whole path runs: HookServer, the broker, the folder's store.
@@ -25,11 +25,15 @@ enum MultiRepoMCPScenario {
             "Sources/DrakkarState/Agents/AgentWorkspaceBroker+Projects.swift",
             "Sources/DrakkarState/Agents/AgentWorkspaceBroker+Delete.swift",
             "Sources/DrakkarState/Agents/AgentWorkspaceBroker+List.swift",
+            "Sources/DrakkarState/Agents/AgentWorkspaceBroker+Merge.swift",
+            "Sources/DrakkarState/Agents/ProjectStore+MergedChildren.swift",
             "Sources/DrakkarState/Project/ProjectStore+ChildWorkspaces.swift",
             "Sources/DrakkarState/Project/ProjectStore+GroupChildren.swift",
             "Sources/DrakkarState/Project/ProjectStore+Groups.swift",
             "Sources/DrakkarState/Review/ReviewStore+AgentGroupDelete.swift",
             "Sources/DrakkarState/Review/ReviewStore+GroupDelete.swift",
+            "Sources/DrakkarState/Review/ReviewStore+GroupMerge.swift",
+            "Sources/DrakkarState/Review/GroupFinishTypes.swift",
             "Sources/DrakkarState/App/TrashKeeper.swift",
             "Sources/DrakkarServices/Worktree/GroupWorktrees.swift",
             "Sources/DrakkarServices/Worktree/GitWorktreeManager+Groups.swift",
@@ -41,7 +45,9 @@ enum MultiRepoMCPScenario {
             "claude in a folder of api, web and infra: create_workspaces naming a project the folder lacks is "
             + "refused with the projects listed, with projects api and web makes \(name) of their worktrees; its "
             + "claude reads both and infra read-only in workspace_info, add_workspace_project infra adds it; "
-            + "delete_workspace from the folder's claude waits for that agent, then deletes \(name) in every project"
+            + "merge_workspace stops on a conflict in web with nothing merged and names web, then merges api and web "
+            + "each into its own main under the agent's title; delete_workspace from the folder's claude waits for "
+            + "that agent; once it stops, the merged \(name) goes in every project by itself"
     ) { s in
         let root = try await s.prepare("Make ivroshe without git, holding api, web and infra") {
             var made: [URL] = []
@@ -177,9 +183,7 @@ enum MultiRepoMCPScenario {
             try s.check(last.contains(#""read_only":[]"#), "no read-only project left", got: s.tail(screen))
         }
 
-        // MERGE: merge_workspace of \(name) from the folder's claude — each project's branch merged into its
-        // own main, the answer project by project. Added once Merge of a workspace of several repositories is
-        // in (task 6 of the multi-repo plan); until then merge_workspace refuses it.
+        try await merge(root: root, project: project, workspace: workspace, window: window, s: s)
 
         let group = try s.found(project.workspaceGroup(of: workspace), "the record of \(name)")
         let call = "mcp \(DrakkarMCPTools.deleteWorkspace) {\"workspace\":\"\(name)\"}\n"
@@ -208,15 +212,9 @@ enum MultiRepoMCPScenario {
             s.app.store.handle(HookEvent(name: .userPromptSubmit, sessionID: name, agentID: agent.agentID))
             s.app.store.handle(HookEvent(name: .stop, sessionID: name, agentID: agent.agentID))
         }
-        try await s.step("claude asks delete_workspace for \(name) again", within: .seconds(40)) {
-            s.user.type(call, in: window)
+        // Merged, clean and idle now: Drakkar removes it by itself, as Delete would, with Undo.
+        try await s.step("Drakkar deletes the merged \(name) once its agent stops", within: .seconds(40)) {
         } expect: {
-            let screen = try s.ui.screen(of: main).replacingOccurrences(of: "\n", with: "")
-            try s.check(
-                screen.contains("Deleted \(name) with its branch in each of its projects"),
-                "the answer project by project",
-                got: s.tail(screen)
-            )
             try s.check(!s.disk.exists(group.folder), "the folder of \(name) gone", got: "still there")
             for member in group.members {
                 let listed = try await s.disk.worktrees(of: member.project)
@@ -230,5 +228,107 @@ enum MultiRepoMCPScenario {
             try s.check(!project.workspaces.contains { $0 === workspace }, "no \(name) row", got: "still listed")
             try s.check(agent.retirement != nil, "its agent kept with its last screen", got: "a live pane")
         }
+    }
+
+    /// The workspace's claude committed in api and web, and web's main changed README.md too: its
+    /// `merge_workspace` stops on web with nothing merged and names web; once it merged web's main into its
+    /// branch, the next call merges api and web each into its own main under its title and answers project by
+    /// project, infra left out without commits.
+    ///
+    /// The workspace's claude asks, not the folder's: the folder's would be refused while that agent works.
+    private static func merge(
+        root: URL,
+        project: ProjectStore,
+        workspace: WorkspaceModel,
+        window: NSWindow,
+        s: ScenarioContext
+    ) async throws {
+        let group = try s.found(project.workspaceGroup(of: workspace), "the record of \(name)")
+        let agent = try s.found(project.tab(for: workspace)?.agentPane, "the agent of \(name)")
+        func member(_ name: String) throws -> URL {
+            try s.found(
+                group.members.first { $0.project.lastPathComponent == name }?.worktree,
+                "\(name) in \(Self.name)"
+            )
+        }
+        let api = root.appending(path: "api", directoryHint: .isDirectory)
+        let web = root.appending(path: "web", directoryHint: .isDirectory)
+        let infra = root.appending(path: "infra", directoryHint: .isDirectory)
+        let edits = ["api": "# api\nrefunds\n", "web": "# web\nrefund button\n"]
+        let heads = try await s.prepare("claude commits README.md in api and web; web's main changes it too") {
+            for (project, text) in edits {
+                try await s.disk.commit("Refund \(project)", writing: ["README.md": text], in: try member(project))
+            }
+            try await s.disk.commit("Describe web", writing: ["README.md": "# web\nthe shop\n"], in: web)
+            return (
+                api: try await s.disk.hash(in: api),
+                web: try await s.disk.hash(in: web),
+                infra: try await s.disk.hash(in: infra)
+            )
+        }
+        let call = "mcp \(DrakkarMCPTools.mergeWorkspace) {\"title\":\"Refund orders\"}\n"
+        try await s.step("The claude of \(name) asks merge_workspace: web conflicts", within: .seconds(40)) {
+            s.user.type(call, in: window)
+        } expect: {
+            let screen = try s.ui.screen(of: agent).replacingOccurrences(of: "\n", with: "")
+            try s.check(
+                screen.contains("Not merged: a project of \(name) can't merge cleanly; every project is as it was:"),
+                "the refusal",
+                got: s.tail(screen)
+            )
+            try s.check(
+                screen.contains("- web: conflict in README.md"),
+                "the conflict named in web",
+                got: s.tail(screen)
+            )
+            try ScenarioCheckFailure.requireEqual(try await s.disk.hash(in: api), heads.api, "api's main")
+            try ScenarioCheckFailure.requireEqual(try await s.disk.hash(in: web), heads.web, "web's main")
+            for repo in [api, web] {
+                let status = try await s.disk.porcelainStatus(of: repo)
+                try ScenarioCheckFailure.requireEqual(status, "", "the status of \(repo.lastPathComponent)")
+            }
+        }
+        await s.shot("merge-conflict", of: window)
+
+        try await s.prepare("The claude of \(name) merges web's main into its branch, keeping its README.md") {
+            let worktree = try member("web")
+            try await s.disk.git(["merge", "-q", "--no-edit", "-X", "ours", "main"], in: worktree)
+            let status = try await s.disk.porcelainStatus(of: worktree)
+            try ScenarioCheckFailure.requireEqual(status, "", "the status of web in \(name)")
+        }
+        try await s.step("The claude of \(name) asks merge_workspace again", within: .seconds(40)) {
+            s.user.type(call, in: window)
+        } expect: {
+            let screen = try s.ui.screen(of: agent).replacingOccurrences(of: "\n", with: "")
+            let answer = screen.components(separatedBy: "Merged \(name), every project:").dropFirst().last ?? ""
+            try s.check(!answer.isEmpty, "the answer", got: s.tail(screen))
+            for line in ["- api → main · ", "- web → main · ", "No commits, left out: infra."] {
+                try s.check(answer.contains(line), "“\(line)” in the answer", got: s.tail(screen))
+            }
+            try s.check(
+                answer.contains("Drakkar deletes \(name) on its own once its agents stop working"),
+                "\(name) to go by itself",
+                got: s.tail(screen)
+            )
+            for (project, text) in edits {
+                let repo = root.appending(path: project, directoryHint: .isDirectory)
+                try ScenarioCheckFailure.requireEqual(
+                    try s.disk.read("README.md", in: repo),
+                    text,
+                    "\(project)'s README.md"
+                )
+                let subject = try await s.disk.git(["log", "-1", "--format=%s"], in: repo)
+                try ScenarioCheckFailure.requireEqual(
+                    subject,
+                    "Merge \(group.branch): Refund orders",
+                    "the merge commit on \(project)'s main"
+                )
+                let parents = try await s.disk.parents(in: repo)
+                try s.check(parents.count == 2, "a merge commit on \(project)'s main", got: "\(parents.count) parents")
+            }
+            try ScenarioCheckFailure.requireEqual(try await s.disk.hash(in: infra), heads.infra, "infra's main")
+            try s.check(s.disk.exists(group.folder), "\(name) kept while its agent works", got: "gone")
+        }
+        await s.shot("merged", of: window)
     }
 }
