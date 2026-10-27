@@ -13,8 +13,6 @@ struct ReviewActions {
     var openURL: (URL) -> Void
     /// Opens the Git log (⌘9) on a branch.
     var showLog: (String?) -> Void
-    /// Brings another project forward in Review on one of its workspaces: the other half of a linked one.
-    var openReview: (ProjectStore, WorkspaceModel) -> Void
 }
 
 /// The work area of the Review mode: header, the diff with notes, and the footer actions.
@@ -114,9 +112,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
             self.updateNoteInsets()
             self.keepKeyboardOffHiddenEditor()
         }
-        header.status.onPress = { [weak self] in self?.openAgent() }
-        header.alsoIn.onPress = { [weak self] in self?.openLinkedReview() }
-        header.linkChip.onPress = { [weak self] in self?.openLinkedReview() }
+        header.status.onPress = { [weak store] in store?.openAgentTab() }
         header.compare.onUncommitted = { [weak store] in store?.compare(.uncommitted) }
         header.compare.onBase = { [weak self] anchor in self?.pressBase(anchor) }
         fileList.onProjectBase = { [weak self] prefix, anchor in
@@ -197,43 +193,6 @@ final class ReviewView: FlippedView, DiffViewDelegate {
                 Task { await store.abortTargetProject(operation: question.operation) }
             }
         }
-    }
-
-    // MARK: - Linked workspace
-
-    /// The status link: the agent's tab, which for the member `claude` does not run in is the primary's.
-    private func openAgent() {
-        guard let target = store.target, let app = project?.app, let place = Self.primaryPlace(of: target, app: app)
-        else {
-            store.openAgentTab()
-            return
-        }
-        app.select(place.project)
-        place.project.open(place.workspace)
-    }
-
-    /// `Also in frontend: N files →` and the `⇄` chip: Review of the other member, in its project.
-    private func openLinkedReview() {
-        guard let target = store.target, let app = project?.app, let link = app.link(of: target),
-            let other = link.others(than: target.path).first
-        else { return }
-        let open = actions.openReview
-        LinkNames.withProject(at: other.projectRoot, app: app) { [weak app] store in
-            // Re-check after a project opened: the member may be gone meanwhile.
-            guard let model = LinkNames.workspace(at: other.worktree, in: store) else {
-                app?.select(store)
-                return
-            }
-            open(store, model)
-        }
-    }
-
-    /// Returns where `claude` of a linked member other than the primary runs; `nil` for any other target.
-    fileprivate static func primaryPlace(of target: WorkspaceModel, app: AppStore) -> LinkedWorkspacePlace? {
-        guard let link = app.link(of: target), app.state(of: link) == .linked, !app.isLinkPrimary(target) else {
-            return nil
-        }
-        return app.primaryWorkspace(of: target)
     }
 
     // MARK: - Render
@@ -335,7 +294,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
     /// A hidden Review only notes it: the changes are read when it shows again.
     private func reloadWhenChanged(_ project: ProjectStore, _ target: WorkspaceModel) {
         var signature = [
-            target.gitRevision, target.additions, target.deletions, target.changedFiles,
+            target.gitRevision, target.additions, target.deletions,
             target.isMain ? project.uncommittedCount : target.uncommittedCount ?? -1, target.isMerged ? 1 : 0,
             // A carry or a check of the agent files changes what SYNCED FILES lists.
             target.syncsAgentFiles ? 1 : 0, target.agentFileConflicts.count,
@@ -989,9 +948,6 @@ private final class ReviewHeader: Surface {
     let status = DottedLink(font: DesignTokens.Text.small.nsFont, color: Theme.Color.textBody)
     /// `2 commits ahead of main`: opens the Git log.
     let commits = DottedLink(font: DesignTokens.Text.small.nsFont, color: Theme.Color.textMuted)
-    /// `⇄ frontend` after the name of a linked workspace, and `Also in frontend: 5 files →`.
-    let linkChip = LinkChip()
-    let alsoIn = DottedLink(font: DesignTokens.Text.small.nsFont, color: Theme.Color.accentText)
     var onPullRequest: ((URL) -> Void)?
     private let dot = StatusDotView(.idle, diameter: Metrics.dotLarge)
     private let name = TextLabel("", font: Typography.monoRow, color: Theme.Color.textPrimary)
@@ -1006,7 +962,7 @@ private final class ReviewHeader: Surface {
         super.init(background: Theme.Color.surfaceChrome)
         dividers = [.bottom]
         pullRequest.onOpen = { [weak self] url in self?.onPullRequest?(url) }
-        [dot, name, linkChip, parent, compare, pullRequest, stats, commits, alsoIn, status, modes].forEach(addSubview)
+        [dot, name, parent, compare, pullRequest, stats, commits, status, modes].forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -1071,7 +1027,6 @@ private final class ReviewHeader: Surface {
         status.label.stringValue = project.note(for: target)
         status.label.color =
             agentStatus == .needsYou && !target.isMain ? Theme.Color.statusWaiting : Theme.Color.textBody
-        showLink(of: target, project: project)
         if store.isGroup(target), store.shownGroupConflict(of: target) != nil {
             // Until the conflict is resolved, the stopped merge outweighs the agent's word.
             dot.style = .error
@@ -1101,38 +1056,6 @@ private final class ReviewHeader: Surface {
         }
         shown = Set(leftViews.filter { !$0.isHidden }.map(ObjectIdentifier.init))
         needsLayout = true
-    }
-
-    /// The chip, `Also in frontend: N files →`, and for the member `claude` does not run in, the primary's
-    /// agent in the dot and the status.
-    private func showLink(of target: WorkspaceModel, project: ProjectStore) {
-        guard let app = project.app, let link = app.link(of: target), app.state(of: link) == .linked,
-            let other = link.others(than: target.path).first
-        else {
-            linkChip.isHidden = true
-            alsoIn.isHidden = true
-            return
-        }
-        let otherName = LinkNames.repository(other.projectRoot)
-        linkChip.isHidden = false
-        linkChip.show(project: otherName)
-        alsoIn.isHidden = false
-        let files =
-            app.project(at: other.projectRoot).flatMap { LinkNames.workspace(at: other.worktree, in: $0) }
-            .map { ": " + ReviewNaming.plural($0.changedFiles, "file", "files") } ?? ""
-        alsoIn.label.stringValue = "Also in \(otherName)\(files) →"
-        alsoIn.needsDisplay = true
-        guard let place = ReviewView.primaryPlace(of: target, app: app) else { return }
-        let primaryStatus = place.project.status(of: place.workspace)
-        let hasTab = place.project.tab(for: place.workspace) != nil
-        dot.style = hasTab ? primaryStatus.dotStyle : .idle
-        dot.isHidden = dot.style == .idle || dot.style == .hidden
-        dot.showsHalo = dot.style == .working
-        status.label.stringValue = LinkNames.secondaryNote(
-            place.project.noteNamingAgent(for: place.workspace),
-            primary: LinkNames.repository(place.project.project.root)
-        )
-        status.label.color = primaryStatus == .needsYou ? Theme.Color.statusWaiting : Theme.Color.textBody
     }
 
     /// The view switch stays whole on the right; the parts on its left end before it, giving up room as
@@ -1166,14 +1089,7 @@ private final class ReviewHeader: Surface {
                 x += Self.dotLead
                 width -= Self.dotLead
             }
-            if view === linkChip {
-                view.frame = NSRect(
-                    x: x,
-                    y: (height - LinkChipMetrics.height) / 2,
-                    width: width,
-                    height: LinkChipMetrics.height
-                )
-            } else if view is DottedLink {
+            if view is DottedLink {
                 let linkHeight = view.fittingSize.height
                 view.frame = NSRect(x: x, y: (height - linkHeight) / 2 + 1, width: width, height: linkHeight)
             } else {
@@ -1191,11 +1107,11 @@ private final class ReviewHeader: Surface {
 
     /// Everything left of the view switch from the left, the dot and the name first.
     private var leftViews: [NSView] {
-        [dot, name, linkChip, parent, compare, pullRequest, stats, commits, alsoIn, status]
+        [dot, name, parent, compare, pullRequest, stats, commits, status]
     }
 
     /// The shown parts left of the view switch, as wide as they want to be, and how each gives up room:
-    /// the links first from the end, then the counts and the PR chip, the parent and the link chip, the
+    /// the links first from the end, then the counts and the PR chip, the parent, the
     /// name with its dot, which the target chip of the sidebar repeats; the compare switch, a control,
     /// shortens its words last.
     private func leftParts() -> [(NSView, ReviewHeaderFit.Part)] {
@@ -1205,7 +1121,6 @@ private final class ReviewHeader: Surface {
         let lead = shown.contains(ObjectIdentifier(dot)) ? Self.dotLead : 0
         let all: [(NSView, Part)] = [
             (name, Part(width: lead + name.fittingWidth, gap: 0, gives: text, rank: 3)),
-            (linkChip, Part(width: linkChip.fittingWidth, gap: LinkChipMetrics.nameGap, gives: .goes, rank: 2)),
             (parent, Part(width: parent.fittingWidth, gap: DesignTokens.Space.s6, gives: text, rank: 2)),
             (
                 compare,
@@ -1214,7 +1129,6 @@ private final class ReviewHeader: Surface {
             (pullRequest, Part(width: pullRequest.fittingSize.width, gap: gap, gives: .goes, rank: 1)),
             (stats, Part(width: stats.fittingWidth, gap: gap, gives: .goes, rank: 1)),
             (commits, Part(width: commits.fittingSize.width, gap: gap, gives: text, rank: 0)),
-            (alsoIn, Part(width: alsoIn.fittingSize.width, gap: gap, gives: text, rank: 0)),
             (status, Part(width: status.fittingSize.width, gap: gap, gives: text, rank: 0)),
         ]
         return all.filter { $0.0 === name || shown.contains(ObjectIdentifier($0.0)) }

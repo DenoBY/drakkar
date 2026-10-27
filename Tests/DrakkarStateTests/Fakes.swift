@@ -385,25 +385,12 @@ final class FakeWorktrees: WorktreeManager, Sendable {
         return .cancelled(output: output)
     }
 
-    func nextFreeLinkName(in members: [LinkedMemberOptions], excluding: Set<String>) async throws -> String {
-        freeName(excluding: excluding)
-    }
-
     /// The first `ws-N` after the workspaces made so far that `excluding` does not hold.
     private func freeName(excluding: Set<String>) -> String {
         var number = git.repository.withLock { $0.workspaces.count } + 1
         while excluding.contains("ws-\(number)") { number += 1 }
         return "ws-\(number)"
     }
-
-    func createLinked(
-        _ options: LinkedWorkspaceOptions,
-        progress: (@Sendable (CopyProgress) -> Void)?
-    ) async throws(LinkedCreationError) -> CreatedLink {
-        throw LinkedCreationError(project: options.primary.project, error: .needsWorkspaceRoot)
-    }
-
-    func setLinkID(_ id: UUID?, of worktree: URL) async throws {}
 
     func renameMarkerBranch(_ old: String, to branch: String, of worktree: URL) async throws {}
 

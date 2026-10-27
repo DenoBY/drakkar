@@ -80,8 +80,8 @@ package enum DrakkarMCPTools {
             ),
             MCPTool(
                 name: workspaceInfo,
-                description: "Information about the current workspace: name, branch, base branch, linked "
-                    + "repositories and synced files Drakkar could not read, with why; side \"snapshot\" is "
+                description: "Information about the current workspace: name, branch, base branch and synced "
+                    + "files Drakkar could not read, with why; side \"snapshot\" is "
                     + "Drakkar's own copy, not for the agent to fix. In a project of several repositories: the "
                     + "projects you may change here, each with its path, base and branch (projects), and the others, "
                     + "which you read in place, read-only, at their original paths (read_only).",
@@ -226,7 +226,7 @@ package enum DrakkarMCPTools {
                     "description": .string(
                         "Where to start: omit, or \"\(WorkspaceTaskArguments.parentKeyword)\", for the current "
                             + "workspace's branch; \"\(WorkspaceTaskArguments.mainKeyword)\" for the branch of the "
-                            + "project's main folder, each repository's own in a linked workspace. Anything else is a "
+                            + "project's main folder. Anything else is a "
                             + "branch or commit, e.g. origin/main; the main folder's branch by name, or main when no "
                             + "branch main exists, means \(WorkspaceTaskArguments.mainKeyword). In a project of "
                             + "several repositories it holds for each project the task names: "
@@ -243,23 +243,6 @@ package enum DrakkarMCPTools {
                         "Required in a project of several repositories, and only there: the projects this task "
                             + "changes, by name as workspace_info gives them, e.g. [\"api\", \"web\"]. The workspace "
                             + "gets a worktree of each; the agent there reads the other projects in place, read-only."
-                    ),
-                ],
-                "also_in": [
-                    "type": "string",
-                    "description": .string(
-                        "Name of another project open in Drakkar to create the same branch in, for a "
-                            + "task that spans both repositories (e.g. backend and frontend). Only projects "
-                            + "listed by workspace_info; not in a project of several repositories, which takes "
-                            + "projects instead."
-                    ),
-                ],
-                "repos": [
-                    "type": "array",
-                    "items": ["type": "string"],
-                    "description": .string(
-                        "Repositories this task changes. For a linked workspace list only the ones the task "
-                            + "needs; omit to use all linked repositories. Not in a project of several repositories."
                     ),
                 ],
             ],

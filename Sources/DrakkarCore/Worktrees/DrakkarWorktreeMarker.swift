@@ -37,8 +37,6 @@ package struct DrakkarWorktreeMarker: Sendable, Hashable, Codable {
     ///
     /// The copy it was made in may be removed first.
     package var root: String?
-    /// Shared by the worktrees of one linked workspace across repositories.
-    package var linkID: UUID?
     /// The workspace of a folder of several repositories this worktree is a project of
     /// (``WorkspaceGroup/id``); `nil` for a workspace of one repository.
     package var groupID: UUID?
@@ -85,7 +83,6 @@ package struct DrakkarWorktreeMarker: Sendable, Hashable, Codable {
         parentID: UUID? = nil,
         parentBranch: String? = nil,
         root: String? = nil,
-        linkID: UUID? = nil,
         groupID: UUID? = nil,
         task: String? = nil,
         createdBy: WorkspaceCreator = .user,
@@ -105,7 +102,6 @@ package struct DrakkarWorktreeMarker: Sendable, Hashable, Codable {
         self.parentID = parentID
         self.parentBranch = parentBranch
         self.root = root
-        self.linkID = linkID
         self.groupID = groupID
         self.task = task
         self.createdBy = createdBy
@@ -129,7 +125,6 @@ package struct DrakkarWorktreeMarker: Sendable, Hashable, Codable {
         parentID = try container.decodeIfPresent(UUID.self, forKey: .parentID)
         parentBranch = try container.decodeIfPresent(String.self, forKey: .parentBranch)
         root = try container.decodeIfPresent(String.self, forKey: .root)
-        linkID = try container.decodeIfPresent(UUID.self, forKey: .linkID)
         groupID = try container.decodeIfPresent(UUID.self, forKey: .groupID)
         task = try container.decodeIfPresent(String.self, forKey: .task)
         createdBy = try container.decodeIfPresent(WorkspaceCreator.self, forKey: .createdBy) ?? .user

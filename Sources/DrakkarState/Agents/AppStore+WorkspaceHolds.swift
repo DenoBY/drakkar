@@ -178,9 +178,8 @@ struct WorkspaceHolds {
                 var setupFailed = false
                 if case .failed = project.setupStatus(at: workspace.path) { setupFailed = true }
                 let agents = project.tabs(for: workspace).flatMap(\.orderedPanes).filter { $0.kind == .claude }
-                let names = [workspace.folderName, project.app?.link(of: workspace)?.name].compactMap(\.self)
                 let child = Child(
-                    keys: Set(names.map { Self.key(root: root, folder: $0) }),
+                    keys: [Self.key(root: root, folder: workspace.folderName)],
                     key: Self.key(root: root, folder: workspace.folderName),
                     name: project.toolName(of: workspace),
                     project: project,

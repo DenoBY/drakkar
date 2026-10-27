@@ -27,7 +27,7 @@ extension GitWorktreeManager {
     /// removes `folder` when that leaves it empty.
     ///
     /// - Returns: What could not be removed: a worktree stays as an ordinary workspace of its project, its
-    ///   marker without the link or group id.
+    ///   marker without the group id.
     func rollBack(_ added: [(project: URL, worktree: URL)], branch: String, folder: URL) async -> [RollbackFailure] {
         var failures: [RollbackFailure] = []
         for (project, worktree) in added.reversed() {
@@ -66,16 +66,15 @@ extension GitWorktreeManager {
         return failures
     }
 
-    /// Clears the link and group ids of a worktree that stays after a failed creation: neither was saved.
+    /// Clears the group id of a worktree that stays after a failed creation: the group was not saved.
     private func forgetMembership(of worktree: URL) async {
         do {
             try await markers.update(in: worktree) { marker in
-                marker.linkID = nil
                 marker.groupID = nil
             }
         } catch {
             Self.rollbackLog.error(
-                "Clearing the link of a kept worktree failed: \(String(describing: error), privacy: .private)"
+                "Clearing the group of a kept worktree failed: \(String(describing: error), privacy: .private)"
             )
         }
     }

@@ -118,29 +118,6 @@ final class RemovalSpy: WorktreeManager {
         try await inner.setGroupID(id, of: worktree)
     }
 
-    func nextFreeLinkName(in members: [LinkedMemberOptions], excluding: Set<String>) async throws -> String {
-        try await inner.nextFreeLinkName(in: members, excluding: excluding)
-    }
-
-    func createLinked(
-        _ options: LinkedWorkspaceOptions,
-        progress: (@Sendable (CopyProgress) -> Void)?
-    ) async throws(LinkedCreationError) -> CreatedLink {
-        try await inner.createLinked(options, progress: progress)
-    }
-
-    func createLinked(
-        _ options: LinkedWorkspaceOptions,
-        progress: (@Sendable (CopyProgress) -> Void)?,
-        added: (@Sendable ([Workspace]) -> Void)?
-    ) async throws(LinkedCreationError) -> CreatedLink {
-        try await inner.createLinked(options, progress: progress, added: added)
-    }
-
-    func setLinkID(_ id: UUID?, of worktree: URL) async throws {
-        try await inner.setLinkID(id, of: worktree)
-    }
-
     func renameMarkerBranch(_ old: String, to branch: String, of worktree: URL) async throws {
         try await inner.renameMarkerBranch(old, to: branch, of: worktree)
     }

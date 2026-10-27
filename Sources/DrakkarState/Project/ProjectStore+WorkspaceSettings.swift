@@ -435,24 +435,16 @@ extension ProjectStore {
 
     /// What is wrong with the branch a New workspace form would make, `nil` when it can be used.
     ///
-    /// A blank name is fine: the branch is then `ws-N`. Taken means a local branch of that name exists,
-    /// here or, for a linked workspace, in any project of `alsoIn`.
+    /// A blank name is fine: the branch is then `ws-N`. Taken means a local branch of that name exists.
     ///
     /// - Parameters:
     ///   - type: The branch type chosen in the form, `nil` for none.
     ///   - name: What the user typed.
-    ///   - alsoIn: Roots of the other projects of a linked workspace.
-    /// - Returns: The problem; `.takenIn` names the other repository that has the branch.
-    package func branchNameProblem(type: String?, name: String?, alsoIn: [URL] = []) async -> BranchNameProblem? {
+    /// - Returns: The problem.
+    package func branchNameProblem(type: String?, name: String?) async -> BranchNameProblem? {
         guard let name, !name.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
         let branch = BranchName.compose(type: type, name: name)
-        if let problem = BranchNameProblem.check(branch, existing: await takenBranches(in: project.root)) {
-            return problem
-        }
-        for root in alsoIn where await takenBranches(in: root).contains(branch) {
-            return .takenIn(branch: branch, repository: root.standardizedFileURL.lastPathComponent)
-        }
-        return nil
+        return BranchNameProblem.check(branch, existing: await takenBranches(in: project.root))
     }
 
     /// Local branches of the project at `root` and the branches its known copies have checked out.

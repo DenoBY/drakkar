@@ -149,7 +149,7 @@ struct ClaudeLauncherTests {
     }
 
     @Test(
-        "A linked workspace's other worktrees go with --add-dir before --settings, to new, resumed and forked sessions"
+        "Folders read beside the workspace's go with --add-dir before --settings, to new, resumed and forked sessions"
     )
     func additionalDirectories() throws {
         let front = URL(filePath: "/Users/dev/.drakkar/links/ws-3/front end/", directoryHint: .isDirectory)

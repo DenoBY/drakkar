@@ -115,8 +115,6 @@ extension AgentWorkspaceBroker {
             name: task.name,
             type: task.type,
             base: base(task.base),
-            alsoIn: task.alsoIn,
-            repos: task.repos,
             projects: task.projects.map { ChildWorkspaceProject(name: $0.name, base: base($0.base)) }
         )
     }
@@ -131,9 +129,9 @@ extension AgentWorkspaceBroker {
 
     /// Returns the request with a base that means the main folder read as `@main`.
     ///
-    /// The main folder's branch by name is `@main`, so each half of a linked parent starts from its own
-    /// main folder rather than one half from a branch the other may not have. A plain `main` is `@main`
-    /// too while no branch `main` exists, as before `@main` was a keyword.
+    /// The main folder's branch by name is `@main`, so each project of a folder of several repositories
+    /// starts from its own main folder rather than from a branch another may not have. A plain `main` is
+    /// `@main` too while no branch `main` exists, as before `@main` was a keyword.
     private static func resolvingMain(_ request: ChildWorkspaceRequest, in project: ProjectStore) async
         -> ChildWorkspaceRequest
     {
@@ -163,7 +161,7 @@ extension AgentWorkspaceBroker {
         }
     }
 
-    /// One task's object: `{workspace, branch, path, status, project?, linked?}`, `workspace` being its
+    /// One task's object: `{workspace, branch, path, status, project?}`, `workspace` being its
     /// name in the tools, or
     /// `{status: failed, error}`.
     private func entry(of state: CreationCall.State, caller: ProjectStore) -> LSPAny {
@@ -182,9 +180,6 @@ extension AgentWorkspaceBroker {
                 "status": .string(status),
             ]
             if added.project !== caller { object["project"] = .string(added.project.project.name) }
-            if !added.linkedPaths.isEmpty {
-                object["linked"] = .array(added.linkedPaths.map { .string(WorkspaceEnvironment.path(of: $0)) })
-            }
             return .object(object)
         case .finished(.failure(let failure)):
             return ["status": "failed", "error": .string(failure.message)]
@@ -207,11 +202,8 @@ extension AgentWorkspaceBroker {
                         ?? "removed"
                 ),
             ]
-            // A task for only the other repository of a linked parent is made in that project.
+            // A child another store lists names its project.
             if let store, store !== caller { object["project"] = .string(store.project.name) }
-            if !child.linkedPaths.isEmpty {
-                object["linked"] = .array(child.linkedPaths.map { .string(WorkspaceEnvironment.path(of: $0)) })
-            }
             return .object(object)
         }
     }

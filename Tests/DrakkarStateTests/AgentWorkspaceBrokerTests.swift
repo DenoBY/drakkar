@@ -8,10 +8,7 @@ import Testing
 @Suite("Agent workspace broker")
 @MainActor
 struct AgentWorkspaceBrokerTests {
-    private static let frontRoot = URL(filePath: "/projects/frontend/", directoryHint: .isDirectory)
-    private static let frontTree = URL(filePath: "/links/ws-3/frontend/", directoryHint: .isDirectory)
-
-    /// The broker of a harness with workspace `ws-3` linked to a frontend worktree, and a shell pane there.
+    /// The broker of a harness with workspace `ws-3` and a shell pane there.
     private struct Setup {
         let harness: Harness
         let broker: AgentWorkspaceBroker
@@ -22,22 +19,11 @@ struct AgentWorkspaceBrokerTests {
     private func open() async -> Setup {
         let harness = Harness(repository: FakeRepository(workspaces: ["ws-3"]))
         let project = await harness.open()
-        harness.store.links = [
-            WorkspaceLink(
-                name: "ws-3",
-                branch: "feature/auth",
-                primary: harness.root,
-                members: [
-                    WorkspaceLink.Member(projectRoot: harness.root, worktree: project.workspaces[0].path, base: "main"),
-                    WorkspaceLink.Member(projectRoot: Self.frontRoot, worktree: Self.frontTree, base: "develop"),
-                ]
-            )
-        ]
         let pane = project.addTab(in: project.workspaces[0].path, kind: .shell, start: nil).orderedPanes.first
         return Setup(harness: harness, broker: AgentWorkspaceBroker(app: harness.store), agent: pane?.agentID ?? "")
     }
 
-    @Test("workspace_info tells the caller's workspace, its key and the linked repository")
+    @Test("workspace_info tells the caller's workspace and its key")
     func workspaceInfo() async throws {
         let setup = await open()
         let (broker, agent) = (setup.broker, setup.agent)
@@ -47,7 +33,6 @@ struct AgentWorkspaceBrokerTests {
         let info = try JSONDecoder().decode(LSPAny.self, from: Data(result.text.utf8))
         #expect(info["workspace"] == "ws-3")
         #expect(info["workspace_key"] == "ws_3")
-        #expect(info["linked"] == [["project": "frontend", "path": "/links/ws-3/frontend", "base": "develop"]])
     }
 
     @Test("workspace_info and the instructions give the workspace's ports")
@@ -73,22 +58,22 @@ struct AgentWorkspaceBrokerTests {
         #expect(await broker.call(tool: DrakkarMCPTools.workspaceInfo, arguments: [:], agentID: "stranger").isError)
     }
 
-    @Test("A workspace's agent may edit its folder and the linked one; the main checkout's agent is not limited")
+    @Test("A workspace's agent may edit its folder; the main checkout's agent is not limited")
     func editScope() async throws {
         let setup = await open()
         let (broker, agent, store) = (setup.broker, setup.agent, setup.harness.store)
         defer { withExtendedLifetime(setup.harness) {} }
         let project = try #require(store.projects.first)
         let folder = project.workspaces[0].path
-        let own = "\(WorkspaceEnvironment.path(of: folder)), /links/ws-3/frontend"
+        let own = WorkspaceEnvironment.path(of: folder)
 
         let instructions = try #require(await broker.instructions(forAgent: agent))
         let rule = "Edit only files in \(own); the main checkout and other workspaces are read-only"
         #expect(instructions.contains(rule))
         let scope = try #require(store.editScope(ofAgent: agent))
         #expect(scope.name == "ws-3")
-        #expect(scope.folders == [folder, Self.frontTree])
-        #expect(scope.readOnly == [project.main.path, Self.frontRoot])
+        #expect(scope.folders == [folder])
+        #expect(scope.readOnly == [project.main.path])
 
         let main = project.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first
         let mainAgent = try #require(main?.agentID)

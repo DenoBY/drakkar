@@ -422,8 +422,8 @@ package enum WorktreeError: Error, Sendable, Hashable {
     /// The agent copy at the URL did not get its links to the synced files: the linking script failed.
     case syncedFilesNotLinked(URL)
     case fileOperationFailed(path: String, reason: String)
-    /// The Location setting keeps workspaces inside the repository, where the members of a linked
-    /// workspace, or the projects of a folder of several repositories, cannot sit side by side.
+    /// The Location setting keeps workspaces inside the repository, where the projects of a folder of
+    /// several repositories cannot sit side by side.
     case needsWorkspaceRoot
     case git(GitError)
 }
@@ -616,59 +616,6 @@ package protocol WorktreeManager: Sendable {
         ports: PortBlock?
     ) async throws -> CreatedWorkspace
 
-    // MARK: - Linked workspaces
-
-    /// Returns the smallest `ws-N` free in every member project and among the linked workspaces'
-    /// folders, and not in `excluding`.
-    ///
-    /// - Parameters:
-    ///   - members: The projects of the link.
-    ///   - excluding: Names already promised to workspaces being created, not on disk yet.
-    /// - Returns: The name, such as `ws-3`.
-    /// - Throws: `WorktreeError.git` when git cannot list a project's worktrees or branches.
-    func nextFreeLinkName(in members: [LinkedMemberOptions], excluding: Set<String>) async throws -> String
-
-    /// Creates a linked workspace: a worktree per member on one new branch, side by side in
-    /// `<root>/links/<ws-N>/`, all of them or none.
-    ///
-    /// Every worktree is added first, the primary's first, each with Drakkar's marker carrying
-    /// `options.id`. When one fails, those already added are removed again with their branches,
-    /// newest first. Only then are files copied and setups run, member by member, as `create` does.
-    ///
-    /// - Parameters:
-    ///   - options: The link's id, name, branch and members.
-    ///   - progress: Called now and then while files are copied, with the total over all members.
-    /// - Returns: The name, the branch and each member as created, in the order of the options.
-    /// - Throws: `LinkedCreationError` naming the project that refused and what the rollback left behind.
-    func createLinked(
-        _ options: LinkedWorkspaceOptions,
-        progress: (@Sendable (CopyProgress) -> Void)?
-    ) async throws(LinkedCreationError) -> CreatedLink
-
-    /// Creates a linked workspace as `createLinked(_:progress:)` does and says when every member's
-    /// worktree is added, before anything is copied or run.
-    ///
-    /// - Parameters:
-    ///   - options: The link's id, name, branch and members.
-    ///   - progress: Called now and then while files are copied, with the total over all members.
-    ///   - added: Called once, off the main actor, with each member's workspace in the order of the
-    ///     options as soon as all of them are added; not called when the creation fails.
-    /// - Returns: The name, the branch and each member as created, in the order of the options.
-    /// - Throws: `LinkedCreationError` naming the project that refused and what the rollback left behind.
-    func createLinked(
-        _ options: LinkedWorkspaceOptions,
-        progress: (@Sendable (CopyProgress) -> Void)?,
-        added: (@Sendable ([Workspace]) -> Void)?
-    ) async throws(LinkedCreationError) -> CreatedLink
-
-    /// Writes the link a worktree belongs to into its marker; a worktree without a marker is left alone.
-    ///
-    /// - Parameters:
-    ///   - id: The link's id, `nil` to make it an ordinary workspace.
-    ///   - worktree: The worktree folder; it must exist, since git locates the gitdir from it.
-    /// - Throws: `GitError` when git cannot locate the gitdir, `WorktreeError` when the marker cannot be written.
-    func setLinkID(_ id: UUID?, of worktree: URL) async throws
-
     /// Writes the workspace of several repositories a worktree is a project of into its marker; a worktree
     /// without a marker is left alone.
     ///
@@ -740,17 +687,6 @@ extension WorktreeManager {
         return created
     }
 
-    /// Creates the linked workspace and says it was added once all of it is done.
-    package func createLinked(
-        _ options: LinkedWorkspaceOptions,
-        progress: (@Sendable (CopyProgress) -> Void)?,
-        added: (@Sendable ([Workspace]) -> Void)?
-    ) async throws(LinkedCreationError) -> CreatedLink {
-        let created = try await createLinked(options, progress: progress)
-        added?(created.members.map(\.workspace))
-        return created
-    }
-
     /// Makes no workspace of several repositories: for managers that only make workspaces of one.
     package func groupLayout(for root: URL, isRepository: Bool, settings: Settings) async throws -> WorktreeLayout {
         try await layout(for: root, settings: settings)
@@ -790,10 +726,5 @@ extension WorktreeManager {
     /// Returns the smallest `ws-N` not used by a folder, a branch or a worktree.
     package func nextFreeName(in project: URL, layout: WorktreeLayout) async throws -> String {
         try await nextFreeName(in: project, layout: layout, excluding: [])
-    }
-
-    /// Returns the smallest `ws-N` free in every member project and among the linked workspaces' folders.
-    package func nextFreeLinkName(in members: [LinkedMemberOptions]) async throws -> String {
-        try await nextFreeLinkName(in: members, excluding: [])
     }
 }

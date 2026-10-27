@@ -31,7 +31,7 @@ package enum BranchNameProblem: Sendable, Hashable {
     case invalid(String)
     /// A local branch of this name exists.
     case taken(String)
-    /// A local branch of this name exists in another repository of the linked workspace.
+    /// A local branch of this name exists in another repository of the workspace.
     case takenIn(branch: String, repository: String)
 
     /// One sentence for the New workspace form.

@@ -156,11 +156,10 @@ extension ReviewStore {
             return
         }
         do {
-            guard var facts = try await mergeFacts(of: workspace) else {
+            guard let facts = try await mergeFacts(of: workspace) else {
                 notice = .failure(title: "Nothing to merge", detail: "\(workspace.name) has no branch checked out.")
                 return
             }
-            facts.linkedWarning = await linkedWarning(of: workspace, for: .merge)
             // Re-check after await: the workspace may have been deleted meanwhile.
             guard isCurrent(workspace) else { return }
             show(.merge(facts))
@@ -900,7 +899,7 @@ extension ReviewStore {
     ///   - merged: False for a Delete by itself, not after a merge.
     /// - Returns: The kept result with its notice, which has Open in Review; `nil` when none would go.
     func keepForAgentFiles(_ removal: DeleteFacts, merged: Bool = true) -> DeleteAfterMerge? {
-        // Only its own repository's worktrees go: a link's other members stay where they are.
+        // Only its own repository's worktrees go.
         let own = removal.ownLostAgentFiles
         guard !own.isEmpty else { return nil }
         let workspace = removal.workspace
@@ -945,8 +944,8 @@ extension ReviewStore {
 
     /// Returns why a Delete an agent asked for after its merge keeps the workspace.
     ///
-    /// That is what the Merge dialog would have shown the user to agree to lose, or a link only Review
-    /// deletes whole. Agent files not carried keep it for every Merge (``DeleteFacts/lostAgentFiles``).
+    /// That is what the Merge dialog would have shown the user to agree to lose. Agent files not carried
+    /// keep it for every Merge (``DeleteFacts/lostAgentFiles``).
     ///
     /// - Parameters:
     ///   - workspace: The merged workspace.
@@ -956,10 +955,6 @@ extension ReviewStore {
     private func agentKeeps(_ workspace: WorkspaceModel, caller: String?) async -> String? {
         guard let project else { return nil }
         await notesReady()
-        if project.app?.link(of: workspace) != nil {
-            return
-                "It is a linked workspace: ask the user to delete it from Review, where its repositories go together."
-        }
         let notes = notes(of: workspace).count
         if notes > 0 {
             return "It has " + ReviewNaming.plural(notes, "unsent review note", "unsent review notes") + "."
@@ -1197,14 +1192,10 @@ extension ReviewStore {
     /// Returns why the branch of `workspace` must not be renamed now, `nil` when it may.
     ///
     /// An agent working in the workspace, or waiting for the user, would find its branch gone under it;
-    /// another copy with the branch checked out would be left on a name that no longer exists. For a
-    /// linked workspace the agent counted is the one of the link, which works in every worktree.
+    /// another copy with the branch checked out would be left on a name that no longer exists.
     package func renameRefusal(of workspace: WorkspaceModel) -> String? {
         guard let project, let branch = workspace.branch else { return nil }
-        var tabs = project.tabs(for: workspace)
-        if let primary = project.app?.primaryWorkspace(of: workspace), primary.workspace !== workspace {
-            tabs += primary.project.tabs(for: primary.workspace)
-        }
+        let tabs = project.tabs(for: workspace)
         let busy = tabs.flatMap(\.orderedPanes).filter { $0.kind == .claude && $0.displayStatus.isBusy }
         if !busy.isEmpty {
             let state = busy.contains { $0.displayStatus == .needsYou } ? "needs you" : "is working"
@@ -1276,12 +1267,10 @@ extension ReviewStore {
                 break
             }
             try await pushBranch(newName, as: newName, in: workspace)
-            let warning = await linkedWarning(of: workspace, for: .push)
             notice = .pushed(
                 remoteBranch: newName,
                 localBranch: newName,
-                workspace: workspace.path,
-                linkedWarning: warning
+                workspace: workspace.path
             )
             if target === workspace { reload() }
             return true
@@ -1326,13 +1315,11 @@ extension ReviewStore {
                 }
             }
             try await pushBranch(branch, as: remote, in: workspace)
-            let warning = await linkedWarning(of: workspace, for: .push)
             isRunning = false
             notice = .pushed(
                 remoteBranch: remote,
                 localBranch: branch,
-                workspace: workspace.path,
-                linkedWarning: warning
+                workspace: workspace.path
             )
             if target === workspace { reload() }
         } catch {
@@ -1393,7 +1380,6 @@ extension ReviewStore {
             let remote = proposal?.branch ?? remoteBranch(of: workspace, upstream: facts.status.upstream)
             let refs = await project.branchRefs()
             let repository = await originName()
-            let warning = await linkedWarning(of: workspace, for: .pullRequest)
             let title =
                 project.tab(for: workspace)?.agentPane?.sessionTitle
                 ?? (facts.commits.count == 1 ? facts.commits[0].subject : workspace.name)
@@ -1416,8 +1402,7 @@ extension ReviewStore {
                         bases: Self.pullRequestBases(refs, busy: project.busyBranches, main: base, excluding: remote),
                         defaultBase: base,
                         repository: repository,
-                        proposal: proposal,
-                        linkedWarning: warning
+                        proposal: proposal
                     )
                 )
             )

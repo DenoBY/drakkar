@@ -662,31 +662,6 @@ struct WorktreeEdgeCaseTests {
         await review.runDelete(choice: try review.deleteDialog().defaultChoice)
         #expect(!disk.exists(elsewhere))
     }
-
-    // MARK: - Linked
-
-    @Test("A linked member's Review base is the base it was made from")
-    func linkedReviewBase() async throws {
-        let disk = try await DiskWorkspaces(repositories: ["backend", "frontend"])
-        try await disk.git("branch", "develop", in: disk.repo("frontend"))
-        await disk.app.start(launchDirectory: nil)
-        let backend = await disk.open(disk.repo("backend"))
-        let frontend = await disk.open(disk.repo("frontend"))
-        await backend.newWorkspace(
-            NewWorkspaceRequest(
-                branchType: "feature",
-                branchName: "pair",
-                agent: .shell,
-                alsoIn: [AlsoIn(projectRoot: disk.repo("frontend"), base: "develop")]
-            )
-        )
-        await frontend.refreshGit()
-        await backend.refreshGit()
-        let member = try #require(frontend.workspaces.first { $0.linkID != nil })
-        let primary = try #require(backend.workspaces.first { $0.linkID != nil })
-        #expect(disk.center.store(for: frontend).baseBranch(of: member) == "develop")
-        #expect(disk.center.store(for: backend).baseBranch(of: primary) == "main")
-    }
 }
 
 /// What the installed git can do.

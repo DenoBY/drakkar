@@ -368,7 +368,6 @@ struct AgentWorkspaceToolsTests {
                 "This project is a folder of several git repositories, a project each: api in \(api) and web in \(web)."
             )
         )
-        #expect(!instructions.contains("also_in"))
         let info = try json(await call(DrakkarMCPTools.workspaceInfo))
         #expect(
             info["projects"] == [
@@ -388,11 +387,6 @@ struct AgentWorkspaceToolsTests {
         #expect(missing.isError)
         #expect(missing.text.hasPrefix("tasks[0].projects is required"))
         #expect(missing.text.hasSuffix("of api and web."))
-        let task: [String: LSPAny] = ["task": "Do form", "name": "form", "type": "feature", "projects": ["api"]]
-        var alsoIn = task
-        alsoIn["also_in"] = "gb2b"
-        let refused = await call(DrakkarMCPTools.createWorkspaces, ["tasks": [.object(alsoIn)]])
-        #expect(refused.text.hasPrefix("tasks[0].also_in is not for a project of several repositories"))
         let unknown = await call(DrakkarMCPTools.addWorkspaceProject, ["project": "docs"])
         #expect(unknown.text == "`project` names docs, which is no project here; the projects are api and web.")
         let add = await call(DrakkarMCPTools.addWorkspaceProject, ["project": "API", "workspace": "form"])

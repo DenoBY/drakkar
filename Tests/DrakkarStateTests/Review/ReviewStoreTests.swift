@@ -384,8 +384,7 @@ struct ReviewStoreTests {
                 == .pushed(
                     remoteBranch: "worktree-fix",
                     localBranch: "worktree-fix",
-                    workspace: workspace.path,
-                    linkedWarning: nil
+                    workspace: workspace.path
                 )
         )
     }

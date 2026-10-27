@@ -13,7 +13,6 @@ struct DrakkarWorktreeMarkerTests {
             base: "main",
             parent: "/Users/me/repo/",
             parentBranch: "feature/parent",
-            linkID: UUID(),
             task: "Fix the login redirect",
             createdBy: .agent
         )
@@ -29,7 +28,21 @@ struct DrakkarWorktreeMarkerTests {
         let marker = try #require(DrakkarWorktreeMarker.decode(Data(json.utf8)))
         #expect(marker.version == 2)
         #expect(marker.parent == nil)
-        #expect(marker.linkID == nil)
+    }
+
+    @Test("A marker of a linked workspace, which Drakkar no longer makes, reads as an ordinary workspace's")
+    func linkedMarker() throws {
+        let json = """
+            {"version": 1, "id": "8E2B1E7A-3C3B-4F57-9C1A-6C5D7E8F9A0B", "projectRoot": "/r",
+             "name": "ws-3", "branch": "feature/login", "base": "main",
+             "linkID": "1F2E3D4C-5B6A-4978-8695-A4B3C2D1E0F9", "createdBy": "user"}
+            """
+        let marker = try #require(DrakkarWorktreeMarker.decode(Data(json.utf8)))
+        #expect(marker.name == "ws-3")
+        #expect(marker.branch == "feature/login")
+        #expect(marker.groupID == nil)
+        let written = try #require(String(bytes: try marker.encoded(), encoding: .utf8))
+        #expect(!written.contains("1F2E3D4C"))
     }
 
     @Test("A marker written before task, createdBy and parentBranch reads as the user's, without them")

@@ -103,14 +103,13 @@ struct MCPProtocolTests {
         }
     }
 
-    @Test("create_workspaces takes the branch types from Settings, and also_in and projects on each task")
+    @Test("create_workspaces takes the branch types from Settings, and projects on each task")
     func createSchema() throws {
         let tool = try #require(
             DrakkarMCPTools.definitions(branchTypes: ["feature", "hotfix"]).first { $0.name == "create_workspaces" }
         )
         let items = try #require(tool.inputSchema.value(atPath: "properties.tasks.items"))
         #expect(items.value(atPath: "properties.type.enum") == ["feature", "hotfix"])
-        #expect(items.value(atPath: "properties.also_in.type") == "string")
         #expect(items.value(atPath: "properties.projects.type") == "array")
         #expect(items.value(atPath: "properties.projects.items.type") == "string")
         #expect(items.value(atPath: "properties.projects.minItems") == 1)

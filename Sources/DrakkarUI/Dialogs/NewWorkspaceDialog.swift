@@ -115,10 +115,6 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
     /// The problem of the branch last checked, with what it was checked for.
     private var checked: BranchCheck?
     private var checkTask: Task<Void, Never>?
-    /// The next `ws-N` free in this project and the Also in one; `nil` until it is read.
-    private var linkName: String?
-    private var linkNameTask: Task<Void, Never>?
-    private let alsoInRow: AlsoInRow
 
     private let agentLabel = TextLabel("Agent", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
     private let baseLabel = TextLabel("Based on", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
@@ -137,9 +133,6 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
     private let slash = TextLabel("/", font: Typography.monoRow, color: Theme.Color.textMuted)
     private let branchPreview = IconCaption(icon: .branch, color: Theme.Color.statusRemote)
     private let folderPreview = IconCaption(icon: .folder, color: Theme.Color.textMuted)
-    /// The Also in project's own branch and folder, under this project's.
-    private let otherBranchPreview = IconCaption(icon: .branch, color: Theme.Color.statusRemote)
-    private let otherFolderPreview = IconCaption(icon: .folder, color: Theme.Color.textMuted)
     private let branchNote = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted).wraps()
     private let problemDot = StatusDotView(.error, diameter: NewWorkspaceMetrics.errorDot)
     private let problemText = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.statusError)
@@ -173,7 +166,6 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
         branchTypes = types
         // The last type chosen for this project, while it is still in the list.
         branchType = project.lastBranchType.flatMap { types.contains($0) ? $0 : nil } ?? types.first
-        alsoInRow = AlsoInRow(project: project)
         super.init(frame: .zero)
         nameField.field.placeholderAttributedString = NSAttributedString(
             string: suggestedName,
@@ -199,7 +191,6 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
         typeButton.onPress = { [weak self] in self?.showTypeMenu() }
         baseButton.setAccessibilityLabel("Based on")
         typeButton.setAccessibilityLabel("Branch type")
-        alsoInRow.onChange = { [weak self] in self?.alsoInDidChange() }
         useFree.onPress = { [weak self] in
             guard let self, let suggestion = self.checked?.suggestion else { return }
             self.nameField.field.stringValue = suggestion
@@ -207,9 +198,8 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
         }
         [
             agentLabel, baseLabel, agents, baseButton, baseNote, branchLabel, optional, typeButton, slash, nameField,
-            branchPreview, folderPreview, otherBranchPreview, otherFolderPreview, branchNote, problemDot, problemText,
-            useFree, alsoInRow, settingsIcon, settingsText, settingsLink, settingsSource, warningIcon, warningText,
-            warningAsk, warningHide,
+            branchPreview, folderPreview, branchNote, problemDot, problemText, useFree, settingsIcon, settingsText,
+            settingsLink, settingsSource, warningIcon, warningText, warningAsk, warningHide,
         ]
         .forEach(addSubview)
         update()
@@ -253,8 +243,6 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
     private struct BranchInput: Equatable {
         var type: String?
         var name: String?
-        /// The Also in project: the branch must be free there too.
-        var alsoIn: URL?
     }
 
     /// What the last check found for an input; "Use …" offers `suggestion`.
@@ -270,12 +258,7 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
     }
 
     private var input: BranchInput {
-        BranchInput(type: branchType, name: typedName, alsoIn: alsoInRow.alsoIn?.projectRoot)
-    }
-
-    /// The folder's name: the next `ws-N` free here, or in both projects of a linked workspace.
-    private var folderName: String {
-        alsoInRow.other == nil ? suggestedName : linkName ?? suggestedName
+        BranchInput(type: branchType, name: typedName)
     }
 
     /// The problem of the branch in the fields; `nil` while it is being checked or when it can be used.
@@ -291,8 +274,7 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
             branchType: branchType,
             branchName: typedName,
             base: base,
-            agent: agent,
-            alsoIn: alsoInRow.alsoIn.map { [$0] } ?? []
+            agent: agent
         )
     }
 
@@ -303,7 +285,6 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
         if let requested = request.base { base = requested }
         branchType = request.branchType
         nameField.field.stringValue = request.branchName ?? ""
-        alsoInRow.fill(from: request.alsoIn.first)
         update()
         scheduleCheck()
     }
@@ -313,28 +294,6 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
         warningLoop?.cancel()
         checkTask?.cancel()
         checkTask = nil
-        linkNameTask?.cancel()
-        alsoInRow.stop()
-    }
-
-    /// Another Also in project or base: the next free `ws-N` and the branch are read again for both.
-    private func alsoInDidChange() {
-        linkNameTask?.cancel()
-        linkName = nil
-        if let alsoIn = alsoInRow.alsoIn {
-            linkNameTask = Task { [weak self] in
-                guard let project = self?.project else { return }
-                let name = await project.suggestedLinkName(alsoIn: [alsoIn])
-                // Re-check after await: the project may have changed or the form closed.
-                guard !Task.isCancelled, let self, self.alsoInRow.alsoIn?.projectRoot == alsoIn.projectRoot else {
-                    return
-                }
-                self.linkName = name
-                self.update()
-                self.onResize?()
-            }
-        }
-        nameDidChange()
     }
 
     private func nameDidChange() {
@@ -376,13 +335,12 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
     }
 
     private static func check(_ input: BranchInput, in project: ProjectStore) async -> BranchCheck {
-        let others = input.alsoIn.map { [$0] } ?? []
-        let problem = await project.branchNameProblem(type: input.type, name: input.name, alsoIn: others)
+        let problem = await project.branchNameProblem(type: input.type, name: input.name)
         var suggestion: String?
         switch problem {
         case .taken, .takenIn:
             if let name = input.name {
-                suggestion = await project.freeBranchName(type: input.type, name: name, alsoIn: others)
+                suggestion = await project.freeBranchName(type: input.type, name: name)
             }
         case .noLetters, .invalid, nil:
             break
@@ -415,30 +373,18 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
         baseNote.attributedStringValue = baseNoteText(project)
         typeButton.show(name: branchType ?? "no type", muted: branchType == nil)
 
-        let branch = typedName.map { BranchName.compose(type: branchType, name: $0) } ?? folderName
+        let branch = typedName.map { BranchName.compose(type: branchType, name: $0) } ?? suggestedName
         branchPreview.text = branch
-        otherBranchPreview.text = branch
-        let isLinked = alsoInRow.other != nil
-        let folders: [URL]
-        if let other = alsoInRow.other {
-            folders = project.newLinkFolders(named: folderName, alsoIn: [other.project.root]) ?? []
-        } else {
-            folders = project.newWorkspaceFolder(named: suggestedName).map { [$0] } ?? []
-        }
-        func shown(_ url: URL?) -> String {
-            url.map { ($0.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath } ?? ""
-        }
-        folderPreview.text = shown(folders.first)
-        otherFolderPreview.text = shown(folders.dropFirst().first)
+        let folder = project.newWorkspaceFolder(named: suggestedName)
+        folderPreview.text =
+            folder.map { ($0.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath } ?? ""
         branchNote.stringValue = noteText()
 
         let problem = currentProblem
         nameField.isInvalid = problem != nil
         branchPreview.isHidden = problem != nil
-        branchNote.isHidden = problem != nil || isLinked
-        folderPreview.isHidden = problem != nil || folders.isEmpty
-        otherBranchPreview.isHidden = problem != nil || !isLinked
-        otherFolderPreview.isHidden = problem != nil || folders.count < 2
+        branchNote.isHidden = problem != nil
+        folderPreview.isHidden = problem != nil || folder == nil
         [problemDot, problemText].forEach { $0.isHidden = problem == nil }
         useFree.isHidden = problem?.suggestion == nil
         if let problem {
@@ -466,11 +412,11 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
     private func noteText() -> String {
         guard let typedName else {
             let later = (branchType.map { "\($0)/" } ?? "") + "<session title>"
-            return "No name: the branch is \(folderName) until its first push; "
+            return "No name: the branch is \(suggestedName) until its first push; "
                 + "Push and Create PR offer \(later) and rename it."
         }
         let listed = BranchName.slug(from: typedName)
-        return "The folder keeps \(folderName); the workspace is listed as \(listed). "
+        return "The folder keeps \(suggestedName); the workspace is listed as \(listed). "
             + "Rename later: the branch follows, the folder stays."
     }
 
@@ -652,10 +598,6 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
             y += Dims.line + Dims.groupGap
         } else {
             y = layoutPreview(branchPreview, folderPreview, top: y, width: width, apply: apply)
-            if !otherBranchPreview.isHidden {
-                y += Dims.previewLineGap
-                y = layoutPreview(otherBranchPreview, otherFolderPreview, top: y, width: width, apply: apply)
-            }
             if branchNote.isHidden {
                 y += Dims.groupGap
             } else {
@@ -665,9 +607,6 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
                 y += notesHeight + Dims.groupGap
             }
         }
-        let alsoInHeight = alsoInRow.height(forWidth: width)
-        set(alsoInRow, NSRect(x: 0, y: y, width: width, height: alsoInHeight))
-        y += alsoInHeight + Dims.groupGap
 
         let lineHeight = Dims.settingsLine
         let iconTop = (lineHeight - Dims.settingsIcon) / 2

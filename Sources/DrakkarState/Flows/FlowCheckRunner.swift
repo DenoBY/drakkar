@@ -60,7 +60,7 @@ final class FlowCheckRunner {
         let line: FlowLine
         /// The pane's workspace folder.
         let folder: URL
-        /// The folder and the other repositories of a linked workspace (`--add-dir`).
+        /// The folder and the folders its agent reads beside it (`--add-dir`).
         let folders: [URL]
     }
 
@@ -71,7 +71,11 @@ final class FlowCheckRunner {
             let check = request.check, FlowHooks.fingerprint(of: line) == check
         else { return nil }
         let folder = place.tab.workspacePath
-        return Target(line: line, folder: folder, folders: [folder] + place.project.linkedDirectories(of: place.tab))
+        return Target(
+            line: line,
+            folder: folder,
+            folders: [folder] + place.project.additionalDirectories(of: place.tab)
+        )
     }
 
     private func decide(_ target: Target, input: FlowHookInput, body: Data) async -> FlowDecision {

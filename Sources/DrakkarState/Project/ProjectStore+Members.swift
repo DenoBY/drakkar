@@ -38,6 +38,13 @@ extension ProjectStore {
         return repository.projects.first { $0.name == name }?.path
     }
 
+    /// This project when `root` is its own, else its member or the open project at `root`.
+    func projectStore(at root: URL) -> ProjectStore? {
+        let key = PathKey.normalized(root)
+        guard key != PathKey.normalized(project.root) else { return self }
+        return members.first { PathKey.normalized($0.project.root) == key } ?? app?.project(at: root)
+    }
+
     /// Makes a member store for each repository of `folders` that has none and closes the members of those
     /// gone.
     ///

@@ -396,8 +396,8 @@ package final class ProjectStore: Identifiable {
         return Self.operationNote(stopped)
     }
 
-    /// The second line of a workspace row with the claude its words are about, for a line that names it,
-    /// such as the other half of a linked workspace: `claude in backend · working`.
+    /// The second line of a workspace row with the claude its words are about, for a line that names it:
+    /// `claude in backend · working`.
     package func noteNamingAgent(for workspace: WorkspaceModel) -> WorkspaceNote {
         let plain = { (text: String) in WorkspaceNote(agent: nil, text: text) }
         if let note = setupNote(for: workspace) { return plain(note) }

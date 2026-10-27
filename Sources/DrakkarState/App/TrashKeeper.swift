@@ -22,8 +22,6 @@ final class TrashKeeper {
     /// What one Delete put in the trash.
     struct Batch {
         var records: [TrashedWorktree]
-        /// The linked workspace Delete both dissolved; Undo links its members again.
-        var link: WorkspaceLink?
         /// The workspace of several repositories Delete removed; Undo brings its record back.
         var group: WorkspaceGroup?
         var isBusy = false
@@ -52,12 +50,12 @@ final class TrashKeeper {
 
     /// Remembers what a removal trashed and purges it once the Undo window closes.
     ///
-    /// Several removals of one Delete, such as the members of a linked workspace, share `batch`.
-    func keep(_ records: [TrashedWorktree], batch: UUID, link: WorkspaceLink? = nil, group: WorkspaceGroup? = nil) {
+    /// Several removals of one Delete, such as the projects of a workspace of several repositories, share
+    /// `batch`.
+    func keep(_ records: [TrashedWorktree], batch: UUID, group: WorkspaceGroup? = nil) {
         guard !records.isEmpty else { return }
         var kept = batches[batch] ?? Batch(records: [])
         kept.records += records
-        kept.link = kept.link ?? link
         kept.group = kept.group ?? group
         if kept.timer == nil {
             let wait = undo
@@ -201,7 +199,8 @@ extension AppStore {
         set { trash.undo = newValue }
     }
 
-    /// Brings back everything one Delete put in the trash and links a linked workspace's members again.
+    /// Brings back everything one Delete put in the trash, and the record of a workspace of several
+    /// repositories it removed.
     ///
     /// Closed tabs do not open again: the user picks up the workspace from the sidebar. Agents kept with
     /// their last screens belong to it again, stopped.
@@ -212,7 +211,6 @@ extension AppStore {
         guard let kept = trash.takeForUndo(batch) else { return nil }
         defer { trash.finishUndo(batch) }
         let failures = await services.worktrees.restore(kept.records)
-        if let link = kept.link, failures.isEmpty { await relinkIfWhole(link) }
         if let group = kept.group { await restoreGroup(group) }
         // A project of a folder of several repositories is read by a member store, which no window shows;
         // the members go first, as the folder's own store reads its workspaces from them.

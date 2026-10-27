@@ -99,7 +99,6 @@ extension ProjectStore {
             await readLocalBranches()
             updateFolderWatches()
             await assignMissingPorts()
-            await app?.verifyLinks(touching: project.root)
             let workRead = await refreshCounts()
             for copy in [main] + copies { copy.gitRevision += 1 }
             // A closed `⑂ N agent worktrees` row shows `N clean · Clean up` once each copy was checked:

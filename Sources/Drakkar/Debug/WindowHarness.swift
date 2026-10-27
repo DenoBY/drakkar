@@ -1412,21 +1412,6 @@ private actor DemoWorktrees: WorktreeManager {
         return fullSetupOutcome
     }
 
-    func nextFreeLinkName(in members: [LinkedMemberOptions], excluding: Set<String>) async throws -> String {
-        var number = 4 + created.count
-        while excluding.contains("ws-\(number)") { number += 1 }
-        return "ws-\(number)"
-    }
-
-    func createLinked(
-        _ options: LinkedWorkspaceOptions,
-        progress: (@Sendable (CopyProgress) -> Void)?
-    ) async throws(LinkedCreationError) -> CreatedLink {
-        throw LinkedCreationError(project: options.primary.project, error: .needsWorkspaceRoot)
-    }
-
-    func setLinkID(_ id: UUID?, of worktree: URL) async throws {}
-
     func groupLayout(for root: URL, isRepository: Bool, settings: Settings) async throws -> WorktreeLayout {
         WorktreeLayout(root: self.root.appending(path: DemoMultiRepo.location), repoKey: root.lastPathComponent)
     }

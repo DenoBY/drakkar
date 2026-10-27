@@ -3,20 +3,18 @@ import Testing
 
 @Suite("create_workspaces arguments")
 struct WorkspaceTaskArgumentsTests {
-    @Test("Tasks are read in order with base, also_in and repos")
+    @Test("Tasks are read in order with base and type")
     func parses() throws {
         let result = WorkspaceTaskArguments.parse([
             "tasks": [
                 ["task": " Build the form ", "name": "login-form", "type": "feature"],
-                ["task": "Fix", "name": "refresh", "base": "@main", "also_in": "frontend", "repos": ["backend"]],
+                ["task": "Fix", "name": "refresh", "base": "@main"],
                 ["task": "Docs", "name": "docs", "base": "release/1.2"],
             ]
         ])
         let tasks = try result.get()
         #expect(tasks[0] == WorkspaceTaskArguments(task: "Build the form", name: "login-form", type: "feature"))
         #expect(tasks[1].base == .main)
-        #expect(tasks[1].alsoIn == "frontend")
-        #expect(tasks[1].repos == ["backend"])
         #expect(tasks[2].base == .ref("release/1.2"))
         #expect(tasks[2].type == nil)
     }
@@ -44,9 +42,6 @@ struct WorkspaceTaskArgumentsTests {
         #expect(
             message(of: ["tasks": [["task": "x", "name": "y", "base": " --no-checkout"]]])
                 == "tasks[0].base must be a branch or commit, not an option."
-        )
-        #expect(
-            message(of: ["tasks": [["task": "x", "name": "y", "repos": "a"]]])?.hasPrefix("tasks[0].repos") == true
         )
     }
 
@@ -99,17 +94,8 @@ struct WorkspaceTaskArgumentsTests {
         )
     }
 
-    @Test("also_in and repos are refused in a folder of several repositories, projects in a single repository")
+    @Test("projects is refused in a single repository")
     func projectsOnlyInSeveral() {
-        for key in ["also_in", "repos"] {
-            let value: LSPAny = key == "repos" ? ["api"] : "api"
-            let task: LSPAny = ["task": "x", "name": "y", "projects": ["api"], key: value]
-            #expect(
-                message(of: ["tasks": [task]], rootProjects: Self.root)
-                    == "tasks[0].\(key) is not for a project of several repositories: name the projects the task "
-                    + "changes in projects."
-            )
-        }
         #expect(
             message(of: ["tasks": [["task": "x", "name": "y", "projects": ["api"]]]])
                 == "tasks[0].projects is only for a project of several repositories; this is one repository."

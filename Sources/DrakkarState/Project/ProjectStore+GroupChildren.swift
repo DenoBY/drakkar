@@ -237,7 +237,6 @@ extension ProjectStore {
                         name: name,
                         branch: branch,
                         path: folder,
-                        linkedPaths: [],
                         waitsForApproval: setupNeedsApproval()
                     )
                 )
@@ -249,7 +248,6 @@ extension ProjectStore {
                 workspace: model,
                 name: name,
                 branch: model.branch ?? branch,
-                linkedPaths: [],
                 stage: agentStage(of: model)
             )
         }

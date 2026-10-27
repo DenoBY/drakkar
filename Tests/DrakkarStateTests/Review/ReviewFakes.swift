@@ -420,19 +420,6 @@ final class ReviewWorktrees: WorktreeManager, Sendable {
 
     func fullSetup(_ workspace: URL, in project: URL, preferences: ProjectPreferences) async -> SetupOutcome? { nil }
 
-    func nextFreeLinkName(in members: [LinkedMemberOptions], excluding: Set<String>) async throws -> String {
-        "ws-9"
-    }
-
-    func createLinked(
-        _ options: LinkedWorkspaceOptions,
-        progress: (@Sendable (CopyProgress) -> Void)?
-    ) async throws(LinkedCreationError) -> CreatedLink {
-        throw LinkedCreationError(project: options.primary.project, error: .needsFirstCommit)
-    }
-
-    func setLinkID(_ id: UUID?, of worktree: URL) async throws {}
-
     func renameMarkerBranch(_ old: String, to branch: String, of worktree: URL) async throws {}
 
     func setRequester(paneID: String, sessionID: String, of worktree: URL) async throws {}

@@ -33,16 +33,12 @@ struct WorktreeLocationTests {
         #expect(WorktreeLocation.repoKey(name: "проект", commonDir: commonDir).hasPrefix("------"))
     }
 
-    @Test("Workspace and linked workspace folders")
+    @Test("Workspace folders")
     func paths() {
         let root = URL(filePath: "/Users/me/.drakkar/worktrees", directoryHint: .isDirectory)
         #expect(
             WorktreeLocation.workspacePath(root: root, key: "repo-0011aabb", name: "ws-4").path(percentEncoded: false)
                 == "/Users/me/.drakkar/worktrees/repo-0011aabb/ws-4/"
-        )
-        #expect(
-            WorktreeLocation.linkPath(root: root, linkName: "ws-3", repoName: "frontend").path(percentEncoded: false)
-                == "/Users/me/.drakkar/worktrees/links/ws-3/frontend/"
         )
     }
 

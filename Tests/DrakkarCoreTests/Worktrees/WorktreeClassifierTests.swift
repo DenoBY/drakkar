@@ -100,11 +100,10 @@ struct WorktreeClassifierTests {
             entry("/Users/me/repo"),
             entry("/Users/me/.drakkar/worktrees/repo-0011aabb"),
             entry("/Users/me/.drakkar/worktrees/repo-0011aabb/ws-1/sub/deeper"),
-            entry("/Users/me/.drakkar/worktrees/links/ws-3"),
             entry("/Users/me/repo/.worktrees/ws-1/nested"),
         ]
         let kinds = WorktreeClassifier.classify(entries: entries, gitdirFacts: [:], context: context).map(\.kind)
-        #expect(kinds == [.main, .external, .external, .external, .external])
+        #expect(kinds == [.main, .external, .external, .external])
     }
 
     @Test("A project of a workspace of several repositories is a workspace by its depth before its marker lands")

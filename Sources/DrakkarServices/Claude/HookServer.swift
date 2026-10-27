@@ -178,7 +178,7 @@ package enum HookServerError: Error, Sendable, Hashable {
 /// A request is accepted only with the token in `X-Drakkar-Token`, so other local processes cannot
 /// fake agent status or call tools. `POST /hook` takes hook events: every one gets an empty reply,
 /// Drakkar watches and never decides, except `SessionStart`, whose reply may carry context for
-/// Claude, such as the other repositories of a linked workspace, and a `PreToolUse` of a file-editing
+/// Claude, such as the projects of a workspace of a folder of several, and a `PreToolUse` of a file-editing
 /// tool, whose reply refuses a file outside the workspace of the agent (``EditGuard``). `POST /mcp`
 /// is Drakkar's MCP server (Streamable HTTP, plain JSON replies, no session); `GET /mcp` gets 405, as there is no
 /// stream of server messages. `POST /statusline` takes the status line input of an agent and answers

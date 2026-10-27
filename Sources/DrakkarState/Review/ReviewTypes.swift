@@ -552,8 +552,6 @@ package struct MergeFacts {
     package var uncommittedInWorkspace: [String]
     /// Tip of the workspace branch when the dialog opened; a squash deletes the branch only at this tip.
     package var tip: String?
-    /// What the other worktrees of its linked workspace keep that the merge leaves out; `nil` when none.
-    package var linkedWarning: String?
 }
 
 /// A file the merge stops on.
@@ -649,11 +647,6 @@ package struct DeleteFacts {
     package var children: [RemovedWorktree]
     /// The project's teardown command, run in the workspace right before its folder goes; `nil` without one.
     package var teardown: String?
-    /// The linked workspace the workspace belongs to, `nil` for an ordinary one: Delete then offers
-    /// Delete both and Unlink.
-    package var link: WorkspaceLink?
-    /// The link's members in other projects that git still lists, as Delete both would remove them.
-    package var linkedMembers: [LinkedRemoval]
     /// What Delete does unless the user picks otherwise: the branch as Settings say, nothing confirmed.
     package var defaultChoice: RemovalChoice
     /// What was read, for the check before anything is removed.
@@ -663,7 +656,7 @@ package struct DeleteFacts {
     package var lostAgentFiles: [LostAgentFiles] = []
 
     /// The agent-file edits of the worktrees in the workspace's own repository: those a removal of its
-    /// ``snapshot`` alone loses, without the link's other members.
+    /// ``snapshot`` alone loses.
     var ownLostAgentFiles: [LostAgentFiles] {
         let own = Set(snapshot.members.map { PathKey.normalized($0.path) })
         return lostAgentFiles.filter { own.contains(PathKey.normalized($0.worktree)) }
@@ -677,7 +670,7 @@ package struct DeleteFacts {
     package var stoppedFirst: [(pid: Int32, name: String)] { snapshot.leftBehind }
 
     /// True when the workspace is at the tip a squash merge took: "when merged" deletes its branch
-    /// with `-D`, and only its own; the members of a link keep their branch unless merged or ticked.
+    /// with `-D`, and only its own.
     package var isSquashedAtTip: Bool { snapshot.squashedAtTip }
 
     /// What the removal needs before it can run with ``defaultChoice``.
@@ -686,30 +679,6 @@ package struct DeleteFacts {
     /// Returns what the removal needs before it can run with `choice`.
     package func outcome(for choice: RemovalChoice) -> DeleteOutcome {
         snapshot.outcome(choice)
-    }
-
-    /// Returns what Delete both needs before it can run with `choice`: every member's confirmations in
-    /// one summary, this workspace's last; blocked when any member is.
-    package func outcomeDeletingBoth(for choice: RemovalChoice) -> DeleteOutcome {
-        var merged: RemovalSummary?
-        for outcome in linkedMembers.map({ $0.outcome(for: choice) }) + [outcome(for: choice)] {
-            switch outcome {
-            case .ready:
-                continue
-            case .blocked:
-                return outcome
-            case .needsConfirmation(let summary):
-                guard var combined = merged else {
-                    merged = summary
-                    continue
-                }
-                combined.entries += summary.entries
-                combined.losesWork = combined.losesWork || summary.losesWork
-                combined.isBusy = combined.isBusy || summary.isBusy
-                merged = combined
-            }
-        }
-        return merged.map(DeleteOutcome.needsConfirmation) ?? .ready
     }
 
     /// Returns the agent-file edits these facts lose that `old`, the facts the dialog showed, did not,
@@ -742,9 +711,9 @@ package struct DeleteFacts {
     }
 }
 
-/// Another project's member of a linked workspace, as Delete both would remove it: by the rules of
-/// its own repository, against its own base.
-package struct LinkedRemoval {
+/// A project's worktree of a workspace of a folder of several repositories, as its Delete removes it: by the
+/// rules of its own repository, against its own base.
+package struct ProjectRemoval {
     /// Root of the member's project.
     package var projectRoot: URL
     /// The branch its work is measured against, the base it was made from.
@@ -771,14 +740,6 @@ package struct LinkedRemoval {
     package func outcome(for choice: RemovalChoice) -> DeleteOutcome {
         snapshot.outcome(choice)
     }
-}
-
-/// What Delete does with a linked workspace.
-package enum LinkedDeleteAction: Sendable, Hashable {
-    /// Every member goes, each by the rules of its repository, and the link with them.
-    case deleteBoth
-    /// Only the link goes: every member stays as an ordinary workspace.
-    case unlink
 }
 
 /// One worktree a Delete removes, with what removing it costs.
@@ -868,9 +829,6 @@ package struct PullRequestFacts {
     package var repository: String?
     /// The name offered for a `ws-N` branch that is not pushed yet; `nil` once it has a name.
     package var proposal: BranchProposal?
-    /// What the other worktrees of its linked workspace keep that the pull request leaves out; `nil`
-    /// when none.
-    package var linkedWarning: String?
 }
 
 /// The name offered for a workspace branch that has none yet (`ws-N`) before its first push.
@@ -953,9 +911,8 @@ package nonisolated struct TeardownOutput: Sendable, Hashable {
 
 /// A notice Review shows at the bottom right of the window.
 package nonisolated enum ReviewNotice: Sendable, Hashable {
-    /// Push branch went through; `linkedWarning` says what the other worktrees of its linked workspace
-    /// keep that the push left out.
-    case pushed(remoteBranch: String, localBranch: String, workspace: URL, linkedWarning: String?)
+    /// Push branch went through.
+    case pushed(remoteBranch: String, localBranch: String, workspace: URL)
     case pullRequestOpened(number: Int, url: URL, remoteBranch: String, base: String, isDraft: Bool)
     /// A clean merge; `stash` names the stash commit when the uncommitted changes could not come back.
     /// `target` is the branch it went into. `undo` brings back a workspace the merge deleted into the

@@ -133,9 +133,9 @@ struct WorkspaceFilesTests {
         try FileManager.default.createSymbolicLink(at: link, withDestinationURL: target)
 
         try await WorkspaceFiles.setExcluded(true, excludeFile: link)
-        let linkPath = link.path(percentEncoded: false)
+        let pathOfLink = link.path(percentEncoded: false)
         #expect(
-            try FileManager.default.destinationOfSymbolicLink(atPath: linkPath) == target.path(percentEncoded: false)
+            try FileManager.default.destinationOfSymbolicLink(atPath: pathOfLink) == target.path(percentEncoded: false)
         )
         #expect(try String(contentsOf: target, encoding: .utf8) == "# mine\n/.drakkar/\n")
         let permissions = try FileManager.default.attributesOfItem(atPath: target.path(percentEncoded: false))[

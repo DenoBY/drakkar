@@ -43,7 +43,6 @@ enum Scenarios {
         ("merge-many", MergeManyScenario.scenario),
         ("merge-tool-conflict", MergeToolConflictScenario.scenario),
         ("quit-busy", QuitBusyScenario.scenario),
-        ("linked-finish", LinkedFinishScenario.scenario),
         ("teardown-at-purge", TeardownAtPurgeScenario.scenario),
         ("setup-skip", SetupSkipScenario.scenario),
         ("setup-stop", SetupStopScenario.scenario),

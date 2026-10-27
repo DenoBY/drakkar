@@ -344,10 +344,6 @@ struct WorktreeEndToEndTests {
             in: repo
         )
         try await disk.git("branch", "ws-3", in: repo)
-        try FileManager.default.createDirectory(
-            at: disk.workspacesRoot.appending(path: "links/ws-2", directoryHint: .isDirectory),
-            withIntermediateDirectories: true
-        )
         let project = await disk.open(repo)
         let legacy = try #require(project.workspaces.first)
         #expect(legacy.kind == .legacyWorkspace)
@@ -355,7 +351,7 @@ struct WorktreeEndToEndTests {
         #expect(project.uncommittedCount == 0)
 
         let next = try await disk.newWorkspace(in: project)
-        #expect(next.folderName == "ws-4")
+        #expect(next.folderName == "ws-2")
 
         let review = disk.center.store(for: project)
         await review.beginDelete(legacy)

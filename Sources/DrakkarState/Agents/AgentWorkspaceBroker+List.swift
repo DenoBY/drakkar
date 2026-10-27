@@ -107,17 +107,6 @@ extension AgentWorkspaceBroker {
         if let uncommitted = workspace.isMain ? project.uncommittedCount : workspace.uncommittedCount {
             object["uncommitted_files"] = .number(Double(uncommitted))
         }
-        let linked = app?.link(of: workspace)?.others(than: workspace.path) ?? []
-        if !linked.isEmpty {
-            object["linked"] = .array(
-                linked.map { member in
-                    [
-                        "project": .string(member.projectRoot.lastPathComponent),
-                        "path": .string(WorkspaceEnvironment.path(of: member.worktree)),
-                    ]
-                }
-            )
-        }
         if workspace.isMain, Self.rootProjects(of: project) != nil {
             object["projects"] = .array(Self.mainProjectCounts(of: project))
         } else if let group = project.workspaceGroup(of: workspace) {

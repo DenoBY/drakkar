@@ -31,7 +31,7 @@ package struct ShellIntegration: Sendable, Hashable {
     package static let paneID = "DRAKKAR_PANE_ID"
     /// Folder of the shim, for the shell functions.
     package static let binVariable = "DRAKKAR_BIN"
-    /// The other worktrees of a linked workspace, one per line; the shim passes each with `--add-dir`.
+    /// The folders the agent reads beside its own, one per line; the shim passes each with `--add-dir`.
     package static let addDirsVariable = "DRAKKAR_ADD_DIRS"
     /// The project's folder of flow plugins; the shim passes it with `--plugin-dir` while it exists.
     package static let flowPluginsVariable = "DRAKKAR_FLOW_PLUGINS"
@@ -54,8 +54,7 @@ package struct ShellIntegration: Sendable, Hashable {
     ///   - paneID: The pane's `agentID`, which hook requests carry back.
     ///   - shell: The shell command line, `nil` for the login shell from `SHELL`.
     ///   - inherited: The environment the pane would get otherwise.
-    ///   - additionalDirectories: The other worktrees of the linked workspace the pane runs in, or the
-    ///     projects the workspace of a folder of several left out.
+    ///   - additionalDirectories: The projects the workspace of a folder of several the pane runs in left out.
     ///   - flowPlugins: The folder of flow plugins of the pane's project, `nil` for none.
     /// - Returns: Variables that libghostty sets on top of everything else, its own zsh `ZDOTDIR`
     ///   included; `.zshenv` here passes control back to Ghostty's integration.
@@ -152,8 +151,8 @@ package struct ShellIntegration: Sendable, Hashable {
     /// that already reports. A `claude` that Claude Code runs (an agent calling `claude -p` through its
     /// Bash tool) gets only the user's arguments and no pane id, so its events never reach the pane of
     /// the session that runs it. Subcommands such as `mcp` or `--version` accept `--settings` and ignore it.
-    /// In a linked workspace a session also gets the other worktrees with `--add-dir`, unless the
-    /// user passes `--add-dir` themselves. Drakkar's MCP server comes with the hooks, next to any
+    /// In a workspace of a folder of several a session also gets the projects it left out with `--add-dir`,
+    /// unless the user passes `--add-dir` themselves. Drakkar's MCP server comes with the hooks, next to any
     /// `--mcp-config` of the user's, and so do the project's flow plugins (`--plugin-dir`, which may be
     /// given more than once) while their folder exists. A shim given its `claude` runs that one and
     /// looks for no other.

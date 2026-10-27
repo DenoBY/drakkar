@@ -87,7 +87,7 @@ enum PortMarkers {
     }
 
     /// Returns the common dirs of the repositories with worktrees under the workspace root:
-    /// `<root>/<repo key>/<name>`, `<root>/links/<ws-N>/<repository>` and those in its trash.
+    /// `<root>/<repo key>/<name>`, `<root>/<root key>/<name>/<project>` and those in its trash.
     static func commonDirs(under root: URL) -> Set<URL> {
         // A trashed workspace keeps its block until the purge, whose teardown gets that `PORT`.
         let trash = root.appending(path: TrashedWorktree.rootTrashFolder, directoryHint: .isDirectory)
@@ -96,11 +96,11 @@ enum PortMarkers {
                 URL(filePath: $0.commonDir, directoryHint: .isDirectory).standardizedFileURL
             }
         )
-        for group in subfolders(of: root) {
-            // A linked workspace is one level deeper: its members sit in `links/<ws-N>/`.
-            let worktrees =
-                group.lastPathComponent == WorktreeLocation.linksFolder
-                ? subfolders(of: group).flatMap(subfolders(of:)) : subfolders(of: group)
+        for key in subfolders(of: root) {
+            // The folder of a workspace of a folder of several repositories without git holds its projects.
+            let worktrees = subfolders(of: key).flatMap { folder in
+                gitdir(of: folder) == nil ? subfolders(of: folder) : [folder]
+            }
             for worktree in worktrees {
                 if let gitdir = gitdir(of: worktree) {
                     // `<common dir>/worktrees/<id>/`

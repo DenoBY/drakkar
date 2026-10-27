@@ -135,9 +135,9 @@ package struct WorktreeTrash: Sendable {
         let folder = record.trashEntry
         // `lstat`: a link in the entry's place goes itself, never what it points to.
         var info = stat()
-        guard lstat(linkPath(folder), &info) == 0 else { return }
+        guard lstat(lstatPath(folder), &info) == 0 else { return }
         do {
-            try FileManager.default.removeItem(atPath: linkPath(folder))
+            try FileManager.default.removeItem(atPath: lstatPath(folder))
         } catch {
             throw .fileOperationFailed(path: folder.path(percentEncoded: false), reason: error.localizedDescription)
         }
@@ -147,12 +147,12 @@ package struct WorktreeTrash: Sendable {
     package static func holdsFolder(_ record: TrashedWorktree) -> Bool {
         [record.trashEntry, record.trashedFolder].allSatisfy { url in
             var info = stat()
-            return lstat(linkPath(url), &info) == 0 && info.st_mode & S_IFMT == S_IFDIR
+            return lstat(lstatPath(url), &info) == 0 && info.st_mode & S_IFMT == S_IFDIR
         }
     }
 
     /// The path of `url` without a trailing `/`, with which `lstat` would follow a link.
-    private static func linkPath(_ url: URL) -> String {
+    private static func lstatPath(_ url: URL) -> String {
         let path = url.path(percentEncoded: false)
         return path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
     }

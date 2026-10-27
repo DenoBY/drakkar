@@ -84,9 +84,6 @@ package final class AppStore {
     /// The hook server lost its port, listens again on a new one, or agents lost Drakkar's tools; one
     /// window shows it.
     package internal(set) var hookNotice: HookServerNotice?
-    /// A click on a sidebar row handed to the project that lists the row, which takes it with
-    /// ``takeRowClick(in:)``.
-    package internal(set) var handedRowClick: HandedRowClick?
     /// Tab identifier → the pane that raised its latest notification, focused on a click.
     @ObservationIgnored private var notifiedPanes: [String: UUID] = [:]
     /// Whether Drakkar is the active app; the UI keeps it current.
@@ -114,10 +111,6 @@ package final class AppStore {
     /// Sizes the user dragged resizable dialogs to, by dialog, the same in every project; a dialog not
     /// listed opens at its default size.
     package internal(set) var dialogSizes: [String: DialogSize] = [:]
-    /// Linked workspaces: one task across several repositories.
-    package internal(set) var links: [WorkspaceLink] = []
-    /// What the last check of each link found, by link id; a link not checked yet counts as linked.
-    package internal(set) var linkStates: [UUID: LinkState] = [:]
     /// Workspaces of folders of several repositories, open or not.
     package internal(set) var workspaceGroups: [WorkspaceGroup] = []
     /// Roots, normalized, of the projects whose language servers the user answered with Not now.
@@ -165,8 +158,8 @@ package final class AppStore {
     var subagentRuns = 0
     /// `ws-N` names promised to workspaces being created in any project, before their folders exist.
     ///
-    /// One set for all projects: linked workspaces share `<root>/links`, which every project counts
-    /// among its used names, so two projects creating at once could otherwise pick the same name.
+    /// One set for all projects: a workspace of a folder of several repositories takes its name in each of
+    /// its projects, so two projects creating at once could otherwise pick the same name.
     @ObservationIgnored var reservedWorkspaceNames: Set<String> = []
     /// How many names of ``reservedWorkspaceNames`` were given back.
     @ObservationIgnored var releasedWorkspaceNames = 0
@@ -586,7 +579,6 @@ package final class AppStore {
             return
         }
         let location = await services.claudeLocator.locate(configuredPath: settings.claudePath)
-        // A linked workspace gets the flow of the project claude starts in.
         guard let root = owner(of: pane)?.0.project.root else { return }
         let pluginFolder = await flows.preparePluginFolder(forProject: root)
         // Re-check after await: Restart listening may have replaced the launcher meanwhile, and the
@@ -786,9 +778,6 @@ package final class AppStore {
         }
         let turnFailed = before.isBusy && endTurn(of: pane)
         if let sessionBefore, pane.sessionID != sessionBefore { followSession(of: pane, from: sessionBefore) }
-        if event.name == .sessionStart, !event.sessionID.isEmpty {
-            recordLinkedSession(event.sessionID, in: project.workspace(of: tab))
-        }
         // An agent's child that stopped working may be merged into its parent already.
         if event.name == .stop { project.scheduleMergeChecks(after: [project.workspace(of: tab)]) }
         followDeferredDelete(event, of: pane, in: project, turnFailed: turnFailed)
@@ -1225,7 +1214,6 @@ package final class AppStore {
                 pushCommitsWidth: pushCommitsWidth,
                 dialogs: dialogSizes
             ),
-            links: links,
             workspaceGroups: workspaceGroups
         )
     }
@@ -1284,7 +1272,6 @@ package final class AppStore {
         gitCommitFilesShare = state.panels.gitCommitFilesShare
         pushCommitsWidth = state.panels.pushCommitsWidth
         dialogSizes = state.panels.dialogs
-        links = state.links
         workspaceGroups = state.workspaceGroups
         // Tabs of a project removed from Welcome wait for Open folder only while its folder is
         // there; a listed project keeps them even then, its disk may just not be mounted yet.

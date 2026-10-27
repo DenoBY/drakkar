@@ -480,7 +480,7 @@ package final class FlowsStore {
         listening = nil
     }
 
-    /// Rebuilds the plugins and relinks every project soon; calls made meanwhile share one pass.
+    /// Rebuilds the plugins and links them into every project anew soon; calls made meanwhile share one pass.
     func scheduleSync() {
         guard plugins != nil, isLoaded else { return }
         needsSync = true

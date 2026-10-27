@@ -128,10 +128,6 @@ package final class ReviewCoordinator {
             showLog: { [weak self, weak project] branch in
                 guard let project else { return }
                 self?.hooks?.showGitLog?(project, branch)
-            },
-            openReview: { [weak self] other, workspace in
-                other.app?.select(other)
-                self?.hooks?.review?(other, workspace)
             }
         )
     }
@@ -376,12 +372,11 @@ private final class Presenter {
         let view: NoticeView
         var lifetime = Metrics.noticeLifetime
         switch notice {
-        case .pushed(let remote, let local, let path, let linkedWarning):
-            // The other worktrees of a linked workspace were not pushed: a yellow dot and what they keep.
+        case .pushed(let remote, let local, let path):
             view = NoticeView(
-                dot: linkedWarning == nil ? .done : .waiting,
+                dot: .done,
                 title: "Pushed \(remote) to origin",
-                detail: "from \(local) · upstream set" + (linkedWarning.map { " · \($0)" } ?? ""),
+                detail: "from \(local) · upstream set",
                 actionTitle: "Create PR…"
             ) { [weak store, weak project] in
                 guard let store, let workspace = project?.workspace(at: path) else { return }

@@ -122,9 +122,8 @@ package struct ClaudeLauncher: Sendable {
     ///   - claude: Path of the `claude` executable.
     ///   - agentID: Id of the pane, sent back with every hook event.
     ///   - directory: Working directory; a resumed session must start in the folder it ran in.
-    ///   - additionalDirectories: The other worktrees of a linked workspace, or the projects a workspace of
-    ///     a folder of several left out, passed with `--add-dir` to every start, resumes and forks included,
-    ///     together with their `CLAUDE.md`.
+    ///   - additionalDirectories: The projects a workspace of a folder of several left out, passed with
+    ///     `--add-dir` to every start, resumes and forks included, together with their `CLAUDE.md`.
     ///   - pluginFolder: The project's folder of flow plugins, passed with `--plugin-dir`; `nil` for none.
     /// - Returns: The command, environment and folder for the terminal surface.
     package func launch(

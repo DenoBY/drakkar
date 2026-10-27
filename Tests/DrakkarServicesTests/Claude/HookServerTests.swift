@@ -294,19 +294,19 @@ struct HookServerTests {
         let server = LocalHookServer(token: "t0k")
         let endpoint = try await server.start()
         await server.provideSessionContext { agentID, _ in
-            agentID == "linked" ? "This is a linked workspace ws-3." : nil
+            agentID == "group" ? "This workspace holds api and web." : nil
         }
         let start = Data(#"{"hook_event_name":"SessionStart","session_id":"s-1","source":"startup"}"#.utf8)
 
-        let (status, reply) = try await post(start, to: endpoint, token: "t0k", agent: "linked")
+        let (status, reply) = try await post(start, to: endpoint, token: "t0k", agent: "group")
         #expect(status == 200)
         let json = try #require(try JSONSerialization.jsonObject(with: reply) as? [String: Any])
         let output = try #require(json["hookSpecificOutput"] as? [String: String])
-        #expect(output == ["hookEventName": "SessionStart", "additionalContext": "This is a linked workspace ws-3."])
+        #expect(output == ["hookEventName": "SessionStart", "additionalContext": "This workspace holds api and web."])
         #expect(await nextEvent(of: server)?.name == .sessionStart)
 
         #expect(try await post(start, to: endpoint, token: "t0k", agent: "plain").1.isEmpty)
-        #expect(try await post(body, to: endpoint, token: "t0k", agent: "linked").1.isEmpty)
+        #expect(try await post(body, to: endpoint, token: "t0k", agent: "group").1.isEmpty)
         await server.stop()
     }
 
@@ -346,12 +346,12 @@ struct HookServerTests {
         let server = LocalHookServer(token: "t0k")
         let endpoint = try await server.start()
         await server.provideSessionContext { agentID, event in
-            guard agentID == "linked" else { return nil }
+            guard agentID == "group" else { return nil }
             return event.name == .subagentStart ? "ctx" : "session ctx"
         }
         for source in ["startup", "resume", "clear", "compact"] {
             let body = Data(#"{"hook_event_name":"SessionStart","session_id":"s-1","source":"\#(source)"}"#.utf8)
-            let reply = try await post(body, to: endpoint, token: "t0k", agent: "linked").1
+            let reply = try await post(body, to: endpoint, token: "t0k", agent: "group").1
             let text = String(bytes: reply, encoding: .utf8) ?? ""
             #expect(text.contains(#""hookEventName":"SessionStart""#))
             #expect(text.contains(#""additionalContext":"session ctx""#))
@@ -359,7 +359,7 @@ struct HookServerTests {
         let sub = Data(
             #"{"hook_event_name":"SubagentStart","session_id":"s-1","agent_id":"a-1","agent_type":"Explore"}"#.utf8
         )
-        let reply = try await post(sub, to: endpoint, token: "t0k", agent: "linked").1
+        let reply = try await post(sub, to: endpoint, token: "t0k", agent: "group").1
         let json = try #require(try JSONSerialization.jsonObject(with: reply) as? [String: Any])
         let output = try #require(json["hookSpecificOutput"] as? [String: String])
         #expect(output == ["hookEventName": "SubagentStart", "additionalContext": "ctx"])

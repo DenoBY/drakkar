@@ -9,9 +9,9 @@ package struct GroupDeleteFacts {
     package var workspace: WorkspaceModel
     package var group: WorkspaceGroup
     /// Every project's worktree but the root's own, as its repository's removal sees it.
-    package var members: [LinkedRemoval]
+    package var members: [ProjectRemoval]
     /// The root's own worktree, the folder itself, when the root is a repository.
-    package var root: LinkedRemoval?
+    package var root: ProjectRemoval?
     /// Files in the folder of a root without git that no project holds and that are no link to the root:
     /// they keep the folder, the projects' worktrees go.
     package var keptFiles: [String]
@@ -19,7 +19,7 @@ package struct GroupDeleteFacts {
     package var defaultChoice: RemovalChoice
 
     /// Every removal in the order it runs: the projects first, the root's own worktree last.
-    var removals: [LinkedRemoval] { members + (root.map { [$0] } ?? []) }
+    var removals: [ProjectRemoval] { members + (root.map { [$0] } ?? []) }
 
     /// Returns what the removal needs before it can run with `choice`: every project's confirmations in one
     /// summary, blocked when any project is.
@@ -66,8 +66,8 @@ extension ReviewStore {
             return nil
         }
         let rootKey = PathKey.normalized(group.root)
-        var members: [LinkedRemoval] = []
-        var root: LinkedRemoval?
+        var members: [ProjectRemoval] = []
+        var root: ProjectRemoval?
         for member in group.members {
             guard let removal = try await groupRemoval(of: member, in: group, app: app) else { continue }
             if PathKey.normalized(member.project) == rootKey {
@@ -263,7 +263,7 @@ extension ReviewStore {
 
     /// Runs the plan of one project's worktree, in the store that reads its repository.
     private func removeGroupMember(
-        _ removal: LinkedRemoval,
+        _ removal: ProjectRemoval,
         steps: [RemovalStep],
         of group: WorkspaceGroup,
         app: AppStore,
@@ -302,7 +302,7 @@ extension ReviewStore {
         of member: WorkspaceGroup.Member,
         in group: WorkspaceGroup,
         app: AppStore
-    ) async throws -> LinkedRemoval? {
+    ) async throws -> ProjectRemoval? {
         guard let project else { return nil }
         let context =
             groupStore(at: member.project).map { RemovalContext(project: $0, base: member.base) }
@@ -318,7 +318,7 @@ extension ReviewStore {
         guard let removed = snapshot.targetMember else { return nil }
         let folder = PathKey.normalized(group.folder)
         let tabs = project.tabs.filter { PathKey.normalized($0.workspacePath) == folder && $0.retirement == nil }
-        return LinkedRemoval(
+        return ProjectRemoval(
             projectRoot: member.project,
             base: member.base,
             removed: removed,

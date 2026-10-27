@@ -3,13 +3,11 @@ import Foundation
 /// Where Drakkar puts workspace folders outside the repository.
 ///
 /// `<root>/<repo key>/<name>` for a workspace, `<root>/<root key>/<name>/<project>` for a project of a
-/// workspace of a folder of several repositories (``WorkspaceGroup``), `<root>/links/<link>/<repo>` for one
-/// repository of a linked workspace, `<root>/<repo key>/agents/<workspace>/<name>` for a subagent's copy.
+/// workspace of a folder of several repositories (``WorkspaceGroup``), `<root>/<repo key>/agents/<workspace>/<name>`
+/// for a subagent's copy.
 package enum WorktreeLocation {
     /// The default of the Location setting.
     package static let defaultRoot = "~/.drakkar/worktrees"
-    /// The folder under the root that holds linked workspaces.
-    package static let linksFolder = "links"
     /// The folder under a repository's key that holds subagents' copies; no workspace may take its name.
     package static let agentsFolder = "agents"
     /// The workspace folder name under ``agentsFolder`` for copies made from the main checkout.
@@ -68,13 +66,6 @@ package enum WorktreeLocation {
     /// Returns the folder of a workspace.
     package static func workspacePath(root: URL, key: String, name: String) -> URL {
         root.appending(path: key, directoryHint: .isDirectory).appending(path: name, directoryHint: .isDirectory)
-    }
-
-    /// Returns the folder of one repository of a linked workspace.
-    package static func linkPath(root: URL, linkName: String, repoName: String) -> URL {
-        root.appending(path: linksFolder, directoryHint: .isDirectory)
-            .appending(path: linkName, directoryHint: .isDirectory)
-            .appending(path: repoName, directoryHint: .isDirectory)
     }
 
     /// Keeps letters, digits, `.`, `_` and `-`; anything else becomes `-`, and a leading dot is dropped

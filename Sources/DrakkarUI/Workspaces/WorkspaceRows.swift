@@ -18,11 +18,6 @@ private enum RowMetrics {
     static let renameFieldPull = Scale.length(7)
     /// A child workspace sits one step in: `padding-left: 30px` against 10.
     static let childIndent = Scale.length(20)
-    /// A child that lives only in another project is dimmed (`opacity: .55`).
-    static let elsewhereOpacity: CGFloat = 0.55
-    /// Its project tag in place of the counts: `height: 20px; padding: 0 6px`.
-    static let tagHeight = Scale.length(20)
-    static let tagPadding = Scale.length(6)
     /// A row with links on a third line (a missing workspace): `padding: 4px 0`, the name on an 18-point
     /// line, 2 between the note and the links.
     static let blockPadding = Scale.length(4)
@@ -97,12 +92,8 @@ struct WorkspaceRowContent: Equatable {
     var ringColor = Theme.Color.statusIdle
     /// A lock after the name: git keeps a lock on the worktree.
     var isLocked = false
-    /// The `⇄ frontend +48 −6` chip after the name: the other half of a linked workspace.
-    var link: LinkChipContent?
     /// How many steps the row sits in: 1 for a child workspace, 2 for its child.
     var depth = 0
-    /// The project a child lives in when it is only there: dimmed, a tag in place of the counts.
-    var elsewhere: String?
     /// `▬ 81%` on a line under the note: a claude of the row has half its context window or more in use.
     var context: ContextMeter?
     /// The first line of the setup a × on the right stops while it runs; `nil` hides the ×.
@@ -123,8 +114,8 @@ struct WorkspaceRowContent: Equatable {
         lhs.name == rhs.name && lhs.note == rhs.note && lhs.status == rhs.status && lhs.noteColor == rhs.noteColor
             && lhs.isCurrent == rhs.isCurrent && lhs.diff?.additions == rhs.diff?.additions
             && lhs.diff?.deletions == rhs.diff?.deletions && lhs.hint == rhs.hint && lhs.ringColor == rhs.ringColor
-            && lhs.isLocked == rhs.isLocked && lhs.link == rhs.link && lhs.depth == rhs.depth
-            && lhs.elsewhere == rhs.elsewhere && lhs.context == rhs.context && lhs.runningSetup == rhs.runningSetup
+            && lhs.isLocked == rhs.isLocked && lhs.depth == rhs.depth
+            && lhs.context == rhs.context && lhs.runningSetup == rhs.runningSetup
             && lhs.projects == rhs.projects
     }
 }
@@ -138,10 +129,6 @@ package final class WorkspaceRowView: Surface {
     var onStopSetup: (() -> Void)?
     /// Opens the row menu at a point in window coordinates.
     var onMenu: ((NSPoint) -> Void)?
-    /// Opens the other project of a linked workspace, from the `⇄` chip.
-    var onLink: (() -> Void)? {
-        didSet { linkChip.onPress = onLink }
-    }
     /// The press began on this row as a single click; see `mouseDown(with:)`.
     private var isPressed = false
     private let dot = StatusDotView(diameter: Metrics.dotLarge)
@@ -150,8 +137,6 @@ package final class WorkspaceRowView: Surface {
     private let chip = DiffStatChip()
     private let stopSetup = ChromeButton(icon: .close, style: .tabClose)
     private let lock = IconView(.lock, size: WorktreeRowMetrics.lockSize)
-    private let linkChip = LinkChip()
-    private let projectTag = ProjectTag()
     private let contextMeter = ContextMeterView()
     /// Links on a line of their own under the note, in the name's column.
     private let links = RowActionsView(indent: WorktreeRowMetrics.workspaceActionIndent)
@@ -173,12 +158,10 @@ package final class WorkspaceRowView: Surface {
         stopSetup.onPress = { [weak self] in self?.onStopSetup?() }
         stopSetup.isHidden = true
         lock.isHidden = true
-        linkChip.isHidden = true
-        projectTag.isHidden = true
         contextMeter.isHidden = true
         links.isHidden = true
         moreProjects.isHidden = true
-        [dot, name, note, chip, stopSetup, lock, linkChip, projectTag, contextMeter, links, moreProjects]
+        [dot, name, note, chip, stopSetup, lock, contextMeter, links, moreProjects]
             .forEach(addSubview)
     }
 
@@ -219,18 +202,13 @@ package final class WorkspaceRowView: Surface {
         dot.style = content.status
         dot.ringColor = content.ringColor
         lock.isHidden = !content.isLocked
-        linkChip.isHidden = content.link == nil
-        if let link = content.link { linkChip.show(link) }
         name.stringValue = content.name
         note.stringValue = content.note
         note.color = content.noteColor
         contextMeter.isHidden = content.context == nil
         if let context = content.context { contextMeter.show(context) }
         applySelection()
-        projectTag.isHidden = content.elsewhere == nil
-        projectTag.text = content.elsewhere ?? ""
-        alphaValue = content.elsewhere == nil ? 1 : RowMetrics.elsewhereOpacity
-        chip.isHidden = content.diff == nil || content.elsewhere != nil
+        chip.isHidden = content.diff == nil
         if let diff = content.diff {
             chip.show(additions: diff.additions, deletions: diff.deletions)
         }
@@ -279,14 +257,10 @@ package final class WorkspaceRowView: Surface {
         let dotY = hasLinks ? Dims.blockPadding + (Dims.nameLine - dotSize) / 2 : (height - dotSize) / 2
         dot.frame = NSRect(x: indent + Dims.padding, y: dotY, width: dotSize, height: dotSize)
         var right = bounds.width - DesignTokens.Space.s8
-        for view in [stopSetup, chip, projectTag] as [NSView] where !view.isHidden {
-            let width: CGFloat
-            let viewHeight: CGFloat
-            switch view {
-            case projectTag: (width, viewHeight) = (projectTag.fittingWidth, Dims.tagHeight)
-            case stopSetup: (width, viewHeight) = (Dims.stopButton, Dims.stopButton)
-            default: (width, viewHeight) = (chip.fittingSize.width, Dims.chipHeight)
-            }
+        for view in [stopSetup, chip] as [NSView] where !view.isHidden {
+            let (width, viewHeight) =
+                view === stopSetup
+                ? (Dims.stopButton, Dims.stopButton) : (chip.fittingSize.width, Dims.chipHeight)
             view.frame = NSRect(x: right - width, y: (height - viewHeight) / 2, width: width, height: viewHeight)
             right -= width + DesignTokens.Space.s6
         }
@@ -301,15 +275,10 @@ package final class WorkspaceRowView: Surface {
             : (height - nameHeight - noteHeight - meterHeight) / 2
         // What follows the name on its line, each with the gap before it.
         typealias Worktree = WorktreeRowMetrics
-        typealias Chip = LinkChipMetrics
         var after: [AfterName] = []
         if !lock.isHidden {
             let size = NSSize(width: Worktree.lockSize, height: Worktree.lockSize)
             after.append(AfterName(lock, gap: Worktree.lockGap, size: size))
-        }
-        if !linkChip.isHidden {
-            let size = NSSize(width: linkChip.fittingWidth, height: Chip.height)
-            after.append(AfterName(linkChip, gap: Chip.nameGap, size: size))
         }
         let trailing = after.reduce(0) { $0 + $1.gap + $1.size.width }
         let nameWidth = after.isEmpty ? textWidth : min(name.fittingWidth, max(0, textWidth - trailing))
@@ -449,37 +418,6 @@ private struct AfterName {
         self.view = view
         self.gap = gap
         self.size = size
-    }
-}
-
-/// The project a child workspace lives in, in place of its counts: `frontend`.
-private final class ProjectTag: Surface {
-    private let label = TextLabel("", style: DesignTokens.Text.caption, color: Theme.Color.textMuted)
-
-    var text = "" {
-        didSet {
-            label.stringValue = text
-            needsLayout = true
-        }
-    }
-
-    init() {
-        super.init(background: Theme.Color.surfacePressed, cornerRadius: DesignTokens.Radius.xs)
-        addSubview(label)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
-    }
-
-    var fittingWidth: CGFloat {
-        label.fittingWidth + RowMetrics.tagPadding * 2
-    }
-
-    override func layout() {
-        super.layout()
-        place(label, x: RowMetrics.tagPadding, height: bounds.height, width: bounds.width - RowMetrics.tagPadding * 2)
     }
 }
 

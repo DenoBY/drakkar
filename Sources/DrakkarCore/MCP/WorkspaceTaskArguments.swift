@@ -29,8 +29,6 @@ package struct WorkspaceTaskArguments: Sendable, Hashable {
     package var name: String
     package var type: String?
     package var base: Base
-    package var alsoIn: String?
-    package var repos: [String]?
     /// The projects the task changes, in the order of the folder's projects; empty in a single repository.
     package var projects: [Project]
 
@@ -39,16 +37,12 @@ package struct WorkspaceTaskArguments: Sendable, Hashable {
         name: String,
         type: String? = nil,
         base: Base = .parent,
-        alsoIn: String? = nil,
-        repos: [String]? = nil,
         projects: [Project] = []
     ) {
         self.task = task
         self.name = name
         self.type = type
         self.base = base
-        self.alsoIn = alsoIn
-        self.repos = repos
         self.projects = projects
     }
 
@@ -63,8 +57,8 @@ package struct WorkspaceTaskArguments: Sendable, Hashable {
 
     /// Reads the `tasks` of a `create_workspaces` call.
     ///
-    /// In a folder of several repositories each task must name the projects it changes, and `also_in` and
-    /// `repos` are refused; in a single repository `projects` is refused.
+    /// In a folder of several repositories each task must name the projects it changes; in a single repository
+    /// `projects` is refused.
     ///
     /// - Parameters:
     ///   - arguments: The call's `arguments` as the agent sent them.
@@ -101,17 +95,10 @@ package struct WorkspaceTaskArguments: Sendable, Hashable {
         guard let name = text(object["name"]) else {
             return .failure(ParseError("\(place).name is required: a short kebab-case name such as login-form."))
         }
-        for key in ["type", "base", "also_in"] {
+        for key in ["type", "base"] {
             if let value = object[key], value.stringValue == nil, !value.isNull {
                 return .failure(ParseError("\(place).\(key) must be a string."))
             }
-        }
-        var repos: [String]?
-        if let value = object["repos"], !value.isNull {
-            guard let items = value.arrayValue, items.allSatisfy({ $0.stringValue != nil }) else {
-                return .failure(ParseError("\(place).repos must be an array of project names."))
-            }
-            repos = items.compactMap { text($0) }
         }
         // The worktree command would read a word starting with `-` as an option, even after the path.
         if text(object["base"])?.hasPrefix("-") == true {
@@ -129,15 +116,12 @@ package struct WorkspaceTaskArguments: Sendable, Hashable {
                 name: name,
                 type: text(object["type"]),
                 base: base,
-                alsoIn: text(object["also_in"]),
-                repos: repos,
                 projects: projects
             )
         )
     }
 
-    /// Reads a task's projects: required in a folder of several repositories, where `also_in` and `repos`
-    /// are refused, and refused in a single repository.
+    /// Reads a task's projects: required in a folder of several repositories, refused in a single repository.
     private static func taskProjects(
         of object: [String: LSPAny],
         from base: Base,
@@ -148,14 +132,6 @@ package struct WorkspaceTaskArguments: Sendable, Hashable {
             guard object["projects"].map({ !$0.isNull }) == true else { return .success([]) }
             return .failure(
                 ParseError("\(place).projects is only for a project of several repositories; this is one repository.")
-            )
-        }
-        for key in ["also_in", "repos"] where object[key].map({ !$0.isNull }) == true {
-            return .failure(
-                ParseError(
-                    "\(place).\(key) is not for a project of several repositories: name the projects the task "
-                        + "changes in projects."
-                )
             )
         }
         return projectNames(object["projects"], place: "\(place).projects", rootProjects: rootProjects)

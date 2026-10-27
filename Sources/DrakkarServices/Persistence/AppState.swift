@@ -6,8 +6,9 @@ package struct AppState: Sendable, Hashable, Codable {
     /// Version of the file layout; a file from a newer Drakkar is not read.
     ///
     /// Version 2 added `projectPreferences`, version 3 `closedProjects`; older files load without them.
-    /// `panels`, `links` and `workspaceGroups` came without a new version: an older Drakkar that drops
-    /// them only resets the sizes and forgets which workspaces are linked or of several repositories.
+    /// `panels` and `workspaceGroups` came without a new version: an older Drakkar that drops them only
+    /// resets the sizes and forgets which workspaces are of several repositories. The `links` of linked
+    /// workspaces, gone from Drakkar, are not read: their members open as workspaces of their own.
     package static let currentVersion = 3
 
     package var version = Self.currentVersion
@@ -23,13 +24,11 @@ package struct AppState: Sendable, Hashable, Codable {
     package var closedProjects: [ProjectLayout]
     /// Sizes the user dragged the sidebar, the Git log and the resizable dialogs to, shared by every window.
     package var panels: PanelSizes
-    /// Linked workspaces: one task across several repositories.
-    package var links: [WorkspaceLink]
     /// Workspaces of folders of several repositories.
     package var workspaceGroups: [WorkspaceGroup]
 
     private enum CodingKeys: String, CodingKey {
-        case version, projects, groups, windows, projectPreferences, closedProjects, panels, links, workspaceGroups
+        case version, projects, groups, windows, projectPreferences, closedProjects, panels, workspaceGroups
     }
 
     package init(
@@ -39,7 +38,6 @@ package struct AppState: Sendable, Hashable, Codable {
         projectPreferences: [ProjectPreferences] = [],
         closedProjects: [ProjectLayout] = [],
         panels: PanelSizes = PanelSizes(),
-        links: [WorkspaceLink] = [],
         workspaceGroups: [WorkspaceGroup] = []
     ) {
         self.projects = projects
@@ -48,7 +46,6 @@ package struct AppState: Sendable, Hashable, Codable {
         self.projectPreferences = projectPreferences
         self.closedProjects = closedProjects
         self.panels = panels
-        self.links = links
         self.workspaceGroups = workspaceGroups
     }
 
@@ -64,8 +61,6 @@ package struct AppState: Sendable, Hashable, Codable {
         // Only sizes: a value this Drakkar cannot read falls back to the defaults rather than
         // failing the whole file and losing the windows.
         panels = (try? container.decodeIfPresent(PanelSizes.self, forKey: .panels)) ?? PanelSizes()
-        // The members' markers keep the link id, so an unreadable list costs less than the windows.
-        links = (try? container.decodeIfPresent([WorkspaceLink].self, forKey: .links)) ?? []
         // The members' markers keep the group id, so the root finds its workspaces again without the list.
         workspaceGroups = (try? container.decodeIfPresent([WorkspaceGroup].self, forKey: .workspaceGroups)) ?? []
     }

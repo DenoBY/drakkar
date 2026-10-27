@@ -11,9 +11,8 @@ extension ProjectStore {
     /// Works as ``createWorkspace(_:)`` and shows what went wrong: without commits the "needs a first
     /// commit" dialog opens, in a project never set up "Set up workspaces for …?" asks first
     /// (``StoreServices/asksFirstWorkspaceSetup``), a refused creation replaces its "creating…" row
-    /// with an error card, a branch or name problem shows as a notice. Other projects in
-    /// `request.alsoIn` make it a linked workspace (``newLinkedWorkspace(_:)``); in a folder of several
-    /// repositories it takes the projects of `request.projects` (``newGroupWorkspace(_:)``).
+    /// with an error card, a branch or name problem shows as a notice. In a folder of several repositories
+    /// it takes the projects of `request.projects` (``newGroupWorkspace(_:)``).
     ///
     /// - Parameter request: Branch, base and what starts in the new tab.
     package func newWorkspace(_ request: NewWorkspaceRequest = NewWorkspaceRequest()) async {
@@ -27,18 +26,9 @@ extension ProjectStore {
         }
         if await asksWorkspaceSetup(before: request) { return }
         workspaceError = nil
-        let alsoIn = otherProjects(in: request.alsoIn)
-        if !alsoIn.isEmpty {
-            var linked = request
-            linked.alsoIn = alsoIn
-            await newLinkedWorkspace(linked)
-            return
-        }
-        var plain = request
-        plain.alsoIn = []
-        guard case .failure(let failure) = await createWorkspace(plain) else { return }
+        guard case .failure(let failure) = await createWorkspace(request) else { return }
         switch failure {
-        case .notARepository, .linked:
+        case .notARepository:
             break
         case .needsFirstCommit:
             dialog = .firstCommit(agent: request.agent, request: request)
@@ -68,7 +58,7 @@ extension ProjectStore {
     /// Each runs as ``createWorkspace(_:)`` does: names and branches are reserved up front, git adds
     /// the worktrees one after another, copies and setups run side by side.
     ///
-    /// - Parameter requests: One per workspace; `alsoIn` must be empty.
+    /// - Parameter requests: One per workspace.
     /// - Returns: The new workspace or why it was not made, one per request.
     package func createWorkspaces(
         _ requests: [NewWorkspaceRequest]
@@ -97,7 +87,7 @@ extension ProjectStore {
     /// (``setupStatus(at:)``). Nothing is shown for a failure; the caller decides.
     ///
     /// - Parameters:
-    ///   - request: Branch, base, task and what starts in the new tab; `alsoIn` must be empty.
+    ///   - request: Branch, base, task and what starts in the new tab.
     ///   - onAdded: Called with the workspace once its worktree is added, while files are still
     ///     copied and the setup runs; it may come after the creation has returned.
     /// - Returns: The new workspace, or why none was made; a refused one leaves nothing behind.
@@ -174,8 +164,7 @@ extension ProjectStore {
     /// Why `request` cannot start at all, `nil` when it can.
     private func creationRefusal(of request: NewWorkspaceRequest) -> WorkspaceCreationFailure? {
         guard case .git(let hasCommits) = repository else { return .notARepository }
-        guard hasCommits else { return .needsFirstCommit }
-        return request.alsoIn.isEmpty ? nil : .linked
+        return hasCommits ? nil : .needsFirstCommit
     }
 
     /// A callback the worktree service may call off the main actor that hands its value to `report`

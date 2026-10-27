@@ -12,7 +12,7 @@ extension ReviewStore {
         return comparison == .sinceBase && compareBase == baseBranch(of: target)
     }
 
-    /// The branch a copy is measured against by default: the base kept in its linked workspace, else
+    /// The branch a copy is measured against by default: its parent's branch for a child workspace, else
     /// the main checkout's branch.
     package func baseBranch(of workspace: WorkspaceModel) -> String {
         project?.defaultBase(of: workspace) ?? mainBranch
@@ -37,7 +37,6 @@ extension ReviewStore {
             pullRequest: pullRequestBases[Self.key(workspace)],
             defaultBranch: defaultBranch,
             mainBranch: workspace.isMain ? project.main.branch : project.mergeTarget(of: workspace).branch,
-            linkedBase: workspace.isMain ? nil : project.linkedBase(of: workspace),
             branches: Set(refs.filter { $0.kind != .tag }.map(\.name))
         )
         return lookup.base(remote: Self.remote)

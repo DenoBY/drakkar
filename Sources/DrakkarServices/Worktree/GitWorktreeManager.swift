@@ -149,7 +149,6 @@ package struct GitWorktreeManager: WorktreeManager {
             branch: branch,
             base: options.base,
             project: project,
-            linkID: nil,
             parent: options.parent,
             parentBranch: options.parentBranch,
             task: options.task,
@@ -189,7 +188,6 @@ package struct GitWorktreeManager: WorktreeManager {
     ///   - branch: Its new branch.
     ///   - base: The ref the branch starts from.
     ///   - project: Root of the main checkout.
-    ///   - linkID: The linked workspace it belongs to, `nil` for an ordinary one.
     ///   - groupID: The workspace of a folder of several repositories it is a project of, `nil` for none.
     ///   - parent: The workspace it is made from, `nil` for the main checkout.
     ///   - parentBranch: The branch of `parent` at creation.
@@ -201,7 +199,6 @@ package struct GitWorktreeManager: WorktreeManager {
         branch: String,
         base: String,
         project: URL,
-        linkID: UUID?,
         groupID: UUID? = nil,
         parent: URL? = nil,
         parentBranch: String? = nil,
@@ -216,24 +213,37 @@ package struct GitWorktreeManager: WorktreeManager {
             base: base,
             parent: parent.map { $0.resolvingSymlinksInPath().path(percentEncoded: false) },
             parentBranch: parentBranch,
-            linkID: linkID,
             groupID: groupID,
             task: task,
             createdBy: createdBy
         )
     }
 
+    package func renameMarkerBranch(_ old: String, to branch: String, of worktree: URL) async throws {
+        try await markers.update(in: worktree) { marker in
+            if marker.branch == old {
+                marker.branch = branch
+            }
+        }
+    }
+
+    package func setRequester(paneID: String, sessionID: String, of worktree: URL) async throws {
+        try await markers.update(in: worktree) { marker in
+            marker.paneID = paneID
+            marker.sessionID = sessionID
+        }
+    }
+
     /// Copies the chosen files into a worktree that was just added, gives it its own copy of the synced
     /// files of `agentFilesBase` git ignores (``AgentFileCopies``) and runs the setup command.
     ///
     /// The workspace exists by then: failures go into the result, never into a throw. Setup sees the
-    /// name `workspace` carries, a linked member's the link's, the `linked` other members and `ports`;
-    /// without `runsSetup` it does not run, for a caller that runs it later.
+    /// name `workspace` carries and `ports`; without `runsSetup` it does not run, for a caller that runs it
+    /// later.
     /// Cancelled once `setupStarted` was called, only the setup stops: it ends as `.cancelled`.
     func prepare(
         _ workspace: Workspace,
         ports: PortBlock?,
-        linked: [WorkspaceLink.Member] = [],
         in project: URL,
         agentFilesBase: URL? = nil,
         preferences: ProjectPreferences,
@@ -274,7 +284,7 @@ package struct GitWorktreeManager: WorktreeManager {
             in: workspace.path,
             project: project,
             preferences: preferences,
-            environment: Self.scriptEnvironment(name: workspace.name, linked: linked, ports: ports),
+            environment: Self.scriptEnvironment(name: workspace.name, ports: ports),
             setupStarted: setupStarted
         )
         created.setup = ran?.outcome
@@ -808,19 +818,17 @@ package struct GitWorktreeManager: WorktreeManager {
 
     // MARK: - Helpers
 
-    /// Returns the names a new `ws-N` must not take: folders in the workspace folders and the linked
-    /// workspaces' folder, the subagents' copies folder, worktrees and local branches.
+    /// Returns the names a new `ws-N` must not take: folders in the workspace folders, the subagents'
+    /// copies folder, worktrees and local branches.
     func usedNames(in project: URL, layout: WorktreeLayout) async throws -> Set<String> {
         var used = Set<String>()
         var folders = [project.appending(path: layout.legacyFolder, directoryHint: .isDirectory)]
-        if let root = layout.root {
+        if layout.root != nil {
             // Subagents' copies live in `<root>/<repo key>/agents` even before the folder exists.
             used.insert(WorktreeLocation.agentsFolder)
             folders.append(layout.workspacesFolder(project: project))
             // A new workspace would take the copies an earlier one of the name left in its agents' folder.
             used.formUnion(Self.agentsFoldersWithCopies(in: layout.workspacesFolder(project: project)))
-            // One number per task: `DRAKKAR_WORKSPACE_INDEX` keeps ports apart across linked workspaces too.
-            folders.append(root.appending(path: WorktreeLocation.linksFolder, directoryHint: .isDirectory))
         }
         for folder in folders {
             if let entries = try? FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false)) {

@@ -75,7 +75,7 @@ final class GroupDeleteDialog {
     // MARK: - Choice
 
     /// Every project's worktree in the order Delete removes them: the root's own last.
-    private var removals: [LinkedRemoval] {
+    private var removals: [ProjectRemoval] {
         facts.members + (facts.root.map { [$0] } ?? [])
     }
 
@@ -85,7 +85,7 @@ final class GroupDeleteDialog {
     }
 
     /// The projects whose branch is not in their base.
-    private var unmerged: [LinkedRemoval] {
+    private var unmerged: [ProjectRemoval] {
         removals.filter { $0.removed.branch != nil && !$0.removed.mergedIntoBase }
     }
 
@@ -219,7 +219,7 @@ final class GroupDeleteDialog {
     }
 
     /// One project's worktree: teardown, folder, branch, the agent's tab.
-    private func rows(of removal: LinkedRemoval) -> [NSView] {
+    private func rows(of removal: ProjectRemoval) -> [NSView] {
         var rows: [NSView] = removal.stoppedFirst.map { process in
             row(
                 IconView(.terminal, size: ReviewMetrics.dialogIcon, color: Theme.Color.textMuted),
@@ -277,13 +277,13 @@ final class GroupDeleteDialog {
     }
 
     /// What the folder of a project's worktree holds besides its commits.
-    private func detail(of removal: LinkedRemoval) -> String {
+    private func detail(of removal: ProjectRemoval) -> String {
         let files = removal.removed.uncommitted.count
         return files == 0 ? "worktree" : ReviewNaming.plural(files, "uncommitted file", "uncommitted files")
     }
 
     /// What happens to a project's branch with the current ticks, against the base it was made from.
-    private func branchState(of removal: LinkedRemoval) -> (String, RGBA) {
+    private func branchState(of removal: ProjectRemoval) -> (String, RGBA) {
         if removal.removed.mergedIntoBase {
             return facts.defaultChoice.deleteBranch == .keep
                 ? ("merged into \(removal.base) · kept", Theme.Color.textMuted)

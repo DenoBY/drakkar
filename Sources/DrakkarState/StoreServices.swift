@@ -256,8 +256,6 @@ package struct NewWorkspaceRequest: Sendable, Hashable {
     package var base: String?
     /// What starts in the new tab.
     package var agent: AgentKind
-    /// Other projects that get the same workspace, making it a linked one; the form offers one.
-    package var alsoIn: [AlsoIn]
     /// The projects of a folder of several repositories the workspace takes, each with its base; empty in
     /// a project of one repository.
     package var projects: [GroupProject]
@@ -280,7 +278,6 @@ package struct NewWorkspaceRequest: Sendable, Hashable {
         branchName: String? = nil,
         base: String? = nil,
         agent: AgentKind = .claude,
-        alsoIn: [AlsoIn] = [],
         projects: [GroupProject] = [],
         task: String? = nil,
         parent: URL? = nil,
@@ -293,7 +290,6 @@ package struct NewWorkspaceRequest: Sendable, Hashable {
         self.branchName = branchName
         self.base = base
         self.agent = agent
-        self.alsoIn = alsoIn
         self.projects = projects
         self.task = task
         self.parent = parent
@@ -301,25 +297,6 @@ package struct NewWorkspaceRequest: Sendable, Hashable {
         self.createdBy = createdBy
         self.requester = requester
         self.startsWithTask = startsWithTask
-    }
-}
-
-/// Another project in a New workspace request ("Also in"): it gets a worktree on the same branch.
-package struct AlsoIn: Sendable, Hashable {
-    /// Root of the project's main checkout.
-    package var projectRoot: URL
-    /// Branch or commit its worktree starts from, `nil` for the branch of its main checkout.
-    package var base: String?
-    /// The worktree of that project the new one is made from, `nil` for its main checkout.
-    package var parent: URL?
-    /// The branch of `parent` at creation.
-    package var parentBranch: String?
-
-    package init(projectRoot: URL, base: String? = nil, parent: URL? = nil, parentBranch: String? = nil) {
-        self.projectRoot = projectRoot
-        self.base = base
-        self.parent = parent
-        self.parentBranch = parentBranch
     }
 }
 
@@ -407,8 +384,6 @@ package enum WorkspaceCreationFailure: Error {
     case unavailable(String)
     /// Git or the file system refused; the error card's text.
     case refused(WorkspaceCreationError)
-    /// The request names other projects: a linked workspace is made by ``ProjectStore/newWorkspace(_:)``.
-    case linked
 
     /// One sentence on what went wrong.
     @MainActor package var message: String {
@@ -418,7 +393,6 @@ package enum WorkspaceCreationFailure: Error {
         case .branchName(let problem): problem.message
         case .unavailable(let message): message
         case .refused(let error): [error.explanation, error.gitMessage].compactMap(\.self).joined(separator: " ")
-        case .linked: "A linked workspace is not made here."
         }
     }
 }
@@ -435,7 +409,7 @@ package struct WorkspaceCreationError: Sendable, Hashable {
     package var suggestedName: String
     package var agent: AgentKind
     package var request: NewWorkspaceRequest
-    /// Worktrees a failed linked workspace made and could not remove again; each stays as an
+    /// Worktrees a failed workspace of several repositories made and could not remove again; each stays as an
     /// ordinary workspace of its project ("Delete it…", "Keep it").
     package var leftBehind: [URL] = []
 }

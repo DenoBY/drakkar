@@ -4,11 +4,11 @@ import Foundation
 
 /// Where a child workspace's branch starts.
 package enum ChildWorkspaceBase: Sendable, Hashable {
-    /// The parent's current branch; for a linked parent, each half's own.
+    /// The parent's current branch.
     case parent
     /// The main checkout's branch.
     case main
-    /// A branch or commit the agent named; the other half of a linked one starts from its parent half.
+    /// A branch or commit the agent named.
     case ref(String)
 }
 
@@ -21,13 +21,6 @@ package struct ChildWorkspaceRequest: Sendable, Hashable {
     /// Branch type from Settings, such as `feature`; an unknown one becomes the first offered.
     package var type: String?
     package var base: ChildWorkspaceBase
-    /// Name of another project open in Drakkar that gets the second half of a new linked pair; ignored
-    /// when the parent is linked, whose children are pairs already.
-    package var alsoIn: String?
-    /// The projects of a linked parent's halves the task changes, `nil` for all of them.
-    ///
-    /// One project makes an ordinary child of that project's half. Ignored for any other parent.
-    package var repos: [String]?
     /// The projects the child takes in a folder of several repositories, each with where its branch starts;
     /// empty in a single repository.
     package var projects: [ChildWorkspaceProject]
@@ -37,16 +30,12 @@ package struct ChildWorkspaceRequest: Sendable, Hashable {
         name: String,
         type: String? = nil,
         base: ChildWorkspaceBase = .parent,
-        alsoIn: String? = nil,
-        repos: [String]? = nil,
         projects: [ChildWorkspaceProject] = []
     ) {
         self.task = task
         self.name = name
         self.type = type
         self.base = base
-        self.alsoIn = alsoIn
-        self.repos = repos
         self.projects = projects
     }
 }
@@ -55,12 +44,6 @@ package struct ChildWorkspaceRequest: Sendable, Hashable {
 package enum ChildWorkspaceFailure: Error {
     /// Settings say agents may not create workspaces.
     case disabled
-    /// `alsoIn` names no other project open in Drakkar.
-    case unknownProject(String)
-    /// `repos` names a project that is not one of the linked parent's halves, which are `valid`.
-    case unknownRepository(String, valid: [String])
-    /// The half of the linked parent in `repos` is in a project that is not open in Drakkar.
-    case repositoryNotOpen(String)
     /// The workspace that asked is no longer listed.
     case parentGone
     /// The name asked for is taken, as the conflict says.
@@ -72,10 +55,6 @@ package enum ChildWorkspaceFailure: Error {
     @MainActor package var message: String {
         switch self {
         case .disabled: "Agents may not create workspaces: it is turned off in Drakkar's Settings."
-        case .unknownProject(let name): "No other project named \(name) is open in Drakkar."
-        case .unknownRepository(let name, let valid):
-            "\(name) is not a repository of this linked workspace; use \(valid.joined(separator: ", "))."
-        case .repositoryNotOpen(let name): "Project \(name) is not open in Drakkar."
         case .parentGone: "The workspace this request came from is gone."
         case .nameTaken(let name, let conflict): conflict.message(for: name)
         case .creation(let failure): failure.message
@@ -130,8 +109,6 @@ package struct ChildWorkspace {
     /// The name it was asked for, its name in the tools.
     package let name: String
     package let branch: String
-    /// The worktrees of the other projects when it is a linked pair.
-    package let linkedPaths: [URL]
     /// Where its agent was when the call returned.
     package let stage: ChildWorkspaceStage
 }
@@ -148,8 +125,6 @@ package struct AddedChildWorkspace {
     package let name: String
     package let branch: String
     package let path: URL
-    /// The worktrees of the other projects when it is a linked pair.
-    package let linkedPaths: [URL]
     /// True when its setup will wait for "Run this setup?".
     package let waitsForApproval: Bool
 }
@@ -170,14 +145,6 @@ package struct ChildCreationObserver: Sendable {
         self.added = added
         self.finished = finished
     }
-
-    /// The observer of a batch of one request that is the request at `index` of this batch.
-    func single(at index: Int) -> ChildCreationObserver {
-        ChildCreationObserver(
-            added: { _, child in added(index, child) },
-            finished: { _, result in finished(index, result) }
-        )
-    }
 }
 
 /// The first prompt a new workspace's claude gets, and the title of its tab.
@@ -197,8 +164,7 @@ extension ProjectStore {
     /// Each branch is `type/name`; a request whose name is taken, as a workspace's name or a branch here or
     /// by another request of the batch, fails without a workspace. The markers keep the parent,
     /// its branch, the task and that an agent asked. Setups follow the usual approval: one "Run this
-    /// setup?" for the whole batch, the agents starting after the answer. A linked parent's children
-    /// are pairs, each half from its parent half; `alsoIn` makes a pair with another open project.
+    /// setup?" for the whole batch, the agents starting after the answer.
     ///
     /// - Parameters:
     ///   - parent: The workspace whose agent asks, or the main checkout.
@@ -225,13 +191,8 @@ extension ProjectStore {
             return requests.map { _ in .failure(.creation(.notARepository)) }
         }
         guard hasCommits else { return requests.map { _ in .failure(.creation(.needsFirstCommit)) } }
-        let routes: [ChildRoute] = requests.map { route($0, parent: parent) }
-        var planned = routes.map { plan($0, parent: parent, requester: requester) }
-        let roots = Set(planned.compactMap { try? $0.get() }.flatMap { [project.root] + $0.alsoIn.map(\.projectRoot) })
-        var branches: [URL: Set<String>] = [:]
-        for root in roots {
-            branches[root] = await takenBranches(in: root)
-        }
+        var planned = requests.map { childRequest($0, parent: parent, requester: requester) }
+        let branches = [project.root: await takenBranches(in: project.root)]
         // Re-check after await: the parent may have been deleted meanwhile.
         guard parent.isMain || workspaces.contains(where: { $0 === parent }) else {
             return requests.map { _ in .failure(.parentGone) }
@@ -240,117 +201,13 @@ extension ProjectStore {
         reservedChildNames.formUnion(chosen)
         defer { reservedChildNames.subtract(chosen) }
         for (index, plan) in planned.enumerated() {
-            if case .failure(let failure) = plan, !routes[index].isElsewhere {
-                observer?.finished(index, .failure(failure))
-            }
+            if case .failure(let failure) = plan { observer?.finished(index, .failure(failure)) }
         }
-        async let made = create(planned, observer: observer)
-        let delegated = await createElsewhere(routes, requester: requester, observer: observer)
-        var results = await made
-        for (index, result) in delegated { results[index] = result }
+        let results = await create(planned, observer: observer)
         if notifies {
             app?.notifyCreated(results.compactMap { try? $0.get().name }, parent: parent, in: self, asker: asker)
         }
         return results
-    }
-
-    /// The creation request of a route made here; a failure for one that fails or is made elsewhere.
-    private func plan(
-        _ route: ChildRoute,
-        parent: WorkspaceModel,
-        requester: AgentRequester
-    ) -> Result<NewWorkspaceRequest, ChildWorkspaceFailure> {
-        switch route {
-        case .here(let request): childRequest(request, parent: parent, requester: requester)
-        case .failed(let failure): .failure(failure)
-        // A placeholder: ``createElsewhere(_:)`` makes it, so it is never named or created here.
-        case .elsewhere: .failure(.parentGone)
-        }
-    }
-
-    /// Has the other projects make the children routed to them, side by side, returning each result by
-    /// its index.
-    private func createElsewhere(
-        _ routes: [ChildRoute],
-        requester: AgentRequester,
-        observer: ChildCreationObserver?
-    ) async -> [Int: ChildWorkspaceResult] {
-        await withTaskGroup(of: (Int, ChildWorkspaceResult?).self) { group in
-            for (index, route) in routes.enumerated() {
-                guard case .elsewhere(let store, let half, let request) = route else { continue }
-                group.addTask {
-                    // The project that asked tells the user about the whole batch.
-                    let results = await store.newChildWorkspaces(
-                        parent: half,
-                        requests: [request],
-                        notifies: false,
-                        requester: requester,
-                        observer: observer?.single(at: index)
-                    )
-                    return (index, results.first)
-                }
-            }
-            var results: [Int: ChildWorkspaceResult] = [:]
-            for await (index, result) in group {
-                guard let result else { continue }
-                results[index] = result
-                // Again for a refusal the other project gave before it created anything.
-                observer?.finished(index, result)
-            }
-            return results
-        }
-    }
-
-    /// Where the child of one request is made.
-    private enum ChildRoute {
-        case here(ChildWorkspaceRequest)
-        /// In another project, under its half of the linked parent.
-        case elsewhere(ProjectStore, WorkspaceModel, ChildWorkspaceRequest)
-        case failed(ChildWorkspaceFailure)
-
-        var isElsewhere: Bool {
-            if case .elsewhere = self { return true }
-            return false
-        }
-    }
-
-    /// Decides which project makes the child of `request`: for a linked parent whose `repos` leave this
-    /// project out, the first project listed, under its half of the parent.
-    private func route(_ request: ChildWorkspaceRequest, parent: WorkspaceModel) -> ChildRoute {
-        guard !parent.isMain, let link = app?.link(of: parent), let repos = request.repos?.compactMap(Self.trimmed),
-            !repos.isEmpty
-        else { return .here(request) }
-        let halves = link.members.map(\.projectRoot)
-        var chosen: [URL] = []
-        for repo in repos {
-            guard let root = halves.first(where: { repositoryName(of: $0, matches: repo) }) else {
-                return .failed(.unknownRepository(repo, valid: halves.map(repositoryName(of:))))
-            }
-            if !chosen.contains(root) { chosen.append(root) }
-        }
-        let own = PathKey.normalized(project.root)
-        guard let first = chosen.first, !chosen.contains(where: { PathKey.normalized($0) == own }) else {
-            return .here(request)
-        }
-        guard let store = projectStore(at: first),
-            let member = link.members.first(where: { PathKey.normalized($0.projectRoot) == PathKey.normalized(first) }),
-            let half = store.copies.first(where: { PathKey.normalized($0.path) == PathKey.normalized(member.worktree) })
-        else { return .failed(.repositoryNotOpen(repositoryName(of: first))) }
-        return .elsewhere(store, half, request)
-    }
-
-    /// The name a linked half's project goes by in `repos`: the open project's name, else its folder's.
-    private func repositoryName(of root: URL) -> String {
-        projectStore(at: root)?.project.name ?? root.lastPathComponent
-    }
-
-    private func repositoryName(of root: URL, matches name: String) -> Bool {
-        [repositoryName(of: root), root.lastPathComponent].contains { $0.caseInsensitiveCompare(name) == .orderedSame }
-    }
-
-    private static func trimmed(_ text: String) -> String? {
-        let trimmed = text.trimmingCharacters(in: .whitespaces)
-        return trimmed.isEmpty ? nil : trimmed
     }
 
     /// The creation request for one task, its name not yet checked against the taken ones.
@@ -367,33 +224,12 @@ extension ProjectStore {
             case .main: main.branch ?? "HEAD"
             case .ref(let ref): ref
             }
-        var alsoIn: [AlsoIn] = []
-        if let link = parent.isMain ? nil : app?.link(of: parent) {
-            // `route(_:parent:)` checked the names and kept this project among them.
-            let repos = request.repos?.compactMap(Self.trimmed) ?? []
-            let others = link.others(than: parent.path).filter { half in
-                repos.isEmpty || repos.contains { repositoryName(of: half.projectRoot, matches: $0) }
-            }
-            alsoIn = others.map { half in
-                let halfBranch = branch(of: half.worktree, in: half.projectRoot) ?? link.branch
-                return AlsoIn(
-                    projectRoot: half.projectRoot,
-                    base: request.base == .main ? nil : halfBranch,
-                    parent: half.worktree,
-                    parentBranch: halfBranch
-                )
-            }
-        } else if let name = request.alsoIn?.trimmingCharacters(in: .whitespaces), !name.isEmpty {
-            guard let other = openProject(named: name) else { return .failure(.unknownProject(name)) }
-            alsoIn = [AlsoIn(projectRoot: other)]
-        }
         return .success(
             NewWorkspaceRequest(
                 branchType: ChildWorkspaceNaming.branchType(request.type, offered: app?.settings.branchTypes ?? []),
                 branchName: ChildWorkspaceNaming.name(request.name, task: request.task),
                 base: base,
                 agent: .claude,
-                alsoIn: alsoIn,
                 task: request.task,
                 parent: parent.isMain ? nil : parent.path,
                 parentBranch: parentBranch,
@@ -418,7 +254,7 @@ extension ProjectStore {
         var chosen: Set<String> = []
         for index in planned.indices {
             guard case .success(let request) = planned[index], let name = request.branchName else { continue }
-            let roots = [project.root] + request.alsoIn.map(\.projectRoot)
+            let roots = [project.root]
             let branch = BranchName.compose(type: request.branchType, name: name)
             if let conflict = nameConflict(
                 name,
@@ -486,38 +322,31 @@ extension ProjectStore {
         }
     }
 
-    /// Creates one planned child: an ordinary workspace through ``createWorkspace(_:onAdded:)``, a
-    /// pair through ``createLinkedWorkspace(_:onAdded:)``.
+    /// Creates one planned child through ``createWorkspace(_:onAdded:)``.
     private func createChild(
         _ request: NewWorkspaceRequest,
         index: Int,
         observer: ChildCreationObserver?
     ) async -> ChildWorkspaceResult {
         let name = request.branchName
-        var report: (@MainActor @Sendable ([Workspace]) -> Void)?
-        if let observer {
-            report = { [self] members in observer.added(index, addedChild(members, name: name)) }
-        }
         let result: WorkspaceCreationResult
-        if !request.alsoIn.isEmpty {
-            result = await createLinkedWorkspace(request, onAdded: report)
-        } else if let report {
-            result = await createWorkspace(request, onAdded: { workspace in report([workspace]) })
+        if let observer {
+            result = await createWorkspace(request) { [self] workspace in
+                observer.added(index, addedChild(workspace, name: name))
+            }
         } else {
             result = await createWorkspace(request)
         }
         return result.map { child($0, request: request) }.mapError { .creation($0) }
     }
 
-    /// What the caller learns of a child whose worktrees, this project's first, were just added.
-    private func addedChild(_ members: [Workspace], name: String?) -> AddedChildWorkspace {
-        let primary = members.first
-        return AddedChildWorkspace(
+    /// What the caller learns of a child whose worktree was just added.
+    private func addedChild(_ workspace: Workspace, name: String?) -> AddedChildWorkspace {
+        AddedChildWorkspace(
             project: self,
-            name: name ?? primary?.name ?? "",
-            branch: primary?.branch ?? "",
-            path: primary?.path ?? project.root,
-            linkedPaths: members.dropFirst().map(\.path),
+            name: name ?? workspace.name,
+            branch: workspace.branch ?? "",
+            path: workspace.path,
             waitsForApproval: setupNeedsApproval()
         )
     }
@@ -531,12 +360,10 @@ extension ProjectStore {
     }
 
     private func child(_ model: WorkspaceModel, request: NewWorkspaceRequest) -> ChildWorkspace {
-        let linkedPaths = app?.link(of: model)?.others(than: model.path).map(\.worktree) ?? []
-        return ChildWorkspace(
+        ChildWorkspace(
             workspace: model,
             name: request.branchName ?? model.name,
             branch: model.branch ?? Self.branch(for: request) ?? "",
-            linkedPaths: linkedPaths,
             stage: agentStage(of: model)
         )
     }
@@ -549,22 +376,6 @@ extension ProjectStore {
         case .stopped: return .setupStopped
         default: return .agentStarted
         }
-    }
-
-    /// The open project, other than this one, named `name`.
-    private func openProject(named name: String) -> URL? {
-        let own = PathKey.normalized(project.root)
-        return app?.projects.first { store in
-            PathKey.normalized(store.project.root) != own
-                && (store.project.name.caseInsensitiveCompare(name) == .orderedSame
-                    || store.project.root.lastPathComponent.caseInsensitiveCompare(name) == .orderedSame)
-        }?.project.root
-    }
-
-    /// The branch checked out in `worktree` of the project at `root`, as its open project lists it.
-    private func branch(of worktree: URL, in root: URL) -> String? {
-        let key = PathKey.normalized(worktree)
-        return projectStore(at: root)?.copies.first { PathKey.normalized($0.path) == key }?.branch
     }
 
     // MARK: - Task of a new workspace
