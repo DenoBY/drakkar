@@ -353,7 +353,7 @@ struct FlowFooter<Content: View>: View {
 }
 
 /// A name or About edited in place: plain text that shows a box on hover and an accent one while
-/// typed in; it saves on Return, as it loses focus and as it goes.
+/// typed in; it saves on Return, as it loses focus and as it goes; Esc puts back what it had.
 struct FlowInlineField: View {
     var value: String
     var placeholder: String
@@ -423,12 +423,16 @@ struct FlowInlineField: View {
                 focused = false
                 if text != value { commit(text) }
             }
+            .onExitCommand {
+                text = value
+                focused = false
+            }
             .onDisappear { if text != value { commit(text) } }
     }
 }
 
 /// A short text that may take two lines, such as Loads when: a box two lines tall at most until
-/// typed in; it saves as it loses focus and as it goes.
+/// typed in; it saves as it loses focus and as it goes; Esc puts back what it had.
 struct FlowTextBox: View {
     var value: String
     var placeholder: String
@@ -460,6 +464,10 @@ struct FlowTextBox: View {
         .onChange(of: value) { _, new in if !focused { text = new } }
         .onChange(of: focused) { _, isFocused in if !isFocused, text != value { commit(text) } }
         .onSubmit { focused = false }
+        .onExitCommand {
+            text = value
+            focused = false
+        }
         .onDisappear { if text != value { commit(text) } }
     }
 }

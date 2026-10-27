@@ -8,10 +8,11 @@ import Foundation
 /// Workspace settings from the first New workspace on, then the synced lines.
 ///
 /// The question names the ignored `vendor/`, Set up… makes the workspace after Done with `vendor/` in it,
-/// Stored in Project writes `.drakkar/workspace.json` and This Mac moves it back, a setup claude saves
-/// through Drakkar's tool waits for Allow (then claude reads it with `workspace_settings` and runs it again
-/// with `run_workspace_setup`), and a script in `.drakkar/` stays out of git on this Mac, asks Committed or
-/// Kept local on the way to the project and is kept out again on the way back.
+/// Esc with the caret in Setup closes the sheet without saving, Stored in Project writes
+/// `.drakkar/workspace.json` and This Mac moves it back, a setup claude saves through Drakkar's tool waits for
+/// Allow (then claude reads it with `workspace_settings` and runs it again with `run_workspace_setup`), and a
+/// script in `.drakkar/` stays out of git on this Mac, asks Committed or Kept local on the way to the project
+/// and is kept out again on the way back.
 /// Then the synced lines (`WorkspaceSettingsScenario+Synced.swift`): the presets git ignores show synced
 /// with `claude`, `docs/` switched to synced is kept, a removed preset comes back from SUGGESTED, and a
 /// workspace's edit in `docs/` is carried into main on Merge.
@@ -47,7 +48,8 @@ enum WorkspaceSettingsScenario {
         ).adding(Scenarios.tabs, Scenarios.newWorkspace),
         summary:
             "⌘N asks Set up workspaces for shop? with Not copied yet: vendor; Set up… and Done make the workspace "
-            + "with vendor/; Project writes .drakkar/workspace.json, This Mac › Move deletes it; claude's "
+            + "with vendor/; Esc in Setup closes the sheet unsaved; Project writes .drakkar/workspace.json, "
+            + "This Mac › Move deletes it; claude's "
             + "save_workspace_settings shows a notice, Show has the box with Allow, Allow makes it the setup; "
             + "claude reads workspace_settings and reruns it with run_workspace_setup; "
             + ".drakkar/serve.sh is a grey scripts row kept out of git, Project asks Move settings to the project?, "
@@ -123,12 +125,71 @@ enum WorkspaceSettingsScenario {
             made = workspace
         }
         let workspace = try s.found(made, "the new workspace")
+        try await escapeInSetup(project: project, window: window, s: s)
         try await moveToProjectAndBack(project: project, repo: repo, window: window, s: s)
         try await allowAgentSetup(project: project, workspace: workspace, window: window, s: s)
         try await drakkarFolderScripts(project: project, repo: repo, window: window, s: s)
         try await syncedRows(project: project, repo: repo, window: window, s: s)
         try await syncedPresets(window: window, s: s)
         try await syncedMerge(project: project, repo: repo, window: window, s: s)
+    }
+
+    /// Esc with the caret in the Setup editor closes the sheet as Cancel does: the typed line is not kept.
+    private static func escapeInSetup(project: ProjectStore, window: NSWindow, s: ScenarioContext) async throws {
+        let setup = project.workspaceSettings().setup
+        try await openSheet(in: window, s: s)
+        // SwiftUI puts the editor's text view in the window a pass after the sheet shows.
+        try await s.step("Look at the Setup field") {
+        } expect: {
+            _ = try setupEditor(in: window, s: s)
+        }
+        try await s.step("Click the Setup field") {
+            try s.user.focus(try setupEditor(in: window, s: s))
+        } expect: {
+            let editor = try setupEditor(in: window, s: s)
+            try s.check(window.firstResponder === editor, "the Setup field focused", got: s.ui.focus(in: window))
+        }
+
+        try await s.step("Type echo draft") {
+            s.user.type("echo draft", in: window)
+        } expect: {
+            let text = try setupEditor(in: window, s: s).string
+            try s.check(text.contains("echo draft"), "echo draft in the Setup field", got: text)
+        }
+
+        try await s.step("Press Esc") {
+            s.user.pressInFocus("\u{1b}", [], in: window)
+        } expect: {
+            try s.check(!s.ui.showsText("Only you see these settings.", in: window), "the sheet closed", got: "open")
+            try ScenarioCheckFailure.requireEqual(project.workspaceSettings().setup, setup, "the setup, not saved")
+        }
+    }
+
+    /// Opens the sheet from ▾ next to New workspace › Workspace settings….
+    private static func openSheet(in window: NSWindow, s: ScenarioContext) async throws {
+        try await s.step("Click ▾ next to New workspace") {
+            let more = s.ui.views(in: window).compactMap { $0 as? ChromeButton }.first {
+                $0.toolTip == "Shell or options"
+            }
+            try s.user.press(try s.found(more, "the ▾ of New workspace"))
+        } expect: {
+            _ = try s.ui.menuItem("Workspace settings…", in: window)
+        }
+        try await s.step("Click Workspace settings…") {
+            try s.user.press(try s.ui.menuItem("Workspace settings…", in: window))
+        } expect: {
+            try requireSheet("Only you see these settings.", in: window, s: s)
+        }
+    }
+
+    /// The Setup editor: the first text editor of the sheet in reading order.
+    private static func setupEditor(in window: NSWindow, s: ScenarioContext) throws -> NSTextView {
+        let editors = s.ui.accessibleElements(in: window).compactMap { $0.object as? NSTextView }
+        return try s.found(
+            editors.first { $0.window === window },
+            "the Setup field in the window",
+            got: "\(editors.count) text editors, none in it"
+        )
     }
 
     /// Stored in Project writes `.drakkar/workspace.json`; This Mac asks "Move settings back to this Mac?",

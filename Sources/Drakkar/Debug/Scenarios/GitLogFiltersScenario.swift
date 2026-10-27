@@ -3,8 +3,9 @@ import DrakkarCore
 import DrakkarUI
 import Foundation
 
-/// The filters of the Git log: the Branch popover lists the branches, typing narrows them and a press picks
-/// one; the Paths popover checks a file and stays open.
+/// The filters of the Git log: Esc in the search clears its text, and once it is empty leaves the field; the
+/// Branch popover lists the branches, typing narrows them and a press picks one; the Paths popover checks a
+/// file and stays open.
 enum GitLogFiltersScenario {
     static let branch = "topic"
     static let file = "README.md"
@@ -19,7 +20,9 @@ enum GitLogFiltersScenario {
             "Sources/DrakkarUI/Components/TextStamp.swift",
             "Sources/DrakkarState/Git/GitLogStore.swift",
         ),
-        summary: "Git log filters: Branch lists, narrows and picks a branch; Paths checks a file and stays open"
+        summary:
+            "Git log filters: Esc clears the search, Esc again leaves it; Branch lists, narrows and picks a branch; "
+            + "Paths checks a file and stays open"
     ) { s in
         let repo = try await s.prepare("Make the repository shop with the branch \(branch)") {
             let repo = try await s.disk.makeGitRepository("shop")
@@ -35,6 +38,7 @@ enum GitLogFiltersScenario {
             try s.check(project.isGitLogOpen, "the Git log open", got: "closed")
             _ = try chip("Branch", in: window, s: s)
         }
+        try await searchEscape(in: window, s: s)
 
         try await s.step("Click the Branch filter") {
             try s.user.press(try chip("Branch", in: window, s: s))
@@ -74,6 +78,69 @@ enum GitLogFiltersScenario {
             _ = try s.ui.label(file, in: window, inside: try chip("Paths", in: window, s: s))
         }
         await s.shot("paths-filter", of: window)
+    }
+
+    /// Esc in the search with text clears it and shows every commit again; Esc on the empty search leaves it.
+    private static func searchEscape(in window: NSWindow, s: ScenarioContext) async throws {
+        let commit = "Start shop"
+        try await s.step("Click the search") {
+            try s.user.focus(try search(in: window, s: s))
+        } expect: {
+            try s.check(
+                try isEditing(search(in: window, s: s), in: window),
+                "the search focused",
+                got: s.ui.focus(in: window)
+            )
+        }
+
+        try await s.step("Type nothing-matches") {
+            s.user.type("nothing-matches", in: window)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(
+                try search(in: window, s: s).stringValue,
+                "nothing-matches",
+                "the search"
+            )
+            let rows = s.ui.drawnRows(inListLabeled: "Commits", in: window) ?? []
+            try s.check(rows.isEmpty, "no commit matching", got: names(rows))
+        }
+
+        try await s.step("Press Esc") {
+            s.user.pressInFocus("\u{1b}", [], in: window)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(try search(in: window, s: s).stringValue, "", "the search")
+            let rows = try s.found(s.ui.drawnRows(inListLabeled: "Commits", in: window), "the log's commits")
+            try ScenarioCheckFailure.requireEqual(rows.map(\.name), [commit], "the commits, unfiltered")
+            try s.check(
+                try isEditing(search(in: window, s: s), in: window),
+                "the search still focused",
+                got: s.ui.focus(in: window)
+            )
+        }
+
+        try await s.step("Press Esc on the empty search") {
+            s.user.pressInFocus("\u{1b}", [], in: window)
+        } expect: {
+            try s.check(
+                !(try isEditing(search(in: window, s: s), in: window)),
+                "the search left",
+                got: s.ui.focus(in: window)
+            )
+        }
+    }
+
+    private static func search(in window: NSWindow, s: ScenarioContext) throws -> NSTextField {
+        try s.found(
+            s.ui.views(in: window).lazy.compactMap { $0 as? NSTextField }.first {
+                $0.placeholderAttributedString?.string == "Text or hash"
+            },
+            "the search “Text or hash”"
+        )
+    }
+
+    /// True while the keyboard is in `field`: its field editor has it.
+    private static func isEditing(_ field: NSTextField, in window: NSWindow) -> Bool {
+        (window.firstResponder as? NSTextView)?.delegate === field
     }
 
     private static func chip(_ name: String, in window: NSWindow, s: ScenarioContext) throws -> FilterChip {
