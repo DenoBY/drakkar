@@ -53,6 +53,8 @@ enum Scenarios {
         ("merge-safety", MergeSafetyScenario.scenario),
         ("resolve-myself", ResolveMyselfScenario.scenario),
         ("terminal-find", TerminalFindScenario.scenario),
+        ("multi-repo", MultiRepoScenario.scenario),
+        ("multi-repo-mcp", MultiRepoMCPScenario.scenario),
     ])
 
     /// Code every scenario goes through: a change here runs them all on `--changed`.
@@ -67,6 +69,7 @@ enum Scenarios {
         "Sources/Drakkar/AppDelegate.swift",
         "Sources/Drakkar/LaunchEnvironment.swift",
         "Sources/Drakkar/MainMenu.swift",
+        "Sources/Drakkar/Debug/Harnesses.swift",
         "Sources/Drakkar/Debug/Scenarios/AccessibilityProbes.swift",
         "Sources/Drakkar/Debug/Scenarios/FilesProbes.swift",
         "Sources/Drakkar/Debug/Scenarios/GitProbes.swift",

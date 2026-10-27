@@ -62,20 +62,27 @@ enum Harnesses {
             try? await Task.sleep(for: .seconds(delay))
             let area = { (window: NSWindow) in window.frame.width * window.frame.height }
             let largest = NSApp.windows.filter(\.isVisible).max { area($0) < area($1) }
-            guard let largest, let view = largest.contentView,
-                let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds)
-            else {
+            guard let largest, let picture = drawing(of: largest) else {
                 log.error("No window to snapshot")
                 return
             }
-            view.cacheDisplay(in: view.bounds, to: bitmap)
-            drawChildWindows(of: largest, into: bitmap)
             do {
-                try bitmap.representation(using: .png, properties: [:])?.write(to: URL(filePath: path))
+                try picture.write(to: URL(filePath: path))
             } catch {
                 log.error("Snapshot not written: \(String(describing: error), privacy: .private)")
             }
         }
+    }
+
+    /// A PNG of what `window` draws itself, its visible child windows over it; `nil` without a content view.
+    ///
+    /// Needs no Screen Recording, but terminals and other Metal layers come out empty or stale.
+    static func drawing(of window: NSWindow) -> Data? {
+        guard let view = window.contentView, let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds)
+        else { return nil }
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        drawChildWindows(of: window, into: bitmap)
+        return bitmap.representation(using: .png, properties: [:])
     }
 
     /// Draws each visible child window of `window` over `bitmap`, the drawing of its content view.
