@@ -653,11 +653,9 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     /// Whether a git item of the menu is on for a project in `repository`; `nil` for other items.
     private func gitAction(_ action: Selector?, isEnabledIn repository: RepositoryState) -> Bool? {
         switch action {
-        case #selector(newWorkspace(_:)), #selector(newWorkspaceWithOptions(_:)):
-            return repository.hasRepositories
-        case #selector(toggleGitLog(_:)), #selector(showReview(_:)), #selector(commitChanges(_:)):
-            return repository.hasRepositories
-        case #selector(pushBranch(_:)), #selector(updateProject(_:)), #selector(newBranch(_:)):
+        case #selector(newWorkspace(_:)), #selector(newWorkspaceWithOptions(_:)),
+            #selector(toggleGitLog(_:)), #selector(showReview(_:)), #selector(commitChanges(_:)),
+            #selector(pushBranch(_:)), #selector(updateProject(_:)), #selector(newBranch(_:)):
             // A folder of several runs them in each of its repositories.
             return repository.hasRepositories
         default:
