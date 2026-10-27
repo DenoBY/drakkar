@@ -51,6 +51,23 @@ package enum DialogSizing {
         let share = pane / (defaultWidth - DialogMetrics.border * 2)
         return min(max(pane, (bodyWidth * share).rounded()), max(pane, DialogMetrics.leadingPaneMaxWidth))
     }
+
+    /// Width of the leading pane of a split the user dragged to `chosen`, in a body `bodyWidth` wide.
+    ///
+    /// - Parameters:
+    ///   - chosen: The width the edge was dragged to.
+    ///   - minimum: The narrowest the pane gets, which wins in a body too narrow for both minimums.
+    ///   - trailingMinimum: The narrowest the pane after it gets.
+    ///   - bodyWidth: The body's width now.
+    /// - Returns: The pane's width in whole points.
+    package static func draggedPane(
+        _ chosen: CGFloat,
+        minimum: CGFloat,
+        trailingMinimum: CGFloat,
+        bodyWidth: CGFloat
+    ) -> CGFloat {
+        max(minimum, min(chosen, bodyWidth - trailingMinimum)).rounded()
+    }
 }
 
 /// An invisible band over an edge or a corner of a resizable dialog's card that drags the card bigger or

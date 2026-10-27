@@ -190,13 +190,18 @@ struct UserInput {
         view.mouseUp(with: try mouseEvent(.leftMouseUp, at: point, in: window, clicks: 2))
     }
 
-    /// Clicks `point` of `window`, delivered as ``drag(at:by:in:)`` delivers its press.
+    /// Clicks `point` of `window` with `modifiers` held, as ⌘-click, delivered as ``drag(at:by:in:)``
+    /// delivers its press.
     ///
     /// - Throws: ``ScenarioCheckFailure`` when nothing in the window is at `point`.
-    func click(at point: NSPoint, in window: NSWindow) throws(ScenarioCheckFailure) {
+    func click(
+        at point: NSPoint,
+        modifiers: NSEvent.ModifierFlags = [],
+        in window: NSWindow
+    ) throws(ScenarioCheckFailure) {
         let view = try viewAt(point, in: window)
-        view.mouseDown(with: try mouseEvent(.leftMouseDown, at: point, in: window))
-        view.mouseUp(with: try mouseEvent(.leftMouseUp, at: point, in: window))
+        view.mouseDown(with: try mouseEvent(.leftMouseDown, at: point, in: window, modifiers: modifiers))
+        view.mouseUp(with: try mouseEvent(.leftMouseUp, at: point, in: window, modifiers: modifiers))
     }
 
     /// Scrolls whatever scrolls at `point` of `window` by `delta`, right and down positive, as a mouse
@@ -239,13 +244,14 @@ struct UserInput {
         _ type: NSEvent.EventType,
         at location: NSPoint,
         in window: NSWindow,
-        clicks: Int = 1
+        clicks: Int = 1,
+        modifiers: NSEvent.ModifierFlags = []
     ) throws(ScenarioCheckFailure) -> NSEvent {
         guard
             let event = NSEvent.mouseEvent(
                 with: type,
                 location: location,
-                modifierFlags: [],
+                modifierFlags: modifiers,
                 timestamp: ProcessInfo.processInfo.systemUptime,
                 windowNumber: window.windowNumber,
                 context: nil,

@@ -42,6 +42,33 @@ struct NumstatParserTests {
         #expect(GitParser.changedFiles("").isEmpty)
     }
 
+    @Test(
+        "Files of several commits are split by commit with their first parent; a commit that changes nothing has none"
+    )
+    func changedFilesByCommit() {
+        // Captured from `git log --no-walk --root --format='%x01%H %P' --raw --numstat -z <hashes>`.
+        let output =
+            "\u{1}da1e7d 51e3ad\0" + "\u{1}51e3ad c4120a 9f00b1\0\n"
+            + ":100644 000000 587be6b 0000000 D\0x.txt\0" + "0\t1\tx.txt\0"
+            + "\u{1}c4120a \0\n" + ":000000 100644 0000000 7898192 A\0a.txt\0" + "1\t0\ta.txt\0"
+        #expect(
+            GitParser.changedFilesByCommit(output) == [
+                "da1e7d": CommitChanges(hash: "da1e7d", parent: "51e3ad", changes: []),
+                "51e3ad": CommitChanges(
+                    hash: "51e3ad",
+                    parent: "c4120a",
+                    changes: [FileChange(path: "x.txt", kind: .deleted, additions: 0, deletions: 1)]
+                ),
+                "c4120a": CommitChanges(
+                    hash: "c4120a",
+                    parent: nil,
+                    changes: [FileChange(path: "a.txt", kind: .added, additions: 1, deletions: 0)]
+                ),
+            ]
+        )
+        #expect(GitParser.changedFilesByCommit("").isEmpty)
+    }
+
     @Test("Garbage and a truncated rename are skipped")
     func tolerant() {
         #expect(GitParser.numstat("warning: something\0" + "3\t1\ta.txt\0" + "1\t1\t\0only-old.txt\0").count == 1)

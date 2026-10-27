@@ -7,8 +7,8 @@ import DrakkarState
 /// Folders are nested and compacted, file names in the colour of their change, with a pencil for a note
 /// draft, note counts and `+a −d`. Untracked files sit in the UNVERSIONED group, the last row; its owner keeps whether it is open.
 ///
-/// A click puts the keyboard here: arrows move through the rows. The current row is bright while the tree
-/// has the keyboard and dim otherwise. A right-click on a row opens its menu. Folders start open and the
+/// A click puts the keyboard here: arrows move through the rows, unless ``takesKeyboard`` is off. The current
+/// row is bright while the tree has the keyboard and dim otherwise. A right-click on a row opens its menu. Folders start open and the
 /// folds are not kept.
 package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
     /// A file was clicked, or reached by the keyboard when `selectsOnMove` is on.
@@ -41,6 +41,11 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
     var onPastEdge: ((TreeEdge) -> Void)?
     /// Whether a folder row shows how many changed files are in it; SYNCED FILES does not.
     var countsFolderFiles = true
+    /// Whether a click gives the tree the keyboard and moves its current row.
+    ///
+    /// Off, as in Push, whose arrows always move through the commits: a click on a folder only folds or unfolds
+    /// it, a click on a file does nothing, and the keyboard stays where it is.
+    var takesKeyboard = true
     /// Keys (``ReviewTreeRow/key``) of the closed folders.
     private var collapsed: Set<String> = []
     /// Keys of the UNVERSIONED group's folders already closed on arrival; they fold as the user leaves them.
@@ -223,7 +228,10 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
                 draft: shown.drafts[file.path],
                 mark: FileRow.Mark(file.path, conflicts: shown.conflicts, unreadable: shown.unreadable)
             )
-            fileRow.onSelect = { [weak self] in self?.pick(row, select: true, byClick: true) }
+            fileRow.onSelect = { [weak self] in
+                guard let self, takesKeyboard else { return }
+                pick(row, select: true, byClick: true)
+            }
             return fileRow
         }
     }
@@ -241,12 +249,15 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
     }
 
     private func clickToggle(_ key: String) {
+        guard takesKeyboard else { return toggle(key) }
         cursor = key
         toggle(key)
         takeFocus()
     }
 
     private func clickSelect(_ key: String) {
+        // Without a current row to move, a click anywhere on a folder folds it.
+        guard takesKeyboard else { return toggle(key) }
         cursor = key
         relight()
         takeFocus()
@@ -301,7 +312,7 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
 
     // MARK: - Keyboard
 
-    override package var acceptsFirstResponder: Bool { true }
+    override package var acceptsFirstResponder: Bool { takesKeyboard }
 
     private var hasKeyboard: Bool {
         window?.firstResponder === self
@@ -325,7 +336,7 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
             rightMouseDown(with: event)
             return
         }
-        takeFocus()
+        if takesKeyboard { takeFocus() }
     }
 
     /// Gives the tree the keyboard; false when the window keeps it elsewhere.

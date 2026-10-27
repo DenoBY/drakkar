@@ -70,6 +70,19 @@ package final class PushStore {
         case updating
     }
 
+    /// What the files on the right are of.
+    package enum Selection: Sendable, Hashable {
+        /// Everything that leaves.
+        case allChanges
+        /// Outgoing commits by hash, never none.
+        case commits(Set<String>)
+
+        /// True when `hash` is one of the selected commits.
+        package func contains(_ hash: String) -> Bool {
+            if case .commits(let hashes) = self { hashes.contains(hash) } else { false }
+        }
+    }
+
     package let project: ProjectStore
     /// The copy whose branch is pushed: the main checkout or a workspace.
     package let copy: WorkspaceModel
@@ -80,11 +93,17 @@ package final class PushStore {
     package private(set) var target: String?
     /// Commits the remote does not have yet, newest first.
     package private(set) var outgoing: [Commit] = []
-    /// Files of the outgoing commits shown so far, by hash; read when a commit is selected.
+    /// Files of the outgoing commits read so far, by hash: of the commits selected, and of those all changes adds
+    /// up when a new branch's commits start from several pushed commits.
     package private(set) var files: [String: [GitFileEntry]] = [:]
-    /// Line counts of everything that leaves, one entry per file.
-    package private(set) var totals: [DiffStat] = []
-    package private(set) var selectedHash: String?
+    /// Everything that leaves, one entry per file.
+    package private(set) var totals: [GitFileEntry] = []
+    /// What the files on the right are of; all changes when the window opens.
+    package private(set) var selection = Selection.allChanges
+    /// The commit clicked or stepped to last: a range and the arrow keys go from it.
+    package private(set) var anchor: String?
+    /// `user.name` from git's config: the author of commits by anyone else is shown. `nil` when it is not set.
+    package private(set) var userName: String?
     /// Commits the remote got meanwhile, after a rejected push.
     package private(set) var incoming: [Commit] = []
     package var updateMode: UpdateMode
@@ -106,8 +125,19 @@ package final class PushStore {
     /// push is refused when it moved since.
     @ObservationIgnored private var leaseTip: String?
     @ObservationIgnored private let details: any GitDetails
+    /// Commits whose files are being read or were read.
+    @ObservationIgnored private var requestedFiles: Set<String> = []
+    /// Diffs over the spans of files that several selected commits touch, by span: those files' line counts.
+    private var spanFiles: [CommitSpan: [FileChange]] = [:]
+    /// The paths each span's diff is read over.
+    private var spanPathsRead: [CommitSpan: Set<String>] = [:]
+    /// The read of span diffs under way, and the paths of each span it reads.
+    @ObservationIgnored private var spanRead: (task: Task<Void, Never>, wanted: [CommitSpan: [String]])?
 
     private static let outgoingLimit = 500
+    /// The most spans read for one selection, a git process each: a ⌘-selection of a few scattered commits stays
+    /// exact, and a wide one does not start dozens of processes; files of further spans keep their counts added up.
+    private static let spanReadLimit = 8
 
     /// Creates the window's model; ``load()`` fills it.
     ///
@@ -132,9 +162,59 @@ package final class PushStore {
     }
 
     /// Lines added by everything that leaves.
-    package var totalAdditions: Int { totals.additionsTotal }
+    package var totalAdditions: Int { totals.reduce(0) { $0 + ($1.additions ?? 0) } }
     /// Lines removed by everything that leaves.
-    package var totalDeletions: Int { totals.deletionsTotal }
+    package var totalDeletions: Int { totals.reduce(0) { $0 + ($1.deletions ?? 0) } }
+
+    /// The selected commits, newest first; none for all changes.
+    package var selectedCommits: [Commit] {
+        outgoing.filter { selection.contains($0.hash) }
+    }
+
+    /// The files of the selection: everything that leaves, one commit's files, or the files of several as one
+    /// change, zipped as ``ChangeZip/files(of:)`` does, of the commits read so far.
+    ///
+    /// A file several of them touch has the line counts of its diff across them; while that is being read, their
+    /// counts added up, so the list stays as it is and only the numbers change.
+    package var selectedFiles: [GitFileEntry] {
+        guard case .commits = selection else { return totals }
+        let commits = selectedCommits
+        if commits.count == 1 { return files[commits[0].hash] ?? [] }
+        return selectedZip.map { file in
+            let counts = file.span.flatMap { span in
+                spanPathsRead[span]?.isSuperset(of: file.paths) == true ? spanFiles[span] ?? [] : nil
+            }
+            return GitFileEntry(change: file.change(counts: counts))
+        }
+    }
+
+    /// The files of the selected commits read so far, zipped oldest first.
+    private var selectedZip: [ZippedChange] {
+        ChangeZip.files(
+            of: selectedCommits.reversed().compactMap { commit in
+                files[commit.hash].map { entries in
+                    CommitChanges(
+                        hash: commit.hash,
+                        parent: commit.parents.first,
+                        changes: entries.map {
+                            FileChange(
+                                path: $0.path,
+                                oldPath: $0.oldPath,
+                                kind: $0.kind,
+                                additions: $0.additions,
+                                deletions: $0.deletions
+                            )
+                        }
+                    )
+                }
+            }
+        )
+    }
+
+    /// True when the author of `commit` is shown: someone else made it, or git has no `user.name`.
+    package func showsAuthor(of commit: Commit) -> Bool {
+        commit.author != userName
+    }
 
     /// True when Push can run.
     package var canPush: Bool {
@@ -154,6 +234,8 @@ package final class PushStore {
             }
             self.branch = branch
             uncommittedCount = status.changes.count
+            // Without a name every author is shown; failing to read it does not stop Push.
+            userName = (try? await details.userName(in: root)) ?? nil
             // A gone upstream has nothing to compare with: the branch goes out as one without.
             let upstream = status.existingUpstream == nil ? nil : try await details.upstream(of: branch, in: root)
             let remotes = try await details.remotes(in: root)
@@ -197,14 +279,14 @@ package final class PushStore {
             }
             let range: [String] = hasUpstream ? ["\(target ?? "")..HEAD"] : ["HEAD", "--not", "--remotes"]
             outgoing = try await git.log(LogQuery(scope: .revisions(range), limit: Self.outgoingLimit), in: root)
-            totals = try await outgoingTotals(root: root)
+            totals = try await outgoingFiles(root: root)
             leaseTip = try await remoteTip()
             if outgoing.isEmpty, !force { error = "Nothing to push: \(target ?? "the remote") has every commit." }
         } catch {
             self.error = ProjectStore.message(of: error)
         }
         phase = .ready
-        if let first = outgoing.first { select(first.hash) }
+        selectAllChanges()
     }
 
     /// Where Push sends a branch.
@@ -306,27 +388,146 @@ package final class PushStore {
         return try await project.services.git.refs(in: copy.path).first { $0.fullName == ref }?.target
     }
 
-    /// Counts from the fork point when there is an upstream; a new branch from where its unpushed commits start.
-    private func outgoingTotals(root: URL) async throws -> [DiffStat] {
+    /// The files from the fork point when there is an upstream; a new branch's from where its unpushed commits
+    /// start, or each of them but merges zipped as ``ChangeZip/files(of:)`` does when they start from several
+    /// commits none of which holds the others, with their counts added up: a diff across them would count what the
+    /// merges of pushed commits among them brought in too.
+    private func outgoingFiles(root: URL) async throws -> [GitFileEntry] {
         if hasUpstream, let target {
-            return try await details.numstat(from: target, to: "HEAD", in: root)
+            let changes = try await project.services.git.changedFiles(.committedSinceMergeBase(base: target), in: root)
+            return changes.map(GitFileEntry.init(change:))
         }
-        return try await details.unpushedNumstat(of: "HEAD", in: root)
+        if let changes = try await details.unpushedChangedFiles(of: "HEAD", in: root) {
+            return changes.map(GitFileEntry.init(change:))
+        }
+        // Every unpushed commit, not only the ones listed; merges are left out: they bring what is pushed already.
+        let commits = try await details.unpushedCommits(of: "HEAD", in: root)
+        let read = try await details.changedFiles(ofCommits: commits, in: root)
+        let listed = Set(outgoing.map(\.hash))
+        for hash in commits where listed.contains(hash) {
+            files[hash] = read[hash]?.changes.map(GitFileEntry.init(change:)) ?? []
+            requestedFiles.insert(hash)
+        }
+        return ChangeZip.files(of: commits.compactMap { read[$0] }).map { GitFileEntry(change: $0.change(counts: nil)) }
     }
 
-    /// Shows the files of an outgoing commit, reading them the first time.
+    // MARK: - Selection
+
+    /// Shows everything that leaves.
+    package func selectAllChanges() {
+        stopReadingSpans()
+        selection = .allChanges
+        anchor = nil
+    }
+
+    /// Shows the files of one outgoing commit.
     package func select(_ hash: String) {
-        selectedHash = hash
-        guard files[hash] == nil else { return }
+        stopReadingSpans()
+        selection = .commits([hash])
+        anchor = hash
+        readSelectedFiles()
+    }
+
+    /// Adds `hash` to the selected commits or takes it out, as a ⌘-click does; taking out the last one shows
+    /// all changes, and with all changes shown it starts a new selection.
+    package func toggle(_ hash: String) {
+        stopReadingSpans()
+        guard case .commits(var hashes) = selection else { return select(hash) }
+        if hashes.remove(hash) == nil { hashes.insert(hash) }
+        guard !hashes.isEmpty else { return selectAllChanges() }
+        selection = .commits(hashes)
+        anchor = hash
+        readSelectedFiles()
+    }
+
+    /// Selects the outgoing commits from the anchor to `hash`, as a ⇧-click does; the anchor stays, so the next
+    /// ⇧-click spans from it again.
+    package func extendSelection(to hash: String) {
+        stopReadingSpans()
+        guard let anchor, let from = outgoing.firstIndex(where: { $0.hash == anchor }),
+            let to = outgoing.firstIndex(where: { $0.hash == hash })
+        else { return select(hash) }
+        selection = .commits(Set(outgoing[min(from, to)...max(from, to)].map(\.hash)))
+        readSelectedFiles()
+    }
+
+    /// Moves to the next commit down (`1`) or up (`-1`) from the anchor, selecting that one alone: up from the
+    /// first commit shows all changes, down from all changes the first commit.
+    package func step(by offset: Int) {
+        let current = anchor.flatMap { anchor in outgoing.firstIndex { $0.hash == anchor } }
+        guard let current else {
+            if offset > 0, let first = outgoing.first { select(first.hash) }
+            return
+        }
+        let next = current + offset
+        if next < 0 { return selectAllChanges() }
+        select(outgoing[min(next, outgoing.count - 1)].hash)
+    }
+
+    /// Reads the files of the selected commits not read yet, all with one git process, then the diffs of the files
+    /// several of them touch.
+    private func readSelectedFiles() {
+        guard case .commits(let hashes) = selection else { return }
+        let missing = outgoing.map(\.hash).filter { hashes.contains($0) && !requestedFiles.contains($0) }
+        guard !missing.isEmpty else { return readSelectedSpans() }
+        requestedFiles.formUnion(missing)
         Task {
             do {
-                let changes = try await project.services.git.changedFiles(.commit(hash), in: copy.path)
-                files[hash] = changes.map(GitFileEntry.init(change:))
+                let read = try await details.changedFiles(ofCommits: missing, in: copy.path)
+                for hash in missing { files[hash] = read[hash]?.changes.map(GitFileEntry.init(change:)) ?? [] }
             } catch {
-                gitLog.error("Files of an outgoing commit unreadable: \(String(describing: error), privacy: .private)")
-                files[hash] = []
+                gitLog.error("Files of outgoing commits unreadable: \(String(describing: error), privacy: .private)")
+                for hash in missing { files[hash] = [] }
             }
+            // The selection may have changed meanwhile: the diffs are of the one there is now.
+            readSelectedSpans()
         }
+    }
+
+    /// Reads the diffs over the spans of files several selected commits touch, once every selected commit's files
+    /// are in: a git process per span, at most ``spanReadLimit``, over the paths not read yet.
+    private func readSelectedSpans() {
+        guard case .commits(let hashes) = selection, hashes.count > 1,
+            selectedCommits.allSatisfy({ files[$0.hash] != nil })
+        else { return }
+        let zipped = selectedZip
+        var spans: [CommitSpan] = []
+        for case let span? in zipped.map(\.span) where spans.count < Self.spanReadLimit && !spans.contains(span) {
+            spans.append(span)
+        }
+        // A file's paths are read together, so that git sees a rename whole.
+        let wanted = ChangeZip.spans(
+            of: zipped.filter { file in
+                file.span.map { spans.contains($0) && spanPathsRead[$0]?.isSuperset(of: file.paths) != true } ?? false
+            }
+        )
+        if spanRead?.wanted == wanted { return }
+        stopReadingSpans()
+        guard !wanted.isEmpty else { return }
+        let task = Task {
+            do {
+                let read = try await details.changedFiles(over: wanted, in: copy.path)
+                // Another selection took over meanwhile: these counts are not of it.
+                guard !Task.isCancelled else { return }
+                for (span, paths) in wanted {
+                    // Newest first: a file read again is found in the read that named all its paths.
+                    spanFiles[span] = (read[span] ?? []) + (spanFiles[span] ?? [])
+                    spanPathsRead[span, default: []].formUnion(paths)
+                }
+            } catch {
+                guard !Task.isCancelled else { return }
+                // The files keep their commits' counts added up.
+                gitLog.error("Diffs of selected commits unreadable: \(String(describing: error), privacy: .private)")
+            }
+            spanRead = nil
+        }
+        spanRead = (task, wanted)
+    }
+
+    /// Stops reading the diffs of the selected commits, as when the window closes; its git process ends.
+    package func stopReadingSpans() {
+        spanRead?.task.cancel()
+        spanRead = nil
     }
 
     /// Pushes; a rejection lists the incoming commits instead of finishing.
@@ -334,6 +535,7 @@ package final class PushStore {
     /// - Returns: The notice to show when the push went through, `nil` otherwise.
     package func push() async -> GitActionReport? {
         guard canPush, let branch else { return nil }
+        stopReadingSpans()
         phase = .pushing
         error = nil
         do {

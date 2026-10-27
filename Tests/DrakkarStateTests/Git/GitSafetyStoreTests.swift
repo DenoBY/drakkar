@@ -8,7 +8,7 @@ import Testing
 /// The repository of a ``DiskWorkspaces`` pushed to a bare remote, opened in the app, and a second clone
 /// of that remote that pushes too.
 @MainActor
-private struct Pushed {
+struct Pushed {
     let disk: DiskWorkspaces
     let project: ProjectStore
     let remote: URL
@@ -148,7 +148,7 @@ struct GitSafetyStoreTests {
         )
     }
 
-    @Test("A new branch's totals are one diff from where its unpushed commits start, and its files come per commit")
+    @Test("A new branch's files are one diff from where its unpushed commits start, and its files come per commit")
     func newBranchTotals() async throws {
         let pushed = try await Pushed()
         try await pushed.disk.git("switch", "--quiet", "-c", "feature", in: pushed.repo)
@@ -161,7 +161,9 @@ struct GitSafetyStoreTests {
         let store = pushed.pushStore()
         await store.load()
         #expect(store.outgoing.map(\.subject) == ["drop one", "add both"])
-        #expect(store.totals == [DiffStat(path: "kept.txt", additions: 1, deletions: 0)])
+        #expect(store.totals == [GitFileEntry(path: "kept.txt", kind: .added, additions: 1, deletions: 0)])
+        #expect(store.selection == .allChanges)
+        #expect(store.selectedFiles == store.totals)
         let added = try #require(store.outgoing.last?.hash)
         store.select(added)
         #expect(await eventually { store.files[added] != nil })
