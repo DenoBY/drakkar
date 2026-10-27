@@ -398,7 +398,7 @@ extension EditorPane: CodeTextViewCommands {
     func codeViewMenuWillOpen() -> CodeMenuContext {
         language?.closePopups()
         let review: CodeMenuContext.Review
-        if !store.isRepository {
+        if !store.isInRepository(document.path, in: document.copy) {
             review = .unavailable
         } else if let changes = document.changes, changes.isNew || changes.additions + changes.deletions > 0 {
             review = .changed

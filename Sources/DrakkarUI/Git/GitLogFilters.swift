@@ -147,6 +147,9 @@ enum PopoverRow {
     case option(title: String, icon: GitIcon, iconColor: RGBA, note: String?, isOn: Bool, action: () -> Void)
     /// A choice that changes the popover instead of closing it, such as `Select…` for a range.
     case expander(title: String, icon: GitIcon, note: String?, isOn: Bool, action: () -> Void)
+    /// A choice with a checkbox that keeps the popover open, as several can be on: `☑ 📁 web  4`; without
+    /// an icon its column stays empty.
+    case tick(title: String, icon: GitIcon?, note: String?, isOn: Bool, toggle: () -> Void)
     /// A path with a checkbox; folders expand to their files.
     case check(
         title: String,
@@ -291,6 +294,9 @@ package final class FilterPopover: Surface, NSTextFieldDelegate, OverlayMenu {
             // A click on the chevron opens the folder; VoiceOver opens it with its own action.
             if let x, painter.isDisclosure(x: x, of: id) { expand() } else { toggle() }
             rebuild()
+        case .tick(_, _, _, _, let toggle):
+            toggle()
+            rebuild()
         case .divider, .label, nil:
             break
         }
@@ -431,6 +437,7 @@ private enum PopoverLine: Equatable {
     case divider
     case label(String)
     case option(OptionLook)
+    case tick(TickLook)
     case check(CheckLook)
 
     /// `✓ ⎇ main  HEAD`: a choice or an expander.
@@ -438,6 +445,14 @@ private enum PopoverLine: Equatable {
         var title: String
         var icon: GitIcon
         var iconColor: RGBA
+        var note: String?
+        var isOn: Bool
+    }
+
+    /// `☑ 📁 web  4`: one of several choices.
+    struct TickLook: Equatable {
+        var title: String
+        var icon: GitIcon?
         var note: String?
         var isOn: Bool
     }
@@ -463,6 +478,8 @@ private enum PopoverLine: Equatable {
             self = .option(
                 OptionLook(title: title, icon: icon, iconColor: Theme.Color.textMuted, note: note, isOn: isOn)
             )
+        case .tick(let title, let icon, let note, let isOn, _):
+            self = .tick(TickLook(title: title, icon: icon, note: note, isOn: isOn))
         case .check(let title, let icon, let indent, let state, let isOpen, _, _):
             self = .check(CheckLook(title: title, icon: icon, indent: indent, state: state, isOpen: isOpen))
         }
@@ -503,6 +520,10 @@ private final class PopoverRowPainter {
                 items.append(.row(id, height: FilterMetrics.optionRow, label: look.title))
                 indexByID[id] = index
                 if look.isOn, selectedID == nil { selectedID = id }
+            case .tick(let look):
+                let id = "\(index):\(look.title)"
+                items.append(.row(id, height: FilterMetrics.optionRow, label: look.title))
+                indexByID[id] = index
             case .check(let look):
                 let id = "\(index):\(look.title)"
                 items.append(.row(id, height: FilterMetrics.checkRow, label: look.title))
@@ -523,6 +544,8 @@ private final class PopoverRowPainter {
         switch lines[index] {
         case .option(let look):
             return look.note
+        case .tick(let look):
+            return [look.isOn ? "checked" : "not checked", look.note].compactMap(\.self).joined(separator: ", ")
         case .check(let look):
             let checked =
                 switch look.state {
@@ -555,9 +578,32 @@ private final class PopoverRowPainter {
                 NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
             }
             drawOption(look, in: rect, view: view)
+        case .tick(let look):
+            drawTick(look, in: rect, view: view)
         case .check(let look):
             drawCheck(look, in: rect, view: view)
         }
+    }
+
+    private func drawTick(_ look: PopoverLine.TickLook, in rect: NSRect, view: NSView) {
+        typealias Dims = FilterMetrics
+        var x = rect.minX + DesignTokens.Space.s8
+        GitTickBox.draw(look.isOn ? .all : .none, in: Self.square(GitMetrics.tickBox, x: x, in: rect))
+        x += GitMetrics.tickBox + DesignTokens.Space.s8
+        if let icon = look.icon {
+            GitIconView.draw(icon, color: Theme.Color.textMuted, in: Self.square(Dims.icon, x: x, in: rect))
+        }
+        x += Dims.icon + DesignTokens.Space.s8
+        let right = rect.maxX - DesignTokens.Space.s8
+        var noteWidth: CGFloat = 0
+        if let text = look.note, !text.isEmpty {
+            note.set(text, color: Theme.Color.textMuted)
+            noteWidth = note.fittingWidth
+            note.draw(x: right - noteWidth, top: rect.minY, height: rect.height, width: noteWidth, in: view)
+        }
+        title.set(look.title, color: Theme.Color.textPrimary)
+        let titleWidth = max(0, right - noteWidth - DesignTokens.Space.s8 - x)
+        title.draw(x: x, top: rect.minY, height: rect.height, width: titleWidth, in: view)
     }
 
     private func drawOption(_ look: PopoverLine.OptionLook, in rect: NSRect, view: NSView) {

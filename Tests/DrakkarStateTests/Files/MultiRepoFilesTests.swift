@@ -1,0 +1,109 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+import Testing
+
+@testable import DrakkarState
+
+/// Files of a folder of several repositories on the real loader: git of each project and the disk of the root.
+@MainActor
+@Suite("Files of a folder of several repositories", .timeLimit(.minutes(1)))
+struct MultiRepoFilesTests {
+    /// A folder without git holding `api` and `web`, a file of its own and a change in `web`.
+    private func openRoot() async throws -> (disk: DiskWorkspaces, files: FilesStore) {
+        let disk = try await DiskWorkspaces(repositories: ["ivroshe/api", "ivroshe/web"])
+        let root = disk.repo("ivroshe")
+        try disk.write("README.md", "needle at the root\n", in: root)
+        try disk.write("shared.txt", "needle in web\n", in: disk.repo("ivroshe/web"))
+        try disk.write("new.txt", "new\n", in: disk.repo("ivroshe/api"))
+        let project = await disk.open(root)
+        let services = FilesServices(
+            files: SystemProjectFiles(runner: disk.runner),
+            languageServers: { _ in NoLanguageServers() }
+        )
+        let files = FilesStore(project: project, services: services)
+        await files.refresh(project.main.path)
+        return (disk, files)
+    }
+
+    @Test("Each project is listed behind its folder with its git marks; the root's own file has none")
+    func listingAndMarks() async throws {
+        let (disk, files) = try await openRoot()
+        let listing = try #require(files.listings[files.copyPath])
+        #expect(listing.files == ["README.md", "api/new.txt", "api/shared.txt", "web/shared.txt"])
+        #expect(listing.marks["web/shared.txt"] == .modified)
+        #expect(listing.marks["api/new.txt"] == .untracked)
+        #expect(listing.marks["README.md"] == nil)
+        #expect(listing.projectHeads.keys.sorted() == ["api/", "web/"])
+        #expect(listing.head == nil)
+        #expect(files.isRepository)
+        #expect(files.isInRepository("web/shared.txt", in: files.copyPath))
+        #expect(!files.isInRepository("README.md", in: files.copyPath))
+        withExtendedLifetime(disk) {}
+    }
+
+    @Test("A file of a project is compared with its project's commit")
+    func changeBaseOfProject() async throws {
+        let (disk, files) = try await openRoot()
+        let document = files.open("web/shared.txt", in: files.copyPath)
+        #expect(await eventually { document.changes?.additions == 1 && document.changes?.deletions == 1 })
+        let readme = files.open("README.md", in: files.copyPath)
+        try? await Task.sleep(for: .milliseconds(100))
+        #expect(readme.changes == nil)
+        withExtendedLifetime(disk) {}
+    }
+
+    @Test("Find in files searches each project with its index and the root's files without one")
+    func searchAcrossProjects() async throws {
+        let (disk, files) = try await openRoot()
+        let lines = try await files.searchProjects(
+            TextSearchRequest(pattern: "needle"),
+            in: files.copyPath,
+            limit: 100
+        )
+        #expect(lines.map(\.path) == ["README.md", "web/shared.txt"])
+        let inWeb = try await files.searchProjects(
+            TextSearchRequest(pattern: "needle", folder: "web"),
+            in: files.copyPath,
+            limit: 100
+        )
+        #expect(inWeb.map(\.path) == ["web/shared.txt"])
+        withExtendedLifetime(disk) {}
+    }
+
+    @Test("A root that is a repository itself is one of the projects: its files without a prefix, the other's behind")
+    func repositoryRoot() async throws {
+        let disk = try await DiskWorkspaces(repositories: ["shop", "shop/vendor"])
+        let root = disk.repo("shop")
+        try disk.write(".gitignore", "vendor/\n", in: root)
+        try await disk.commitAll("Ignore vendor", in: root)
+        try disk.write("shared.txt", "changed\n", in: disk.repo("shop/vendor"))
+        let project = await disk.open(root)
+        let services = FilesServices(
+            files: SystemProjectFiles(runner: disk.runner),
+            languageServers: { _ in NoLanguageServers() }
+        )
+        let files = FilesStore(project: project, services: services)
+        await files.refresh(project.main.path)
+        let listing = try #require(files.listings[files.copyPath])
+        #expect(listing.files == [".gitignore", "shared.txt", "vendor/shared.txt"])
+        #expect(!listing.ignored.contains("vendor/"))
+        #expect(listing.marks == ["vendor/shared.txt": .modified])
+        #expect(listing.head != nil)
+        #expect(listing.projectHeads.keys.sorted() == ["vendor/"])
+        withExtendedLifetime(disk) {}
+    }
+
+    @Test("A request of a folder goes to the project that holds it, made the project's own")
+    func requestsOfProjects() {
+        let all = TextSearchRequest(pattern: "x")
+        #expect(FilesStore.request(all, inside: "web/")?.folder == nil)
+        #expect(FilesStore.rootRequest(all, nested: ["api/", "web/"])?.leftOut == ["api", "web"])
+        let deep = TextSearchRequest(pattern: "x", folder: "web/src")
+        #expect(FilesStore.request(deep, inside: "web/")?.folder == "src")
+        #expect(FilesStore.request(deep, inside: "api/") == nil)
+        #expect(FilesStore.rootRequest(deep, nested: ["api/", "web/"]) == nil)
+        let whole = TextSearchRequest(pattern: "x", folder: "web")
+        #expect(FilesStore.request(whole, inside: "web/")?.folder == nil)
+    }
+}

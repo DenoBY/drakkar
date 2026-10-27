@@ -431,7 +431,7 @@ package final class FilesSidebarView: FlippedView {
         let copy = store.copyPath
         let open: () -> Void = { [weak store] in store?.open(row.path, in: copy) }
         var entries: [MenuEntry] = [.item(MenuItem("Open", icon: .file, action: open))]
-        if store.isRepository, let project = store.project {
+        if store.isInRepository(row.path, in: copy), let project = store.project {
             let review: () -> Void = { [weak self] in self?.actions.review(project, copy, file: row.path) }
             entries.append(.item(MenuItem("Open in Review", icon: .review, action: review)))
         }

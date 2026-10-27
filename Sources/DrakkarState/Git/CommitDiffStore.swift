@@ -44,12 +44,11 @@ package final class CommitDiffStore {
         files.firstIndex { $0.path == path }
     }
 
-    /// Shows `path` of `commit`.
+    /// Shows `path` of `commit`, a path in the commit's repository: its project's in a folder of several.
     package func open(_ commit: Commit, path: String) async {
         generation += 1
         let current = generation
-        guard let project else { return }
-        let root = project.project.root
+        guard let project, let root = project.repositoryFolder(of: commit.project) else { return }
         let git = project.services.git
         self.commit = commit
         if filesHash != commit.hash {

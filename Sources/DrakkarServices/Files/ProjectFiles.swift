@@ -49,6 +49,9 @@ package struct TextSearchRequest: Sendable, Hashable {
     package var mask: String?
     /// Also searches files git ignores, and tool folders such as `node_modules` outside a repository.
     package var includesIgnored: Bool
+    /// Folders relative to the copy's root the search leaves out: the repositories of a folder of several,
+    /// which are searched one by one.
+    package var leftOut: [String]
 
     package init(
         pattern: String,
@@ -57,7 +60,8 @@ package struct TextSearchRequest: Sendable, Hashable {
         isRegex: Bool = false,
         folder: String? = nil,
         mask: String? = nil,
-        includesIgnored: Bool = false
+        includesIgnored: Bool = false,
+        leftOut: [String] = []
     ) {
         self.pattern = pattern
         self.matchCase = matchCase
@@ -66,6 +70,7 @@ package struct TextSearchRequest: Sendable, Hashable {
         self.folder = folder
         self.mask = mask
         self.includesIgnored = includesIgnored
+        self.leftOut = leftOut
     }
 }
 
@@ -101,6 +106,15 @@ package enum ProjectFilesError: Error, Sendable, Hashable {
 package protocol ProjectFiles: Sendable {
     /// Lists the files of a copy: from git in a repository, from the disk in a plain folder.
     func list(in root: URL, isRepository: Bool) async throws -> FileListing
+    /// Lists the files of a plain folder from the disk without some of its first-level folders: the
+    /// repositories of a folder of several, which git lists one by one.
+    ///
+    /// - Parameters:
+    ///   - root: The folder.
+    ///   - folders: Names of the first-level folders left out.
+    /// - Returns: The files, and the noise folders that stand for ignored ones.
+    /// - Throws: ``ProjectFilesError/failed(_:)`` when the folder cannot be read.
+    func list(in root: URL, leavingOut folders: Set<String>) async throws -> FileListing
     /// Reads the entries of one folder from disk for the Files tree, sorted, without `.git` and `.DS_Store`.
     ///
     /// - Throws: ``ProjectFilesError/failed(_:)`` when the folder cannot be read, such as without permission.
@@ -185,6 +199,11 @@ package struct SystemProjectFiles: ProjectFiles {
             FileManager.default.fileExists(atPath: root.appending(path: path).path(percentEncoded: false))
         }
         return FileListing(files: Array(Set(existing)).sorted(), ignored: GitParser.paths(ignored))
+    }
+
+    @concurrent
+    package func list(in root: URL, leavingOut folders: Set<String>) async throws -> FileListing {
+        try Self.walk(root, leavingOut: folders)
     }
 
     @concurrent
@@ -485,6 +504,7 @@ package struct SystemProjectFiles: ProjectFiles {
         }
         arguments += ["-e", request.pattern, "--"]
         arguments += Self.pathspecs(folder: request.folder, mask: request.mask)
+        arguments += request.leftOut.map { ":(exclude,top,literal)\($0)" }
         // A plain folder has no ignore rules: its tool folders stand in for them.
         if !isRepository, !request.includesIgnored { arguments += Self.noiseExclusions }
         var result = try await runGrep(arguments, in: root, limit: limit)
@@ -583,8 +603,9 @@ package struct SystemProjectFiles: ProjectFiles {
         text.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
     }
 
-    /// Lists a plain folder: noise folders such as `node_modules` stand for ignored ones and are not entered.
-    private static func walk(_ root: URL) throws -> FileListing {
+    /// Lists a plain folder: noise folders such as `node_modules` stand for ignored ones and are not entered,
+    /// nor are the first-level `folders` left out.
+    private static func walk(_ root: URL, leavingOut folders: Set<String> = []) throws -> FileListing {
         let manager = FileManager.default
         guard
             let enumerator = manager.enumerator(
@@ -604,7 +625,9 @@ package struct SystemProjectFiles: ProjectFiles {
                 continue
             }
             if isFolder {
-                if NoisePaths.isNoise(relative + "/") {
+                if folders.contains(relative) {
+                    enumerator.skipDescendants()
+                } else if NoisePaths.isNoise(relative + "/") {
                     ignored.append(relative + "/")
                     enumerator.skipDescendants()
                 }

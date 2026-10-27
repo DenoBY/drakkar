@@ -185,6 +185,8 @@ package struct Commit: Sendable, Hashable, Codable, Identifiable {
     package var date: Date
     package var subject: String
     package var refs: [Ref]
+    /// The project of a folder of several repositories the commit is from; `nil` in a single repository.
+    package var project: String?
 
     package init(
         hash: String,
@@ -193,7 +195,8 @@ package struct Commit: Sendable, Hashable, Codable, Identifiable {
         email: String,
         date: Date,
         subject: String,
-        refs: [Ref] = []
+        refs: [Ref] = [],
+        project: String? = nil
     ) {
         self.hash = hash
         self.parents = parents
@@ -202,6 +205,7 @@ package struct Commit: Sendable, Hashable, Codable, Identifiable {
         self.date = date
         self.subject = subject
         self.refs = refs
+        self.project = project
     }
 }
 

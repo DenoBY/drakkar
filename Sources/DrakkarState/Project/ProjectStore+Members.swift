@@ -19,6 +19,25 @@ extension ProjectStore {
         return .multiRepo(MultiRepoRoot(projects: projects, rootHasCommits: hasCommits))
     }
 
+    /// The repositories of a folder of several, each with the store that reads it, the root first.
+    ///
+    /// Empty for a single repository or a plain folder; a repository whose member is not made yet is left out.
+    package var rootRepositories: [RootRepository] {
+        let projects = repository.projects
+        guard !projects.isEmpty else { return [] }
+        let byFolder = Dictionary(members.map { (PathKey.normalized($0.project.root), $0) }) { first, _ in first }
+        return projects.compactMap { project in
+            if project.isRoot { return RootRepository(project: project, store: self) }
+            return byFolder[PathKey.normalized(project.path)].map { RootRepository(project: project, store: $0) }
+        }
+    }
+
+    /// The folder of the repository called `name` in a folder of several; the project's own folder for `nil`.
+    package func repositoryFolder(of name: String?) -> URL? {
+        guard let name else { return project.root }
+        return repository.projects.first { $0.name == name }?.path
+    }
+
     /// Makes a member store for each repository of `folders` that has none and closes the members of those
     /// gone.
     ///
@@ -124,5 +143,23 @@ extension ProjectStore {
         let shown = repository.projects.filter { !$0.isRoot }.map { PathKey.normalized($0.path) }
         guard nested.map(PathKey.normalized) != shown else { return }
         await refreshRepository()
+    }
+}
+
+/// One repository of a folder of several, with the store that reads its git.
+package struct RootRepository {
+    package var project: RootProject
+    /// The folder's own store for the root, a hidden member for the others.
+    package var store: ProjectStore
+
+    /// Where its paths start in the folder: `web/`, empty for the root itself.
+    package var prefix: String {
+        project.isRoot ? "" : project.name + "/"
+    }
+
+    /// Whether `path`, from the folder of several, is one of the projects' folders `prefixes` (`web/`) or
+    /// inside one.
+    nonisolated static func isInside(_ path: String, _ prefixes: [String]) -> Bool {
+        prefixes.contains { path.hasPrefix($0) || path == String($0.dropLast()) }
     }
 }
