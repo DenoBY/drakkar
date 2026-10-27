@@ -297,9 +297,9 @@ final class GitLogTable: NSView {
         for chip in layout.chips {
             drawChip(chip, row: rect, background: background)
         }
-        let author = GitFormat.text(commit.author, DesignTokens.Text.small.nsFont, meta)
+        let author = GitFormat.text(commit.author, Typography.row, meta)
         _ = drawText(author, in: authorX..<authorX + Dims.authorWidth, row: rect)
-        let date = GitFormat.text(GitFormat.date(commit.date), DesignTokens.Text.monoSmall.nsFont, meta)
+        let date = GitFormat.text(GitFormat.date(commit.date), Typography.rowDigits, meta)
         _ = drawText(date, in: dateX..<dateX + Dims.dateWidth, row: rect)
     }
 

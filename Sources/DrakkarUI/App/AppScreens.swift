@@ -216,7 +216,7 @@ package final class AppScreens {
         }
         credits.append(
             NSAttributedString(
-                string: "Terminals by libghostty. Fonts: Geist and JetBrains Mono, SIL Open Font License 1.1.",
+                string: "Terminals by libghostty. Font: JetBrains Mono, SIL Open Font License 1.1.",
                 attributes: [.font: small, .foregroundColor: color]
             )
         )

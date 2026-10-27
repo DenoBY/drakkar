@@ -375,7 +375,7 @@ struct SettingsPageView: View {
             SettingsGroup(title: "FONTS") {
                 SettingsRow(
                     .uiSize,
-                    hint: "Geist. Applies to the whole window after Drakkar restarts.",
+                    hint: "Applies to the whole window after Drakkar restarts.",
                     highlighted: lit(.uiSize)
                 ) {
                     SettingsStepper(value: settings.interfaceFontSize, range: SettingsMetrics.interfaceSizes) { size in
