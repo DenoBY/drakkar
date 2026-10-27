@@ -11,7 +11,7 @@ import SwiftUI
 /// to the project?" first when `.drakkar/` has scripts git does not track. Project → This Mac asks "Move
 /// settings back to this Mac?" over the card first. Edits `.drakkar/workspace.json` took over from keep
 /// the card open with Reload. While the card is open, ``ProjectStore/workspaceSettingsOpenCount`` counts
-/// it: an agent's save shows no notice then, and the card reads it again, with Waiting for Allow.
+/// it: an agent's save shows no notice then, and the card reads it again, with the box with Allow.
 @MainActor
 final class WorkspaceSettingsSheet {
     private let form: WorkspaceSettingsForm

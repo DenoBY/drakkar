@@ -12,8 +12,8 @@ import SwiftUI
 /// footers (`padding: 0 16px`) with 28-point bordered buttons (`padding: 0 10px`); the right side's
 /// head `padding: 14px 20px 10px`, a 74-point label column with `gap: 8px 12px`, `padding: 2px 20px
 /// 14px`; 32-point tabs (`padding: 0 12px`, `gap: 6px`, up to 240 wide, a 2-point accent line on
-/// the current one, a 30-point +); a 26-point script bar; the Allow box `margin: 0 20px 12px`,
-/// `padding: 9px 10px 9px 12px`; the Undo notice 400 wide, 16 from the right and 42 from the
+/// the current one, a 30-point +); a 26-point script bar; the Allow box `margin: 0 20px 12px`; the
+/// Undo notice 400 wide, 16 from the right and 42 from the
 /// bottom, above the footers.
 enum FlowsSettingsMetrics {
     static let headInsets = EdgeInsets(
@@ -104,14 +104,6 @@ enum FlowsSettingsMetrics {
         bottom: Scale.length(12),
         trailing: Scale.length(20)
     )
-    static let allowInsets = EdgeInsets(
-        top: Scale.length(9),
-        leading: Scale.length(12),
-        bottom: Scale.length(9),
-        trailing: Scale.length(10)
-    )
-    static let allowGap = Scale.length(3)
-    static let primaryPadding = Scale.length(14)
     static let noticeWidth = Scale.length(400)
     static let noticeInsets = EdgeInsets(
         top: Scale.length(10),

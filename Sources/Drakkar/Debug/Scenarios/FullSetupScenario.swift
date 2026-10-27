@@ -116,7 +116,11 @@ enum FullSetupScenario {
         try await s.step("Click Workspace settings…") {
             try s.user.press(try s.ui.menuItem("Workspace settings…", in: window))
         } expect: {
-            try WorkspaceSettingsScenario.requireSheet("Waiting for Allow", in: window, s: s)
+            try WorkspaceSettingsScenario.requireSheet(
+                "The agent changed the full setup. It runs only after you allow it:",
+                in: window,
+                s: s
+            )
             try WorkspaceSettingsScenario.requireSheet("Full setup", in: window, s: s)
         }
         try await s.step("Click Allow") {

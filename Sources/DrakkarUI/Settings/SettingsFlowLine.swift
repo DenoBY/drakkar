@@ -162,7 +162,7 @@ struct FlowPaneHead: View {
     }
 }
 
-/// The yellow box of something waiting for Allow: what changed, all it runs, when, and Allow.
+/// The yellow box of a flow item waiting for Allow: what changed, all it runs, when, and Allow.
 struct FlowAllowBox: View {
     var head: String
     var runs: String
@@ -171,41 +171,14 @@ struct FlowAllowBox: View {
     @Environment(\.settingsFonts) private var fonts
 
     var body: some View {
-        HStack(alignment: .top, spacing: DesignTokens.Space.s12) {
-            VStack(alignment: .leading, spacing: FlowsSettingsMetrics.allowGap) {
-                Text(head)
-                    .font(fonts.small)
-                    .foregroundStyle(Theme.Color.statusWaiting.color)
-                    // Wraps above the editor too, which takes all the height it is given.
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(runs)
-                    .font(fonts.mono)
-                    .foregroundStyle(Theme.Color.textPrimary.color)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled)
-                if let when {
-                    Text(when)
-                        .font(fonts.font(DesignTokens.Text.caption, size: FlowsSettingsMetrics.captionSize))
-                        .foregroundStyle(Theme.Color.textMuted.color)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            Button(action: allow) {
-                Text("Allow")
-                    .font(fonts.field)
-                    .fontWeight(.semibold)
-                    .foregroundStyle(Theme.Color.backdrop.color)
-                    .padding(.horizontal, FlowsSettingsMetrics.primaryPadding)
-                    .frame(height: DesignTokens.Size.control)
-                    .background(RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).fill(Theme.Color.accent.color))
-                    .contentShape(Rectangle())
-            }
-            .settingsButtonStyle()
-            .accessibilityLabel("Allow")
+        SettingsAllowBox(head: head, allow: allow) {
+            Text(runs)
+                .font(fonts.mono)
+                .foregroundStyle(Theme.Color.textPrimary.color)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+            if let when { AllowBoxCaption(text: when) }
         }
-        .padding(FlowsSettingsMetrics.allowInsets)
-        .background(RoundedRectangle(cornerRadius: DesignTokens.Radius.md).fill(Theme.Color.promptFill.color))
-        .overlay(RoundedRectangle(cornerRadius: DesignTokens.Radius.md).strokeBorder(Theme.Color.promptBorder.color))
         .padding(FlowsSettingsMetrics.allowMargins)
     }
 }

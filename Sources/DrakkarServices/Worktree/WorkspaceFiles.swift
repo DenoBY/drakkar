@@ -95,6 +95,26 @@ package enum WorkspaceFiles {
         }
     }
 
+    /// Adds `/<path>` to `info/exclude` unless that line is there: git then ignores the file or folder at
+    /// `path` of the root in every worktree of the repository, and nothing is committed.
+    ///
+    /// No `/` at the end, so the line also hides a link of that name. Same safety as
+    /// ``setExcluded(_:excludeFile:)``.
+    ///
+    /// - Parameters:
+    ///   - path: A path relative to the repository root, such as `CLAUDE.local.md`.
+    ///   - excludeFile: The repository's `info/exclude`, which may not exist.
+    /// - Throws: `WorkspaceFilesError.readFailed` or `writeFailed`.
+    @concurrent
+    package static func excludePath(_ path: String, excludeFile: URL) async throws {
+        let line = "/" + path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        try await edit(excludeFile, line: line, present: true) { existing in
+            var pattern = Substring(existing)
+            while pattern.last == " " { pattern.removeLast() }
+            return pattern == line
+        }
+    }
+
     /// The line of `info/exclude` that keeps the `.drakkar.kept*` folders a teardown moves aside out of git.
     static let setAsideExcludeLine = "/\(DrakkarFolder.keptName)*/"
 

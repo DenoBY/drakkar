@@ -175,6 +175,8 @@ extension View {
 /// The box look of fields: terminal surface, control border, 6-point corners.
 struct SettingsFieldBackground: ViewModifier {
     var highlighted = false
+    /// `prompt-border` around a field whose text waits for Allow.
+    var waits = false
 
     func body(content: Content) -> some View {
         content
@@ -184,7 +186,7 @@ struct SettingsFieldBackground: ViewModifier {
             )
             .overlay(
                 RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
-                    .strokeBorder(Theme.Color.borderControl.color, lineWidth: 1)
+                    .strokeBorder((waits ? Theme.Color.promptBorder : Theme.Color.borderControl).color, lineWidth: 1)
             )
     }
 }

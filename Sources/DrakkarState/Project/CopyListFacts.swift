@@ -26,10 +26,19 @@ package struct CopyListFacts: Sendable, Hashable {
     package var syncable: Set<String>
     /// Every preset, in the agents' order.
     package var presets: [PresetFacts]
+    /// The normalized paths of the presets and lines asked about that the main checkout has and git
+    /// neither tracks nor ignores: synced, new workspaces do not get them.
+    package var visibleToGit: Set<String>
 
-    package init(syncable: Set<String> = [], presets: [PresetFacts] = []) {
+    package init(syncable: Set<String> = [], presets: [PresetFacts] = [], visibleToGit: Set<String> = []) {
         self.syncable = syncable
         self.presets = presets
+        self.visibleToGit = visibleToGit
+    }
+
+    /// True when the main checkout has `path` and git neither tracks nor ignores it.
+    package func isVisibleToGit(_ path: String) -> Bool {
+        visibleToGit.contains(WorkspaceCopyList.normalizedPath(path))
     }
 
     /// True when the line `path` may be synced; a line not asked about may not.
@@ -43,10 +52,14 @@ package struct CopyListFacts: Sendable, Hashable {
         return presets.first { $0.preset.path == normalized }
     }
 
-    /// The presets the project has out of git synced without a line: the list shows them as synced lines.
+    /// The presets synced without a line that the project has untracked: the list shows them as synced
+    /// lines, those git does not ignore with a warning.
     package func shownPresets(of list: WorkspaceCopyList) -> [SyncPreset] {
         let implicit = Set(list.implicitPresets.map(\.path))
-        return presets.filter { $0.isAvailable && implicit.contains($0.preset.path) }.map(\.preset)
+        return presets.filter {
+            ($0.isAvailable || visibleToGit.contains($0.preset.path)) && implicit.contains($0.preset.path)
+        }
+        .map(\.preset)
     }
 
     /// The presets Add file or folder suggests: the project has them out of git, and they are not in the

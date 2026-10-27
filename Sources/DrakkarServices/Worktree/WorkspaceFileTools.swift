@@ -59,6 +59,22 @@ package protocol WorkspaceFileTools: Sendable {
     /// Only such a path may be synced. When git cannot tell what it ignores, none is.
     func ignoredPaths(_ paths: [String], in project: URL) async -> Set<String>
 
+    /// Returns those of `paths`, relative to the project, that its main checkout has and git neither
+    /// tracks nor ignores: a synced one is then not given to new workspaces, and an agent may commit it.
+    ///
+    /// A folder with any tracked file counts as tracked. When git cannot tell, none is.
+    func visibleToGit(_ paths: [String], in project: URL) async -> Set<String>
+
+    /// Adds `/<path>` to the repository's `info/exclude`, shared by all its worktrees, unless it is there;
+    /// nothing is committed.
+    ///
+    /// - Parameters:
+    ///   - path: A path relative to the root, such as `CLAUDE.local.md`.
+    ///   - checkout: The main checkout or any worktree of the repository.
+    /// - Throws: `GitError` when git has no folder for `checkout`, `WorkspaceFilesError` when the file
+    ///   cannot be read or written.
+    func ignoreOnThisMac(_ path: String, in checkout: URL) async throws
+
     /// Returns the usual heavy untracked folders and files (`vendor`, `node_modules`, `.env`, `.venv`)
     /// the project has, git ignores and `copy` does not name, with their sizes when counted in time.
     ///
@@ -117,6 +133,27 @@ package struct LocalWorkspaceFileTools: WorkspaceFileTools {
         }
     }
 
+    @concurrent
+    package func visibleToGit(_ paths: [String], in project: URL) async -> Set<String> {
+        let present = Set(paths.filter { !$0.isEmpty && Self.exists($0, in: project) })
+        guard !present.isEmpty else { return [] }
+        do {
+            let ignored = try await copier.ignored(present.sorted(), in: project)
+            let candidates = present.subtracting(ignored).sorted()
+            guard !candidates.isEmpty else { return [] }
+            let tracked = try await trackedFiles(in: candidates, of: project)
+            return Set(candidates.filter { path in !tracked.contains { $0 == path || $0.hasPrefix(path + "/") } })
+        } catch {
+            Self.log.error("Cannot tell what git sees: \(String(describing: error), privacy: .private)")
+            return []
+        }
+    }
+
+    package func ignoreOnThisMac(_ path: String, in checkout: URL) async throws {
+        let exclude = try await git.gitPath("info/exclude", in: checkout)
+        try await WorkspaceFiles.excludePath(path, excludeFile: exclude)
+    }
+
     package func notCopied(in project: URL, copy: [String]) async -> [NotCopiedEntry] {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: project.path(percentEncoded: false))) ?? []
         let found = Self.candidates.flatMap { candidate in names.filter { $0.lowercased() == candidate } }
@@ -146,7 +183,7 @@ package struct LocalWorkspaceFileTools: WorkspaceFileTools {
         // An empty folder hides nothing from git, whatever its index says.
         guard result.hasFiles else { return result }
         do {
-            let tracked = try await trackedFiles(in: DrakkarFolder.name, of: project)
+            let tracked = try await trackedFiles(in: [DrakkarFolder.name], of: project)
             result.isTracked = !tracked.isEmpty
             result.isConfigTracked = tracked.contains(WorkspaceConfig.relativePath)
         } catch {
@@ -156,12 +193,12 @@ package struct LocalWorkspaceFileTools: WorkspaceFileTools {
         return result
     }
 
-    /// The files under `folder` git tracks (in the index), by path from the root.
-    private func trackedFiles(in folder: String, of project: URL) async throws -> [String] {
+    /// The files at or under `paths` git tracks (in the index), by path from the root.
+    private func trackedFiles(in paths: [String], of project: URL) async throws -> [String] {
         let result = try await runner.run(
             ProcessRequest(
                 executable: "git",
-                arguments: GitOptions.config + ["ls-files", "-z", "--", ":(literal)\(folder)"],
+                arguments: GitOptions.config + ["ls-files", "-z", "--"] + paths.map { ":(literal)\($0)" },
                 currentDirectory: project,
                 environment: ["GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0"],
                 timeout: .seconds(30)

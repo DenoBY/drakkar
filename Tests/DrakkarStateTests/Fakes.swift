@@ -749,6 +749,10 @@ struct FakeWorkspaceFiles: WorkspaceFileTools {
 
     func ignoredPaths(_ paths: [String], in project: URL) async -> Set<String> { [] }
 
+    func visibleToGit(_ paths: [String], in project: URL) async -> Set<String> { [] }
+
+    func ignoreOnThisMac(_ path: String, in checkout: URL) async throws {}
+
     func notCopied(in project: URL, copy: [String]) async -> [NotCopiedEntry] { entries }
 
     func drakkarFolder(in project: URL) async -> DrakkarFolderFiles { DrakkarFolderFiles() }

@@ -26,6 +26,7 @@ enum WorkspaceSettingsScenario {
         block: .mcp,
         covers: ScenarioPaths(
             "Sources/DrakkarUI/WorkspaceSettings/",
+            "Sources/DrakkarUI/Settings/SettingsAllowBox.swift",
             "Sources/DrakkarUI/Window/WorkspaceSetupNoticeStack.swift",
             "Sources/DrakkarUI/Components/PopupMenu.swift",
             "Sources/DrakkarUI/Components/NoticeView.swift",
@@ -47,7 +48,7 @@ enum WorkspaceSettingsScenario {
         summary:
             "⌘N asks Set up workspaces for shop? with Not copied yet: vendor; Set up… and Done make the workspace "
             + "with vendor/; Project writes .drakkar/workspace.json, This Mac › Move deletes it; claude's "
-            + "save_workspace_settings shows a notice, Show has Waiting for Allow, Allow makes it the setup; "
+            + "save_workspace_settings shows a notice, Show has the box with Allow, Allow makes it the setup; "
             + "claude reads workspace_settings and reruns it with run_workspace_setup; "
             + ".drakkar/serve.sh is a grey scripts row kept out of git, Project asks Move settings to the project?, "
             + "This Mac keeps it out again; CLAUDE.md and .claude/ git ignores show sync with claude, docs/ "
@@ -196,8 +197,11 @@ enum WorkspaceSettingsScenario {
         }
     }
 
+    /// The head of the box over a setup the agent saved.
+    private static let agentChangedSetup = "The agent changed the setup. It runs only after you allow it:"
+
     /// claude saves a setup with `save_workspace_settings` while the sheet is closed: a notice with Show
-    /// and Undo; Show opens the sheet with Waiting for Allow over Setup; Allow makes it the setup.
+    /// and Undo; Show opens the sheet with the box with Allow over Setup; Allow makes it the setup.
     private static func allowAgentSetup(
         project: ProjectStore,
         workspace: WorkspaceModel,
@@ -228,7 +232,7 @@ enum WorkspaceSettingsScenario {
         try await s.step("Click Show") {
             try s.user.press(try s.ui.button("Show", in: window))
         } expect: {
-            try requireSheet("Waiting for Allow", in: window, s: s)
+            try requireSheet(agentChangedSetup, in: window, s: s)
             let allow = try s.ui.accessibleButton("Allow", in: window)
             try s.check(allow.isEnabled, "Allow enabled", got: "disabled")
         }
@@ -237,7 +241,7 @@ enum WorkspaceSettingsScenario {
         try await s.step("Click Allow") {
             try s.user.press(try s.ui.accessibleButton("Allow", in: window))
         } expect: {
-            try s.check(!s.ui.showsText("Waiting for Allow", in: window), "the yellow line gone", got: "still there")
+            try s.check(!s.ui.showsText(agentChangedSetup, in: window), "the yellow box gone", got: "still there")
             let settings = project.workspaceSettings()
             try s.check(settings.pending == nil, "nothing waiting", got: "still waiting")
             try ScenarioCheckFailure.requireEqual(settings.setup, agentSetup, "the setup")

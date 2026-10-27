@@ -5,6 +5,7 @@ import DrakkarState
 import DrakkarTerminal
 import DrakkarUI
 import Foundation
+import Synchronization
 
 /// The project window on made-up projects, in the states listed below, for comparing screenshots.
 ///
@@ -20,8 +21,9 @@ import Foundation
 /// worktrees-open (the same, every group open), worktrees-many (thirty copies under docs-update, two of
 /// them with work; main holds one tab of claude and a shell, docs-update two tabs), worktrees-cleanup
 /// (the same with Clean up's confirmation open), wssettings, wssettings-oneline (a one-line setup), wssettings-repo, wssettings-agent (claude saved
-/// setup, teardown and the copy list with `save_workspace_settings` while the sheet was open: Waiting for
-/// Allow), wssettings-project (the settings in `.drakkar/workspace.json`), wssettings-moveback (the same
+/// setup, teardown and the copy list with `save_workspace_settings` while the sheet was open: the box
+/// with Allow), wssettings-visible (wssettings with a `CLAUDE.local.md` git neither tracks nor ignores:
+/// Ignore on this Mac), wssettings-project (the settings in `.drakkar/workspace.json`), wssettings-moveback (the same
 /// with This Mac pressed: Move settings back to this Mac?), setupquestion (⌘N in a project never set up
 /// with an ignored `vendor/`: Set up workspaces for drakkar?), notices-wssetup (claude's
 /// `create_workspaces` in that project, then its `save_workspace_settings`: both notices), runsetup,
@@ -67,7 +69,8 @@ final class WindowHarness {
             manyCopies: manyCopies,
             withSessions: state.hasPrefix("rowmenu"),
             realCommandLines: state == "closepane-live",
-            asksFirstWorkspaceSetup: state == "setupquestion"
+            asksFirstWorkspaceSetup: state == "setupquestion",
+            visibleToGit: state == "wssettings-visible" ? ["CLAUDE.local.md"] : []
         )
         store = AppStore(services: demo.services)
         if let width = environment["DRAKKAR_HARNESS_SIDEBAR"].flatMap(Double.init) { store.resizeSidebar(to: width) }
@@ -701,8 +704,11 @@ final class WindowHarness {
     /// True for the workspace settings and setup states that show `vendor/` and the agent file
     /// `CLAUDE.local.md`.
     private var showsAgentFileAndVendor: Bool {
-        ["wssettings-agent", "wssettings-project", "wssettings-moveback", "setupquestion", "notices-wssetup"]
-            .contains(state)
+        [
+            "wssettings-agent", "wssettings-visible", "wssettings-project", "wssettings-moveback", "setupquestion",
+            "notices-wssetup",
+        ]
+        .contains(state)
     }
 
     /// The demo project's `.drakkar/workspace.json` and the files its copy list finds.
@@ -761,7 +767,7 @@ final class WindowHarness {
         if await showWorkspaceSetup(drakkar) { return true }
         if await showFullSetup(drakkar) { return true }
         switch state {
-        case "wssettings", "wssettings-oneline", "wssettings-repo":
+        case "wssettings", "wssettings-oneline", "wssettings-repo", "wssettings-visible":
             if state != "wssettings-repo" {
                 let setup =
                     state == "wssettings-oneline"
@@ -1009,7 +1015,8 @@ private final class DemoServices: Sendable {
         manyCopies: Bool = false,
         withSessions: Bool,
         realCommandLines: Bool = false,
-        asksFirstWorkspaceSetup: Bool = false
+        asksFirstWorkspaceSetup: Bool = false,
+        visibleToGit: Set<String> = []
     ) {
         git = DemoGit(root: root)
         locator = DemoLocator(claude: claude)
@@ -1033,7 +1040,7 @@ private final class DemoServices: Sendable {
             occupancy: DemoOccupancy(),
             ownStatusLine: SandboxHomes(root: root).ownStatusLine,
             commandLines: realCommandLines ? SystemProcessCommandLines() : DemoCommandLines(),
-            workspaceFiles: DemoWorkspaceFiles(),
+            workspaceFiles: DemoWorkspaceFiles(visibleToGit: visibleToGit),
             asksFirstWorkspaceSetup: asksFirstWorkspaceSetup
         )
     }
@@ -1463,10 +1470,32 @@ private actor DemoHookServer: HookServer {
 }
 
 /// What the demo project's git would say about its files: the agent roots, `vendor/` and `docs/` on disk are
-/// ignored, and an ignored `vendor/` of 133 MB is not copied unless the copy list names it.
-private struct DemoWorkspaceFiles: WorkspaceFileTools {
+/// ignored, except the roots git sees until Ignore on this Mac, and an ignored `vendor/` of 133 MB is not
+/// copied unless the copy list names it.
+private final class DemoWorkspaceFiles: WorkspaceFileTools {
+    private let visible: Mutex<Set<String>>
+
+    init(visibleToGit: Set<String>) {
+        visible = Mutex(visibleToGit)
+    }
+
     func ignoredPaths(_ paths: [String], in project: URL) async -> Set<String> {
-        Set(paths.filter { (SyncPreset.named($0) != nil || Self.ignored.contains($0)) && Self.exists($0, in: project) })
+        let visible = visible.withLock { $0 }
+        return Set(
+            paths.filter {
+                (SyncPreset.named($0) != nil || Self.ignored.contains($0)) && !visible.contains($0)
+                    && Self.exists($0, in: project)
+            }
+        )
+    }
+
+    func visibleToGit(_ paths: [String], in project: URL) async -> Set<String> {
+        let visible = visible.withLock { $0 }
+        return Set(paths.filter { visible.contains($0) && Self.exists($0, in: project) })
+    }
+
+    func ignoreOnThisMac(_ path: String, in checkout: URL) async throws {
+        _ = visible.withLock { $0.remove(path) }
     }
 
     /// Ignored besides the agent roots; `notes` is not.

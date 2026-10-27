@@ -253,20 +253,19 @@ extension ProjectStore {
         return true
     }
 
-    /// Reads which of `paths`, lines of the copy list, may be synced, and which presets the main checkout
-    /// has and git ignores, for the copy list of Workspace settings.
+    /// Reads which of `paths`, lines of the copy list, may be synced, which presets the main checkout
+    /// has and git ignores, and which of both git sees, for the copy list of Workspace settings.
     ///
     /// - Parameter paths: Lines of the copy list, as the list keeps them.
-    /// - Returns: The facts; when git cannot tell what it ignores, no line may be synced and no preset is
-    ///   ignored.
+    /// - Returns: The facts; when git cannot tell what it ignores, no line may be synced, no preset is
+    ///   ignored and none is visible to git.
     package func copyListFacts(for paths: [String]) async -> CopyListFacts {
         let root = project.root
         let lines = paths.filter(WorkspaceCopyList.namesOnePath)
         let presets = SyncPreset.all.map(\.path)
-        let ignored = await services.workspaceFiles.ignoredPaths(
-            lines.map(WorkspaceCopyList.normalizedPath) + presets,
-            in: root
-        )
+        let asked = lines.map(WorkspaceCopyList.normalizedPath) + presets
+        let ignored = await services.workspaceFiles.ignoredPaths(asked, in: root)
+        let visible = await services.workspaceFiles.visibleToGit(asked, in: root)
         let found = await WorkspaceFiles.preview(presets, in: root)
         return CopyListFacts(
             syncable: Set(lines.filter { ignored.contains(WorkspaceCopyList.normalizedPath($0)) }),
@@ -276,8 +275,28 @@ extension ProjectStore {
                     exists: found[preset.path].map { $0 != .notFound } ?? false,
                     isIgnored: ignored.contains(preset.path)
                 )
-            }
+            },
+            visibleToGit: visible
         )
+    }
+
+    /// Ignore on this Mac: adds `/<path>` to the repository's `info/exclude`, so git ignores the synced
+    /// root and new workspaces get it; nothing is committed and `.gitignore` stays as it is.
+    ///
+    /// Drakkar writes such a line only here, when the user asks: the file is shared by every worktree,
+    /// so the line hides the path in the main checkout too.
+    ///
+    /// - Parameter path: A synced root of the copy list, such as `CLAUDE.local.md`.
+    /// - Returns: False, with a notice, when the file could not be written.
+    @discardableResult
+    package func ignoreOnThisMac(_ path: String) async -> Bool {
+        do {
+            try await services.workspaceFiles.ignoreOnThisMac(WorkspaceCopyList.normalizedPath(path), in: project.root)
+            return true
+        } catch {
+            notice = .failure(title: "Not ignored", detail: Self.fileMessage(of: error))
+            return false
+        }
     }
 
     /// What each copy pattern finds in the main checkout, for the list of Workspace settings.

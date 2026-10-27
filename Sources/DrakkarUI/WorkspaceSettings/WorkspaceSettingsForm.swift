@@ -25,6 +25,9 @@ struct WorkspaceCopyRow: Identifiable, Hashable {
     var meta = ""
     /// True when the line may be synced: one path git ignores.
     var canSync = false
+    /// True for a synced line the main checkout has and git neither tracks nor ignores: new workspaces do
+    /// not get it, and the row offers Ignore on this Mac.
+    var isVisibleToGit = false
 
     var id: String { "\(kind.rawValue):\(pattern)" }
 
@@ -33,6 +36,15 @@ struct WorkspaceCopyRow: Identifiable, Hashable {
 
     /// The place key of `pattern`, as ``orderKey`` compares it.
     static func key(_ pattern: String) -> String { WorkspaceCopyList.normalizedPath(pattern) }
+}
+
+/// A command in the box over the commands waiting for Allow.
+struct AllowCommand: Hashable {
+    var command: PendingWorkspaceCommands.Command
+    /// `Setup`, `Full setup` or `Teardown`.
+    var label: String
+    /// The command as it runs; `nil` when it clears the user's.
+    var text: String?
 }
 
 /// What the Workspace settings sheet edits: the project's setup, full setup, teardown and copy list.
@@ -258,6 +270,16 @@ final class WorkspaceSettingsForm {
         order?.removeAll { $0 == row.orderKey }
     }
 
+    /// Ignore on this Mac: adds a synced line git sees to the repository's `info/exclude`; the row turns
+    /// plain once the facts are read again.
+    func ignoreOnThisMac(_ row: WorkspaceCopyRow) {
+        guard let project, row.isVisibleToGit else { return }
+        Task {
+            guard await project.ignoreOnThisMac(row.pattern) else { return }
+            await refreshFacts()
+        }
+    }
+
     /// Adds a preset Add file or folder suggested as a synced line, at the end.
     func addSuggestion(_ row: WorkspaceCopyRow) {
         guard canEditCopy else { return }
@@ -399,6 +421,56 @@ final class WorkspaceSettingsForm {
         }
         if folder.isConfigTracked { lines.append("The deleted file shows in Review as a change to commit.") }
         return lines
+    }
+
+    // MARK: - Allow
+
+    /// The commands that wait for Allow in the order of their fields, each with its label and its text;
+    /// `nil` text for one that clears the user's.
+    static func allowCommands(_ pending: WorkspaceCommandsAwaitingAllow) -> [AllowCommand] {
+        fieldOrder.filter(pending.waiting.contains).map { command in
+            let text = command.pick(
+                setup: pending.commands.setup,
+                teardown: pending.commands.teardown,
+                fullSetup: pending.commands.fullSetup
+            )
+            return AllowCommand(
+                command: command,
+                label: label(of: command),
+                text: text.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
+            )
+        }
+    }
+
+    /// The head of the box over the commands that wait for Allow: `The agent changed the setup and
+    /// teardown. They run only after you allow them:`, or where they moved from.
+    static func allowHead(_ pending: WorkspaceCommandsAwaitingAllow) -> String {
+        let names = fieldOrder.filter(pending.waiting.contains).map { label(of: $0).lowercased() }
+        let listed =
+            names.count > 1 ? names.dropLast().joined(separator: ", ") + " and " + (names.last ?? "") : names.joined()
+        let runs = names.count > 1 ? "They run only after you allow them:" : "It runs only after you allow it:"
+        switch pending.by {
+        case .agent: return "The agent changed the \(listed). \(runs)"
+        case .projectFile: return "The \(listed) moved from \(WorkspaceConfig.relativePath). \(runs)"
+        }
+    }
+
+    /// Under the commands in the box while one is edited: Allow is off.
+    static let editedCommandsNote = "You edited the commands: Done saves yours"
+
+    /// What a command that clears the user's shows in the box.
+    static let clearedCommandText = "removed"
+
+    /// The field the box stands above: the first of the commands that wait.
+    static func allowBoxField(_ pending: WorkspaceCommandsAwaitingAllow) -> PendingWorkspaceCommands.Command? {
+        fieldOrder.first(where: pending.waiting.contains)
+    }
+
+    /// Setup, full setup and teardown, as the card shows them top to bottom.
+    private static let fieldOrder: [PendingWorkspaceCommands.Command] = [.setup, .fullSetup, .teardown]
+
+    private static func label(of command: PendingWorkspaceCommands.Command) -> String {
+        command.pick(setup: "Setup", teardown: "Teardown", fullSetup: "Full setup")
     }
 
     /// Allow: approves the setup and teardown waiting for it, exactly as the card shows them.

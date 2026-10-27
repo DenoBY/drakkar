@@ -38,6 +38,13 @@ enum WorkspaceSettingsMetrics {
         trailing: Scale.length(8)
     )
     static let copyClose: CGFloat = 11
+    /// The warning under a synced line git sees: `padding: 0 8px 7px 10px`, a 13-point icon, Ignore on
+    /// this Mac 22 tall with `padding: 0 9px`.
+    static let visibleBottom = Scale.length(7)
+    static let visibleIcon: CGFloat = 13
+    static let visibleCaptionSize = Scale.font(11.5)
+    static let ignoreHeight = Scale.length(22)
+    static let ignorePadding = Scale.length(9)
     /// `copy | sync` of a copy line: segments 18 tall, `padding: 0 7px`.
     static let modeHeight = Scale.length(18)
     static let modePadding = Scale.length(7)
@@ -113,24 +120,29 @@ struct WorkspaceSettingsView: View {
     private var content: some View {
         VStack(alignment: .leading, spacing: WorkspaceSettingsMetrics.bodyInsets.top) {
             storedIn.zIndex(1)
-            if let pending = form.snapshot.pending, !form.isOverridden { pendingLine(pending) }
+            allowBox(over: .setup)
             VStack(alignment: .leading, spacing: DesignTokens.Space.s6) {
                 field(
                     "Setup",
                     note: "runs in each new workspace, not in agent copies",
-                    text: $form.setup
+                    text: $form.setup,
+                    waits: waits(.setup)
                 )
                 portsNote
             }
+            allowBox(over: .fullSetup)
             field(
                 "Full setup",
-                note: "runs only when you or claude ask: real data, full stack",
-                text: $form.fullSetup
+                note: "runs only when you or the agent ask: real data, full stack",
+                text: $form.fullSetup,
+                waits: waits(.fullSetup)
             )
+            allowBox(over: .teardown)
             field(
                 "Teardown",
                 note: "runs when a deleted workspace is erased",
-                text: $form.teardown
+                text: $form.teardown,
+                waits: waits(.teardown)
             )
             if !form.failedTeardowns.isEmpty { failedTeardowns }
             copyList
@@ -250,31 +262,51 @@ struct WorkspaceSettingsView: View {
         )
     }
 
-    /// `Waiting for Allow` over Setup, `Moved from .drakkar/workspace.json · waiting for Allow` when
-    /// every command that waits moved from the file, while any command waits: one Allow for all of
-    /// them, as "Run this setup?" asks about all.
-    static func pendingText(_ pending: WorkspaceCommandsAwaitingAllow) -> String {
-        switch pending.by {
-        case .agent: "Waiting for Allow"
-        case .projectFile: "Moved from \(WorkspaceConfig.relativePath) · waiting for Allow"
-        }
+    /// The commands waiting for Allow, while the card shows them.
+    private var pending: WorkspaceCommandsAwaitingAllow? {
+        form.isOverridden ? nil : form.snapshot.pending
     }
 
-    private func pendingLine(_ pending: WorkspaceCommandsAwaitingAllow) -> some View {
-        // Edited commands become the user's own on Done; Allow would approve what is no longer shown.
-        let canAllow = !form.areCommandsEdited
-        return HStack(alignment: .firstTextBaseline, spacing: DesignTokens.Space.s10) {
-            Text(Self.pendingText(pending))
-                .foregroundStyle(Theme.Color.statusWaiting.color)
-                .fixedSize(horizontal: false, vertical: true)
-            Button(action: form.allowCommands) {
-                Text("Allow").foregroundStyle((canAllow ? Theme.Color.accentText : Theme.Color.textDisabled).color)
+    /// True when the field of `command` shows a command that waits for Allow.
+    private func waits(_ command: PendingWorkspaceCommands.Command) -> Bool {
+        pending?.waiting.contains(command) == true
+    }
+
+    /// The box with all the commands that wait for Allow, over the first field it is about.
+    ///
+    /// One Allow for all of them, as "Run this setup?" asks about all. Off while a command is edited: Done
+    /// makes the edited one the user's own, and Allow would approve what is no longer shown.
+    @ViewBuilder
+    private func allowBox(over command: PendingWorkspaceCommands.Command) -> some View {
+        if let pending, WorkspaceSettingsForm.allowBoxField(pending) == command {
+            let edited = form.areCommandsEdited
+            SettingsAllowBox(
+                head: WorkspaceSettingsForm.allowHead(pending),
+                canAllow: !edited,
+                allow: form.allowCommands
+            ) {
+                ForEach(WorkspaceSettingsForm.allowCommands(pending), id: \.command) { command in
+                    Text(command.label)
+                        .font(fonts.font(DesignTokens.Text.caption))
+                        .foregroundStyle(Theme.Color.textMuted.color)
+                        .padding(.top, DesignTokens.Space.s4)
+                    if let text = command.text {
+                        Text(text)
+                            .font(fonts.mono)
+                            .lineSpacing(WorkspaceSettingsMetrics.fieldLine - DesignTokens.Text.small.lineHeight)
+                            .foregroundStyle(Theme.Color.textPrimary.color)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .textSelection(.enabled)
+                    } else {
+                        AllowBoxCaption(text: WorkspaceSettingsForm.clearedCommandText)
+                    }
+                }
+                if edited {
+                    AllowBoxCaption(text: WorkspaceSettingsForm.editedCommandsNote)
+                        .padding(.top, DesignTokens.Space.s4)
+                }
             }
-            .settingsButtonStyle(enabled: canAllow)
-            .disabled(!canAllow)
-            Spacer(minLength: 0)
         }
-        .font(fonts.small)
     }
 
     // MARK: - Fields
@@ -289,7 +321,7 @@ struct WorkspaceSettingsView: View {
         .foregroundStyle(Theme.Color.textMuted.color)
     }
 
-    private func field(_ label: String, note: String, text: Binding<String>) -> some View {
+    private func field(_ label: String, note: String, text: Binding<String>, waits: Bool) -> some View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.s6) {
             header(label, note: note)
             Group {
@@ -311,7 +343,7 @@ struct WorkspaceSettingsView: View {
             .foregroundStyle(Theme.Color.textPrimary.color)
             .frame(minHeight: WorkspaceSettingsMetrics.fieldMinHeight, alignment: .topLeading)
             .fixedSize(horizontal: false, vertical: true)
-            .modifier(SettingsFieldBackground())
+            .modifier(SettingsFieldBackground(waits: waits))
         }
     }
 
@@ -480,7 +512,55 @@ struct WorkspaceSettingsView: View {
             .show(in: window, anchor: anchor.convert(anchor.bounds, to: nil), placement: .belowLeading)
     }
 
+    @ViewBuilder
     private func copyRow(_ row: WorkspaceCopyRow) -> some View {
+        if row.isVisibleToGit {
+            VStack(spacing: 0) {
+                copyLine(row)
+                visibleToGitLine(row)
+            }
+        } else {
+            copyLine(row)
+        }
+    }
+
+    /// `⚠ Visible to git: new workspaces don't get it` and Ignore on this Mac under a synced line.
+    private func visibleToGitLine(_ row: WorkspaceCopyRow) -> some View {
+        let font = fonts.font(DesignTokens.Text.caption, size: WorkspaceSettingsMetrics.visibleCaptionSize)
+        return HStack(spacing: DesignTokens.Space.s8) {
+            HStack(spacing: DesignTokens.Space.s6) {
+                SettingsIcon(data: Icon.warning.pathData)
+                    .icon(size: WorkspaceSettingsMetrics.visibleIcon, color: Theme.Color.statusWaiting.color)
+                Text(WorkspaceSettingsForm.visibleToGitWarning)
+                    .foregroundStyle(Theme.Color.statusWaiting.color)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Button {
+                form.ignoreOnThisMac(row)
+            } label: {
+                Text(WorkspaceSettingsForm.ignoreTitle)
+                    .foregroundStyle(Theme.Color.textPrimary.color)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .padding(.horizontal, WorkspaceSettingsMetrics.ignorePadding)
+                    .frame(height: WorkspaceSettingsMetrics.ignoreHeight)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
+                            .strokeBorder(Theme.Color.borderControl.color)
+                    )
+                    .contentShape(Rectangle())
+            }
+            .settingsButtonStyle()
+            .help(WorkspaceSettingsForm.ignoreHint)
+        }
+        .font(font)
+        .padding(.leading, WorkspaceSettingsMetrics.copyRowInsets.leading)
+        .padding(.trailing, WorkspaceSettingsMetrics.copyRowInsets.trailing)
+        .padding(.bottom, WorkspaceSettingsMetrics.visibleBottom)
+    }
+
+    private func copyLine(_ row: WorkspaceCopyRow) -> some View {
         HStack(spacing: DesignTokens.Space.s10) {
             Text(row.title)
                 .font(fonts.mono)
@@ -545,8 +625,9 @@ struct WorkspaceSettingsView: View {
             ForEach(CopyMode.allCases, id: \.self) { mode in
                 let isOn = row.mode == mode
                 let isEnabled = mode == .copy || row.canSync
+                // The mode a line has reads as chosen, even one git does not let it keep.
                 let color =
-                    isEnabled ? (isOn ? Theme.Color.textPrimary : Theme.Color.textMuted) : Theme.Color.textDisabled
+                    isOn ? Theme.Color.textPrimary : isEnabled ? Theme.Color.textMuted : Theme.Color.textDisabled
                 Button {
                     form.setMode(mode, of: row)
                 } label: {

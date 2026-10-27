@@ -58,6 +58,8 @@ package struct WorkspaceCommandsAwaitingAllow: Sendable, Hashable {
     /// The commands with the fingerprints of `.drakkar/`, the user's own beside those that wait: Allow
     /// approves them only while they are still exactly these.
     package var commands: WorkspaceCommands
+    /// The commands that wait; the others in ``commands`` are the user's own.
+    package var waiting: Set<PendingWorkspaceCommands.Command> = [.setup, .teardown]
 }
 
 /// A workspace waiting for the answer to "Run this setup?"; its agent starts after it.
@@ -152,10 +154,18 @@ extension ProjectStore {
                 Self.sameText(pending.command(.teardown, else: commands.teardown), commands.teardown),
                 Self.sameText(pending.command(.fullSetup, else: commands.fullSetup), commands.fullSetup)
             {
-                snapshot.pending = WorkspaceCommandsAwaitingAllow(by: pending.by, commands: commands)
+                snapshot.pending = WorkspaceCommandsAwaitingAllow(
+                    by: pending.by,
+                    commands: commands,
+                    waiting: pending.waiting
+                )
             }
         case .awaitingAllow(let commands, let author):
-            snapshot.pending = WorkspaceCommandsAwaitingAllow(by: author, commands: commands)
+            snapshot.pending = WorkspaceCommandsAwaitingAllow(
+                by: author,
+                commands: commands,
+                waiting: preferences.pendingCommands?.waiting ?? [.setup, .teardown]
+            )
         case .checked, .preferences:
             break
         }

@@ -134,6 +134,27 @@ struct WorkspaceSettingsCopyListTests {
         #expect(draft.rows == [Self.copied("notes/")])
     }
 
+    @Test("A synced root git neither tracks nor ignores shows with Ignore on this Mac; a copied one does not")
+    func visibleToGit() throws {
+        var facts = Self.presets
+        facts.presets[2] = PresetFacts(preset: facts.presets[2].preset, exists: true, isIgnored: false)
+        facts.visibleToGit = ["CLAUDE.local.md", "notes"]
+        let rows = Self.rows([Self.copied("Vendor/"), Self.synced("notes"), Self.copied("one*")], facts: facts)
+        #expect(rows.map(\.title) == ["CLAUDE.md", ".claude/", "CLAUDE.local.md", "notes/", "Vendor/", "one*"])
+        #expect(rows.map(\.isVisibleToGit) == [false, false, true, true, false, false])
+        #expect(rows[2].mode == .sync && !rows[2].canSync)
+        // Copied, the file comes to new workspaces anyway.
+        let copied = Self.rows([Self.copied("CLAUDE.local.md")], facts: facts)
+        #expect(copied.first { $0.title == "CLAUDE.local.md" }?.isVisibleToGit == false)
+        // Ignored once Ignore on this Mac wrote it to info/exclude: a plain synced line.
+        facts.presets[2].isIgnored = true
+        facts.visibleToGit = []
+        let ignored = try #require(Self.rows([], facts: facts).first { $0.title == "CLAUDE.local.md" })
+        #expect(!ignored.isVisibleToGit && ignored.canSync)
+        #expect(WorkspaceSettingsForm.visibleToGitWarning == "Visible to git: new workspaces don\u{2019}t get it")
+        #expect(WorkspaceSettingsForm.ignoreHint == "Adds it to .git/info/exclude on this Mac; nothing is committed")
+    }
+
     @Test("Switching a mode: a folder keeps its / when copied again; an implicit preset becomes a line")
     func switchMode() throws {
         var draft = Self.draft(copy: ["Vendor/"])

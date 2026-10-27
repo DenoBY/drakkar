@@ -38,6 +38,7 @@ enum FlowSetsScenario {
             "Sources/DrakkarUI/Settings/SettingsFlowEditor.swift",
             "Sources/DrakkarUI/Settings/SettingsFlowSets.swift",
             "Sources/DrakkarUI/Settings/SettingsFlowLine.swift",
+            "Sources/DrakkarUI/Settings/SettingsAllowBox.swift",
             "Sources/DrakkarUI/Settings/FlowsDialogs.swift",
             "Sources/DrakkarUI/Settings/SettingsPages.swift",
             "Sources/DrakkarUI/Settings/SettingsControls.swift",
