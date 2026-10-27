@@ -158,6 +158,7 @@ struct MarkdownHTMLTests {
         #expect(css.contains("font-size: 24px; line-height: 32px; font-weight: 600;"))
         #expect(css.contains(".sx-keyword { color: \(DesignTokens.Color.syntaxKeyword.hexString); }"))
         #expect(css.contains("rgba(255, 255, 255, 0.07)"))
+        #expect(css.contains("body { font-family: system-ui, -apple-system, sans-serif;"))
     }
 
     @Test("The preview's scroller is the app's: a 6-point knob, white at 27 %, 2 points off the edge")

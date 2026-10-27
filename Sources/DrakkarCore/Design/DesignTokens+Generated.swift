@@ -166,7 +166,7 @@ extension DesignTokens {
     }
 
     package enum Font {
-        package static let sans = "Geist"
+        package static let sans = "system-ui"
         package static let mono = "JetBrains Mono"
     }
 

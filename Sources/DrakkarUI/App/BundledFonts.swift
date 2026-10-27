@@ -2,7 +2,7 @@ import CoreText
 import Foundation
 import os
 
-/// The fonts that ship with Drakkar: Geist for the interface, JetBrains Mono for code and terminals.
+/// The fonts that ship with Drakkar: JetBrains Mono for code and terminals.
 package enum BundledFonts {
     private static let log = Logger(subsystem: "dev.drakkar", category: "app")
     private static let extensions: Set<String> = ["otf", "ttf"]
@@ -37,7 +37,7 @@ package enum BundledFonts {
         }
     }
 
-    /// The bytes of a bundled font file such as `Geist-Regular.otf`; `nil` for any other name.
+    /// The bytes of a bundled font file such as `JetBrainsMono-Regular.ttf`; `nil` for any other name.
     ///
     /// The Markdown preview's web view runs in its own process and does not see the fonts
     /// registered for this one, so it loads them by name.

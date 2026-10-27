@@ -24,8 +24,19 @@ extension RGBA {
 }
 
 extension TextStyle {
-    /// The font for this style; falls back to the system font when the family is not installed.
+    /// The font for this style: the system font for the interface family, otherwise the installed
+    /// family, falling back to the system font when it is not installed.
     package var nsFont: NSFont {
+        let systemWeight: NSFont.Weight =
+            switch weight {
+            case ..<450: .regular
+            case ..<550: .medium
+            default: .semibold
+            }
+        // `system-ui` names no family NSFontManager knows; the system font is asked for directly.
+        if family == DesignTokens.Font.sans {
+            return .systemFont(ofSize: size, weight: systemWeight)
+        }
         // NSFontManager weights run 0...15; 5 is regular, 6 medium, 8 semibold.
         let managerWeight =
             switch weight {
@@ -36,15 +47,9 @@ extension TextStyle {
         if let font = NSFontManager.shared.font(withFamily: family, traits: [], weight: managerWeight, size: size) {
             return font
         }
-        let fallbackWeight: NSFont.Weight =
-            switch weight {
-            case ..<450: .regular
-            case ..<550: .medium
-            default: .semibold
-            }
         return family == DesignTokens.Font.mono
-            ? .monospacedSystemFont(ofSize: size, weight: fallbackWeight)
-            : .systemFont(ofSize: size, weight: fallbackWeight)
+            ? .monospacedSystemFont(ofSize: size, weight: systemWeight)
+            : .systemFont(ofSize: size, weight: systemWeight)
     }
 
     /// The letter spacing in points, for `.kern` and SwiftUI's `tracking`.

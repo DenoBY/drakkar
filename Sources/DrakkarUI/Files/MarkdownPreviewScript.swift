@@ -33,9 +33,6 @@ enum MarkdownPreviewScript {
 
     /// The bundled fonts the stylesheet uses.
     static let fonts = [
-        Face(file: "Geist-Regular.otf", family: DesignTokens.Font.sans, weight: 400),
-        Face(file: "Geist-Medium.otf", family: DesignTokens.Font.sans, weight: 500),
-        Face(file: "Geist-SemiBold.otf", family: DesignTokens.Font.sans, weight: 600),
         Face(file: "JetBrainsMono-Regular.ttf", family: DesignTokens.Font.mono, weight: 400),
         Face(file: "JetBrainsMono-Italic.ttf", family: DesignTokens.Font.mono, weight: 400, italic: true),
         Face(file: "JetBrainsMono-Bold.ttf", family: DesignTokens.Font.mono, weight: 700),

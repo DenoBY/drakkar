@@ -102,7 +102,7 @@ enum SettingsKey: String, CaseIterable {
         case .theme:
             row(.appearance, "THEME", "Theme", words: ["Darcula", "colours", "colors", "dark", "light"])
         case .uiSize:
-            row(.appearance, "FONTS", "Interface font size", words: ["Geist", "text size", "zoom"])
+            row(.appearance, "FONTS", "Interface font size", words: ["text size", "zoom"])
         case .font:
             row(.appearance, "FONTS", "Terminal font", words: ["Monospaced fonts", "JetBrains Mono", "typeface"])
         case .termSize:

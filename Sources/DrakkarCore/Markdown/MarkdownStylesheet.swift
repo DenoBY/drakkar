@@ -80,7 +80,7 @@ package enum MarkdownStylesheet {
     package static var css: String {
         typealias Color = DesignTokens.Color
         typealias Text = DesignTokens.Text
-        let sans = "\"\(DesignTokens.Font.sans)\", system-ui, sans-serif"
+        let sans = "\(DesignTokens.Font.sans), -apple-system, sans-serif"
         let mono = "\"\(DesignTokens.Font.mono)\", ui-monospace, monospace"
         let divider = Color.borderDivider.css
         // The box stands where the bullet would, its gap to the text that of the bullet.

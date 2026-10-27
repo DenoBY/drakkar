@@ -107,6 +107,11 @@ package enum Typography {
     package static var row: NSFont { DesignTokens.Text.body.resized(to: Scale.font(12.5)) }
     /// Workspace names in rows of 12.5 pt, medium.
     package static var rowStrong: NSFont { DesignTokens.Text.bodyStrong.resized(to: Scale.font(12.5)) }
+    /// ``row`` with digits of one width, so dates and times stack in an even column.
+    package static var rowDigits: NSFont {
+        let font = row
+        return .monospacedDigitSystemFont(ofSize: font.pointSize, weight: .regular)
+    }
     /// Branch names and other mono text in chrome (12.5 pt); code itself keeps ``DesignTokens/Text/code``.
     package static var monoRow: NSFont { DesignTokens.Text.code.scaled(by: InterfaceScale.factor).nsFont }
     /// Primary buttons (12.5 pt, semibold).
