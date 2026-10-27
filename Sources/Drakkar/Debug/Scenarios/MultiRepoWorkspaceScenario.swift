@@ -244,8 +244,8 @@ enum MultiRepoWorkspaceScenario {
             let context = screen.components(separatedBy: FakeClaude.context).dropFirst().last ?? ""
             let group = try s.found(project.workspaceGroup(of: workspace), "the record of \(workspace.name)")
             try s.check(
-                context.hasPrefix("This is workspace \(group.name) of \(rootName), a folder of several git"),
-                "the context naming \(group.name) and \(rootName)",
+                context.hasPrefix("This is workspace \(workspace.name) of \(rootName), a folder of several git"),
+                "the context naming \(workspace.name) as the sidebar does, and \(rootName)",
                 got: s.tail(screen)
             )
             try s.check(context.contains("on branch \(group.branch):"), "the branch \(group.branch)", got: s.tail(screen))

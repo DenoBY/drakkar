@@ -31,7 +31,8 @@ extension AppStore {
     /// The projects of the workspace of a folder of several `place` runs in; `nil` for any other workspace.
     private func groupSessionContext(_ place: AgentPlace) -> String? {
         let project = place.project
-        guard let group = project.workspaceGroup(of: project.workspace(of: place.tab)) else { return nil }
-        return group.sessionContext(leftOut: project.projectsLeftOut(of: group))
+        let workspace = project.workspace(of: place.tab)
+        guard let group = project.workspaceGroup(of: workspace) else { return nil }
+        return group.sessionContext(title: project.toolName(of: workspace), leftOut: project.projectsLeftOut(of: group))
     }
 }

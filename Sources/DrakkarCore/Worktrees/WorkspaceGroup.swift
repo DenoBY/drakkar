@@ -84,16 +84,18 @@ package struct WorkspaceGroup: Sendable, Hashable, Codable, Identifiable {
     /// repository of its own on the workspace's branch, the projects it reads in place, and how its
     /// subagents' copies come back.
     ///
-    /// - Parameter leftOut: The main checkouts of the folder's projects the workspace does not have.
+    /// - Parameters:
+    ///   - title: The name the sidebar shows for the workspace, such as `refunds-2`; its folder is told apart.
+    ///   - leftOut: The main checkouts of the folder's projects the workspace does not have.
     /// - Returns: The context's lines, joined by newlines.
-    package func sessionContext(leftOut: [URL]) -> String {
+    package func sessionContext(title: String, leftOut: [URL]) -> String {
         let place = WorkspaceEnvironment.path(of: folder)
         let own = members.map { member in
             let name = member.project.standardizedFileURL.lastPathComponent
             return "\(name) at \(WorkspaceEnvironment.path(of: member.worktree)) (from \(member.base))"
         }
         var lines = [
-            "This is workspace \(name) of \(root.standardizedFileURL.lastPathComponent), a folder of several git "
+            "This is workspace \(title) of \(root.standardizedFileURL.lastPathComponent), a folder of several git "
                 + "repositories, at \(place). Its projects, each a separate git repository on branch \(branch): "
                 + own.joined(separator: ", ") + ". Commit each project's changes in its own folder.",
             "The folder's other files link to the folder of all projects: they are read-only from here.",

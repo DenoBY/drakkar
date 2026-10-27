@@ -107,7 +107,23 @@ struct GroupAgentTests {
         let context = try #require(
             await fixture.disk.app.sessionStartContext(forAgent: fixture.agent, event: .sessionStart)
         )
-        #expect(context.contains("This is workspace ws-1 of ivroshe"))
+        // Named as the sidebar names it, by its branch; the folder `ws-1` is told by its path.
+        #expect(fixture.model.name == "login")
+        #expect(fixture.model.name == root.toolName(of: fixture.model))
+        let place = WorkspaceEnvironment.path(of: group.folder)
+        #expect(
+            context.contains("This is workspace login of ivroshe, a folder of several git repositories, at \(place).")
+        )
+        #expect(!context.contains("workspace ws-1"))
+        let broker = AgentWorkspaceBroker(app: fixture.disk.app)
+        let instructions = try #require(await broker.instructions(forAgent: fixture.agent))
+        #expect(
+            instructions.contains("in workspace login of project ivroshe on branch feature/login"),
+            "\(instructions)"
+        )
+        let info = await broker.call(tool: DrakkarMCPTools.workspaceInfo, arguments: [:], agentID: fixture.agent)
+        let facts = try JSONSerialization.jsonObject(with: Data(info.text.utf8)) as? [String: Any]
+        #expect(facts?["workspace"] as? String == "login")
         #expect(context.contains("branch feature/login"))
         let api = try #require(group.member(of: fixture.disk.repo("ivroshe/api")))
         #expect(context.contains("api at \(WorkspaceEnvironment.path(of: api.worktree))"))
