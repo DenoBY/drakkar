@@ -320,6 +320,25 @@ struct AppStateStoreTests {
         #expect(try await FileAppStateStore(file: older).load()?.panels == PanelSizes(gitDetailsWidth: 300))
     }
 
+    @Test("The width of Push's commits column survives a save and load; a file without it has none")
+    func pushCommitsWidth() async throws {
+        let folder = try TempFolder()
+        let app = AppSupportFolder(url: folder.url)
+        var state = Self.state
+        state.panels = PanelSizes(pushCommitsWidth: 280)
+        try await FileAppStateStore(folder: app).save(state)
+        let loaded = try #require(try await FileAppStateStore(folder: app).load())
+        #expect(loaded.panels == PanelSizes(pushCommitsWidth: 280))
+
+        let older = try folder.write(
+            #"{"version": 3, "projects": [], "groups": [], "windows": [], "panels": {"sidebarWidth": 300}}"#,
+            to: "older.json"
+        )
+        let panels = try await FileAppStateStore(file: older).load()?.panels
+        #expect(panels == PanelSizes(sidebarWidth: 300))
+        #expect(panels?.pushCommitsWidth == nil)
+    }
+
     @Test("Dragged dialog sizes survive a save and load")
     func dialogSizes() async throws {
         let folder = try TempFolder()

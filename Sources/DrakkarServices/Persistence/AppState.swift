@@ -77,12 +77,14 @@ package struct PanelSizes: Sendable, Hashable, Codable {
     package var gitDetailsWidth: Double?
     /// Share of the commit details column's height its files take, from 0 to 1; the message has the rest.
     package var gitCommitFilesShare: Double?
+    /// Width of the commits column of the Push dialog in points.
+    package var pushCommitsWidth: Double?
     /// Sizes of the resizable dialogs by dialog, such as `commit`; a dialog not listed opens at its default size.
     package var dialogs: [String: DialogSize]
 
     // `reviewFilesWidth` of the Review tab's column is gone with the tab and ignored when read.
     private enum CodingKeys: String, CodingKey {
-        case sidebarWidth, gitLogHeight, gitTreeWidth, gitDetailsWidth, gitCommitFilesShare, dialogs
+        case sidebarWidth, gitLogHeight, gitTreeWidth, gitDetailsWidth, gitCommitFilesShare, pushCommitsWidth, dialogs
     }
 
     package init(
@@ -91,6 +93,7 @@ package struct PanelSizes: Sendable, Hashable, Codable {
         gitTreeWidth: Double? = nil,
         gitDetailsWidth: Double? = nil,
         gitCommitFilesShare: Double? = nil,
+        pushCommitsWidth: Double? = nil,
         dialogs: [String: DialogSize] = [:]
     ) {
         self.sidebarWidth = sidebarWidth
@@ -98,6 +101,7 @@ package struct PanelSizes: Sendable, Hashable, Codable {
         self.gitTreeWidth = gitTreeWidth
         self.gitDetailsWidth = gitDetailsWidth
         self.gitCommitFilesShare = gitCommitFilesShare
+        self.pushCommitsWidth = pushCommitsWidth
         self.dialogs = dialogs
     }
 
@@ -109,6 +113,7 @@ package struct PanelSizes: Sendable, Hashable, Codable {
         gitTreeWidth = try? container.decodeIfPresent(Double.self, forKey: .gitTreeWidth)
         gitDetailsWidth = try? container.decodeIfPresent(Double.self, forKey: .gitDetailsWidth)
         gitCommitFilesShare = try? container.decodeIfPresent(Double.self, forKey: .gitCommitFilesShare)
+        pushCommitsWidth = try? container.decodeIfPresent(Double.self, forKey: .pushCommitsWidth)
         let dialogs = try? container.decodeIfPresent([String: ReadableSize].self, forKey: .dialogs)
         self.dialogs = (dialogs ?? nil)?.compactMapValues(\.size) ?? [:]
     }

@@ -108,6 +108,9 @@ package final class AppStore {
     /// Share of the Git log's details height the user dragged the commit's files to, the same in every window;
     /// `nil` for the default.
     package internal(set) var gitCommitFilesShare: Double?
+    /// Width the user dragged the Push dialog's commits column to, the same in every project; `nil` for the
+    /// default, which grows with the dialog.
+    package internal(set) var pushCommitsWidth: Double?
     /// Sizes the user dragged resizable dialogs to, by dialog, the same in every project; a dialog not
     /// listed opens at its default size.
     package internal(set) var dialogSizes: [String: DialogSize] = [:]
@@ -492,6 +495,15 @@ package final class AppStore {
     package func resizeGitCommitFiles(to share: Double?) {
         guard gitCommitFilesShare != share else { return }
         gitCommitFilesShare = share
+        scheduleSave()
+    }
+
+    /// Keeps the width of the Push dialog's commits column, for every project and the next launch.
+    ///
+    /// - Parameter width: Width in points, already within limits; `nil` goes back to the default.
+    package func resizePushCommits(to width: Double?) {
+        guard pushCommitsWidth != width else { return }
+        pushCommitsWidth = width
         scheduleSave()
     }
 
@@ -1168,6 +1180,7 @@ package final class AppStore {
                 gitTreeWidth: gitTreeWidth,
                 gitDetailsWidth: gitDetailsWidth,
                 gitCommitFilesShare: gitCommitFilesShare,
+                pushCommitsWidth: pushCommitsWidth,
                 dialogs: dialogSizes
             ),
             links: links
@@ -1226,6 +1239,7 @@ package final class AppStore {
         gitTreeWidth = state.panels.gitTreeWidth
         gitDetailsWidth = state.panels.gitDetailsWidth
         gitCommitFilesShare = state.panels.gitCommitFilesShare
+        pushCommitsWidth = state.panels.pushCommitsWidth
         dialogSizes = state.panels.dialogs
         links = state.links
         // Tabs of a project removed from Welcome wait for Open folder only while its folder is
