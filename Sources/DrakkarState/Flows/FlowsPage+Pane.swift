@@ -18,7 +18,7 @@ extension FlowsPage {
     package static func allowHead(_ reason: FlowWaitReason) -> String {
         let then = "It runs only after you allow it:"
         return switch reason {
-        case .added(let agent): "\(agent.name) changed this line. \(then)"
+        case .added: "The agent changed this line. \(then)"
         case .imported: "This line came from ~/.claude and runs something. \(then)"
         case .runsCommand, .runsScript: "This line runs something. \(then)"
         case .outside: "This line changed outside Drakkar. \(then)"
@@ -83,7 +83,7 @@ extension FlowsPage {
 
     // MARK: - History
 
-    /// The note right of each History entry, newest first: `by you`, `by claude`, `changed outside`;
+    /// The note right of each History entry, newest first: `by you`, `by the agent`, `changed outside`;
     /// `created` for the first version when none was dropped; `nil` for a version kept before Drakkar
     /// noted who wrote it.
     package static func historyNotes(_ authors: [FlowVersionAuthor?]) -> [String?] {
@@ -91,7 +91,7 @@ extension FlowsPage {
             if index == authors.count - 1, authors.count < FileFlowStore.historyLimit { return "created" }
             switch author {
             case .user: return "by you"
-            case .agent(let agent): return "by \(agent.name)"
+            case .agent: return "by the agent"
             case .outside: return "changed outside"
             case nil: return nil
             }

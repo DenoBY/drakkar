@@ -53,10 +53,10 @@ struct FlowsPageTests {
         #expect(FlowsPage.allowWhen(of: check, in: flow) == "Runs before finishing a reply · up to 600 s")
         let hook = FlowLine(id: "h", title: "H", kind: .rawHook(FlowRawHook(event: "SessionEnd", handler: "{}")))
         #expect(FlowsPage.allowWhen(of: hook, in: flow) == "Runs at session end")
-        #expect(FlowsPage.allowHead(.added(.claude)) == "claude changed this line. It runs only after you allow it:")
+        #expect(FlowsPage.allowHead(.added(.claude)) == "The agent changed this line. It runs only after you allow it:")
         #expect(
             FlowsPage.historyNotes([.user, .agent(.claude), .outside, nil, .user]) == [
-                "by you", "by claude", "changed outside", nil, "created",
+                "by you", "by the agent", "changed outside", nil, "created",
             ]
         )
         let full = [FlowVersionAuthor?](repeating: nil, count: 20)
@@ -93,11 +93,11 @@ struct FlowsPageTests {
         #expect(FlowsPage.words(for: .tools, of: check(.before, ""), in: flow).hint == "Every tool")
         #expect(
             FlowsPage.words(for: .command, of: check(.after, "Edit"), in: flow).hint
-                == "$FILE is the edited file. If it fails, claude sees what it printed."
+                == "$FILE is the edited file. If it fails, the agent sees what it printed."
         )
         #expect(
             FlowsPage.words(for: .reminder, of: check(.before, "Bash", .reminder("r")), in: flow).hint
-                == "Claude gets this before using the tool; nothing is stopped."
+                == "The agent gets this before using the tool; nothing is stopped."
         )
         let done = Self.done("worker-done", role: "worker")
         #expect(
@@ -108,14 +108,14 @@ struct FlowsPageTests {
         let message = FlowLine(id: "m", title: "M", kind: .messageCommand(FlowCommand(command: "date")))
         #expect(
             FlowsPage.words(for: .timeLimit, of: message, in: flow).hint
-                == "Stopped after this; claude is told it timed out."
+                == "Stopped after this; the agent is told it timed out."
         )
         #expect(FlowsPage.words(for: .set, of: message, in: flow).hint == nil)
         #expect(FlowsPage.timingChoices(for: .command("x")).map(\.label) == ["Before", "After", "After a failure"])
         #expect(
             FlowsPage.timingChoices(for: .reminder("x")).map(\.detail) == [
-                "claude gets it before using the tool", "claude gets it once the tool is done",
-                "claude gets it when the tool failed",
+                "the agent gets it before using the tool", "the agent gets it once the tool is done",
+                "the agent gets it when the tool failed",
             ]
         )
     }

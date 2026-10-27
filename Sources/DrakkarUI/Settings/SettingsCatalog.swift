@@ -154,7 +154,7 @@ enum SettingsKey: String, CaseIterable {
                 "Flow",
                 words: [
                     "New flow", "Import", "Duplicate", "Rename", "Set as default", "default flow", "Delete flow",
-                    "Export as Claude plugin", "workflow", "how claude works", "git", "~/.claude", "marketplace",
+                    "Export as Claude plugin", "workflow", "how the agent works", "git", "~/.claude", "marketplace",
                 ]
             )
         case .flowProjects:
@@ -162,7 +162,7 @@ enum SettingsKey: String, CaseIterable {
                 .flows,
                 nil,
                 "Projects…",
-                "Which projects start claude with this flow",
+                "Which projects start the agent with this flow",
                 words: ["Used by", "default", "project"]
             )
         case .flowLines:

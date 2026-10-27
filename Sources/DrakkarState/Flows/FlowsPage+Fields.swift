@@ -54,7 +54,7 @@ extension FlowsPage {
             guard case .toolCheck(let check) = line.kind else { return FlowFieldWords() }
             return FlowFieldWords(
                 hint: toolsHint(check.tools),
-                help: "Claude’s tool names, comma-separated, such as Edit, Write or Bash: git commit*"
+                help: "The agent’s tool names, comma-separated, such as Edit, Write or Bash: git commit*"
             )
         case .command:
             return commandWords(of: line, in: flow)
@@ -74,8 +74,8 @@ extension FlowsPage {
             return FlowFieldWords()
         case .role:
             return FlowFieldWords(
-                hint: "Runs on the changed files once per reply; claude fixes what it finds.",
-                help: "When claude wants to stop and files changed."
+                hint: "Runs on the changed files once per reply; the agent fixes what it finds.",
+                help: "When the agent wants to stop and files changed."
             )
         case .event:
             return FlowFieldWords(hint: "Drakkar’s own events are marked: a hook there would fight Drakkar.")
@@ -87,7 +87,7 @@ extension FlowsPage {
                 help: "As in Claude Code settings: command, http, mcp_tool, prompt or agent."
             )
         case .files:
-            return FlowFieldWords(hint: "Claude may use the files next to SKILL.md.")
+            return FlowFieldWords(hint: "The agent may use the files next to SKILL.md.")
         case .set:
             return FlowFieldWords(help: "None — the line sits in its group; a set — it moves there.")
         }
@@ -103,19 +103,20 @@ extension FlowsPage {
                     (
                         "Before",
                         isCommand
-                            ? "claude can’t use the tool until this passes" : "claude gets it before using the tool"
+                            ? "the agent can’t use the tool until this passes"
+                            : "the agent gets it before using the tool"
                     )
                 case .after:
                     (
                         "After",
                         isCommand
-                            ? "runs once the tool is done; claude sees a failure"
-                            : "claude gets it once the tool is done"
+                            ? "runs once the tool is done; the agent sees a failure"
+                            : "the agent gets it once the tool is done"
                     )
                 case .afterFailure:
                     (
                         "After a failure",
-                        isCommand ? "runs only when the tool failed" : "claude gets it when the tool failed"
+                        isCommand ? "runs only when the tool failed" : "the agent gets it when the tool failed"
                     )
                 }
             return FlowTimingChoice(timing: timing, label: label, detail: detail)
@@ -134,9 +135,9 @@ extension FlowsPage {
         case .toolCheck(let check):
             let hint =
                 switch check.timing {
-                case .before: "If it fails, claude can’t go on and sees what it printed."
-                case .after: "$FILE is the edited file. If it fails, claude sees what it printed."
-                case .afterFailure: "Runs when the tool failed; claude sees what it printed."
+                case .before: "If it fails, the agent can’t go on and sees what it printed."
+                case .after: "$FILE is the edited file. If it fails, the agent sees what it printed."
+                case .afterFailure: "Runs when the tool failed; the agent sees what it printed."
                 }
             return FlowFieldWords(hint: hint, help: "Runs in the tab’s folder; the tool call comes on stdin as JSON.")
         case .roleDone(let done):
@@ -144,17 +145,17 @@ extension FlowsPage {
             return FlowFieldWords(
                 hint: "If it fails, the \(role) gets the output and keeps working.",
                 help:
-                    "Runs in the tab’s folder when the \(role) reports back, so claude only sees a report that builds."
+                    "Runs in the tab’s folder when the \(role) reports back, so the agent only sees a report that builds."
             )
         case .messageCommand:
             return FlowFieldWords(
-                hint: "What it prints is added to your message for claude.",
+                hint: "What it prints is added to your message for the agent.",
                 help: "Runs in the tab’s folder when you send a message; you never see it in the prompt."
             )
         case .finishCheck:
             return FlowFieldWords(
-                hint: "If it fails, claude gets the output and keeps working.",
-                help: "Runs in the tab’s folder when claude wants to stop."
+                hint: "If it fails, the agent gets the output and keeps working.",
+                help: "Runs in the tab’s folder when the agent wants to stop."
             )
         case .rule, .ruleWhenFits, .skill, .role, .rawHook, .plugin:
             return FlowFieldWords()
@@ -165,11 +166,11 @@ extension FlowsPage {
         switch line.kind {
         case .toolCheck(let check):
             switch check.timing {
-            case .before: "Claude gets this before using the tool; nothing is stopped."
-            case .after: "Claude gets this once the tool is done."
-            case .afterFailure: "Claude gets this when the tool failed."
+            case .before: "The agent gets this before using the tool; nothing is stopped."
+            case .after: "The agent gets this once the tool is done."
+            case .afterFailure: "The agent gets this when the tool failed."
             }
-        case .finishCheck: "Claude gets this when it wants to stop, once per reply."
+        case .finishCheck: "The agent gets this when it wants to stop, once per reply."
         default: nil
         }
     }
@@ -177,7 +178,7 @@ extension FlowsPage {
     private static func timeLimitHint(of line: FlowLine) -> String? {
         switch line.kind {
         case .toolCheck, .finishCheck, .roleDone: "Stopped after this; counts as a failure."
-        case .messageCommand: "Stopped after this; claude is told it timed out."
+        case .messageCommand: "Stopped after this; the agent is told it timed out."
         default: nil
         }
     }

@@ -359,8 +359,8 @@ private struct FlowsPageHead: View {
             // The flow select's menus hang over the words under it.
             .zIndex(1)
             Text(
-                "How claude works in a project: what it always keeps in mind, who it hands work to, what must pass "
-                    + "before it finishes. Each project starts claude with one flow."
+                "How the agent works in a project: what it always keeps in mind, who it hands work to, what must pass "
+                    + "before it finishes. Each project starts the agent with one flow."
             )
             .font(fonts.field)
             .foregroundStyle(Theme.Color.textMuted.color)

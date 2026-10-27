@@ -102,12 +102,12 @@ struct FlowLineProperties: View {
                     SettingsOption(
                         id: "always",
                         label: "Always",
-                        detail: "claude has it from the start of every session"
+                        detail: "the agent has it from the start of every session"
                     ),
                     SettingsOption(
                         id: "fits",
                         label: "When it fits",
-                        detail: "claude reads it when the task fits what you write"
+                        detail: "the agent reads it when the task fits what you write"
                     ),
                 ],
                 selected: isFits ? "fits" : "always",
@@ -159,7 +159,7 @@ struct FlowLineProperties: View {
                     SettingsOption(
                         id: FlowFinishCheck.Condition.always.rawValue,
                         label: "Every reply",
-                        detail: "each time claude wants to stop"
+                        detail: "each time the agent wants to stop"
                     ),
                 ],
                 selected: check.condition.rawValue,
@@ -179,7 +179,7 @@ struct FlowLineProperties: View {
 
     @ViewBuilder private var fitsWhenRow: some View {
         if case .ruleWhenFits(let when, _) = line.kind {
-            let placeholder = "When claude should read it, such as “tasks that touch the database”"
+            let placeholder = "When the agent should read it, such as “tasks that touch the database”"
             FlowTextBox(value: when, placeholder: placeholder) { text in
                 change { line in
                     guard case .ruleWhenFits(_, let body) = line.kind else { return }
@@ -192,7 +192,7 @@ struct FlowLineProperties: View {
 
     @ViewBuilder private var loadsWhenRow: some View {
         if case .skill(let skill) = line.kind {
-            FlowTextBox(value: skill.when, placeholder: "When claude should load the skill") { text in
+            FlowTextBox(value: skill.when, placeholder: "When the agent should load the skill") { text in
                 change { line in
                     guard case .skill(var edited) = line.kind else { return }
                     edited.when = Self.oneLine(text)
@@ -360,7 +360,7 @@ struct FlowLineProperties: View {
     @ViewBuilder private var callItForRow: some View {
         if case .role(let role) = line.kind {
             // Two lines, as Loads when: what a role is called for is often a sentence.
-            FlowTextBox(value: role.callItFor, placeholder: "When claude should hand work to it") { text in
+            FlowTextBox(value: role.callItFor, placeholder: "When the agent should hand work to it") { text in
                 change { line in
                     guard case .role(var edited) = line.kind else { return }
                     edited.callItFor = Self.oneLine(text)

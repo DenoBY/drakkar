@@ -70,7 +70,7 @@ struct FlowPane: View {
         VStack(alignment: .leading) {
             if flow.lines.isEmpty, flow.sets.isEmpty {
                 Text(
-                    "Nothing here yet: claude works as it does without Drakkar. Talk it through with ✻ Edit with claude, or use + Add or Import."
+                    "Nothing here yet: the agent works as it does without Drakkar. Talk it through with ✻ Edit with claude, or use + Add or Import."
                 )
                 .font(fonts.field)
                 .foregroundStyle(Theme.Color.textMuted.color)
@@ -648,7 +648,7 @@ private struct FlowFileTabs: View {
         }
     }
 
-    /// `>_ scripts/collect.sh runs as a command; claude’s changes to it wait for Allow`.
+    /// `>_ scripts/collect.sh runs as a command; the agent’s changes to it wait for Allow`.
     private func scriptBar(_ path: String) -> some View {
         HStack(spacing: DesignTokens.Space.s8) {
             SettingsIcon(data: Icon.terminal.pathData)
@@ -664,7 +664,7 @@ private struct FlowFileTabs: View {
                 .truncationMode(.middle)
                 .layoutPriority(1)
             // Wraps rather than cuts off: “wait for Allow” is what the bar is for.
-            Text("runs as a command; claude’s changes to it wait for Allow")
+            Text("runs as a command; the agent’s changes to it wait for Allow")
                 .font(fonts.font(DesignTokens.Text.caption, size: FlowsSettingsMetrics.captionSize))
                 .foregroundStyle(Theme.Color.textMuted.color)
                 .fixedSize(horizontal: false, vertical: true)

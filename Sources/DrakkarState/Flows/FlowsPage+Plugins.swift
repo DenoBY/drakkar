@@ -150,7 +150,7 @@ extension FlowsPage {
         if contents.servers.contains(where: { $0.kind == .mcp }) { parts.append("MCP") }
         if contents.servers.contains(where: { $0.kind == .lsp }) { parts.append("LSP") }
         if !contents.binFiles.isEmpty { parts.append("bin") }
-        return parts.isEmpty ? "nothing claude loads" : parts.joined(separator: " · ")
+        return parts.isEmpty ? "nothing the agent loads" : parts.joined(separator: " · ")
     }
 
     /// The tag after a plugin block's name: `plugin · git`, `plugin · folder`, or `plugin` when this

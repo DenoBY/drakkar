@@ -304,8 +304,8 @@ extension FlowsPage {
         switch line.kind {
         case .rule: "always"
         case .ruleWhenFits: "when it fits"
-        case .skill: "Claude loads it"
-        case .role: "claude hands work to it"
+        case .skill: "the agent loads it"
+        case .role: "the agent hands work to it"
         case .roleDone(let done): "when \(roleTitle(done.role, in: flow)) finishes"
         case .messageCommand: "on each message"
         case .toolCheck(let check): "\(timingWord(check.timing)) \(toolPhrase(check.tools))"
@@ -315,11 +315,11 @@ extension FlowsPage {
         }
     }
 
-    /// When a plugin's entry acts, in plain words: `Claude loads it`, `after Edit, Write`.
+    /// When a plugin's entry acts, in plain words: `the agent loads it`, `after Edit, Write`.
     package static func when(of entry: FlowPluginEntry) -> String {
         switch entry.kind {
-        case .skill: "Claude loads it"
-        case .role: "claude hands work to it"
+        case .skill: "the agent loads it"
+        case .role: "the agent hands work to it"
         case .hook: entry.hook.map(hookWhen) ?? entry.name
         }
     }

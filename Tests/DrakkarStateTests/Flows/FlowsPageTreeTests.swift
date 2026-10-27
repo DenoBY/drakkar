@@ -191,7 +191,7 @@ extension FlowsPageTests {
         )
         #expect(
             planning.children.map(\.when) == [
-                "always", "Claude loads it", "before plan approval", "before Edit, Write…", "at session end",
+                "always", "the agent loads it", "before plan approval", "before Edit, Write…", "at session end",
             ]
         )
         let plan = planning.children[1]
@@ -244,7 +244,7 @@ extension FlowsPageTests {
 
         func when(_ id: String) -> String? { Self.node("line/" + id, in: tree)?.when }
         #expect(when("ctx") == "always")
-        #expect(when("worker") == "claude hands work to it")
+        #expect(when("worker") == "the agent hands work to it")
         #expect(when("status") == "on each message")
         #expect(when("plan-gate") == "before plan approval")
         #expect(when("commit") == "before Bash: git commit")
@@ -349,25 +349,26 @@ extension FlowsPageTests {
         #expect(gate.parts.map(\.isTechnical) == [false, true])
         #expect(try caption(.when, "plan", in: flow) == "Skill · drakkar:plan")
         #expect(try caption(.when, "keep-clean", in: flow) == "SessionStart · in context")
-        #expect(try caption(.when, "tests", in: strict) == "Stop · before claude finishes a reply")
+        #expect(try caption(.when, "tests", in: strict) == "Stop · before the agent finishes a reply")
         #expect(try caption(.callItFor, "worker", in: strict) == "subagent · worker")
         #expect(try caption(.access, "worker", in: strict) == "It may change files in the tab’s folder")
         #expect(try caption(.access, "reviewer", in: strict) == "It reads and reports; it changes no files")
         #expect(
-            try caption(.runs, "plan-gate", in: strict) == "The tool call comes on stdin as JSON; exit 1 stops claude"
+            try caption(.runs, "plan-gate", in: strict)
+                == "The tool call comes on stdin as JSON; exit 1 stops the agent"
         )
         #expect(
             try caption(.runs, "commit", in: strict)
-                == "Claude gets this text before using the tool; nothing is stopped"
+                == "The agent gets this text before using the tool; nothing is stopped"
         )
         #expect(
             try caption(.runs, "worker-done", in: strict) == "If it fails, the Worker gets the output and keeps working"
         )
-        #expect(try caption(.runs, "tests", in: strict) == "If it fails, claude gets the output and keeps working")
-        #expect(try caption(.runs, "status", in: strict) == "What it prints is added to your message for claude")
+        #expect(try caption(.runs, "tests", in: strict) == "If it fails, the agent gets the output and keeps working")
+        #expect(try caption(.runs, "status", in: strict) == "What it prints is added to your message for the agent")
         #expect(
             try caption(.role, "review", in: strict)
-                == "Runs on the changed files once per reply; claude fixes what it finds"
+                == "Runs on the changed files once per reply; the agent fixes what it finds"
         )
         #expect(try caption(.does, "review", in: strict) == nil)
         #expect(
@@ -389,7 +390,7 @@ extension FlowsPageTests {
         #expect(FlowsPage.paneRows(of: try line("precompact", in: strict)) == [.kind, .event, .matcher, .set])
 
         let entries = FlowsPage.pluginEntries(Self.teamPlugin().contents)
-        #expect(entries.map(FlowsPage.when(of:)).first == "Claude loads it")
+        #expect(entries.map(FlowsPage.when(of:)).first == "the agent loads it")
         #expect(
             entries.map { FlowsPage.technical(of: $0, plugin: "team-conventions") }.first
                 == "Skill · team-conventions:commits"
@@ -398,7 +399,7 @@ extension FlowsPageTests {
         #expect(
             entries.last.map { FlowsPage.technical(of: $0, plugin: "team-conventions") } == "PostToolUse · Edit|Write"
         )
-        #expect(entries[4].kind == .role && FlowsPage.when(of: entries[4]) == "claude hands work to it")
+        #expect(entries[4].kind == .role && FlowsPage.when(of: entries[4]) == "the agent hands work to it")
     }
 
     @Test("The editor's text is the line's own field and goes back into it; a binary file is read only")

@@ -177,7 +177,7 @@ extension FlowsPage {
         case .finishCheck:
             FlowCaption(parts: [
                 .init(text: "Stop", isTechnical: true),
-                .init(text: "before claude finishes a reply", isTechnical: false),
+                .init(text: "before the agent finishes a reply", isTechnical: false),
             ])
         case .rule, .ruleWhenFits, .skill, .roleDone, .messageCommand:
             .technical(technical(of: line))
@@ -198,9 +198,9 @@ extension FlowsPage {
             )
         case (.does, .finishCheck(let check)):
             guard case .reminder = check.action else { return nil }
-            return .words("Claude gets this text when it wants to stop, once per reply")
+            return .words("The agent gets this text when it wants to stop, once per reply")
         case (.role, .finishCheck):
-            return .words("Runs on the changed files once per reply; claude fixes what it finds")
+            return .words("Runs on the changed files once per reply; the agent fixes what it finds")
         case (.event, .rawHook(let hook)):
             let parts = [eventPhrase(hook.event), "the JSON below goes to Claude Code as is"].compactMap { $0 }
             return FlowCaption(parts: parts.map { .init(text: $0, isTechnical: false) })
@@ -215,16 +215,16 @@ extension FlowsPage {
         switch line.kind {
         case .toolCheck(let check):
             if case .reminder = check.action {
-                return "Claude gets this text before using the tool; nothing is stopped"
+                return "The agent gets this text before using the tool; nothing is stopped"
             }
-            return "The tool call comes on stdin as JSON; exit 1 stops claude"
+            return "The tool call comes on stdin as JSON; exit 1 stops the agent"
         case .roleDone(let done):
             return "If it fails, the \(roleTitle(done.role, in: flow)) gets the output and keeps working"
         case .finishCheck(let check):
             guard case .command = check.action else { return nil }
-            return "If it fails, claude gets the output and keeps working"
+            return "If it fails, the agent gets the output and keeps working"
         case .messageCommand:
-            return "What it prints is added to your message for claude"
+            return "What it prints is added to your message for the agent"
         default:
             return nil
         }
@@ -232,17 +232,17 @@ extension FlowsPage {
 
     // MARK: - Editor
 
-    /// What the editor of an empty line shows in grey: `What claude should always keep in mind`.
+    /// What the editor of an empty line shows in grey: `What the agent should always keep in mind`.
     package static func placeholder(of line: FlowLine) -> String {
         switch line.kind {
-        case .rule: "What claude should always keep in mind"
-        case .ruleWhenFits: "What claude should do in such tasks"
+        case .rule: "What the agent should always keep in mind"
+        case .ruleWhenFits: "What the agent should do in such tasks"
         case .skill: "# What the skill does"
         case .role: "Who it is and how it works"
         case .roleDone: "A shell command; a failure goes back to the role"
         case .messageCommand: "A shell command"
-        case .toolCheck: "A shell command; exit 1 stops claude"
-        case .finishCheck: "A shell command; exit 1 sends claude back"
+        case .toolCheck: "A shell command; exit 1 stops the agent"
+        case .finishCheck: "A shell command; exit 1 sends the agent back"
         case .rawHook: #"{ "type": "command", "command": "" }"#
         case .plugin: ""
         }
