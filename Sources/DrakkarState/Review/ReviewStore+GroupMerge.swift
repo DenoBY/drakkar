@@ -21,8 +21,9 @@ enum GroupAsker {
 /// One project merged in the second phase: what undoes it should a later project fail.
 private struct GroupMerged {
     var project: GroupFinishProject
-    /// The target's commit right before the merge.
-    var previous: String
+    /// The commit the merge commit was made on, its first parent, where undoing it moves the target back;
+    /// `nil` when the merge made no commit, the branch being in already.
+    var previous: String?
     /// The commit the merge made the target.
     var head: String
     /// The stash the target's uncommitted changes wait in until every project is in.
@@ -392,16 +393,17 @@ extension ReviewStore {
 
     /// Merges one project in the second phase.
     ///
-    /// The target's commit is read right before, then git merges with the target's uncommitted changes held
-    /// in the stash; a parent workspace's stay where they are. A base checked out nowhere is merged without
-    /// a folder.
+    /// Git merges with the target's uncommitted changes held in the stash; a parent workspace's stay where
+    /// they are. A base checked out nowhere is merged without a folder. What undoes the merge is the merge
+    /// commit's first parent, read after it: a commit the target took between a read before and the merge
+    /// would go with the undo.
     private func mergeOne(_ member: GroupFinishProject, title: String?) async -> GroupStep {
         guard let project else {
             return .failed(member, .failed("The project closed."))
         }
         let git = project.services.git
         let into = member.into
-        let previous: String
+        let before: String
         let outcome: MergeOutcome
         do {
             let message = Self.mergeMessage(of: member, title: title)
@@ -410,7 +412,7 @@ extension ReviewStore {
                 guard let tip = try await git.revision(into.revision, in: into.folder) else {
                     throw GitError.commandFailed(command: "rev-parse", status: 1, message: "\(into.branch) is gone")
                 }
-                previous = tip
+                before = tip
                 outcome = try await git.mergeWithoutCheckout(
                     member.tip ?? member.branch,
                     into: into.branch,
@@ -420,7 +422,7 @@ extension ReviewStore {
                 )
             } else {
                 guard let head = try await git.status(in: into.folder).head else { throw GitError.noCommits }
-                previous = head
+                before = head
                 outcome = try await git.merge(
                     member.tip ?? member.branch,
                     named: member.branch,
@@ -443,10 +445,35 @@ extension ReviewStore {
             )
             return .failed(member, .conflicted(files, withUncommittedChanges: withUncommitted))
         case .merged(let head, let uncommitted):
-            var stash: String?
-            if case .setAside(let commit) = uncommitted { stash = commit }
-            return .merged(GroupMerged(project: member, previous: previous, head: head, stash: stash))
+            var done = GroupMerged(project: member, previous: nil, head: head, stash: nil)
+            if case .setAside(let commit) = uncommitted { done.stash = commit }
+            do {
+                done.previous = try await madeOn(head, before: before, merging: member.tip ?? member.branch, in: into)
+            } catch {
+                // In, with nothing known to undo it by: it stays, and the projects before it go back.
+                var end = GroupProjectEnd(
+                    project: member.name,
+                    target: into.branch,
+                    state: .kept(ProjectStore.message(of: error))
+                )
+                end.stash = await restore(done)
+                return .failed(end)
+            }
+            return .merged(done)
         }
+    }
+
+    /// The commit the merge of `incoming` made `head` on, its first parent; `nil` when the merge made no
+    /// commit, `head` being the target as it was before (`before`).
+    private func madeOn(_ head: String, before: String, merging incoming: String, in into: MergeTarget) async throws
+        -> String?
+    {
+        guard head != before, let project else { return nil }
+        let git = project.services.git
+        guard let second = try await git.revision("\(head)^2", in: into.folder),
+            try await git.revision("\(incoming)^{commit}", in: into.folder) == second
+        else { return nil }
+        return try await git.revision("\(head)^1", in: into.folder)
     }
 
     /// Moves the targets of the projects merged so far back where they were, last merged first, each only
@@ -454,21 +481,14 @@ extension ReviewStore {
     ///
     /// - Returns: How each project ended, in merge order.
     private func putBack(_ merged: [GroupMerged]) async -> [GroupProjectEnd] {
-        guard let project else { return [] }
-        let git = project.services.git
         var ends: [GroupProjectEnd] = []
         for done in merged.reversed() {
             let member = done.project
-            var state: GroupProjectEnd.State
+            var state = GroupProjectEnd.State.putBack
             do {
-                switch try await git.undoMerge(
-                    into: member.into.branch,
-                    merged: done.head,
-                    previous: done.previous,
-                    in: member.into.folder
-                ) {
-                case .undone: state = .putBack
-                case .kept(let reason): state = .kept(Self.sentence(reason, target: member.into.branch))
+                // A merge that made no commit left the target where it was.
+                if let previous = done.previous {
+                    state = try await putBack(done, to: previous)
                 }
             } catch {
                 state = .kept(ProjectStore.message(of: error))
@@ -478,6 +498,24 @@ extension ReviewStore {
             ends.insert(end, at: 0)
         }
         return ends
+    }
+
+    /// Moves the target of `done` back to `previous` when nothing moved it since.
+    ///
+    /// - Returns: `putBack`, or why it stays merged.
+    /// - Throws: Git's error.
+    private func putBack(_ done: GroupMerged, to previous: String) async throws -> GroupProjectEnd.State {
+        guard let project else { return .kept("The project closed.") }
+        let into = done.project.into
+        switch try await project.services.git.undoMerge(
+            into: into.branch,
+            merged: done.head,
+            previous: previous,
+            in: into.folder
+        ) {
+        case .undone: return .putBack
+        case .kept(let reason): return .kept(Self.sentence(reason, target: into.branch))
+        }
     }
 
     /// Puts back the uncommitted changes of every target once every project went in.
@@ -528,6 +566,7 @@ extension ReviewStore {
         case .moved(nil): "\(target) is gone"
         case .uncommittedChanges(let paths): "\(target) has uncommitted changes: " + paths.joined(separator: ", ")
         case .checkedOutElsewhere(let folder): "\(target) is checked out in \(folder.lastPathComponent) now"
+        case .notMadeOnPrevious: "\(target) took other commits right before the merge"
         }
     }
 

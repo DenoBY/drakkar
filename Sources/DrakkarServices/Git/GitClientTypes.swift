@@ -191,6 +191,9 @@ package enum MergeKeptReason: Sendable, Hashable {
     case uncommittedChanges(paths: [String])
     /// The branch is checked out in another folder, whose files moving the branch would leave behind.
     case checkedOutElsewhere(URL)
+    /// The merge commit was not made right on the commit to go back to: moving the branch there would drop
+    /// the commits between them.
+    case notMadeOnPrevious
 }
 
 /// Result of `merge`.

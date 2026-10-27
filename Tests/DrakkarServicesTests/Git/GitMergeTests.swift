@@ -252,6 +252,22 @@ struct GitMergeTests {
         #expect(repo.read("later.txt") == "later\n")
     }
 
+    @Test("A merge not made right on the commit to go back to stays: the commit between them stays with it")
+    func undoNotMadeOnPrevious() async throws {
+        let (repo, _) = try await workspace()
+        let before = try await repo.git("rev-parse", "HEAD")
+        try repo.write("between.txt", "between\n")
+        let between = try await repo.commitAll("between the read and the merge")
+        let merge = try await mergeWorkspace(in: repo)
+        #expect(try await repo.git("rev-parse", "\(merge.merged)^1") == between)
+
+        let undo = try await git.undoMerge(into: "main", merged: merge.merged, previous: before, in: repo.url)
+
+        #expect(undo == .kept(.notMadeOnPrevious))
+        #expect(try await repo.git("rev-parse", "HEAD") == merge.merged)
+        #expect(repo.read("between.txt") == "between\n")
+    }
+
     @Test("A folder with uncommitted changes keeps the merge and the changes")
     func undoDirty() async throws {
         let (repo, _) = try await workspace()

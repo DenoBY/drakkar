@@ -1,6 +1,7 @@
 import DrakkarCore
 import DrakkarServices
 import Foundation
+import Synchronization
 import Testing
 
 @testable import DrakkarState
@@ -25,9 +26,10 @@ struct GroupFinishTests {
 
     private func setup(
         change: [String: String] = ["api": "api\n", "web": "web\n"],
-        rootFiles: [String: String] = [:]
+        rootFiles: [String: String] = [:],
+        serviceRunner: (any ProcessRunner)? = nil
     ) async throws -> Setup {
-        let disk = try await DiskWorkspaces(repositories: ["ivroshe/api", "ivroshe/web"])
+        let disk = try await DiskWorkspaces(repositories: ["ivroshe/api", "ivroshe/web"], serviceRunner: serviceRunner)
         for (path, text) in rootFiles { try disk.write(path, text, in: disk.repo("ivroshe")) }
         let root = await disk.open(disk.repo("ivroshe"))
         await root.newWorkspace(
@@ -231,6 +233,25 @@ struct GroupFinishTests {
         #expect(api.line.hasPrefix("api: stays merged into main"))
     }
 
+    @Test("A commit the target takes right before git merges stays in it when the merge is put back")
+    func commitBeforeMergeStays() async throws {
+        let runner = CommitBeforeMergeRunner(environment: DiskWorkspaces.environment)
+        let setup = try await setup(serviceRunner: runner)
+        let disk = setup.disk
+        runner.folder.withLock { $0 = setup.api.path(percentEncoded: false) }
+        try refuseMerges(in: setup.web)
+        await refresh(setup.root)
+
+        _ = try await merge(setup)
+
+        #expect(try await disk.git("log", "-1", "--format=%s", in: setup.api) == "Between")
+        guard case .groupFinished(let report)? = setup.review.notice else {
+            Issue.record("No notice: \(String(describing: setup.review.notice))")
+            return
+        }
+        #expect(report.projects.first?.state == .putBack)
+    }
+
     @Test("Push that fails in one project pushes the other; Retry pushes only the one that failed")
     func pushRetriesOnlyFailed() async throws {
         let setup = try await setup()
@@ -363,5 +384,66 @@ struct GroupFinishTests {
             return
         }
         #expect(facts.refusal == "Finish or abort the merge of main in web first")
+    }
+}
+
+/// The system runner that makes a commit `Between` in `folder` right before the first `git merge --no-ff`
+/// there, as another tool committing into the target meanwhile.
+nonisolated final class CommitBeforeMergeRunner: ProcessRunner {
+    private let inner: SystemProcessRunner
+    /// The folder whose next merge gets the commit first; `nil` once it did.
+    let folder = Mutex<String?>(nil)
+
+    init(environment: [String: String]) {
+        inner = SystemProcessRunner(environment: environment)
+    }
+
+    func stream(_ request: ProcessRequest) -> AsyncThrowingStream<ProcessEvent, any Error> {
+        guard request.executable == "git", Self.isMerge(request), takeFolder(of: request) else {
+            return inner.stream(request)
+        }
+        let commit = {
+            var commit = request
+            commit.arguments = ["commit", "--quiet", "--allow-empty", "-m", "Between"]
+            commit.input = nil
+            return commit
+        }()
+        let inner = inner
+        return AsyncThrowingStream { continuation in
+            let task = Task {
+                do {
+                    let made = try await inner.run(commit)
+                    if !made.succeeded { Issue.record("No commit before the merge: \(made.stderrText)") }
+                    for try await event in inner.stream(request) { continuation.yield(event) }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
+    private static func isMerge(_ request: ProcessRequest) -> Bool {
+        var arguments = request.arguments[...]
+        while arguments.first == "-c", arguments.count >= 2 { arguments = arguments.dropFirst(2) }
+        return arguments.starts(with: ["merge", "--no-ff"])
+    }
+
+    /// True when `request` runs in the folder waiting for the commit, which it takes so that only one merge
+    /// gets it.
+    private func takeFolder(of request: ProcessRequest) -> Bool {
+        guard let path = request.currentDirectory.map(Self.path) else { return false }
+        return folder.withLock { waiting in
+            guard let wanted = waiting, Self.path(URL(filePath: wanted)) == path else { return false }
+            waiting = nil
+            return true
+        }
+    }
+
+    private static func path(_ url: URL) -> String {
+        var path = url.resolvingSymlinksInPath().path(percentEncoded: false)
+        while path.count > 1, path.hasSuffix("/") { path.removeLast() }
+        return path
     }
 }

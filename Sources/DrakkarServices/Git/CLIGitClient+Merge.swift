@@ -159,6 +159,8 @@ extension CLIGitClient {
         previous: String,
         in repository: URL
     ) async throws -> MergeUndo {
+        // Only a merge made right on `previous` goes back there: a commit between them would go with it.
+        guard try await revision("\(merged)^1", in: repository) == previous else { return .kept(.notMadeOnPrevious) }
         let status = try await status(in: repository)
         if status.branch == branch {
             guard status.head == merged else { return .kept(.moved(head: status.head)) }

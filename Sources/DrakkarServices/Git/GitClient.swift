@@ -269,13 +269,14 @@ package protocol GitClient: Sendable {
     /// Moves `branch` back from `merged`, the commit a merge made it, to `previous`, the one it had right
     /// before, when nothing moved it since.
     ///
-    /// Compares and replaces only. Checked out in `repository`, the branch goes back when HEAD is still
-    /// `merged` and the folder has no uncommitted changes, its files with it; checked out nowhere, the ref
-    /// goes back only from `merged`. Checked out in another folder, it stays.
+    /// Compares and replaces only, and only a merge commit made right on `previous`. Checked out in
+    /// `repository`, the branch goes back when HEAD is still `merged` and the folder has no uncommitted
+    /// changes, its files with it; checked out nowhere, the ref goes back only from `merged`. Checked out in
+    /// another folder, it stays.
     /// - Parameters:
     ///   - branch: The branch merged into, a short name.
     ///   - merged: What the merge made it, ``MergeOutcome/merged(head:uncommitted:)``.
-    ///   - previous: What it was before the merge.
+    ///   - previous: What it was before the merge, the first parent of `merged`.
     ///   - repository: The folder the merge ran in.
     /// - Returns: `undone`, or why the branch stays as it is.
     /// - Throws: `GitError` when git fails, the branch moving at that very moment among the causes.
