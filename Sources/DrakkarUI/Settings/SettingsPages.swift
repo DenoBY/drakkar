@@ -26,6 +26,7 @@ struct SettingsRootView: View {
                             SettingsPageView(model: model)
                                 .padding(SettingsMetrics.pageInsets)
                                 .frame(maxWidth: .infinity, alignment: .leading)
+                                .chromeScrollers()
                         }
                         // The first match of the page comes into view as the query or the page changes.
                         .onChange(of: model.firstMatchOnPage) { _, id in

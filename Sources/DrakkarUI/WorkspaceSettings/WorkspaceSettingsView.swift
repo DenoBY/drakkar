@@ -15,6 +15,11 @@ enum WorkspaceSettingsMetrics {
         bottom: Scale.length(0),
         trailing: Scale.length(16)
     )
+    /// The right inset of a body that scrolls: the rest of `bodyInsets.trailing` beside the scroller.
+    static let scrolledTrailing = max(
+        bodyInsets.trailing - NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy),
+        0
+    )
     static let footerPadding = Scale.length(14)
     static let agentLabelHeight = Scale.length(18)
     static let agentLabelPadding = Scale.length(6)
@@ -94,11 +99,12 @@ struct WorkspaceSettingsView: View {
                 // Only a body taller than the card scrolls: a scroll view whose content is as tall as it
                 // is may still show a legacy scroller, which narrows the body and wraps it taller.
                 ViewThatFits(in: .vertical) {
-                    content
-                    ScrollView { content }
+                    content()
+                    // The scroller takes its width from the right inset, so the body wraps as unscrolled.
+                    ScrollView { content(trailing: WorkspaceSettingsMetrics.scrolledTrailing).chromeScrollers() }
                 }
             } else {
-                content
+                content()
             }
             if form.languageServersAllowed { languageServersRow }
             footer
@@ -117,7 +123,7 @@ struct WorkspaceSettingsView: View {
         .frame(height: WorkspaceSettingsMetrics.titleHeight)
     }
 
-    private var content: some View {
+    private func content(trailing: CGFloat = WorkspaceSettingsMetrics.bodyInsets.trailing) -> some View {
         VStack(alignment: .leading, spacing: WorkspaceSettingsMetrics.bodyInsets.top) {
             storedIn.zIndex(1)
             allowBox(over: .setup)
@@ -148,7 +154,10 @@ struct WorkspaceSettingsView: View {
             copyList
             envNote
         }
-        .padding(WorkspaceSettingsMetrics.bodyInsets)
+        .padding(.top, WorkspaceSettingsMetrics.bodyInsets.top)
+        .padding(.leading, WorkspaceSettingsMetrics.bodyInsets.leading)
+        .padding(.bottom, WorkspaceSettingsMetrics.bodyInsets.bottom)
+        .padding(.trailing, trailing)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 

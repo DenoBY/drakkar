@@ -24,6 +24,7 @@ struct FlowTreeView: View {
                         }
                     }
                     .padding(FlowsSettingsMetrics.treeInsets)
+                    .chromeScrollers()
                 }
                 // A row selected from the right side or a menu comes into view, as in a tree.
                 .onChange(of: state.selection) { _, selection in

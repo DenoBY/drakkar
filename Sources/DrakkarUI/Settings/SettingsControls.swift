@@ -486,6 +486,7 @@ struct SettingsSelect: View {
                 } action: {
                     listHeight = $0
                 }
+                .chromeScrollers()
             }
             .frame(
                 height: min(

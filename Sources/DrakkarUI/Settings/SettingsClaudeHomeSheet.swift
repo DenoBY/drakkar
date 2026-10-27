@@ -32,6 +32,7 @@ struct ClaudeHomeSheet: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .chromeScrollers()
             }
             .frame(height: ClaudeHomeSheetMetrics.listHeight)
             HStack(spacing: DesignTokens.Space.s10) {
