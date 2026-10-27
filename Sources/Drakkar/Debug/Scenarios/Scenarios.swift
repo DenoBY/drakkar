@@ -54,6 +54,8 @@ enum Scenarios {
         ("terminal-find", TerminalFindScenario.scenario),
         ("multi-repo", MultiRepoScenario.scenario),
         ("multi-repo-mcp", MultiRepoMCPScenario.scenario),
+        ("multi-repo-git", MultiRepoGitScenario.scenario),
+        ("multi-repo-workspace", MultiRepoWorkspaceScenario.scenario),
     ])
 
     /// Code every scenario goes through: a change here runs them all on `--changed`.
@@ -253,6 +255,8 @@ enum FakeClaude {
     static let woken = "Woken: "
     /// What `stop` prints when that hook exits otherwise.
     static let notWoken = "Not woken."
+    /// What `start` prints before the context Drakkar's `SessionStart` hook adds (`none` without one).
+    static let context = "Context: "
     /// What `bg <command>` prints before the pids of what it left running.
     static let leftRunning = "Left running: "
 }
