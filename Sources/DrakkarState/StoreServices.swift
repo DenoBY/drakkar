@@ -164,6 +164,12 @@ package enum RepositoryState: Sendable, Hashable {
         }
     }
 
+    /// True for a folder of several repositories: its git actions run in each of them.
+    package var isMultiRepo: Bool {
+        if case .multiRepo = self { return true }
+        return false
+    }
+
     /// Whether the root repository has a commit; `nil` when the root folder is no repository or not
     /// checked yet.
     package var rootHasCommits: Bool? {

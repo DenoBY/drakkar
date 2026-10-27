@@ -549,22 +549,34 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         commit(project, allFiles: false)
     }
 
-    /// Opens Push (⇧⌘K).
+    /// Opens Push (⇧⌘K); in a folder of several repositories, Push of each project in turn.
     @objc package func pushBranch(_ sender: Any?) {
-        guard let project, project.repository.isGit else { return }
-        hooks.push?(project)
+        guard let project else { return }
+        if project.repository.isMultiRepo {
+            hooks.pushAllProjects?(project)
+        } else if project.repository.isGit {
+            hooks.push?(project)
+        }
     }
 
-    /// Runs Update project (⌥⌘T).
+    /// Runs Update project (⌥⌘T); in a folder of several repositories, Update all projects.
     @objc package func updateProject(_ sender: Any?) {
-        guard let project, project.repository.isGit else { return }
-        hooks.updateProject?(project)
+        guard let project else { return }
+        if project.repository.isMultiRepo {
+            hooks.updateAllProjects?(project)
+        } else if project.repository.isGit {
+            hooks.updateProject?(project)
+        }
     }
 
-    /// Opens New branch (⌥⌘N).
+    /// Opens New branch (⌥⌘N); in a folder of several repositories, New branch in all projects.
     @objc package func newBranch(_ sender: Any?) {
-        guard let project, project.repository.isGit else { return }
-        hooks.newBranch?(project)
+        guard let project else { return }
+        if project.repository.isMultiRepo {
+            hooks.newBranchInAllProjects?(project)
+        } else if project.repository.isGit {
+            hooks.newBranch?(project)
+        }
     }
 
     /// Opens a file by name (⌘P).
@@ -623,9 +635,11 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
             return false
         case #selector(toggleGitLog(_:)), #selector(showReview(_:)):
             return repository.hasRepositories
-        case #selector(commitChanges(_:)), #selector(pushBranch(_:)), #selector(updateProject(_:)),
-            #selector(newBranch(_:)):
+        case #selector(commitChanges(_:)):
             return repository.isGit
+        case #selector(pushBranch(_:)), #selector(updateProject(_:)), #selector(newBranch(_:)):
+            // A folder of several runs them in each of its repositories.
+            return repository.hasRepositories
         default:
             return nil
         }

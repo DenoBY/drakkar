@@ -511,8 +511,7 @@ package final class ProjectStore: Identifiable {
     func load() async {
         await refreshRepository()
         startWatching()
-        // A member has no window to tell it in.
-        if owner == nil { await tellMergeStashes() }
+        await tellMergeStashes()
         // Subagents of an earlier run are gone: their clean copies have nothing left to give.
         let copies = subagentCopies().map(\.copy)
         if let app {
@@ -528,15 +527,20 @@ package final class ProjectStore: Identifiable {
 
     /// Tells main's uncommitted changes a merge set aside in the stash and did not put back: Drakkar quit
     /// or failed between the two, and nothing else would ever name them.
+    ///
+    /// A member, which has no window, tells it in its folder's window and names its repository.
     private func tellMergeStashes() async {
-        guard let stashes = try? await services.git.mergeStashes(in: project.root), let newest = stashes.first,
-            notice == nil
-        else { return }
+        let place = owner == nil ? nil : project.root.lastPathComponent
+        guard let stashes = try? await services.git.mergeStashes(in: project.root), let newest = stashes.first else {
+            return
+        }
+        // Re-check after await: the folder of a member may have closed meanwhile.
+        guard let shown = owner == nil ? self : owner, shown.notice == nil else { return }
         let commit = String(newest.commit.prefix(7))
-        notice = .failure(
-            title: "Uncommitted changes kept in stash \(commit)",
+        shown.notice = .failure(
+            title: "Uncommitted changes\(place.map { " of \($0)" } ?? "") kept in stash \(commit)",
             detail: "A merge of \(newest.merged) set them aside and did not put them back. "
-                + "Bring them back with git stash pop --index stash@{\(newest.index)}."
+                + "Bring them back with git stash pop --index stash@{\(newest.index)}\(place.map { " in \($0)" } ?? "")."
         )
     }
 

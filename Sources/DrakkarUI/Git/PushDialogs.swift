@@ -49,7 +49,7 @@ enum PushDialogs {
         let run = ChromeButton("Push", style: .primary)
         run.onPress = onPush
         let dialog = DialogView(
-            title: "Push",
+            title: store.project.gitTitle("Push"),
             accessory: title,
             width: PushMetrics.width,
             body: body,
@@ -88,7 +88,7 @@ enum PushDialogs {
         let updateAndPush = ChromeButton("Update and push", style: .primary)
         updateAndPush.onPress = { onUpdate(true) }
         let dialog = DialogView(
-            title: "Push rejected",
+            title: store.project.gitTitle("Push rejected"),
             accessory: title,
             width: PushMetrics.rejectedWidth,
             body: body,

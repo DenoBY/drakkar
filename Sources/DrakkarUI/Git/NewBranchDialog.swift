@@ -35,7 +35,7 @@ enum NewBranchDialog {
         let create = ChromeButton("Create", style: .primary)
         create.onPress = onCreate
         let dialog = DialogView(
-            title: "New branch",
+            title: store.isForAllProjects ? "New branch in all projects" : store.project.gitTitle("New branch"),
             width: NewBranchMetrics.width,
             body: body,
             hint: "↵ create · Esc close",
