@@ -10,6 +10,7 @@ extension AgentWorkspaceBroker {
     /// any workspace of the project. The answer says what went or why nothing did; the user sees Review's
     /// notices, with Undo.
     func deleteWorkspace(_ arguments: [String: LSPAny], for info: AgentInfo, agentID: String) async -> MCPToolResult {
+        if Self.rootProjects(of: info.project) != nil { return Self.notYetInSeveral("delete workspaces") }
         let workspace: WorkspaceModel
         switch target(of: arguments, for: info, to: .delete) {
         case .workspace(let found): workspace = found

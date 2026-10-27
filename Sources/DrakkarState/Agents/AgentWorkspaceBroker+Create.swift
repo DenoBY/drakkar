@@ -23,10 +23,12 @@ extension AgentWorkspaceBroker {
     func createWorkspaces(_ arguments: [String: LSPAny], for info: AgentInfo, agentID: String) async -> MCPToolResult {
         guard app?.settings.agentsCanCreateWorkspaces ?? false else { return .error(Self.creationOff) }
         let tasks: [WorkspaceTaskArguments]
-        switch WorkspaceTaskArguments.parse(arguments) {
+        let rootProjects = Self.rootProjects(of: info.project)
+        switch WorkspaceTaskArguments.parse(arguments, rootProjects: rootProjects) {
         case .success(let parsed): tasks = parsed
         case .failure(let error): return .error(error.message)
         }
+        if rootProjects != nil { return Self.notYetInSeveral("create workspaces") }
         let project = info.project
         let asked = tasks.map(Self.request(from:))
         let key = CreationCall.Key(agentID: agentID, parent: ObjectIdentifier(info.workspace), requests: asked)

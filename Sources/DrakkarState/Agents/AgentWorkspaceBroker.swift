@@ -9,7 +9,9 @@ import Foundation
 /// ``ProjectStore/newChildWorkspaces(parent:requests:)``; `merge_workspace` runs Review's Merge
 /// (``ReviewStore/mergeForAgent(_:deleteAfter:title:caller:)``) and `delete_workspace` its Delete
 /// (``ReviewStore/deleteForAgent(_:caller:)``); the other tools read the models and run no git. No tool
-/// pushes, and none merges or deletes but those two, which the user asks for (SEC-5).
+/// pushes, and none merges or deletes but those two, which the user asks for (SEC-5). In a folder of several
+/// repositories the tools that make, merge or delete workspaces and `add_workspace_project` check their
+/// arguments against the folder's projects, then refuse: Drakkar makes no workspace of several yet.
 @MainActor  // Spelled out: a nonisolated Sendable protocol would make the class nonisolated.
 final class AgentWorkspaceBroker: MCPToolHandler {
     weak var app: AppStore?
@@ -57,9 +59,14 @@ final class AgentWorkspaceBroker: MCPToolHandler {
             lines.append("Its ports are \(ports.label): PORT=\(ports.base), DRAKKAR_PORT_BASE and DRAKKAR_PORT_COUNT.")
         }
         lines += fullSetupLines(of: workspace, in: project)
-        let others = openProjects(besides: project)
-        if !others.isEmpty {
-            lines.append("Other projects open in Drakkar (for also_in): \(others.joined(separator: ", ")).")
+        if Self.rootProjects(of: project) != nil {
+            // A workspace's projects and the read-only rest come with the workspace of several repositories.
+            if workspace.isMain { lines.append(Self.projectsLine(project.repository.projects, readOnly: [])) }
+        } else {
+            let others = openProjects(besides: project)
+            if !others.isEmpty {
+                lines.append("Other projects open in Drakkar (for also_in): \(others.joined(separator: ", ")).")
+            }
         }
         lines.append(
             "Drakkar's tools create workspaces, each with its own agent, when the user asks to split work or hand a "
@@ -105,6 +112,8 @@ final class AgentWorkspaceBroker: MCPToolHandler {
             return await mergeWorkspace(arguments, for: info, agentID: agentID)
         case DrakkarMCPTools.deleteWorkspace:
             return await deleteWorkspace(arguments, for: info, agentID: agentID)
+        case DrakkarMCPTools.addWorkspaceProject:
+            return addWorkspaceProject(arguments, for: info)
         default:
             return .error("Drakkar has no tool \(tool).")
         }
@@ -207,8 +216,13 @@ final class AgentWorkspaceBroker: MCPToolHandler {
                     ]
                 }
             ),
-            "projects": .array(openProjects(besides: info.project).map(LSPAny.string)),
         ]
+        if Self.rootProjects(of: info.project) == nil {
+            object["projects"] = .array(openProjects(besides: info.project).map(LSPAny.string))
+        } else if info.workspace.isMain {
+            // A workspace's projects and the read-only rest come with the workspace of several repositories.
+            object["projects"] = .array(Self.mainProjectFacts(of: info.project))
+        }
         if let branch = info.workspace.branch {
             object["branch"] = .string(branch)
         }

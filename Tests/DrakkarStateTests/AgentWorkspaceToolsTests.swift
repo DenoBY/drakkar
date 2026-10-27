@@ -329,6 +329,86 @@ struct AgentWorkspaceToolsTests {
         #expect(fixture.project.workspaces.count == 1)
     }
 
+    // MARK: - A folder of several repositories
+
+    @Test("In a single repository projects and add_workspace_project are refused")
+    func projectsOnlyInSeveral() async throws {
+        let fixture = try await parentOnDisk()
+        let task: LSPAny = ["task": "x", "name": "form", "type": "feature", "projects": ["repo"]]
+        let create = await call(fixture, DrakkarMCPTools.createWorkspaces, ["tasks": [task]])
+        #expect(create.isError)
+        #expect(create.text.hasPrefix("tasks[0].projects is only for a project of several repositories"))
+        let add = await call(fixture, DrakkarMCPTools.addWorkspaceProject, ["project": "repo"])
+        #expect(add.isError)
+        #expect(
+            add.text == "add_workspace_project is only for a project of several repositories; repo is one repository."
+        )
+        #expect(fixture.project.workspaces.count == 1)
+    }
+
+    @Test("In a folder of several repositories main's agent learns its projects; tools needing a group refuse for now")
+    func folderOfSeveral() async throws {
+        let disk = try await DiskWorkspaces(repositories: ["ivroshe/web", "ivroshe/api"])
+        let root = disk.repo("ivroshe")
+        try disk.write("README.md", "x\n", in: root)
+        let project = await disk.open(root)
+        try disk.write("wip.txt", "wip\n", in: disk.repo("ivroshe/web"))
+        await project.members[1].refreshGit()
+        let pane = try #require(project.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first)
+        let broker = AgentWorkspaceBroker(app: disk.app)
+        func call(_ tool: String, _ arguments: [String: LSPAny] = [:]) async -> MCPToolResult {
+            await broker.call(tool: tool, arguments: arguments, agentID: pane.agentID)
+        }
+        let api = WorkspaceEnvironment.path(of: disk.repo("ivroshe/api"))
+        let web = WorkspaceEnvironment.path(of: disk.repo("ivroshe/web"))
+
+        let instructions = try #require(await broker.instructions(forAgent: pane.agentID))
+        #expect(
+            instructions.contains(
+                "This project is a folder of several git repositories, a project each: api in \(api) and web in \(web)."
+            )
+        )
+        #expect(!instructions.contains("also_in"))
+        let info = try json(await call(DrakkarMCPTools.workspaceInfo))
+        #expect(
+            info["projects"] == [
+                ["project": "api", "path": .string(api), "branch": "main"],
+                ["project": "web", "path": .string(web), "branch": "main"],
+            ]
+        )
+        let list = try json(await call(DrakkarMCPTools.listWorkspaces))
+        #expect(
+            list.arrayValue?.first?["projects"] == [
+                ["project": "api", "branch": "main", "uncommitted_files": 0],
+                ["project": "web", "branch": "main", "uncommitted_files": 1],
+            ]
+        )
+
+        let missing = await call(DrakkarMCPTools.createWorkspaces, ["tasks": [Self.task("form")]])
+        #expect(missing.isError)
+        #expect(missing.text.hasPrefix("tasks[0].projects is required"))
+        #expect(missing.text.hasSuffix("of api and web."))
+        let task: [String: LSPAny] = ["task": "Do form", "name": "form", "type": "feature", "projects": ["api"]]
+        var alsoIn = task
+        alsoIn["also_in"] = "gb2b"
+        let refused = await call(DrakkarMCPTools.createWorkspaces, ["tasks": [.object(alsoIn)]])
+        #expect(refused.text.hasPrefix("tasks[0].also_in is not for a project of several repositories"))
+        let create = await call(DrakkarMCPTools.createWorkspaces, ["tasks": [.object(task)]])
+        #expect(create.isError)
+        #expect(create.text == "Drakkar cannot create workspaces in a project of several repositories yet.")
+
+        let unknown = await call(DrakkarMCPTools.addWorkspaceProject, ["project": "docs"])
+        #expect(unknown.text == "`project` names docs, which is no project here; the projects are api and web.")
+        let add = await call(DrakkarMCPTools.addWorkspaceProject, ["project": "API", "workspace": "form"])
+        #expect(add.text == "Drakkar cannot add projects to workspaces in a project of several repositories yet.")
+        for tool in [DrakkarMCPTools.mergeWorkspace, DrakkarMCPTools.deleteWorkspace] {
+            let result = await call(tool, ["workspace": "form"])
+            #expect(result.isError)
+            #expect(result.text.hasSuffix("workspaces in a project of several repositories yet."))
+        }
+        #expect(project.workspaces.isEmpty)
+    }
+
     // MARK: - list, status, instructions
 
     @Test("list_workspaces and workspace_status report the family from the models")

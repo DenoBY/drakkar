@@ -10,6 +10,7 @@ extension AgentWorkspaceBroker {
     /// workspace of the project. The answer is plain sentences the agent can act on; the user sees Review's
     /// notices.
     func mergeWorkspace(_ arguments: [String: LSPAny], for info: AgentInfo, agentID: String) async -> MCPToolResult {
+        if Self.rootProjects(of: info.project) != nil { return Self.notYetInSeveral("merge workspaces") }
         let workspace: WorkspaceModel
         switch target(of: arguments, for: info, to: .merge) {
         case .workspace(let found): workspace = found
