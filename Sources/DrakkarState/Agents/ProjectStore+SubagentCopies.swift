@@ -478,6 +478,15 @@ extension ProjectStore {
     /// The state of an agent's copy as its row shows it: `working` while its agent works there, whatever
     /// it holds; `nil` for any other worktree.
     package func copyState(of copy: WorkspaceModel) -> AgentCopyState? {
+        // A subagent's copy of a workspace of several repositories is as its busiest project's copy.
+        if let group = groupCopy(of: copy) {
+            return AgentCopyState.rollup(group.parts.compactMap { $0.store.ownCopyState(of: $0.copy) })
+        }
+        return ownCopyState(of: copy)
+    }
+
+    /// The state of `copy` by itself, for one project's copy of a subagent's copy of several repositories too.
+    func ownCopyState(of copy: WorkspaceModel) -> AgentCopyState? {
         guard let state = copy.copyState else { return nil }
         return runsAgent(copy) ? .working : state
     }

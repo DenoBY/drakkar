@@ -64,9 +64,9 @@ package struct CopyProject: Sendable, Hashable {
 }
 
 extension ProjectStore {
-    /// The repositories of a copy of a folder of several: each project of the main checkout, or each
-    /// project's worktree in a workspace of the folder, the root's own first; empty for any other copy and
-    /// any other project.
+    /// The repositories of a copy of a folder of several: each project of the main checkout, each project's
+    /// worktree in a workspace of the folder, or each project's copy in a subagent's copy of one, the root's
+    /// own first; empty for any other copy and any other project.
     package func projects(of copy: WorkspaceModel) -> [CopyProject] {
         guard owner == nil, case .multiRepo = repository else { return [] }
         let projects = repository.projects
@@ -80,6 +80,7 @@ extension ProjectStore {
                 )
             }
         }
+        if let copy = groupCopy(of: copy) { return Self.projects(of: copy, among: projects) }
         guard let group = workspaceGroup(of: copy) else { return [] }
         let order = projects.map { PathKey.normalized($0.path) }
         let folder = PathKey.normalized(group.folder)
@@ -99,6 +100,29 @@ extension ProjectStore {
             )
         }
         return members.sorted { $0.index < $1.index }.map(\.project)
+    }
+
+    /// The repositories of a subagent's copy of a workspace of several: each project's copy in the copy's
+    /// folder, the root's own first, each from the workspace's branch.
+    private static func projects(of copy: GroupCopy, among projects: [RootProject]) -> [CopyProject] {
+        let order = projects.map { PathKey.normalized($0.path) }
+        let folder = PathKey.normalized(copy.folder)
+        let parts = copy.parts.map { part in
+            let root = part.store.project.root
+            let key = PathKey.normalized(root)
+            let isRoot = PathKey.normalized(part.copy.path) == folder
+            return (
+                index: order.firstIndex(of: key) ?? order.count,
+                project: CopyProject(
+                    name: projects.first { PathKey.normalized($0.path) == key }?.name ?? root.lastPathComponent,
+                    prefix: isRoot ? "" : part.copy.path.standardizedFileURL.lastPathComponent + "/",
+                    folder: part.copy.path,
+                    root: root,
+                    base: copy.group.branch
+                )
+            )
+        }
+        return parts.sorted { $0.index < $1.index }.map(\.project)
     }
 
     /// The store that reads the repository of `project`: the folder's own for the root, its member for the

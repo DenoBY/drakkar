@@ -159,6 +159,9 @@ package final class ProjectStore: Identifiable {
     @ObservationIgnored var removingWorktrees: Set<String> = []
     /// True while Clean up moves clean agents' copies to the trash, so two never run at once.
     @ObservationIgnored var isCleaningCopies = false
+    /// The rows of subagents' copies of this folder's workspaces when the folder has no git, which no
+    /// worktree list names, by the copy's normalized folder.
+    @ObservationIgnored var groupCopyRows: [String: GroupCopyRow] = [:]
     /// Subagents' copies to check for removal, by normalized path; one task checks them in turn.
     @ObservationIgnored var pendingSubagentChecks: Set<String> = []
     @ObservationIgnored var subagentCheckTask: Task<Void, Never>?

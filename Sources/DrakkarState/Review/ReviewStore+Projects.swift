@@ -91,7 +91,7 @@ extension ReviewStore {
         return targetProjects.flatMap { place -> [Int] in
             guard let store = project.store(of: place) else { return [] }
             let key = PathKey.normalized(place.folder)
-            let copy = target.isMain ? store.main : store.workspaces.first { PathKey.normalized($0.path) == key }
+            let copy = target.isMain ? store.main : store.copies.first { PathKey.normalized($0.path) == key }
             guard let copy else { return [] }
             let uncommitted = copy.isMain ? store.uncommittedCount : copy.uncommittedCount ?? -1
             return [copy.gitRevision, uncommitted, copy.additions, copy.deletions, copy.changedFiles]
@@ -250,8 +250,11 @@ extension ReviewStore {
         guard let project else { throw CancellationError() }
         let git = project.services.git
         let status = try await project.status(of: place, in: workspace, among: places)
-        // Where its Merge goes: its main checkout's branch, or a child's parent workspace's.
-        let member = workspace.isMain ? nil : project.groupMembers(of: workspace).first { $0.place == place }
+        // Where its Merge goes: its main checkout's branch, or a child's parent workspace's; a subagent's copy
+        // goes into the workspace's branch it was made from.
+        let member =
+            workspace.isMain
+            ? nil : project.groupMembers(of: workspace).first { $0.place == place && $0.worktree.isWorkspace }
         let mergeBranch =
             member.map { $0.store.mergeTarget(of: $0.worktree).branch }
             ?? place.base ?? project.store(of: place)?.main.branch ?? "HEAD"

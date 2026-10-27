@@ -88,7 +88,7 @@ extension AppStore {
     }
 
     /// The projects' copies in the copy of `group` at `folder`, with the store that lists each.
-    private func groupCopyParts(
+    func groupCopyParts(
         in folder: URL,
         of group: WorkspaceGroup
     ) -> [(store: ProjectStore, copy: WorkspaceModel)] {
@@ -104,7 +104,7 @@ extension AppStore {
     }
 
     /// True while a tab of the folder of several repositories runs in the copy at `folder` or inside it.
-    private func holdsTabs(inside folder: URL, of group: WorkspaceGroup) -> Bool {
+    func holdsTabs(inside folder: URL, of group: WorkspaceGroup) -> Bool {
         let key = PathKey.normalized(folder)
         let root = PathKey.normalized(group.root)
         return projects.filter { PathKey.normalized($0.project.root) == root }.contains { store in
@@ -116,12 +116,31 @@ extension AppStore {
     }
 }
 
+/// The row of a subagent's copy of a workspace of a folder of several repositories without git: the copy's
+/// folder, where the subagent works, standing for the copies of all its projects.
+struct GroupCopyRow {
+    let model: WorkspaceModel
+    /// The workspace the copy was made of.
+    let group: UUID
+    /// The workspace's folder, normalized, which the row is shown under.
+    let workspace: String
+}
+
+/// A subagent's copy of a workspace of several repositories as its row stands for it.
+struct GroupCopy {
+    /// The copy's folder, where its subagent works.
+    let folder: URL
+    let group: WorkspaceGroup
+    /// The copy of each project, with the store that lists it.
+    let parts: [(store: ProjectStore, copy: WorkspaceModel)]
+}
+
 extension ProjectStore {
     /// The subagents' copies of the workspace of several repositories at `folder` that only its projects'
-    /// stores list, one row per copy: the first project's, named after the copy.
+    /// stores list, one row per copy at the copy's folder (``GroupCopyRow``).
     ///
-    /// A root that is a repository lists its own copy of each, which stands for the whole copy; a root
-    /// without git has none.
+    /// A root that is a repository lists its own copy of each, which is the copy's folder; a root without
+    /// git has none, and gets a row of its own for each.
     func groupCopies(under folder: URL) -> [WorkspaceModel] {
         guard let model = workspace(at: folder), let group = workspaceGroup(of: model) else { return [] }
         var shown = Set((agentWorktrees[folder] ?? []).map { PathKey.normalized($0.path) })
@@ -134,9 +153,55 @@ extension ProjectStore {
             for copy in copies {
                 let holder = WorkspaceGroup.copyFolder(of: copy.path, project: member.project, root: group.root)
                 guard shown.insert(PathKey.normalized(holder)).inserted else { continue }
-                rows.append(copy)
+                rows.append(groupCopyRow(at: holder, like: copy, of: group, under: folder))
             }
         }
+        // The rows of copies gone go with them.
+        let under = PathKey.normalized(folder)
+        groupCopyRows = groupCopyRows.filter { $0.value.workspace != under || shown.contains($0.key) }
         return rows
+    }
+
+    /// The row of the copy at `folder`, made once, named and shown like `copy`, one of its projects' copies.
+    private func groupCopyRow(
+        at folder: URL,
+        like copy: WorkspaceModel,
+        of group: WorkspaceGroup,
+        under workspace: URL
+    ) -> WorkspaceModel {
+        let key = PathKey.normalized(folder)
+        if let row = groupCopyRows[key], row.group == group.id {
+            row.model.update(branch: copy.branch)
+            return row.model
+        }
+        let model = WorkspaceModel(
+            path: folder,
+            isMain: false,
+            branch: copy.branch,
+            folderName: folder.lastPathComponent,
+            kind: copy.kind
+        )
+        model.markerBranch = copy.markerBranch
+        model.update(parentPath: workspace)
+        groupCopyRows[key] = GroupCopyRow(model: model, group: group.id, workspace: PathKey.normalized(workspace))
+        return model
+    }
+
+    /// The subagent's copy of a workspace of several repositories that the row `copy` stands for: the row of
+    /// a root without git, or the root's own copy; `nil` for any other copy and in a project's own store.
+    func groupCopy(of copy: WorkspaceModel) -> GroupCopy? {
+        guard owner == nil, case .multiRepo = repository, let app else { return nil }
+        let key = PathKey.normalized(copy.path)
+        if let row = groupCopyRows[key], row.model === copy,
+            let group = app.workspaceGroups.first(where: { $0.id == row.group })
+        {
+            return GroupCopy(folder: copy.path, group: group, parts: app.groupCopyParts(in: copy.path, of: group))
+        }
+        guard let marker = subagentMarker(of: copy), let id = marker.groupID,
+            let group = app.workspaceGroups.first(where: { $0.id == id })
+        else { return nil }
+        let project = URL(filePath: marker.projectRoot, directoryHint: .isDirectory)
+        let folder = WorkspaceGroup.copyFolder(of: copy.path, project: project, root: group.root)
+        return GroupCopy(folder: folder, group: group, parts: app.groupCopyParts(in: folder, of: group))
     }
 }
