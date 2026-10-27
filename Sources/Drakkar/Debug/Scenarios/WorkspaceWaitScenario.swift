@@ -11,7 +11,8 @@ import Foundation
 /// its `Stop` hook waits in the background for the child's report. A `/clear` of the creator moves the
 /// child's marker onto its new session, and the creator still waits. Once the child's claude is done, the
 /// creator's hook wakes it with the child's last message: it takes the report up as working, with no ring
-/// until that turn ends. Closing the waiting creator's tab asks with the close dialog, which names the workspace
+/// until that turn ends. The user's own prompt to the waiting creator ends with Finished though it still waits.
+/// Closing the waiting creator's tab asks with the close dialog, which names the workspace
 /// it waits for. When the child's claude ends in error instead, the creator is an error: a red ring, no
 /// notice of its own; its next `Stop` gets the error report at once, and `workspace_status` shows it as
 /// `result`. A child whose claude ends its turn while its check runs in the background wakes the creator with
@@ -44,7 +45,8 @@ enum WorkspaceWaitScenario {
             + "/clear moves cart's marker onto its new session and it still says waiting · 1 workspace, its hook "
             + "still waiting; cart's claude finishes — its hook wakes the creator with Workspace cart finished and "
             + "cart's last message, the wake turns it working with no ring, and the end of that turn is done with a "
-            + "ring; next turn Close tab "
+            + "ring; next turn the user's question to the waiting creator is answered with Finished while it still "
+            + "says waiting · 1 workspace; Close tab "
             + "on the waiting creator asks: claude is waiting for 1 workspace (cart), Reports of its workspaces "
             + "still reach it; Cancel; cart's claude fails (StopFailure) — the creator says error with a ring and no "
             + "notice of its own; its next Stop hook wakes it at once with Workspace cart ended in error, and "
@@ -222,6 +224,7 @@ enum WorkspaceWaitScenario {
         } expect: {
             _ = try s.ui.label("waiting · 1 workspace", in: window)
         }
+        try await answerWhileWaiting(creator, in: creatorTab, of: project, window: window, s: s)
         try await closeAsks(creatorTab, of: project, in: window, s: s)
         try await s.prepare("The user still looks at the window; cart's claude hits a rate limit (StopFailure)") {
             AgentStatusScenario.look(at: project, s: s)
@@ -336,6 +339,41 @@ enum WorkspaceWaitScenario {
             let screen = try s.ui.screen(of: creator)
             try s.check(screen.contains("All checks pass."), "the creator woken with cart's final report", got: screen)
             try s.check(!s.app.store.waitsForReports(creator), "the hook answered", got: "still waiting")
+        }
+    }
+
+    /// Has the user prompt the waiting creator, whose answer ends with Finished though it still waits, and
+    /// closes that notice.
+    @MainActor
+    private static func answerWhileWaiting(
+        _ creator: PaneModel,
+        in tab: TabModel,
+        of project: ProjectStore,
+        window: NSWindow,
+        s: ScenarioContext
+    ) async throws {
+        try await s.prepare("The user asks the waiting claude a question; it answers (UserPromptSubmit, Stop)") {
+            send(.userPromptSubmit, from: creator, s: s)
+            send(.stop, from: creator, s: s)
+        }
+        let title = project.noticeTitle(of: tab)
+        try await s.step("Look at the creator's row and the notices") {
+        } expect: {
+            _ = try s.ui.label("waiting · 1 workspace", in: window)
+            let own = s.app.store.notices.filter { $0.tabID == tab.id }
+            try ScenarioCheckFailure.requireEqual(
+                own.map(\.kind),
+                [AgentNotification.Kind.finished],
+                "the notices of the creator"
+            )
+            _ = try s.ui.label(title, in: window)
+        }
+        await s.shot("answer-while-waiting", of: window)
+        try await s.step("Click × on the notice") {
+            try s.user.press(try s.noticeCloseButton(of: try s.ui.label(title, in: window)))
+        } expect: {
+            let own = s.app.store.notices.filter { $0.tabID == tab.id }
+            try s.check(own.isEmpty, "no notice of the creator", got: "\(own.map(\.body))")
         }
     }
 

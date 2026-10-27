@@ -178,6 +178,9 @@ package final class PaneModel: Identifiable {
     /// The answer that sent the agent's `Stop` hook reports of its workspaces, while the agent is not woken
     /// with them yet: their release keeps it waiting meanwhile instead of done (``AppStore/watchWorkspaceHolds()``).
     package internal(set) var awaitedReportWake: UUID?
+    /// Set when the user prompts the agent while workspaces it created hold it, until that turn ends: its
+    /// answer is news though they still hold it, unlike the turns their reports wake it for.
+    @ObservationIgnored var answersUserWhileHeld = false
     /// How the agent's last turn ended, from its last `Stop` or `StopFailure`: what a workspace it works
     /// in reports to the agent that created it.
     @ObservationIgnored var lastTurnEnd: TurnEnd?

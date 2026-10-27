@@ -769,6 +769,7 @@ package final class AppStore {
         if event.subagentID == nil, newTurn {
             // Another turn: what failed in the last one is not its news.
             pane.childFailedInTurn = false
+            pane.answersUserWhileHeld = event.name == .userPromptSubmit && pane.holdingWorkspaces > 0
         }
         // Its turn goes on or another starts: the next Stop waits again.
         if event.subagentID == nil, event.name == .userPromptSubmit {
@@ -873,7 +874,12 @@ package final class AppStore {
     /// hook, the registry or the agent's exit changed the pane's.
     func statusChanged(of pane: PaneModel, in tab: TabModel, of project: ProjectStore, from before: AgentStatus) {
         let after = pane.displayStatus
-        guard before != after else { return }
+        var answeredWhileHeld = false
+        if pane.answersUserWhileHeld, [.done, .error].contains(pane.ownDisplayStatus) {
+            pane.answersUserWhileHeld = false
+            answeredWhileHeld = after.isBusy
+        }
+        guard before != after || answeredWhileHeld else { return }
         noteUnseen(of: pane, in: tab, of: project, from: before)
         if after == .needsYou, settings.notifyWhenNeedsYou {
             notify(.needsYou, project: project, tab: tab, pane: pane)
@@ -882,6 +888,9 @@ package final class AppStore {
         } else if after == .error, settings.notifyWhenFinished {
             // A failed turn is a finish too: the same switch tells about it.
             notify(.failed, project: project, tab: tab, pane: pane)
+        } else if answeredWhileHeld, settings.notifyWhenFinished {
+            // The answer to the user's prompt, though the workspaces the agent created still hold it.
+            notify(.finished, project: project, tab: tab, pane: pane)
         }
         scheduleSave()
     }
