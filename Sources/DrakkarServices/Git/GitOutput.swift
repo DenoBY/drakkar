@@ -27,4 +27,10 @@ enum GitOutput {
 
     /// Options after the diff command that `GitParser.changedFiles(_:)` reads.
     static let changedFilesArguments = ["--raw"] + numstatArguments
+
+    /// Options of `git log` over named commits that `GitParser.changedFilesByCommit(_:)` reads: each commit
+    /// alone, a merge against its first parent, a root commit against the empty tree.
+    static let commitsChangedFilesArguments =
+        ["--no-walk", "--root", "--diff-merges=first-parent", "--no-show-signature", "--no-color", "--format=%x01%H"]
+        + changedFilesArguments
 }

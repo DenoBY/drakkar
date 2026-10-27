@@ -90,6 +90,64 @@ struct GitDetailsTests {
         #expect(summed == [DiffStat(path: "mine.txt", additions: 1, deletions: 0)])
     }
 
+    @Test("Files of several commits in one read: the root one from nothing, a merge against its first parent")
+    func changedFilesOfCommits() async throws {
+        let repo = try await TempRepository()
+        try repo.write("a.txt", "a\n")
+        try repo.write("x.txt", "x\n")
+        let root = try await repo.commitAll("root")
+        _ = try await repo.git("switch", "-q", "-c", "side")
+        try repo.write("s.txt", "s\n")
+        _ = try await repo.commitAll("side")
+        _ = try await repo.git("switch", "-q", "main")
+        _ = try await repo.git("rm", "-q", "x.txt")
+        let deletion = try await repo.commitAll("drop x")
+        _ = try await repo.git("merge", "-q", "--no-edit", "side")
+        let merge = try await repo.git("rev-parse", "HEAD")
+
+        let files = try await git.changedFiles(ofCommits: [merge, deletion, root], in: repo.url)
+        #expect(Set(files.keys) == [merge, deletion, root])
+        #expect(
+            files[root] == [
+                FileChange(path: "a.txt", kind: .added, additions: 1, deletions: 0),
+                FileChange(path: "x.txt", kind: .added, additions: 1, deletions: 0),
+            ]
+        )
+        #expect(files[deletion] == [FileChange(path: "x.txt", kind: .deleted, additions: 0, deletions: 1)])
+        #expect(files[merge] == [FileChange(path: "s.txt", kind: .added, additions: 1, deletions: 0)])
+        #expect(try await git.changedFiles(ofCommits: [], in: repo.url).isEmpty)
+    }
+
+    @Test("Unpushed files: one diff with the kind of each change from where they start, nil from independent starts")
+    func unpushedChangedFiles() async throws {
+        let origin = try await TempRepository(bare: true)
+        let repo = try await TempRepository()
+        try repo.write("a.txt", "a\n")
+        try repo.write("gone.txt", "gone\n")
+        _ = try await repo.commitAll("a")
+        _ = try await repo.git("remote", "add", "origin", origin.url.path(percentEncoded: false))
+        _ = try await repo.git("push", "-q", "origin", "HEAD:refs/heads/main")
+        #expect(try await git.unpushedChangedFiles(of: "HEAD", in: repo.url) == [])
+
+        _ = try await repo.git("rm", "-q", "gone.txt")
+        try repo.write("new.txt", "new\n")
+        _ = try await repo.commitAll("change")
+        #expect(
+            try await git.unpushedChangedFiles(of: "HEAD", in: repo.url) == [
+                FileChange(path: "gone.txt", kind: .deleted, additions: 0, deletions: 1),
+                FileChange(path: "new.txt", kind: .added, additions: 1, deletions: 0),
+            ]
+        )
+
+        _ = try await repo.git("switch", "-q", "--orphan", "other")
+        try repo.write("other.txt", "other\n")
+        _ = try await repo.commitAll("other")
+        _ = try await repo.git("push", "-q", "origin", "other")
+        _ = try await repo.git("switch", "-q", "main")
+        _ = try await repo.git("merge", "-q", "--no-edit", "--allow-unrelated-histories", "origin/other")
+        #expect(try await git.unpushedChangedFiles(of: "HEAD", in: repo.url) == nil)
+    }
+
     @Test("A commit with nothing staged fails with git's reason, not the status before it")
     func nothingToCommit() async throws {
         let repo = try await TempRepository()

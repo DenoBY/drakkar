@@ -30,6 +30,17 @@ package protocol GitDetails: Sendable {
     /// they start from several commits, as after a merge of something pushed, each commit is added up.
     func unpushedNumstat(of tip: String, in repository: URL) async throws -> [DiffStat]
 
+    /// Returns the files the commits of `tip` that no remote-tracking branch has change together, as one diff
+    /// from where those commits start, the way ``unpushedNumstat(of:in:)`` counts them.
+    ///
+    /// `nil` when they start from several commits none of which holds the others: there is no one diff, and
+    /// each commit's files are to be added up.
+    func unpushedChangedFiles(of tip: String, in repository: URL) async throws -> [FileChange]?
+
+    /// Returns the files each of `commits` changes, by hash, read with one git process: a merge against its first
+    /// parent, a root commit against the empty tree, as ``GitClient/changedFiles(_:in:)`` shows one commit.
+    func changedFiles(ofCommits commits: [String], in repository: URL) async throws -> [String: [FileChange]]
+
     /// Returns the remote and remote branch `branch` pushes to, `nil` when it has no upstream.
     func upstream(of branch: String, in repository: URL) async throws -> UpstreamRef?
 
@@ -81,12 +92,60 @@ extension CLIGitClient: GitDetails {
     }
 
     package func unpushedNumstat(of tip: String, in repository: URL) async throws -> [DiffStat] {
-        let unpushed = [tip, "--not", "--remotes"]
-        let listed = try await git(["rev-list", "--boundary"] + unpushed + ["--"], in: repository).stdoutText
+        switch try await unpushedStart(of: tip, in: repository) {
+        case .nothingUnpushed:
+            return []
+        case .commit(let start):
+            let arguments = ["diff"] + GitOutput.numstatArguments + [start, tip, "--"]
+            return GitParser.numstat(try await git(arguments, in: repository).stdoutText)
+        case .independent:
+            // `--format=` leaves only the counts, one commit after another; merges are left out, they bring what
+            // is pushed already.
+            let arguments =
+                ["log", "--format=", "--no-merges"] + GitOutput.numstatArguments + Self.unpushed(tip) + ["--"]
+            return Self.summedByPath(GitParser.numstat(try await git(arguments, in: repository).stdoutText))
+        }
+    }
+
+    package func unpushedChangedFiles(of tip: String, in repository: URL) async throws -> [FileChange]? {
+        switch try await unpushedStart(of: tip, in: repository) {
+        case .nothingUnpushed:
+            return []
+        case .commit(let start):
+            let arguments = ["diff"] + GitOutput.changedFilesArguments + [start, tip, "--"]
+            return GitParser.changedFiles(try await git(arguments, in: repository).stdoutText)
+        case .independent:
+            return nil
+        }
+    }
+
+    package func changedFiles(ofCommits commits: [String], in repository: URL) async throws -> [String: [FileChange]] {
+        guard !commits.isEmpty else { return [:] }
+        let arguments = ["log"] + GitOutput.commitsChangedFilesArguments + commits + ["--"]
+        return GitParser.changedFilesByCommit(try await git(arguments, in: repository).stdoutText)
+    }
+
+    /// Where the commits of a tip that no remote-tracking branch has start from.
+    private enum UnpushedStart {
+        /// Every commit of the tip is pushed.
+        case nothingUnpushed
+        /// One commit, or the empty tree before anything was pushed, that the others build on.
+        case commit(String)
+        /// Several pushed commits none of which holds the others.
+        case independent
+    }
+
+    private static func unpushed(_ tip: String) -> [String] {
+        [tip, "--not", "--remotes"]
+    }
+
+    private func unpushedStart(of tip: String, in repository: URL) async throws -> UnpushedStart {
+        let listed = try await git(["rev-list", "--boundary"] + Self.unpushed(tip) + ["--"], in: repository)
+            .stdoutText
         let lines = listed.split(whereSeparator: \.isNewline)
         // `--boundary` marks with `-` the pushed parents the unpushed commits start from.
         let starts = lines.filter { $0.hasPrefix("-") }.map { String($0.dropFirst()) }
-        guard lines.count > starts.count else { return [] }
+        guard lines.count > starts.count else { return .nothingUnpushed }
         // A branch that merged a pushed branch starts from both, and the merged tip holds the older start: one
         // diff from it is what the push adds, without what the merge brought.
         let tips =
@@ -94,16 +153,9 @@ extension CLIGitClient: GitDetails {
             ? try await git(["merge-base", "--independent"] + starts, in: repository).stdoutText
                 .split(whereSeparator: \.isNewline).map(String.init)
             : starts
-        if tips.count <= 1 {
-            let start: String
-            if let first = tips.first { start = first } else { start = try await emptyTree(in: repository) }
-            let arguments = ["diff"] + GitOutput.numstatArguments + [start, tip, "--"]
-            return GitParser.numstat(try await git(arguments, in: repository).stdoutText)
-        }
-        // Starts none of which holds the others leave no one commit to count from. `--format=` leaves only the
-        // counts, one commit after another; merges are left out, they bring what is pushed already.
-        let arguments = ["log", "--format=", "--no-merges"] + GitOutput.numstatArguments + unpushed + ["--"]
-        return Self.summedByPath(GitParser.numstat(try await git(arguments, in: repository).stdoutText))
+        guard tips.count <= 1 else { return .independent }
+        if let first = tips.first { return .commit(first) }
+        return .commit(try await emptyTree(in: repository))
     }
 
     /// One entry per path with the counts of all of `stats` for it; a binary file in any of them stays binary.
