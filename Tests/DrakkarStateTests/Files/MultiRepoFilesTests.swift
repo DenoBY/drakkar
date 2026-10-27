@@ -121,10 +121,53 @@ struct MultiRepoFilesTests {
         #expect(listing.projectHeads.keys.sorted() == ["api/", "web/"])
         #expect(files.isInRepository("web/shared.txt", in: folder))
         let lines = try await files.searchProjects(TextSearchRequest(pattern: "needle"), in: folder, limit: 100)
-        // The root's files are links to the root's own: the search leaves them to the root's window.
-        #expect(lines.map(\.path) == ["web/shared.txt"])
+        // The root's files are links to the root's own, read there.
+        #expect(lines.map(\.path) == ["web/shared.txt", "README.md"])
         let document = files.open("web/shared.txt", in: folder)
         #expect(await eventually { document.changes?.additions == 1 && document.changes?.deletions == 1 })
+        withExtendedLifetime(disk) {}
+    }
+
+    @Test("Find in files of a workspace reads the root's files and folders its folder links to, once, and no project")
+    func searchThroughRootLinks() async throws {
+        let disk = try await DiskWorkspaces(repositories: ["ivroshe/api", "ivroshe/web", "ivroshe/docs"])
+        let root = disk.repo("ivroshe")
+        try disk.write("README.md", "needle at the root\n", in: root)
+        try disk.write("notes/plan.md", "needle in the notes\n", in: root)
+        // The workspace gets a copy of it, no link: found there, not again in the root.
+        try disk.write("CLAUDE.md", "needle for the agent\n", in: root)
+        try disk.write("left.txt", "needle in a project left out\n", in: disk.repo("ivroshe/docs"))
+        let project = await disk.open(root)
+        await project.newWorkspace(
+            NewWorkspaceRequest(
+                branchType: "feature",
+                branchName: "login",
+                agent: .shell,
+                projects: ["api", "web"].map { GroupProject(projectRoot: disk.repo("ivroshe/\($0)")) }
+            )
+        )
+        let folder = try #require(disk.app.workspaceGroups.first?.folder)
+        // A file of the workspace's own, by the name of none of the root's.
+        try disk.write("own.md", "needle of the workspace\n", in: folder)
+        let services = FilesServices(
+            files: SystemProjectFiles(runner: disk.runner),
+            languageServers: { _ in NoLanguageServers() }
+        )
+        let files = FilesStore(project: project, services: services)
+        await files.refresh(folder)
+
+        let all = try await files.searchProjects(TextSearchRequest(pattern: "needle"), in: folder, limit: 100)
+        #expect(all.map(\.path).sorted() == ["CLAUDE.md", "README.md", "notes/plan.md", "own.md"])
+        // Drakkar's notes of the synced files are no one's: neither listed nor searched.
+        #expect(files.listings[folder]?.files.contains { $0.hasPrefix(PlainWorkspaceNotes.name) } == false)
+        let notes = try await files.searchProjects(
+            TextSearchRequest(pattern: "needle", folder: "notes"),
+            in: folder,
+            limit: 100
+        )
+        #expect(notes.map(\.path) == ["notes/plan.md"])
+        let web = try await files.searchProjects(TextSearchRequest(pattern: "needle", folder: "web"), in: folder, limit: 100)
+        #expect(web.isEmpty)
         withExtendedLifetime(disk) {}
     }
 

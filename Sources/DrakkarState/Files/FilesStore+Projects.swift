@@ -90,7 +90,8 @@ extension FilesStore {
                 group.addTask { (repository.prefix, try await files.list(in: repository.folder, isRepository: true)) }
             }
             if !repositories.contains(where: { $0.prefix.isEmpty }) {
-                let names = Set(nested.map { String($0.dropLast()) })
+                // Drakkar's notes in a workspace's folder without git are no one's files.
+                let names = Set(nested.map { String($0.dropLast()) } + [PlainWorkspaceNotes.name])
                 group.addTask { ("", try await files.list(in: copy, leavingOut: names)) }
             }
             for try await (prefix, listing) in group {
@@ -156,8 +157,43 @@ extension FilesStore {
     }
 
     /// Finds the lines that match in a copy: in each repository with its index, its paths behind its folder,
-    /// and in the root's files outside them without one.
+    /// and in the root's files outside them without one; in a workspace of several, in the root's files its
+    /// folder links to too.
     func searchProjects(_ request: TextSearchRequest, in copy: URL, limit: Int) async throws -> [GrepLine] {
+        let found = try await searchRepositories(request, in: copy, limit: limit)
+        guard found.count < limit else { return found }
+        // A file found in the folder itself is not read again through a link.
+        let seen = Set(found.map(\.path))
+        let linked = try await searchRootLinks(request, in: copy, limit: limit - found.count)
+        return found + linked.filter { !seen.contains($0.path) }
+    }
+
+    /// Finds the lines that match in the root's files the folder of a workspace of several repositories links
+    /// to, which git does not follow: in the folder of several itself, without the index as the root's own
+    /// files are, their paths as in the workspace's folder. Empty for any other copy, and for a root that is a
+    /// repository unless the search reads ignored files: it links only those.
+    private func searchRootLinks(_ request: TextSearchRequest, in copy: URL, limit: Int) async throws -> [GrepLine] {
+        let key = PathKey.normalized(copy)
+        guard limit > 0, let project, let group = project.workspaceGroups.first(where: { PathKey.normalized($0.folder) == key })
+        else { return [] }
+        let isRepository = project.repository.isGit
+        if isRepository, !request.includesIgnored { return [] }
+        let files = filesServices.files
+        let names = try await files.entries(of: copy).filter { $0.link != nil }.map(\.name)
+        let linked = await project.services.worktrees.rootLinks(among: names, in: copy, root: group.root)
+        guard !linked.isEmpty else { return [] }
+        if let folder = request.folder, let first = folder.split(separator: "/").first, !linked.contains(String(first)) {
+            return []
+        }
+        // Everything of the root but the linked entries is left out: its projects, the agents' files, the location.
+        var inner = request
+        let rootNames = try await files.entries(of: group.root).map(\.name) + NoisePaths.alwaysHidden
+        inner.leftOut = Array(Set(rootNames).subtracting(linked)).sorted()
+        return try await files.search(inner, in: group.root, isRepository: isRepository, limit: limit)
+    }
+
+    /// Finds the lines that match in each repository of a copy and in the root's own files outside them.
+    private func searchRepositories(_ request: TextSearchRequest, in copy: URL, limit: Int) async throws -> [GrepLine] {
         let repositories = repositories(of: copy)
         let files = filesServices.files
         guard repositories.contains(where: { !$0.prefix.isEmpty }) else {
@@ -167,7 +203,9 @@ extension FilesStore {
         let ownIsRepository = repositories.contains { $0.prefix.isEmpty }
         // The root's own files first, searched by its git when it is a repository, from disk otherwise.
         var searches: [(folder: CopyRepository, request: TextSearchRequest)] = []
-        if let own = Self.rootRequest(request, nested: nested.map(\.prefix)) {
+        if var own = Self.rootRequest(request, nested: nested.map(\.prefix)) {
+            // Drakkar's notes in a workspace's folder without git are no one's files.
+            if !ownIsRepository { own.leftOut.append(PlainWorkspaceNotes.name) }
             searches.append((CopyRepository(folder: copy, prefix: ""), own))
         }
         for repository in nested {
