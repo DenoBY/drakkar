@@ -20,9 +20,19 @@ struct RepositoryPlace: Sendable, Hashable {
 /// own git, its paths behind the project's folder; the root's files outside them are read from disk.
 extension FilesStore {
     /// The repositories of a copy: its own when it is one, then, in the main checkout of a folder of several,
-    /// each project in it; empty for a plain folder.
+    /// each project in it, and in a workspace of one each project's worktree; empty for a plain folder.
     func repositories(of copy: URL) -> [CopyRepository] {
         guard let project else { return [] }
+        let key = PathKey.normalized(copy)
+        if let group = project.workspaceGroups.first(where: { PathKey.normalized($0.folder) == key }) {
+            return group.members.map { member in
+                let name = member.worktree.standardizedFileURL.lastPathComponent
+                return PathKey.normalized(member.worktree) == key
+                    ? CopyRepository(folder: copy, prefix: "")
+                    : CopyRepository(folder: copy.appending(path: name, directoryHint: .isDirectory), prefix: name + "/")
+            }
+            .sorted { $0.prefix < $1.prefix }
+        }
         let projects = project.repository.projects
         guard !projects.isEmpty, copy == project.main.path else {
             return project.repository.isGit ? [CopyRepository(folder: copy, prefix: "")] : []
@@ -34,6 +44,21 @@ extension FilesStore {
                     folder: copy.appending(path: project.name, directoryHint: .isDirectory),
                     prefix: project.name + "/"
                 )
+        }
+    }
+
+    /// The project of a workspace of several that `place` is in; `nil` for a copy that is no such workspace.
+    func groupMember(of place: RepositoryPlace, in copy: URL) -> WorkspaceGroup.Member? {
+        let key = PathKey.normalized(copy)
+        guard let group = project?.workspaceGroups.first(where: { PathKey.normalized($0.folder) == key }) else {
+            return nil
+        }
+        let name = String(place.repository.prefix.dropLast())
+        return group.members.first { member in
+            name.isEmpty
+                ? PathKey.normalized(member.worktree) == key
+                : member.worktree.standardizedFileURL.lastPathComponent == name
+                    && PathKey.normalized(member.worktree) != key
         }
     }
 

@@ -444,8 +444,10 @@ extension FilesStore {
         if isMain {
             revision = "HEAD"
         } else {
-            let branch = project.main.branch ?? "HEAD"
-            guard let fork = try? await git.mergeBase(branch, "HEAD", in: document.copy) else { return nil }
+            // A project of a workspace of several forks from its own base, in its own repository.
+            let member = groupMember(of: place, in: document.copy)
+            let branch = member?.base ?? project.main.branch ?? "HEAD"
+            guard let fork = try? await git.mergeBase(branch, "HEAD", in: place.repository.folder) else { return nil }
             revision = fork
         }
         // `./` makes the path relative to the copy, as the editor's path is, not to the repository root.

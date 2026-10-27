@@ -94,6 +94,40 @@ struct MultiRepoFilesTests {
         withExtendedLifetime(disk) {}
     }
 
+    @Test("A workspace of the folder lists, colours and searches each of its projects behind its folder")
+    func groupWorkspace() async throws {
+        let disk = try await DiskWorkspaces(repositories: ["ivroshe/api", "ivroshe/web", "ivroshe/docs"])
+        try disk.write("README.md", "needle at the root\n", in: disk.repo("ivroshe"))
+        let project = await disk.open(disk.repo("ivroshe"))
+        await project.newWorkspace(
+            NewWorkspaceRequest(
+                branchType: "feature",
+                branchName: "login",
+                agent: .shell,
+                projects: ["api", "web"].map { GroupProject(projectRoot: disk.repo("ivroshe/\($0)")) }
+            )
+        )
+        let folder = try #require(disk.app.workspaceGroups.first?.folder)
+        try disk.write("shared.txt", "needle in web\n", in: folder.appending(path: "web"))
+        let services = FilesServices(
+            files: SystemProjectFiles(runner: disk.runner),
+            languageServers: { _ in NoLanguageServers() }
+        )
+        let files = FilesStore(project: project, services: services)
+        await files.refresh(folder)
+        let listing = try #require(files.listings[folder])
+        #expect(listing.files == ["README.md", "api/shared.txt", "web/shared.txt"])
+        #expect(listing.marks == ["web/shared.txt": .modified])
+        #expect(listing.projectHeads.keys.sorted() == ["api/", "web/"])
+        #expect(files.isInRepository("web/shared.txt", in: folder))
+        let lines = try await files.searchProjects(TextSearchRequest(pattern: "needle"), in: folder, limit: 100)
+        // The root's files are links to the root's own: the search leaves them to the root's window.
+        #expect(lines.map(\.path) == ["web/shared.txt"])
+        let document = files.open("web/shared.txt", in: folder)
+        #expect(await eventually { document.changes?.additions == 1 && document.changes?.deletions == 1 })
+        withExtendedLifetime(disk) {}
+    }
+
     @Test("A request of a folder goes to the project that holds it, made the project's own")
     func requestsOfProjects() {
         let all = TextSearchRequest(pattern: "x")

@@ -429,7 +429,8 @@ package final class FilesStore {
         let prefix = place(of: document.path, in: document.copy)?.repository.prefix ?? ""
         guard let head = prefix.isEmpty ? listing.head : listing.projectHeads[prefix] else { return nil }
         let isMain = document.copy == project.main.path
-        let mainHead = isMain ? nil : listings[project.main.path]?.head
+        let mainListing = listings[project.main.path]
+        let mainHead = isMain ? nil : prefix.isEmpty ? mainListing?.head : mainListing?.projectHeads[prefix]
         guard isMain || mainHead != nil else { return nil }
         return ChangeBaseCommits(
             path: document.path,
