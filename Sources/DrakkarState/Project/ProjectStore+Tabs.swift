@@ -436,7 +436,7 @@ extension ProjectStore {
         if lastTabIDs[tab.workspacePath] == tab.id { lastTabIDs[tab.workspacePath] = nil }
         if renaming == .tab(tab.id) { renaming = nil }
         markSeen(tab)
-        app?.tabClosed(tab)
+        app?.forgetNotifications(of: tab)
         app?.scheduleSave()
         // Its last tab may have been all that kept a subagent's copy.
         let key = PathKey.normalized(tab.workspacePath)

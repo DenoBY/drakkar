@@ -12,6 +12,15 @@ package struct AgentNotification: Sendable, Hashable {
         case failed
         /// An agent created child workspaces while the user was not looking at its tab.
         case workspacesCreated
+
+        /// Whether its tab counts in the Dock badge: only kinds the window also marks on the tab with an
+        /// unseen ring do, so the badge never counts what the window does not show.
+        package var countsInBadge: Bool {
+            switch self {
+            case .needsYou, .finished, .failed: true
+            case .workspacesCreated: false
+            }
+        }
     }
 
     /// Key of the tab identifier in the notification's `userInfo`.
@@ -35,7 +44,7 @@ package struct AgentNotification: Sendable, Hashable {
     }
 }
 
-/// Posts agent notifications and counts the tabs that have one.
+/// Posts agent notifications and counts the tabs that have one that counts in the badge.
 ///
 /// Whether to notify at all (Settings, app in front, tab visible) is decided by the caller.
 package protocol Notifier: Sendable {
@@ -59,7 +68,8 @@ package protocol Notifier: Sendable {
     /// Dismissing tells the app nothing; call it when Drakkar becomes active.
     func refreshPending() async
 
-    /// Streams the number of tabs with a notification, for the Dock badge; starts with the current one.
+    /// Streams the number of tabs with a notification that counts in the badge
+    /// (``AgentNotification/Kind/countsInBadge``), for the Dock badge; starts with the current one.
     func pendingCounts() async -> AsyncStream<Int>
 }
 
@@ -69,7 +79,7 @@ package actor UserNotifier: Notifier {
 
     package nonisolated let activations: AsyncStream<String>
     private let delegate: NotificationDelegate
-    /// Tabs with a notification → number of their latest post.
+    /// Tabs with a notification that counts in the badge → number of their latest such post.
     private var pending: [String: Int] = [:]
     /// Tabs → request identifiers posted for them in this run.
     private var identifiers: [String: Set<String>] = [:]
@@ -137,13 +147,14 @@ package actor UserNotifier: Notifier {
         }
         playSound()
         identifiers[notification.tabID, default: []].insert(identifier)
+        guard notification.kind.countsInBadge else { return }
         posts += 1
         pending[notification.tabID] = posts
         publishCount()
     }
 
     package func clear(tabID: String) async {
-        let delivered = await Self.deliveredIdentifiers()
+        let delivered = await Self.delivered().map(\.identifier)
         // After the await: a post that ended meanwhile goes too, one still being added takes itself back.
         clears[tabID, default: 0] += 1
         let known = identifiers.removeValue(forKey: tabID) ?? []
@@ -160,12 +171,14 @@ package actor UserNotifier: Notifier {
 
     package func refreshPending() async {
         let before = pending
-        let delivered = await Self.deliveredTabs()
+        let delivered = Self.badgeTabs(of: await Self.delivered())
         // Re-check after await: a tab posted again meanwhile may be missing from the list just read.
         let refreshed = Self.reconciled(pending, before: before, delivered: delivered)
         if refreshed.count != pending.count {
+            // A dropped tab may still have a notification that does not count; `clear(tabID:)` finds
+            // it among the delivered ones.
+            identifiers = identifiers.filter { pending[$0.key] == nil || refreshed[$0.key] != nil }
             pending = refreshed
-            identifiers = identifiers.filter { refreshed[$0.key] != nil }
             publishCount()
         }
     }
@@ -175,16 +188,24 @@ package actor UserNotifier: Notifier {
         pending.filter { tab, post in delivered.contains(tab) || before[tab] != post }
     }
 
-    /// Tab identifiers of the notifications in Notification Center.
-    private static func deliveredTabs() async -> Set<String> {
-        Set(await deliveredIdentifiers().compactMap(tab(of:)))
+    /// The tabs of `delivered` notifications that count in the badge.
+    static func badgeTabs(of delivered: [Delivered]) -> Set<String> {
+        Set(delivered.compactMap { $0.kind?.countsInBadge == true ? tab(of: $0.identifier) : nil })
     }
 
-    /// Request identifiers of the notifications in Notification Center.
-    private static func deliveredIdentifiers() async -> [String] {
+    /// A notification in Notification Center: its request identifier and kind, `nil` for one not ours.
+    typealias Delivered = (identifier: String, kind: AgentNotification.Kind?)
+
+    /// The notifications in Notification Center.
+    private static func delivered() async -> [Delivered] {
         await withCheckedContinuation { continuation in
             UNUserNotificationCenter.current().getDeliveredNotifications { notifications in
-                continuation.resume(returning: notifications.map(\.request.identifier))
+                continuation.resume(
+                    returning: notifications.map { notification in
+                        let kind = notification.request.content.userInfo[AgentNotification.kindKey] as? String
+                        return (notification.request.identifier, kind.flatMap(AgentNotification.Kind.init(rawValue:)))
+                    }
+                )
             }
         }
     }

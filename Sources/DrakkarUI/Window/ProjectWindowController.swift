@@ -201,7 +201,9 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     private func showNotice(_ project: ProjectStore?) {
         guard let project, let notice = project.notice, let window else { return }
         project.noticeShown()
+        let titled = { [model] (title: String) in Self.noticeTitle(title, of: project, in: model) }
         let view: NoticeView
+        var lifetime = Metrics.noticeLifetime
         switch notice {
         case .gitInitialized(let branch):
             view = NoticeView(
@@ -214,17 +216,32 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
                 self.commit(project, allFiles: true)
             }
         case .failure(let title, let detail):
-            view = NoticeView(dot: .error, title: title, detail: detail)
+            view = NoticeView(dot: .error, title: titled(title), detail: detail)
         case .done(let title, let detail):
-            view = NoticeView(dot: .done, title: title, detail: detail)
+            view = NoticeView(dot: .done, title: titled(title), detail: detail)
         case .removedMerged(let title, let undo):
-            Self.showUndoNotice(title: title, detail: nil, undo: undo, project: project, in: window)
-            return
+            view = Self.undoNotice(title: titled(title), detail: nil, undo: undo, project: project)
+            lifetime = ReviewMetrics.undoNoticeLifetime
         case .removedCopies(let title, let detail, let undo):
-            Self.showUndoNotice(title: title, detail: detail, undo: undo, project: project, in: window)
-            return
+            view = Self.undoNotice(title: titled(title), detail: detail, undo: undo, project: project)
+            lifetime = ReviewMetrics.undoNoticeLifetime
         }
-        view.show(in: window)
+        Self.showsProjectOnClick(view, project: project, store: store)
+        view.show(in: window, lifetime: lifetime)
+    }
+
+    /// The title of a notice of `project`: led by the project's name while `window` holds other projects
+    /// too, whose tab may be in front by the time the notice is read.
+    static func noticeTitle(_ title: String, of project: ProjectStore, in window: WindowModel) -> String {
+        window.projects.count > 1 ? "\(project.project.name) · \(title)" : title
+    }
+
+    /// Makes a click on `view` show `project` in its window again, once another project is in front.
+    static func showsProjectOnClick(_ view: NoticeView, project: ProjectStore, store: AppStore) {
+        view.onClick = { [weak store, weak project] in
+            guard let store, let project, store.window(of: project)?.selectedProject !== project else { return }
+            store.select(project)
+        }
     }
 
     /// Shows what a carry of a copy's agent files did: `Synced files updated: N` with the way and the
@@ -255,21 +272,20 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         view.show(in: window)
     }
 
-    /// Shows a notice of worktrees Drakkar moved to the trash, with Undo; it lasts as long as Undo
-    /// does, as a Delete's notice.
-    private static func showUndoNotice(
+    /// A notice of worktrees Drakkar moved to the trash, with Undo; it is shown for as long as Undo
+    /// lasts, as a Delete's notice.
+    private static func undoNotice(
         title: String,
         detail: String?,
         undo: DeleteUndo,
-        project: ProjectStore,
-        in window: NSWindow
-    ) {
+        project: ProjectStore
+    ) -> NoticeView {
         let undoLink = NoticeLink("Undo") { [weak project] in
             Task { await project?.undoMergedRemoval(undo) }
         }
         let view = NoticeView(dot: .done, title: title, detail: detail, links: [undoLink])
         view.pausesOnHover = true
-        view.show(in: window, lifetime: ReviewMetrics.undoNoticeLifetime)
+        return view
     }
 
     /// Opens Commit: a first commit in the main checkout, else in the copy of the current context.

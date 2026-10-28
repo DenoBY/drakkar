@@ -113,6 +113,21 @@ struct RetiredTabsTests {
         #expect(project.unseenEvent == nil)
     }
 
+    @Test("A retired tab takes back its macOS notification and its notice, so no badge stays without a ring")
+    func retiredTabClearsNotifications() async throws {
+        let fixture = try await fixture()
+        let app = fixture.disk.app
+        let tab = fixture.tab
+        let window = try #require(app.window(of: fixture.project))
+        let notifier = try #require(app.services.notifier as? FakeNotifier)
+        app.notices = [AgentNotice(kind: .finished, tabID: tab.id, windowID: window.id, title: "p · docs", body: "b")]
+        _ = try await delete(fixture)
+        #expect(tab.retirement != nil)
+        #expect(app.notices.isEmpty)
+        let id = tab.id.uuidString
+        #expect(await eventually { notifier.cleared.withLock { $0.contains(id) } })
+    }
+
     @Test("Merge with Delete in Review keeps the agent with a merged strip")
     func mergeWithDeleteRetires() async throws {
         let fixture = try await fixture(commit: true)

@@ -67,6 +67,9 @@ package final class NoticeView: Surface {
     package var pausesOnHover = false
     /// Runs once when the notice goes, whether by ×, its link, or fading.
     package var onClose: (() -> Void)?
+    /// Runs on a click on the notice away from its links and ×, such as showing the project it is about;
+    /// the notice stays.
+    package var onClick: (() -> Void)?
 
     /// Creates a notice with at most one link.
     ///
@@ -236,6 +239,11 @@ package final class NoticeView: Surface {
         let area = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInKeyWindow], owner: self)
         addTrackingArea(area)
         hoverArea = area
+    }
+
+    override package func mouseDown(with event: NSEvent) {
+        guard let onClick else { return super.mouseDown(with: event) }
+        onClick()
     }
 
     override package func mouseEntered(with event: NSEvent) {

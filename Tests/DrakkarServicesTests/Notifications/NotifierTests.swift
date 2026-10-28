@@ -46,4 +46,25 @@ struct NotifierTests {
         let result = UserNotifier.reconciled(now, before: before, delivered: ["kept"])
         #expect(result == ["kept": 1, "reposted": 5, "new": 6])
     }
+
+    @Test("Only what the window marks with a ring counts in the badge, not workspaces an agent created")
+    func countsInBadge() {
+        #expect(AgentNotification.Kind.needsYou.countsInBadge)
+        #expect(AgentNotification.Kind.finished.countsInBadge)
+        #expect(AgentNotification.Kind.failed.countsInBadge)
+        #expect(!AgentNotification.Kind.workspacesCreated.countsInBadge)
+    }
+
+    @Test("Refresh keeps a tab only for a delivered notification that counts; a tab with both counts once")
+    func badgeTabs() {
+        let delivered: [UserNotifier.Delivered] = [
+            (UserNotifier.newIdentifier(of: "asks"), .needsYou),
+            (UserNotifier.newIdentifier(of: "both"), .finished),
+            (UserNotifier.newIdentifier(of: "both"), .workspacesCreated),
+            (UserNotifier.newIdentifier(of: "created"), .workspacesCreated),
+            (UserNotifier.newIdentifier(of: "unknown"), nil),
+            ("not-ours", .failed),
+        ]
+        #expect(UserNotifier.badgeTabs(of: delivered) == ["asks", "both"])
+    }
 }

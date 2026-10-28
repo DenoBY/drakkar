@@ -1083,7 +1083,9 @@ package final class AppStore {
         }
     }
 
-    func tabClosed(_ tab: TabModel) {
+    /// Takes back the notification and the notices of a tab the user can no longer go to: it closed, or
+    /// its agent was retired and has no row for a ring.
+    func forgetNotifications(of tab: TabModel) {
         dismissNotices(ofTab: tab.id)
         let id = tab.id.uuidString
         Task { [services] in await services.notifier.clear(tabID: id) }

@@ -62,8 +62,10 @@ extension ProjectStore {
             app?.reviews?.endAgent?(self, pane)
         }
         if tab.focusedPaneID.flatMap({ tab.panes[$0] }) == nil { tab.focusedPaneID = tab.orderedPanes.first?.id }
-        // The strip says what happened; a ring there would point at no row of the sidebar.
+        // The strip says what happened; a ring there would point at no row of the sidebar, and neither
+        // would the Dock badge or a notice.
         markSeen(tab)
+        app?.forgetNotifications(of: tab)
         if lastTabIDs[tab.workspacePath] == tab.id { lastTabIDs[tab.workspacePath] = nil }
         app?.scheduleSave()
     }

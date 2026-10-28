@@ -594,7 +594,7 @@ package final class ProjectStore: Identifiable {
         layoutToRestore = nil
         unplacedLayouts = []
         // Their notifications and notices would open nothing: the tabs come back with new ids.
-        for tab in tabs { app?.tabClosed(tab) }
+        for tab in tabs { app?.forgetNotifications(of: tab) }
         tabs.removeAll()
     }
 }
