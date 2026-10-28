@@ -23,17 +23,40 @@ extension GitClient {
         return try await holdsChanges(target, of: revision, in: repository)
     }
 
-    /// Returns true when merging `revision` into `target` would change no file: commits missing from its
-    /// history whose changes it has anyway, as after a squash or a cherry-pick.
+    /// Returns true when `target` has the changes of the commits missing from its history anyway: merging
+    /// `revision` into it would change no file, as after a squash or a cherry-pick, or it has those commits by
+    /// their content (``holdsPatches(_:of:in:)``), as after a cherry-pick whose files it changed again.
     package func holdsChanges(_ target: String, of revision: String, in repository: URL) async throws -> Bool {
         let merged = try await checkMerge(revision, into: target, in: repository)
-        guard merged.isClean, let tree = merged.tree else { return false }
         // A branch merged into itself writes its own tree: the tree `target` has now.
-        return try await checkMerge(target, into: target, in: repository).tree == tree
+        if merged.isClean, let tree = merged.tree,
+            try await checkMerge(target, into: target, in: repository).tree == tree
+        {
+            return true
+        }
+        return try await holdsPatches(target, of: revision, in: repository)
     }
 }
 
 extension CLIGitClient {
+    package func holdsPatches(_ target: String, of revision: String, in repository: URL) async throws -> Bool {
+        let cherry = try await git(["cherry", target, revision], in: repository).stdoutText
+        if GitParser.cherry(cherry).holdsAll { return true }
+        guard let base = try await mergeBase(target, revision, in: repository) else { return false }
+        let changed = try await git(
+            ["diff", "--name-only", "-z", "--no-renames", base, revision, "--"],
+            in: repository
+        )
+        let paths = changed.stdoutText.split(separator: "\0").map(String.init)
+        guard !paths.isEmpty else { return false }
+        let differs = try await git(
+            ["diff", "--quiet", "--no-ext-diff", target, revision] + Self.pathspec(paths),
+            in: repository,
+            accepting: [0, 1]
+        )
+        return differs.status == 0
+    }
+
     package func checkMerge(
         _ branch: String,
         into target: String,

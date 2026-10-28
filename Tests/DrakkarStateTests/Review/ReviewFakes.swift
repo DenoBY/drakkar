@@ -223,6 +223,8 @@ final class ReviewGit: GitClient, Sendable {
         MergeTreeResult(tree: "tree", conflictedPaths: state.withLock { $0.trialConflicts })
     }
 
+    func holdsPatches(_ target: String, of revision: String, in repository: URL) async throws -> Bool { false }
+
     func merge(
         _ branch: String,
         named name: String,

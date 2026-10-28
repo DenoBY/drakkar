@@ -1349,6 +1349,7 @@ private actor DemoGit: GitClient {
     func checkMerge(_ branch: String, into target: String, in repository: URL) async throws -> MergeTreeResult {
         MergeTreeResult(tree: nil, conflictedPaths: [], messages: [])
     }
+    func holdsPatches(_ target: String, of revision: String, in repository: URL) async throws -> Bool { false }
 
     func merge(
         _ branch: String,

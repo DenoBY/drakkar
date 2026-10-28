@@ -224,6 +224,13 @@ package protocol GitClient: Sendable {
     /// `conflictedPaths` is never empty when the merge would stop.
     func checkMerge(_ branch: String, into target: String, in repository: URL) async throws -> MergeTreeResult
 
+    /// Returns true when `target` has the commits `revision` adds by their content: each one's patch
+    /// (`git cherry`), or else every file they change as `revision` has it.
+    ///
+    /// Cherry-picks count so even when `target` changed their files again; a pick whose conflict was resolved
+    /// with both sides does not.
+    func holdsPatches(_ target: String, of revision: String, in repository: URL) async throws -> Bool
+
     /// Merges `branch` into the branch checked out in `repository`.
     ///
     /// `branch` may be a commit, the tip a dialog showed; `name` is the branch it is the tip of, for
