@@ -149,8 +149,10 @@ extension ProjectStore {
         for store in stores {
             for entry in store.inventory?.entries ?? [] {
                 // A worktree just removed may still be in a list read before.
+                // An Add under way decides itself whether its worktree joins the record.
                 guard let marker = entry.marker, let id = marker.groupID, marker.createdBy != .subagent,
                     !unsavedGroups.contains(id), !entry.worktree.isPrunable,
+                    !addingProjects.contains(Self.addingKey(URL(filePath: marker.projectRoot), to: id)),
                     services.files.kind(of: entry.worktree.path) == .folder
                 else { continue }
                 found[id, default: []].append((entry, marker))

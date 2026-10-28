@@ -158,7 +158,7 @@ struct GroupWorkspaceTests {
     }
 
     @Test(
-        "Lists read while a creation that fails later is under way make no record and hold no branch; Try again makes it"
+        "Lists read while a creation that fails later is under way make no record, hold no branch; Try again makes it"
     )
     func failedCreationLeavesNoRecord() async throws {
         let (disk, root) = try await plainRoot()
@@ -263,12 +263,24 @@ struct GroupWorkspaceTests {
         let model = try groupModel(in: root)
         let group = try #require(disk.app.workspaceGroups.first)
         let docs = disk.repo("ivroshe/docs")
+        let api = try #require(group.member(of: disk.repo("ivroshe/api")))
+        // The lists the creation scheduled, read before the Add: api's names the workspace.
+        for member in root.members { await member.refreshGit() }
         let app = disk.app
+        // It goes as Delete takes it: its worktrees first, then its record. A record forgotten over worktrees
+        // that stay is a lost one, which their markers make again.
         runner.stepIn(
             before: { request, arguments in
                 arguments.starts(with: ["worktree", "add"]) && SteppingInRunner.runs(request, in: docs)
             },
-            step: { _ in await MainActor.run { app.forgetGroup(group.id) } }
+            step: { _ in
+                _ = try? await disk.git("worktree", "remove", "--force", api.worktree.path, in: api.project)
+                await MainActor.run {
+                    app.forgetGroup(group.id)
+                    // A list read now, as one scheduled after the creation lands, makes no record again.
+                    root.syncGroupModels()
+                }
+            }
         )
 
         guard case .failure(let failure) = await root.addProject(docs, to: model) else {
