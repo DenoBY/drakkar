@@ -31,8 +31,12 @@ enum SetupAssistant {
         return data.flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
     }
 
-    /// Opens the tab; it takes focus like any new tab.
+    /// Opens the tab about `project`; it takes focus like any new tab.
+    ///
+    /// Every Ask claude to set up comes here: from Workspace settings, New workspace and the notices. A
+    /// repository of a folder of several has no window, so its tab opens in the folder's main checkout.
     static func ask(in project: ProjectStore) {
-        project.startSetupAssistant(prompt: prompt(current: project.workspaceSettings()))
+        let window = project.owner ?? project
+        window.startSetupAssistant(prompt: prompt(current: project.workspaceSettings()))
     }
 }

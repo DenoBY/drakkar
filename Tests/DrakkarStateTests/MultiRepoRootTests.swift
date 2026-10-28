@@ -120,4 +120,70 @@ struct MultiRepoRootTests {
         #expect(await eventually { project.repository == .plainFolder })
         #expect(project.members.isEmpty)
     }
+
+    @Test("Workspace settings of a folder without git offer the folder first, then its projects, each with or without setup")
+    func settingsChoicesOfPlainFolder() async throws {
+        let disk = try await DiskWorkspaces(repositories: ["ivroshe/web", "ivroshe/api", "ivroshe/infra"])
+        let root = disk.repo("ivroshe")
+        try disk.write("README.md", "x\n", in: root)
+        let project = await disk.open(root)
+        let api = try #require(project.members.first { $0.project.name == "api" })
+        api.saveWorkspaceSettings(setup: "npm ci", teardown: nil, copy: [], shown: api.workspaceSettings())
+        #expect(project.isPlainRoot)
+        let choices = project.workspaceSettingsChoices
+        #expect(choices.map(\.name) == ["ivroshe", "api", "infra", "web"])
+        #expect(choices.map(\.kind) == [.folder, .project(hasSetup: true), .project(hasSetup: false), .project(hasSetup: false)])
+        #expect(choices[0].store === project)
+        #expect(choices[1].store === api)
+        #expect(!api.isPlainRoot)
+        #expect(api.workspaceSettingsChoices.isEmpty)
+    }
+
+    @Test("Workspace settings of a repository holding one offer the root as a project, first, and no folder")
+    func settingsChoicesOfRepository() async throws {
+        let disk = try await DiskWorkspaces(repositories: ["shop", "shop/vendor"])
+        let root = disk.repo("shop")
+        try disk.write(".gitignore", "vendor/\n", in: root)
+        try await disk.commitAll("Ignore vendor", in: root)
+        let project = await disk.open(root)
+        #expect(!project.isPlainRoot)
+        let choices = project.workspaceSettingsChoices
+        #expect(choices.map(\.name) == ["shop", "vendor"])
+        #expect(choices.map(\.kind) == [.project(hasSetup: false), .project(hasSetup: false)])
+        #expect(choices[0].store === project)
+    }
+
+    @Test("A project of one repository offers no list in Workspace settings")
+    func noChoicesForOneRepository() async throws {
+        let disk = try await DiskWorkspaces(repositories: ["app"])
+        let project = await disk.open(disk.repo("app"))
+        #expect(project.workspaceSettingsChoices.isEmpty)
+        #expect(!project.isPlainRoot)
+    }
+
+    @Test("In a folder without git any line naming one path may be synced and no line is visible to git")
+    func plainFolderLinesMaySync() async throws {
+        let disk = try await DiskWorkspaces(repositories: ["ivroshe/api"])
+        let root = disk.repo("ivroshe")
+        try disk.write("notes/todo.md", "x\n", in: root)
+        let project = await disk.open(root)
+        let facts = await project.copyListFacts(for: ["notes", ".idea/", "*.log"])
+        #expect(facts.syncable == ["notes", ".idea/"])
+        #expect(facts.visibleToGit.isEmpty)
+        #expect(facts.presets.allSatisfy { $0.isIgnored })
+        let member = try #require(project.members.first)
+        #expect(await member.copyListFacts(for: ["notes"]).syncable.isEmpty)
+    }
+
+    @Test("Opening Workspace settings from a notice finds a repository of an open folder of several")
+    func memberFoundByPath() async throws {
+        let disk = try await DiskWorkspaces(repositories: ["ivroshe/api"])
+        let root = disk.repo("ivroshe")
+        try disk.write("README.md", "x\n", in: root)
+        let project = await disk.open(root)
+        let api = try #require(project.members.first)
+        #expect(disk.app.project(at: disk.repo("ivroshe/api")) == nil)
+        #expect(disk.app.projectOrMember(at: disk.repo("ivroshe/api")) === api)
+        #expect(disk.app.projectOrMember(at: root) === project)
+    }
 }

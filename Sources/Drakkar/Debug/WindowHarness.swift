@@ -1062,9 +1062,59 @@ final class WindowHarness {
         case "multi-log":
             await showRootLog(ivroshe)
         default:
-            break
+            showMultiRepoSettings(ivroshe, in: controller)
         }
     }
+
+    /// Workspace settings of the folder: multi-wssettings on the folder itself, as its menu opens them;
+    /// multi-wssettings-api on api; multi-wssettings-list on api with the project list open. api, web and
+    /// admin have a setup, docs and infra none; the folder copies `.idea/` and syncs `notes/`.
+    private func showMultiRepoSettings(_ ivroshe: ProjectStore, in controller: ProjectWindowController) {
+        guard state.hasPrefix("multi-wssettings") else { return }
+        let files = FileManager.default
+        for folder in [".idea", "notes"] {
+            try? files.createDirectory(at: ivroshe.project.root.appending(path: folder), withIntermediateDirectories: true)
+        }
+        ivroshe.saveWorkspaceSettings(
+            setup: nil,
+            teardown: nil,
+            copy: [".idea/"],
+            sync: ["notes"],
+            shown: ivroshe.workspaceSettings()
+        )
+        for member in ivroshe.members {
+            let setup = Self.memberSetups[member.project.name]
+            member.saveWorkspaceSettings(
+                setup: setup?.setup,
+                teardown: nil,
+                fullSetup: setup?.fullSetup.map { .set($0) } ?? .clear,
+                copy: setup?.copy ?? [],
+                shown: member.workspaceSettings()
+            )
+        }
+        let api = ivroshe.members.first { $0.project.name == "api" }
+        let shown = state == "multi-wssettings" ? ivroshe : api ?? ivroshe
+        controller.showWorkspaceSettings(for: shown, opensList: state == "multi-wssettings-list")
+    }
+
+    /// A project's setup, full setup and copy list in the Workspace settings states of the folder.
+    private struct MemberSetup {
+        var setup: String
+        var fullSetup: String?
+        var copy: [String]
+    }
+
+    /// The settings of the folder's projects in the Workspace settings states, by project.
+    private static let memberSetups: [String: MemberSetup] = [
+        "api": MemberSetup(
+            setup: "docker compose -p $DRAKKAR_WORKSPACE_KEY up -d app\n"
+                + "docker compose -p $DRAKKAR_WORKSPACE_KEY exec app php artisan migrate",
+            fullSetup: "php artisan migrate:fresh --seed",
+            copy: [".env", "vendor/"]
+        ),
+        "web": MemberSetup(setup: "npm ci", copy: ["node_modules/"]),
+        "admin": MemberSetup(setup: "npm ci", copy: ["node_modules/"]),
+    ]
 
     /// Presses the row `title` of the menus open in `window`, a submenu's included.
     private func pressMenuItem(_ title: String, in window: NSWindow) {

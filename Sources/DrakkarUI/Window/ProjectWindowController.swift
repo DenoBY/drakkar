@@ -185,17 +185,25 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     /// Shows the Workspace settings of `project` over this window.
     ///
     /// - Parameters:
-    ///   - project: The project whose settings it shows.
+    ///   - project: The project whose settings it shows: this window's, or a repository of its folder of
+    ///     several, picked in the folder's list.
     ///   - onDone: Runs once Done closed the sheet, such as making a workspace held back until the
     ///     project was set up; Cancel and Esc do not run it.
-    package func showWorkspaceSettings(for project: ProjectStore, onDone: (() -> Void)? = nil) {
+    ///   - opensList: Opens the project list of a folder of several repositories, as the window harness
+    ///     shows it.
+    package func showWorkspaceSettings(
+        for project: ProjectStore,
+        onDone: (() -> Void)? = nil,
+        opensList: Bool = false
+    ) {
         guard let window else { return }
-        WorkspaceSettingsSheet(
+        let sheet = WorkspaceSettingsSheet(
             project: project,
             askClaude: { project in SetupAssistant.ask(in: project) },
             onDone: onDone
         )
-        .show(in: window)
+        sheet.show(in: window)
+        if opensList { sheet.openProjectList() }
     }
 
     private func showNotice(_ project: ProjectStore?) {

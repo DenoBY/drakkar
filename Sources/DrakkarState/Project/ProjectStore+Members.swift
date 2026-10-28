@@ -32,6 +32,28 @@ extension ProjectStore {
         }
     }
 
+    /// True for a folder of several repositories that is no repository itself: nothing runs in it, and its
+    /// workspaces take its copied and synced entries as their own.
+    package var isPlainRoot: Bool {
+        owner == nil && repository.isMultiRepo && !repository.isGit
+    }
+
+    /// What the project list of Workspace settings offers in the window of a folder of several repositories:
+    /// the folder itself when it is no repository, then its repositories in the folder's order, the root
+    /// first when it is one; empty for any other project.
+    package var workspaceSettingsChoices: [WorkspaceSettingsChoice] {
+        guard owner == nil, repository.isMultiRepo else { return [] }
+        let folder = isPlainRoot ? [WorkspaceSettingsChoice(name: project.name, store: self, kind: .folder)] : []
+        return folder
+            + rootRepositories.map { repository in
+                WorkspaceSettingsChoice(
+                    name: repository.project.name,
+                    store: repository.store,
+                    kind: .project(hasSetup: repository.store.workspaceSettings().setup != nil)
+                )
+            }
+    }
+
     /// The folder of the repository called `name` in a folder of several; the project's own folder for `nil`.
     package func repositoryFolder(of name: String?) -> URL? {
         guard let name else { return project.root }
@@ -236,5 +258,26 @@ package struct RootRepository {
     /// inside one.
     nonisolated static func isInside(_ path: String, _ prefixes: [String]) -> Bool {
         prefixes.contains { path.hasPrefix($0) || path == String($0.dropLast()) }
+    }
+}
+
+/// An entry of the project list of Workspace settings in the window of a folder of several repositories.
+package struct WorkspaceSettingsChoice {
+    package enum Kind: Hashable {
+        /// The folder itself, which is no repository: only its files for workspaces.
+        case folder
+        /// A repository, with a setup or without.
+        case project(hasSetup: Bool)
+    }
+
+    package var name: String
+    /// The store whose settings the entry shows: the folder's own for the folder and a root repository.
+    package var store: ProjectStore
+    package var kind: Kind
+
+    package init(name: String, store: ProjectStore, kind: Kind) {
+        self.name = name
+        self.store = store
+        self.kind = kind
     }
 }

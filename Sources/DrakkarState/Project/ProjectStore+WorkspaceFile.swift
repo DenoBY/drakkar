@@ -256,6 +256,9 @@ extension ProjectStore {
     /// Reads which of `paths`, lines of the copy list, may be synced, which presets the main checkout
     /// has and git ignores, and which of both git sees, for the copy list of Workspace settings.
     ///
+    /// In a folder of several repositories that is no repository itself, every line naming one path may be
+    /// synced and every preset counts as ignored: a workspace takes them as its own copies, and no git sees them.
+    ///
     /// - Parameter paths: Lines of the copy list, as the list keeps them.
     /// - Returns: The facts; when git cannot tell what it ignores, no line may be synced, no preset is
     ///   ignored and none is visible to git.
@@ -264,8 +267,9 @@ extension ProjectStore {
         let lines = paths.filter(WorkspaceCopyList.namesOnePath)
         let presets = SyncPreset.all.map(\.path)
         let asked = lines.map(WorkspaceCopyList.normalizedPath) + presets
-        let ignored = await services.workspaceFiles.ignoredPaths(asked, in: root)
-        let visible = await services.workspaceFiles.visibleToGit(asked, in: root)
+        let plain = isPlainRoot
+        let ignored = plain ? Set(asked) : await services.workspaceFiles.ignoredPaths(asked, in: root)
+        let visible = plain ? [] : await services.workspaceFiles.visibleToGit(asked, in: root)
         let found = await WorkspaceFiles.preview(presets, in: root)
         return CopyListFacts(
             syncable: Set(lines.filter { ignored.contains(WorkspaceCopyList.normalizedPath($0)) }),

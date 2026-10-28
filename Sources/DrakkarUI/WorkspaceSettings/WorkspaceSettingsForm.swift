@@ -47,6 +47,18 @@ struct AllowCommand: Hashable {
     var text: String?
 }
 
+/// Where Workspace settings show a project's settings.
+enum WorkspaceSettingsPlace: Hashable {
+    /// In the project's own window.
+    case project
+    /// A repository of the folder of several repositories `folder`, in the folder's window: its file lies in
+    /// its own folder, and its commands run in its folder of each workspace.
+    case member(folder: String)
+    /// The folder of several repositories itself, which is no repository: only its files for workspaces,
+    /// copied or synced; its file travels with the folder.
+    case folder
+}
+
 /// What the Workspace settings sheet edits: the project's setup, full setup, teardown and copy list.
 ///
 /// Stored in This Mac: Drakkar's own settings, saved by Done. Stored in Project:
@@ -74,9 +86,11 @@ final class WorkspaceSettingsForm {
     /// The record file of the Teardown failed row whose menu is open: the row stays lit.
     var teardownMenuEntry: URL?
     let projectName: String
+    let place: WorkspaceSettingsPlace
 
-    init(project: ProjectStore) {
+    init(project: ProjectStore, place: WorkspaceSettingsPlace = .project) {
         self.project = project
+        self.place = place
         draft = WorkspaceSettingsDraft(project.workspaceSettings())
         projectName = project.project.name
         Task { [weak self] in await self?.load() }
@@ -362,22 +376,42 @@ final class WorkspaceSettingsForm {
     // MARK: - Texts
 
     /// The line under Stored in.
-    static func storedInLine(isFromRepository: Bool, sharing: WorkspaceFileSharing, folder: DrakkarFolderFiles)
-        -> String
-    {
-        let file = WorkspaceConfig.relativePath
+    ///
+    /// - Parameters:
+    ///   - isFromRepository: True when the settings come from `.drakkar/workspace.json`.
+    ///   - sharing: Committed or Kept local, for the file.
+    ///   - folder: What `.drakkar/` holds and whether git tracks it.
+    ///   - name: The project's name, which a repository of a folder of several puts before its file.
+    ///   - place: Where the card shows the settings.
+    /// - Returns: The line.
+    static func storedInLine(
+        isFromRepository: Bool,
+        sharing: WorkspaceFileSharing,
+        folder: DrakkarFolderFiles,
+        name: String = "",
+        place: WorkspaceSettingsPlace = .project
+    ) -> String {
         guard isFromRepository else {
-            return folder.isTracked == true
+            return folder.isTracked == true && place != .folder
                 ? "Only you see these settings; the scripts in .drakkar/ are in git."
                 : "Only you see these settings."
         }
-        switch (folder.isTracked, sharing) {
-        case (true?, _): return "In \(file) — commit it to share."
-        case (_, .keptLocal): return "In \(file); all of .drakkar/ is kept out of git."
-        case (false?, .committed) where !folder.scripts.isEmpty:
+        let file = place == .project ? WorkspaceConfig.relativePath : "\(name)/\(WorkspaceConfig.relativePath)"
+        let commit = place == .project ? "commit it to share." : "commit it in \(name)."
+        switch (place, folder.isTracked, sharing) {
+        case (.folder, _, _): return "In \(file) — travels with the folder, not in git."
+        case (_, true?, _): return "In \(file) — \(commit)"
+        case (_, _, .keptLocal): return "In \(file); all of .drakkar/ is kept out of git."
+        case (_, false?, .committed) where !folder.scripts.isEmpty:
             return "In \(file) — commit it and the scripts in .drakkar/ to share."
-        default: return "In \(file) — commit it to share."
+        default: return "In \(file) — \(commit)"
         }
+    }
+
+    /// Under the copy list of the folder: what becomes of the files it does not name.
+    static func folderCopyNote(_ folder: String) -> String {
+        "Other files of \(folder) are linked into each workspace as they are. Copy: made once, edits stay. "
+            + "Sync: edits come back on Merge."
     }
 
     /// The note under Committed / Kept local in the open list.

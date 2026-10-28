@@ -69,11 +69,48 @@ enum WorkspaceSettingsMetrics {
     static let moveWidth = Scale.length(420)
     /// The menu of a Teardown failed row.
     static let teardownMenuWidth = Scale.length(220)
+    /// The project list in the title: as wide as its choice up to 290, its open list 300 wide.
+    static let projectPickerWidth = Scale.length(290)
+    static let projectListWidth = Scale.length(300)
+}
+
+/// The Workspace settings card of the entry picked: a new form each time, so nothing of the last one stays.
+struct WorkspaceSettingsContent: View {
+    var selection: WorkspaceSettingsSelection
+    var scrolls: Bool
+    var done: () -> Void
+    var cancel: () -> Void
+    var askClaude: () -> Void
+    var addFiles: () -> Void
+    var moveToProject: () -> Void
+    var moveToThisMac: () -> Void
+    var reload: () -> Void
+
+    var body: some View {
+        WorkspaceSettingsView(
+            form: selection.form,
+            selection: selection,
+            scrolls: scrolls,
+            done: done,
+            cancel: cancel,
+            askClaude: askClaude,
+            addFiles: addFiles,
+            moveToProject: moveToProject,
+            moveToThisMac: moveToThisMac,
+            reload: reload
+        )
+        .id(ObjectIdentifier(selection.form))
+    }
 }
 
 /// The Workspace settings card: where the settings are stored, setup, full setup, teardown, files to copy.
+///
+/// The folder of several repositories without git has only where they are stored and its files for
+/// workspaces; its projects' setups are theirs.
 struct WorkspaceSettingsView: View {
     @Bindable var form: WorkspaceSettingsForm
+    /// The project list in the title, in the window of a folder of several repositories.
+    @Bindable var selection: WorkspaceSettingsSelection
     /// The body scrolls inside a card shorter than its content.
     var scrolls: Bool
     var done: () -> Void
@@ -116,14 +153,99 @@ struct WorkspaceSettingsView: View {
     private var title: some View {
         HStack(spacing: DesignTokens.Space.s10) {
             Text("Workspace settings").font(fonts.title).foregroundStyle(Theme.Color.textPrimary.color)
-            Text(form.projectName).font(fonts.mono).foregroundStyle(Theme.Color.textBody.color)
-            Spacer(minLength: 0)
+            if selection.choices.isEmpty {
+                Text(form.projectName).font(fonts.mono).foregroundStyle(Theme.Color.textBody.color)
+                Spacer(minLength: 0)
+            } else {
+                Spacer(minLength: 0)
+                projectPicker
+            }
         }
         .padding(.horizontal, DesignTokens.Space.s16)
         .frame(height: WorkspaceSettingsMetrics.titleHeight)
+        // The project list opens over the body.
+        .zIndex(2)
+    }
+
+    /// The folder and its projects, each marked `folder`, `setup` or `no setup`, at the right of the title;
+    /// picking one shows its settings.
+    private var projectPicker: some View {
+        let selection = selection
+        return SettingsSelect(
+            options: selection.options,
+            selected: selection.selected.map(String.init) ?? "",
+            width: WorkspaceSettingsMetrics.projectPickerWidth,
+            listWidth: WorkspaceSettingsMetrics.projectListWidth,
+            height: WorkspaceSettingsMetrics.sharingHeight,
+            monoLabels: true,
+            captionNotes: true,
+            hugsLabel: true,
+            listAlignsTrailing: true,
+            isOpen: $selection.isMenuOpen
+        ) { id in
+            if let index = Int(id) { selection.select(index) }
+        }
+        .accessibilityLabel("Project")
     }
 
     private func content(trailing: CGFloat = WorkspaceSettingsMetrics.bodyInsets.trailing) -> some View {
+        Group {
+            if form.place == .folder { folderContent } else { projectContent }
+        }
+        .padding(.top, WorkspaceSettingsMetrics.bodyInsets.top)
+        .padding(.leading, WorkspaceSettingsMetrics.bodyInsets.leading)
+        .padding(.bottom, WorkspaceSettingsMetrics.bodyInsets.bottom)
+        .padding(.trailing, trailing)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// The folder of several repositories without git: where its settings are, whose setups run, its files.
+    private var folderContent: some View {
+        VStack(alignment: .leading, spacing: WorkspaceSettingsMetrics.bodyInsets.top) {
+            storedIn.zIndex(1)
+            projectsSetupNote
+            if !form.failedTeardowns.isEmpty { failedTeardowns }
+            copyList
+        }
+    }
+
+    /// `Setup, full setup and teardown are each project's own: api, web. Nothing runs in ivroshe itself.`,
+    /// each name a link to the project's settings.
+    private var projectsSetupNote: some View {
+        let projects = selection.projectsWithSetup
+        var text = AttributedString("Setup, full setup and teardown are each project's own")
+        text.append(AttributedString(projects.isEmpty ? ". " : ": "))
+        for (offset, project) in projects.enumerated() {
+            if offset > 0 { text.append(AttributedString(", ")) }
+            var link = AttributedString(project.name)
+            link.link = URL(string: "\(Self.projectLinkScheme):\(project.index)")
+            link.font = fonts.mono
+            text.append(link)
+        }
+        if !projects.isEmpty { text.append(AttributedString(". ")) }
+        text.append(AttributedString("Nothing runs in \(form.projectName) itself."))
+        let selection = selection
+        return Text(text)
+            .font(fonts.small)
+            .foregroundStyle(Theme.Color.textMuted.color)
+            .tint(Theme.Color.accentText.color)
+            .fixedSize(horizontal: false, vertical: true)
+            .environment(
+                \.openURL,
+                OpenURLAction { url in
+                    guard url.scheme == Self.projectLinkScheme,
+                        let index = url.absoluteString.split(separator: ":").last.flatMap({ Int($0) })
+                    else { return .discarded }
+                    selection.select(index)
+                    return .handled
+                }
+            )
+    }
+
+    /// The links of the folder's projects in its line about their setups.
+    private static let projectLinkScheme = "drakkar-settings-project"
+
+    private var projectContent: some View {
         VStack(alignment: .leading, spacing: WorkspaceSettingsMetrics.bodyInsets.top) {
             storedIn.zIndex(1)
             allowBox(over: .setup)
@@ -154,11 +276,6 @@ struct WorkspaceSettingsView: View {
             copyList
             envNote
         }
-        .padding(.top, WorkspaceSettingsMetrics.bodyInsets.top)
-        .padding(.leading, WorkspaceSettingsMetrics.bodyInsets.leading)
-        .padding(.bottom, WorkspaceSettingsMetrics.bodyInsets.bottom)
-        .padding(.trailing, trailing)
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     // MARK: - Source
@@ -219,7 +336,8 @@ struct WorkspaceSettingsView: View {
                 ) { id in
                     store(in: StoredIn(rawValue: id) ?? .thisMac)
                 }
-                if form.isFromRepository {
+                // The folder without git has no git to commit its file to.
+                if form.isFromRepository, form.place != .folder {
                     SettingsSelect(
                         options: [
                             SettingsOption(id: WorkspaceFileSharing.committed.rawValue, label: "Committed"),
@@ -267,7 +385,9 @@ struct WorkspaceSettingsView: View {
         WorkspaceSettingsForm.storedInLine(
             isFromRepository: form.isFromRepository,
             sharing: form.sharing,
-            folder: form.drakkarFolder
+            folder: form.drakkarFolder,
+            name: form.projectName,
+            place: form.place
         )
     }
 
@@ -442,7 +562,7 @@ struct WorkspaceSettingsView: View {
     private var copyList: some View {
         let rows = form.copyRows
         return VStack(alignment: .leading, spacing: DesignTokens.Space.s6) {
-            Text("Files for workspaces and agent copies")
+            Text(form.place == .folder ? "Files for workspaces" : "Files for workspaces and agent copies")
                 .font(fonts.small)
                 .foregroundStyle(Theme.Color.textMuted.color)
             VStack(spacing: 0) {
@@ -473,7 +593,11 @@ struct WorkspaceSettingsView: View {
                 RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).strokeBorder(Theme.Color.borderControl.color)
             )
             .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Radius.sm))
-            Text(WorkspaceSettingsForm.copyNote(fromRepository: form.snapshot.copyFromRepository))
+            Text(
+                form.place == .folder
+                    ? WorkspaceSettingsForm.folderCopyNote(form.projectName)
+                    : WorkspaceSettingsForm.copyNote(fromRepository: form.snapshot.copyFromRepository)
+            )
                 .font(fonts.small)
                 .foregroundStyle(Theme.Color.textMuted.color)
                 .fixedSize(horizontal: false, vertical: true)
@@ -704,9 +828,20 @@ struct WorkspaceSettingsView: View {
         let index = Text("$DRAKKAR_WORKSPACE_INDEX").font(mono).foregroundStyle(Theme.Color.textBody.color)
         let key = Text("$DRAKKAR_WORKSPACE_KEY").font(mono).foregroundStyle(Theme.Color.textBody.color)
         let base = Text("$DRAKKAR_PORT_BASE").font(mono).foregroundStyle(Theme.Color.textBody.color)
-        // Ports come from the workspace's block (the line under Setup), not from its number.
-        return Text(
+        let names = Text(
             "Setup, full setup and teardown get \(name) (ws-4), \(index) (4) and \(key) (ws_4) for database names; ports come from \(base)."
+        )
+        guard case .member(let folder) = form.place else {
+            // Ports come from the workspace's block (the line under Setup), not from its number.
+            return names
+                .font(fonts.small)
+                .foregroundStyle(Theme.Color.textMuted.color)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        let subfolder = Text("\(form.projectName)/").font(mono).foregroundStyle(Theme.Color.textBody.color)
+        let projects = Text("$DRAKKAR_PROJECTS").font(mono).foregroundStyle(Theme.Color.textBody.color)
+        return Text(
+            "\(names) In a workspace of \(folder) they run in its \(subfolder) folder; \(projects) lists the projects in it."
         )
         .font(fonts.small)
         .foregroundStyle(Theme.Color.textMuted.color)
@@ -802,7 +937,9 @@ struct WorkspaceSettingsView: View {
             HStack(spacing: DesignTokens.Space.s6) {
                 Text("Ask")
                 Text("✻").foregroundStyle(Theme.Color.accent.color)
-                Text("claude to set up")
+                Text(selection.askTarget.map { "claude to set up \($0)" } ?? "claude to set up")
+                    .lineLimit(1)
+                    .truncationMode(.middle)
             }
             .font(fonts.field)
             .foregroundStyle(Theme.Color.textBody.color)

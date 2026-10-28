@@ -42,7 +42,7 @@ final class WorkspaceSetupNoticeStack {
     }
 
     private func makeView(_ notice: WorkspaceNotice) -> NoticeView {
-        let name = store.project(at: notice.project)?.project.name ?? notice.project.lastPathComponent
+        let name = store.projectOrMember(at: notice.project)?.project.name ?? notice.project.lastPathComponent
         let show = NoticeLink("Show") { [weak self] in
             self?.withProject(of: notice) { self?.openSettings($0) }
         }
@@ -81,9 +81,10 @@ final class WorkspaceSetupNoticeStack {
         notice.agent.map { .agent($0.mark) } ?? .dot(.waiting)
     }
 
-    /// Runs `action` on the notice's project while it is open; a closed project's notice does nothing.
+    /// Runs `action` on the notice's project while it is open, a repository of an open folder of several
+    /// too; a closed project's notice does nothing.
     private func withProject(of notice: WorkspaceNotice, _ action: (ProjectStore) -> Void) {
-        guard let project = store.project(at: notice.project) else { return }
+        guard let project = store.projectOrMember(at: notice.project) else { return }
         action(project)
     }
 }
