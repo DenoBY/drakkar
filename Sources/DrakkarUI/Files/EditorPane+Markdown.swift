@@ -37,6 +37,7 @@ extension EditorPane {
             }
             addSubview(control)
             modeSwitch = control
+            codeView.controlsOnTop = [control]
             needsLayout = true
         }
         modeSwitch?.mode = mode
@@ -47,6 +48,7 @@ extension EditorPane {
     private func removeMarkdown() {
         modeSwitch?.removeFromSuperview()
         modeSwitch = nil
+        codeView.controlsOnTop = []
         previewRender?.cancel()
         preview?.removeFromSuperview()
         preview = nil
@@ -184,12 +186,16 @@ extension EditorPane {
         if let modeSwitch {
             let size = modeSwitch.fittingSize
             let right = markdownMode == .editor ? Dims.markdownSwitchRightOverCode : Dims.markdownSwitchRight
-            modeSwitch.frame = NSRect(
+            let frame = NSRect(
                 x: width - right - size.width,
                 y: Dims.markdownSwitchTop,
                 width: size.width,
                 height: size.height
             )
+            if modeSwitch.frame != frame {
+                modeSwitch.frame = frame
+                window?.invalidateCursorRects(for: codeView)
+            }
         }
         return source
     }

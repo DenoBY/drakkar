@@ -79,6 +79,10 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
     }
 
     weak var commands: (any CodeTextViewCommands)?
+    /// Controls floating over the text, such as the Markdown mode switch: the I-beam stays off them.
+    var controlsOnTop: [NSView] = [] {
+        didSet { window?.invalidateCursorRects(for: self) }
+    }
     /// Search matches to fill, the current one in its own colour; the text on them keeps its colours.
     var matches: [NSRange] = [] {
         didSet { needsDisplay = true }
@@ -758,9 +762,16 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
         updateSelectionCaret()
     }
 
+    // Cursor rects ignore which view is on top: an I-beam under a control would replace its hand
+    // as the mouse, inside the control, crosses the edge of the scroller's rect.
     override func resetCursorRects() {
         super.resetCursorRects()
-        addCursorRect(rectClear(ofScrollersIn: visibleRect), cursor: .iBeam)
+        var text = [rectClear(ofScrollersIn: visibleRect)]
+        for control in controlsOnTop where control.superview != nil && !control.isHidden {
+            let hole = convert(control.bounds, from: control)
+            text = text.flatMap { $0.subtracting(hole) }
+        }
+        text.forEach { addCursorRect($0, cursor: .iBeam) }
     }
 
     // MARK: - Context menu
@@ -856,5 +867,20 @@ package extension NSTextView {
     /// Reports ⌘ held over a character as the mouse would, for the Files harness's `link` state.
     func reportCommandHover(at offset: Int) {
         (self as? CodeTextView)?.commands?.codeViewHover(at: offset, isCommandDown: true)
+    }
+}
+
+extension NSRect {
+    /// The parts of the rect outside `hole`: up to four rects around it.
+    fileprivate func subtracting(_ hole: NSRect) -> [NSRect] {
+        let cut = intersection(hole)
+        guard !cut.isEmpty else { return isEmpty ? [] : [self] }
+        return [
+            NSRect(x: minX, y: minY, width: width, height: cut.minY - minY),
+            NSRect(x: minX, y: cut.maxY, width: width, height: maxY - cut.maxY),
+            NSRect(x: minX, y: cut.minY, width: cut.minX - minX, height: cut.height),
+            NSRect(x: cut.maxX, y: cut.minY, width: maxX - cut.maxX, height: cut.height),
+        ]
+        .filter { !$0.isEmpty }
     }
 }
