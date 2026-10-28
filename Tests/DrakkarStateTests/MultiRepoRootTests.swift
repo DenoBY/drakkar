@@ -30,7 +30,7 @@ struct MultiRepoRootTests {
         #expect(disk.app.stores(at: disk.repo("ivroshe/api")).first === project.members.first)
         try await disk.git("switch", "--quiet", "-c", "feature", in: disk.repo("ivroshe/web"))
         await project.members[2].refreshGit()
-        #expect(project.branchSummary == "2 branches")
+        #expect(project.branchSummary == "main +1")
         disk.app.closeProject(project)
         #expect(project.members.isEmpty)
     }

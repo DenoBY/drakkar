@@ -98,8 +98,8 @@ package final class CommitStore {
 
     // MARK: - Derived
 
-    /// The branch the commit goes to; in the main checkout of a folder of several, the branch every project
-    /// is on, or how many.
+    /// The branch the commit goes to; in the main checkout of a folder of several, the branch most projects
+    /// are on and how many others.
     package var branch: String { copy.isMain ? project.branchSummary : copy.branch ?? "HEAD" }
 
     /// Files in the commit, in list order.
