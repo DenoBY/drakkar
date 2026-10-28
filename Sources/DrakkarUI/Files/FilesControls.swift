@@ -184,7 +184,7 @@ extension SyntaxLanguage {
         let names = [
             "javascript": "JavaScript", "typescript": "TypeScript", "tsx": "TSX", "php": "PHP", "csharp": "C#",
             "sql": "SQL", "json": "JSON", "yaml": "YAML", "toml": "TOML", "c": "C", "cpp": "C++", "html": "HTML",
-            "css": "CSS",
+            "css": "CSS", "dotenv": ".env",
         ]
         return names[name] ?? name.prefix(1).uppercased() + name.dropFirst()
     }

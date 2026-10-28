@@ -316,12 +316,32 @@ struct SyntaxHighlighterTests {
         )
     }
 
-    @Test("A .env file is shell: comments, quoted values with expansions, plain and empty values")
+    @Test("A .env file: keys and export are keywords, each value is a string end to end, a reference in it a keyword")
     func dotenv() throws {
-        let code = "# db\nDB_HOST=localhost\nDB_URL=\"pg://${DB_HOST}/app\"\nDB_PASS=\nexport MODE='prod'\n"
+        let code = """
+            # db
+            PRODUCTION=false
+            API_URL=https://host/api/v1
+            PORT=8080
+            DB_URL="pg://${DB_HOST}/app"
+            CACHE=$HOME/cache
+            EMPTY=
+            export MODE='prod'
+            NAME=Drakkar app # shown
+
+            """
         #expect(
-            try spans(code, ".env.example") == [
-                "comment:# db", "string:\"pg://", "string:/app\"", "keyword:export", "string:'prod'",
+            try spans(code, ".env") == [
+                "comment:# db", "keyword:PRODUCTION", "string:false", "keyword:API_URL", "string:https://host/api/v1",
+                "keyword:PORT", "string:8080", "keyword:DB_URL", "string:\"pg://", "keyword:${DB_HOST}",
+                "string:/app\"", "keyword:CACHE", "keyword:$HOME", "string:/cache", "keyword:EMPTY", "keyword:export",
+                "keyword:MODE", "string:'prod'", "keyword:NAME", "string:Drakkar", "string:app", "comment:# shown",
+            ]
+        )
+        #expect(
+            try spans(code, "env.sh") == [
+                "comment:# db", "number:8080", "string:\"pg://", "string:/app\"", "keyword:export", "string:'prod'",
+                "comment:# shown",
             ]
         )
     }
@@ -404,9 +424,10 @@ struct SyntaxHighlighterTests {
         #expect(SyntaxLanguage.forPath("App.jsx")?.name == "javascript")
         #expect(SyntaxLanguage.forPath("README.md")?.name == "markdown")
         #expect(SyntaxLanguage.forPath("README") == nil)
-        for name in [".env", ".env.example", ".env.production", "/app/.env.testing", "prod.env", ".ENV.Local"] {
-            #expect(SyntaxLanguage.forPath(name)?.name == "shell", "\(name)")
+        for name in [".env", ".env.example", ".env.production", "/app/.env.testing", "x.env", ".ENV.Local"] {
+            #expect(SyntaxLanguage.forPath(name)?.name == "dotenv", "\(name)")
         }
+        #expect(SyntaxLanguage.forPath("a.sh")?.name == "shell")
         #expect(SyntaxLanguage.forPath(".env.local.json")?.name == "json")
         #expect(SyntaxLanguage.forPath(".envrc") == nil)
         #expect(SyntaxLanguage.forPath("environment") == nil)

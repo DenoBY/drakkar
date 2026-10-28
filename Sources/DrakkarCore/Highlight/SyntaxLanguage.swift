@@ -66,8 +66,8 @@ package struct SyntaxLanguage: Sendable, Hashable {
 
     /// Every language a file or a fenced code block can be coloured as.
     package static let all: [SyntaxLanguage] = [
-        python, swift, javascript, typescript, tsx, go, rust, php, ruby, java, kotlin, c, cpp, csharp, shell, lua,
-        sql, json, yaml, toml, html, css, markdown,
+        python, swift, javascript, typescript, tsx, go, rust, php, ruby, java, kotlin, c, cpp, csharp, shell, dotenv,
+        lua, sql, json, yaml, toml, html, css, markdown,
     ]
 }
 
@@ -276,11 +276,17 @@ extension SyntaxLanguage {
     )
     static let shell = SyntaxLanguage(
         "shell",
-        [".sh", ".bash", ".zsh", ".env"],
+        [".sh", ".bash", ".zsh"],
         aliases: ["sh", "bash", "zsh", "shellscript"],
-        prefixes: [".env."],
         grammar: tree_sitter_bash(),
         highlights: SyntaxQueries.shell
+    )
+    static let dotenv = SyntaxLanguage(
+        "dotenv",
+        [".env"],
+        prefixes: [".env."],
+        grammar: tree_sitter_bash(),
+        highlights: SyntaxQueries.dotenv
     )
     static let lua = SyntaxLanguage(
         "lua",
