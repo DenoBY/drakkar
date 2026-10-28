@@ -157,7 +157,9 @@ struct GroupWorkspaceTests {
         #expect(disk.app.workspaceGroups.first?.branch == "feature/login")
     }
 
-    @Test("A project's list read while a creation that fails later is under way makes no record; Try again's has all")
+    @Test(
+        "Lists read while a creation that fails later is under way make no record and hold no branch; Try again makes it"
+    )
     func failedCreationLeavesNoRecord() async throws {
         let (disk, root) = try await plainRoot()
         let web = disk.repo("ivroshe/web")
@@ -175,13 +177,19 @@ struct GroupWorkspaceTests {
         try script.write(to: hook, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: hook.path(percentEncoded: false))
         let api = try #require(root.members.first { $0.project.root.lastPathComponent == "api" })
+        let webStore = try #require(root.members.first { $0.project.root.lastPathComponent == "web" })
 
         let creating = Task { await root.newWorkspace(request(disk, ["api", "web"], in: "ivroshe")) }
         #expect(await eventually { disk.exists(started) })
-        // api's worktree with the workspace's marker is there now; its list is read before the rollback.
+        // api's and web's worktrees with the workspace's marker are there now; their lists are read before the
+        // rollback.
         let reads = root.groupRecoveryReads
-        let refreshing = Task { await api.refreshGit() }
-        #expect(await eventually { root.groupRecoveryReads > reads })
+        let refreshing = Task {
+            await api.refreshGit()
+            await webStore.refreshGit()
+        }
+        #expect(await eventually { root.groupRecoveryReads > reads + 1 })
+        #expect(webStore.copies.contains { $0.branch == "feature/login" })
         FileManager.default.createFile(atPath: go.path(percentEncoded: false), contents: nil)
         await creating.value
         await refreshing.value

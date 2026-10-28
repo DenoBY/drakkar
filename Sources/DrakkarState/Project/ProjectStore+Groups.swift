@@ -267,9 +267,10 @@ extension ProjectStore {
         } catch {
             // Its id stays unsaved: a list read before the rollback may still name a worktree of it, even once
             // Try again made the same folder again.
-            let kept = Set(error.leftBehind.map { PathKey.normalized($0.project) })
-            for store in members where kept.contains(PathKey.normalized(store.project.root)) {
-                store.scheduleRefresh()
+            // Each project's list is read again before the card shows: one read while the worktrees were there
+            // still holds the branch, and Try again would find it taken.
+            for project in chosen {
+                await projectStore(at: project.project.path)?.refreshGit()
             }
             return .failure(.refused(groupCreationError(error, options: options, request: request)))
         }
