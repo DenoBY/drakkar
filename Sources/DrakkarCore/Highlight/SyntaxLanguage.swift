@@ -6,6 +6,7 @@ import TreeSitterC
 import TreeSitterCPP
 import TreeSitterCSS
 import TreeSitterCSharp
+import TreeSitterDockerfile
 import TreeSitterGo
 import TreeSitterHTML
 import TreeSitterJSON
@@ -13,6 +14,7 @@ import TreeSitterJava
 import TreeSitterJavaScript
 import TreeSitterKotlin
 import TreeSitterLua
+import TreeSitterMake
 import TreeSitterMarkdown
 import TreeSitterMarkdownInline
 import TreeSitterPHP
@@ -72,7 +74,7 @@ package struct SyntaxLanguage: Sendable, Hashable {
     /// Every language a file or a fenced code block can be coloured as.
     package static let all: [SyntaxLanguage] = [
         python, swift, javascript, typescript, tsx, go, rust, php, ruby, java, kotlin, c, cpp, csharp, shell, dotenv,
-        lua, sql, json, yaml, toml, html, css, markdown,
+        dockerfile, make, lua, sql, json, yaml, toml, html, css, markdown,
     ]
 }
 
@@ -307,6 +309,24 @@ extension SyntaxLanguage {
         highlights: SyntaxQueries.shell
     )
     static let dotenv = SyntaxLanguage("dotenv", [".env"], prefixes: [".env."], lines: DotenvLine.paint)
+    // A whole file name is a suffix too: `dockerfile` takes `Dockerfile` and `app.dockerfile`.
+    static let dockerfile = SyntaxLanguage(
+        "dockerfile",
+        ["dockerfile", "containerfile"],
+        aliases: ["docker"],
+        prefixes: ["dockerfile."],
+        grammar: tree_sitter_dockerfile(),
+        highlights: SyntaxQueries.dockerfile,
+        injections: SyntaxQueries.dockerfileInjections
+    )
+    static let make = SyntaxLanguage(
+        "make",
+        ["makefile", ".mk", ".make"],
+        aliases: ["makefile", "mk"],
+        grammar: tree_sitter_make(),
+        highlights: SyntaxQueries.make,
+        injections: SyntaxQueries.makeInjections
+    )
     static let lua = SyntaxLanguage(
         "lua",
         [".lua"],
