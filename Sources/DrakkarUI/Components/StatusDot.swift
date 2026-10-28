@@ -52,10 +52,12 @@ package final class StatusDotView: NSView {
     package var showsHalo = false {
         didSet { needsDisplay = true }
     }
-    /// Draws a ring of the dot's colour around it: an event the user has not seen.
-    package var showsUnseenRing = false {
-        didSet { if showsUnseenRing != oldValue { needsDisplay = true } }
+    /// An event the user has not seen, drawn as a ring of its colour around the dot; `nil` for none.
+    package var unseenRing: DotStyle? {
+        didSet { if unseenRing != oldValue { needsDisplay = true } }
     }
+    /// True while the dot wears the ring of an unseen event.
+    package var showsUnseenRing: Bool { unseenRing != nil }
     /// Colour of the idle ring: muted, or yellow and red for an abandoned copy and a missing folder.
     package var ringColor = Theme.Color.statusIdle {
         didSet { needsDisplay = true }
@@ -121,19 +123,19 @@ package final class StatusDotView: NSView {
         if let fill = style.fill {
             fill.nsColor.setFill()
             NSBezierPath(ovalIn: rect).fill()
-            if showsUnseenRing {
-                // The ring's middle line: past the gap, half the stroke out.
-                let inset = -(Metrics.unseenRingGap + Metrics.unseenRingWidth / 2)
-                let ring = NSBezierPath(ovalIn: rect.insetBy(dx: inset, dy: inset))
-                ring.lineWidth = Metrics.unseenRingWidth
-                fill.nsColor.setStroke()
-                ring.stroke()
-            }
         } else if style == .idle || style == .workingRing {
             let inset = Metrics.idleRingWidth / 2
             let ring = NSBezierPath(ovalIn: rect.insetBy(dx: inset, dy: inset))
             ring.lineWidth = Metrics.idleRingWidth
             (style == .workingRing ? Theme.Color.statusWorking : ringColor).nsColor.setStroke()
+            ring.stroke()
+        }
+        if let fill = unseenRing?.fill {
+            // The ring's middle line: past the gap, half the stroke out.
+            let inset = -(Metrics.unseenRingGap + Metrics.unseenRingWidth / 2)
+            let ring = NSBezierPath(ovalIn: rect.insetBy(dx: inset, dy: inset))
+            ring.lineWidth = Metrics.unseenRingWidth
+            fill.nsColor.setStroke()
             ring.stroke()
         }
     }
@@ -166,13 +168,13 @@ package final class StatusWordView: FlippedView {
     /// Shows `status` with its word, or `word` instead when given.
     ///
     /// - Parameters:
-    ///   - status: The status of the word, and of the dot unless `unseen` is given.
+    ///   - status: The status of the word and of the dot.
     ///   - word: The word in place of the status's own.
     ///   - color: The word's colour.
-    ///   - unseen: An event the user has not seen: the dot takes its colour, in a ring.
+    ///   - unseen: An event the user has not seen: a ring of its colour around the dot.
     package func show(_ status: AgentStatus, word: String? = nil, color: RGBA? = nil, unseen: AgentStatus? = nil) {
-        dot.style = (unseen ?? status).dotStyle
-        dot.showsUnseenRing = unseen != nil
+        dot.style = status.dotStyle
+        dot.unseenRing = unseen?.dotStyle
         label.stringValue = word ?? status.word
         if let color { label.color = color }
         needsLayout = true
@@ -182,7 +184,7 @@ package final class StatusWordView: FlippedView {
     /// Shows a dot style with free text.
     package func show(_ style: DotStyle, word: String, color: RGBA? = nil) {
         dot.style = style
-        dot.showsUnseenRing = false
+        dot.unseenRing = nil
         label.stringValue = word
         if let color { label.color = color }
         needsLayout = true

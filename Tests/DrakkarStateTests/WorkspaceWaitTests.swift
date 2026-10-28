@@ -420,6 +420,36 @@ struct WorkspaceWaitTests {
         #expect(creator.notified == [childTab.id.uuidString, childTab.id.uuidString])
     }
 
+    @Test("A creator that wrote nothing since its tab was seen loses the ring of a release once it is held again")
+    func falseDoneLosesRing() async throws {
+        let creator = try await creator()
+        let child = try await child(of: creator)
+        creator.send(.stop)
+        creator.project.markSeen(creator.tab)
+        // The child is done for a moment, as when its background subagent hands back a result.
+        creator.send(.stop, session: "child-form", to: child)
+        #expect(await eventually { creator.project.unseenEvent(of: creator.tab) == .done })
+
+        creator.send(.userPromptSubmit, session: "child-form", source: "system", to: child)
+        #expect(await eventually { creator.pane.statusWord == "waiting · 1 workspace" })
+        #expect(creator.project.unseenEvent(of: creator.tab) == nil)
+        #expect(creator.tab.status == .waiting(agents: 0, workspaces: 1))
+    }
+
+    @Test("A creator that answered out of sight keeps its ring when held again, its dot waiting")
+    func answerKeepsRing() async throws {
+        let creator = try await creator()
+        let child = try await child(of: creator)
+        creator.send(.stop)
+        creator.send(.stop, session: "child-form", to: child)
+        #expect(await eventually { creator.project.unseenEvent(of: creator.tab) == .done })
+
+        creator.send(.userPromptSubmit, session: "child-form", source: "user", to: child)
+        #expect(await eventually { creator.pane.statusWord == "waiting · 1 workspace" })
+        #expect(creator.project.unseenEvent(of: creator.tab) == .done)
+        #expect(creator.tab.status == .waiting(agents: 0, workspaces: 1))
+    }
+
     @Test("Children follow their creator's /clear: after a relaunch the pane that resumes the new session waits")
     func followsClear() async throws {
         let creator = try await creator()

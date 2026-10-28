@@ -770,6 +770,9 @@ package final class AppStore {
         if let sessionBefore, pane.sessionID != sessionBefore { followSession(of: pane, from: sessionBefore) }
         // An agent's child that stopped working may be merged into its parent already.
         if event.name == .stop { project.scheduleMergeChecks(after: [project.workspace(of: tab)]) }
+        if event.subagentID == nil, [.stop, .stopFailure].contains(event.name), !isVisible(tab, in: project) {
+            pane.answeredSinceSeen = true
+        }
         followDeferredDelete(event, of: pane, in: project, turnFailed: turnFailed)
         followSubagentCopies(event)
         watchServerShells(of: pane)

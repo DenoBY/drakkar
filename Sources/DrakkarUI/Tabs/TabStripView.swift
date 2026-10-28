@@ -668,8 +668,8 @@ package final class TabStripView: Surface {
                 item.glyph = "❯"
                 item.iconColor = Theme.Color.textMuted
             }
-            // An unseen event gives the dot its colour; the ring stays on the strip's tab.
-            item.titleDot = tab.agentPane == nil ? nil : (project.unseenEvent(of: tab) ?? tab.status).dotStyle
+            // The ring of an unseen event stays on the strip's tab.
+            item.titleDot = tab.agentPane == nil ? nil : tab.status.dotStyle
             let panes = tab.orderedPanes.count
             item.detail = panes > 1 ? "\(panes) panes" : nil
             entries.append(.item(item))
@@ -844,9 +844,9 @@ private final class TabButton: Surface {
         showsPointingHand = true
         dividers = [.right]
         let unseen = project.unseenEvent(of: tab)
-        dot.style = tab.agentPane == nil ? .hidden : (unseen ?? tab.status).dotStyle
+        dot.style = tab.agentPane == nil ? .hidden : tab.status.dotStyle
         // The ring draws in the gap around the dot, so the tab keeps its width when it goes.
-        dot.showsUnseenRing = unseen != nil
+        dot.unseenRing = unseen?.dotStyle
         dot.toolTip =
             tab.retirement?.note ?? tab.statusPane?.statusWord
         close.iconSize = StripMetrics.closeIcon

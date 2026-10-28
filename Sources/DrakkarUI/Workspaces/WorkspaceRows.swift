@@ -233,11 +233,11 @@ package final class WorkspaceRowView: Surface {
         needsLayout = true
     }
 
-    /// Shows `event`, one the user has not seen, on the dot after ``show(_:)``: its colour over the
-    /// rolled-up status, in a ring; `nil` shows the content's dot.
+    /// Shows `event`, one the user has not seen, after ``show(_:)``: a ring of its colour around the dot of
+    /// the rolled-up status; `nil` for none.
     func showUnseen(_ event: AgentStatus?) {
-        dot.style = event?.dotStyle ?? content?.status ?? .hidden
-        dot.showsUnseenRing = event != nil
+        dot.style = content?.status ?? .hidden
+        dot.unseenRing = event?.dotStyle
     }
 
     private func applySelection() {

@@ -27,20 +27,20 @@ struct UnseenRingDrawingTests {
         let ring = NSPoint(x: 26.25, y: 20)
         let outside = NSPoint(x: 27.75, y: 20)
         #expect(try alpha(of: container, at: ring) == 0)
-        dot.showsUnseenRing = true
+        dot.unseenRing = .done
         #expect(try alpha(of: container, at: ring) > 0.9)
         #expect(try alpha(of: container, at: gap) == 0)
         #expect(try alpha(of: container, at: outside) == 0)
         #expect(try alpha(of: container, at: NSPoint(x: 20, y: 20)) > 0.9)
     }
 
-    @Test("A status word's dot takes the unseen event's colour and ring, and gives them back")
+    @Test("A status word's dot keeps its status, ringed in the unseen event's colour until it is seen")
     func statusWord() {
         let word = StatusWordView(.working)
-        word.show(.working, unseen: .done)
+        word.show(.waiting(agents: 0, workspaces: 1), unseen: .done)
         let dot = word.subviews.compactMap { $0 as? StatusDotView }.first
-        #expect(dot?.style == .done)
-        #expect(dot?.showsUnseenRing == true)
+        #expect(dot?.style == AgentStatus.waiting(agents: 0, workspaces: 1).dotStyle)
+        #expect(dot?.unseenRing == .done)
         word.show(.working)
         #expect(dot?.style == .working)
         #expect(dot?.showsUnseenRing == false)

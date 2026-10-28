@@ -277,6 +277,7 @@ extension AppStore {
                     pane.heldInWait.formUnion(agent?.holding ?? [])
                     guard pane.holdingWorkspaces != count else { continue }
                     guard count == 0 else {
+                        if pane.holdingWorkspaces == 0 { dropFalseDone(of: pane, in: tab, of: project) }
                         pane.reportWakeLapsed = false
                         pane.holdingWorkspaces = count
                         continue
@@ -286,6 +287,15 @@ extension AppStore {
                 }
             }
         }
+    }
+
+    /// Takes off the done ring of the agent in `pane`, held again just now, if it wrote nothing since `tab` was seen.
+    ///
+    /// Only the end of a wait rang then, such as a workspace done for a moment while its background work handed
+    /// back a result. A ring over an answer stays.
+    private func dropFalseDone(of pane: PaneModel, in tab: TabModel, of project: ProjectStore) {
+        guard !pane.answeredSinceSeen, pane.wakesForReports, project.unseenEvent(of: tab) == .done else { return }
+        project.forgetUnseen(of: tab, from: pane)
     }
 
     /// Lets the agent in `pane` go, in `tab` of `project`: no workspace it created holds it any more; `childFailed`

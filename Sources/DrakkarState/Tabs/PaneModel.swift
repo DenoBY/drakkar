@@ -188,6 +188,9 @@ package final class PaneModel: Identifiable {
     /// Set when the user prompts the agent while workspaces it created hold it, until that turn ends: its
     /// answer is news though they still hold it, unlike the turns their reports wake it for.
     @ObservationIgnored var answersUserWhileHeld = false
+    /// True when the agent ended a turn out of the user's sight since they last looked at its tab: a ring from
+    /// then marks an answer to read, not only a wait that ended.
+    @ObservationIgnored var answeredSinceSeen = false
     /// How the agent's last turn ended, from its last `Stop` or `StopFailure`: what a workspace it works
     /// in reports to the agent that created it.
     @ObservationIgnored var lastTurnEnd: TurnEnd?
