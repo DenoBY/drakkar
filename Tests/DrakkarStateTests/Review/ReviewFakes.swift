@@ -395,8 +395,8 @@ final class ReviewGit: GitClient, Sendable {
         state.withLock { $0.remoteBranches.contains(name) }
     }
 
-    func uniqueCommits(branch: String, in repository: URL) async throws -> Int {
-        state.withLock { $0.uniqueCommits[branch] ?? 0 }
+    func uniqueCommits(branches: [String], in repository: URL) async throws -> Int {
+        state.withLock { state in branches.reduce(0) { $0 + (state.uniqueCommits[$1] ?? 0) } }
     }
 
     func reflogTips(of name: String, in repository: URL) async throws -> [String] { [] }

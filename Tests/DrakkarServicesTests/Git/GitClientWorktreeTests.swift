@@ -53,7 +53,7 @@ struct GitClientWorktreeTests {
         #expect("/" + plain(try await git.commonDir(in: repo.url)) == expected)
     }
 
-    @Test("Counts only commits that no other branch and no remote has")
+    @Test("Counts only commits that no other branch and no remote has, of one branch or several together")
     func uniqueCommits() async throws {
         let repo = try await TempRepository()
         try repo.write("a.txt", "a")
@@ -63,16 +63,18 @@ struct GitClientWorktreeTests {
         try await repo.commitAll("one")
         try repo.write("c.txt", "c")
         try await repo.commitAll("two")
-        #expect(try await git.uniqueCommits(branch: "topic", in: repo.url) == 2)
+        #expect(try await git.uniqueCommits(branches: ["topic"], in: repo.url) == 2)
 
         // Another local branch holds the first commit only.
         try await git.createBranch("other", at: "topic~1", checkout: false, in: repo.url)
-        #expect(try await git.uniqueCommits(branch: "topic", in: repo.url) == 1)
+        #expect(try await git.uniqueCommits(branches: ["topic"], in: repo.url) == 1)
+        // Counted together, the commit they share is theirs alone.
+        #expect(try await git.uniqueCommits(branches: ["topic", "other"], in: repo.url) == 2)
 
         // Merged into main: nothing is unique any more.
         try await git.checkout("main", track: false, in: repo.url)
         try await repo.git("merge", "--ff-only", "--quiet", "topic")
-        #expect(try await git.uniqueCommits(branch: "topic", in: repo.url) == 0)
+        #expect(try await git.uniqueCommits(branches: ["topic"], in: repo.url) == 0)
     }
 
     @Test("A branch named with й keeps it composed in a repository that does not compose git's arguments")
@@ -96,11 +98,11 @@ struct GitClientWorktreeTests {
         try await git.createBranch("topic", at: nil, checkout: true, in: repo.url)
         try repo.write("b.txt", "b")
         try await repo.commitAll("one")
-        #expect(try await git.uniqueCommits(branch: "topic", in: repo.url) == 1)
+        #expect(try await git.uniqueCommits(branches: ["topic"], in: repo.url) == 1)
         #expect(try await git.remoteBranchExists("topic", remote: "origin", in: repo.url) == false)
         try await repo.git("push", "--quiet", "origin", "topic")
         #expect(try await git.remoteBranchExists("topic", remote: "origin", in: repo.url))
-        #expect(try await git.uniqueCommits(branch: "topic", in: repo.url) == 0)
+        #expect(try await git.uniqueCommits(branches: ["topic"], in: repo.url) == 0)
     }
 
     @Test("The working-copy tree changes with any edit or new file, not with ignored ones; the index stays")

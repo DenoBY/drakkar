@@ -50,7 +50,7 @@ extension ProjectStore {
         if let generation, uniqueCommitCounts.generation == generation, let known = uniqueCommitCounts.counts[branch] {
             return known
         }
-        let count = try await services.git.uniqueCommits(branch: branch, in: folder)
+        let count = try await services.git.uniqueCommits(branches: [branch], in: folder)
         if let generation {
             if generation > uniqueCommitCounts.generation { uniqueCommitCounts = (generation, [:]) }
             // A count made with older refs than the kept ones is not kept.

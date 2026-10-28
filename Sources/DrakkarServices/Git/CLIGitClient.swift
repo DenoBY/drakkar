@@ -468,12 +468,13 @@ package struct CLIGitClient: GitClient {
         try await refExists("refs/remotes/\(remote)/\(name)", in: repository)
     }
 
-    package func uniqueCommits(branch: String, in repository: URL) async throws -> Int {
-        // `--exclude` (a name without `refs/heads/`) skips the branch itself and only applies to the next `--branches`.
-        let arguments = [
-            "rev-list", "--count", "refs/heads/\(branch)", "--not",
-            "--exclude=\(branch)", "--branches", "--remotes",
-        ]
+    package func uniqueCommits(branches: [String], in repository: URL) async throws -> Int {
+        guard !branches.isEmpty else { return 0 }
+        // `--exclude` (a name without `refs/heads/`) skips the branches themselves and only applies to the next
+        // `--branches`.
+        let arguments =
+            ["rev-list", "--count"] + branches.map { "refs/heads/\($0)" } + ["--not"]
+            + branches.map { "--exclude=\($0)" } + ["--branches", "--remotes"]
         return Int(Self.trimmed(try await git(arguments, in: repository))) ?? 0
     }
 

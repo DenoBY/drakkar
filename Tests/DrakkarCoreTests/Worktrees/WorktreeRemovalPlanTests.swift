@@ -190,6 +190,34 @@ struct WorktreeRemovalPlanTests {
         #expect(stepsOf(confirmed) == [.remove(url(Self.wsPath), force: .none), .deleteBranch("ws-1", force: true)])
     }
 
+    @Test("The agents' copies' branches follow copyBranches; an external worktree inside follows ifMerged")
+    func copyBranches() throws {
+        let external = classified(Self.wsPath + "/lib", kind: .external, parent: nil, branch: "lib")
+        let worktrees = [main, workspace, agent(), external]
+        let facts = [
+            Self.wsPath: RemovalFacts(uniqueCommits: 1),
+            Self.agentPath: RemovalFacts(uniqueCommits: 2),
+            Self.wsPath + "/lib": RemovalFacts(uniqueCommits: 3),
+        ]
+        let kept = try plan(Self.wsPath, worktrees, facts: facts, choice: RemovalChoice(deleteBranch: .force))
+        let asked = try #require(summaryOf(kept))
+        #expect(asked.entries.map(\.lostCommits) == [0, 0, 1])
+
+        let forced = RemovalChoice(confirmedLosingWork: true, deleteBranch: .force, copyBranches: .force)
+        let unconfirmed = RemovalChoice(deleteBranch: .force, copyBranches: .force)
+        let asking = try #require(summaryOf(try plan(Self.wsPath, worktrees, facts: facts, choice: unconfirmed)))
+        #expect(asking.entries.map(\.forceDeletedBranch) == ["worktree-agent-a1", nil, "ws-1"])
+        #expect(asking.entries.map(\.lostCommits) == [2, 0, 1])
+        let steps = try #require(stepsOf(try plan(Self.wsPath, worktrees, facts: facts, choice: forced)))
+        #expect(
+            steps.filter { if case .remove = $0 { false } else { true } } == [
+                .deleteBranch("worktree-agent-a1", force: true),
+                .keepBranch("lib", uniqueCommits: 3),
+                .deleteBranch("ws-1", force: true),
+            ]
+        )
+    }
+
     @Test("A detached HEAD with unique commits needs confirmation")
     func detachedCommits() throws {
         let detached = classified(Self.wsPath, kind: .workspace, parent: Self.mainPath)

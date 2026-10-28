@@ -129,9 +129,9 @@ package protocol GitClient: Sendable {
     /// Returns true when the remote-tracking branch `remote/name` exists.
     func remoteBranchExists(_ name: String, remote: String, in repository: URL) async throws -> Bool
 
-    /// Returns how many commits are reachable from the local `branch` only: in no other local
+    /// Returns how many commits are reachable from the local `branches` only: in no other local
     /// branch and no remote-tracking branch.
-    func uniqueCommits(branch: String, in repository: URL) async throws -> Int
+    func uniqueCommits(branches: [String], in repository: URL) async throws -> Int
 
     /// Returns the commits the local branch `name` pointed at, one per reflog entry, newest first: the
     /// last is where it was made. Empty when the reflog is off.

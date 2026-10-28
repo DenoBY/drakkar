@@ -314,7 +314,7 @@ final class FakeGit: GitClient, Sendable {
     func renameBranch(_ name: String, to newName: String, in repository: URL) async throws {}
     func branchExists(_ name: String, in repository: URL) async throws -> Bool { false }
     func remoteBranchExists(_ name: String, remote: String, in repository: URL) async throws -> Bool { false }
-    func uniqueCommits(branch: String, in repository: URL) async throws -> Int { 0 }
+    func uniqueCommits(branches: [String], in repository: URL) async throws -> Int { 0 }
     func reflogTips(of name: String, in repository: URL) async throws -> [String] { [] }
 }
 
