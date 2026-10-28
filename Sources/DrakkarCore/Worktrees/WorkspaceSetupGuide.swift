@@ -2,18 +2,50 @@
 /// the `workspace_settings` tool gives an agent that checks a setup.
 package enum WorkspaceSetupGuide {
     /// The request Ask claude to set up starts with, before the current settings.
-    package static let request = intro + "\n" + rules
+    package static let request =
+        intro(
+            of: "this project",
+            saving: "Save them with Drakkar's \(WorkspaceSettingsMCPTools.saveWorkspaceSettings) tool"
+        ) + "\n" + rules
 
-    /// What to set up and with which tool: the first paragraph of ``request``.
-    private static let intro =
-        "Set up Drakkar workspaces for this project. Save them with Drakkar's "
-        + "\(WorkspaceSettingsMCPTools.saveWorkspaceSettings) tool, not by writing a file: \"setup\" (make a "
-        + "fresh worktree ready to run), \"full_setup\" (heavy steps a ready workspace runs only when the user "
-        + "or an agent asks), \"teardown\" (clean up after a workspace is deleted) and \"copy\" "
-        + "(untracked files new workspaces get from the main checkout, each in the mode copy or sync).\n"
+    /// Returns the request of Ask claude to set up one project of a folder of several repositories, before the
+    /// folder's projects and the project's current settings.
+    ///
+    /// - Parameters:
+    ///   - project: The project's name, its folder's name in the folder of several.
+    ///   - folder: The folder's name.
+    /// - Returns: The request, ending with the rules of the folder's projects.
+    package static func request(project: String, folder: String) -> String {
+        intro(
+            of: "the project \(project) of the folder \(folder), a folder of several repositories",
+            saving: "Save them with Drakkar's \(WorkspaceSettingsMCPTools.saveWorkspaceSettings) tool with "
+                + "\"project\": \"\(project)\""
+        ) + "\n" + rules + "\n\n" + folderRules
+    }
+
+    /// Returns the request of Ask claude to set up every project of a folder of several repositories, before
+    /// the folder's projects with their current settings.
+    ///
+    /// - Parameter folder: The folder's name.
+    /// - Returns: The request, ending with the rules of the folder's projects.
+    package static func request(allProjectsOf folder: String) -> String {
+        intro(
+            of: "each project of the folder \(folder), a folder of several repositories",
+            saving: "Save each project's with Drakkar's \(WorkspaceSettingsMCPTools.saveWorkspaceSettings) tool "
+                + "with its name in \"project\""
+        ) + "\n" + rules + "\n\n" + folderRules
+    }
+
+    /// What to set up and with which tool: the first paragraph of a request.
+    private static func intro(of subject: String, saving: String) -> String {
+        "Set up Drakkar workspaces for \(subject). \(saving), not by writing a file: \"setup\" (make a "
+            + "fresh worktree ready to run), \"full_setup\" (heavy steps a ready workspace runs only when the user "
+            + "or an agent asks), \"teardown\" (clean up after a workspace is deleted) and \"copy\" "
+            + "(untracked files new workspaces get from the main checkout, each in the mode copy or sync).\n"
+    }
 
     /// The rules of a good setup, by section: copy, services and data, ports, teardown, questions, rules,
-    /// the answer.
+    /// the check, the answer.
     package static let rules =
         "Copy\n"
         + "- Each entry of \"copy\" has a mode. Copy (a plain string, the default) is cloned when a workspace "
@@ -58,8 +90,8 @@ package enum WorkspaceSetupGuide {
         + "$DRAKKAR_PORT_BASE for the app, $DRAKKAR_PORT_BASE + 1, + 2… for the others) and write them into "
         + "its env; never compute ports from $DRAKKAR_WORKSPACE_INDEX.\n"
         + "\nTeardown\n"
-        + "- Teardown runs a couple of minutes after Delete (or when its project is next open in Drakkar), in the "
-        + "deleted folder moved to Drakkar's trash: the same folder name at another path, so never rely on the "
+        + "- Teardown runs after Delete, also for the trial run, in the deleted folder moved to Drakkar's trash: "
+        + "the same folder name at another path, so never rely on the "
         + "workspace's absolute path; use $DRAKKAR_WORKSPACE_KEY and the other variables.\n"
         + "- Teardown drops only data stores whose names contain $DRAKKAR_WORKSPACE_KEY, never the main one, and "
         + "stops only what setup started; it also removes what full setup made, whether or not it ran. It must "
@@ -76,9 +108,44 @@ package enum WorkspaceSetupGuide {
         + "- Keep it as simple and fast as the project allows: only the steps this project needs, nothing for "
         + "tools or services it doesn't use; prefer what \"copy\" clones over reinstalling; avoid starting a "
         + "fresh container or process for every command.\n"
+        + "- Take each value (database names, credentials, hosts, ports, URLs) from the project's own "
+        + "configuration and write the workspace's own into it, whatever the stack: .env for Laravel, "
+        + "package.json and .env for Node, application.yml or SERVER_PORT and SPRING_DATASOURCE_URL for Spring, "
+        + "settings or pyproject.toml for Python. Never hardcode them in a script.\n"
         + "- Keep every command idempotent (safe to run twice).\n"
+        + "\nCheck\n"
+        + "- Once the user has allowed the saved commands, call \(WorkspaceSettingsMCPTools.tryWorkspaceSetup): "
+        + "Drakkar makes a trial workspace, runs its setup and deletes it, which runs teardown. If it fails, fix "
+        + "the settings and try again until it passes.\n"
         + "\nYour answer\n"
         + "- First what the user must do or watch out for: whether the main checkout's own tests can reach its "
         + "development database (no test database in the test config), busy ports, stopped services, other "
-        + "risks. Then how the setup works, briefly."
+        + "risks. Then how the setup works, briefly, and how the trial run went."
+
+    /// The rules for the projects of a folder of several repositories, on top of ``rules``.
+    package static let folderRules =
+        "Projects of a folder\n"
+        + "- A workspace of the folder holds some of its projects, each a worktree in the folder of the same "
+        + "name; $\(WorkspaceEnvironment.projects) lists them, one name per line in the folder's order. Each "
+        + "project's setup, full setup and teardown run in its own folder.\n"
+        + "- Set up each project as if it were alone, with its own settings. A project that uses no other is "
+        + "done there.\n"
+        + "- Infrastructure is shared, one per Mac, run from the main checkout: database servers, caches, queues. "
+        + "A workspace gets only its own database or prefix on it; never start the same containers for each "
+        + "workspace. A project that only runs that infrastructure (a docker-compose repository) gets no setup "
+        + "and is not taken into workspaces.\n"
+        + "- Whatever runs a project's code is the workspace's own: from its folder, on its ports (an app "
+        + "container, a dev server, a bot).\n"
+        + "- Connect projects only where they are connected in the main checkout: to a neighbour in "
+        + "$\(WorkspaceEnvironment.projects), its copy in the workspace and its port; to one not in it, the one "
+        + "the main checkout runs. Where the main checkout is unclear (a frontend that talks to a remote "
+        + "backend), ask.\n"
+        + "- Each project gets ten ports of its own: $\(WorkspaceEnvironment.port) and "
+        + "$\(WorkspaceEnvironment.portBase) are its first. A neighbour's ten start at "
+        + "$\(WorkspaceEnvironment.groupPortBase) + 10 * its place in the folder (listed below).\n"
+        + "- A project's folder in a workspace has the same name as in the main checkout, so never name "
+        + "containers, compose projects (COMPOSE_PROJECT_NAME, which docker compose otherwise takes from the "
+        + "folder) or volumes after the folder: take the names from $\(WorkspaceEnvironment.key).\n"
+        + "- List the code changes each project needs to isolate workspaces (hardcoded container names, database "
+        + "names, API addresses) and ask before making them."
 }

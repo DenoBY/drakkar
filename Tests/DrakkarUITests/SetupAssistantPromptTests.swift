@@ -163,6 +163,21 @@ struct SetupAssistantPromptTests {
         #expect(prompt.contains("idempotent"))
     }
 
+    @Test("The request checks the saved setup with a trial workspace, takes values from the project's configuration")
+    func trialAndConfiguration() {
+        #expect(prompt.contains("\nCheck\n- Once the user has allowed the saved commands, call try_workspace_setup"))
+        #expect(prompt.contains("If it fails, fix the settings and try again until it passes."))
+        #expect(prompt.contains("how the trial run went"))
+        #expect(prompt.contains("Teardown runs after Delete, also for the trial run, in the deleted folder"))
+        #expect(!prompt.contains("a couple of minutes"))
+        #expect(prompt.contains("from the project's own configuration and write the workspace's own into it"))
+        for stack in [".env for Laravel", "package.json and .env for Node", "application.yml", "pyproject.toml"] {
+            #expect(prompt.contains(stack), "missing stack \(stack)")
+        }
+        #expect(prompt.contains("Never hardcode them in a script."))
+        #expect(!prompt.contains("Projects of a folder"))
+    }
+
     @Test("Every variable the request names is one Drakkar sets for a workspace")
     func variablesExist() throws {
         let known: Set<String> = [
@@ -172,5 +187,124 @@ struct SetupAssistantPromptTests {
         let named = Set(prompt.matches(of: /\$([A-Z_]+)/).map { String($0.output.1) })
         #expect(!named.isEmpty)
         #expect(named.subtracting(known).isEmpty, "unknown: \(named.subtracting(known).sorted())")
+    }
+
+    // MARK: A folder of several repositories
+
+    private static let folderPlaces = ["auth", "xyz-backend", "xyz-local-docker"]
+
+    @Test("The request about a project of a folder names it and the folder, saves with its name, lists the places")
+    func projectOfFolder() {
+        let prompt = SetupAssistant.prompt(project: "xyz-backend", folder: "xyz", places: Self.folderPlaces)
+        #expect(
+            prompt.hasPrefix(
+                "Set up Drakkar workspaces for the project xyz-backend of the folder xyz, a folder of several "
+                    + "repositories. Save them with Drakkar's save_workspace_settings tool with \"project\": "
+                    + "\"xyz-backend\", not by writing a file: \"setup\""
+            )
+        )
+        #expect(prompt.contains("\n" + WorkspaceSetupGuide.rules + "\n\n" + WorkspaceSetupGuide.folderRules))
+        #expect(prompt.hasSuffix("\n\nProjects of xyz by place:\n0 auth\n1 xyz-backend\n2 xyz-local-docker"))
+    }
+
+    @Test("The request about all projects of a folder saves each by name and gives each its place and settings")
+    func allProjectsOfFolder() throws {
+        let prompt = SetupAssistant.prompt(
+            allProjectsOf: "xyz",
+            places: Self.folderPlaces,
+            settings: [
+                ("xyz-backend", Self.settings(setup: "composer install", copy: [".env"])),
+                ("auth", Self.settings(setup: nil, copy: [])),
+            ]
+        )
+        #expect(
+            prompt.hasPrefix(
+                "Set up Drakkar workspaces for each project of the folder xyz, a folder of several repositories. "
+                    + "Save each project's with Drakkar's save_workspace_settings tool with its name in "
+                    + "\"project\", not by writing a file:"
+            )
+        )
+        #expect(prompt.contains("\n" + WorkspaceSetupGuide.rules + "\n\n" + WorkspaceSetupGuide.folderRules + "\n\n"))
+        let lines = try #require(
+            prompt.components(separatedBy: "Projects of xyz by place, with their current settings:\n").last
+        )
+        .components(separatedBy: "\n")
+        #expect(
+            lines == [
+                #"0 auth: {"copy":[],"full_setup":null,"setup":null,"teardown":null}"#,
+                #"1 xyz-backend: {"copy":[".env"],"full_setup":null,"setup":"composer install","teardown":null}"#,
+                "2 xyz-local-docker: not read yet",
+            ]
+        )
+    }
+
+    @Test(
+        "A folder's projects are each set up as one, on shared infrastructure, connected only as in the main checkout"
+    )
+    func folderRules() {
+        let rules = WorkspaceSetupGuide.folderRules
+        #expect(rules.hasPrefix("Projects of a folder\n- "))
+        #expect(rules.contains("Set up each project as if it were alone, with its own settings."))
+        #expect(rules.contains("Infrastructure is shared, one per Mac, run from the main checkout"))
+        #expect(rules.contains("A workspace gets only its own database or prefix on it"))
+        #expect(rules.contains("never start the same containers for each workspace"))
+        #expect(
+            rules.contains("A project that only runs that infrastructure (a docker-compose repository) gets no setup")
+        )
+        #expect(rules.contains("Whatever runs a project's code is the workspace's own: from its folder, on its ports"))
+        #expect(rules.contains("Connect projects only where they are connected in the main checkout"))
+        #expect(rules.contains("to one not in it, the one the main checkout runs"))
+        #expect(rules.contains("Where the main checkout is unclear (a frontend that talks to a remote backend), ask."))
+        #expect(rules.contains("List the code changes each project needs to isolate workspaces"))
+        #expect(rules.contains("and ask before making them"))
+    }
+
+    @Test("A folder's projects learn the workspace's projects, their own ten ports and names from the workspace key")
+    func folderVariables() {
+        let rules = WorkspaceSetupGuide.folderRules
+        #expect(rules.contains("$\(WorkspaceEnvironment.projects) lists them, one name per line in the folder's order"))
+        #expect(rules.contains("Each project gets ten ports of its own: $\(WorkspaceEnvironment.port) and"))
+        #expect(rules.contains("A neighbour's ten start at $\(WorkspaceEnvironment.groupPortBase) + 10 * its place"))
+        #expect(rules.contains("A project's folder in a workspace has the same name as in the main checkout"))
+        #expect(rules.contains("never name containers, compose projects (COMPOSE_PROJECT_NAME"))
+        #expect(rules.contains("or volumes after the folder: take the names from $\(WorkspaceEnvironment.key)."))
+        let known: Set<String> = [
+            WorkspaceEnvironment.workspace, WorkspaceEnvironment.index, WorkspaceEnvironment.key,
+            WorkspaceEnvironment.port, WorkspaceEnvironment.portBase, WorkspaceEnvironment.portCount,
+            WorkspaceEnvironment.projects, WorkspaceEnvironment.groupPortBase,
+        ]
+        let request = WorkspaceSetupGuide.request(allProjectsOf: "xyz")
+        let named = Set(request.matches(of: /\$([A-Z_]+)/).map { String($0.output.1) })
+        #expect(named.isSuperset(of: [WorkspaceEnvironment.projects, WorkspaceEnvironment.groupPortBase]))
+        #expect(named.subtracting(known).isEmpty, "unknown: \(named.subtracting(known).sorted())")
+    }
+
+    @Test("Ask on a project of a folder opens the tab in the folder's main checkout with the request about it")
+    func askOnFolderProject() async throws {
+        let folder = try BenchProject(name: "xyz")
+        defer { folder.remove() }
+        for name in ["auth", "xyz-backend"] {
+            try folder.run(["init", "-q", "-b", "main", name])
+            try folder.run(["-C", name, "commit", "-q", "--allow-empty", "-m", "initial"])
+        }
+        let root = folder.store
+        await root.refreshRepository()
+        defer { root.members.forEach { $0.close() } }
+        let backend = try #require(root.members.first { $0.project.name == "xyz-backend" })
+        #expect(root.isPlainRoot)
+
+        let about = SetupAssistant.prompt(for: backend)
+        #expect(about.hasPrefix(WorkspaceSetupGuide.request(project: "xyz-backend", folder: "xyz")))
+        #expect(about.contains("Projects of xyz by place:\n0 auth\n1 xyz-backend\n\nCurrent settings: {"))
+        let all = SetupAssistant.prompt(for: root)
+        #expect(all.hasPrefix(WorkspaceSetupGuide.request(allProjectsOf: "xyz")))
+        #expect(all.contains("Projects of xyz by place, with their current settings:\n0 auth: {"))
+        #expect(all.contains("\n1 xyz-backend: {"))
+
+        SetupAssistant.ask(in: backend)
+        let tab = try #require(root.tabs.last)
+        #expect(tab.customTitle == "workspace setup")
+        #expect(tab.workspacePath == root.main.path)
+        #expect(backend.tabs.isEmpty)
     }
 }

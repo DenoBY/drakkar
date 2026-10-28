@@ -128,6 +128,45 @@ struct SetupAssistantEndToEndTests {
         #expect(Self.injected(in: repo).isEmpty)
     }
 
+    // MARK: A folder of several repositories
+
+    @Test("A project of a folder of several asks in the folder's main checkout; its request reaches claude whole")
+    func fromFolderProject() async throws {
+        let disk = try await Self.started(["xyz/auth", "xyz/xyz-backend"])
+        let root = disk.repo("xyz")
+        let folder = await disk.open(root)
+        let backend = try #require(folder.members.first { $0.project.name == "xyz-backend" })
+        let window = try #require(backend.owner)
+        #expect(window === folder)
+        let request =
+            WorkspaceSetupGuide.request(project: "xyz-backend", folder: "xyz")
+            + "\n\nProjects of xyz by place:\n0 auth\n1 xyz-backend\n\nCurrent settings: {\"setup\":null}"
+
+        let pane = window.startSetupAssistant(prompt: request)
+
+        let tab = try #require(folder.tab(of: pane))
+        #expect(folder.activeTab === tab)
+        #expect(tab.customTitle == "workspace setup")
+        #expect(PathKey.normalized(tab.workspacePath) == PathKey.normalized(root))
+        #expect(backend.tabs.isEmpty)
+        #expect(disk.app.projects.count == 1)
+        #expect(await eventually { pane.command != nil })
+        #expect(pane.command?.directory == folder.main.path)
+        let words = try Self.shellWords(of: try #require(pane.command?.command))
+        #expect(words.last == request)
+        #expect(words.dropLast().last == "--")
+
+        let all =
+            WorkspaceSetupGuide.request(allProjectsOf: "xyz") + "\n\nProjects of xyz by place, with their "
+            + "current settings:\n0 auth: not read yet\n1 xyz-backend: not read yet"
+        let second = folder.startSetupAssistant(prompt: all)
+        #expect(await eventually { second.command != nil })
+        #expect(try Self.shellWords(of: try #require(second.command?.command)).last == all)
+        #expect(folder.tabs.filter { $0.customTitle == "workspace setup" }.count == 2)
+        #expect(Self.injected(in: disk.base).isEmpty)
+        #expect(Self.injected(in: root).isEmpty)
+    }
+
     // MARK: Failure paths
 
     @Test("When claude is missing, choosing it starts the setup tab with the request, not a blank session")

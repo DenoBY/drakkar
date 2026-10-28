@@ -14,6 +14,58 @@ enum SetupAssistant {
         WorkspaceSetupGuide.request + "\n\nCurrent settings: " + settingsJSON(current)
     }
 
+    /// The request about `project`: one project of a folder of several repositories, every project of the
+    /// folder for a folder that is no repository itself, else the project alone.
+    static func prompt(for project: ProjectStore) -> String {
+        if let root = project.owner {
+            return prompt(project: project.project.name, folder: root.project.name, places: places(in: root))
+                + "\n\nCurrent settings: " + settingsJSON(project.workspaceSettings())
+        }
+        if project.isPlainRoot {
+            let settings = project.rootRepositories.map { ($0.project.name, $0.store.workspaceSettings()) }
+            return prompt(allProjectsOf: project.project.name, places: places(in: project), settings: settings)
+        }
+        return prompt(current: project.workspaceSettings())
+    }
+
+    /// The request about `project` of `folder`, with each project's place in it; its settings follow.
+    ///
+    /// - Parameters:
+    ///   - project: The project's name.
+    ///   - folder: The folder's name.
+    ///   - places: The folder's projects in its order, which numbers their ports.
+    /// - Returns: The request.
+    static func prompt(project: String, folder: String, places: [String]) -> String {
+        WorkspaceSetupGuide.request(project: project, folder: folder) + "\n\nProjects of \(folder) by place:\n"
+            + places.enumerated().map { "\($0.offset) \($0.element)" }.joined(separator: "\n")
+    }
+
+    /// The request about every project of `folder`, each with its place and the settings it has now.
+    ///
+    /// - Parameters:
+    ///   - folder: The folder's name.
+    ///   - places: The folder's projects in its order, which numbers their ports.
+    ///   - settings: The settings of each project read so far, by name.
+    /// - Returns: The request.
+    static func prompt(
+        allProjectsOf folder: String,
+        places: [String],
+        settings: [(name: String, current: WorkspaceSettingsSnapshot)]
+    ) -> String {
+        let current = Dictionary(settings.map { ($0.name, $0.current) }) { first, _ in first }
+        let lines = places.enumerated().map { place, name in
+            "\(place) \(name): " + (current[name].map(settingsJSON) ?? "not read yet")
+        }
+        return WorkspaceSetupGuide.request(allProjectsOf: folder)
+            + "\n\nProjects of \(folder) by place, with their current settings:\n" + lines.joined(separator: "\n")
+    }
+
+    /// The folder's projects in its order, the root first when it is one: a project's ten ports follow the
+    /// others' by this place.
+    private static func places(in root: ProjectStore) -> [String] {
+        root.repository.projects.map(\.name)
+    }
+
     /// `{"copy":[".env*",{"mode":"sync","path":"notes"}],"full_setup":null,"setup":null,"teardown":null}`:
     /// the arguments the tool takes, as they are now.
     private static func settingsJSON(_ current: WorkspaceSettingsSnapshot) -> String {
@@ -34,9 +86,10 @@ enum SetupAssistant {
     /// Opens the tab about `project`; it takes focus like any new tab.
     ///
     /// Every Ask claude to set up comes here: from Workspace settings, New workspace and the notices. A
-    /// repository of a folder of several has no window, so its tab opens in the folder's main checkout.
+    /// repository of a folder of several has no window, so its tab opens in the folder's main checkout and
+    /// the request names it.
     static func ask(in project: ProjectStore) {
         let window = project.owner ?? project
-        window.startSetupAssistant(prompt: prompt(current: project.workspaceSettings()))
+        window.startSetupAssistant(prompt: prompt(for: project))
     }
 }

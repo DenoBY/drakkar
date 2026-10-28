@@ -12,6 +12,8 @@ package enum WorkspaceSettingsMCPTools {
     package static let saveWorkspaceSettings = "save_workspace_settings"
     package static let workspaceSettings = "workspace_settings"
     package static let runWorkspaceSetup = "run_workspace_setup"
+    /// Setup and teardown of a trial workspace, which the setup request has an agent call.
+    package static let tryWorkspaceSetup = "try_workspace_setup"
 
     /// Every tool name, for checking a `tools/call` before it reaches the handler.
     package static let names: Set<String> = [saveWorkspaceSettings, workspaceSettings, runWorkspaceSetup]
