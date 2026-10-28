@@ -60,6 +60,8 @@ package struct GroupWorkspaceOptions: Sendable, Hashable {
     package var paneID: String?
     /// The Claude Code session of the agent that asked, kept in every member's marker.
     package var sessionID: String?
+    /// True for a trial workspace of `try_workspace_setup`, kept in every member's marker.
+    package var setupTrial = false
 
     package init(
         id: UUID = UUID(),
@@ -73,7 +75,8 @@ package struct GroupWorkspaceOptions: Sendable, Hashable {
         task: String? = nil,
         createdBy: WorkspaceCreator = .user,
         paneID: String? = nil,
-        sessionID: String? = nil
+        sessionID: String? = nil,
+        setupTrial: Bool = false
     ) {
         self.id = id
         self.name = name
@@ -87,6 +90,7 @@ package struct GroupWorkspaceOptions: Sendable, Hashable {
         self.createdBy = createdBy
         self.paneID = paneID
         self.sessionID = sessionID
+        self.setupTrial = setupTrial
     }
 
     /// The chosen projects in the order their worktrees are added: the root's own first, as the others go

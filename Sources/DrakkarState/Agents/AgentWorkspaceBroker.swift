@@ -61,6 +61,7 @@ final class AgentWorkspaceBroker: MCPToolHandler {
         if workspace.isMain, Self.rootProjects(of: project) != nil {
             lines.append(Self.projectsLine(project.repository.projects, readOnly: []))
         }
+        lines.append(Self.guideLine)
         lines.append(
             "Drakkar's tools create workspaces, each with its own agent, when the user asks to split work or hand a "
                 + "task off, and show how each one gets on. Once your turn ends, each workspace you created reports "
@@ -70,6 +71,10 @@ final class AgentWorkspaceBroker: MCPToolHandler {
         )
         return lines.joined(separator: "\n")
     }
+
+    /// The instructions' line that sends an agent to the guide before it changes workspace settings.
+    static let guideLine =
+        "Before saving or changing workspace settings, read \(WorkspaceSettingsMCPTools.workspaceSetupGuide)."
 
     /// What the instructions say of the project's full setup in a workspace.
     ///

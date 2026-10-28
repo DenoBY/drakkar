@@ -1,22 +1,38 @@
 import Foundation
 
 /// The workspace settings tools of Drakkar's MCP server: save what a new workspace runs and copies, read
-/// the settings with each workspace's last runs, and run a workspace's setup or full setup.
+/// the settings with each workspace's last runs and the guide to a good setup, run a workspace's setup or
+/// full setup, and try the setup in a trial workspace.
 ///
 /// The caller is the agent of a Drakkar pane, whichever agent it is; the settings are those of that
-/// pane's project. `save_workspace_settings` saves where the project keeps them now, on this Mac or in
+/// pane's project, or in a folder of several repositories those of the project `project` names.
+/// `save_workspace_settings` saves where the project keeps them now, on this Mac or in
 /// `.drakkar/workspace.json`. The copy list applies at once; the commands are kept apart from
-/// the user's own commands and do not run until the user allows them in Drakkar. `workspace_settings`
-/// changes nothing; `run_workspace_setup` runs only a setup the user allowed.
+/// the user's own commands and do not run until the user allows them in Drakkar. `workspace_settings` and
+/// `workspace_setup_guide` change nothing; `run_workspace_setup` and `try_workspace_setup` run only a setup
+/// the user allowed.
 package enum WorkspaceSettingsMCPTools {
     package static let saveWorkspaceSettings = "save_workspace_settings"
     package static let workspaceSettings = "workspace_settings"
     package static let runWorkspaceSetup = "run_workspace_setup"
     /// Setup and teardown of a trial workspace, which the setup request has an agent call.
     package static let tryWorkspaceSetup = "try_workspace_setup"
+    /// The rules of a good setup, which an agent reads before it saves settings.
+    package static let workspaceSetupGuide = "workspace_setup_guide"
 
     /// Every tool name, for checking a `tools/call` before it reaches the handler.
-    package static let names: Set<String> = [saveWorkspaceSettings, workspaceSettings, runWorkspaceSetup]
+    package static let names: Set<String> = [
+        saveWorkspaceSettings, workspaceSettings, runWorkspaceSetup, tryWorkspaceSetup, workspaceSetupGuide,
+    ]
+
+    /// The `project` argument every tool but the guide takes.
+    private static let projectProperty: LSPAny = [
+        "type": "string",
+        "description": .string(
+            "Only in a folder of several repositories: the project's name, as workspace_info lists it; "
+                + "omit for the folder itself."
+        ),
+    ]
 
     /// Returns the tool definitions for `tools/list`.
     package static func definitions() -> [MCPTool] {
@@ -28,12 +44,14 @@ package enum WorkspaceSettingsMCPTools {
                     + "run a couple of minutes after a workspace is deleted, and the "
                     + "list of untracked files and folders new workspaces and agent copies get. Use only when "
                     + "the user asks you, the agent, to set up workspaces for this project, or Drakkar's workspace "
-                    + "setup request does. Saves where the project keeps its workspace settings: on this Mac or in "
-                    + ".drakkar/workspace.json. The copy list applies at once; the commands wait for the "
-                    + "user's Allow in Drakkar before they run. A field you leave out stays as it is.",
+                    + "setup request does. Read workspace_setup_guide first. Saves where the project keeps its "
+                    + "workspace settings: on this Mac or in .drakkar/workspace.json. The copy list applies at once; "
+                    + "the commands wait for the user's Allow in Drakkar before they run. A field you leave out "
+                    + "stays as it is.",
                 inputSchema: [
                     "type": "object",
                     "properties": [
+                        "project": projectProperty,
                         "setup": [
                             "type": "string",
                             "description": .string(
@@ -91,12 +109,18 @@ package enum WorkspaceSettingsMCPTools {
                 description: "Read-only: this project's Drakkar workspace settings as Drakkar applies them (where "
                     + "they are stored, setup, full setup, teardown, the copy list with each entry's mode, CLAUDE.md, .claude and "
                     + "CLAUDE.local.md synced without an entry or removed, what Drakkar brings into workspaces itself, commands waiting for "
-                    + "the user's Allow), the last setup, full setup and teardown run of each workspace "
-                    + "(outcome, duration, the end of the output) and the guide to a good setup. Use when the user "
+                    + "the user's Allow) and the last setup, full setup and teardown run of each workspace "
+                    + "(outcome, duration, the end of the output). In a folder of several repositories without "
+                    + "project: the folder's own and each project's place in the folder, ports, whether it has a "
+                    + "setup and its last runs. Use when the user "
                     + "asks you, the agent, to check, review or diagnose the workspace setup. It changes nothing: "
                     + "tell the user what you would change before you fix it with save_workspace_settings or by "
                     + "editing the scripts in .drakkar/.",
-                inputSchema: ["type": "object", "properties": [:], "additionalProperties": false]
+                inputSchema: [
+                    "type": "object",
+                    "properties": ["project": projectProperty],
+                    "additionalProperties": false,
+                ]
             ),
             MCPTool(
                 name: runWorkspaceSetup,
@@ -106,10 +130,19 @@ package enum WorkspaceSettingsMCPTools {
                     + "user asks you, the agent, to fix or check the workspace setup. It runs only a setup the user "
                     + "allowed; one waiting for the user's Allow is refused. An agent in a workspace may run its "
                     + "own workspace's setup; the agent in the main checkout, that of any workspace of the project. "
+                    + "In a workspace of several repositories it runs the setup of each of its projects in the "
+                    + "project's folder, in the folder's order, or only that of project. "
                     + "Answers when the setup ends: its outcome, exit status, duration and the end of its output.",
                 inputSchema: [
                     "type": "object",
                     "properties": [
+                        "project": [
+                            "type": "string",
+                            "description": .string(
+                                "Only in a workspace of several repositories: the one project whose setup runs; "
+                                    + "omit for each of them."
+                            ),
+                        ],
                         "workspace": [
                             "type": "string",
                             "description": .string(
@@ -126,12 +159,48 @@ package enum WorkspaceSettingsMCPTools {
                     "additionalProperties": false,
                 ]
             ),
+            MCPTool(
+                name: tryWorkspaceSetup,
+                description: "Try this project's workspace setup as a new workspace gets it: Drakkar makes a trial "
+                    + "workspace named setup-trial-N with no agent, runs its setup, then deletes it as Delete does (to "
+                    + "the trash with Undo; its teardown runs a couple of minutes later, and workspace_settings shows "
+                    + "it as the last teardown of a deleted workspace). Use once the user has allowed the commands "
+                    + "you saved; commands waiting for the user's Allow are refused. In a folder of several "
+                    + "repositories it tries every project with a setup together, or only project. Answers when "
+                    + "the trial ends: each setup's outcome, exit status and the end of its output, and how the "
+                    + "Delete went. A trial still running after about 100 s answers that it still runs: call again "
+                    + "for its outcome, which starts no second trial.",
+                inputSchema: [
+                    "type": "object",
+                    "properties": [
+                        "project": [
+                            "type": "string",
+                            "description": .string(
+                                "Only in a folder of several repositories: the one project to try; omit for "
+                                    + "every project with a setup."
+                            ),
+                        ]
+                    ],
+                    "additionalProperties": false,
+                ]
+            ),
+            MCPTool(
+                name: workspaceSetupGuide,
+                description: "Read-only: Drakkar's guide to a good workspace setup for this project: what to copy "
+                    + "or sync, services and data, ports, teardown, what to ask the user, and the trial run; in a "
+                    + "folder of several repositories also how its projects share infrastructure and connect. "
+                    + "Read it before saving or changing workspace settings.",
+                inputSchema: ["type": "object", "properties": [:], "additionalProperties": false]
+            ),
         ]
     }
 }
 
 /// The arguments of a `save_workspace_settings` call: what to change, checked for shape.
 package struct WorkspaceSettingsArguments: Sendable, Hashable {
+    /// The project of a folder of several repositories whose settings change, as the agent named it; `nil`
+    /// for the caller's project, or the folder itself.
+    package var project: String?
     /// The setup command, normalized as Drakkar keeps commands.
     package var setup: WorkspaceConfigChange<String>
     /// The teardown command, normalized as Drakkar keeps commands.
@@ -145,12 +214,14 @@ package struct WorkspaceSettingsArguments: Sendable, Hashable {
     package var synced: [String]
 
     package init(
+        project: String? = nil,
         setup: WorkspaceConfigChange<String> = .unchanged,
         teardown: WorkspaceConfigChange<String> = .unchanged,
         fullSetup: WorkspaceConfigChange<String> = .unchanged,
         copy: WorkspaceConfigChange<[String]> = .unchanged,
         synced: [String] = []
     ) {
+        self.project = project
         self.setup = setup
         self.teardown = teardown
         self.fullSetup = fullSetup
@@ -174,7 +245,7 @@ package struct WorkspaceSettingsArguments: Sendable, Hashable {
     /// - Parameter arguments: The call's `arguments` as the agent sent them.
     /// - Returns: The changes, or what is wrong with them.
     package static func parse(_ arguments: [String: LSPAny]) -> Result<WorkspaceSettingsArguments, ParseError> {
-        let known: Set = ["setup", "full_setup", "teardown", "copy"]
+        let known: Set = ["project", "setup", "full_setup", "teardown", "copy"]
         if let unknown = arguments.keys.sorted().first(where: { !known.contains($0) }) {
             return .failure(
                 ParseError("`\(unknown)` is not a workspace setting: pass setup, full_setup, teardown or copy.")
@@ -182,7 +253,8 @@ package struct WorkspaceSettingsArguments: Sendable, Hashable {
         }
         do {
             let list = try copyList(arguments["copy"])
-            let parsed = WorkspaceSettingsArguments(
+            let project = try projectName(arguments["project"])
+            var parsed = WorkspaceSettingsArguments(
                 setup: try command("setup", in: arguments),
                 teardown: try command("teardown", in: arguments),
                 fullSetup: try command("full_setup", in: arguments),
@@ -192,10 +264,33 @@ package struct WorkspaceSettingsArguments: Sendable, Hashable {
             if parsed == WorkspaceSettingsArguments() {
                 return .failure(ParseError("Pass at least one of setup, full_setup, teardown or copy."))
             }
+            parsed.project = project
             return .success(parsed)
         } catch {
             return .failure(error)
         }
+    }
+
+    /// Reads the `project` argument of a workspace settings tool: a project's name, trimmed; `nil` when it
+    /// is left out, `null` or blank.
+    ///
+    /// - Parameter value: The argument as the agent sent it.
+    /// - Returns: The name, or what is wrong with it.
+    package static func project(_ value: LSPAny?) -> Result<String?, ParseError> {
+        do {
+            return .success(try projectName(value))
+        } catch {
+            return .failure(error)
+        }
+    }
+
+    private static func projectName(_ value: LSPAny?) throws(ParseError) -> String? {
+        guard let value, !value.isNull else { return nil }
+        guard let text = value.stringValue else {
+            throw ParseError("`project` must be a string: a project's name, as workspace_info lists it.")
+        }
+        let name = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty ? nil : name
     }
 
     private static func command(_ key: String, in arguments: [String: LSPAny]) throws(ParseError)

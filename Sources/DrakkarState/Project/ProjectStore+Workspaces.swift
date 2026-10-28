@@ -120,7 +120,7 @@ extension ProjectStore {
         }
         guard let name = reservedName else { return .failure(.unavailable("No free workspace name.")) }
         nameCreating(pending.id, name)
-        let options = WorkspaceOptions(
+        var options = WorkspaceOptions(
             name: name,
             base: request.base ?? main.branch ?? "HEAD",
             branch: branch,
@@ -131,6 +131,7 @@ extension ProjectStore {
             paneID: request.requester.pane,
             sessionID: request.requester.session
         )
+        options.setupTrial = request.setupTrial
         let preferences = app?.preferences(for: project.root) ?? ProjectPreferences(root: project.root)
         let reports = CreationReports(
             progress: { [weak self] copied in
@@ -197,6 +198,14 @@ extension ProjectStore {
         followRequesterSession(of: model)
         creatingWorkspaces.removeAll { $0.id == pending }
         reportProblems(of: created)
+        if request.setupTrial {
+            // A trial starts no agent and asks nothing: its run answers `try_workspace_setup`.
+            if let run = created.setupRun {
+                services.workspaceRuns.record(run, as: .setup, in: PathKey.normalized(created.workspace.path))
+            }
+            scheduleRefresh()
+            return model
+        }
         holdTask(of: request, for: model)
         finishSetup(created.setup, run: created.setupRun, in: created.workspace.path, agent: agent, agentRuns: false)
         noteSharedDatabase(in: created.workspace.path, agent: agent)

@@ -3,10 +3,94 @@ import DrakkarServices
 import Foundation
 
 extension WorkspaceSettingsToolBroker {
-    /// `workspace_settings`: the project's settings as Drakkar applies them, the last setup, full setup
-    /// and teardown run of each workspace and the guide of Ask claude to set up; nothing changes.
+    /// `workspace_settings`: the project's settings as Drakkar applies them and the last setup, full setup
+    /// and teardown run of each workspace; nothing changes.
     func readSettings(app: AppStore, for caller: Caller) async -> MCPToolResult {
         let project = caller.project
+        var json: [String: LSPAny] = [
+            "settings": .object(await settingsFacts(of: project, app: app)),
+            "workspaces": .array(
+                project.workspaces.map { workspace in .object(lastRuns(of: workspace, in: project)) }
+            ),
+        ]
+        if let removed = project.services.workspaceRuns.lastRemoved(in: PathKey.normalized(caller.root)) {
+            var object = Self.facts(of: removed.run)
+            object["workspace"] = .string(removed.workspace)
+            json["last_teardown_of_a_deleted_workspace"] = .object(object)
+        }
+        return MCPToolResult(text: AgentWorkspaceBroker.text(of: .object(json)))
+    }
+
+    /// `workspace_settings` in a folder of several repositories without `project`: the folder's own settings
+    /// when it has no git, and each project's place in the folder, ports, setup, commands and the last setup
+    /// of its worktree in each workspace; nothing changes.
+    func readFolderSummary(app: AppStore, for caller: Caller) async -> MCPToolResult {
+        let folder = caller.place
+        var json: [String: LSPAny] = [:]
+        if !folder.repository.isGit {
+            var own = await settingsFacts(of: folder, app: app)
+            own["name"] = .string(folder.project.name)
+            json["folder"] = .object(own)
+        }
+        var projects: [LSPAny] = []
+        for (place, root) in folder.repository.projects.enumerated() {
+            var object: [String: LSPAny] = [
+                "project": .string(root.name),
+                "place": .number(Double(place)),
+                "ports": .string(Self.portsLine(place: place)),
+            ]
+            guard let store = root.isRoot ? folder : folder.projectStore(at: root.path) else {
+                object["note"] = "Drakkar is still reading this project"
+                projects.append(.object(object))
+                continue
+            }
+            let settings = store.workspaceSettings()
+            object["setup"] = settings.setup.map(LSPAny.string) ?? .null
+            object["commands"] = .string(Self.commandsState(of: settings, in: store))
+            if let waiting = Self.waitingForAllow(of: settings, preferences: app.preferences(for: root.path)) {
+                object["waiting_for_allow"] = .object(waiting)
+            }
+            if root.isRoot {
+                object["note"] = .string(
+                    "the folder itself: its worktree is each workspace's folder, and its setup and teardown do not "
+                        + "run there"
+                )
+            }
+            object["workspaces"] = .array(memberRuns(of: root.path, store: store, in: folder))
+            projects.append(.object(object))
+        }
+        json["projects"] = .array(projects)
+        return MCPToolResult(text: AgentWorkspaceBroker.text(of: .object(json)))
+    }
+
+    /// Where the ports of the project at `place` in its folder lie in a workspace of several repositories.
+    static func portsLine(place: Int) -> String {
+        let first = place * 10
+        let base = "$\(WorkspaceEnvironment.groupPortBase)"
+        return "\(base) + \(first) to \(base) + \(first + 9); its own setup gets them as $\(WorkspaceEnvironment.port) "
+            + "and $\(WorkspaceEnvironment.portBase)"
+    }
+
+    /// The last setup of the worktree of the project at `root` in each workspace of the folder `folder` that
+    /// holds it, by the workspace's name.
+    private func memberRuns(of root: URL, store: ProjectStore, in folder: ProjectStore) -> [LSPAny] {
+        folder.workspaceGroups.compactMap { group -> LSPAny? in
+            guard let member = group.member(of: root) else { return nil }
+            let folderKey = PathKey.normalized(group.folder)
+            let name = folder.workspaces.first { PathKey.normalized($0.path) == folderKey }.map(folder.toolName(of:))
+            let runs = store.services.workspaceRuns.lastRuns(in: PathKey.normalized(member.worktree))
+            var object: [String: LSPAny] = [
+                "workspace": .string(name ?? group.name),
+                "setup": runs?.setup.map { .object(Self.facts(ofSetup: $0)) } ?? "no run recorded",
+            ]
+            if store.runsCommand(at: member.worktree) { object["now"] = "a setup or teardown is running" }
+            return .object(object)
+        }
+    }
+
+    /// Where the settings are kept, the commands and whether they run, the copy list with its modes, what
+    /// Drakkar brings itself, and what waits for the user's Allow.
+    private func settingsFacts(of project: ProjectStore, app: AppStore) async -> [String: LSPAny] {
         let folder = await project.drakkarFolder()
         let sharing = await project.workspaceFileSharing()
         var synced = project.workspaceSettings().sync
@@ -19,23 +103,9 @@ extension WorkspaceSettingsToolBroker {
             lines = await project.copyListFacts(for: synced)
             settings = project.workspaceSettings()
         }
-        let preferences = app.preferences(for: caller.root)
-        var json: [String: LSPAny] = [
-            "settings": .object(
-                Self.facts(of: settings, preferences: preferences, folder: folder, sharing: sharing, lines: lines)
-                    .merging(["commands": .string(Self.commandsState(of: settings, in: project))]) { $1 }
-            ),
-            "workspaces": .array(
-                project.workspaces.map { workspace in .object(lastRuns(of: workspace, in: project)) }
-            ),
-            "guide": .string(WorkspaceSetupGuide.rules),
-        ]
-        if let removed = project.services.workspaceRuns.lastRemoved(in: PathKey.normalized(caller.root)) {
-            var object = Self.facts(of: removed.run)
-            object["workspace"] = .string(removed.workspace)
-            json["last_teardown_of_a_deleted_workspace"] = .object(object)
-        }
-        return MCPToolResult(text: AgentWorkspaceBroker.text(of: .object(json)))
+        let preferences = app.preferences(for: project.project.root)
+        return Self.facts(of: settings, preferences: preferences, folder: folder, sharing: sharing, lines: lines)
+            .merging(["commands": .string(Self.commandsState(of: settings, in: project))]) { $1 }
     }
 
     /// What one workspace's last setup, full setup and teardown came to, as the log keeps them.
@@ -107,23 +177,32 @@ extension WorkspaceSettingsToolBroker {
             "presets": .array(presets(of: list)),
             "brought_by_drakkar": .array(brought(folder: folder, inFile: inFile, sharing: sharing)),
         ]
-        if let pending = settings.pending {
-            let waiting = preferences.pendingCommands?.waiting ?? []
-            let names = PendingWorkspaceCommands.Command.allCases.filter {
-                inFile
-                    ? $0.pick(
-                        setup: pending.commands.setup,
-                        teardown: pending.commands.teardown,
-                        fullSetup: pending.commands.fullSetup
-                    ) != nil
-                    : waiting.contains($0)
-            }
-            object["waiting_for_allow"] = .object([
-                "commands": .array(names.map { .string(toolName(of: $0)) }),
-                "by": .string(author(pending.by)),
-            ])
+        if let waiting = waitingForAllow(of: settings, preferences: preferences) {
+            object["waiting_for_allow"] = .object(waiting)
         }
         return object
+    }
+
+    /// The commands waiting for the user's Allow and who saved them, `nil` when none waits.
+    private static func waitingForAllow(of settings: WorkspaceSettingsSnapshot, preferences: ProjectPreferences)
+        -> [String: LSPAny]?
+    {
+        guard let pending = settings.pending else { return nil }
+        let inFile = settings.source == .repoFile
+        let waiting = preferences.pendingCommands?.waiting ?? []
+        let names = PendingWorkspaceCommands.Command.allCases.filter {
+            inFile
+                ? $0.pick(
+                    setup: pending.commands.setup,
+                    teardown: pending.commands.teardown,
+                    fullSetup: pending.commands.fullSetup
+                ) != nil
+                : waiting.contains($0)
+        }
+        return [
+            "commands": .array(names.map { .string(toolName(of: $0)) }),
+            "by": .string(author(pending.by)),
+        ]
     }
 
     private static func storedIn(inFile: Bool, sharing: WorkspaceFileSharing) -> String {
@@ -178,7 +257,7 @@ extension WorkspaceSettingsToolBroker {
     }
 
     /// Whether the commands run, for the agent.
-    private static func commandsState(of settings: WorkspaceSettingsSnapshot, in project: ProjectStore) -> String {
+    static func commandsState(of settings: WorkspaceSettingsSnapshot, in project: ProjectStore) -> String {
         guard settings.setup != nil || settings.fullSetup != nil || settings.teardown != nil else {
             return "none: no setup, no full setup and no teardown"
         }

@@ -1,6 +1,15 @@
 /// How Drakkar wants a project's workspaces set up: the request of Ask claude to set up, and the rules
-/// the `workspace_settings` tool gives an agent that checks a setup.
+/// the `workspace_setup_guide` tool gives an agent before it saves settings.
 package enum WorkspaceSetupGuide {
+    /// Returns the rules `workspace_setup_guide` gives: ``rules``, and in a folder of several repositories
+    /// ``folderRules`` after them.
+    ///
+    /// - Parameter folderOfSeveral: True in a folder of several repositories.
+    /// - Returns: The rules.
+    package static func guide(folderOfSeveral: Bool) -> String {
+        folderOfSeveral ? rules + "\n\n" + folderRules : rules
+    }
+
     /// The request Ask claude to set up starts with, before the current settings.
     package static let request =
         intro(

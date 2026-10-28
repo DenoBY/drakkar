@@ -99,6 +99,7 @@ extension ProjectStore {
         if runningSetups[key] != nil { runningSetups[key] = nil }
         if runningFullSetups[key] != nil { runningFullSetups[key] = nil }
         setupTasks[key] = nil
+        if groupSetups[key] != nil { groupSetups[key] = nil }
         services.workspaceRuns.forget(key)
         portsAsked.remove(key)
         let approvals = setupApprovals.compactMap { $0.without(key) }
@@ -389,6 +390,7 @@ extension ProjectStore {
         if runningSetups[key] != nil || runningFullSetups[key] != nil || removingWorktrees.contains(key) {
             return true
         }
+        if groupSetups[key]?.phase == .running { return true }
         if let workspace = workspace(at: path), isBeingCreated(workspace) { return true }
         switch setupStatus(at: path) {
         case .failed(let failure), .stopped(let failure), .fullSetupFailed(let failure), .fullSetupStopped(let failure):
@@ -543,6 +545,12 @@ extension ProjectStore {
     ///   workspace went meanwhile or it may not start there now (``markSetupRunning(at:)``).
     func startSetupAgain(in path: URL) -> Task<WorkspaceCommandRun?, Never> {
         guard markSetupRunning(at: path) else { return Task { nil } }
+        return setupAgain(in: path)
+    }
+
+    /// Runs the setup again in a workspace already marked as running it (``markSetupRunning(at:)``), as
+    /// ``startSetupAgain(in:)`` does once it marked it.
+    func setupAgain(in path: URL) -> Task<WorkspaceCommandRun?, Never> {
         var agent = workspace(at: path)?.lastAgent ?? .claude
         var agentRuns = true
         switch setupStatus(at: path) {

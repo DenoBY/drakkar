@@ -175,12 +175,20 @@ extension AppStore {
     /// restart, while the project is still not set up.
     ///
     /// - Parameters:
-    ///   - project: The project the workspaces were made in.
+    ///   - project: The project the workspaces were made in, or a project of a folder of several repositories
+    ///     they took.
+    ///   - shown: The project whose window shows the notice, the folder of `project`; `nil` for `project`.
     ///   - agent: The agent that made them.
     ///   - made: The names of the new workspaces, such as `login-form`.
     ///   - notCopied: What they did not get.
-    func showNotSetUp(_ project: ProjectStore, agent: AgentKind, made: [String], notCopied: [NotCopiedEntry]) {
-        guard let window = window(of: project),
+    func showNotSetUp(
+        _ project: ProjectStore,
+        in shown: ProjectStore? = nil,
+        agent: AgentKind,
+        made: [String],
+        notCopied: [NotCopiedEntry]
+    ) {
+        guard let window = window(of: shown ?? project),
             notSetUpNoticed.insert(PathKey.normalized(project.project.root)).inserted
         else { return }
         showWorkspaceNotice(

@@ -340,7 +340,8 @@ extension ProjectStore {
             task: request.task,
             createdBy: request.createdBy,
             paneID: request.requester.pane,
-            sessionID: request.requester.session
+            sessionID: request.requester.session,
+            setupTrial: request.setupTrial
         )
     }
 
@@ -414,14 +415,17 @@ extension ProjectStore {
         followRequesterSession(of: model)
         creatingWorkspaces.removeAll { $0.id == pending }
         reportProblems(of: created)
-        holdTask(of: request, for: model)
         for member in created.members {
             if let run = member.setupRun {
                 services.workspaceRuns.record(run, as: .setup, in: PathKey.normalized(member.workspace.path))
             }
         }
-        // The folder runs no setup of its own: the root's is its window's, the projects' ran in their folders.
-        finishSetup(nil, run: nil, in: folder, agent: request.agent, agentRuns: false)
+        // A trial starts no agent: its runs answer `try_workspace_setup`.
+        if !request.setupTrial {
+            holdTask(of: request, for: model)
+            // The folder runs no setup of its own: the root's is its window's, the projects' ran in their folders.
+            finishSetup(nil, run: nil, in: folder, agent: request.agent, agentRuns: false)
+        }
         for member in members { member.scheduleRefresh() }
         scheduleRefresh()
         syncGroupModels()

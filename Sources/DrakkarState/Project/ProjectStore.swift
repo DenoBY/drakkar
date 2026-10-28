@@ -94,6 +94,9 @@ package final class ProjectStore: Identifiable {
     /// The first command of each full setup running, by normalized path; apart from ``runningSetups``,
     /// as a full setup neither keeps the workspace preparing nor holds the agent that made it.
     package internal(set) var runningFullSetups: [String: String] = [:]
+    /// How the setup of the projects of each workspace of several repositories of this folder goes, by the
+    /// normalized path of the workspace's folder: running, waiting for "Run this setup?" or failed.
+    package internal(set) var groupSetups: [String: GroupSetupState] = [:]
     /// Each running setup or full setup of a listed workspace, by normalized path; Stop setup and
     /// Delete cancel it.
     @ObservationIgnored var setupTasks: [String: Task<WorkspaceCommandRun?, Never>] = [:]

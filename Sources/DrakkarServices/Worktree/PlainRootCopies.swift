@@ -10,9 +10,9 @@ import Foundation
 /// copied into it would turn the link into a folder without the rest. A line naming a path deeper down is
 /// taken only inside a folder the workspace has of its own, such as `.claude/settings.local.json`; any other
 /// is refused.
-struct PlainRootCopies: Sendable, Hashable {
+package struct PlainRootCopies: Sendable, Hashable {
     /// The reason given for a line naming a path below the root's first level.
-    static let nestedReason = "only entries on the folder's first level are copied or synced from a folder "
+    package static let nestedReason = "only entries on the folder's first level are copied or synced from a folder "
         + "without git"
 
     /// Entries on the root's first level cloned whole, by name.
@@ -58,6 +58,19 @@ struct PlainRootCopies: Sendable, Hashable {
         }
         self.synced = synced.filter { $0 == Self.top(of: $0) || wholes.contains(Self.top(of: $0)) }
         refused += synced.filter { !self.synced.contains($0) }
+    }
+
+    /// Returns the lines of a copy list a folder without git would refuse: those naming a path below the first
+    /// level of an entry its workspaces link.
+    ///
+    /// - Parameters:
+    ///   - settings: The folder's workspace settings with the copy list to check.
+    ///   - root: The folder of several repositories, without git.
+    ///   - projects: The folder's projects, never linked.
+    /// - Returns: The refused lines, as the list has them; none when the folder cannot be read.
+    package static func refusedLines(of settings: ProjectWorkspaceSettings, root: URL, projects: [URL]) -> [String] {
+        let entries = (try? RootFileLinks.linkedNames(root: root, leaving: projects)) ?? []
+        return PlainRootCopies(settings: settings, root: root, entries: entries).refused
     }
 
     /// True when the last of `patterns` that matches the entry `name` of `root` copies it, as in gitignore.
