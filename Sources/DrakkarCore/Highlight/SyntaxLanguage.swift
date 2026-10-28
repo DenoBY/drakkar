@@ -32,6 +32,8 @@ package struct SyntaxLanguage: Sendable, Hashable {
     package let name: String
     /// File name suffixes, lower-case, `.blade.php` style compounds allowed.
     package let extensions: [String]
+    /// Starts of file names that mean this language whatever follows, lower-case: `.env.` for `.env.local`.
+    let namePrefixes: [String]
     /// Info strings of fenced code blocks that mean this language besides its name: `py`, `sh`.
     let fenceAliases: [String]
     let grammar: Grammar
@@ -53,7 +55,7 @@ package struct SyntaxLanguage: Sendable, Hashable {
                 best = (suffix.count, language)
             }
         }
-        return best?.language
+        return best?.language ?? all.first { $0.namePrefixes.contains(where: name.hasPrefix) }
     }
 
     /// Finds the language of a fenced Markdown code block by its info string: `python`, `ts`, `sh`.
@@ -165,6 +167,7 @@ extension SyntaxLanguage {
         _ name: String,
         _ extensions: [String],
         aliases: [String] = [],
+        prefixes: [String] = [],
         grammar: OpaquePointer,
         highlights: String,
         injections: String? = nil
@@ -172,6 +175,7 @@ extension SyntaxLanguage {
         self.name = name
         self.extensions = extensions
         fenceAliases = aliases
+        namePrefixes = prefixes
         self.grammar = Grammar(grammar, highlights: highlights, injections: injections)
     }
 
@@ -272,8 +276,9 @@ extension SyntaxLanguage {
     )
     static let shell = SyntaxLanguage(
         "shell",
-        [".sh", ".bash", ".zsh"],
+        [".sh", ".bash", ".zsh", ".env"],
         aliases: ["sh", "bash", "zsh", "shellscript"],
+        prefixes: [".env."],
         grammar: tree_sitter_bash(),
         highlights: SyntaxQueries.shell
     )

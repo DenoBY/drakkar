@@ -282,12 +282,46 @@ struct SyntaxHighlighterTests {
         )
         #expect(
             try spans("# c\nkey: value\nq: \"x\"\nn: 12\nf: true\n", "a.yml") == [
-                "comment:# c", "string:\"x\"", "number:12", "keyword:true",
+                "comment:# c", "keyword:key", "keyword:q", "string:\"x\"", "keyword:n", "number:12", "keyword:f",
+                "keyword:true",
             ]
         )
         #expect(
             try spans("# c\n[server]\nhost = \"x\"\nport = 8080\non = true\n", "a.toml") == [
                 "comment:# c", "string:\"x\"", "number:8080", "keyword:true",
+            ]
+        )
+    }
+
+    @Test("YAML: keys of block and flow mappings, quoted and numeric ones too, anchors and aliases are keywords")
+    func yamlKeys() throws {
+        let code = """
+            base: &base
+              host: local
+              "port": 8080
+              'tls': yes
+            prod:
+              <<: *base
+              200: OK
+              opts: {retry: 3, name: 'x'}
+              url: "http://a"
+
+            """
+        #expect(
+            try spans(code, "a.yaml") == [
+                "keyword:base", "keyword:&base", "keyword:host", "keyword:\"port\"", "number:8080", "keyword:'tls'",
+                "keyword:prod", "keyword:<<", "keyword:*base", "keyword:200", "keyword:opts", "keyword:retry",
+                "number:3", "keyword:name", "string:'x'", "keyword:url", "string:\"http://a\"",
+            ]
+        )
+    }
+
+    @Test("A .env file is shell: comments, quoted values with expansions, plain and empty values")
+    func dotenv() throws {
+        let code = "# db\nDB_HOST=localhost\nDB_URL=\"pg://${DB_HOST}/app\"\nDB_PASS=\nexport MODE='prod'\n"
+        #expect(
+            try spans(code, ".env.example") == [
+                "comment:# db", "string:\"pg://", "string:/app\"", "keyword:export", "string:'prod'",
             ]
         )
     }
@@ -370,6 +404,13 @@ struct SyntaxHighlighterTests {
         #expect(SyntaxLanguage.forPath("App.jsx")?.name == "javascript")
         #expect(SyntaxLanguage.forPath("README.md")?.name == "markdown")
         #expect(SyntaxLanguage.forPath("README") == nil)
+        for name in [".env", ".env.example", ".env.production", "/app/.env.testing", "prod.env", ".ENV.Local"] {
+            #expect(SyntaxLanguage.forPath(name)?.name == "shell", "\(name)")
+        }
+        #expect(SyntaxLanguage.forPath(".env.local.json")?.name == "json")
+        #expect(SyntaxLanguage.forPath(".envrc") == nil)
+        #expect(SyntaxLanguage.forPath("environment") == nil)
+        #expect(SyntaxLanguage.forPath("a.envelope") == nil)
         #expect(SyntaxLanguage.forFenceTag("py")?.name == "python")
         #expect(SyntaxLanguage.forFenceTag("bash")?.name == "shell")
         #expect(SyntaxLanguage.forFenceTag("ts")?.name == "typescript")
