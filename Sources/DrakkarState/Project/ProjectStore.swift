@@ -206,8 +206,10 @@ package final class ProjectStore: Identifiable {
     /// Reads of members under way (``loadMembers(_:)``): the records of workspaces of several repositories
     /// are made again from every member once they end, not on each member's list.
     @ObservationIgnored var membersLoading = 0
-    /// Workspaces of several repositories being made, or rolled back, by id: no record is made from their
-    /// markers, which a project's list may name before the creation is over. Only the creation writes one.
+    /// Workspaces of several repositories being made, or rolled back, by id.
+    ///
+    /// No record is made from their markers, which a project's list may name before the creation is over:
+    /// only the creation writes one.
     @ObservationIgnored var unsavedGroups: Set<UUID> = []
     /// How many inventories the records of workspaces of several repositories were made from so far.
     @ObservationIgnored var groupRecoveryReads = 0

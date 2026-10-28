@@ -158,7 +158,7 @@ struct GroupWorkspaceTests {
     }
 
     @Test(
-        "Lists read while a creation that fails later is under way make no record, hold no branch; Try again makes it"
+        "Lists read while a creation that fails later is under way make no record and hold no branch; Try again makes it"
     )
     func failedCreationLeavesNoRecord() async throws {
         let (disk, root) = try await plainRoot()
@@ -175,7 +175,10 @@ struct GroupWorkspaceTests {
 
             """
         try script.write(to: hook, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: hook.path(percentEncoded: false))
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o755],
+            ofItemAtPath: hook.path(percentEncoded: false)
+        )
         let api = try #require(root.members.first { $0.project.root.lastPathComponent == "api" })
         let webStore = try #require(root.members.first { $0.project.root.lastPathComponent == "web" })
 

@@ -19,9 +19,11 @@ struct RemovalSnapshot {
     /// Its branch may then go with `branch -D` where Settings say "when merged". Only the target is
     /// verified so.
     var squashedAtTip = false
-    /// Commits the target's `-D` loses: those of its branch and of the branches of the agents' copies
-    /// inside, which go with it, on no other branch and not on origin. Counted at once, as a copy's branch
-    /// holds the target's commits it was made from.
+    /// Commits the target's `-D` loses.
+    ///
+    /// Those of its branch and of the branches of the agents' copies inside, which go with it, on no other
+    /// branch and not on origin; counted at once, as a copy's branch holds the target's commits it was made
+    /// from.
     var lostWithBranch = 0
 
     var hasTeardown: Bool { teardown != nil }

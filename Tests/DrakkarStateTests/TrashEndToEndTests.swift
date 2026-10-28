@@ -207,7 +207,9 @@ struct TrashEndToEndTests {
         #expect(project.workspaces.isEmpty)
     }
 
-    @Test("Delete that loses the branch takes the branches of the agents' copies inside at the purge; without it they stay")
+    @Test(
+        "Delete that loses the branch takes the branches of the agents' copies inside at the purge; without it they stay"
+    )
     func purgeCopyBranchesWithLostBranch() async throws {
         let disk = try await DiskWorkspaces()
         let repo = disk.repo()
