@@ -147,7 +147,7 @@ extension FlowsStore {
         await reloadImports()
     }
 
-    /// Reads the imported plugins again and relinks the projects.
+    /// Reads the imported plugins again and links them into the projects anew.
     func reloadImports() async {
         guard let imports else { return }
         let read = await imports.imported()

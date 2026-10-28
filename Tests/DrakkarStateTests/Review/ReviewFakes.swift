@@ -227,7 +227,7 @@ final class ReviewGit: GitClient, Sendable {
         _ branch: String,
         named name: String,
         strategy: MergeStrategy,
-        stashingUncommitted: Bool,
+        uncommitted: MergeUncommitted,
         in repository: URL
     ) async throws -> MergeOutcome {
         if let error = state.withLock({ $0.mergeError }) { throw error }
@@ -241,6 +241,22 @@ final class ReviewGit: GitClient, Sendable {
             return $0.mergeOutcome
         }
     }
+
+    func mergeWithoutCheckout(
+        _ branch: String,
+        into target: String,
+        at tip: String,
+        strategy: MergeStrategy,
+        in repository: URL
+    ) async throws -> MergeOutcome {
+        try await merge(branch, named: branch, strategy: strategy, uncommitted: .leftInPlace, in: repository)
+    }
+
+    func restoreUncommitted(_ stash: String, in repository: URL) async throws -> UncommittedRestore { .restored }
+
+    func undoMerge(into branch: String, merged: String, previous: String, in repository: URL) async throws
+        -> MergeUndo
+    { .undone }
 
     func operationInProgress(in repository: URL, status: StatusSnapshot?) async throws -> GitOperation? {
         state.withLock { $0.operations[repository.lastPathComponent] }
@@ -404,19 +420,6 @@ final class ReviewWorktrees: WorktreeManager, Sendable {
 
     func fullSetup(_ workspace: URL, in project: URL, preferences: ProjectPreferences) async -> SetupOutcome? { nil }
 
-    func nextFreeLinkName(in members: [LinkedMemberOptions], excluding: Set<String>) async throws -> String {
-        "ws-9"
-    }
-
-    func createLinked(
-        _ options: LinkedWorkspaceOptions,
-        progress: (@Sendable (CopyProgress) -> Void)?
-    ) async throws(LinkedCreationError) -> CreatedLink {
-        throw LinkedCreationError(project: options.primary.project, error: .needsFirstCommit)
-    }
-
-    func setLinkID(_ id: UUID?, of worktree: URL) async throws {}
-
     func renameMarkerBranch(_ old: String, to branch: String, of worktree: URL) async throws {}
 
     func setRequester(paneID: String, sessionID: String, of worktree: URL) async throws {}
@@ -545,7 +548,8 @@ struct ReviewGitHub: GitHubClient {
     func availability(in repository: URL) async throws -> GitHubAvailability { .ready }
 
     func createPullRequest(_ draft: PullRequestDraft, in repository: URL) async throws -> PullRequest {
-        PullRequest(
+        edits?.bodies.withLock { $0[repository.lastPathComponent] = draft.body }
+        return PullRequest(
             number: 7,
             url: URL(string: "https://github.com/o/r/pull/7") ?? URL(filePath: "/"),
             title: draft.title,
@@ -565,6 +569,32 @@ struct ReviewGitHub: GitHubClient {
             return $0.pullRequest
         }
     }
+
+    /// Keeps the descriptions `gh` is asked to set; `nil` forgets them.
+    var edits: PullRequestEdits?
+
+    func pullRequestBody(_ number: Int, in repository: URL) async throws -> String {
+        edits?.bodies.withLock { $0[repository.lastPathComponent] } ?? ""
+    }
+
+    func editPullRequestBody(_ number: Int, body: String, in repository: URL) async throws {
+        edits?.all.withLock { $0.append(PullRequestEdits.Edit(number: number, body: body, repository: repository)) }
+        edits?.bodies.withLock { $0[repository.lastPathComponent] = body }
+    }
+}
+
+/// The descriptions of pull requests `gh` was asked to set, in order.
+final class PullRequestEdits: Sendable {
+    struct Edit: Sendable, Hashable {
+        var number: Int
+        var body: String
+        var repository: URL
+    }
+
+    let all = Mutex<[Edit]>([])
+    /// Each pull request's description as GitHub holds it now, by the name of the folder `gh` ran in (`api`); a
+    /// test writes one to stand for an edit made on GitHub.
+    let bodies = Mutex<[String: String]>([:])
 }
 
 /// A project on the Review fakes, with its review store.

@@ -399,51 +399,63 @@ struct AppStateStoreTests {
         #expect(loaded.panels == PanelSizes(sidebarWidth: 340, gitLogHeight: 220))
     }
 
-    @Test("Linked workspaces survive a save and load")
-    func links() async throws {
-        let folder = try TempFolder()
-        let app = AppSupportFolder(url: folder.url)
-        let front = URL(filePath: "/Users/dev/Projects/front/", directoryHint: .isDirectory)
-        let link = WorkspaceLink(
-            name: "ws-3",
-            branch: "feature/auth",
-            primary: Self.root,
-            members: [
-                WorkspaceLink.Member(projectRoot: Self.root, worktree: Self.worktree, base: "main"),
-                WorkspaceLink.Member(
-                    projectRoot: front,
-                    worktree: URL(filePath: "/Users/dev/.drakkar/links/ws-3/front/", directoryHint: .isDirectory),
-                    base: "develop"
-                ),
-            ],
-            sessions: ["s-1"]
-        )
-        var state = Self.state
-        state.links = [link]
-        try await FileAppStateStore(folder: app).save(state)
-        let loaded = try #require(try await FileAppStateStore(folder: app).load())
-        #expect(loaded.links == [link])
-    }
-
-    @Test("A file without links, or with links this Drakkar cannot read, loads with none and keeps its windows")
-    func withoutLinks() async throws {
+    @Test("The linked workspaces of an older file are dropped: its windows load, and a save writes no links")
+    func dropsLinks() async throws {
         let folder = try TempFolder()
         let file = try folder.write(
             #"""
-            {"version": 3, "projects": [], "groups": [], "windows": [{"projects": []}]}
+            {"version": 3, "projects": [], "groups": [], "windows": [{"projects": []}],
+             "links": [{"id": "1F2E3D4C-5B6A-4978-8695-A4B3C2D1E0F9", "name": "ws-3", "branch": "feature/auth",
+                        "primary": "/Users/dev/Projects/back/", "sessions": [],
+                        "members": [{"projectRoot": "/Users/dev/Projects/back/",
+                                     "worktree": "/Users/dev/.drakkar/worktrees/links/ws-3/back/", "base": "main"}]}]}
             """#,
             to: "state.json"
         )
-        #expect(try #require(try await FileAppStateStore(file: file).load()).links.isEmpty)
-        let broken = try folder.write(
-            #"""
-            {"version": 3, "projects": [], "groups": [], "windows": [{"projects": []}], "links": [{"name": 1}]}
-            """#,
-            to: "broken.json"
-        )
-        let loaded = try #require(try await FileAppStateStore(file: broken).load())
-        #expect(loaded.links.isEmpty)
+        let loaded = try #require(try await FileAppStateStore(file: file).load())
         #expect(loaded.windows.count == 1)
+        let app = AppSupportFolder(url: folder.url)
+        try await FileAppStateStore(folder: app).save(loaded)
+        let saved = try String(contentsOf: app.url.appending(path: "state.json"), encoding: .utf8)
+        #expect(!saved.contains("1F2E3D4C"))
+    }
+
+    @Test("Workspaces of folders of several repositories survive a save and load; a file without them has none")
+    func workspaceGroups() async throws {
+        let folder = try TempFolder()
+        let app = AppSupportFolder(url: folder.url)
+        let root = URL(filePath: "/Users/dev/Projects/ivroshe/", directoryHint: .isDirectory)
+        let workspace = URL(
+            filePath: "/Users/dev/.drakkar/worktrees/ivroshe-1a2b3c4d/ws-2/",
+            directoryHint: .isDirectory
+        )
+        let group = WorkspaceGroup(
+            name: "ws-2",
+            branch: "feature/payments",
+            root: root,
+            folder: workspace,
+            members: [
+                WorkspaceGroup.Member(
+                    project: root.appending(path: "api", directoryHint: .isDirectory),
+                    worktree: workspace.appending(path: "api", directoryHint: .isDirectory),
+                    base: "main"
+                )
+            ],
+            task: "Payments",
+            createdBy: .agent
+        )
+        var state = Self.state
+        state.workspaceGroups = [group]
+        try await FileAppStateStore(folder: app).save(state)
+        let loaded = try #require(try await FileAppStateStore(folder: app).load())
+        #expect(loaded.workspaceGroups == [group])
+        let old = try folder.write(
+            #"""
+            {"version": 3, "projects": [], "groups": [], "windows": [{"projects": []}]}
+            """#,
+            to: "old.json"
+        )
+        #expect(try #require(try await FileAppStateStore(file: old).load()).workspaceGroups.isEmpty)
     }
 
     @Test("The mode and the Review position of a project survive a save and load")

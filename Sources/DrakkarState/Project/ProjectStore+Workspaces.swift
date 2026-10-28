@@ -11,30 +11,24 @@ extension ProjectStore {
     /// Works as ``createWorkspace(_:)`` and shows what went wrong: without commits the "needs a first
     /// commit" dialog opens, in a project never set up "Set up workspaces for …?" asks first
     /// (``StoreServices/asksFirstWorkspaceSetup``), a refused creation replaces its "creating…" row
-    /// with an error card, a branch or name problem shows as a notice. Other projects in
-    /// `request.alsoIn` make it a linked workspace (``newLinkedWorkspace(_:)``).
+    /// with an error card, a branch or name problem shows as a notice. In a folder of several repositories
+    /// it takes the projects of `request.projects` (``newGroupWorkspace(_:)``).
     ///
     /// - Parameter request: Branch, base and what starts in the new tab.
     package func newWorkspace(_ request: NewWorkspaceRequest = NewWorkspaceRequest()) async {
-        guard case .git(let hasCommits) = repository else { return }
+        guard case .git(let hasCommits) = repository else {
+            await newWorkspaceOfSeveral(request)
+            return
+        }
         guard hasCommits else {
             dialog = .firstCommit(agent: request.agent, request: request)
             return
         }
         if await asksWorkspaceSetup(before: request) { return }
         workspaceError = nil
-        let alsoIn = otherProjects(in: request.alsoIn)
-        if !alsoIn.isEmpty {
-            var linked = request
-            linked.alsoIn = alsoIn
-            await newLinkedWorkspace(linked)
-            return
-        }
-        var plain = request
-        plain.alsoIn = []
-        guard case .failure(let failure) = await createWorkspace(plain) else { return }
+        guard case .failure(let failure) = await createWorkspace(request) else { return }
         switch failure {
-        case .notARepository, .linked:
+        case .notARepository:
             break
         case .needsFirstCommit:
             dialog = .firstCommit(agent: request.agent, request: request)
@@ -47,6 +41,13 @@ extension ProjectStore {
         }
     }
 
+    /// Creates a workspace of a folder of several repositories; nothing in a folder without any.
+    private func newWorkspaceOfSeveral(_ request: NewWorkspaceRequest) async {
+        guard case .multiRepo = repository else { return }
+        workspaceError = nil
+        await newGroupWorkspace(request)
+    }
+
     /// Creates a workspace with the defaults for `agent`.
     package func newWorkspace(agent: AgentKind) async {
         await newWorkspace(NewWorkspaceRequest(agent: agent))
@@ -57,7 +58,7 @@ extension ProjectStore {
     /// Each runs as ``createWorkspace(_:)`` does: names and branches are reserved up front, git adds
     /// the worktrees one after another, copies and setups run side by side.
     ///
-    /// - Parameter requests: One per workspace; `alsoIn` must be empty.
+    /// - Parameter requests: One per workspace.
     /// - Returns: The new workspace or why it was not made, one per request.
     package func createWorkspaces(
         _ requests: [NewWorkspaceRequest]
@@ -86,7 +87,7 @@ extension ProjectStore {
     /// (``setupStatus(at:)``). Nothing is shown for a failure; the caller decides.
     ///
     /// - Parameters:
-    ///   - request: Branch, base, task and what starts in the new tab; `alsoIn` must be empty.
+    ///   - request: Branch, base, task and what starts in the new tab.
     ///   - onAdded: Called with the workspace once its worktree is added, while files are still
     ///     copied and the setup runs; it may come after the creation has returned.
     /// - Returns: The new workspace, or why none was made; a refused one leaves nothing behind.
@@ -163,8 +164,7 @@ extension ProjectStore {
     /// Why `request` cannot start at all, `nil` when it can.
     private func creationRefusal(of request: NewWorkspaceRequest) -> WorkspaceCreationFailure? {
         guard case .git(let hasCommits) = repository else { return .notARepository }
-        guard hasCommits else { return .needsFirstCommit }
-        return request.alsoIn.isEmpty ? nil : .linked
+        return hasCommits ? nil : .needsFirstCommit
     }
 
     /// A callback the worktree service may call off the main actor that hands its value to `report`
@@ -294,6 +294,13 @@ extension ProjectStore {
         await newWorkspace(request)
     }
 
+    /// Tries the failed creation again as it was asked, for a refusal the name did not cause.
+    package func retryWorkspace() async {
+        guard let error = workspaceError else { return }
+        workspaceError = nil
+        await newWorkspace(error.request)
+    }
+
     /// Removes the error card of a workspace that was not created.
     package func dismissWorkspaceError() {
         workspaceError = nil
@@ -393,6 +400,7 @@ extension ProjectStore {
     ) -> WorkspaceCreationError {
         let gitMessage: String?
         let explanation: String
+        var cause = WorkspaceRefusalCause.name
         switch error {
         case WorktreeError.nameTaken:
             gitMessage = nil
@@ -406,15 +414,21 @@ extension ProjectStore {
         case WorktreeError.fileOperationFailed(_, let reason):
             gitMessage = reason
             explanation = "The folder could not be made. Nothing was created."
+            cause = .other
         default:
             let message = message(of: error)
             gitMessage = message
-            explanation =
-                message.contains("already checked out") || message.contains("already used by worktree")
-                ? "The branch is in use by another folder. Nothing was created."
-                : "Git refused to create it. Nothing was created."
+            // Git says only in words that the branch or the folder is someone else's.
+            if message.contains("already checked out") || message.contains("already used by worktree") {
+                explanation = "The branch is in use by another folder. Nothing was created."
+            } else if message.contains("already exists") {
+                explanation = "Git found the branch or the folder there already. Nothing was created."
+            } else {
+                explanation = "Git refused to create it. Nothing was created."
+                cause = .other
+            }
         }
-        return WorkspaceCreationError(
+        var card = WorkspaceCreationError(
             name: name,
             explanation: explanation,
             gitMessage: gitMessage,
@@ -422,6 +436,8 @@ extension ProjectStore {
             agent: agent,
             request: request
         )
+        card.cause = cause
+        return card
     }
 
     /// `ws-4` → `ws-5`; any other name gets `-2`.

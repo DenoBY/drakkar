@@ -22,8 +22,8 @@ final class TrashKeeper {
     /// What one Delete put in the trash.
     struct Batch {
         var records: [TrashedWorktree]
-        /// The linked workspace Delete both dissolved; Undo links its members again.
-        var link: WorkspaceLink?
+        /// The workspace of several repositories Delete removed; Undo brings its record back.
+        var group: WorkspaceGroup?
         var isBusy = false
         var timer: Task<Void, Never>?
     }
@@ -50,12 +50,13 @@ final class TrashKeeper {
 
     /// Remembers what a removal trashed and purges it once the Undo window closes.
     ///
-    /// Several removals of one Delete, such as the members of a linked workspace, share `batch`.
-    func keep(_ records: [TrashedWorktree], batch: UUID, link: WorkspaceLink? = nil) {
+    /// Several removals of one Delete, such as the projects of a workspace of several repositories, share
+    /// `batch`.
+    func keep(_ records: [TrashedWorktree], batch: UUID, group: WorkspaceGroup? = nil) {
         guard !records.isEmpty else { return }
         var kept = batches[batch] ?? Batch(records: [])
         kept.records += records
-        kept.link = kept.link ?? link
+        kept.group = kept.group ?? group
         if kept.timer == nil {
             let wait = undo
             kept.timer = Task { [weak self] in
@@ -67,6 +68,11 @@ final class TrashKeeper {
         batches[batch] = kept
     }
 
+    /// Returns true while what `batch` put in the trash can be undone.
+    func holds(_ batch: UUID) -> Bool {
+        batches[batch].map { !$0.isBusy } ?? false
+    }
+
     /// Returns true when the worktree that was at `path` is in the trash with Undo still offered.
     func offersUndo(of path: URL) -> Bool {
         let key = PathKey.normalized(path)
@@ -75,13 +81,23 @@ final class TrashKeeper {
         }
     }
 
-    /// Takes a batch out of the keeper for Undo; `nil` when it is purged or being restored already.
+    /// Starts the Undo of a batch: returns it, kept busy until ``finishUndo(_:)``; `nil` when it is purged or
+    /// being restored already.
+    ///
+    /// While it is restored ``offersUndo(of:)`` stays true: a check that runs meanwhile must not take its
+    /// folders for gone for good.
     func takeForUndo(_ batch: UUID) -> Batch? {
         guard var kept = batches[batch], !kept.isBusy else { return nil }
         kept.timer?.cancel()
         kept.timer = nil
-        batches[batch] = nil
+        kept.isBusy = true
+        batches[batch] = kept
         return kept
+    }
+
+    /// Ends the Undo of a batch once its folders are back and listed.
+    func finishUndo(_ batch: UUID) {
+        batches[batch] = nil
     }
 
     /// Ends Undo for everything in the trash now and purges it, without waiting for the window to close.
@@ -183,7 +199,8 @@ extension AppStore {
         set { trash.undo = newValue }
     }
 
-    /// Brings back everything one Delete put in the trash and links a linked workspace's members again.
+    /// Brings back everything one Delete put in the trash, and the record of a workspace of several
+    /// repositories it removed.
     ///
     /// Closed tabs do not open again: the user picks up the workspace from the sidebar. Agents kept with
     /// their last screens belong to it again, stopped.
@@ -192,14 +209,20 @@ extension AppStore {
     ///   being restored already.
     func undoDelete(_ batch: UUID) async -> [RestoreFailure]? {
         guard let kept = trash.takeForUndo(batch) else { return nil }
+        defer { trash.finishUndo(batch) }
         let failures = await services.worktrees.restore(kept.records)
-        if let link = kept.link, failures.isEmpty { await relinkIfWhole(link) }
-        for root in Set(kept.records.map(\.projectRoot)) {
-            await project(at: URL(filePath: root, directoryHint: .isDirectory))?.refreshGit()
+        if let group = kept.group { await restoreGroup(group) }
+        // A project of a folder of several repositories is read by a member store, which no window shows;
+        // the members go first, as the folder's own store reads its workspaces from them.
+        let readers = Set(kept.records.map(\.projectRoot)).flatMap { root in
+            stores(at: URL(filePath: root, directoryHint: .isDirectory))
         }
+        for store in readers.sorted(by: { $0.owner != nil && $1.owner == nil }) { await store.refreshGit() }
+        if let group = kept.group { project(at: group.root)?.syncGroupModels() }
         restoreRetiredTabs(
             batch: batch,
             in: kept.records.map { URL(filePath: $0.originalPath, directoryHint: .isDirectory) }
+                + (kept.group.map { [$0.folder] } ?? [])
         )
         return failures
     }

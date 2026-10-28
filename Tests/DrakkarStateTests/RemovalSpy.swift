@@ -90,27 +90,32 @@ final class RemovalSpy: WorktreeManager {
         return read
     }
 
-    func nextFreeLinkName(in members: [LinkedMemberOptions], excluding: Set<String>) async throws -> String {
-        try await inner.nextFreeLinkName(in: members, excluding: excluding)
+    func groupLayout(for root: URL, isRepository: Bool, settings: Settings) async throws -> WorktreeLayout {
+        try await inner.groupLayout(for: root, isRepository: isRepository, settings: settings)
     }
 
-    func createLinked(
-        _ options: LinkedWorkspaceOptions,
-        progress: (@Sendable (CopyProgress) -> Void)?
-    ) async throws(LinkedCreationError) -> CreatedLink {
-        try await inner.createLinked(options, progress: progress)
+    func nextFreeGroupName(in options: GroupWorkspaceOptions, excluding: Set<String>) async throws -> String {
+        try await inner.nextFreeGroupName(in: options, excluding: excluding)
     }
 
-    func createLinked(
-        _ options: LinkedWorkspaceOptions,
+    func createGroup(
+        _ options: GroupWorkspaceOptions,
         progress: (@Sendable (CopyProgress) -> Void)?,
-        added: (@Sendable ([Workspace]) -> Void)?
-    ) async throws(LinkedCreationError) -> CreatedLink {
-        try await inner.createLinked(options, progress: progress, added: added)
+        added: (@Sendable (URL) -> Void)?
+    ) async throws(GroupCreationError) -> CreatedGroup {
+        try await inner.createGroup(options, progress: progress, added: added)
     }
 
-    func setLinkID(_ id: UUID?, of worktree: URL) async throws {
-        try await inner.setLinkID(id, of: worktree)
+    func addGroupProject(
+        _ project: GroupProjectOptions,
+        to group: WorkspaceGroup,
+        ports: PortBlock?
+    ) async throws -> CreatedWorkspace {
+        try await inner.addGroupProject(project, to: group, ports: ports)
+    }
+
+    func setGroupID(_ id: UUID?, of worktree: URL) async throws {
+        try await inner.setGroupID(id, of: worktree)
     }
 
     func renameMarkerBranch(_ old: String, to branch: String, of worktree: URL) async throws {
@@ -119,6 +124,42 @@ final class RemovalSpy: WorktreeManager {
 
     func setRequester(paneID: String, sessionID: String, of worktree: URL) async throws {
         try await inner.setRequester(paneID: paneID, sessionID: sessionID, of: worktree)
+    }
+
+    func rootFileNames(_ root: URL, leaving: [URL]) async throws -> [String] {
+        try await inner.rootFileNames(root, leaving: leaving)
+    }
+
+    func linkRootFiles(_ root: URL, into folder: URL, leaving: [URL]) async throws -> [FailedCopy] {
+        try await inner.linkRootFiles(root, into: folder, leaving: leaving)
+    }
+
+    func unlinkRootFiles(_ root: URL, in folder: URL) async throws {
+        try await inner.unlinkRootFiles(root, in: folder)
+    }
+
+    func rootLinks(among paths: [String], in folder: URL, root: URL) async -> Set<String> {
+        await inner.rootLinks(among: paths, in: folder, root: root)
+    }
+
+    func groupFolderEntries(_ folder: URL, root: URL) async throws -> [String] {
+        try await inner.groupFolderEntries(folder, root: root)
+    }
+
+    func removeOwnRootCopies(in folder: URL, roots: [String]) async throws {
+        try await inner.removeOwnRootCopies(in: folder, roots: roots)
+    }
+
+    func removeGroupFolderIfEmpty(_ folder: URL) async throws -> Bool {
+        try await inner.removeGroupFolderIfEmpty(folder)
+    }
+
+    func groupCopyProjects(in folder: URL) async -> [URL] {
+        await inner.groupCopyProjects(in: folder)
+    }
+
+    func removeGroupCopyFolderIfOnlyLinks(_ folder: URL) async throws -> Bool {
+        try await inner.removeGroupCopyFolderIfOnlyLinks(folder)
     }
 
     func assignPorts(to worktrees: [URL], in project: URL, layout: WorktreeLayout) async -> [URL: PortBlock] {

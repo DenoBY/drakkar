@@ -478,80 +478,6 @@ struct LiveClaudeTests {
         #expect(fixture.project.children(of: fixture.parent).count == branches.count)
     }
 
-    // MARK: - 4: a linked parent
-
-    @Test("4: a linked parent's tasks become a pair only where they touch both repositories, from the right halves")
-    func linkedParent() async throws {
-        let hooks = RecordingHookServer()
-        let disk = try await DiskWorkspaces(repositories: ["backend", "frontend"], hookServer: hooks)
-        await disk.app.start(launchDirectory: nil)
-        let endpoint = try await hooks.start()
-        let support = AppSupportFolder(url: disk.base.appending(path: "support", directoryHint: .isDirectory))
-        try FileManager.default.createDirectory(at: support.url, withIntermediateDirectories: true)
-        let backend = await disk.open(disk.repo("backend"))
-        let frontend = await disk.open(disk.repo("frontend"))
-        await backend.newWorkspace(
-            NewWorkspaceRequest(
-                branchType: "feature",
-                branchName: "login",
-                agent: .shell,
-                alsoIn: [AlsoIn(projectRoot: disk.repo("frontend"))]
-            )
-        )
-        await backend.refreshGit()
-        await frontend.refreshGit()
-        let parent = try #require(backend.workspaces.first)
-        let parentHalf = try #require(frontend.workspaces.first)
-        try disk.write("api.txt", "api\n", in: parent.path)
-        try await disk.commitAll("backend half", in: parent.path)
-        try disk.write("ui.txt", "ui\n", in: parentHalf.path)
-        try await disk.commitAll("frontend half", in: parentHalf.path)
-        let pane = try #require(backend.addTab(in: parent.path, kind: .shell, start: nil).orderedPanes.first)
-        let fixture = Fixture(
-            disk: disk,
-            hooks: hooks,
-            endpoint: endpoint,
-            project: backend,
-            parent: parent,
-            agent: pane.agentID,
-            support: support.url,
-            settingsFile: try HookSettings.write(for: endpoint, in: support),
-            mcpFile: try MCPConfig.write(for: endpoint, in: support)
-        )
-        let run = try await claude(
-            "Split this into three tasks and do them in parallel: add a /health endpoint (backend only); restyle the "
-                + "login button (frontend only); add a 'remember me' option to login, end to end in backend and "
-                + "frontend. Don't write the code yourself.",
-            in: parent.path,
-            agent: fixture.agent,
-            fixture: fixture
-        )
-        // Drakkar's instructions state facts and leave the choice to claude: it may also do the work with its
-        // own subagents. Only a create_workspaces run is checked.
-        let creates = run.calls(of: DrakkarMCPTools.createWorkspaces).count
-        LiveClaude.report("4: create_workspaces calls \(creates)")
-        guard creates > 0 else { return }
-        #expect(creates == 1)
-        let backendHead = try await disk.git("rev-parse", "HEAD", in: parent.path)
-        let frontendHead = try await disk.git("rev-parse", "HEAD", in: parentHalf.path)
-        let backendChildren = backend.children(of: parent)
-        let frontendChildren = frontend.children(of: parentHalf)
-        for child in backendChildren + frontendChildren {
-            let head = try await disk.git("rev-parse", "HEAD", in: child.path)
-            let inBackend = backendChildren.contains { $0 === child }
-            let linked = disk.app.link(of: child) != nil
-            LiveClaude.report(
-                "4: \(inBackend ? "backend" : "frontend") \(child.branch ?? "?") linked \(linked), "
-                    + "from its parent half \(head == (inBackend ? backendHead : frontendHead))"
-            )
-            #expect(head == (inBackend ? backendHead : frontendHead))
-        }
-        let pairs = backendChildren.filter { disk.app.link(of: $0) != nil }
-        #expect(pairs.count == 1)
-        #expect(backendChildren.count == 2)
-        #expect(frontendChildren.count == 2)
-    }
-
     // MARK: - 8: targeted refresh
 
     @Test("8: ten workspaces, a file changed in one: only that one is read again")
@@ -1138,6 +1064,117 @@ struct LiveClaudeTests {
         #expect(removals.filter { $0.command == ["branch", "-D", branch] }.map(\.status) == [0])
         #expect(scriptCalls.isEmpty)
         #expect(!claudeRemovals.contains { $0.contains(" worktree remove ") || $0.contains(" branch -") })
+    }
+
+    // MARK: - 22: copies of a workspace of several repositories
+
+    /// `ivroshe` without git holding `api`, `web` and `docs`, and its workspace of `api` and `web` with a shell
+    /// tab: the agent runs in a folder that is no git work tree.
+    private func groupFixture(runner: any ProcessRunner) async throws -> (fixture: Fixture, tab: TabModel) {
+        let hooks = RecordingHookServer()
+        let disk = try await DiskWorkspaces(
+            repositories: ["ivroshe/api", "ivroshe/web", "ivroshe/docs"],
+            hookServer: hooks,
+            serviceRunner: runner,
+            flowPlugins: { FlowPluginWriter(folder: $0) }
+        )
+        await disk.app.start(launchDirectory: nil)
+        let endpoint = try await hooks.start()
+        let support = disk.base.appending(path: "support", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
+        let folder = AppSupportFolder(url: support)
+        let root = await disk.open(disk.repo("ivroshe"))
+        await root.newWorkspace(
+            NewWorkspaceRequest(
+                branchType: "feature",
+                branchName: "probe",
+                agent: .shell,
+                projects: ["api", "web"].map { GroupProject(projectRoot: disk.repo("ivroshe/\($0)")) }
+            )
+        )
+        let group = try #require(disk.app.workspaceGroups.first)
+        let model = try #require(root.workspaces.first { $0.groupID == group.id })
+        let tab = try #require(root.tabs(for: model).first)
+        let pane = try #require(tab.orderedPanes.first)
+        let fixture = Fixture(
+            disk: disk,
+            hooks: hooks,
+            endpoint: endpoint,
+            project: root,
+            parent: model,
+            agent: pane.agentID,
+            support: support,
+            settingsFile: try HookSettings.write(for: endpoint, in: folder),
+            mcpFile: try MCPConfig.write(for: endpoint, in: folder)
+        )
+        return (fixture, tab)
+    }
+
+    /// True when `copy` holds a worktree of `api` and of `web` on `drakkar/<copy's name>`.
+    private func holdsEveryProject(_ copy: URL, disk: DiskWorkspaces) async throws -> Bool {
+        for project in ["api", "web"] {
+            let worktree = copy.appending(path: project, directoryHint: .isDirectory)
+            guard disk.exists(worktree.appending(path: "shared.txt")) else { return false }
+            let branch = try await disk.git("symbolic-ref", "--short", "HEAD", in: worktree)
+            guard branch == "drakkar/" + copy.lastPathComponent else { return false }
+        }
+        return true
+    }
+
+    @Test(
+        "22: in a workspace folder without git, an Agent with isolation worktree and claude -w get a copy of every project"
+    )
+    func groupCopies() async throws {
+        let runner = RecordingRunner(inner: SystemProcessRunner(environment: DiskWorkspaces.environment))
+        let (fixture, tab) = try await groupFixture(runner: runner)
+        let disk = fixture.disk
+        let group = try #require(disk.app.workspaceGroups.first)
+        let environment = fixture.project.workspaceEnvironment(of: tab)
+        let folder = try #require(environment[WorkspaceEnvironment.agentWorktrees])
+        #expect(environment[WorkspaceEnvironment.group] == WorkspaceEnvironment.path(of: group.folder))
+        let run = try await claude(
+            "Use the Agent tool exactly once, with isolation \"worktree\" and subagent_type \"general-purpose\". "
+                + "The subagent must only run `pwd` with the Bash tool and report the path; it must not create, "
+                + "change or commit anything. Then answer with that path only.",
+            in: group.folder,
+            agent: fixture.agent,
+            fixture: fixture,
+            extra: ["--allowedTools", "Bash,Agent"],
+            environment: environment
+        )
+        #expect(run.calls.contains { $0.name == "Agent" })
+        let events = fixture.hooks.received.events.withLock { $0 }
+        let start = try #require(events.first { $0.name == .subagentStart })
+        let copy = try #require(start.cwd)
+        LiveClaude.report("22: subagent copy \(copy.path(percentEncoded: false))")
+        #expect(PathKey.normalized(copy).hasPrefix(PathKey.normalized(URL(filePath: folder)) + "/agent-"))
+        // Drakkar removes the clean copy once its subagent stops: the copy of each project, with git.
+        #expect(await eventuallyOnDisk { !disk.exists(copy) })
+        let removed = runner.gitStatuses.withLock { results in
+            results.filter { $0.command.starts(with: ["worktree", "remove"]) && $0.status == 0 }.compactMap(
+                \.command.last
+            )
+        }
+        LiveClaude.report("22: removed \(removed)")
+        let copyKey = PathKey.normalized(copy)
+        #expect(
+            Set(removed.map { PathKey.normalized(URL(filePath: $0, directoryHint: .isDirectory)) }) == [
+                copyKey + "/api", copyKey + "/web",
+            ]
+        )
+
+        let entered = try await claude(
+            "Run `pwd` with the Bash tool and answer with the path only.",
+            in: group.folder,
+            agent: fixture.agent,
+            fixture: fixture,
+            extra: ["--allowedTools", "Bash", "-w", "group-probe"],
+            environment: environment
+        )
+        let place = URL(filePath: folder).appending(path: "group-probe", directoryHint: .isDirectory)
+        LiveClaude.report("22: claude -w answered \(entered.result.prefix(200))")
+        #expect(entered.result.contains(place.lastPathComponent))
+        #expect(try await holdsEveryProject(place, disk: disk))
     }
 
     /// Makes the WorktreeRemove script log each input before it acts; returns the log.

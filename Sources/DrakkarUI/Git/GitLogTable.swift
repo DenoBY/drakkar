@@ -2,13 +2,14 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// Sizes of the log rows: the graph, the subject, author 84 and date 108 on the right, 10 between columns,
-/// `padding: 0 12px 0 4px`, rows 26.
+/// Sizes of the log rows: the graph, the subject, project 64 in a folder of several repositories, author 84 and
+/// date 108 on the right, 10 between columns, `padding: 0 12px 0 4px`, rows 26.
 enum LogTableMetrics {
     static let row = Scale.length(26)
     static let leftPadding = Scale.length(4)
     static let rightPadding = Scale.length(12)
     static let columnGap = Scale.length(10)
+    static let projectWidth = Scale.length(64)
     static let authorWidth = Scale.length(84)
     static let dateWidth = Scale.length(108)
     /// The table scrolls sideways below this width.
@@ -212,12 +213,14 @@ struct LogRowLayout: Equatable {
 
 /// The commits of the log with their graph, drawn row by row for the visible part only.
 final class GitLogTable: NSView {
-    var onSelect: ((String) -> Void)?
+    var onSelect: ((Commit) -> Void)?
     private var commits: [Commit] = []
     private var graph: [GraphRow] = []
     private var chips: [[ChipForms]] = []
     private var remotes: [String] = []
-    private var selectedHash: String?
+    private var selected: Commit?
+    /// True in a folder of several repositories: each row names its project before the author.
+    private var showsProject = false
     /// The rows as VoiceOver gets them, `nil` until it asks for the commits shown.
     private var rowElements: [DrawnRowElement]?
 
@@ -225,14 +228,24 @@ final class GitLogTable: NSView {
 
     override var acceptsFirstResponder: Bool { true }
 
-    /// Shows commits; `graph` is empty when the filters cut the history and only dots are drawn.
-    func show(commits: [Commit], graph: [GraphRow], remotes: [String], selected: String?) {
+    /// Shows commits; `graph` is empty when the filters cut the history, or the commits come from several
+    /// repositories, and only dots are drawn.
+    func show(
+        commits: [Commit],
+        graph: [GraphRow],
+        remotes: [String],
+        selected: Commit?,
+        showsProject: Bool = false
+    ) {
         let changed = commits != self.commits || graph != self.graph || remotes != self.remotes
-        if commits != self.commits || selected != selectedHash { rowElements = nil }
+        if commits != self.commits || selected != self.selected || showsProject != self.showsProject {
+            rowElements = nil
+        }
         self.commits = commits
         self.graph = graph
         self.remotes = remotes
-        selectedHash = selected
+        self.selected = selected
+        self.showsProject = showsProject
         if changed {
             let font = DesignTokens.Text.monoSmall.nsFont
             let measure = { (text: String) in ceil((text as NSString).size(withAttributes: [.font: font]).width) }
@@ -256,8 +269,24 @@ final class GitLogTable: NSView {
 
     /// Scrolls the selected commit into view.
     func revealSelection() {
-        guard let index = commits.firstIndex(where: { $0.hash == selectedHash }) else { return }
+        guard let index = commits.firstIndex(where: isSelected) else { return }
         scrollToVisible(rowRect(index))
+    }
+
+    private func isSelected(_ commit: Commit) -> Bool {
+        commit.hash == selected?.hash && commit.project == selected?.project
+    }
+
+    /// Where the author's column starts in a row; the project's column comes before it.
+    private func authorX(in row: NSRect) -> CGFloat {
+        row.maxX - LogTableMetrics.rightPadding - LogTableMetrics.dateWidth - LogTableMetrics.columnGap
+            - LogTableMetrics.authorWidth
+    }
+
+    /// Where the columns before the chips start: the project's, else the author's.
+    private func metaX(in row: NSRect) -> CGFloat {
+        let author = authorX(in: row)
+        return showsProject ? author - LogTableMetrics.columnGap - LogTableMetrics.projectWidth : author
     }
 
     private func rowRect(_ index: Int) -> NSRect {
@@ -277,7 +306,7 @@ final class GitLogTable: NSView {
     private func drawRow(_ index: Int) {
         let commit = commits[index]
         let rect = rowRect(index)
-        let isSelected = commit.hash == selectedHash
+        let isSelected = isSelected(commit)
         if isSelected {
             Theme.Color.surfaceSelected.nsColor.setFill()
             rect.fill()
@@ -285,7 +314,7 @@ final class GitLogTable: NSView {
         drawGraph(index: index, in: rect)
         typealias Dims = LogTableMetrics
         let dateX = rect.maxX - Dims.rightPadding - Dims.dateWidth
-        let authorX = dateX - Dims.columnGap - Dims.authorWidth
+        let authorX = authorX(in: rect)
         let meta = isSelected ? Theme.Color.textBody : Theme.Color.textMuted
         let messageColor =
             isSelected
@@ -296,6 +325,11 @@ final class GitLogTable: NSView {
         let background = isSelected ? Theme.Color.surfaceSelected : Theme.Color.surfaceSidebar
         for chip in layout.chips {
             drawChip(chip, row: rect, background: background)
+        }
+        if showsProject, let project = commit.project {
+            let name = GitFormat.text(project, DesignTokens.Text.monoSmall.nsFont, meta)
+            let projectX = metaX(in: rect)
+            _ = drawText(name, in: projectX..<projectX + Dims.projectWidth, row: rect)
         }
         let author = GitFormat.text(commit.author, Typography.row, meta)
         _ = drawText(author, in: authorX..<authorX + Dims.authorWidth, row: rect)
@@ -332,12 +366,11 @@ final class GitLogTable: NSView {
     private func rowLayout(_ index: Int, subject: NSAttributedString) -> LogRowLayout {
         typealias Dims = LogTableMetrics
         let rect = rowRect(index)
-        let authorX = rect.maxX - Dims.rightPadding - Dims.dateWidth - Dims.columnGap - Dims.authorWidth
         return LogRowLayout.fit(
             subjectWidth: ceil(subject.size().width),
             chips: chips[index],
             from: rect.minX + Dims.subjectX(for: index < graph.count ? graph[index] : nil),
-            to: authorX - Dims.columnGap
+            to: metaX(in: rect) - Dims.columnGap
         )
     }
 
@@ -453,7 +486,7 @@ final class GitLogTable: NSView {
         let point = convert(event.locationInWindow, from: nil)
         let index = Int(point.y / LogTableMetrics.row)
         guard commits.indices.contains(index) else { return }
-        onSelect?(commits[index].hash)
+        onSelect?(commits[index])
     }
 
     override func keyDown(with event: NSEvent) {
@@ -463,9 +496,9 @@ final class GitLogTable: NSView {
             super.keyDown(with: event)
             return
         }
-        let current = commits.firstIndex { $0.hash == selectedHash } ?? -1
+        let current = commits.firstIndex(where: isSelected) ?? -1
         let next = max(0, min(commits.count - 1, current + (event.keyCode == down ? 1 : -1)))
-        onSelect?(commits[next].hash)
+        onSelect?(commits[next])
         scrollToVisible(rowRect(next))
     }
 
@@ -482,14 +515,14 @@ final class GitLogTable: NSView {
         // Made once per list of commits and selection, when VoiceOver first asks: the log reads up to a thousand.
         let made = commits.indices.map { index in
             let commit = commits[index]
-            let hash = commit.hash
+            let project = showsProject ? commit.project.map { "\($0), " } ?? "" : ""
             return DrawnRowElement(
                 label: commit.subject,
                 frame: rowRect(index),
                 parent: self,
-                isSelected: hash == selectedHash,
-                value: "\(commit.author), \(GitFormat.date(commit.date))"
-            ) { [weak self] in self?.pick(hash) ?? false }
+                isSelected: isSelected(commit),
+                value: "\(project)\(commit.author), \(GitFormat.date(commit.date))"
+            ) { [weak self] in self?.pick(commit) ?? false }
         }
         rowElements = made
         return made
@@ -501,10 +534,10 @@ final class GitLogTable: NSView {
         for (index, element) in rowElements.enumerated() { element.setAccessibilityFrameInParentSpace(rowRect(index)) }
     }
 
-    /// Selects the commit `hash` as a click does; false when the log no longer shows it.
-    private func pick(_ hash: String) -> Bool {
-        guard commits.contains(where: { $0.hash == hash }) else { return false }
-        onSelect?(hash)
+    /// Selects `commit` as a click does; false when the log no longer shows it.
+    private func pick(_ commit: Commit) -> Bool {
+        guard commits.contains(where: { $0.hash == commit.hash && $0.project == commit.project }) else { return false }
+        onSelect?(commit)
         return true
     }
 }

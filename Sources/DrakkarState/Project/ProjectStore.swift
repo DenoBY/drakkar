@@ -14,6 +14,11 @@ package final class ProjectStore: Identifiable {
     package var id: URL { project.root }
     package let project: Project
     package internal(set) var repository: RepositoryState = .unknown
+    /// Hidden stores of the repositories on the first level of a folder of several, in the order of
+    /// ``RepositoryState/projects``; the root's own repository is this store.
+    package internal(set) var members: [ProjectStore] = []
+    /// The folder of several this store is a hidden member of; `nil` for a project with a window.
+    @ObservationIgnored package private(set) weak var owner: ProjectStore?
     /// The project's own checkout: YOUR BRANCH, or YOUR FOLDER without git.
     package let main: WorkspaceModel
     /// Workspaces of the project, in the workspace root and the old in-repository folder, in creation
@@ -124,6 +129,10 @@ package final class ProjectStore: Identifiable {
     /// Focus changes so far; stamps ``PaneModel/focusOrder``.
     @ObservationIgnored var focusCount = 0
     @ObservationIgnored var watchTask: Task<Void, Never>?
+    /// True from ``startWatching()`` to ``stopWatching()``; a member watches without a stream of its own.
+    @ObservationIgnored var isWatching = false
+    /// Checks which repositories a folder of several holds after its first level changed.
+    @ObservationIgnored var projectsCheck: Task<Void, Never>?
     /// Streams on the workspaces folder outside the project and on `<common dir>/worktrees` outside it,
     /// by normalized path.
     @ObservationIgnored var folderWatchTasks: [String: Task<Void, Never>] = [:]
@@ -150,6 +159,9 @@ package final class ProjectStore: Identifiable {
     @ObservationIgnored var removingWorktrees: Set<String> = []
     /// True while Clean up moves clean agents' copies to the trash, so two never run at once.
     @ObservationIgnored var isCleaningCopies = false
+    /// The rows of subagents' copies of this folder's workspaces when the folder has no git, which no
+    /// worktree list names, by the copy's normalized folder.
+    @ObservationIgnored var groupCopyRows: [String: GroupCopyRow] = [:]
     /// Subagents' copies to check for removal, by normalized path; one task checks them in turn.
     @ObservationIgnored var pendingSubagentChecks: Set<String> = []
     @ObservationIgnored var subagentCheckTask: Task<Void, Never>?
@@ -171,6 +183,9 @@ package final class ProjectStore: Identifiable {
     /// The branches and remote branches as last read for the copies' work, and the number that names
     /// that set of refs: it changes whenever a read finds them different.
     @ObservationIgnored var branchTips: (tips: [String], generation: Int) = ([], 0)
+    /// The local branches as last read for where workspaces merge, `nil` before any read
+    /// (``readLocalBranches()``): a base checked out nowhere is merged into only once found here.
+    var localBranches: Set<String>?
     /// Reads of the refs for the copies' work started so far; each one's number orders the work it reads.
     @ObservationIgnored var refsReads = 0
     /// Unique commits of branches, by branch, as counted with the refs of ``branchTips`` generation.
@@ -186,6 +201,13 @@ package final class ProjectStore: Identifiable {
     @ObservationIgnored var ownReleasedNames = 0
     /// Branches promised to workspaces being created, before git has made them.
     @ObservationIgnored var reservedBranches: Set<String> = []
+    /// Projects being added to a workspace of several repositories, by the workspace's id and the project.
+    @ObservationIgnored var addingProjects: Set<String> = []
+    /// Reads of members under way (``loadMembers(_:)``): the records of workspaces of several repositories
+    /// are made again from every member once they end, not on each member's list.
+    @ObservationIgnored var membersLoading = 0
+    /// How many inventories the records of workspaces of several repositories were made from so far.
+    @ObservationIgnored var groupRecoveryReads = 0
     /// Names chosen for agents' child workspaces whose creation has not reserved its branch yet, lowercased.
     @ObservationIgnored var reservedChildNames: Set<String> = []
     /// Workspaces asked for a block of ports this run, by normalized path.
@@ -209,10 +231,11 @@ package final class ProjectStore: Identifiable {
 
     static let log = Logger(subsystem: "dev.drakkar", category: "project")
 
-    init(project: Project, services: StoreServices, app: AppStore?) {
+    init(project: Project, services: StoreServices, app: AppStore?, owner: ProjectStore? = nil) {
         self.project = project
         self.services = services
         self.app = app
+        self.owner = owner
         main = WorkspaceModel(path: project.root, isMain: true, branch: nil, folderName: project.name)
         let preferences = app?.preferences(for: project.root)
         setupCommand = preferences?.setupCommand
@@ -287,9 +310,11 @@ package final class ProjectStore: Identifiable {
         return workspace(at: tab.workspacePath) ?? main
     }
 
-    /// The working copy at `path`: the main checkout, a workspace, an agent's copy or an external worktree.
+    /// The working copy at `path`: the main checkout, a workspace, an agent's copy or an external worktree;
+    /// in a folder of several repositories, the workspace one of whose projects' worktrees is there too.
     package func workspace(at path: URL) -> WorkspaceModel? {
-        path == main.path ? main : copies.first { $0.path == path }
+        if path == main.path { return main }
+        return copies.first { $0.path == path } ?? groupWorkspace(withMemberAt: path)
     }
 
     /// Every working copy but the main checkout: workspaces, agents' copies, external worktrees.
@@ -340,6 +365,18 @@ package final class ProjectStore: Identifiable {
         return main.branch ?? inProgress?.branch ?? "HEAD"
     }
 
+    /// The branch the title bar shows: the main checkout's; in a folder of several repositories, the
+    /// branch all of them are on, else how many branches they are on, such as `3 branches`.
+    package var branchSummary: String {
+        guard case .multiRepo = repository else { return mainName }
+        let stores = (repository.isGit ? [self] : []) + members
+        var names: [String] = []
+        for name in stores.map(\.mainName) where !names.contains(name) {
+            names.append(name)
+        }
+        return names.count == 1 ? names[0] : "\(names.count) branches"
+    }
+
     /// The title of a tab in the strip.
     package func title(of tab: TabModel) -> String {
         if let customTitle = tab.customTitle { return customTitle }
@@ -367,8 +404,8 @@ package final class ProjectStore: Identifiable {
         return Self.operationNote(stopped)
     }
 
-    /// The second line of a workspace row with the claude its words are about, for a line that names it,
-    /// such as the other half of a linked workspace: `claude in backend · working`.
+    /// The second line of a workspace row with the claude its words are about, for a line that names it:
+    /// `claude in backend · working`.
     package func noteNamingAgent(for workspace: WorkspaceModel) -> WorkspaceNote {
         let plain = { (text: String) in WorkspaceNote(agent: nil, text: text) }
         if let note = setupNote(for: workspace) { return plain(note) }
@@ -447,16 +484,17 @@ package final class ProjectStore: Identifiable {
         let tabsText = count == 0 ? "no tabs open" : (count == 1 ? "1 tab" : "\(count) tabs")
         switch repository {
         case .git(hasCommits: false): return "no commits yet · \(tabsText)"
-        case .git where trackedChangeCount > 0: return "uncommitted · \(tabsText)"
+        case .git where trackedChangeCount > 0, .multiRepo where trackedChangeCount > 0:
+            return "uncommitted · \(tabsText)"
         default: return tabsText
         }
     }
 
     // MARK: - Mode and panels
 
-    /// Switches the work area; a folder without git has no Review.
+    /// Switches the work area; a folder without repositories has no Review.
     package func show(_ mode: WorkMode) {
-        guard mode != .review || repository.isGit else { return }
+        guard mode != .review || repository.hasRepositories else { return }
         self.mode = mode
         app?.visibilityChanged()
         app?.scheduleSave()
@@ -467,9 +505,9 @@ package final class ProjectStore: Identifiable {
         isSidebarHidden.toggle()
     }
 
-    /// Shows or hides the Git log; a folder without git has none.
+    /// Shows or hides the Git log; a folder without repositories has none.
     package func toggleGitLog() {
-        guard repository.isGit else { return }
+        guard repository.hasRepositories else { return }
         isGitLogOpen.toggle()
     }
 
@@ -500,19 +538,25 @@ package final class ProjectStore: Identifiable {
 
     /// Tells main's uncommitted changes a merge set aside in the stash and did not put back: Drakkar quit
     /// or failed between the two, and nothing else would ever name them.
+    ///
+    /// A member, which has no window, tells it in its folder's window and names its repository.
     private func tellMergeStashes() async {
-        guard let stashes = try? await services.git.mergeStashes(in: project.root), let newest = stashes.first,
-            notice == nil
-        else { return }
+        let place = owner == nil ? nil : project.root.lastPathComponent
+        guard let stashes = try? await services.git.mergeStashes(in: project.root), let newest = stashes.first else {
+            return
+        }
+        // Re-check after await: the folder of a member may have closed meanwhile.
+        guard let shown = owner == nil ? self : owner, shown.notice == nil else { return }
         let commit = String(newest.commit.prefix(7))
-        notice = .failure(
-            title: "Uncommitted changes kept in stash \(commit)",
+        shown.notice = .failure(
+            title: "Uncommitted changes\(place.map { " of \($0)" } ?? "") kept in stash \(commit)",
             detail: "A merge of \(newest.merged) set them aside and did not put them back. "
-                + "Bring them back with git stash pop --index stash@{\(newest.index)}."
+                + "Bring them back with git stash pop --index stash@{\(newest.index)}\(place.map { " in \($0)" } ?? "")."
         )
     }
 
     func stopWatching() {
+        isWatching = false
         watchTask?.cancel()
         sessionsTask?.cancel()
         refreshTask?.cancel()
@@ -523,6 +567,8 @@ package final class ProjectStore: Identifiable {
         busyProcessWatch?.cancel()
         repositoryRetry?.cancel()
         repositoryRetry = nil
+        projectsCheck?.cancel()
+        projectsCheck = nil
         folderWatchTasks.values.forEach { $0.cancel() }
         folderWatchTasks = [:]
         watchTask = nil
@@ -540,6 +586,8 @@ package final class ProjectStore: Identifiable {
     /// Stops every pane: the project is closing.
     func close() {
         isClosed = true
+        for member in members { member.close() }
+        members = []
         app?.agentsStopped(tabs.flatMap(\.orderedPanes))
         stopWatching()
         // Closed while it loaded: the layout went back to Welcome and must not open here.

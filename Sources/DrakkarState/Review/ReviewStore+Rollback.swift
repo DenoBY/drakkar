@@ -12,7 +12,7 @@ extension ReviewStore {
     package var showsFooter: Bool {
         guard let target else { return false }
         if target.isMain { return !notes.isEmpty }
-        let hasCommits = !(targetFacts?.commits.isEmpty ?? true)
+        let hasCommits = !(targetFacts?.commits.isEmpty ?? true) || projects.contains { !$0.facts.commits.isEmpty }
         let isClean = changedFiles.isEmpty && !hasCommits && !isLoading && loadError == nil
         return !isClean || isTargetMerged || !notes.isEmpty
     }
@@ -41,7 +41,7 @@ extension ReviewStore {
     package func rollbackable(_ files: [ReviewFile]) -> [ReviewFile] {
         let files = files.filter { !$0.isKeptForNotes }
         guard comparison == .sinceBase else { return ReviewFileActions.rollbackable(files) }
-        return Self.uncommitted(files, changes: targetFacts?.status.changes ?? [])
+        return Self.uncommitted(files, changes: targetFacts?.status.changes ?? projectChanges)
     }
 
     /// The files of a "vs" diff that `changes` (git status) has uncommitted changes in, with the kind
@@ -86,7 +86,7 @@ extension ReviewStore {
                     files: listed,
                     checked: checked,
                     revision: "HEAD",
-                    head: targetFacts?.status.head.map { String($0.prefix(7)) },
+                    head: (targetFacts ?? soleProject?.facts)?.status.head.map { String($0.prefix(7)) },
                     busyAgent: status?.isBusy == true ? status : nil,
                     shown: shown
                 )
@@ -98,16 +98,26 @@ extension ReviewStore {
     ///
     /// Git pairs renames only among the paths it is given, so both reads that are compared take the
     /// same files. A binary file's diff says only that it differs, so a rewrite of one is not seen.
+    /// In a copy of several repositories each project's git reads its own files.
     private func uncommittedDiffs(of files: [ReviewFile], in workspace: WorkspaceModel) async throws
         -> [String: FileDiff]
     {
         guard let project else { throw CancellationError() }
-        let found = try await project.services.git.diff(
-            .workingTree,
-            paths: ReviewFileActions.gitPaths(files),
-            contextLines: 0,
-            in: workspace.path
-        )
+        let groups = byRepository(files, in: workspace)
+        var found: [FileDiff] = []
+        for (place, files) in groups {
+            let diffs = try await project.services.git.diff(
+                .workingTree,
+                paths: ReviewFileActions.gitPaths(files),
+                contextLines: 0,
+                in: place?.folder ?? workspace.path
+            )
+            found += diffs.map { diff in
+                var diff = diff
+                diff.change = place?.prefixed(diff.change) ?? diff.change
+                return diff
+            }
+        }
         return Dictionary(found.map { ($0.change.path, $0) }, uniquingKeysWith: { first, _ in first })
     }
 
@@ -138,12 +148,15 @@ extension ReviewStore {
                 await refreshAfterChange()
                 return
             }
-            try await project.services.git.rollback(
-                paths: ReviewFileActions.gitPaths(checked),
-                to: facts.revision,
-                deletingAdded: deletingAdded,
-                in: facts.workspace.path
-            )
+            // In a copy of several repositories each project rolls back its own files.
+            for (place, files) in byRepository(checked, in: facts.workspace) {
+                try await project.services.git.rollback(
+                    paths: ReviewFileActions.gitPaths(files),
+                    to: facts.revision,
+                    deletingAdded: deletingAdded,
+                    in: place?.folder ?? facts.workspace.path
+                )
+            }
         } catch {
             notice = .failure(title: "Rollback failed", detail: ProjectStore.message(of: error))
         }
@@ -155,12 +168,14 @@ extension ReviewStore {
     /// Starts tracking the untracked files of `scope`.
     package func addToGit(_ scope: ReviewScope) async {
         guard let project, let workspace = target, !isRunning else { return }
-        let paths = ReviewFileActions.untracked(files(in: scope)).map(\.path)
-        guard !paths.isEmpty else { return }
+        let untracked = ReviewFileActions.untracked(files(in: scope))
+        guard !untracked.isEmpty else { return }
         isRunning = true
         defer { isRunning = false }
         do {
-            try await project.services.git.add(paths: paths, in: workspace.path)
+            for (place, files) in byRepository(untracked, in: workspace) {
+                try await project.services.git.add(paths: files.map(\.path), in: place?.folder ?? workspace.path)
+            }
         } catch {
             notice = .failure(title: "Not added to git", detail: ProjectStore.message(of: error))
         }
@@ -177,7 +192,7 @@ extension ReviewStore {
         let folder: String? =
             switch scope {
             case .folder(let path), .unversionedFolder(let path): path
-            case .file, .unversioned, .all: nil
+            case .file, .unversioned, .projectUnversioned, .project, .all: nil
             }
         show(.trash(TrashFacts(workspace: workspace, files: found, folder: folder)))
     }
@@ -205,6 +220,10 @@ extension ReviewStore {
     /// Reads git again after an action changed the copy, as after a change made outside Drakkar.
     func refreshAfterChange() async {
         await project?.refreshGit()
+        // The projects of a folder of several are read by stores of their own.
+        for place in targetProjects {
+            if let store = project?.store(of: place), store !== project { await store.refreshGit() }
+        }
         if target != nil { reload() }
     }
 }

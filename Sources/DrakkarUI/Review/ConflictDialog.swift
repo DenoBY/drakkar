@@ -47,14 +47,20 @@ final class ConflictDialog {
     // MARK: - The dialog
 
     private static func make(_ facts: ConflictFacts, store: ReviewStore, links: ReviewDialogs.Links) -> DialogView {
-        let name = facts.workspace.name
+        let name = facts.group?.name ?? facts.workspace.name
         let files = ReviewNaming.plural(facts.files.count, "file", "files")
+        // A project of several: it is named, and every project is as it was.
+        let place = facts.project.map { " in \($0)" } ?? ""
+        let untouched =
+            facts.project == nil
+            ? "Nothing was merged: \(facts.target) is untouched."
+            : "Nothing was merged: every project is as it was"
+                + (facts.putBack.isEmpty ? "." : ", " + facts.putBack.joined(separator: ", ") + " put back.")
         let lead =
             facts.withUncommittedChanges
-            ? "Your uncommitted changes in \(facts.target) touch the same lines as \(name) in \(files). "
-                + "Nothing was merged: \(facts.target) is untouched."
-            : "\(facts.target) and \(name) changed the same lines in \(files). "
-                + "Nothing was merged: \(facts.target) is untouched."
+            ? "Your uncommitted changes in \(facts.target)\(place) touch the same lines as \(name) in \(files). "
+                + untouched
+            : "\(facts.target) and \(name) changed the same lines\(place) in \(files). " + untouched
         let box = DialogBox(padding: ReviewMetrics.conflictBoxInsets)
         box.set(facts.files.map { (row(for: $0), ReviewMetrics.conflictRow) })
         let followUp =
@@ -70,7 +76,7 @@ final class ConflictDialog {
             .init(view: DialogParts.note(followUp), gapBefore: DesignTokens.Space.s12),
         ])
         let accessory = TextLabel(
-            "\(facts.branch) → \(facts.target)",
+            (facts.project.map { "\($0) · " } ?? "") + "\(facts.branch) → \(facts.target)",
             style: DesignTokens.Text.monoSmall,
             color: Theme.Color.textMuted
         )

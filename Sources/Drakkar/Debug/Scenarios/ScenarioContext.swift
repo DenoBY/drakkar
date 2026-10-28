@@ -198,7 +198,11 @@ final class ScenarioContext {
         } else if exists(failure) {
             let error = (try? String(contentsOf: failure, encoding: .utf8)) ?? ""
             let reason = error.trimmingCharacters(in: .whitespacesAndNewlines)
-            recorder.miss(index, message: "screencapture failed: \(reason.isEmpty ? "no message" : reason)")
+            // Without Screen Recording the window's own drawing still shows everything but its terminals.
+            let drawn = root.shots.appending(path: "\(stem)-drawn.png")
+            let wrote = (try? Harnesses.drawing(of: window).map { try $0.write(to: drawn) }) != nil
+            let instead = wrote ? "; the window's own drawing, terminals empty, is \(drawn.lastPathComponent)" : ""
+            recorder.miss(index, message: "screencapture failed: \(reason.isEmpty ? "no message" : reason)\(instead)")
         } else {
             recorder.miss(index, message: "no picture within \(Self.shotLimit.components.seconds) s")
         }

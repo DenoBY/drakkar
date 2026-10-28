@@ -102,8 +102,8 @@ extension ReviewStore {
 
     /// Where Merge of `workspace` goes.
     ///
-    /// It is its parent workspace's branch while that workspace is there, else the main branch. Menus
-    /// title Merge with its ``MergeTarget/name``.
+    /// It is its parent workspace's branch while that workspace is there, else the branch it was made from
+    /// (``ProjectStore/mergeTarget(of:)``). Menus title Merge with its ``MergeTarget/name``.
     package func mergeTarget(of workspace: WorkspaceModel) -> MergeTarget {
         project?.mergeTarget(of: workspace)
             ?? MergeTarget(branch: mainBranch, folder: workspace.path, isParent: false)
@@ -140,7 +140,7 @@ extension ReviewStore {
     }
 
     /// The squash commit's message before any edit.
-    private func defaultSquashMessage(of workspace: WorkspaceModel, commits: [Commit], branch: String, task: String?)
+    func defaultSquashMessage(of workspace: WorkspaceModel, commits: [Commit], branch: String, task: String?)
         -> String
     {
         let title = project?.tab(for: workspace)?.agentPane?.sessionTitle
@@ -151,12 +151,15 @@ extension ReviewStore {
     /// Opens the Merge dialog for a workspace.
     package func beginMerge(_ workspace: WorkspaceModel) async {
         guard canMerge(workspace) else { return }
+        if isGroup(workspace) {
+            await beginGroupMerge(workspace)
+            return
+        }
         do {
-            guard var facts = try await mergeFacts(of: workspace) else {
+            guard let facts = try await mergeFacts(of: workspace) else {
                 notice = .failure(title: "Nothing to merge", detail: "\(workspace.name) has no branch checked out.")
                 return
             }
-            facts.linkedWarning = await linkedWarning(of: workspace, for: .merge)
             // Re-check after await: the workspace may have been deleted meanwhile.
             guard isCurrent(workspace) else { return }
             show(.merge(facts))
@@ -173,6 +176,8 @@ extension ReviewStore {
         guard let project else { throw CancellationError() }
         // The dialog counts unsent notes, the ones kept from the last launch too.
         await notesReady()
+        // A base checked out nowhere is merged into only once read as a local branch.
+        await project.readLocalBranches()
         let into = project.mergeTarget(of: workspace)
         let base = into.branch
         let facts = try await copyFacts(of: workspace, base: base)
@@ -207,9 +212,11 @@ extension ReviewStore {
         )
     }
 
-    /// Uncommitted files of the folder a merge goes into, the worktrees nested in it left out.
+    /// Uncommitted files of the folder a merge goes into, the worktrees nested in it left out; none for a
+    /// merge without a folder.
     func uncommittedCount(in target: MergeTarget) async throws -> Int {
         guard let project else { throw CancellationError() }
+        guard target.checkout == .inFolder else { return 0 }
         guard target.isParent else { return project.uncommittedCount }
         let nested = project.inventory.map { project.nested(in: $0, of: target.folder) } ?? []
         return try await project.services.git.status(in: target.folder).excluding(nested: nested).changes.count
@@ -220,10 +227,13 @@ extension ReviewStore {
     ///
     /// The target keeps its synced files out of git, and git replaces ignored files without asking: the
     /// link an agent's copy got for them, once committed, would take their place and they would be lost.
-    func agentLinkRefusal(merging revision: String, into target: String, in folder: URL) async throws
-        -> MergeRefusal?
-    {
-        guard let project else { throw CancellationError() }
+    func agentLinkRefusal(
+        merging revision: String,
+        into target: String,
+        in folder: URL,
+        of store: ProjectStore? = nil
+    ) async throws -> MergeRefusal? {
+        guard let project = store ?? project else { throw CancellationError() }
         let git = project.services.git
         var roots = SyncPreset.all.map(\.path)
         roots += project.workspaceSettings().sync.filter { !roots.contains($0) }
@@ -235,10 +245,15 @@ extension ReviewStore {
         }
     }
 
-    /// A parent workspace refuses the merge while a merge or rebase stopped halfway in it, as its last count
-    /// read it, and while it holds uncommitted changes: its agent may be writing there, so they are not put
-    /// aside as the main checkout's are.
+    /// Returns why the merge into `target` does not run, `nil` when it does.
+    ///
+    /// A base checked out in another folder refuses it. A parent workspace refuses it while a merge or
+    /// rebase stopped halfway in it, as its last count read it, and while it holds uncommitted changes: its
+    /// agent may be writing there, so they are not put aside as the main checkout's are.
     func refusal(into target: MergeTarget, uncommitted: Int) -> MergeRefusal? {
+        if case .elsewhere(let place) = target.checkout {
+            return .checkedOutElsewhere(branch: target.branch, place: place)
+        }
         guard target.isParent else { return nil }
         if let parent = project?.workspace(at: target.folder), let stopped = parent.stoppedOperation {
             return .parentStopped(parent: parent.name, isMerge: stopped.isMerge)
@@ -247,7 +262,7 @@ extension ReviewStore {
     }
 
     /// Merges the workspace of the open Merge dialog into its target: the parent workspace's branch, in
-    /// the parent's folder, or the main branch.
+    /// the parent's folder, or the branch it was made from, in the main checkout or without a folder.
     ///
     /// Git checks for conflicts first; on a conflict nothing changes and the conflict dialog opens.
     /// A parent with uncommitted changes refuses the merge, read again right before it.
@@ -331,13 +346,7 @@ extension ReviewStore {
         }
         let outcome: MergeOutcome
         do {
-            outcome = try await project.services.git.merge(
-                mergedRevision(way, facts: facts),
-                named: facts.branch,
-                strategy: strategy(way, facts: facts),
-                stashingUncommitted: !facts.into.isParent,
-                in: facts.into.folder
-            )
+            outcome = try await runGit(facts, way: way)
         } catch {
             dismiss(asker)
             let detail = ProjectStore.message(of: error)
@@ -350,6 +359,7 @@ extension ReviewStore {
             let files = await conflictFiles(
                 paths,
                 branch: facts.branch,
+                into: facts.into.revision,
                 counted: !withUncommitted,
                 in: facts.into.folder
             )
@@ -370,6 +380,35 @@ extension ReviewStore {
                 await finishMerged(facts, way: way, deleteAfter: deleteAfter, uncommitted: uncommitted, asker: asker)
             )
         }
+    }
+
+    /// Asks git to merge as `facts` and `way` say: in the target's folder, or without one when it is checked
+    /// out nowhere, from the commit it is on right now.
+    private func runGit(_ facts: MergeFacts, way: MergeWay) async throws -> MergeOutcome {
+        guard let project else { throw CancellationError() }
+        let git = project.services.git
+        let revision = mergedRevision(way, facts: facts)
+        let strategy = strategy(way, facts: facts)
+        let into = facts.into
+        guard into.checkout == .nowhere else {
+            return try await git.merge(
+                revision,
+                named: facts.branch,
+                strategy: strategy,
+                uncommitted: into.isParent ? .leftInPlace : .stashed,
+                in: into.folder
+            )
+        }
+        guard let tip = try await git.revision(into.revision, in: into.folder) else {
+            throw GitError.commandFailed(command: "rev-parse", status: 1, message: "\(into.branch) is gone")
+        }
+        return try await git.mergeWithoutCheckout(
+            revision,
+            into: into.branch,
+            at: tip,
+            strategy: strategy,
+            in: into.folder
+        )
     }
 
     /// What "Can't merge cleanly" shows for a merge of `facts` that stops on `files`, with what Resolve myself
@@ -406,6 +445,13 @@ extension ReviewStore {
         asker: MergeAsker,
         pending: Set<String>
     ) async -> MergeEnd? {
+        // The dialog offers neither; an agent's merge refuses them on its own.
+        let refusal = facts.into.checkout == .inFolder ? nil : refusal(into: facts.into, uncommitted: 0)?.reason
+        if let reason = refusal ?? (way == .rebase ? facts.into.rebaseRefusal : nil) {
+            dismiss(asker)
+            notice = .failure(title: "Nothing merged", detail: reason)
+            return .stopped(reason)
+        }
         if let stopped = await isAsShown(facts, asker: asker) { return stopped }
         if facts.into.isParent, let stopped = await parentIsClean(facts, asker: asker) { return stopped }
         if let stopped = await addsNoAgentLink(facts, way: way, asker: asker) { return stopped }
@@ -446,12 +492,14 @@ extension ReviewStore {
         guard isStillAsked(asker), isCurrent(facts.workspace) else { return .stopped(nil) }
         guard !agentFiles.isEmpty else { return nil }
         var code: [ConflictFile] = []
-        if let check = try? await project.services.git.checkMerge(facts.branch, into: "HEAD", in: facts.into.folder),
+        let git = project.services.git
+        if let check = try? await git.checkMerge(facts.branch, into: facts.into.revision, in: facts.into.folder),
             !check.isClean
         {
             code = await conflictFiles(
                 check.conflictedPaths,
                 branch: facts.branch,
+                into: facts.into.revision,
                 counted: true,
                 in: facts.into.folder
             )
@@ -598,7 +646,9 @@ extension ReviewStore {
         let targetBranch: String?
         do {
             workspace = try await git.status(in: facts.workspace.path)
-            targetBranch = facts.into.isParent ? facts.into.branch : try await git.status(in: facts.into.folder).branch
+            // A branch checked out nowhere has no folder to switch: the merge itself moves it only from its tip.
+            targetBranch =
+                facts.into.isMainCheckout ? try await git.status(in: facts.into.folder).branch : facts.into.branch
         } catch {
             let detail = ProjectStore.message(of: error)
             notice = .failure(title: "Nothing merged", detail: detail)
@@ -757,10 +807,11 @@ extension ReviewStore {
     ///
     /// After a merge commit or a rebase into main the branch is in main, so it goes with `branch -d`. A
     /// squash leaves the branch unmerged in git's eyes: it goes with `branch -D`, and only at the tip that
-    /// was squashed. A branch merged into a parent workspace is in the parent's branch, not in main, which
-    /// `branch -d` checks in the main checkout: it goes like a squashed one, only at the tip found in the
-    /// parent's branch. The branch follows Settings › Delete its branch when it is merged. Agents' copies
-    /// inside the workspace that hold work or are busy keep it: that needs the Delete dialog. An agent's
+    /// was squashed. A branch merged into a parent workspace, or into a base the main checkout is not on, is
+    /// in that branch, not in main, which `branch -d` checks in the main checkout: it goes like a squashed
+    /// one, only at the tip found in that branch. The branch follows Settings › Delete its branch when it
+    /// is merged. Agents' copies inside the workspace that hold work or are busy keep it: that needs the
+    /// Delete dialog. An agent's
     /// merge has no dialog where the user agreed to lose anything: ``agentKeeps(_:caller:)`` keeps
     /// the workspace for what the dialog would have listed.
     ///
@@ -831,8 +882,9 @@ extension ReviewStore {
                 unmerged: way == .squash ? facts.commits.count : 0,
                 target: facts.target
             )
-            // Every commit up to this tip is in the parent's branch: nothing is lost with the branch there.
-            if facts.into.isParent, way != .squash { mergedTip = now.status.head }
+            // Every commit up to this tip is in the parent's branch or the base: nothing is lost with the branch
+            // there, though `branch -d` checks the main checkout's.
+            if !facts.into.isMainCheckout, way != .squash { mergedTip = now.status.head }
             return (changed, mergedTip)
         } catch {
             return (ProjectStore.message(of: error), mergedTip)
@@ -847,7 +899,7 @@ extension ReviewStore {
     ///   - merged: False for a Delete by itself, not after a merge.
     /// - Returns: The kept result with its notice, which has Open in Review; `nil` when none would go.
     func keepForAgentFiles(_ removal: DeleteFacts, merged: Bool = true) -> DeleteAfterMerge? {
-        // Only its own repository's worktrees go: a link's other members stay where they are.
+        // Only its own repository's worktrees go.
         let own = removal.ownLostAgentFiles
         guard !own.isEmpty else { return nil }
         let workspace = removal.workspace
@@ -892,8 +944,8 @@ extension ReviewStore {
 
     /// Returns why a Delete an agent asked for after its merge keeps the workspace.
     ///
-    /// That is what the Merge dialog would have shown the user to agree to lose, or a link only Review
-    /// deletes whole. Agent files not carried keep it for every Merge (``DeleteFacts/lostAgentFiles``).
+    /// That is what the Merge dialog would have shown the user to agree to lose. Agent files not carried
+    /// keep it for every Merge (``DeleteFacts/lostAgentFiles``).
     ///
     /// - Parameters:
     ///   - workspace: The merged workspace.
@@ -903,10 +955,6 @@ extension ReviewStore {
     private func agentKeeps(_ workspace: WorkspaceModel, caller: String?) async -> String? {
         guard let project else { return nil }
         await notesReady()
-        if project.app?.link(of: workspace) != nil {
-            return
-                "It is a linked workspace: ask the user to delete it from Review, where its repositories go together."
-        }
         let notes = notes(of: workspace).count
         if notes > 0 {
             return "It has " + ReviewNaming.plural(notes, "unsent review note", "unsent review notes") + "."
@@ -965,25 +1013,29 @@ extension ReviewStore {
             let git = project.services.git
             var tip = merged
             if tip == nil { tip = try await git.status(in: workspace.path).head }
-            let commit = try await git.status(in: target.folder).head
+            let commit =
+                target.checkout == .inFolder
+                ? try await git.status(in: target.folder).head
+                : try await git.revision(target.revision, in: target.folder)
             workspace.markMerged(tip: tip, commit: commit)
         } catch {
             Self.log.error("Reading the merged tip failed: \(String(describing: error), privacy: .private)")
         }
     }
 
-    /// Conflicting files with the number of conflicts in each, read from git's trial merge into the
-    /// branch checked out in `folder`.
-    private func conflictFiles(
+    /// Conflicting files with the number of conflicts in each, read from git's trial merge into `target`:
+    /// the branch checked out in `folder`, or a branch checked out nowhere.
+    func conflictFiles(
         _ paths: [String],
         branch: String,
+        into target: String = "HEAD",
         counted: Bool,
         in folder: URL
     ) async -> [ConflictFile] {
         guard counted, let project else { return paths.map { ConflictFile(path: $0, conflicts: nil) } }
         let git = project.services.git
         do {
-            let check = try await git.checkMerge(branch, into: "HEAD", in: folder)
+            let check = try await git.checkMerge(branch, into: target, in: folder)
             guard let tree = check.tree else { return paths.map { ConflictFile(path: $0, conflicts: nil) } }
             var files: [ConflictFile] = []
             for path in paths {
@@ -1005,8 +1057,10 @@ extension ReviewStore {
     /// says why.
     package func askAgentToResolve() async {
         guard case .conflict(let facts) = dialog, let project, !isRunning else { return }
-        guard let pane = runningAgent(of: facts.workspace), project.tab(of: pane) != nil else {
-            tellAgentNotRunning(in: facts.workspace)
+        // A project of a workspace of several repositories has no agent of its own: the workspace's resolves.
+        let holder = facts.group ?? facts.workspace
+        guard let pane = runningAgent(of: holder), project.tab(of: pane) != nil else {
+            tellAgentNotRunning(in: holder)
             return
         }
         closeDialog()
@@ -1021,7 +1075,7 @@ extension ReviewStore {
         }
         // Re-check after await: claude may have exited or its tab closed meanwhile.
         guard pane.exit == nil, let tab = project.tab(of: pane) else {
-            tellAgentNotRunning(in: facts.workspace)
+            tellAgentNotRunning(in: holder)
             return
         }
         let prompt = ReviewNaming.resolvePrompt(
@@ -1033,7 +1087,7 @@ extension ReviewStore {
         )
         project.activate(tab)
         if center?.sendToAgent?(project, pane, prompt) != true {
-            notice = .failure(title: "Not sent", detail: "The terminal of \(facts.workspace.name) is not ready yet.")
+            notice = .failure(title: "Not sent", detail: "The terminal of \(holder.name) is not ready yet.")
         }
     }
 
@@ -1085,6 +1139,7 @@ extension ReviewStore {
     /// A taken name comes with a free one next to it, such as `feature/login-redirect-2`.
     package func checkBranchName(_ name: String, for workspace: WorkspaceModel) async -> PushNameCheck {
         guard !name.isEmpty, BranchName.isValid(name) else { return .invalid }
+        if isGroup(workspace) { return await checkGroupBranchName(name, for: workspace) }
         if name == mainBranch { return .mainBranch }
         let renames = name != workspace.branch
         do {
@@ -1123,12 +1178,12 @@ extension ReviewStore {
     }
 
     /// Why `name` cannot be the workspace's branch for its first push, `nil` when it can.
-    private func branchNameProblem(_ name: String, for workspace: WorkspaceModel) async -> String? {
+    func branchNameProblem(_ name: String, for workspace: WorkspaceModel) async -> String? {
         await checkBranchName(name, for: workspace).problem(for: name)
     }
 
     /// Why a rename did not happen.
-    private enum RenameStop {
+    enum RenameStop {
         /// The name cannot be used, or the workspace changed meanwhile.
         case name(String)
         /// The branch is in use: ``renameRefusal(of:)``.
@@ -1138,18 +1193,23 @@ extension ReviewStore {
     /// Returns why the branch of `workspace` must not be renamed now, `nil` when it may.
     ///
     /// An agent working in the workspace, or waiting for the user, would find its branch gone under it;
-    /// another copy with the branch checked out would be left on a name that no longer exists. For a
-    /// linked workspace the agent counted is the one of the link, which works in every worktree.
+    /// another copy with the branch checked out would be left on a name that no longer exists. In a workspace
+    /// of several repositories that holds for every project, and the refusal names the project.
     package func renameRefusal(of workspace: WorkspaceModel) -> String? {
         guard let project, let branch = workspace.branch else { return nil }
-        var tabs = project.tabs(for: workspace)
-        if let primary = project.app?.primaryWorkspace(of: workspace), primary.workspace !== workspace {
-            tabs += primary.project.tabs(for: primary.workspace)
-        }
+        let tabs = project.tabs(for: workspace)
         let busy = tabs.flatMap(\.orderedPanes).filter { $0.kind == .claude && $0.displayStatus.isBusy }
         if !busy.isEmpty {
             let state = busy.contains { $0.displayStatus == .needsYou } ? "needs you" : "is working"
             return "An agent in \(workspace.name) \(state). Rename the branch when it stops."
+        }
+        if isGroup(workspace) {
+            for member in project.groupMembers(of: workspace) {
+                let store = member.store
+                let holder = ([store.main] + store.copies).first { $0 !== member.worktree && $0.branch == branch }
+                if let holder { return "\(branch) is checked out in \(holder.name) too, in \(member.place.name)." }
+            }
+            return nil
         }
         let holder = ([project.main] + project.copies).first { $0 !== workspace && $0.branch == branch }
         if let holder { return "\(branch) is checked out in \(holder.name) too." }
@@ -1178,7 +1238,8 @@ extension ReviewStore {
     /// Gives a not yet pushed branch its name, here and on origin, then pushes it and sets the upstream.
     ///
     /// The name must be free locally and on origin; the local branch is renamed (`git branch -m`) before
-    /// the push, so the branch has one name in both places.
+    /// the push, so the branch has one name in both places. A workspace of several repositories renames it in
+    /// every project, all or none, then pushes each project with commits.
     ///
     /// - Parameters:
     ///   - workspace: The workspace whose branch is pushed.
@@ -1188,11 +1249,13 @@ extension ReviewStore {
     @discardableResult
     package func renameAndPush(_ workspace: WorkspaceModel, type: String?, name: String) async -> Bool {
         guard canPush(workspace), !isRunning else { return false }
+        let newName = BranchName.compose(type: type, name: name)
+        // A workspace of several repositories renames the branch in every project first.
+        if isGroup(workspace) { return await pushGroup(workspace, renamingTo: newName) }
         if let stopped = stoppedRefusal(of: workspace, title: "Not pushed") {
             notice = stopped
             return false
         }
-        let newName = BranchName.compose(type: type, name: name)
         isRunning = true
         defer { isRunning = false }
         do {
@@ -1217,12 +1280,10 @@ extension ReviewStore {
                 break
             }
             try await pushBranch(newName, as: newName, in: workspace)
-            let warning = await linkedWarning(of: workspace, for: .push)
             notice = .pushed(
                 remoteBranch: newName,
                 localBranch: newName,
-                workspace: workspace.path,
-                linkedWarning: warning
+                workspace: workspace.path
             )
             if target === workspace { reload() }
             return true
@@ -1238,6 +1299,10 @@ extension ReviewStore {
     /// instead, where the branch gets its name.
     package func push(_ workspace: WorkspaceModel) async {
         guard canPush(workspace), !isRunning else { return }
+        if isGroup(workspace) {
+            await pushGroup(workspace)
+            return
+        }
         if let stopped = stoppedRefusal(of: workspace, title: "Not pushed") {
             notice = stopped
             return
@@ -1263,13 +1328,11 @@ extension ReviewStore {
                 }
             }
             try await pushBranch(branch, as: remote, in: workspace)
-            let warning = await linkedWarning(of: workspace, for: .push)
             isRunning = false
             notice = .pushed(
                 remoteBranch: remote,
                 localBranch: branch,
-                workspace: workspace.path,
-                linkedWarning: warning
+                workspace: workspace.path
             )
             if target === workspace { reload() }
         } catch {
@@ -1292,7 +1355,7 @@ extension ReviewStore {
         )
     }
 
-    private static func pushMessage(_ error: any Error) -> String {
+    static func pushMessage(_ error: any Error) -> String {
         if case GitError.pushRejected = error {
             return "origin has commits this branch does not have. Bring them in first, then push again."
         }
@@ -1309,6 +1372,10 @@ extension ReviewStore {
 
     /// Opens the Create pull request dialog and checks whether `gh` is ready; nothing when a PR is open.
     package func beginPullRequest(_ workspace: WorkspaceModel) async {
+        if isGroup(workspace) {
+            await beginGroupPullRequests(workspace)
+            return
+        }
         guard canPush(workspace), let project, openPullRequest(of: workspace) == nil else { return }
         if let stopped = stoppedRefusal(of: workspace, title: "No pull request") {
             notice = stopped
@@ -1326,7 +1393,6 @@ extension ReviewStore {
             let remote = proposal?.branch ?? remoteBranch(of: workspace, upstream: facts.status.upstream)
             let refs = await project.branchRefs()
             let repository = await originName()
-            let warning = await linkedWarning(of: workspace, for: .pullRequest)
             let title =
                 project.tab(for: workspace)?.agentPane?.sessionTitle
                 ?? (facts.commits.count == 1 ? facts.commits[0].subject : workspace.name)
@@ -1349,8 +1415,7 @@ extension ReviewStore {
                         bases: Self.pullRequestBases(refs, busy: project.busyBranches, main: base, excluding: remote),
                         defaultBase: base,
                         repository: repository,
-                        proposal: proposal,
-                        linkedWarning: warning
+                        proposal: proposal
                     )
                 )
             )
@@ -1409,10 +1474,10 @@ extension ReviewStore {
     }
 
     /// `github.com/owner/repo` of origin, `nil` without one.
-    private func originName() async -> String? {
+    func originName(in folder: URL? = nil) async -> String? {
         guard let project else { return nil }
         do {
-            let url = try await project.services.git.remoteURL(name: "origin", in: project.project.root)
+            let url = try await project.services.git.remoteURL(name: "origin", in: folder ?? project.project.root)
             return url.map(ReviewNaming.displayName(ofRemoteURL:))
         } catch {
             Self.log.error("Reading origin's URL failed: \(String(describing: error), privacy: .private)")
@@ -1492,7 +1557,7 @@ extension ReviewStore {
         dialog = .pullRequest(facts)
     }
 
-    private static func gitHubMessage(_ error: any Error) -> String {
+    static func gitHubMessage(_ error: any Error) -> String {
         switch error {
         case GitHubError.notInstalled: "GitHub CLI is not installed: brew install gh"
         case GitHubError.signedOut: "GitHub CLI is not signed in: gh auth login"

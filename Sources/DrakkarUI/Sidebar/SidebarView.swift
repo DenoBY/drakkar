@@ -90,7 +90,7 @@ package final class SidebarView: Surface {
                 item.show(dot: .hidden, count: "")
             }
         }
-        modeItems.first { $0.mode == .review }?.isHidden = !project.repository.isGit
+        modeItems.first { $0.mode == .review }?.isHidden = !project.repository.hasRepositories
         let content = sidebarContent(for: project.mode, project: project)
         if scroll.documentView !== content { scroll.documentView = content }
         scroll.isHidden = content == nil
@@ -262,7 +262,7 @@ package final class StatusBarView: Surface {
         )
         // The title bar shows the main checkout's branch; the bar adds only a different one.
         branch.attributedStringValue =
-            project.repository.isGit && workspace.isMain || retired != nil
+            project.repository.hasRepositories && workspace.isMain || retired != nil
             ? NSAttributedString() : branchText(project, workspace: workspace)
         let items = countItems(project.counts)
         for (index, label) in counts.enumerated() {
@@ -310,7 +310,7 @@ package final class StatusBarView: Surface {
 
     private func branchText(_ project: ProjectStore, workspace: WorkspaceModel) -> NSAttributedString {
         let font = DesignTokens.Text.monoSmall.nsFont
-        guard project.repository.isGit else {
+        guard project.repository.hasRepositories else {
             return NSAttributedString(
                 string: "no git",
                 attributes: [.font: font, .foregroundColor: Theme.Color.textMuted.nsColor]
@@ -320,12 +320,19 @@ package final class StatusBarView: Surface {
             string: "⎇ ",
             attributes: [.font: font, .foregroundColor: Theme.Color.statusRemote.nsColor]
         )
-        // Only a workspace has a Merge to name; an agent's copy or an external worktree has none.
+        // Only a workspace has a Merge to name; an agent's copy or an external worktree has none. A
+        // workspace of several repositories merges each project into its own branch: the bar names its
+        // branch and projects instead.
         let name =
-            workspace.isMain
-            ? project.mainName
-            : workspace.isWorkspace
-                ? "\(workspace.name) → \(project.mergeTarget(of: workspace).name)" : workspace.name
+            if workspace.isMain {
+                project.mainName
+            } else if let group = project.workspaceGroup(of: workspace), let row = project.groupRow(of: workspace) {
+                Self.groupBranch(group.branch, projects: row.names)
+            } else if workspace.isWorkspace {
+                "\(workspace.name) → \(project.mergeTarget(of: workspace).name)"
+            } else {
+                workspace.name
+            }
         text.append(
             NSAttributedString(
                 string: name,
@@ -333,6 +340,12 @@ package final class StatusBarView: Surface {
             )
         )
         return text
+    }
+
+    /// Returns what the bar says of a workspace of several repositories on `branch`:
+    /// `feature/payments · api, web, docs`.
+    static func groupBranch(_ branch: String, projects: [String]) -> String {
+        projects.isEmpty ? branch : "\(branch) · \(projects.joined(separator: ", "))"
     }
 
     /// Returns where a copy at `path` is: `<name>/<path inside the project>` inside the project's

@@ -84,9 +84,6 @@ package final class AppStore {
     /// The hook server lost its port, listens again on a new one, or agents lost Drakkar's tools; one
     /// window shows it.
     package internal(set) var hookNotice: HookServerNotice?
-    /// A click on a sidebar row handed to the project that lists the row, which takes it with
-    /// ``takeRowClick(in:)``.
-    package internal(set) var handedRowClick: HandedRowClick?
     /// Tab identifier → the pane that raised its latest notification, focused on a click.
     @ObservationIgnored private var notifiedPanes: [String: UUID] = [:]
     /// Whether Drakkar is the active app; the UI keeps it current.
@@ -114,10 +111,8 @@ package final class AppStore {
     /// Sizes the user dragged resizable dialogs to, by dialog, the same in every project; a dialog not
     /// listed opens at its default size.
     package internal(set) var dialogSizes: [String: DialogSize] = [:]
-    /// Linked workspaces: one task across several repositories.
-    package internal(set) var links: [WorkspaceLink] = []
-    /// What the last check of each link found, by link id; a link not checked yet counts as linked.
-    package internal(set) var linkStates: [UUID: LinkState] = [:]
+    /// Workspaces of folders of several repositories, open or not.
+    package internal(set) var workspaceGroups: [WorkspaceGroup] = []
     /// Roots, normalized, of the projects whose language servers the user answered with Not now.
     ///
     /// Not saved: the question comes back after a relaunch, and closing the project does not bring it back.
@@ -151,6 +146,9 @@ package final class AppStore {
     /// What the hooks told about subagents and sessions this run, so Drakkar never removes the copy
     /// of a subagent that may still work in it.
     @ObservationIgnored var subagentActivity = SubagentActivity()
+    /// The folders of subagents' copies of workspaces of several repositories being checked for removal, by
+    /// normalized path: each project's store asks for its own copy, and one check takes them all.
+    @ObservationIgnored var removingGroupCopies: Set<String> = []
     /// Review of every open project, for an agent's `merge_workspace` while Review may be closed.
     ///
     /// The composition root sets it.
@@ -160,8 +158,8 @@ package final class AppStore {
     var subagentRuns = 0
     /// `ws-N` names promised to workspaces being created in any project, before their folders exist.
     ///
-    /// One set for all projects: linked workspaces share `<root>/links`, which every project counts
-    /// among its used names, so two projects creating at once could otherwise pick the same name.
+    /// One set for all projects: a workspace of a folder of several repositories takes its name in each of
+    /// its projects, so two projects creating at once could otherwise pick the same name.
     @ObservationIgnored var reservedWorkspaceNames: Set<String> = []
     /// How many names of ``reservedWorkspaceNames`` were given back.
     @ObservationIgnored var releasedWorkspaceNames = 0
@@ -211,6 +209,27 @@ package final class AppStore {
     /// All open projects, window by window.
     package var projects: [ProjectStore] {
         windows.flatMap(\.projects)
+    }
+
+    /// Every project store: the open projects, each followed by the hidden members of a folder of several
+    /// repositories.
+    ///
+    /// Work that follows git, copies, the trash or ports goes over these; what a window shows, over
+    /// ``projects``.
+    package var allStores: [ProjectStore] {
+        projects.flatMap { [$0] + $0.members }
+    }
+
+    /// The stores of the repository at `root` among ``allStores``: a member and the project of its own
+    /// window may both read it.
+    func stores(at root: URL) -> [ProjectStore] {
+        let key = PathKey.normalized(root)
+        return allStores.filter { PathKey.normalized($0.project.root) == key }
+    }
+
+    /// True while `store` is open: in a window, or a member of a project that is.
+    func isOpen(_ store: ProjectStore) -> Bool {
+        window(of: store.owner ?? store) != nil
     }
 
     // MARK: - Start
@@ -271,7 +290,7 @@ package final class AppStore {
         watchAgentsForSleep()
         watchWorkspaceHolds()
         trash.startSweeping { [weak self] in
-            (self?.settings ?? Settings(), self?.projects.map(\.project.root) ?? [])
+            (self?.settings ?? Settings(), self?.allStores.map(\.project.root) ?? [])
         }
         isReady = true
         // Changes made while the windows were restored were not saved yet.
@@ -324,9 +343,14 @@ package final class AppStore {
         }
     }
 
+    /// Opens the launch folder when it is a repository or holds repositories on its first level.
     private func openFirstRepository(at directory: URL) async {
         do {
-            guard try await services.git.repositoryRoot(containing: directory) != nil else { return }
+            if try await services.git.repositoryRoot(containing: directory) == nil,
+                await services.files.nestedRepositories(in: directory).isEmpty
+            {
+                return
+            }
         } catch {
             Self.log.error("Launch folder check failed: \(String(describing: error), privacy: .private)")
             return
@@ -345,7 +369,8 @@ package final class AppStore {
 
     // MARK: - Projects and windows
 
-    /// Opens a folder as a project: its repository root, or the folder itself without git.
+    /// Opens a folder as a project: its repository root, or the folder itself without git; a folder that
+    /// holds repositories on its first level is one project of several (``RepositoryState/multiRepo(_:)``).
     ///
     /// An open project is selected instead; a new one goes to `window`, or a new window.
     @discardableResult
@@ -554,7 +579,6 @@ package final class AppStore {
             return
         }
         let location = await services.claudeLocator.locate(configuredPath: settings.claudePath)
-        // A linked workspace gets the flow of the project claude starts in.
         guard let root = owner(of: pane)?.0.project.root else { return }
         let pluginFolder = await flows.preparePluginFolder(forProject: root)
         // Re-check after await: Restart listening may have replaced the launcher meanwhile, and the
@@ -580,7 +604,7 @@ package final class AppStore {
                 claude: executable,
                 agentID: pane.agentID,
                 in: pane.directory,
-                additionalDirectories: project.linkedDirectories(of: tab),
+                additionalDirectories: project.additionalDirectories(of: tab),
                 pluginFolder: pluginFolder
             )
             pane.sessionID = launch.sessionID
@@ -755,9 +779,6 @@ package final class AppStore {
         }
         let turnFailed = before.isBusy && endTurn(of: pane)
         if let sessionBefore, pane.sessionID != sessionBefore { followSession(of: pane, from: sessionBefore) }
-        if event.name == .sessionStart, !event.sessionID.isEmpty {
-            recordLinkedSession(event.sessionID, in: project.workspace(of: tab))
-        }
         // An agent's child that stopped working may be merged into its parent already.
         if event.name == .stop { project.scheduleMergeChecks(after: [project.workspace(of: tab)]) }
         followDeferredDelete(event, of: pane, in: project, turnFailed: turnFailed)
@@ -1117,7 +1138,9 @@ package final class AppStore {
         }
         fetchTask = Task { [weak self] in
             for await report in reports {
-                await self?.project(at: report.repository)?.refresh(after: report.outcome)
+                for store in self?.stores(at: report.repository) ?? [] {
+                    await store.refresh(after: report.outcome)
+                }
             }
         }
     }
@@ -1131,27 +1154,35 @@ package final class AppStore {
     /// - Returns: The task that fetches and refreshes; `nil` when no fetch starts.
     @discardableResult
     package func fetchOnActivation(of window: WindowModel) -> Task<Void, Never>? {
-        guard FetchScheduler.interval(from: settings) != nil,
-            let project = window.selectedProject, project.repository.isGit
-        else { return nil }
-        let root = project.project.root
+        guard FetchScheduler.interval(from: settings) != nil, let project = window.selectedProject else { return nil }
+        // A folder of several fetches each of its repositories.
+        let roots = ([project] + project.members).filter(\.repository.isGit).map(\.project.root)
+        guard !roots.isEmpty else { return nil }
         let fetcher = services.fetcher
         return Task { [weak self] in
-            let outcome: FetchOutcome
-            do {
-                outcome = try await fetcher.fetch(root, unlessFetchedWithin: Self.activationFetchAge)
-            } catch {
-                Self.log.error("Activation fetch failed: \(String(describing: error), privacy: .private)")
-                return
+            for root in roots {
+                let outcome: FetchOutcome
+                do {
+                    outcome = try await fetcher.fetch(root, unlessFetchedWithin: Self.activationFetchAge)
+                } catch {
+                    Self.log.error("Activation fetch failed: \(String(describing: error), privacy: .private)")
+                    continue
+                }
+                for store in self?.stores(at: root) ?? [] {
+                    await store.refresh(after: outcome)
+                }
             }
-            await self?.project(at: root)?.refresh(after: outcome)
         }
     }
 
     private static let activationFetchAge = Duration.seconds(60)
 
+    /// The repositories to fetch: of every store, members included, each once.
     private func repositoryRoots() -> [URL] {
-        projects.filter { $0.repository.isGit }.map(\.project.root)
+        var seen = Set<String>()
+        return allStores.filter { $0.repository.isGit }.map(\.project.root).filter {
+            seen.insert(PathKey.normalized($0)).inserted
+        }
     }
 
     // MARK: - Persistence
@@ -1192,7 +1223,7 @@ package final class AppStore {
                 pushCommitsWidth: pushCommitsWidth,
                 dialogs: dialogSizes
             ),
-            links: links
+            workspaceGroups: workspaceGroups
         )
     }
 
@@ -1250,7 +1281,7 @@ package final class AppStore {
         gitCommitFilesShare = state.panels.gitCommitFilesShare
         pushCommitsWidth = state.panels.pushCommitsWidth
         dialogSizes = state.panels.dialogs
-        links = state.links
+        workspaceGroups = state.workspaceGroups
         // Tabs of a project removed from Welcome wait for Open folder only while its folder is
         // there; a listed project keeps them even then, its disk may just not be mounted yet.
         let listed = Set(knownProjects.map { PathKey.normalized($0.root) })

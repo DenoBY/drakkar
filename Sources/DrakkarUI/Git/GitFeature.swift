@@ -36,6 +36,15 @@ package final class GitFeature {
         hooks.checkoutRevision = { [weak self] project in
             Task { await self?.showCheckout(project) }
         }
+        hooks.updateAllProjects = { [weak self] project in
+            Task { await self?.updateAllProjects(project) }
+        }
+        hooks.pushAllProjects = { [weak self] project in
+            self?.pushAllProjects(project)
+        }
+        hooks.newBranchInAllProjects = { [weak self] project in
+            Task { await self?.showNewBranchInAllProjects(project) }
+        }
         hooks.branchActions = { [weak self] project, ref in
             self?.branchActions(project, ref: ref) ?? PopupMenu([], width: Metrics.rowMenuWidth)
         }
@@ -56,7 +65,16 @@ package final class GitFeature {
 
     // MARK: - Per project
 
+    /// The project whose window shows the git windows of `project`: its folder of several for a repository
+    /// of one, else itself.
+    private func host(of project: ProjectStore) -> ProjectStore {
+        project.owner ?? project
+    }
+
+    /// The Git models of the window of `project`: a repository of a folder of several shares its folder's,
+    /// so one Git dialog at a time opens in that window and its Git log reads again.
     private func state(of project: ProjectStore) -> ProjectGit {
+        let project = host(of: project)
         projects = projects.filter { $0.value.project != nil }
         if let known = projects[ObjectIdentifier(project)] { return known }
         let made = ProjectGit(project: project, services: services)
@@ -66,13 +84,15 @@ package final class GitFeature {
 
     /// The window that shows `project`, the key one first.
     private func window(for project: ProjectStore) -> NSWindow? {
-        candidateWindows.first { ($0.windowController as? ProjectWindowController)?.project === project }
+        let project = host(of: project)
+        return candidateWindows.first { ($0.windowController as? ProjectWindowController)?.project === project }
     }
 
     /// The window for the notice of `project`: the one that shows it, else one that has it among its projects,
     /// as after a switch to another project while a push ran.
     private func noticeWindow(for project: ProjectStore) -> NSWindow? {
-        window(for: project)
+        let project = host(of: project)
+        return window(for: project)
             ?? candidateWindows.first { window in
                 let projects = (window.windowController as? ProjectWindowController)?.model.projects ?? []
                 return projects.contains { $0 === project }
@@ -175,7 +195,8 @@ package final class GitFeature {
 
     /// Opens the Git log panel and reads it again; a branch replaces the filters with that branch alone.
     func showLog(_ project: ProjectStore, branch: String? = nil) {
-        if !project.isGitLogOpen { project.toggleGitLog() }
+        let window = host(of: project)
+        if !window.isGitLogOpen { window.toggleGitLog() }
         let log = state(of: project).log
         if let branch {
             var filters = LogFilters()
@@ -194,7 +215,7 @@ package final class GitFeature {
     /// Opens the Commit window; resolves to its model once it is shown, `nil` when it is not.
     @discardableResult
     package func showCommit(_ project: ProjectStore, request: CommitRequest) async -> CommitStore? {
-        guard project.repository.isGit, !state(of: project).isPresenting else {
+        guard project.repository.hasRepositories, !state(of: project).isPresenting else {
             request.completion(false)
             return nil
         }
@@ -209,7 +230,7 @@ package final class GitFeature {
         let open: (String) -> Void = { [weak self, weak project] path in
             guard let self, let project else { return }
             // The file opens with its conflict markers; the window has closed, so Files is in view.
-            self.hooks?.openFileInEditor?(project, store.copy.path.appending(path: path), nil)
+            self.hooks?.openFileInEditor?(self.host(of: project), store.copy.path.appending(path: path), nil)
         }
         let made = CommitDialog.make(store: store, onResolve: open) { [weak self, weak project] committed, push in
             guard let self, let project else { return }
@@ -219,7 +240,8 @@ package final class GitFeature {
             // The window may have switched copies since it opened.
             let copy = store.copy
             Task { await self.state(of: project).log.reload() }
-            self.hooks?.committed?(project, copy)
+            self.hooks?.committed?(self.host(of: project), copy)
+            self.showCommits(store.projectCommits, for: project)
             guard push else { return }
             if copy.isMain || store.upstream != nil {
                 Task { await self.showPush(project, copy: copy, force: store.isAmending && store.lastCommitIsPushed) }
@@ -235,6 +257,24 @@ package final class GitFeature {
         return store
     }
 
+    /// Tells what a commit across the projects of a folder of several made, a line per project:
+    /// `api · 3 files · 4f2a91c`.
+    private func showCommits(_ commits: [ProjectCommit], for project: ProjectStore) {
+        guard !commits.isEmpty, let window = noticeWindow(for: project) else { return }
+        let lines = commits.map { commit in
+            ([commit.project, GitText.count(commit.files, "file")] + (commit.hash.map { [GitText.short($0)] } ?? []))
+                .joined(separator: " · ")
+        }
+        NoticeView(
+            mark: .dot(.done),
+            title: "Committed in \(GitText.count(commits.count, "project"))",
+            detail: lines.joined(separator: "\n"),
+            links: [],
+            detailLines: lines.count
+        )
+        .show(in: window)
+    }
+
     // MARK: - Branch actions
 
     /// Opens Push….
@@ -243,10 +283,15 @@ package final class GitFeature {
     ///   - project: The project pushed from.
     ///   - copy: The copy whose branch is pushed; the main checkout when `nil`.
     ///   - force: Pushes with `--force-with-lease`, after an amend of a pushed commit.
+    ///   - onEnd: Runs once the window, or Push rejected after it, closes, whether it pushed or not.
     /// - Returns: The window's model once it is shown, loaded or still loading, `nil` when it was not shown.
     @discardableResult
-    package func showPush(_ project: ProjectStore, copy: WorkspaceModel? = nil, force: Bool = false) async -> PushStore?
-    {
+    package func showPush(
+        _ project: ProjectStore,
+        copy: WorkspaceModel? = nil,
+        force: Bool = false,
+        onEnd: (() -> Void)? = nil
+    ) async -> PushStore? {
         let state = state(of: project)
         guard project.repository.isGit, !state.isPresenting else { return nil }
         let store = PushStore(
@@ -263,6 +308,7 @@ package final class GitFeature {
             store.stopReadingSpans()
             shown?.close()
             if let project { self?.dismissed(project) }
+            onEnd?()
         }
         let (dialog, focus) = PushDialogs.push(
             store: store,
@@ -276,7 +322,7 @@ package final class GitFeature {
                     } else if store.phase == .rejected {
                         // The same window turns into Push rejected.
                         shown?.close()
-                        self.showRejected(store, project: project)
+                        self.showRejected(store, project: project, onEnd: onEnd)
                     }
                 }
             },
@@ -287,11 +333,12 @@ package final class GitFeature {
         return store
     }
 
-    private func showRejected(_ store: PushStore, project: ProjectStore) {
+    private func showRejected(_ store: PushStore, project: ProjectStore, onEnd: (() -> Void)?) {
         weak var shown: DialogView?
         let close = { [weak self, weak project] in
             shown?.close()
             if let project { self?.dismissed(project) }
+            onEnd?()
         }
         let dialog = PushDialogs.rejected(
             store: store,
@@ -309,6 +356,7 @@ package final class GitFeature {
         shown = dialog
         guard let window = window(for: project) else {
             dismissed(project)
+            onEnd?()
             return
         }
         focusDialog(dialog, focus: nil, in: window)
@@ -349,7 +397,19 @@ package final class GitFeature {
     @discardableResult
     package func showNewBranch(_ project: ProjectStore, base: String? = nil) async -> NewBranchStore? {
         guard project.repository.isGit, !state(of: project).isPresenting else { return nil }
-        let store = NewBranchStore(project: project, base: base)
+        return await presentNewBranch(NewBranchStore(project: project, base: base))
+    }
+
+    /// Opens New branch in all projects… of a folder of several repositories.
+    @discardableResult
+    package func showNewBranchInAllProjects(_ root: ProjectStore) async -> NewBranchStore? {
+        guard root.repository.isMultiRepo, !state(of: root).isPresenting else { return nil }
+        return await presentNewBranch(NewBranchStore(allProjectsOf: root))
+    }
+
+    /// Loads New branch and shows it over the window of the store's project.
+    private func presentNewBranch(_ store: NewBranchStore) async -> NewBranchStore? {
+        let project = store.project
         await store.load()
         weak var shown: DialogView?
         let close = { [weak self, weak project] in
@@ -404,6 +464,80 @@ package final class GitFeature {
         return store
     }
 
+    // MARK: - All projects of a folder of several
+
+    /// Update all projects ⌥⌘T: Update project in each repository with the last Update choice, a notice
+    /// while it runs, then one with a line per project.
+    package func updateAllProjects(_ root: ProjectStore) async {
+        let git = state(of: root)
+        guard root.repository.isMultiRepo, !git.isUpdatingAll, !git.isPresenting else { return }
+        git.isUpdatingAll = true
+        defer { git.isUpdatingAll = false }
+        let repositories = root.rootRepositories
+        let running = NoticeView(
+            mark: .pulsingDot(.working),
+            title: "Updating \(GitText.count(repositories.count, "project"))…",
+            detail: repositories.map(\.project.name).joined(separator: ", "),
+            links: []
+        )
+        if let window = noticeWindow(for: root) {
+            running.show(in: window, lifetime: GitMetrics.progressNoticeLifetime)
+        }
+        let report = await ProjectsUpdate.run(repositories, details: services.details, mode: git.updateMode)
+        running.close()
+        show(report, for: root)
+        await git.log.reload()
+    }
+
+    /// Push… ⇧⌘K of a folder of several: the Push window of each project with commits to push, one after
+    /// another; Cancel in one goes on to the next.
+    func pushAllProjects(_ root: ProjectStore) {
+        let stores = root.rootRepositories.map(\.store).filter { $0.ahead > 0 }
+        guard !stores.isEmpty else {
+            guard let window = noticeWindow(for: root) else { return }
+            NoticeView(dot: .done, title: "Nothing to push", detail: "No project is ahead of its upstream")
+                .show(in: window)
+            return
+        }
+        pushInTurn(stores[...])
+    }
+
+    /// Opens Push of the first of `stores`, and of the next once it closes; stops when one does not open.
+    private func pushInTurn(_ stores: ArraySlice<ProjectStore>) {
+        guard let first = stores.first else { return }
+        let rest = stores.dropFirst()
+        Task { [weak self] in
+            await self?.showPush(first) { [weak self] in self?.pushInTurn(rest) }
+        }
+    }
+
+    /// Shows what an action across the projects of a folder of several did, a line per project; a project
+    /// that failed or kept changes in a stash makes it a warning that stays until closed.
+    private func show(_ report: ProjectsReport, for project: ProjectStore) {
+        guard let window = noticeWindow(for: project) else { return }
+        let done = report.doneLines.map(\.shown)
+        let failed = report.failedLines.map(\.shown)
+        let changed = report.lines.contains { $0.outcome != .unchanged && $0.outcome != .failed }
+        let viewCommits = NoticeLink("View commits") { [weak self, weak project] in
+            guard let self, let project else { return }
+            self.showLog(project)
+        }
+        let dot: DotStyle = !report.needsAttention ? .done : done.isEmpty ? .error : .waiting
+        let notice = NoticeView(
+            mark: .dot(dot),
+            title: report.title,
+            detail: done.isEmpty ? nil : done.joined(separator: "\n"),
+            links: changed ? [viewCommits] : [],
+            alert: failed.isEmpty ? nil : failed.joined(separator: "\n"),
+            detailLines: max(done.count, 1)
+        )
+        if report.needsAttention {
+            notice.show(in: window, lifetime: GitMetrics.stashNoticeLifetime)
+        } else {
+            notice.show(in: window)
+        }
+    }
+
     /// The `›` menu of a branch row in the branch menu: Checkout, New branch from it, Show in Git log.
     ///
     /// Checkout switches the main checkout at once: the branch is already picked, so the Checkout tag or
@@ -425,7 +559,12 @@ package final class GitFeature {
         }
         let showInLog = MenuItem("Show in Git log", icon: .commit) { [weak self, weak project] in
             guard let self, let project else { return }
-            self.state(of: project).log.filters.branch = ref.name
+            let log = self.state(of: project).log
+            var filters = log.filters
+            filters.branch = ref.name
+            // In a folder of several, the branch of this project, not of each one that has it.
+            filters.branchProject = project.repositoryName
+            log.filters = filters
             self.showLog(project)
         }
         let header = MenuEntry.header(ref.kind == .remote ? "REMOTE BRANCH" : "BRANCH", trailing: ref.name)
@@ -485,6 +624,8 @@ private final class ProjectGit {
     }
     /// True while a Checkout from a branch row's `›` menu runs.
     var isCheckingOut = false
+    /// True while Update all projects runs.
+    var isUpdatingAll = false
 
     init(project: ProjectStore, services: GitScreenServices) {
         self.project = project

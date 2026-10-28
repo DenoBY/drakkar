@@ -14,10 +14,12 @@ package enum DrakkarMCPTools {
     package static let workspaceInfo = "workspace_info"
     package static let mergeWorkspace = "merge_workspace"
     package static let deleteWorkspace = "delete_workspace"
+    package static let addWorkspaceProject = "add_workspace_project"
 
     /// Every tool name, for checking a `tools/call` before it reaches the handler.
     package static let names: Set<String> = [
         createWorkspaces, listWorkspaces, workspaceStatus, workspaceInfo, mergeWorkspace, deleteWorkspace,
+        addWorkspaceProject,
     ]
 
     /// Returns the tool definitions for `tools/list`.
@@ -25,15 +27,16 @@ package enum DrakkarMCPTools {
     /// - Parameter branchTypes: The branch types from Settings, the values `type` accepts; an empty
     ///   list leaves `type` free.
     /// - Returns: `create_workspaces`, `list_workspaces`, `workspace_status`, `workspace_info`,
-    ///   `merge_workspace`, `delete_workspace`.
+    ///   `merge_workspace`, `delete_workspace`, `add_workspace_project`.
     package static func definitions(branchTypes: [String]) -> [MCPTool] {
         [
             MCPTool(
                 name: createWorkspaces,
                 description: "Create Drakkar workspaces to work on tasks in parallel. Each workspace is a new git "
                     + "worktree on its own branch `type/name` with its own agent that starts working on the "
-                    + "task immediately. Use when the user asks to split work into tasks, do things in parallel, or "
-                    + "hand a task off to a separate workspace. Pass ALL tasks in a single call.",
+                    + "task immediately; in a project of several repositories, a worktree of each project its task "
+                    + "names, all on that branch. Use when the user asks to split work into tasks, do things in "
+                    + "parallel, or hand a task off to a separate workspace. Pass ALL tasks in a single call.",
                 inputSchema: [
                     "type": "object",
                     "properties": [
@@ -52,14 +55,18 @@ package enum DrakkarMCPTools {
                 name: listWorkspaces,
                 description: "List this workspace, its parent, its child workspaces and their siblings: branch, task, "
                     + "whether the agent is working, commits ahead, uncommitted files, setup, whether it is merged and, "
-                    + "once its agent finished or paused for its background work, its last report (result).",
+                    + "once its agent finished or paused for its background work, its last report (result). In a "
+                    + "project of several repositories each one's projects too, with the branch, commits ahead and "
+                    + "uncommitted files of each (projects).",
                 inputSchema: emptySchema
             ),
             MCPTool(
                 name: workspaceStatus,
                 description: "Get the status of one workspace: whether its agent is working, idle or waiting for "
                     + "input, commits, changed files, setup errors, whether it is merged and, once its agent "
-                    + "finished or paused for its background work, its last report (result).",
+                    + "finished or paused for its background work, its last report (result). In a project of "
+                    + "several repositories its projects too, with the branch, commits ahead and changed files of "
+                    + "each (projects).",
                 inputSchema: [
                     "type": "object",
                     "properties": [
@@ -73,13 +80,16 @@ package enum DrakkarMCPTools {
             ),
             MCPTool(
                 name: workspaceInfo,
-                description: "Information about the current workspace: name, branch, base branch, linked "
-                    + "repositories and synced files Drakkar could not read, with why; side \"snapshot\" is "
-                    + "Drakkar's own copy, not for the agent to fix.",
+                description: "Information about the current workspace: name, branch, base branch and synced "
+                    + "files Drakkar could not read, with why; side \"snapshot\" is "
+                    + "Drakkar's own copy, not for the agent to fix. In a project of several repositories: the "
+                    + "projects you may change here, each with its path, base and branch (projects), and the others, "
+                    + "which you read in place, read-only, at their original paths (read_only).",
                 inputSchema: emptySchema
             ),
             mergeDefinition,
             deleteDefinition,
+            addProjectDefinition,
         ]
     }
 
@@ -87,13 +97,16 @@ package enum DrakkarMCPTools {
     private static let mergeDefinition = MCPTool(
         name: mergeWorkspace,
         description: "Merge a Drakkar workspace's branch into the branch it merges into (its parent "
-            + "workspace's, else the main checkout's), as Merge in Drakkar's Review does: a merge commit, "
-            + "checked for conflicts first, carrying the workspace's synced files (CLAUDE.md, .claude). Use "
+            + "workspace's, else the branch it was made from), as Merge in Drakkar's Review does: a merge commit, "
+            + "checked for conflicts first, carrying the workspace's synced files (CLAUDE.md, .claude); a branch "
+            + "checked out in another workspace or folder is not merged into. Use "
             + "ONLY when the user asks you to merge; never on your own initiative. An agent in a workspace may "
             + "merge only its own workspace and its child workspaces; the agent in the main checkout may merge any "
             + "workspace of the project. A workspace with uncommitted changes or a working agent is not merged. On "
             + "conflicts nothing is merged and the answer says how to resolve them; call it again once they are "
-            + "resolved.",
+            + "resolved. In a project of several repositories it merges each project of the workspace that has "
+            + "commits into the branch that project was made from: all are checked for conflicts first, then all are "
+            + "merged or none, and the answer goes project by project.",
         inputSchema: [
             "type": "object",
             "properties": [
@@ -132,7 +145,9 @@ package enum DrakkarMCPTools {
             + "to Drakkar's trash, which the user can undo. Use ONLY when the user asks you to delete it; never on "
             + "your own initiative. An agent in a workspace may delete only its own workspace and its child "
             + "workspaces; the agent in the main checkout may delete any workspace of the project. Anything that "
-            + "would be lost or still runs there keeps it, and the answer says why.",
+            + "would be lost or still runs there keeps it, and the answer says why. In a project of several "
+            + "repositories it deletes the worktrees and branches of all the workspace's projects together, and the "
+            + "answer goes project by project.",
         inputSchema: [
             "type": "object",
             "properties": [
@@ -144,6 +159,34 @@ package enum DrakkarMCPTools {
                     ),
                 ]
             ],
+            "additionalProperties": false,
+        ]
+    )
+
+    /// `add_workspace_project`: what Add project in the workspace row's menu does, for an agent whose task
+    /// needs a project its workspace lacks.
+    private static let addProjectDefinition = MCPTool(
+        name: addWorkspaceProject,
+        description: "Add a project to a Drakkar workspace in a project of several repositories: a worktree of it "
+            + "on the workspace's branch, started from the branch of the project's main folder, with the project's "
+            + "setup. The projects a workspace lacks are read-only for you; add one when your task needs to change "
+            + "it. An agent in a workspace may add to its own workspace and its child workspaces; the agent in the "
+            + "main checkout to any workspace of the project.",
+        inputSchema: [
+            "type": "object",
+            "properties": [
+                "project": [
+                    "type": "string",
+                    "description": "Project name as workspace_info gives it, e.g. api.",
+                ],
+                "workspace": [
+                    "type": "string",
+                    "description": .string(
+                        "Workspace name as list_workspaces gives it, e.g. login-form; omit for your own workspace."
+                    ),
+                ],
+            ],
+            "required": ["project"],
             "additionalProperties": false,
         ]
     )
@@ -183,25 +226,23 @@ package enum DrakkarMCPTools {
                     "description": .string(
                         "Where to start: omit, or \"\(WorkspaceTaskArguments.parentKeyword)\", for the current "
                             + "workspace's branch; \"\(WorkspaceTaskArguments.mainKeyword)\" for the branch of the "
-                            + "project's main folder, each repository's own in a linked workspace. Anything else is a "
+                            + "project's main folder. Anything else is a "
                             + "branch or commit, e.g. origin/main; the main folder's branch by name, or main when no "
-                            + "branch main exists, means \(WorkspaceTaskArguments.mainKeyword)."
+                            + "branch main exists, means \(WorkspaceTaskArguments.mainKeyword). In a project of "
+                            + "several repositories it holds for each project the task names: "
+                            + "\(WorkspaceTaskArguments.parentKeyword) is the project's branch in the current "
+                            + "workspace, which first gets a project it lacks; \(WorkspaceTaskArguments.mainKeyword) "
+                            + "the branch of the project's main folder; a branch or commit must exist in every one."
                     ),
                 ],
-                "also_in": [
-                    "type": "string",
-                    "description": .string(
-                        "Name of another project open in Drakkar to create the same branch in, for a "
-                            + "task that spans both repositories (e.g. backend and frontend). Only projects "
-                            + "listed by workspace_info."
-                    ),
-                ],
-                "repos": [
+                "projects": [
                     "type": "array",
+                    "minItems": 1,
                     "items": ["type": "string"],
                     "description": .string(
-                        "Repositories this task changes. For a linked workspace list only the ones the task "
-                            + "needs; omit to use all linked repositories."
+                        "Required in a project of several repositories, and only there: the projects this task "
+                            + "changes, by name as workspace_info gives them, e.g. [\"api\", \"web\"]. The workspace "
+                            + "gets a worktree of each; the agent there reads the other projects in place, read-only."
                     ),
                 ],
             ],

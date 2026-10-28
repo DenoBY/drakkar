@@ -2,7 +2,7 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// Sizes of the card of a workspace that could not be created, plain or linked.
+/// Sizes of the card of a workspace that could not be created.
 private enum ErrorCardMetrics {
     /// Left padding and the dot's column, as in a workspace row.
     static let padding = Scale.length(10)
@@ -20,7 +20,7 @@ private enum ErrorCardMetrics {
     static let boxInsetY = Scale.length(6)
     static let boxRight = Scale.length(4)
     static let buttonHeight = Scale.length(26)
-    /// Buttons that do not fit side by side go under each other, as the linked card's do.
+    /// Buttons that do not fit side by side go under each other.
     static let buttonGap = Scale.length(6)
     /// Font size of the card's primary button.
     static let buttonFont = Scale.font(12)
@@ -30,11 +30,9 @@ private enum ErrorCardMetrics {
 enum WorkspaceErrorAction {
     /// `Use ws-5`: the same request with the suggested name.
     case useSuggested
-    case showFolder
-    /// `Try again…`: New workspace opens again with the same fields.
+    /// `Try again`: the same request with the same name, for a refusal the name did not cause.
     case tryAgain
-    /// `Create in backend only`: the same request without Also in.
-    case createHereOnly
+    case showFolder
     /// `Delete it…`: the Delete dialog of a worktree the rollback could not remove.
     case deleteLeftBehind
     /// × and `Keep it`.
@@ -43,14 +41,11 @@ enum WorkspaceErrorAction {
 
 /// The card that replaces a workspace that could not be created.
 ///
-/// A linked workspace that was rolled back names the other project with a `⇄` chip and offers Try
-/// again… and Create in <project> only; one whose rollback left a worktree behind has a red border and
-/// offers Delete it… and Keep it.
+/// One whose rollback left a worktree behind has a red border and offers Delete it… and Keep it.
 package final class WorkspaceErrorCard: Surface {
     var onAction: ((WorkspaceErrorAction) -> Void)?
     private let dot = StatusDotView(.error, diameter: Metrics.dotLarge)
     private let title: TextLabel
-    private let linkChip: LinkChip?
     private let explanation: TextLabel
     private let message: Surface?
     private let messageLabel: TextLabel?
@@ -58,21 +53,14 @@ package final class WorkspaceErrorCard: Surface {
     private let buttons: [ChromeButton]
     private let actions: [WorkspaceErrorAction]
 
-    /// Creates the card of `error`, made in the project named `projectName`.
-    init(_ error: WorkspaceCreationError, projectName: String) {
-        let other = error.request.alsoIn.first.map { $0.projectRoot.standardizedFileURL.lastPathComponent }
+    /// Creates the card of `error`.
+    init(_ error: WorkspaceCreationError) {
         let leftBehind = !error.leftBehind.isEmpty
-        let listedName = error.request.branchName.map { BranchName.slug(from: $0) }.flatMap { $0.isEmpty ? nil : $0 }
         title = TextLabel(
-            other == nil ? "\(error.name) not created" : listedName ?? error.name,
+            "\(error.shownName) not created",
             style: DesignTokens.Text.bodyStrong,
             color: Theme.Color.textPrimary
         )
-        linkChip = other.map { name in
-            let chip = LinkChip()
-            chip.show(project: name, pressable: false)
-            return chip
-        }
         explanation = TextLabel(error.explanation, style: DesignTokens.Text.caption, color: Theme.Color.textBody)
             .wraps()
         if let gitMessage = error.gitMessage, !leftBehind {
@@ -90,7 +78,7 @@ package final class WorkspaceErrorCard: Surface {
             message = nil
             messageLabel = nil
         }
-        let made = Self.buttons(for: error, other: other, projectName: projectName)
+        let made = Self.buttons(for: error)
         buttons = made.map(\.0)
         actions = made.map(\.1)
         super.init(
@@ -102,7 +90,6 @@ package final class WorkspaceErrorCard: Surface {
         close.toolTip = "Dismiss"
         close.onPress = { [weak self] in self?.onAction?(.dismiss) }
         [dot, title, explanation, close].forEach(addSubview)
-        if let linkChip { addSubview(linkChip) }
         if let message { addSubview(message) }
         for (button, action) in zip(buttons, actions) {
             button.onPress = { [weak self] in self?.onAction?(action) }
@@ -115,11 +102,7 @@ package final class WorkspaceErrorCard: Surface {
         fatalError("init(coder:) is not supported")
     }
 
-    private static func buttons(
-        for error: WorkspaceCreationError,
-        other: String?,
-        projectName: String
-    ) -> [(ChromeButton, WorkspaceErrorAction)] {
+    private static func buttons(for error: WorkspaceCreationError) -> [(ChromeButton, WorkspaceErrorAction)] {
         func button(
             _ title: String,
             _ style: ChromeButton.Style,
@@ -137,16 +120,10 @@ package final class WorkspaceErrorCard: Surface {
                 button("Keep it", .plain, .dismiss),
             ]
         }
-        if other != nil {
-            return [
-                button("Try again…", .primary, .tryAgain),
-                button("Create in \(projectName) only", .secondary, .createHereOnly),
-            ]
-        }
-        return [
-            button("Use \(error.suggestedName)", .primary, .useSuggested),
-            button("Show folder", .secondary, .showFolder),
-        ]
+        let again =
+            error.cause == .name
+            ? button("Use \(error.suggestedName)", .primary, .useSuggested) : button("Try again", .primary, .tryAgain)
+        return [again, button("Show folder", .secondary, .showFolder)]
     }
 
     private var textX: CGFloat { ErrorCardMetrics.padding + Metrics.dotLarge + ErrorCardMetrics.dotGap }
@@ -193,19 +170,7 @@ package final class WorkspaceErrorCard: Surface {
         dot.frame = NSRect(x: Dims.padding, y: Dims.top + Dims.dotTop, width: dotSize, height: dotSize)
         close.frame = NSRect(x: width - Dims.right - Dims.close, y: Dims.top, width: Dims.close, height: Dims.close)
         let textWidth = textWidth(width)
-        var titleWidth = textWidth
-        if let linkChip {
-            typealias Chip = LinkChipMetrics
-            let chipWidth = linkChip.fittingWidth
-            titleWidth = min(title.fittingWidth, max(0, textWidth - Chip.nameGap - chipWidth))
-            linkChip.frame = NSRect(
-                x: textX + titleWidth + Chip.nameGap,
-                y: Dims.top + (Dims.titleHeight - Chip.height) / 2,
-                width: min(chipWidth, max(0, textWidth - titleWidth - Chip.nameGap)),
-                height: Chip.height
-            )
-        }
-        title.frame = NSRect(x: textX, y: Dims.top, width: titleWidth, height: Dims.titleHeight)
+        title.frame = NSRect(x: textX, y: Dims.top, width: textWidth, height: Dims.titleHeight)
         let explanationHeight = explanation.fittingHeight(width: textWidth)
         let explanationTop = Dims.top + Dims.titleHeight
         explanation.frame = NSRect(x: textX, y: explanationTop, width: textWidth, height: explanationHeight)

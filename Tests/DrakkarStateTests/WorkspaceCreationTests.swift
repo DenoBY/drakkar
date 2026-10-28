@@ -77,6 +77,42 @@ struct WorkspaceCreationTests {
         #expect(harness.worktrees.createdOptions.withLock { $0.first?.branch } == "login-2")
     }
 
+    @Test("A refusal the name did not cause offers the same name again, and Try again keeps it")
+    func retrySameName() async throws {
+        let harness = Harness()
+        let project = await harness.open()
+        harness.worktrees.nextError.withLock {
+            $0 = .git(.commandFailed(command: "worktree add", status: 1, message: "post-checkout: refused"))
+        }
+        await project.newWorkspace(NewWorkspaceRequest(branchName: "login"))
+        let error = try #require(project.workspaceError)
+        #expect(error.cause == .other)
+        #expect(error.explanation == "Git refused to create it. Nothing was created.")
+        await project.retryWorkspace()
+        #expect(project.workspaceError == nil)
+        #expect(harness.worktrees.createdOptions.withLock { $0.first?.branch } == "login")
+    }
+
+    @Test("Only a refused name or branch offers the next name")
+    func refusalCauses() {
+        let request = NewWorkspaceRequest(branchName: "login")
+        func cause(_ error: any Error) -> WorkspaceRefusalCause {
+            ProjectStore.creationError(error, name: "ws-1", agent: .claude, request: request).cause
+        }
+        func git(_ message: String) -> WorktreeError {
+            .git(.commandFailed(command: "worktree add", status: 128, message: message))
+        }
+        #expect(cause(WorktreeError.nameTaken("login")) == .name)
+        #expect(cause(WorktreeError.branchTaken("feature/login")) == .name)
+        #expect(cause(WorktreeError.invalidBranch("feature/lo..gin")) == .name)
+        #expect(cause(git("fatal: 'main' is already checked out at '/tmp/x'")) == .name)
+        #expect(cause(git("fatal: 'feature/login' is already used by worktree at '/tmp/x'")) == .name)
+        #expect(cause(git("fatal: a branch named 'feature/login' already exists")) == .name)
+        #expect(cause(WorktreeError.fileOperationFailed(path: "/tmp/x", reason: "No space left on device")) == .other)
+        #expect(cause(git("error: post-checkout hook exited with status 1")) == .other)
+        #expect(cause(WorktreeError.needsWorkspaceRoot) == .other)
+    }
+
     @Test("⌘N hands the project's own preferences on: no copy list means the defaults, not nothing")
     func quickWorkspaceCopies() async {
         let harness = Harness()

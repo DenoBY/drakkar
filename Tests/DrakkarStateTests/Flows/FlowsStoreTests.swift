@@ -478,7 +478,7 @@ struct FlowsStoreTests {
         #expect(try await flows.createFlow(named: "Fresh") == "fresh")
     }
 
-    @Test("claude starts with the project's plugin folder; a change of flow relinks it")
+    @Test("claude starts with the project's plugin folder; a change of flow links it anew")
     func pluginFolder() async throws {
         let plugins = FakeFlowPlugins()
         let harness = Harness(flowStore: FakeFlowStore(Self.flows), flowPlugins: plugins)
@@ -541,27 +541,11 @@ struct FlowsStoreTests {
         #expect(project.newTab(.shell).orderedPanes.first?.command?.environment["DRAKKAR_FLOW_PLUGINS"] == "")
     }
 
-    @Test("A session gets its flow's Always rules after the linked workspace's note; a subagent only the note")
+    @Test("A session gets its flow's Always rules, a workspace's as main's; a subagent none")
     func sessionContext() async throws {
         let harness = Harness(repository: FakeRepository(workspaces: ["ws-3"]), flowStore: FakeFlowStore(Self.flows))
         let project = await harness.open()
-        let front = URL(filePath: "/projects/frontend/", directoryHint: .isDirectory)
-        harness.store.links = [
-            WorkspaceLink(
-                name: "ws-3",
-                branch: "feature/auth",
-                primary: harness.root,
-                members: [
-                    WorkspaceLink.Member(projectRoot: harness.root, worktree: project.workspaces[0].path, base: "main"),
-                    WorkspaceLink.Member(
-                        projectRoot: front,
-                        worktree: URL(filePath: "/links/ws-3/frontend/", directoryHint: .isDirectory),
-                        base: "develop"
-                    ),
-                ]
-            )
-        ]
-        let linked = try #require(
+        let workspace = try #require(
             project.addTab(in: project.workspaces[0].path, kind: .shell, start: nil).orderedPanes.first
         )
         let main = try #require(project.newTab(.shell).orderedPanes.first)
@@ -576,12 +560,8 @@ struct FlowsStoreTests {
 
         #expect(await harness.store.sessionStartContext(forAgent: main.agentID, event: .sessionStart) == rules)
         #expect(await harness.store.sessionStartContext(forAgent: main.agentID, event: .subagentStart) == nil)
-        let session = await harness.store.sessionStartContext(forAgent: linked.agentID, event: .sessionStart)
-        #expect(session?.hasPrefix("This is a linked workspace ws-3.") == true)
-        #expect(session?.hasSuffix("\n\n" + rules) == true)
-        let subagent = await harness.store.sessionStartContext(forAgent: linked.agentID, event: .subagentStart)
-        #expect(subagent?.hasPrefix("This is a linked workspace ws-3.") == true)
-        #expect(subagent?.contains("Tests first") == false)
+        #expect(await harness.store.sessionStartContext(forAgent: workspace.agentID, event: .sessionStart) == rules)
+        #expect(await harness.store.sessionStartContext(forAgent: workspace.agentID, event: .subagentStart) == nil)
 
         // A flow without Always rules still tells the session where its flow lives.
         harness.store.flows.setFlow("work", forProject: harness.root)

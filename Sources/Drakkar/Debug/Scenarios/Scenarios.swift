@@ -43,7 +43,6 @@ enum Scenarios {
         ("merge-many", MergeManyScenario.scenario),
         ("merge-tool-conflict", MergeToolConflictScenario.scenario),
         ("quit-busy", QuitBusyScenario.scenario),
-        ("linked-finish", LinkedFinishScenario.scenario),
         ("teardown-at-purge", TeardownAtPurgeScenario.scenario),
         ("setup-skip", SetupSkipScenario.scenario),
         ("setup-stop", SetupStopScenario.scenario),
@@ -53,6 +52,10 @@ enum Scenarios {
         ("merge-safety", MergeSafetyScenario.scenario),
         ("resolve-myself", ResolveMyselfScenario.scenario),
         ("terminal-find", TerminalFindScenario.scenario),
+        ("multi-repo", MultiRepoScenario.scenario),
+        ("multi-repo-mcp", MultiRepoMCPScenario.scenario),
+        ("multi-repo-git", MultiRepoGitScenario.scenario),
+        ("multi-repo-workspace", MultiRepoWorkspaceScenario.scenario),
     ])
 
     /// Code every scenario goes through: a change here runs them all on `--changed`.
@@ -67,6 +70,7 @@ enum Scenarios {
         "Sources/Drakkar/AppDelegate.swift",
         "Sources/Drakkar/LaunchEnvironment.swift",
         "Sources/Drakkar/MainMenu.swift",
+        "Sources/Drakkar/Debug/Harnesses.swift",
         "Sources/Drakkar/Debug/Scenarios/AccessibilityProbes.swift",
         "Sources/Drakkar/Debug/Scenarios/FilesProbes.swift",
         "Sources/Drakkar/Debug/Scenarios/GitProbes.swift",
@@ -251,6 +255,8 @@ enum FakeClaude {
     static let woken = "Woken: "
     /// What `stop` prints when that hook exits otherwise.
     static let notWoken = "Not woken."
+    /// What `start` prints before the context Drakkar's `SessionStart` hook adds (`none` without one).
+    static let context = "Context: "
     /// What `bg <command>` prints before the pids of what it left running.
     static let leftRunning = "Left running: "
 }

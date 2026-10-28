@@ -282,7 +282,11 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     }
 
     private func showNewWorkspaceDialog(for project: ProjectStore, filledWith request: NewWorkspaceRequest? = nil) {
-        guard project.repository.isGit else { return }
+        if project.repository.isMultiRepo {
+            showNewGroupWorkspaceDialog(for: project, filledWith: request)
+            return
+        }
+        guard case .git = project.repository else { return }
         if case .git(hasCommits: false) = project.repository {
             Task { await project.newWorkspace(agent: .claude) }
             return
@@ -302,6 +306,26 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
                 guard let project else { return }
                 SetupAssistant.ask(in: project)
             }
+            dialog.show(in: window)
+        }
+    }
+
+    /// The New workspace form of a folder of several repositories: its projects to check, each with a base.
+    private func showNewGroupWorkspaceDialog(for project: ProjectStore, filledWith request: NewWorkspaceRequest?) {
+        Task { [weak self] in
+            guard var form = await project.groupWorkspaceForm() else { return }
+            if let request { form.fill(from: request) }
+            let name = await project.suggestedGroupWorkspaceName(
+                for: NewWorkspaceRequest(projects: form.requestProjects)
+            )
+            // Re-check after await: the project may have closed or another one been selected meanwhile.
+            guard let self, let window = self.window, self.model.selectedProject === project else { return }
+            let dialog = NewGroupWorkspaceDialog(project: project, form: form, suggestedName: name, filledWith: request)
+            dialog.onOpenWorkspaceSettings = { [weak self, weak project] in
+                guard let self, let project else { return }
+                self.showWorkspaceSettings(for: project)
+            }
+            dialog.onEditBranchTypes = { [weak self] in self?.hooks.openSettings?("git") }
             dialog.show(in: window)
         }
     }
@@ -391,9 +415,14 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         project?.newTab(.claude)
     }
 
-    /// Creates a workspace with claude (⌘N).
+    /// Creates a workspace with claude (⌘N); in a folder of several repositories, opens the form to check
+    /// its projects.
     @objc package func newWorkspace(_ sender: Any?) {
         guard let project else { return }
+        guard !project.repository.isMultiRepo else {
+            showNewWorkspaceDialog(for: project)
+            return
+        }
         Task { await project.newWorkspace(agent: .claude) }
     }
 
@@ -444,7 +473,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     ///
     /// In the Review mode it changes nothing: the review stays on its copy, file and line.
     @objc package func showReview(_ sender: Any?) {
-        guard let project, project.repository.isGit, project.mode != .review else { return }
+        guard let project, project.repository.hasRepositories, project.mode != .review else { return }
         hooks.review?(project, hooks.currentCopy(of: project))
     }
 
@@ -537,28 +566,41 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         selectTab(by: -1)
     }
 
-    /// Opens Commit for the copy of the current context (⌘K).
+    /// Opens Commit for the copy of the current context (⌘K); in a folder of several repositories, one commit
+    /// across its projects.
     @objc package func commitChanges(_ sender: Any?) {
-        guard let project, project.repository.isGit else { return }
+        guard let project, project.repository.hasRepositories else { return }
         commit(project, allFiles: false)
     }
 
-    /// Opens Push (⇧⌘K).
+    /// Opens Push (⇧⌘K); in a folder of several repositories, Push of each project in turn.
     @objc package func pushBranch(_ sender: Any?) {
-        guard let project, project.repository.isGit else { return }
-        hooks.push?(project)
+        guard let project else { return }
+        if project.repository.isMultiRepo {
+            hooks.pushAllProjects?(project)
+        } else if project.repository.isGit {
+            hooks.push?(project)
+        }
     }
 
-    /// Runs Update project (⌥⌘T).
+    /// Runs Update project (⌥⌘T); in a folder of several repositories, Update all projects.
     @objc package func updateProject(_ sender: Any?) {
-        guard let project, project.repository.isGit else { return }
-        hooks.updateProject?(project)
+        guard let project else { return }
+        if project.repository.isMultiRepo {
+            hooks.updateAllProjects?(project)
+        } else if project.repository.isGit {
+            hooks.updateProject?(project)
+        }
     }
 
-    /// Opens New branch (⌥⌘N).
+    /// Opens New branch (⌥⌘N); in a folder of several repositories, New branch in all projects.
     @objc package func newBranch(_ sender: Any?) {
-        guard let project, project.repository.isGit else { return }
-        hooks.newBranch?(project)
+        guard let project else { return }
+        if project.repository.isMultiRepo {
+            hooks.newBranchInAllProjects?(project)
+        } else if project.repository.isGit {
+            hooks.newBranch?(project)
+        }
     }
 
     /// Opens a file by name (⌘P).
@@ -583,13 +625,8 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
 
     package func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         guard let project else { return false }
-        let git = project.repository.isGit
+        if let enabled = gitAction(menuItem.action, isEnabledIn: project.repository) { return enabled }
         switch menuItem.action {
-        case #selector(newWorkspace(_:)), #selector(newWorkspaceWithOptions(_:)), #selector(toggleGitLog(_:)),
-            #selector(showReview(_:)), #selector(commitChanges(_:)),
-            #selector(pushBranch(_:)),
-            #selector(updateProject(_:)), #selector(newBranch(_:)):
-            return git
         case #selector(closePane(_:)):
             // Files closes its own tabs with ⌘W; a hidden terminal pane must not close instead.
             return project.mode == .workspaces
@@ -610,6 +647,19 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
             return true
         default:
             return true
+        }
+    }
+
+    /// Whether a git item of the menu is on for a project in `repository`; `nil` for other items.
+    private func gitAction(_ action: Selector?, isEnabledIn repository: RepositoryState) -> Bool? {
+        switch action {
+        case #selector(newWorkspace(_:)), #selector(newWorkspaceWithOptions(_:)),
+            #selector(toggleGitLog(_:)), #selector(showReview(_:)), #selector(commitChanges(_:)),
+            #selector(pushBranch(_:)), #selector(updateProject(_:)), #selector(newBranch(_:)):
+            // A folder of several runs them in each of its repositories.
+            return repository.hasRepositories
+        default:
+            return nil
         }
     }
 }

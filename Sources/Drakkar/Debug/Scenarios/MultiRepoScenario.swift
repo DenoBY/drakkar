@@ -1,0 +1,675 @@
+import AppKit
+import DrakkarCore
+import DrakkarState
+import DrakkarUI
+import Foundation
+
+/// A folder without git that holds three repositories opens as one project of several: its YOUR FOLDER row
+/// counts them; New workspace checks two, whose worktrees and links to the root's files make the workspace's
+/// folder; its claude edits a checked project and is refused the one left out until Add project › brings it
+/// in; Review heads CHANGED FILES with each changed project, Commit… commits in each, Merge 2 projects… merges
+/// all or none, and the Git log reads every project with its Project filter.
+enum MultiRepoScenario {
+    static let rootName = "ivroshe"
+    static let projects = ["api", "web", "infra"]
+    static let rootFiles = ["Makefile", "docker-compose.yml"]
+    static let name = "payments"
+    static let message = "Take payments"
+    /// What the workspace's claude writes in each project's README.md.
+    static let edits = [("api", "# api\npayments\n"), ("web", "# web\ncheckout\n")]
+
+    static let scenario = Scenario(
+        block: .workspaces,
+        covers: ScenarioPaths(
+            "Sources/DrakkarServices/Files/NestedRepositories.swift",
+            "Sources/DrakkarServices/Worktree/GroupWorktrees.swift",
+            "Sources/DrakkarServices/Worktree/GitWorktreeManager+Groups.swift",
+            "Sources/DrakkarServices/Worktree/GitWorktreeManager+Rollback.swift",
+            "Sources/DrakkarCore/Worktrees/WorkspaceGroup.swift",
+            "Sources/DrakkarCore/Worktrees/AgentEditScope.swift",
+            "Sources/DrakkarServices/Claude/EditGuard.swift",
+            "Sources/DrakkarState/AppStore+Groups.swift",
+            "Sources/DrakkarState/Agents/AppStore+EditScope.swift",
+            "Sources/DrakkarState/Project/ProjectStore+Members.swift",
+            "Sources/DrakkarState/Project/ProjectStore+Groups.swift",
+            "Sources/DrakkarState/Project/ProjectStore+GroupRows.swift",
+            "Sources/DrakkarState/Project/ProjectStore+CopyProjects.swift",
+            "Sources/DrakkarState/Project/GroupWorkspaceForm.swift",
+            "Sources/DrakkarUI/Dialogs/NewGroupWorkspaceDialog.swift",
+            "Sources/DrakkarUI/Components/PopupMenu.swift",
+            "Sources/DrakkarUI/Components/SubmenuPanel.swift",
+            "Sources/DrakkarUI/Components/NoticeView.swift",
+            "Sources/DrakkarState/Review/ReviewStore.swift",
+            "Sources/DrakkarState/Review/ReviewStore+Projects.swift",
+            "Sources/DrakkarState/Review/ReviewTypes.swift",
+            "Sources/DrakkarUI/Review/ChangedFilesTree.swift",
+            "Sources/DrakkarUI/Review/ReviewView.swift",
+            "Sources/DrakkarUI/Review/ConflictDialog.swift",
+            "Sources/DrakkarUI/Review/GroupFinishDialogs.swift",
+            "Sources/DrakkarUI/Review/ReviewCoordinator.swift",
+            "Sources/DrakkarState/Review/ReviewStore+GroupMerge.swift",
+            "Sources/DrakkarState/Review/GroupFinishTypes.swift",
+            "Sources/DrakkarServices/Git/CLIGitClient+Merge.swift",
+            "Sources/DrakkarUI/Review/CheckTree.swift",
+            "Sources/DrakkarUI/Git/CommitDialog.swift",
+            "Sources/DrakkarUI/Git/GitFeature.swift",
+            "Sources/DrakkarState/Git/CommitStore.swift",
+            "Sources/DrakkarState/Git/GitLogStore.swift",
+            "Sources/DrakkarState/Git/GitLogStore+Projects.swift",
+            "Sources/DrakkarUI/Git/GitLogPanel.swift",
+            "Sources/DrakkarUI/Git/GitLogFilters.swift",
+            "Sources/DrakkarUI/Git/GitLogTable.swift",
+            "Scripts/fake-claude.sh",
+        ).adding(Scenarios.tabs, Scenarios.newWorkspace),
+        summary:
+            "A folder without git holding api, web and infra: YOUR FOLDER reads 3 projects; ⌘N checks api and web, "
+            + "Create workspace makes a folder of their worktrees and links to the root's files with claude in it; "
+            + "claude may write in api, is refused infra and a root file, Add project › infra lets it write there; "
+            + "Review heads CHANGED FILES with api and web, not infra; Commit… commits in api and web with one "
+            + "message; Merge 2 projects… stops on a conflict in web with nothing merged and the footer naming web, then "
+            + "merges api and web each into its main; the Git log reads every project, its Project filter keeps infra's"
+    ) { s in
+        let root = try await s.prepare("Make \(rootName) without git, holding \(projects.joined(separator: ", "))") {
+            try await makeRoot(s: s)
+        }
+
+        var opened: NSWindow?
+        try await s.step("Open \(rootName) as Finder hands a folder over") {
+            s.user.openFromFinder(root)
+        } expect: {
+            let project = try s.ui.project(at: root)
+            try s.check(
+                project.repository.isMultiRepo,
+                "\(rootName) read as several repositories",
+                got: "\(project.repository)"
+            )
+            try ScenarioCheckFailure.requireEqual(
+                project.repository.projects.map(\.name).sorted(),
+                projects.sorted(),
+                "the projects of \(rootName)"
+            )
+            let texts = try s.ui.mainRowTexts(in: s.ui.projectWindow(of: root))
+            try s.check(
+                texts.first == rootName && texts.contains("3 projects"),
+                "the YOUR FOLDER row “\(rootName) · 3 projects”",
+                got: texts.joined(separator: " | ")
+            )
+            opened = try s.ui.projectWindow(of: root)
+        }
+        let window = try s.found(opened, "the window of \(rootName)")
+        let project = try s.ui.project(at: root)
+        await s.shot("sidebar", of: window)
+
+        let workspace = try await newWorkspace(project: project, window: window, s: s)
+        let pane = try s.runningClaude(in: project)
+        try await editScope(root: root, project: project, workspace: workspace, window: window, s: s)
+        try await addProject(project: project, workspace: workspace, pane: pane, window: window, s: s)
+        try await review(project: project, workspace: workspace, window: window, s: s)
+        try await commit(project: project, workspace: workspace, window: window, s: s)
+
+        try await mergeConflict(root: root, workspace: workspace, window: window, s: s)
+        try await merge(root: root, project: project, workspace: workspace, window: window, s: s)
+        try await gitLog(project: project, window: window, s: s)
+    }
+
+    /// `repos/ivroshe`: no git of its own, the repositories api, web and infra with a commit each, and files of
+    /// the root's own; the path as git prints it.
+    private static func makeRoot(s: ScenarioContext) async throws -> URL {
+        var made: [URL] = []
+        for name in projects {
+            made.append(try await s.disk.makeGitRepository("\(rootName)/\(name)"))
+        }
+        let root = try s.found(made.first?.deletingLastPathComponent(), "the folder of the repositories")
+        for file in rootFiles {
+            try Data("# \(file)\n".utf8).write(to: root.appending(path: file))
+        }
+        return root
+    }
+
+    /// ⌘N opens the form; api and web are checked and the branch named; Create workspace makes the folder.
+    private static func newWorkspace(
+        project: ProjectStore,
+        window: NSWindow,
+        s: ScenarioContext
+    ) async throws -> WorkspaceModel {
+        let title = "New workspace"
+        try await s.step("Press ⌘N (New workspace): the form opens with no project checked") {
+            try s.user.press("n", .command, in: window)
+        } expect: {
+            let dialog = try s.ui.requireDialog(title, in: window)
+            for name in projects {
+                let row = try projectRow(name, in: dialog, s: s)
+                try s.check(row.accessibilityValue() as? Bool == false, "\(name) not checked", got: "checked")
+            }
+            let create = try s.ui.button("Create workspace", in: window, inside: dialog)
+            try s.check(!create.isEnabled, "Create workspace off with nothing checked", got: "on")
+        }
+
+        for name in ["api", "web"] {
+            try await s.step("Check \(name)") {
+                let dialog = try s.ui.requireDialog(title, in: window)
+                try s.user.press(try projectRow(name, in: dialog, s: s))
+            } expect: {
+                let dialog = try s.ui.requireDialog(title, in: window)
+                let row = try projectRow(name, in: dialog, s: s)
+                try s.check(row.accessibilityValue() as? Bool == true, "\(name) checked", got: "not checked")
+                _ = try s.ui.button("Create workspace", in: window, inside: dialog)
+            }
+        }
+
+        try await s.step("Type \(name) as the branch name") {
+            let dialog = try s.ui.requireDialog(title, in: window)
+            let field = try s.found(
+                UIProbe.subtree(dialog).compactMap { $0 as? FieldBox }.first,
+                "the branch name field"
+            )
+            try s.user.focus(field.field)
+            s.user.type(name, in: window)
+        } expect: {
+            let dialog = try s.ui.requireDialog(title, in: window)
+            let create = try s.ui.button("Create workspace", in: window, inside: dialog)
+            try s.check(create.isEnabled, "Create workspace on", got: "off")
+            // The Folder preview: the checked projects' worktrees, the links, and infra read in place.
+            for line in ["api/", "web/"] + rootFiles {
+                _ = try s.ui.label(line, in: window, inside: dialog)
+            }
+            let texts = UIProbe.subtree(dialog).compactMap { ($0 as? NSTextField)?.stringValue }
+            try s.check(
+                texts.contains {
+                    $0.hasPrefix("Not in the folder — claude reads them in place, read-only") && $0.hasSuffix("infra")
+                },
+                "“Not in the folder — claude reads them in place, read-only: infra”",
+                got: texts.joined(separator: " | ")
+            )
+        }
+        await s.shot("new-workspace", of: window)
+
+        var made: WorkspaceModel?
+        try await s.step("Click Create workspace", within: .seconds(40)) {
+            let dialog = try s.ui.requireDialog(title, in: window)
+            try s.user.press(try s.ui.button("Create workspace", in: window, inside: dialog))
+        } expect: {
+            try s.check(s.ui.dialog(title, in: window) == nil, "the form closed", got: "still open")
+            let workspace = try s.found(
+                project.workspaces.first { $0.groupID != nil },
+                "a workspace of several repositories",
+                got: "workspaces: \(project.workspaces.map(\.name))"
+            )
+            try s.check(!project.isPreparing(workspace), "\(workspace.name) made", got: "still being made")
+            let group = try s.found(project.workspaceGroup(of: workspace), "its record")
+            try s.check(group.branch.hasSuffix(name), "the branch …\(name)", got: group.branch)
+            try ScenarioCheckFailure.requireEqual(
+                group.members.map { $0.project.lastPathComponent }.sorted(),
+                ["api", "web"],
+                "its projects"
+            )
+            try s.requireInsideRoot(group.folder, "the workspace's folder")
+            // In the folder: a worktree of each checked project on the branch, links to the root's files, no infra.
+            for member in group.members {
+                let listed = try await s.disk.worktrees(of: member.project)
+                try s.check(
+                    listed.contains { same($0.path, member.worktree) && $0.branch == group.branch },
+                    "git worktree list of \(member.project.lastPathComponent) to hold its worktree on \(group.branch)",
+                    got: listed.map { "\($0.path.path(percentEncoded: false)) \($0.branch ?? "")" }.joined(
+                        separator: ", "
+                    )
+                )
+                try s.check(
+                    same(member.worktree.deletingLastPathComponent(), group.folder),
+                    "\(member.project.lastPathComponent)'s worktree in the folder",
+                    got: member.worktree.path(percentEncoded: false)
+                )
+            }
+            for file in rootFiles {
+                let link = group.folder.appending(path: file).path(percentEncoded: false)
+                let target = try? FileManager.default.destinationOfSymbolicLink(atPath: link)
+                try s.check(
+                    target.map { URL(filePath: $0).lastPathComponent == file } == true,
+                    "\(file) in the folder a link to the root's",
+                    got: target ?? "no link"
+                )
+            }
+            try s.check(
+                !s.disk.exists(group.folder.appending(path: "infra")),
+                "no infra in the folder",
+                got: "infra there"
+            )
+            let row = try s.ui.workspaceRow(workspace.name, in: window)
+            let texts = UIProbe.subtree(row).compactMap { ($0 as? NSTextField) }
+                .filter { !$0.isHiddenOrHasHiddenAncestor }.map(\.stringValue)
+            try s.check(
+                texts.contains("api") && texts.contains("web"),
+                "the labels api and web on the row",
+                got: texts.joined(separator: " | ")
+            )
+            let projects = group.members.map { $0.project.lastPathComponent }.joined(separator: ", ")
+            _ = try s.ui.label("⎇ \(group.branch) · \(projects)", in: window)
+            let tab = try s.found(project.activeTab, "an active tab")
+            try s.check(project.workspace(of: tab) === workspace, "the workspace's tab in front", got: "another")
+            try s.check(same(tab.workspacePath, group.folder), "its tab in the folder", got: tab.workspacePath.path())
+            let pane = try s.runningClaude(in: project)
+            try s.requireTyping(into: pane, in: window)
+            made = workspace
+        }
+        await s.shot("created", of: window)
+        return try s.found(made, "the new workspace")
+    }
+
+    /// The workspace's claude may write in api; infra, left out, and a root file through its link are refused.
+    private static func editScope(
+        root: URL,
+        project: ProjectStore,
+        workspace: WorkspaceModel,
+        window: NSWindow,
+        s: ScenarioContext
+    ) async throws {
+        let group = try s.found(project.workspaceGroup(of: workspace), "the record of \(workspace.name)")
+        let pane = try s.runningClaude(in: project)
+        let inApi = group.folder.appending(path: "api/pay.txt").path(percentEncoded: false)
+        try await s.step("The workspace's claude writes api/pay.txt in its folder", within: .seconds(30)) {
+            s.user.type("edit Write \(inApi)\n", in: window)
+        } expect: {
+            let screen = try s.ui.screen(of: pane)
+            try s.check(screen.contains(FakeClaude.editAllowed), "the write allowed", got: s.tail(screen))
+        }
+        let inInfra = root.appending(path: "infra/alerts.txt").path(percentEncoded: false)
+        try await s.step("The workspace's claude writes infra/alerts.txt in \(rootName)", within: .seconds(30)) {
+            s.user.type("edit Write \(inInfra)\n", in: window)
+        } expect: {
+            // The reason is one long line, wrapped by the terminal.
+            let screen = try s.ui.screen(of: pane).replacingOccurrences(of: "\n", with: "")
+            try s.check(screen.contains(FakeClaude.editRefused), "the write refused", got: s.tail(screen))
+            try s.check(
+                screen.contains("is in project infra, which workspace \(workspace.name) does not have"),
+                "the reason names infra",
+                got: s.tail(screen)
+            )
+            try s.check(
+                screen.contains("add_workspace_project"),
+                "the reason names add_workspace_project",
+                got: s.tail(screen)
+            )
+        }
+        let link = group.folder.appending(path: "Makefile").path(percentEncoded: false)
+        try await s.step("The workspace's claude writes Makefile, the link to the root's", within: .seconds(30)) {
+            s.user.type("edit Write \(link)\n", in: window)
+        } expect: {
+            let screen = try s.ui.screen(of: pane).replacingOccurrences(of: "\n", with: "")
+            let refusals = screen.components(separatedBy: FakeClaude.editRefused).count - 1
+            try s.check(refusals == 2, "a second refusal", got: s.tail(screen))
+            try s.check(
+                screen.contains("is a file of the folder \(root.lastPathComponent) itself"),
+                "the reason says Makefile is the root's own file",
+                got: s.tail(screen)
+            )
+            try s.check(
+                screen.contains("changed in the main folder"),
+                "the reason names the main folder",
+                got: s.tail(screen)
+            )
+        }
+    }
+
+    /// Add project › infra in the row's menu: infra's worktree joins the folder, the notice says so, and claude
+    /// may write there now.
+    private static func addProject(
+        project: ProjectStore,
+        workspace: WorkspaceModel,
+        pane: PaneModel,
+        window: NSWindow,
+        s: ScenarioContext
+    ) async throws {
+        try await s.step("Right-click the \(workspace.name) row") {
+            try s.user.rightClick(try s.ui.workspaceRow(workspace.name, in: window))
+        } expect: {
+            _ = try s.ui.menuItem("Add project", in: window)
+        }
+        try await s.step("Click Add project") {
+            try s.user.press(try s.ui.menuItem("Add project", in: window))
+        } expect: {
+            let infra = try s.ui.menuItem("infra", in: window)
+            let texts = UIProbe.subtree(infra).compactMap { ($0 as? NSTextField)?.stringValue }
+            try s.check(texts.contains("from main"), "infra “from main”", got: texts.joined(separator: " | "))
+            try s.check((try? s.ui.menuItem("api", in: window)) == nil, "no api, which it holds", got: "api offered")
+        }
+        await s.shot("add-project", of: window)
+
+        var notice = false
+        try await s.step("Click infra", within: .seconds(30)) {
+            try s.user.press(try s.ui.menuItem("infra", in: window))
+        } expect: {
+            notice = notice || !s.ui.labels("Added infra to \(workspace.name)", in: window).isEmpty
+            let group = try s.found(project.workspaceGroup(of: workspace), "the record of \(workspace.name)")
+            let member = try s.found(
+                group.members.first { $0.project.lastPathComponent == "infra" },
+                "infra in \(workspace.name)",
+                got: group.members.map { $0.project.lastPathComponent }.joined(separator: ", ")
+            )
+            let listed = try await s.disk.worktrees(of: member.project)
+            try s.check(
+                listed.contains { same($0.path, member.worktree) && $0.branch == group.branch },
+                "infra's worktree on \(group.branch)",
+                got: listed.map { $0.path.path(percentEncoded: false) }.joined(separator: ", ")
+            )
+            let row = try s.ui.workspaceRow(workspace.name, in: window)
+            let texts = UIProbe.subtree(row).compactMap { $0 as? NSTextField }
+                .filter { !$0.isHiddenOrHasHiddenAncestor }.map(\.stringValue)
+            try s.check(texts.contains("+1"), "two labels and +1 on the row", got: texts.joined(separator: " | "))
+            try s.check(notice, "the notice “Added infra to \(workspace.name)”", got: "none seen")
+        }
+        await s.shot("project-added", of: window)
+
+        let group = try s.found(project.workspaceGroup(of: workspace), "the record of \(workspace.name)")
+        let inInfra = group.folder.appending(path: "infra/alerts.txt").path(percentEncoded: false)
+        try await s.step("The workspace's claude writes infra/alerts.txt in its folder", within: .seconds(30)) {
+            s.user.type("edit Write \(inInfra)\n", in: window)
+        } expect: {
+            let screen = try s.ui.screen(of: pane)
+            let allowed = screen.components(separatedBy: FakeClaude.editAllowed).count - 1
+            try s.check(allowed == 2, "a second write allowed", got: s.tail(screen))
+        }
+    }
+
+    /// claude changed api and web: Review of the workspace heads its files with those two projects, each
+    /// against its base; infra, unchanged, is not there.
+    private static func review(
+        project: ProjectStore,
+        workspace: WorkspaceModel,
+        window: NSWindow,
+        s: ScenarioContext
+    ) async throws {
+        let group = try s.found(project.workspaceGroup(of: workspace), "the record of \(workspace.name)")
+        try await s.prepare("claude edits api/README.md and web/README.md") {
+            for (project, text) in edits { try s.disk.write(text, to: "\(project)/README.md", in: group.folder) }
+        }
+        try await s.step("Right-click the \(workspace.name) row") {
+            try s.user.rightClick(try s.ui.workspaceRow(workspace.name, in: window))
+        } expect: {
+            _ = try s.ui.menuItem("Review", in: window)
+        }
+        try await s.step("Click Review", within: .seconds(30)) {
+            try s.user.press(try s.ui.menuItem("Review", in: window))
+        } expect: {
+            let rows = projectRows(in: window, s: s)
+            try ScenarioCheckFailure.requireEqual(
+                rows,
+                ["api vs main", "web vs main"],
+                "the projects in CHANGED FILES"
+            )
+            _ = try s.ui.changedFileRow("api/README.md", in: window)
+            _ = try s.ui.changedFileRow("web/README.md", in: window)
+            // Before any commit Merge counts the projects with changes: infra has none.
+            _ = try s.ui.button("Merge 2 projects…", in: window)
+        }
+        await s.shot("review", of: window)
+    }
+
+    /// ⌘K in Review: the files under their projects, one message, a commit in api and one in web.
+    private static func commit(
+        project: ProjectStore,
+        workspace: WorkspaceModel,
+        window: NSWindow,
+        s: ScenarioContext
+    ) async throws {
+        let group = try s.found(project.workspaceGroup(of: workspace), "the record of \(workspace.name)")
+        try await s.step("Press ⌘K (Commit…)") {
+            try s.user.press("k", .command, in: window)
+        } expect: {
+            let dialog = try s.ui.requireDialog("Commit to", in: window)
+            for name in ["api", "web"] {
+                _ = try s.ui.label(name, in: window, inside: dialog)
+            }
+            _ = try s.ui.button("Commit 2 files", in: window, inside: dialog)
+        }
+        try await s.step("Type the message “\(message)”") {
+            s.user.type(message, in: window)
+        } expect: {
+            let dialog = try s.ui.requireDialog("Commit to", in: window)
+            let commit = try s.ui.button("Commit 2 files", in: window, inside: dialog)
+            try s.check(commit.isEnabled, "Commit enabled", got: "disabled")
+        }
+        await s.shot("commit", of: window)
+
+        var notice = false
+        try await s.step("Click Commit 2 files", within: .seconds(30)) {
+            let dialog = try s.ui.requireDialog("Commit to", in: window)
+            try s.user.press(try s.ui.button("Commit 2 files", in: window, inside: dialog))
+        } expect: {
+            notice = notice || !s.ui.labels("Committed in 2 projects", in: window).isEmpty
+            try s.check(s.ui.dialog("Commit to", in: window) == nil, "Commit closed", got: "still open")
+            for name in ["api", "web"] {
+                let member = try s.found(group.members.first { $0.project.lastPathComponent == name }, name)
+                let subject = try await s.disk.git(["log", "-1", "--format=%s"], in: member.worktree)
+                try ScenarioCheckFailure.requireEqual(subject, message, "\(name)'s last commit")
+                let files = try await s.disk.git(["show", "--name-only", "--format=", "HEAD"], in: member.worktree)
+                try ScenarioCheckFailure.requireEqual(files, "README.md", "the files of \(name)'s commit")
+            }
+            let infra = try s.found(group.members.first { $0.project.lastPathComponent == "infra" }, "infra")
+            let subject = try await s.disk.git(["log", "-1", "--format=%s"], in: infra.worktree)
+            try ScenarioCheckFailure.requireEqual(subject, start("infra"), "infra's last commit")
+            try s.check(notice, "the notice “Committed in 2 projects”", got: "none seen")
+            // Review reads the commits: nothing uncommitted is left, Merge takes the two projects.
+            let merge = try s.ui.button("Merge 2 projects…", in: window)
+            try s.check(merge.isEnabled, "Merge 2 projects… enabled", got: "disabled")
+        }
+    }
+
+    /// web's main changed README.md too: Merge 2 projects… stops on the conflict in web before touching any
+    /// project, the dialog and the footer name web, the header reads merge stopped.
+    private static func mergeConflict(
+        root: URL,
+        workspace: WorkspaceModel,
+        window: NSWindow,
+        s: ScenarioContext
+    ) async throws {
+        let web = root.appending(path: "web", directoryHint: .isDirectory)
+        let api = root.appending(path: "api", directoryHint: .isDirectory)
+        let heads = try await s.prepare("web's main gets a README.md of its own") {
+            try await s.disk.commit("Describe web", writing: ["README.md": "# web\nthe shop\n"], in: web)
+            return (api: try await s.disk.hash(in: api), web: try await s.disk.hash(in: web))
+        }
+        let title = "Merge \(workspace.name)"
+        try await s.step("Click Merge 2 projects…") {
+            try s.user.press(try s.ui.button("Merge 2 projects…", in: window))
+        } expect: {
+            let dialog = try s.ui.requireDialog(title, in: window)
+            _ = try s.ui.label(
+                "All or nothing: a conflict in one project stops the merge and puts every project back as it was. "
+                    + "infra has no commits and is left out.",
+                in: window,
+                inside: dialog
+            )
+            for name in ["api", "web"] { _ = try s.ui.label(name, in: window, inside: dialog) }
+            _ = try s.ui.button("Merge 2 projects", in: window, inside: dialog)
+        }
+        await s.shot("merge", of: window)
+
+        try await s.step("Click Merge 2 projects: web conflicts", within: .seconds(30)) {
+            let dialog = try s.ui.requireDialog(title, in: window)
+            try s.user.press(try s.ui.button("Merge 2 projects", in: window, inside: dialog))
+        } expect: {
+            let dialog = try s.ui.requireDialog("Can’t merge cleanly", in: window)
+            let texts = UIProbe.subtree(dialog).compactMap { ($0 as? NSTextField)?.stringValue }
+            try s.check(
+                texts.contains { $0.contains("changed the same lines in web") && $0.contains("Nothing was merged") },
+                "the conflict named in web, nothing merged",
+                got: texts.joined(separator: " | ")
+            )
+            try ScenarioCheckFailure.requireEqual(try await s.disk.hash(in: api), heads.api, "api's main")
+            try ScenarioCheckFailure.requireEqual(try await s.disk.hash(in: web), heads.web, "web's main")
+            for repo in [api, web] {
+                let status = try await s.disk.porcelainStatus(of: repo)
+                try ScenarioCheckFailure.requireEqual(status, "", "the status of \(repo.lastPathComponent)")
+            }
+        }
+        await s.shot("merge-conflict", of: window)
+
+        try await s.step("Click Cancel") {
+            let dialog = try s.ui.requireDialog("Can’t merge cleanly", in: window)
+            try s.user.press(try s.ui.button("Cancel", in: window, inside: dialog))
+        } expect: {
+            try s.check(s.ui.dialog("Can’t merge cleanly", in: window) == nil, "the dialog closed", got: "open")
+            _ = try s.ui.label("Merge stopped: conflict in web/README.md · api not merged", in: window)
+            _ = try s.ui.label("merge stopped", in: window)
+            _ = try s.ui.button("Resolve myself", in: window)
+            _ = try s.ui.button("Ask ✻ claude to resolve", in: window)
+        }
+        await s.shot("merge-stopped", of: window)
+    }
+
+    /// web's main drops its change: Merge 2 projects… from the row's menu merges api and web, each into its
+    /// own main; infra, without commits, stays out; Review's footer then says where each went.
+    private static func merge(
+        root: URL,
+        project: ProjectStore,
+        workspace: WorkspaceModel,
+        window: NSWindow,
+        s: ScenarioContext
+    ) async throws {
+        let web = root.appending(path: "web", directoryHint: .isDirectory)
+        let infra = root.appending(path: "infra", directoryHint: .isDirectory)
+        let infraHead = try await s.prepare("web's main drops its README.md change") {
+            try await s.disk.git(["reset", "-q", "--hard", "HEAD~1"], in: web)
+            return try await s.disk.hash(in: infra)
+        }
+        try await s.step("Press ⌘1 (Workspaces)") {
+            try s.user.press("1", .command, in: window)
+        } expect: {
+            _ = try s.ui.workspaceRow(workspace.name, in: window)
+        }
+        try await s.step("Right-click the \(workspace.name) row") {
+            try s.user.rightClick(try s.ui.workspaceRow(workspace.name, in: window))
+        } expect: {
+            _ = try s.ui.menuItem("Merge 2 projects…", in: window)
+        }
+        let title = "Merge \(workspace.name)"
+        try await s.step("Click Merge 2 projects…", within: .seconds(30)) {
+            try s.user.press(try s.ui.menuItem("Merge 2 projects…", in: window))
+        } expect: {
+            let dialog = try s.ui.requireDialog(title, in: window)
+            _ = try s.ui.button("Merge 2 projects", in: window, inside: dialog)
+            _ = try s.ui.button("Merge commit", in: window, inside: dialog)
+            _ = try s.ui.button("Squash", in: window, inside: dialog)
+            let rebase = try s.ui.button("Rebase", in: window, inside: dialog)
+            try s.check(!rebase.isEnabled, "Rebase disabled: it can't be put back", got: "enabled")
+        }
+        var notice = false
+        try await s.step("Click Merge 2 projects", within: .seconds(30)) {
+            let dialog = try s.ui.requireDialog(title, in: window)
+            try s.user.press(try s.ui.button("Merge 2 projects", in: window, inside: dialog))
+        } expect: {
+            notice = notice || !s.ui.labels("Merged \(workspace.name)", in: window).isEmpty
+            try s.check(s.ui.dialog(title, in: window) == nil, "the dialog closed", got: "open")
+            for (name, text) in edits {
+                let repo = root.appending(path: name, directoryHint: .isDirectory)
+                try ScenarioCheckFailure.requireEqual(
+                    try s.disk.read("README.md", in: repo),
+                    text,
+                    "\(name)'s README.md"
+                )
+                let parents = try await s.disk.parents(in: repo)
+                try s.check(parents.count == 2, "a merge commit on \(name)'s main", got: "\(parents.count) parents")
+            }
+            try ScenarioCheckFailure.requireEqual(try await s.disk.hash(in: infra), infraHead, "infra's main")
+            try s.check(workspace.isMerged, "\(workspace.name) marked merged", got: "not merged")
+            try s.check(notice, "the notice “Merged \(workspace.name)”", got: "none seen")
+            // The longer note leaves less room: a label goes, the count of the rest stays.
+            let row = try s.ui.workspaceRow(workspace.name, in: window)
+            let texts = UIProbe.subtree(row).compactMap { $0 as? NSTextField }
+                .filter { !$0.isHiddenOrHasHiddenAncestor }.map(\.stringValue)
+            try s.check(
+                texts.contains { $0.hasPrefix("+") && Int($0.dropFirst()) != nil },
+                "+N on the row",
+                got: texts.joined(separator: " | ")
+            )
+        }
+        await s.shot("merged", of: window)
+
+        try await s.step("Press ⌘3 (Review)") {
+            try s.user.press("3", .command, in: window)
+        } expect: {
+            _ = try s.ui.label("merged · api → main, web → main", in: window)
+            _ = try s.ui.label("Everything in \(workspace.name) is in main now.", in: window)
+            _ = try s.ui.button("Delete workspace…", in: window)
+        }
+        await s.shot("merged-review", of: window)
+    }
+
+    /// ⌘9 reads every project's commits; Project › infra keeps infra's.
+    private static func gitLog(project: ProjectStore, window: NSWindow, s: ScenarioContext) async throws {
+        try await s.step("Press ⌘9 (Git Log)", within: .seconds(30)) {
+            try s.user.press("9", .command, in: window)
+        } expect: {
+            try s.check(project.isGitLogOpen, "the Git log open", got: "closed")
+            _ = try chip("Project", in: window, s: s)
+            let names = try commits(in: window, s: s)
+            for name in projects {
+                try s.check(
+                    names.contains(start(name)),
+                    "“\(start(name))” in the log",
+                    got: names.joined(separator: " | ")
+                )
+            }
+            try s.check(names.contains(message), "“\(message)” in the log", got: names.joined(separator: " | "))
+        }
+        try await s.step("Click the Project filter") {
+            try s.user.press(try chip("Project", in: window, s: s))
+        } expect: {
+            let rows = try s.found(s.ui.drawnRows(inListLabeled: "Project", in: window), "the Project popover")
+            try ScenarioCheckFailure.requireEqual(
+                rows.map(\.name),
+                ["All projects"] + project.repository.projects.map(\.name),
+                "the Project popover's rows"
+            )
+        }
+        try await s.step("Press infra") {
+            try s.user.press(try s.ui.drawnRow("infra", inListLabeled: "Project", in: window))
+        } expect: {
+            let row = try s.ui.drawnRow("infra", inListLabeled: "Project", in: window)
+            try s.check(row.value?.hasPrefix("checked") == true, "infra checked", got: row.value ?? "no value")
+            _ = try s.ui.label("infra", in: window, inside: try chip("Project", in: window, s: s))
+            try ScenarioCheckFailure.requireEqual(try commits(in: window, s: s), [start("infra")], "the commits shown")
+        }
+        await s.shot("git-log-project", of: window)
+    }
+
+    /// The first commit of the project `name`, as ``DiskProbe/makeRepository(_:)`` names it.
+    static func start(_ name: String) -> String {
+        "Start \(rootName)/\(name)"
+    }
+
+    // MARK: - Looking
+
+    /// The project row `name` of the New workspace form: a checkbox VoiceOver reads by the project's name.
+    private static func projectRow(_ name: String, in dialog: DialogView, s: ScenarioContext) throws -> NSView {
+        try s.found(
+            UIProbe.subtree(dialog).first { $0.accessibilityRole() == .checkBox && $0.accessibilityLabel() == name },
+            "the project row \(name) in the form"
+        )
+    }
+
+    /// What VoiceOver reads on the project rows of CHANGED FILES, top to bottom: `api vs main`.
+    static func projectRows(in window: NSWindow, s: ScenarioContext) -> [String] {
+        let trees = s.ui.views(in: window).compactMap { $0 as? ChangedFilesTree }
+        let labels = trees.flatMap { UIProbe.subtree($0) }.filter { $0.accessibilityRole() == .button }
+            .compactMap { $0.accessibilityLabel() }
+        return labels.filter { label in projects.contains { label == $0 || label.hasPrefix("\($0) vs ") } }
+    }
+
+    private static func chip(_ name: String, in window: NSWindow, s: ScenarioContext) throws -> FilterChip {
+        try s.found(
+            s.ui.views(in: window).lazy.compactMap { $0 as? FilterChip }.first { $0.name == name },
+            "the \(name) filter"
+        )
+    }
+
+    private static func commits(in window: NSWindow, s: ScenarioContext) throws -> [String] {
+        try s.found(s.ui.drawnRows(inListLabeled: "Commits", in: window), "the log's commits").map(\.name)
+    }
+
+    /// The same folder, links and `/private` resolved.
+    static func same(_ first: URL, _ second: URL) -> Bool {
+        first.standardizedFileURL.resolvingSymlinksInPath().path
+            == second.standardizedFileURL.resolvingSymlinksInPath().path
+    }
+}

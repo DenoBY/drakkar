@@ -78,6 +78,12 @@ package final class WindowHooks {
     package var newBranch: ((ProjectStore) -> Void)?
     /// Checkout tag or revision….
     package var checkoutRevision: ((ProjectStore) -> Void)?
+    /// Update all projects ⌥⌘T of a folder of several repositories.
+    package var updateAllProjects: ((ProjectStore) -> Void)?
+    /// Push… ⇧⌘K of a folder of several repositories: Push in turn in each project with commits to push.
+    package var pushAllProjects: ((ProjectStore) -> Void)?
+    /// New branch in all projects… ⌥⌘N of a folder of several repositories.
+    package var newBranchInAllProjects: ((ProjectStore) -> Void)?
     /// Makes the submenu of a branch row of the branch menu: its `›` actions.
     package var branchActions: ((ProjectStore, BranchRef) -> PopupMenu)?
     /// The Git log panel at the bottom of the work area (⌘9), in every mode; `nil` leaves the slot empty.

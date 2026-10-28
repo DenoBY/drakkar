@@ -10,6 +10,18 @@ package enum FileKind: Sendable, Hashable {
 package protocol FileProbe: Sendable {
     /// What is at `url`, `nil` when nothing is there.
     func kind(of url: URL) -> FileKind?
+
+    /// The repositories on the first level of `folder`, by name; submodules and linked worktrees are not
+    /// among them (``NestedRepositories/firstLevel(in:)``).
+    func nestedRepositories(in folder: URL) async -> [URL]
+}
+
+extension FileProbe {
+    /// Reads the disk, which fakes of ``kind(of:)`` leave alone: their made-up folders hold nothing.
+    @concurrent
+    package func nestedRepositories(in folder: URL) async -> [URL] {
+        NestedRepositories.firstLevel(in: folder)
+    }
 }
 
 /// `FileProbe` on `FileManager`.

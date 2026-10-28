@@ -113,7 +113,7 @@ struct ShellIntegrationTests {
         #expect(typed.environment["DRAKKAR_AGENT_ID"] == "pane-7")
     }
 
-    @Test("A shell pane of a linked workspace lists the other worktrees one per line; any other pane empties the list")
+    @Test("A shell pane lists the folders its agent reads beside its own one per line; any other pane empties the list")
     func addDirsEnvironment() {
         let integration = ShellIntegration(folder: folder)
         let linked = integration.environment(
@@ -183,7 +183,7 @@ struct ShellIntegrationTests {
     }
 
     @Test(
-        "In a linked workspace the shim adds each worktree with --add-dir before --settings, unless the user passed --add-dir"
+        "The shim adds each folder read beside the pane's with --add-dir before --settings, unless the user gave one"
     )
     func addDirs() async throws {
         let setup = try ShimSetup()

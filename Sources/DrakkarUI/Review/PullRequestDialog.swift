@@ -117,9 +117,6 @@ private final class PullRequestForm: FlippedView, DialogBody {
     private let arrow = TextLabel("→", style: DesignTokens.Text.body, color: Theme.Color.textMuted)
     /// `Pushed as feature/x — one name here and on origin.` under the branch of a named, unpushed branch.
     private let pushedAs = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
-    /// What the other worktrees of a linked workspace keep that the pull request leaves out, in yellow
-    /// under the branch; `nil` when none.
-    private let linkedWarning: TextLabel?
     private let descriptionView = NSTextView()
     private let descriptionScroll = ChromeScrollView()
     private let descriptionBox = Surface(
@@ -149,7 +146,6 @@ private final class PullRequestForm: FlippedView, DialogBody {
             )
         }
         titleField = FieldBox(text: facts.title, font: DesignTokens.Text.body.nsFont)
-        linkedWarning = facts.linkedWarning.map { DialogParts.note($0, color: Theme.Color.statusWaiting) }
         super.init(frame: .zero)
         basePicker.textFont = Typography.monoRow
         basePicker.textColor = Theme.Color.textPrimary
@@ -199,7 +195,6 @@ private final class PullRequestForm: FlippedView, DialogBody {
         labels.forEach(addSubview)
         [branch, arrow, basePicker, pushedAs, titleField, descriptionBox, draft, errorDot, error]
             .forEach(addSubview)
-        if let linkedWarning { addSubview(linkedWarning) }
         if let nameField {
             addSubview(nameField)
             nameField.onChange = { [weak self] in
@@ -294,16 +289,10 @@ private final class PullRequestForm: FlippedView, DialogBody {
         return pushedAs.isHidden ? 0 : DesignTokens.Space.s4 + DesignTokens.Text.small.lineHeight
     }
 
-    /// The linked warning under the branch, with the row gap after it; zero without one.
-    private func warningHeight(width: CGFloat) -> CGFloat {
-        guard let linkedWarning else { return 0 }
-        return linkedWarning.fittingHeight(width: fieldWidth(in: width)) + ReviewMetrics.formRowGap
-    }
-
     func height(forWidth width: CGFloat) -> CGFloat {
         let gap = ReviewMetrics.formRowGap
         let rows =
-            ReviewMetrics.remoteFieldHeight + gap + nameHeight(width: width) + warningHeight(width: width)
+            ReviewMetrics.remoteFieldHeight + gap + nameHeight(width: width)
             + ReviewMetrics.formFieldHeight + gap
             + ReviewMetrics.descriptionHeight + gap + ReviewMetrics.checkboxRow
         return insets.top + rows + insets.bottom + errorHeight(width: width)
@@ -332,11 +321,6 @@ private final class PullRequestForm: FlippedView, DialogBody {
             y += DesignTokens.Text.small.lineHeight + gap
         } else {
             y += rowHeight + gap
-        }
-        if let linkedWarning {
-            let height = linkedWarning.fittingHeight(width: fieldWidth)
-            linkedWarning.frame = NSRect(x: fieldX, y: y, width: fieldWidth, height: height)
-            y += height + gap
         }
         // Name
         if let nameField {

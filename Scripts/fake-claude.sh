@@ -12,6 +12,10 @@
 # tool to DRAKKAR_HOOK_URL, as claude's hook does, and prints `Edit allowed.`
 # or `Edit refused: <reason>`.
 #
+# A line `start` sends the SessionStart hook to DRAKKAR_HOOK_URL, as claude's
+# hook does when a session starts, and prints `Context: ` and the context
+# Drakkar adds, or `Context: none`.
+#
 # A line `bg <command>` leaves <command> running as claude's Bash tool does with
 # `<command> &`: a shell starts it in a process group of its own and exits, so
 # launchd keeps it, with the pane's environment. It prints `Left running: ` and
@@ -48,6 +52,15 @@ while IFS= read -r line; do
         else
             printf 'Edit allowed.\n'
         fi
+        printf 'Fake claude: done.\n> '
+        ;;
+    start)
+        body=$(printf '{"hook_event_name":"SessionStart","session_id":"%s","cwd":"%s","source":"startup"}' \
+            "$session" "$PWD")
+        context=$(printf 'X-Drakkar-Token: %s\nX-Drakkar-Agent: %s\n' "${DRAKKAR_TOKEN:-}" "${DRAKKAR_AGENT_ID:-}" |
+            /usr/bin/curl -s -X POST -H 'Content-Type: application/json' -H @- --data "$body" "${DRAKKAR_HOOK_URL:-}" |
+            /usr/bin/plutil -extract hookSpecificOutput.additionalContext raw -o - - 2>/dev/null)
+        printf 'Context: %s\n' "${context:-none}"
         printf 'Fake claude: done.\n> '
         ;;
     stop)

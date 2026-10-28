@@ -20,6 +20,8 @@ enum WorkspacesSidebarMetrics {
     static let noGitPadding = Scale.length(12)
     static let noGitGap = Scale.length(10)
     static let buttonHeight = Scale.length(28)
+    /// Add project › of a workspace row: `width: 260px`.
+    static let addProjectMenuWidth = Scale.length(260)
 }
 
 /// The sidebar of the Workspaces mode: YOUR BRANCH (or YOUR FOLDER) with its tabs, WORKSPACES,
@@ -49,10 +51,6 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
     /// Counts row clicks; the menu of a row without tabs shows only for the latest one, as its
     /// sessions are read meanwhile.
     var rowClicks = 0
-    /// Rows of child workspaces that live only in another project of a linked parent, by path.
-    var elsewhereRows: [URL: WorkspaceRowView] = [:]
-    /// The rows of ``elsewhereRows`` the current render shows.
-    private var shownElsewhere = Set<URL>()
     /// "creating…" rows of the workspaces being made, by ``PendingWorkspace/id``.
     private var creatingRows: [UUID: WorkspaceRowView] = [:]
     private var renameRow: (URL, WorkspaceRenameRow)?
@@ -77,22 +75,26 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         self.hooks = hooks
         var openOptions: (() -> Void)?
         var showMenu: ((ChromeButton) -> Void)?
+        var create: ((AgentKind) -> Void)?
         newWorkspace = SplitChromeButton(
             "New workspace",
-            onMain: { Task { @MainActor [weak project] in await project?.newWorkspace(agent: .claude) } },
+            onMain: { create?(.claude) },
             onMore: { showMenu?($0) }
         )
         super.init(frame: .zero)
         newWorkspace.more.toolTip = "Shell or options"
         openOptions = { [weak self] in self?.onNewWorkspaceWithOptions?(nil) }
-        showMenu = { [weak self] button in self?.showNewWorkspaceMenu(from: button, openOptions: openOptions) }
+        create = { [weak self] agent in self?.createWorkspace(agent: agent) }
+        showMenu = { [weak self] button in
+            self?.showNewWorkspaceMenu(from: button, openOptions: openOptions, create: create)
+        }
         mainRow.onOpen = { [weak self, weak project] in
             guard let self, let project else { return }
             self.clickRow(project.main, project: project)
         }
         mainRow.onReview = { [weak self, weak project] in
             guard let self, let project else { return }
-            self.hooks.review?(project, project.main)
+            self.reviewMain(of: project)
         }
         mainRow.onMenu = { [weak self] point in self?.showMainMenu(at: point) }
         mainRow.setAccessibilityIdentifier(Self.mainRowIdentifier)
@@ -119,9 +121,9 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
     func render() {
         guard let project else { return }
         let isGit = project.repository.isGit
+        let hasRepositories = project.repository.hasRepositories
         let activeTab = project.activeTab
         var order: [Slot] = []
-        shownElsewhere = []
         // Before any row is placed, YOUR BRANCH's children included: the field is one workspace's, and
         // a workspace gone meanwhile has none.
         let renamingPath = Self.renamingPath(of: project)
@@ -130,26 +132,14 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             renameRow = nil
         }
 
-        ownTitle.text = isGit ? "YOUR BRANCH" : "YOUR FOLDER"
-        newWorkspace.main.toolTip = "Claude in a new workspace from \(project.mainName)"
+        let rootRow = project.multiRepoRootRow
+        ownTitle.text = isGit && rootRow == nil ? "YOUR BRANCH" : "YOUR FOLDER"
+        newWorkspace.main.toolTip =
+            rootRow == nil
+            ? "Claude in a new workspace from \(project.mainName)" : "Choose the projects of a new workspace"
         order.append(Slot(ownTitle, WorkspacesSidebarMetrics.labelHeight, 0))
-        let mainStatus = project.mainStatus
         let mainTabs = project.mainTabs
-        // Lit like a workspace row while its tab is the active one; with several tabs their rows are.
-        let isMainCurrent = mainTabs.count == 1 && activeTab === mainTabs.first
-        mainRow.show(
-            WorkspaceRowContent(
-                name: project.mainName,
-                note: project.mainNote,
-                status: mainTabs.isEmpty ? .idle : mainStatus.dotStyle,
-                noteColor: mainStatus == .needsYou
-                    ? Theme.Color.statusWaiting : (isMainCurrent ? Theme.Color.textBody : Theme.Color.textMuted),
-                isCurrent: isMainCurrent,
-                diff: isGit && (project.main.additions != 0 || project.main.deletions != 0)
-                    ? (project.main.additions, project.main.deletions) : nil,
-                context: project.mainContextMeter
-            )
-        )
+        mainRow.show(Self.mainContent(of: project, activeTab: activeTab, rootRow: rootRow))
         mainRow.showUnseen(project.unseenEvent(ofRow: project.main))
         order.append(Slot(mainRow, mainRow.height, 0))
 
@@ -167,12 +157,18 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             }
         }
 
-        noGit.isHidden = isGit || project.repository == .unknown
+        noGit.isHidden = hasRepositories || project.repository == .unknown
         if !noGit.isHidden {
             order.append(Slot(noGit, WorkspacesSidebarMetrics.noGitHeight, WorkspacesSidebarMetrics.sectionGap))
         }
 
-        renderWorkspaces(project, isGit: isGit, activeTab: activeTab, into: &order, tabRows: &shownTabRows)
+        renderWorkspaces(
+            project,
+            hasRepositories: hasRepositories,
+            activeTab: activeTab,
+            into: &order,
+            tabRows: &shownTabRows
+        )
         for (id, row) in tabRows where !shownTabRows.contains(id) {
             row.removeFromSuperview()
             tabRows[id] = nil
@@ -185,14 +181,43 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         // The sidebar sizes this view to its content: opening a group of copies changes no store, so
         // nothing else would make it measure again.
         enclosingScrollView?.superview?.needsLayout = true
-        if let handed = project.app?.takeRowClick(in: project) {
-            clickRow(handed, project: project)
+    }
+
+    /// The row of the main checkout: its branch, or in a folder of several repositories the folder's name,
+    /// how many projects it holds and every project's changes.
+    private static func mainContent(
+        of project: ProjectStore,
+        activeTab: TabModel?,
+        rootRow: MultiRepoRootRow?
+    ) -> WorkspaceRowContent {
+        let mainStatus = project.mainStatus
+        let mainTabs = project.mainTabs
+        // Lit like a workspace row while its tab is the active one; with several tabs their rows are.
+        let isMainCurrent = mainTabs.count == 1 && activeTab === mainTabs.first
+        let main = project.main
+        var content = WorkspaceRowContent(
+            name: project.mainName,
+            note: project.mainNote,
+            status: mainTabs.isEmpty ? .idle : mainStatus.dotStyle,
+            noteColor: mainStatus == .needsYou
+                ? Theme.Color.statusWaiting : (isMainCurrent ? Theme.Color.textBody : Theme.Color.textMuted),
+            isCurrent: isMainCurrent,
+            diff: project.repository.isGit && (main.additions != 0 || main.deletions != 0)
+                ? (main.additions, main.deletions) : nil,
+            context: project.mainContextMeter
+        )
+        if let rootRow {
+            content.name = project.project.name
+            content.note = rootRow.note
+            content.diff =
+                rootRow.additions != 0 || rootRow.deletions != 0 ? (rootRow.additions, rootRow.deletions) : nil
         }
+        return content
     }
 
     private func renderWorkspaces(
         _ project: ProjectStore,
-        isGit: Bool,
+        hasRepositories: Bool,
         activeTab: TabModel?,
         into order: inout [Slot],
         tabRows shownTabRows: inout Set<UUID>
@@ -200,8 +225,8 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         let views: [NSView] = [
             workspacesTitle, workspacesCount, noWorkspaces, newWorkspace, externalHeader,
         ]
-        views.forEach { $0.isHidden = !isGit }
-        guard isGit else {
+        views.forEach { $0.isHidden = !hasRepositories }
+        guard hasRepositories else {
             creatingRows.values.forEach { $0.removeFromSuperview() }
             creatingRows.removeAll()
             rows.values.forEach { $0.removeFromSuperview() }
@@ -223,10 +248,6 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         for workspace in project.topLevelWorkspaces {
             appendWorkspace(workspace, depth: 0, context: context, into: &order, shown: &shownTabRows)
             appendChildren(of: workspace, depth: 1, context: context, into: &order, shown: &shownTabRows)
-        }
-        for (path, row) in elsewhereRows where !shownElsewhere.contains(path) {
-            row.removeFromSuperview()
-            elsewhereRows[path] = nil
         }
         appendPending(project, into: &order)
         // The rows this section shows, those of other projects' children and of the ones being made
@@ -251,9 +272,9 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             row.removeFromSuperview()
             creatingRows[id] = nil
         }
-        let listed = Set(project.workspaces.map { LinkNames.pathKey($0.path) })
+        let listed = Set(project.workspaces.map { Self.pathKey($0.path) })
         for pending in named {
-            guard pending.parent.map({ !listed.contains(LinkNames.pathKey($0)) }) ?? true else { continue }
+            guard pending.parent.map({ !listed.contains(Self.pathKey($0)) }) ?? true else { continue }
             order.append(pendingRow(pending, depth: 0))
         }
         if errorCard?.0 != project.workspaceError {
@@ -328,18 +349,11 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         var content = rowContent(workspace, status: status, project: project, activeTab: context.activeTab)
         content.depth = depth
         let isMissing = workspace.availability == .missing
-        row.show(
-            isMissing
-                ? missingContent(content)
-                : linkedContent(content, of: workspace, project: project)
-        )
+        row.show(isMissing ? missingContent(content) : content)
         row.showUnseen(isMissing ? nil : project.unseenEvent(ofRow: workspace))
         row.showLinks(isMissing ? missingLinks(for: workspace, project: project) : [])
         order.append(Slot(row, row.height(forWidth: bounds.width), 0))
         let under = order.count
-        if !isMissing, let actions = unlinkedActions(for: workspace, project: project) {
-            order.append(actions)
-        }
         appendAgentCopies(of: workspace, madeBy: nil, project: project, into: &order)
         appendTabRows(of: workspace, project: project, into: &order, shown: &shown)
         for slot in order[under...] {
@@ -356,59 +370,17 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         shown: inout Set<UUID>
     ) {
         let project = context.project
-        let children = project.app?.childRows(of: workspace, in: project) ?? []
-        for child in children {
-            if child.isElsewhere {
-                order.append(elsewhereRow(child, depth: depth))
-                shownElsewhere.insert(child.workspace.path)
-                continue
-            }
-            appendWorkspace(child.workspace, depth: depth, context: context, into: &order, shown: &shown)
-            appendChildren(of: child.workspace, depth: depth + 1, context: context, into: &order, shown: &shown)
+        for child in project.children(of: workspace) {
+            appendWorkspace(child, depth: depth, context: context, into: &order, shown: &shown)
+            appendChildren(of: child, depth: depth + 1, context: context, into: &order, shown: &shown)
         }
-        let key = LinkNames.pathKey(workspace.path)
+        let key = Self.pathKey(workspace.path)
         let pending = project.creatingWorkspaces.filter {
-            !$0.name.isEmpty && $0.parent.map(LinkNames.pathKey) == key
+            !$0.name.isEmpty && $0.parent.map(Self.pathKey) == key
         }
         for made in pending {
             order.append(pendingRow(made, depth: depth))
         }
-    }
-
-    /// A child that lives only in another repository of a linked parent: dimmed, its project's tag in
-    /// place of the counts, `claude in frontend · working`; a click switches to that project and
-    /// clicks its row there.
-    private func elsewhereRow(_ child: ChildRow, depth: Int) -> Slot {
-        let store = child.project
-        let workspace = child.workspace
-        let row = elsewhereRows[workspace.path] ?? makeElsewhereRow(workspace, in: store)
-        let repository = LinkNames.repository(store.project.root)
-        let status = store.status(of: workspace)
-        var content = WorkspaceRowContent(
-            name: workspace.name,
-            note: LinkNames.secondaryNote(store.noteNamingAgent(for: workspace), primary: repository),
-            status: store.tab(for: workspace) == nil ? .idle : status.dotStyle,
-            noteColor: status == .needsYou ? Theme.Color.statusWaiting : Theme.Color.textMuted,
-            isCurrent: false,
-            diff: nil,
-            hint: nil
-        )
-        content.depth = depth
-        content.elsewhere = repository
-        row.show(content)
-        return Slot(row, Metrics.workspaceRowHeight, 0)
-    }
-
-    private func makeElsewhereRow(_ workspace: WorkspaceModel, in store: ProjectStore) -> WorkspaceRowView {
-        let row = WorkspaceRowView()
-        let path = workspace.path
-        row.onOpen = { [weak store] in
-            guard let store, let workspace = Self.workspace(at: path, in: store) else { return }
-            store.app?.handRowClick(workspace, to: store)
-        }
-        elsewhereRows[path] = row
-        addSubview(row)
-        return row
     }
 
     /// Lists the tabs of a workspace with several under its row, each with the copies its claude asked for.
@@ -453,6 +425,11 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             hint: nil
         )
         content.context = project.contextMeter(for: workspace)
+        // A workspace of several repositories: its projects after the note, every project's lines.
+        if let group = project.groupRow(of: workspace) {
+            content.projects = group.projects
+            if !workspace.isMerged { content.diff = (group.additions, group.deletions) }
+        }
         if project.isPreparing(workspace) {
             // creating… and setting up: a grey ring and no counts yet.
             content.status = .idle
@@ -523,6 +500,13 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         project?.workspaces.first { $0.path == path }
     }
 
+    /// A folder's path for comparing: git prints `/private/var/…` where Foundation says `/var/…`, and
+    /// worktree paths end in `/`.
+    private static func pathKey(_ url: URL) -> String {
+        let path = url.resolvingSymlinksInPath().standardizedFileURL.path(percentEncoded: false)
+        return path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
+    }
+
     private func makeRow(_ workspace: WorkspaceModel) -> WorkspaceRowView {
         let row = WorkspaceRowView()
         let path = workspace.path
@@ -530,13 +514,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             guard let self, let project = self.project, let workspace = Self.workspace(at: path, in: project) else {
                 return
             }
-            self.openRow(workspace, project: project)
-        }
-        row.onLink = { [weak self] in
-            guard let self, let project = self.project, let workspace = Self.workspace(at: path, in: project) else {
-                return
-            }
-            self.openLinkedProject(of: workspace, project: project)
+            self.clickRow(workspace, project: project)
         }
         row.onReview = { [weak self] in
             guard let self, let project = self.project, let workspace = Self.workspace(at: path, in: project) else {
@@ -572,18 +550,16 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
     }
 
     private func makeErrorCard(_ error: WorkspaceCreationError, project: ProjectStore) -> WorkspaceErrorCard {
-        let card = WorkspaceErrorCard(error, projectName: project.project.name)
+        let card = WorkspaceErrorCard(error)
         card.onAction = { [weak self, weak project] action in
             guard let self, let project else { return }
             switch action {
             case .useSuggested:
                 Task { await project.retryWorkspaceWithSuggestedName() }
+            case .tryAgain:
+                Task { await project.retryWorkspace() }
             case .showFolder:
                 NSWorkspace.shared.activateFileViewerSelecting([project.workspacesFolderToReveal()])
-            case .tryAgain:
-                self.onNewWorkspaceWithOptions?(error.request)
-            case .createHereOnly:
-                Task { await project.retryWorkspaceWithoutAlsoIn() }
             case .deleteLeftBehind:
                 self.deleteLeftBehind(of: error, from: project)
             case .dismiss:
@@ -598,29 +574,25 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
     /// in the project that lists it.
     ///
     /// The rollback only schedules a refresh, so a quick click may come before any project lists the
-    /// worktree; then the projects of the link are read first, the others hold none of it.
+    /// worktree; then the project is read first.
     private func deleteLeftBehind(of error: WorkspaceCreationError, from project: ProjectStore) {
         let worktrees = error.leftBehind
         let candidates = [project] + (project.app?.projects.filter { $0 !== project } ?? [])
         if openDelete(of: worktrees, in: candidates, from: project) { return }
-        let memberRoots = Set(error.request.alsoIn.map { LinkNames.pathKey($0.projectRoot) })
-        let members =
-            [project]
-            + candidates.dropFirst().filter { memberRoots.contains(LinkNames.pathKey($0.project.root)) }
         Task { [weak self, weak project] in
-            for store in members { await store.refreshGit() }
+            await project?.refreshGit()
             // Re-check after await: the card may have been dismissed or the project closed meanwhile.
             guard let self, let project, project.workspaceError?.leftBehind == worktrees else { return }
-            _ = self.openDelete(of: worktrees, in: members, from: project)
+            _ = self.openDelete(of: worktrees, in: [project], from: project)
         }
     }
 
     /// Opens Delete of the first of `worktrees` some project lists; false when none lists any.
     private func openDelete(of worktrees: [URL], in candidates: [ProjectStore], from project: ProjectStore) -> Bool {
         for path in worktrees {
-            let key = LinkNames.pathKey(path)
+            let key = Self.pathKey(path)
             for owner in candidates {
-                guard let model = owner.workspaces.first(where: { LinkNames.pathKey($0.path) == key }) else {
+                guard let model = owner.workspaces.first(where: { Self.pathKey($0.path) == key }) else {
                     continue
                 }
                 project.dismissWorkspaceError()
@@ -678,15 +650,26 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
 
     // MARK: - Menus
 
-    private func showNewWorkspaceMenu(from button: ChromeButton, openOptions: (() -> Void)?) {
+    /// "+ New workspace" and its Claude and Shell: a workspace from the main branch, or in a folder of several
+    /// repositories the form, where its projects are checked.
+    private func createWorkspace(agent: AgentKind) {
+        guard let project else { return }
+        guard !project.repository.isMultiRepo else {
+            onNewWorkspaceWithOptions?(NewWorkspaceRequest(agent: agent))
+            return
+        }
+        Task { @MainActor [weak project] in await project?.newWorkspace(agent: agent) }
+    }
+
+    private func showNewWorkspaceMenu(
+        from button: ChromeButton,
+        openOptions: (() -> Void)?,
+        create: ((AgentKind) -> Void)?
+    ) {
         guard let window, let project else { return }
-        var claude = MenuItem("Claude", glyph: "✻", key: "⌘N") {
-            Task { @MainActor [weak project] in await project?.newWorkspace(agent: .claude) }
-        }
+        var claude = MenuItem("Claude", glyph: "✻", key: "⌘N") { create?(.claude) }
         claude.iconColor = Theme.Color.accent
-        var shell = MenuItem("Shell", glyph: "❯") {
-            Task { @MainActor [weak project] in await project?.newWorkspace(agent: .shell) }
-        }
+        var shell = MenuItem("Shell", glyph: "❯") { create?(.shell) }
         shell.iconColor = Theme.Color.textMuted
         let options = MenuItem("With options…", key: "⇧⌘N") {
             openOptions?()
@@ -705,6 +688,16 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         menu.show(in: window, anchor: anchor, placement: .belowLeading) { [weak button] in button?.isOn = false }
     }
 
+    /// Review of the main checkout; a folder of several repositories that is no repository itself has no
+    /// checkout of its own, so the Review mode shows its projects.
+    private func reviewMain(of project: ProjectStore) {
+        guard project.repository.isGit else {
+            project.show(.review)
+            return
+        }
+        hooks.review?(project, project.main)
+    }
+
     private func showMainMenu(at point: NSPoint) {
         guard let window, let project else { return }
         var items: [MenuEntry] = [
@@ -714,6 +707,16 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                 }
             )
         ]
+        if project.repository.isMultiRepo, !project.repository.isGit {
+            items.append(
+                .item(
+                    MenuItem("Review", icon: .review) { [weak self, weak project] in
+                        guard let project else { return }
+                        self?.reviewMain(of: project)
+                    }
+                )
+            )
+        }
         if project.repository.isGit {
             let hooks = self.hooks
             let review = MenuItem("Review", icon: .review) { [weak project] in
@@ -791,7 +794,13 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                     .divider,
                 ]
             } ?? []
-        let fullSetup = Self.fullSetupItems(for: path, in: project)
+        let group = project.groupRow(of: workspace)
+        // The root's full setup is its window's: a workspace of several repositories never runs it.
+        let fullSetup = group == nil ? Self.fullSetupItems(for: path, in: project) : []
+        let several = group.flatMap { $0.names.count > 1 ? $0 : nil }
+        let mergeTitle = several.map { GroupFinishTitle.merge($0.finishCount) } ?? "Merge into \(mergeInto)…"
+        let pullRequestTitle = GroupFinishTitle.pullRequests(several?.finishCount ?? 1)
+        let addProject: [MenuEntry] = group == nil ? [] : [.divider, .item(addProjectItem(to: workspace, in: project))]
         let entries: [MenuEntry] =
             stopSetup + [
                 .item(
@@ -809,7 +818,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             ] + fullSetup + [
                 .item(
                     Self.finishItem(
-                        MenuItem("Merge into \(mergeInto)…", icon: .merge) { [weak project, weak workspace] in
+                        MenuItem(mergeTitle, icon: .merge) { [weak project, weak workspace] in
                             guard let project, let workspace else { return }
                             hooks.merge?(project, workspace)
                         },
@@ -827,13 +836,14 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                 ),
                 .item(
                     Self.finishItem(
-                        MenuItem("Push and create PR…", icon: .pullRequest) { [weak project, weak workspace] in
+                        MenuItem(pullRequestTitle, icon: .pullRequest) { [weak project, weak workspace] in
                             guard let project, let workspace else { return }
                             hooks.pullRequest?(project, workspace)
                         },
                         block: workspace.pushBlock
                     )
                 ),
+            ] + addProject + [
                 .item(
                     MenuItem(
                         "Rename…",
@@ -843,7 +853,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                         guard let workspace else { return }
                         project?.beginRename(.workspace(workspace.path))
                     }
-                ),
+                )
             ] + revealItems(for: workspace.path) + [
                 .divider,
                 .item(
@@ -862,6 +872,34 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         let blocked = workspace.mergeBlock != nil || workspace.pushBlock != nil || fullSetupBlocked
         let menu = PopupMenu(entries, width: Metrics.rowMenuWidth + (blocked ? 110 : 0))
         menu.show(in: window, anchor: nil, placement: .at(point))
+    }
+
+    /// Add project ›: the folder's projects the workspace lacks, each `from` the branch its worktree starts at.
+    private func addProjectItem(to workspace: WorkspaceModel, in project: ProjectStore) -> MenuItem {
+        var item = MenuItem("Add project", icon: .plus)
+        item.showsMore = true
+        item.submenu = { [weak project, weak workspace] in
+            guard let project, let workspace else {
+                return PopupMenu([], width: WorkspacesSidebarMetrics.addProjectMenuWidth)
+            }
+            let addable = project.addableProjects(to: workspace)
+            guard !addable.isEmpty else {
+                var none = MenuItem("Every project is in it")
+                none.isEnabled = false
+                return PopupMenu([.item(none)], width: WorkspacesSidebarMetrics.addProjectMenuWidth)
+            }
+            let entries: [MenuEntry] = addable.map { addable in
+                var row = MenuItem(addable.name, icon: .folder) { [weak project, weak workspace] in
+                    guard let project, let workspace else { return }
+                    Task { await project.addProjectFromMenu(addable.path, to: workspace) }
+                }
+                row.iconColor = Theme.Color.textMuted
+                row.note = "from \(addable.base)"
+                return .item(row)
+            }
+            return PopupMenu(entries, width: WorkspacesSidebarMetrics.addProjectMenuWidth)
+        }
+        return item
     }
 
     /// Reveal in Finder and Copy path; `shown` is the folder Finder opens when `path` is gone.

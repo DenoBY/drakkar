@@ -68,7 +68,7 @@ extension GitWorktreeManager {
         let record: URL
         let unsaved: String?
         do {
-            record = try await git.gitPath(Self.copiedFolderFile, in: workspace)
+            record = try await copiedFolderRecord(of: workspace)
             unsaved = try await unsavedFile(current, wanted: wanted, copied: Self.readCopied(at: record), in: workspace)
         } catch {
             return .failed([FailedCopy(path: DrakkarFolder.name, reason: Self.reason(error))])
@@ -93,6 +93,13 @@ extension GitWorktreeManager {
         return .done(setAside: setAside)
     }
 
+    /// Where the note of what Drakkar copied into a workspace's `.drakkar/` lives: its gitdir, or the notes of a
+    /// folder without git.
+    private func copiedFolderRecord(of workspace: URL) async throws -> URL {
+        if let file = try PlainWorkspaceNotes.file(Self.copiedFolderFile, of: workspace) { return file }
+        return try await git.gitPath(Self.copiedFolderFile, in: workspace)
+    }
+
     /// Keeps the folders a teardown moves aside out of git, so an agent's `git add -A` does not commit them.
     private func excludeSetAside(in workspace: URL) async {
         do {
@@ -115,7 +122,7 @@ extension GitWorktreeManager {
     /// Returns true when the workspace's `.drakkar/` is exactly what Drakkar last copied there: its
     /// changes in git's eyes are Drakkar's, not anyone's work.
     func holdsCopiedDrakkarFolder(_ workspace: URL) async throws -> Bool {
-        guard let copied = Self.readCopied(at: try await git.gitPath(Self.copiedFolderFile, in: workspace)) else {
+        guard let copied = Self.readCopied(at: try await copiedFolderRecord(of: workspace)) else {
             return false
         }
         return DrakkarFolder.contents(in: workspace) == copied
@@ -136,6 +143,8 @@ extension GitWorktreeManager {
                 || (wanted[path] != current[path] && copied?[path] != current[path])
         }
         guard !replaced.isEmpty else { return nil }
+        // Without git nothing else tells a file is safe.
+        guard PlainWorkspaceNotes.folder(of: workspace) == nil else { return replaced.first }
         let changes = try await git.status(in: workspace).changes
         let changed = Set(changes.flatMap { [$0.path, $0.oldPath].compactMap(\.self) })
         for path in replaced {

@@ -382,6 +382,30 @@ func noticeLinkInside() throws {
 }
 
 @MainActor
+@Test("A detail of a line per project starts under the title and the card holds every line")
+func noticeLinesUnderTitle() throws {
+    let width = Metrics.noticeWidth
+    let lines = "api · 1 file · a9bb8ba\nweb · 1 file · bbf8a2f"
+    let notice = NoticeView(
+        mark: .dot(.done),
+        title: "Committed in 2 projects",
+        detail: lines,
+        links: [],
+        detailLines: 2
+    )
+    let height = notice.fittingHeight(width: width)
+    notice.frame = NSRect(x: 0, y: 0, width: width, height: height)
+    notice.layout()
+    let labels = notice.subviews.compactMap { $0 as? TextLabel }
+    let title = try #require(labels.first { $0.stringValue.hasPrefix("Committed") })
+    let detail = try #require(labels.first { $0.stringValue == lines })
+    let one = NoticeView(mark: .dot(.done), title: "Committed", detail: "api · 1 file", links: [])
+    #expect(detail.frame.minY >= title.frame.maxY - 4)
+    #expect(detail.frame.maxY <= height)
+    #expect(height > one.fittingHeight(width: width))
+}
+
+@MainActor
 @Test("Show full output keeps its notice, so Undo is still there when the output closes")
 func noticeLinkKeepsNotice() throws {
     let window = NSWindow(

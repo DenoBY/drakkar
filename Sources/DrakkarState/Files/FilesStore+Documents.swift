@@ -389,12 +389,12 @@ extension FilesStore {
     /// Re-reads the version the copy is compared with, after the file opened or git state
     /// changed (commit, checkout, rollback, a change on disk), and diffs the buffer against it.
     func refreshChanges(_ document: EditorDocument) async {
-        guard let project, project.repository.isGit else { return }
+        guard let project, let place = place(of: document.path, in: document.copy) else { return }
         let read = document.changeBaseReads.start()
         // Taken with every read, the one at open too: a tree refresh that comes after it has
         // nothing to read again, whichever of the two ran first.
         let commits = changeBaseCommits(of: document)
-        let base = await changeBase(of: document, in: project)
+        let base = await changeBase(of: document, at: place, in: project)
         // A newer read started while git ran; its base wins.
         guard document.changeBaseReads.isNewest(read) else { return }
         document.changeBase = base
@@ -428,8 +428,13 @@ extension FilesStore {
     }
 
     /// The file at the revision the copy is compared with: HEAD for the main copy, the fork
-    /// point from the main branch for a workspace, as ``DiffTarget`` has it.
-    private func changeBase(of document: EditorDocument, in project: ProjectStore) async -> ChangeBase? {
+    /// point from the main branch for a workspace, as ``DiffTarget`` has it; in a folder of several
+    /// repositories, HEAD of the project the file is in.
+    private func changeBase(
+        of document: EditorDocument,
+        at place: RepositoryPlace,
+        in project: ProjectStore
+    ) async -> ChangeBase? {
         if listings[document.copy]?.marks[document.path] == .untracked { return .untracked }
         if isIgnored(document.path, in: document.copy) { return .ignored }
         let isMain = document.copy == project.main.path
@@ -439,14 +444,16 @@ extension FilesStore {
         if isMain {
             revision = "HEAD"
         } else {
-            let branch = project.main.branch ?? "HEAD"
-            guard let fork = try? await git.mergeBase(branch, "HEAD", in: document.copy) else { return nil }
+            // A project of a workspace of several forks from its own base, in its own repository.
+            let member = groupMember(of: place, in: document.copy)
+            let branch = member?.base ?? project.main.branch ?? "HEAD"
+            guard let fork = try? await git.mergeBase(branch, "HEAD", in: place.repository.folder) else { return nil }
             revision = fork
         }
         // `./` makes the path relative to the copy, as the editor's path is, not to the repository root.
         let blob: Data?
         do {
-            blob = try await git.fileContents("./\(document.path)", at: .ref(revision), in: document.copy)
+            blob = try await git.fileContents("./\(place.path)", at: .ref(revision), in: place.repository.folder)
         } catch {
             return nil
         }

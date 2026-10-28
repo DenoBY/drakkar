@@ -227,16 +227,61 @@ package protocol GitClient: Sendable {
     /// Merges `branch` into the branch checked out in `repository`.
     ///
     /// `branch` may be a commit, the tip a dialog showed; `name` is the branch it is the tip of, for
-    /// what the merge is called, such as the stash entry. Checks for conflicts first and changes nothing when there are any. With `stashingUncommitted`
-    /// uncommitted changes are put into the stash for the merge and restored afterwards; without it
-    /// they stay where they are and git's own checks guard them, for a folder where an agent works.
+    /// what the merge is called, such as the stash entry. Checks for conflicts first and changes nothing when
+    /// there are any; `uncommitted` says what becomes of the folder's uncommitted changes. A merge that fails
+    /// puts back what it stashed whatever `uncommitted` says.
     func merge(
         _ branch: String,
         named name: String,
         strategy: MergeStrategy,
-        stashingUncommitted: Bool,
+        uncommitted: MergeUncommitted,
         in repository: URL
     ) async throws -> MergeOutcome
+
+    /// Merges `branch` into the local branch `target`, checked out nowhere, without a working copy.
+    ///
+    /// git's trial merge writes the merged tree (`merge-tree --write-tree`), `commit-tree` makes the merge
+    /// commit on `tip` and the branch, or the squash commit on `tip` alone, and `update-ref` moves `target`
+    /// only from `tip`. Conflicts change nothing, as with ``merge(_:named:strategy:uncommitted:in:)``.
+    ///
+    /// - Parameters:
+    ///   - branch: What goes in: a branch, named in git's default merge message, or the tip a dialog showed.
+    ///   - target: The branch merged into, a short name.
+    ///   - tip: The commit of `target` the merge was checked against.
+    ///   - strategy: Merge commit or squash; a rebase needs `target` checked out.
+    ///   - repository: Any worktree of the repository.
+    /// - Returns: `merged` with the new commit of `target`, or the paths the merge would conflict on.
+    /// - Throws: `GitError.checkedOutElsewhere` when a worktree has `target` checked out,
+    ///   `GitError.rebaseNeedsCheckout` for a rebase, git's error when `target` moved off `tip`.
+    func mergeWithoutCheckout(
+        _ branch: String,
+        into target: String,
+        at tip: String,
+        strategy: MergeStrategy,
+        in repository: URL
+    ) async throws -> MergeOutcome
+
+    /// Puts back the uncommitted changes a merge set aside in the stash under `stash`.
+    /// - Returns: `restored`, or `keptInStash` when they clash with the files now or are no longer
+    ///   `stash@{0}`.
+    func restoreUncommitted(_ stash: String, in repository: URL) async throws -> UncommittedRestore
+
+    /// Moves `branch` back from `merged`, the commit a merge made it, to `previous`, the one it had right
+    /// before, when nothing moved it since.
+    ///
+    /// Compares and replaces only, and only a merge commit made right on `previous`. Checked out in
+    /// `repository`, the branch goes back when HEAD is still `merged` and the folder has no uncommitted
+    /// changes, its files with it; checked out nowhere, the ref goes back only from `merged`. Checked out in
+    /// another folder, it stays.
+    /// - Parameters:
+    ///   - branch: The branch merged into, a short name.
+    ///   - merged: What the merge made it, ``MergeOutcome/merged(head:uncommitted:)``.
+    ///   - previous: What it was before the merge, the first parent of `merged`.
+    ///   - repository: The folder the merge ran in.
+    /// - Returns: `undone`, or why the branch stays as it is.
+    /// - Throws: `GitError` when git fails, the branch moving at that very moment among the causes.
+    func undoMerge(into branch: String, merged: String, previous: String, in repository: URL) async throws
+        -> MergeUndo
 
     /// Returns the merge or rebase that stopped halfway in the working copy, `nil` when none did.
     ///

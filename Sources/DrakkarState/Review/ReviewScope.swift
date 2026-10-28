@@ -1,16 +1,20 @@
 import DrakkarCore
 import Foundation
 
-/// What a CHANGED FILES action works on: a file, the files of a folder row, the UNVERSIONED group, or the
-/// whole list.
+/// What a CHANGED FILES action works on: a file, the files of a folder row, an UNVERSIONED group, a project
+/// of a copy of several repositories, or the whole list.
 package nonisolated enum ReviewScope: Sendable, Hashable {
     case file(String)
     /// A folder of the tracked tree: its tracked files at any depth.
     case folder(String)
     /// The UNVERSIONED group: every untracked file.
     case unversioned
+    /// The UNVERSIONED group of the project with this prefix in a copy of several repositories.
+    case projectUnversioned(String)
     /// A folder inside the UNVERSIONED group: its untracked files at any depth.
     case unversionedFolder(String)
+    /// A project of a copy of several repositories, by its prefix: every file it holds.
+    case project(String)
     /// The CHANGED FILES header.
     case all
 
@@ -20,16 +24,26 @@ package nonisolated enum ReviewScope: Sendable, Hashable {
         case .file(let path): files.filter { $0.path == path }
         case .folder(let folder): files.filter { $0.kind != .untracked && $0.path.hasPrefix(folder + "/") }
         case .unversioned: files.filter { $0.kind == .untracked }
+        case .projectUnversioned(let prefix): files.filter { $0.kind == .untracked && $0.projectPrefix == prefix }
         case .unversionedFolder(let folder): files.filter { $0.kind == .untracked && $0.path.hasPrefix(folder + "/") }
+        case .project(let prefix): files.filter { $0.projectPrefix == prefix }
         case .all: files
         }
     }
 
-    /// The path of the file or folder on disk the scope names, `nil` for the group and the header.
+    /// The path of the file or folder on disk the scope names, `nil` for a group, a project and the header.
     package var path: String? {
         switch self {
         case .file(let path), .folder(let path), .unversionedFolder(let path): path
-        case .unversioned, .all: nil
+        case .unversioned, .projectUnversioned, .project, .all: nil
+        }
+    }
+
+    /// True for an UNVERSIONED group, of the whole list or of one project.
+    package var isUnversionedGroup: Bool {
+        switch self {
+        case .unversioned, .projectUnversioned: true
+        case .file, .folder, .unversionedFolder, .project, .all: false
         }
     }
 }

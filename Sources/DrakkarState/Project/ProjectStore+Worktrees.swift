@@ -32,6 +32,7 @@ extension ProjectStore {
         let entries = inventory.entries.filter { entry in
             // The checkout the project was opened from may itself be a linked worktree.
             entry.kind != .main && PathKey.normalized(entry.worktree.path) != projectKey
+                && !isOthersGroupWorktree(entry)
         }
         let known = Dictionary(
             copies.map { (PathKey.normalized($0.path), $0) },
@@ -64,6 +65,7 @@ extension ProjectStore {
         placeUnplacedLayouts(listed: listed)
         watchFilter = eventFilter(for: inventory)
         forgetGoneNames(savedNames, keeping: Set(workspaces.map { PathKey.normalized($0.path) }))
+        (owner ?? self).syncGroupModels(listed: self)
     }
 
     /// Returns the model for a listed worktree, the known one updated or a new one; `nil` when its folder
@@ -87,7 +89,8 @@ extension ProjectStore {
                 path: entry.worktree.path,
                 isMain: false,
                 branch: entry.worktree.branch,
-                // A linked workspace's member lives in `links/ws-N/<repository>`: the marker keeps its `ws-N`.
+                // A project of a workspace of several repositories lives in `<name>/<project>`: the marker keeps
+                // its name.
                 folderName: entry.marker?.name ?? entry.worktree.path.lastPathComponent,
                 kind: entry.kind
             )
@@ -98,7 +101,7 @@ extension ProjectStore {
         return model
     }
 
-    /// True for a workspace whose creation, here or in a linked project, still copies files or runs
+    /// True for a workspace whose creation, here or in another project of a folder, still copies files or runs
     /// its setup: its `ws-N` is still reserved.
     private func isBeingCreated(_ entry: ClassifiedWorktree) -> Bool {
         guard entry.kind == .workspace || entry.kind == .legacyWorkspace else { return false }
@@ -137,16 +140,13 @@ extension ProjectStore {
     /// Adds a workspace that was just created, before the next refresh lists it.
     ///
     /// - Parameters:
-    ///   - created: The workspace; its name is the `ws-N` folder name, which a linked workspace's
-    ///     member, in `links/ws-N/<repository>`, does not end its path with.
-    ///   - linkID: The linked workspace it belongs to, `nil` for an ordinary one.
+    ///   - created: The workspace; its name is its folder name.
     ///   - origin: Its parent, task and creator, as its marker has them; `nil` keeps what is known.
     ///   - ports: Its block of ports, as its marker has it.
     /// - Returns: The workspace's row model.
     @discardableResult
     func adoptCreated(
         _ created: Workspace,
-        linkID: UUID? = nil,
         origin: WorkspaceOrigin? = nil,
         ports: PortBlock? = nil
     ) -> WorkspaceModel {
@@ -156,7 +156,6 @@ extension ProjectStore {
         // left over and gives way, its branch and merge state not this one's.
         if let index, workspaces[index].availability == .present, workspaces[index].branch == created.branch {
             let known = workspaces[index]
-            known.linkID = linkID
             if let ports { known.update(ports: ports) }
             if let origin { known.update(origin: origin) }
             rebuildWorkspaceTree()
@@ -168,7 +167,6 @@ extension ProjectStore {
             branch: created.branch,
             folderName: created.name
         )
-        model.linkID = linkID
         model.update(ports: ports)
         if let origin { model.update(origin: origin) }
         if let index {
@@ -186,7 +184,7 @@ extension ProjectStore {
 
     /// Renames the branch checked out in `copy` (`git branch -m`) and everything that names it.
     ///
-    /// The marker and the link follow the new name, so the copy stays on its own branch: a merged
+    /// The marker follows the new name, so the copy stays on its own branch: a merged
     /// agent child is still removed by itself and a subagent's copy still cleaned up. A marker that
     /// cannot be written costs only that, and is logged.
     ///
@@ -207,7 +205,6 @@ extension ProjectStore {
         }
         // Re-check after await: a list read during the write holds the old marker.
         workspaceGeneration += 1
-        app?.noteBranchRenamed(in: copy, to: branch)
         scheduleRefresh()
     }
 
@@ -229,6 +226,12 @@ extension ProjectStore {
     /// The child workspaces of `workspace`, in list order; empty for the main checkout and a copy without any.
     package func children(of workspace: WorkspaceModel) -> [WorkspaceModel] {
         childWorkspaces[workspace.path] ?? []
+    }
+
+    /// The workspace at `path`, compared as git and Foundation spell folders.
+    package func listedWorkspace(at path: URL) -> WorkspaceModel? {
+        let key = PathKey.normalized(path)
+        return workspaces.first { PathKey.normalized($0.path) == key }
     }
 
     /// Every workspace in tree order, each child right under its parent, with its depth: 0 for a
@@ -412,19 +415,14 @@ extension ProjectStore {
         return readWork
     }
 
-    /// The ref the linked workspace `copy` belongs to was made from; `nil` outside a link.
-    func linkedBase(of copy: WorkspaceModel) -> String? {
-        app?.link(of: copy)?.member(at: copy.path)?.base
-    }
-
-    /// The branch a copy is measured against by default: the parent branch a child workspace merges
-    /// into (``mergeTarget(of:)``), else its link's base, else the main checkout's.
+    /// The branch a copy is measured against by default: the branch a workspace merges into
+    /// (``mergeTarget(of:)``) when it is not the main checkout's, else the main checkout's.
     package func defaultBase(of copy: WorkspaceModel) -> String {
         if copy.isWorkspace {
             let target = mergeTarget(of: copy)
-            if target.isParent { return target.branch }
+            if !target.isMainCheckout { return target.branch }
         }
-        return linkedBase(of: copy) ?? main.branch ?? "HEAD"
+        return main.branch ?? "HEAD"
     }
 
     /// Returns false when the counts could not be read or the copy left the lists meanwhile.
@@ -761,7 +759,7 @@ extension ProjectStore {
     }
 
     /// The folder at `path`, or the nearest one above it that is still there: Show where it was of a
-    /// linked workspace whose other copy is gone.
+    /// workspace whose folder is gone.
     package func nearestFolder(to path: URL) -> URL {
         var folder = path
         // Bounded by the depth of the path; `/` always exists.
@@ -812,12 +810,11 @@ extension ProjectStore {
     }
 
     /// Watches the folders outside the project that hold its worktrees: the workspaces folder under the
-    /// workspace root, `<common dir>/worktrees` when the project is a linked worktree, and its own
-    /// member `<root>/links/ws-N/<repo>` of each linked workspace.
+    /// workspace root and `<common dir>/worktrees` when the project is a linked worktree.
     ///
     /// Each folder is watched once it exists; the refresh after the first workspace is made starts it.
     func updateFolderWatches() {
-        guard watchTask != nil else { return }
+        guard isWatching else { return }
         let wanted = watchedFolders()
         for (key, task) in folderWatchTasks where wanted[key] == nil {
             task.cancel()
@@ -828,7 +825,9 @@ extension ProjectStore {
             folderWatchTasks[key] = Task { [weak self] in
                 for await events in changes {
                     guard let self else { return }
-                    self.scheduleRefresh(for: events)
+                    // A project's worktree of a workspace of several repositories is its own store's to read.
+                    guard let own = self.routeToGroupMembers(events) else { continue }
+                    self.scheduleRefresh(for: own)
                 }
             }
         }
@@ -844,12 +843,6 @@ extension ProjectStore {
         if let commonDir {
             folders.append(commonDir.appending(path: "worktrees", directoryHint: .isDirectory))
         }
-        // A linked member lives under `<root>/links`, outside the workspaces folder: without its own
-        // stream an agent's edits there would not refresh the sidebar counts or Review.
-        let ownRoot = PathKey.normalized(project.root)
-        for link in app?.links ?? [] {
-            folders += link.members.filter { PathKey.normalized($0.projectRoot) == ownRoot }.map(\.worktree)
-        }
         var wanted: [String: URL] = [:]
         for folder in folders where services.files.kind(of: folder) == .folder {
             let key = PathKey.normalized(folder)
@@ -864,9 +857,8 @@ extension ProjectStore {
     /// The variables a pane in `tab` gets on top of the inherited ones.
     ///
     /// In a workspace, its name, its `ws-N` number and its block of ports, which keep databases and
-    /// servers of workspaces apart; in a linked workspace, also the paths of the other repositories'
-    /// worktrees. In a workspace and the main checkout, also where the `worktree-create` hook puts its
-    /// subagents' copies; in an agent's copy, only that, as its workspace has it.
+    /// servers of workspaces apart. In a workspace and the main checkout, also where the `worktree-create`
+    /// hook puts its subagents' copies; in an agent's copy, only that, as its workspace has it.
     func workspaceEnvironment(of tab: TabModel) -> [String: String] {
         guard let owner = copyOwner(of: tab.workspacePath) else { return environment(at: tab.workspacePath) }
         return environment(at: owner).filter { $0.key == WorkspaceEnvironment.agentWorktrees }
@@ -885,12 +877,10 @@ extension ProjectStore {
         if folder == main.path {
             agentsName = WorktreeLocation.mainAgentsName
         } else if let workspace = workspaces.first(where: { $0.path == folder }) {
-            if let link = app?.link(of: workspace) {
-                own = link.environment(at: workspace.path)
-            } else if workspace.isWorkspace {
-                own = WorkspaceEnvironment.variables(for: workspace.path)
-            } else {
-                return [:]
+            guard workspace.isWorkspace else { return [:] }
+            own = WorkspaceEnvironment.variables(for: workspace.path)
+            if let group = workspaceGroup(of: workspace) {
+                own[WorkspaceEnvironment.group] = WorkspaceEnvironment.path(of: group.folder)
             }
             own.merge(WorkspaceEnvironment.variables(ports: workspace.ports)) { _, port in port }
             agentsName = own[WorkspaceEnvironment.workspace]
@@ -931,9 +921,18 @@ extension ProjectStore {
         }
     }
 
-    /// The other repositories' worktrees of the linked workspace `tab` runs in; empty when it is not linked.
-    func linkedDirectories(of tab: TabModel) -> [URL] {
-        guard let workspace = workspaces.first(where: { $0.path == tab.workspacePath }) else { return [] }
-        return app?.linkedDirectories(for: workspace) ?? []
+    /// The folders the agent in `tab` reads beside its own, which `claude` gets with `--add-dir`: the
+    /// projects a workspace of a folder of several left out, read in place.
+    func additionalDirectories(of tab: TabModel) -> [URL] {
+        guard let workspace = workspaces.first(where: { $0.path == tab.workspacePath }),
+            let group = workspaceGroup(of: workspace)
+        else { return [] }
+        return projectsLeftOut(of: group)
+    }
+
+    /// The main checkouts of this folder's projects that `group` does not have: its agent reads them in
+    /// place and edits none of them.
+    func projectsLeftOut(of group: WorkspaceGroup) -> [URL] {
+        repository.projects.filter { !$0.isRoot && group.member(of: $0.path) == nil }.map(\.path)
     }
 }

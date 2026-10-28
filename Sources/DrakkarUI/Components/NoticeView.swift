@@ -344,10 +344,12 @@ package final class NoticeView: Surface {
         // Where the current line's last item ends; `nil` while the line is empty.
         var lineEnd: CGFloat?
         if let detail {
-            let oneLine = detail.fittingHeight(width: .greatestFiniteMagnitude)
+            // A detail of several lines, such as a line per project, is as tall as its lines, 18 points apart.
+            let breaks = detail.stringValue.count { $0 == "\n" }
+            let oneLine = detail.fittingHeight(width: .greatestFiniteMagnitude) - CGFloat(breaks) * Dims.lineHeight
             let slack = (Dims.lineHeight - oneLine) / 2
             let detailWidth = detail.fittingWidth
-            if detailWidth <= room {
+            if breaks == 0, detailWidth <= room {
                 result.detail = NSRect(x: x, y: lineTop + slack, width: detailWidth, height: oneLine)
                 lineEnd = x + detailWidth
             } else {

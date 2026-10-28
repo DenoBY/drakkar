@@ -295,6 +295,8 @@ package struct AgentFilesSync: AgentFilesSyncing {
             return .failed
         }
         guard Self.samePlace(record.base, base.folder) else { return .elsewhere(record.conflicts) }
+        // Without git there is no merge to see: its files go only when asked (Carry).
+        guard PlainWorkspaceNotes.folder(of: copy) == nil else { return .unchanged(record.conflicts) }
         // Before the memory of checks: a path comes back readable without any commit moving.
         let caughtUp = await catchUpSkipped(copy, base: base.folder, store: store, record: &record)
         let outcome = await checkCommits(copy, base: base, mergedTip: mergedTip, store: store, record: record)
@@ -851,7 +853,14 @@ package struct AgentFilesSync: AgentFilesSyncing {
         of copy: URL,
         _ body: () async throws(AgentFilesError) -> T
     ) async throws(AgentFilesError) -> T {
-        let common = try await gitCall { try await git.commonDir(in: copy) }
+        // A workspace's folder without git is its own: no other worktree shares its lock.
+        let common: URL
+        if let notes = PlainWorkspaceNotes.folder(of: copy) {
+            try? FileManager.default.createDirectory(at: notes, withIntermediateDirectories: true)
+            common = notes
+        } else {
+            common = try await gitCall { try await git.commonDir(in: copy) }
+        }
         let path = common.appending(path: Self.lockName, directoryHint: .notDirectory).path(percentEncoded: false)
         let descriptor = open(path, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0o600)
         guard descriptor >= 0 else { throw .failed("cannot open \(path): \(String(cString: strerror(errno)))") }
@@ -871,6 +880,9 @@ package struct AgentFilesSync: AgentFilesSyncing {
     private func storeFolder(of copy: URL) async throws(AgentFilesError) -> URL {
         if let gitdir = Self.linkedGitdir(of: copy) {
             return gitdir.appending(path: AgentFilesRecord.folderName, directoryHint: .isDirectory)
+        }
+        if let notes = PlainWorkspaceNotes.folder(of: copy) {
+            return notes.appending(path: AgentFilesRecord.folderName, directoryHint: .isDirectory)
         }
         return try await gitCall { try await git.gitPath(AgentFilesRecord.folderName, in: copy) }
     }

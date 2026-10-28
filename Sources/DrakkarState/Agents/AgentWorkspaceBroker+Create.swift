@@ -23,7 +23,8 @@ extension AgentWorkspaceBroker {
     func createWorkspaces(_ arguments: [String: LSPAny], for info: AgentInfo, agentID: String) async -> MCPToolResult {
         guard app?.settings.agentsCanCreateWorkspaces ?? false else { return .error(Self.creationOff) }
         let tasks: [WorkspaceTaskArguments]
-        switch WorkspaceTaskArguments.parse(arguments) {
+        let rootProjects = Self.rootProjects(of: info.project)
+        switch WorkspaceTaskArguments.parse(arguments, rootProjects: rootProjects) {
         case .success(let parsed): tasks = parsed
         case .failure(let error): return .error(error.message)
         }
@@ -109,46 +110,58 @@ extension AgentWorkspaceBroker {
     }
 
     private static func request(from task: WorkspaceTaskArguments) -> ChildWorkspaceRequest {
-        let base: ChildWorkspaceBase =
-            switch task.base {
-            case .parent: .parent
-            case .main: .main
-            case .ref(let ref): .ref(ref)
-            }
-        return ChildWorkspaceRequest(
+        ChildWorkspaceRequest(
             task: task.task,
             name: task.name,
             type: task.type,
-            base: base,
-            alsoIn: task.alsoIn,
-            repos: task.repos
+            base: base(task.base),
+            projects: task.projects.map { ChildWorkspaceProject(name: $0.name, base: base($0.base)) }
         )
+    }
+
+    private static func base(_ base: WorkspaceTaskArguments.Base) -> ChildWorkspaceBase {
+        switch base {
+        case .parent: .parent
+        case .main: .main
+        case .ref(let ref): .ref(ref)
+        }
     }
 
     /// Returns the request with a base that means the main folder read as `@main`.
     ///
-    /// The main folder's branch by name is `@main`, so each half of a linked parent starts from its own
-    /// main folder rather than one half from a branch the other may not have. A plain `main` is `@main`
-    /// too while no branch `main` exists, as before `@main` was a keyword.
+    /// The main folder's branch by name is `@main`, so each project of a folder of several repositories
+    /// starts from its own main folder rather than from a branch another may not have. A plain `main` is
+    /// `@main` too while no branch `main` exists, as before `@main` was a keyword.
     private static func resolvingMain(_ request: ChildWorkspaceRequest, in project: ProjectStore) async
         -> ChildWorkspaceRequest
     {
-        guard case .ref(let ref) = request.base else { return request }
         var resolved = request
-        if ref == project.main.branch {
-            resolved.base = .main
-        } else if ref == "main" {
-            do {
-                if try await !project.services.git.branchExists(ref, in: project.project.root) { resolved.base = .main }
-            } catch {
-                // git cannot tell: the name stays a ref, and adding the worktree says what is wrong with it.
-                return request
-            }
+        resolved.base = await resolvingMain(request.base, in: project)
+        // In a folder of several repositories, each project by its own main checkout.
+        let stores = projectStores(of: project)
+        for index in resolved.projects.indices {
+            guard let store = stores.first(where: { $0.project.name == resolved.projects[index].name })?.store
+            else { continue }
+            resolved.projects[index].base = await resolvingMain(resolved.projects[index].base, in: store)
         }
         return resolved
     }
 
-    /// One task's object: `{workspace, branch, path, status, project?, linked?}`, `workspace` being its
+    /// Returns `base` as `.main` when it names the main folder's branch of `project`.
+    private static func resolvingMain(_ base: ChildWorkspaceBase, in project: ProjectStore) async -> ChildWorkspaceBase
+    {
+        guard case .ref(let ref) = base else { return base }
+        if ref == project.main.branch { return .main }
+        guard ref == "main", project.repository.isGit else { return base }
+        do {
+            return try await project.services.git.branchExists(ref, in: project.project.root) ? base : .main
+        } catch {
+            // git cannot tell: the name stays a ref, and adding the worktree says what is wrong with it.
+            return base
+        }
+    }
+
+    /// One task's object: `{workspace, branch, path, status, project?}`, `workspace` being its
     /// name in the tools, or
     /// `{status: failed, error}`.
     private func entry(of state: CreationCall.State, caller: ProjectStore) -> LSPAny {
@@ -167,16 +180,13 @@ extension AgentWorkspaceBroker {
                 "status": .string(status),
             ]
             if added.project !== caller { object["project"] = .string(added.project.project.name) }
-            if !added.linkedPaths.isEmpty {
-                object["linked"] = .array(added.linkedPaths.map { .string(WorkspaceEnvironment.path(of: $0)) })
-            }
             return .object(object)
         case .finished(.failure(let failure)):
             return ["status": "failed", "error": .string(failure.message)]
         case .finished(.success(let child)):
             // By path: a refresh may list the child with a new model.
             let key = PathKey.normalized(child.workspace.path)
-            let listed = app?.projects.lazy.compactMap { store in
+            let listed = app?.allStores.lazy.compactMap { store in
                 store.workspaces.first { PathKey.normalized($0.path) == key }.map { (store: store, workspace: $0) }
             }.first
             let store = listed?.store
@@ -192,11 +202,8 @@ extension AgentWorkspaceBroker {
                         ?? "removed"
                 ),
             ]
-            // A task for only the other repository of a linked parent is made in that project.
+            // A child another store lists names its project.
             if let store, store !== caller { object["project"] = .string(store.project.name) }
-            if !child.linkedPaths.isEmpty {
-                object["linked"] = .array(child.linkedPaths.map { .string(WorkspaceEnvironment.path(of: $0)) })
-            }
             return .object(object)
         }
     }

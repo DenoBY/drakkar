@@ -384,8 +384,7 @@ struct ReviewStoreTests {
                 == .pushed(
                     remoteBranch: "worktree-fix",
                     localBranch: "worktree-fix",
-                    workspace: workspace.path,
-                    linkedWarning: nil
+                    workspace: workspace.path
                 )
         )
     }
@@ -468,6 +467,8 @@ struct ReviewStoreTests {
         var repository = ReviewRepository()
         repository.commits = [commit("1", "first")]
         repository.commitsAfterMerge = way == .squash ? repository.commits : []
+        // A squash leaves the branch's own commits out of main, which `branch -d` checks.
+        if way == .squash { repository.aheadByCopy["project"] = repository.commits.count }
         change(&repository)
         let setup = try #require(await reviewed(repository))
         await setup.review.beginMerge(setup.workspace)

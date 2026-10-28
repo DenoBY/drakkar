@@ -37,6 +37,12 @@ final class FakeProjectFiles: ProjectFiles, Sendable {
         return FileListing(files: files.sorted(), ignored: ignored.withLock { $0 })
     }
 
+    func list(in root: URL, leavingOut folders: Set<String>) async throws -> FileListing {
+        let listing = try await list(in: root, isRepository: false)
+        let outside = listing.files.filter { path in !folders.contains { path.hasPrefix($0 + "/") } }
+        return FileListing(files: outside, ignored: listing.ignored)
+    }
+
     /// Ignored entries every listing reports; folders end with `/`.
     let ignored = Mutex<[String]>([])
     /// Folders whose entries are set by hand, by absolute path without the trailing `/`; any other folder

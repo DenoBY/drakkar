@@ -37,12 +37,16 @@ package struct LogFilters: Sendable, Hashable {
     package var paths: [String] = []
     /// Text in the subject or the start of the hash.
     package var text = ""
+    /// Projects of a folder of several repositories whose commits show; empty for all of them.
+    package var projects: Set<String> = []
+    /// The project whose `branch` the branch tree picked; `nil` for the branch in every project that has it.
+    package var branchProject: String?
 
     package init() {}
 
     /// True when any filter is set.
     package var isActive: Bool {
-        branch != nil || author != nil || date != nil || !paths.isEmpty || !text.isEmpty
+        branch != nil || author != nil || date != nil || !paths.isEmpty || !text.isEmpty || !projects.isEmpty
     }
 
     /// True when the filters drop commits from inside the history, so the graph has gaps.
@@ -50,10 +54,11 @@ package struct LogFilters: Sendable, Hashable {
         author != nil || date != nil || !paths.isEmpty || !text.isEmpty
     }
 
-    /// The filters git applies; the text is matched here.
+    /// The filters git applies; the text and the projects are matched here.
     var gitSide: LogFilters {
         var copy = self
         copy.text = ""
+        copy.projects = []
         return copy
     }
 }
@@ -79,18 +84,25 @@ package final class GitLogStore {
             }
         }
     }
-    package private(set) var refs: [BranchRef] = []
-    /// Names of the configured remotes, to split remote branch names.
-    package private(set) var remotes: [String] = []
+    package internal(set) var refs: [BranchRef] = []
+    /// Names of the configured remotes, to split remote branch names; of every project in a folder of several.
+    package internal(set) var remotes: [String] = []
+    /// The repositories of a folder of several with commits, each with its branches; empty for one repository,
+    /// whose branches are ``refs``.
+    package internal(set) var projects: [LogProject] = []
+    /// Commits read of each project of a folder of several, by name, for the Project filter.
+    package internal(set) var projectCounts: [String: Int] = [:]
     /// Commits shown, newest first.
     package private(set) var commits: [Commit] = []
     /// The graph cell of each shown commit; empty when the filters cut the history.
     package private(set) var graph: [GraphRow] = []
     /// Commits in the whole log, for `3 of 9 commits`; `nil` until known.
-    package private(set) var totalCount: Int?
+    package internal(set) var totalCount: Int?
     /// True when the log has more commits than were read.
-    package private(set) var isTruncated = false
+    package internal(set) var isTruncated = false
     package private(set) var selectedHash: String?
+    /// The project of the selected commit in a folder of several repositories.
+    package private(set) var selectedProject: String?
     /// Files of the selected commit.
     package private(set) var selectedFiles: [GitFileEntry] = []
     /// The selected commit's message without its subject, the first paragraph; empty until read or without one.
@@ -99,19 +111,19 @@ package final class GitLogStore {
     /// read.
     package private(set) var selectedBranches: [String] = []
     /// Authors of the log, most commits first.
-    package private(set) var authors: [AuthorCount] = []
+    package internal(set) var authors: [AuthorCount] = []
     /// `user.name` of the repository, for the `me` choice.
-    package private(set) var userName: String?
+    package internal(set) var userName: String?
     /// Files git tracks, for the Paths filter; `nil` until asked for.
     package private(set) var trackedFiles: [String]?
     package private(set) var isLoading = true
     /// False before the repository's first commit.
-    package private(set) var hasCommits = true
-    package private(set) var error: String?
+    package internal(set) var hasCommits = true
+    package internal(set) var error: String?
 
-    @ObservationIgnored private let services: GitScreenServices
-    @ObservationIgnored private var loaded: [Commit] = []
-    @ObservationIgnored private var generation = 0
+    @ObservationIgnored let services: GitScreenServices
+    @ObservationIgnored var loaded: [Commit] = []
+    @ObservationIgnored private(set) var generation = 0
     /// Counts selections, so a read for a commit selected before is dropped.
     @ObservationIgnored private var selectionGeneration = 0
     /// Reads the files, the message and the branches of the selected commit.
@@ -133,7 +145,12 @@ package final class GitLogStore {
 
     /// The selected commit.
     package var selected: Commit? {
-        commits.first { $0.hash == selectedHash }
+        commits.first { $0.hash == selectedHash && $0.project == selectedProject }
+    }
+
+    /// True for a folder of several repositories: commits of all of them, the Project column and filter.
+    package var isMultiRepo: Bool {
+        !projects.isEmpty
     }
 
     /// Reads refs and the commits that pass the filters again.
@@ -144,6 +161,27 @@ package final class GitLogStore {
         // A reload that keeps the selection reads its branches again: a commit or a fetch moves them.
         let selection = selectionGeneration
         defer { if current == generation { rereadSelection(since: selection) } }
+        if case .multiRepo = project.repository {
+            await reloadProjects(project.rootRepositories, generation: current)
+        } else {
+            projects = []
+            projectCounts = [:]
+            await reloadRepository(of: project, generation: current)
+        }
+        // Re-check after await: a newer reload may have started meanwhile.
+        guard current == generation else { return }
+        isLoading = false
+        applyText()
+    }
+
+    /// Reads the refs and the commits of a project of one repository; a plain folder has none.
+    private func reloadRepository(of project: ProjectStore, generation current: Int) async {
+        guard project.repository.isGit else {
+            refs = []
+            loaded = []
+            error = nil
+            return
+        }
         let root = project.project.root
         let git = project.services.git
         do {
@@ -153,8 +191,6 @@ package final class GitLogStore {
             guard hasCommits else {
                 refs = []
                 loaded = []
-                applyText()
-                isLoading = false
                 return
             }
             async let defaultBranchRead: Void = project.refreshDefaultBranch()
@@ -180,8 +216,6 @@ package final class GitLogStore {
             guard current == generation else { return }
             self.error = ProjectStore.message(of: error)
         }
-        isLoading = false
-        applyText()
     }
 
     /// The `git log` query for the filters git applies.
@@ -214,26 +248,42 @@ package final class GitLogStore {
         }
     }
 
-    /// Shows the loaded commits that match the text.
+    /// Shows the loaded commits of the chosen projects that match the text; the graph draws lines only while
+    /// they come from one repository, as lines between the commits of two say nothing.
     ///
     /// - Parameter delay: How long to wait before reading the files of a commit the text selected:
     ///   while the text is typed, a key that comes sooner selects another and nothing is read.
     private func applyText(readFilesAfter delay: Duration = .zero) {
-        commits = Self.matching(loaded, text: filters.text)
-        graph = filters.cutsHistory ? [] : CommitGraph.layout(commits)
+        commits = Self.matching(Self.inProjects(loaded, filters.projects), text: filters.text)
+        let repositories = Set(commits.map(\.project))
+        graph = filters.cutsHistory || repositories.count > 1 ? [] : CommitGraph.layout(commits)
         if selected == nil {
-            select(commits.first?.hash, readFilesAfter: delay)
+            select(commits.first?.hash, project: commits.first?.project, readFilesAfter: delay)
         }
     }
 
-    /// Selects a commit and reads its files.
-    package func select(_ hash: String?) {
-        select(hash, readFilesAfter: .zero)
+    /// The commits of `projects`; all of them while it is empty.
+    package static func inProjects(_ commits: [Commit], _ projects: Set<String>) -> [Commit] {
+        guard !projects.isEmpty else { return commits }
+        return commits.filter { $0.project.map(projects.contains) ?? true }
     }
 
-    private func select(_ hash: String?, readFilesAfter delay: Duration) {
-        guard hash != selectedHash || (hash != nil && selectedFiles.isEmpty) else { return }
+    /// Selects a commit and reads its files; in a folder of several repositories, the first shown with that hash.
+    package func select(_ hash: String?) {
+        select(hash, project: commits.first { $0.hash == hash }?.project, readFilesAfter: .zero)
+    }
+
+    /// Selects a commit of the log and reads its files.
+    package func select(_ commit: Commit) {
+        select(commit.hash, project: commit.project, readFilesAfter: .zero)
+    }
+
+    private func select(_ hash: String?, project name: String?, readFilesAfter delay: Duration) {
+        guard hash != selectedHash || name != selectedProject || (hash != nil && selectedFiles.isEmpty) else {
+            return
+        }
         selectedHash = hash
+        selectedProject = name
         selectedFiles = []
         selectedBody = ""
         selectedBranches = []
@@ -249,9 +299,9 @@ package final class GitLogStore {
                 guard !Task.isCancelled else { return }
             }
             // Each part shows as soon as it is read: the branches of an old commit take longest.
-            async let files: Void = showFiles(of: hash, selection: current)
-            async let body: Void = showBody(of: hash, selection: current)
-            async let branches: Void = showBranches(of: hash, selection: current)
+            async let files: Void = showFiles(of: hash, in: name, selection: current)
+            async let body: Void = showBody(of: hash, in: name, selection: current)
+            async let branches: Void = showBranches(of: hash, in: name, selection: current)
             _ = await (files, body, branches)
         }
     }
@@ -260,42 +310,46 @@ package final class GitLogStore {
     /// since `selection`, which reads them itself.
     private func rereadSelection(since selection: Int) {
         guard let hash = selectedHash, selection == selectionGeneration else { return }
+        let name = selectedProject
         rereadTask?.cancel()
         rereadTask = Task {
-            async let body: Void = showBody(of: hash, selection: selection)
-            async let branches: Void = showBranches(of: hash, selection: selection)
+            async let body: Void = showBody(of: hash, in: name, selection: selection)
+            async let branches: Void = showBranches(of: hash, in: name, selection: selection)
             _ = await (body, branches)
         }
     }
 
-    private func showFiles(of hash: String, selection: Int) async {
-        let files = await loadFiles(of: hash)
+    private func showFiles(of hash: String, in name: String?, selection: Int) async {
+        let files = await loadFiles(of: hash, in: name)
         // Re-check after await, here and below: another commit may have been selected meanwhile.
         guard selection == selectionGeneration, !Task.isCancelled else { return }
         selectedFiles = files
     }
 
-    private func showBody(of hash: String, selection: Int) async {
-        let body = await read("Message of a commit") { try await $0.commitMessage(of: hash, in: $1) }
+    private func showBody(of hash: String, in name: String?, selection: Int) async {
+        let body = await read("Message of a commit", in: name) { try await $0.commitMessage(of: hash, in: $1) }
         guard selection == selectionGeneration, !Task.isCancelled else { return }
         selectedBody = body.map(GitParser.commitBody(of:)) ?? ""
     }
 
-    private func showBranches(of hash: String, selection: Int) async {
-        let branches = await read("Branches of a commit") { try await $0.branches(containing: hash, in: $1) }
+    private func showBranches(of hash: String, in name: String?, selection: Int) async {
+        let branches = await read("Branches of a commit", in: name) {
+            try await $0.branches(containing: hash, in: $1)
+        }
         guard selection == selectionGeneration, !Task.isCancelled else { return }
-        selectedBranches = Self.ordered(branches ?? [], defaultBranch: project?.defaultBranch)
+        selectedBranches = Self.ordered(branches ?? [], defaultBranch: store(of: name)?.defaultBranch)
     }
 
-    /// Runs a read of the details on the repository; `nil` when the project is gone, the read was cancelled or
-    /// git failed, which is logged.
+    /// Runs a read of the details on the repository of the project `name`; `nil` when the project is gone, the
+    /// read was cancelled or git failed, which is logged.
     private func read<Value: Sendable>(
         _ what: String,
+        in name: String?,
         _ body: @Sendable (any GitDetails, URL) async throws -> Value
     ) async -> Value? {
-        guard let project else { return nil }
+        guard let folder = project?.repositoryFolder(of: name) else { return nil }
         do {
-            return try await body(services.details, project.project.root)
+            return try await body(services.details, folder)
         } catch is CancellationError {
             return nil
         } catch {
@@ -310,11 +364,19 @@ package final class GitLogStore {
         return first + branches.filter { !first.contains($0) }
     }
 
-    private func loadFiles(of hash: String) async -> [GitFileEntry] {
-        guard let project else { return [] }
+    /// The files of a commit, their paths from the window's folder: behind the project's folder in a folder of
+    /// several.
+    private func loadFiles(of hash: String, in name: String?) async -> [GitFileEntry] {
+        guard let project, let folder = project.repositoryFolder(of: name) else { return [] }
+        let prefix = self.prefix(of: name)
         do {
-            return try await project.services.git.changedFiles(.commit(hash), in: project.project.root)
-                .map(GitFileEntry.init(change:))
+            return try await project.services.git.changedFiles(.commit(hash), in: folder)
+                .map { change in
+                    var entry = GitFileEntry(change: change)
+                    entry.path = prefix + entry.path
+                    entry.oldPath = entry.oldPath.map { prefix + $0 }
+                    return entry
+                }
         } catch is CancellationError {
             return []
         } catch {
@@ -323,11 +385,20 @@ package final class GitLogStore {
         }
     }
 
-    /// Reads the tracked files once, for the Paths filter.
+    /// Reads the tracked files once, for the Paths filter; those of every project, behind its folder, in a
+    /// folder of several.
     package func loadTrackedFiles() async {
         guard trackedFiles == nil, let project else { return }
         do {
-            trackedFiles = try await services.details.trackedFiles(in: project.project.root).sorted()
+            guard isMultiRepo else {
+                trackedFiles = try await services.details.trackedFiles(in: project.project.root).sorted()
+                return
+            }
+            var files: [String] = []
+            for repository in projects {
+                files += try await services.details.trackedFiles(in: repository.folder).map { repository.prefix + $0 }
+            }
+            trackedFiles = files.sorted()
         } catch {
             gitLog.error("Tracked files unreadable: \(String(describing: error), privacy: .private)")
             trackedFiles = []

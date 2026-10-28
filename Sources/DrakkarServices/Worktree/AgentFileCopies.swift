@@ -37,15 +37,24 @@ enum AgentFileCopies {
     /// `state.json` (``AgentFilesRecord``): its HEAD, where it forked from the base's HEAD. A worktree
     /// that already has the folder is left as it is. Agent copies an earlier Drakkar made this way keep
     /// their snapshot and are synced as before.
+    ///
+    /// With `AF_STORE` set the copy is the folder of a workspace without git, from a base without git: every
+    /// root the base has is taken, and the snapshot and record go to `AF_STORE` (``PlainWorkspaceNotes``).
     static let shellFunction = #"""
         provide_agent_files() {
           af_base=$(cd "$1" 2>/dev/null && pwd -P) || return 0
           af_copy=$(cd "$2" 2>/dev/null && pwd -P) || return 0
           shift 2
-          af_common=$(git -C "$af_copy" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 0
-          af_main=$(cd "$(dirname "$af_common")" 2>/dev/null && pwd -P) || return 0
-          af_gitdir=$(git -C "$af_copy" rev-parse --absolute-git-dir 2>/dev/null) || return 0
-          af_store=$af_gitdir/\#(AgentFilesRecord.folderName)
+          af_plain=${AF_STORE-}
+          if [ -n "$af_plain" ]; then
+            af_store=$af_plain
+            af_main=$af_base
+          else
+            af_common=$(git -C "$af_copy" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 0
+            af_main=$(cd "$(dirname "$af_common")" 2>/dev/null && pwd -P) || return 0
+            af_gitdir=$(git -C "$af_copy" rev-parse --absolute-git-dir 2>/dev/null) || return 0
+            af_store=$af_gitdir/\#(AgentFilesRecord.folderName)
+          fi
           [ ! -e "$af_store" ] && [ ! -L "$af_store" ] || return 0
           af_sync=1
           if [ "$af_base" != "$af_main" ]; then
@@ -138,8 +147,10 @@ enum AgentFileCopies {
         }
 
         provide_agent_file() {
-          git -C "$af_base" check-ignore -q -- "$1" && git -C "$af_copy" check-ignore -q -- "$1" || return 1
-          [ -z "$(git -C "$af_copy" ls-files -- ":(literal)$1")" ] || return 1
+          if [ -z "$af_plain" ]; then
+            git -C "$af_base" check-ignore -q -- "$1" && git -C "$af_copy" check-ignore -q -- "$1" || return 1
+            [ -z "$(git -C "$af_copy" ls-files -- ":(literal)$1")" ] || return 1
+          fi
           if [ -e "$af_base/$1" ] || [ -L "$af_base/$1" ]; then
             if [ ! -e "$af_copy/$1" ] && [ ! -L "$af_copy/$1" ]; then
               mkdir -p "$(dirname "$af_copy/$1")" && agent_files_copy "$af_base/$1" "$af_copy/$1"
@@ -157,15 +168,18 @@ enum AgentFileCopies {
           case $af_copy/ in
             "$af_source"/* | "$af_real"/*) return 1 ;;
           esac
-          git -C "$af_base" check-ignore -q -- "$1" || return 1
+          [ -n "$af_plain" ] || git -C "$af_base" check-ignore -q -- "$1" || return 1
           if [ -L "$af_folder" ]; then
             return 1
           elif [ -e "$af_folder" ]; then
-            [ -d "$af_folder" ] && [ -z "$(git -C "$af_copy" ls-files -- ":(literal)$1")" ] || return 1
-            git -C "$af_copy" check-ignore -q -- "$1" || return 1
+            [ -d "$af_folder" ] || return 1
+            if [ -z "$af_plain" ]; then
+              [ -z "$(git -C "$af_copy" ls-files -- ":(literal)$1")" ] || return 1
+              git -C "$af_copy" check-ignore -q -- "$1" || return 1
+            fi
           else
             mkdir -p "$(dirname "$af_folder")" && mkdir "$af_folder" || return 1
-            if ! git -C "$af_copy" check-ignore -q -- "$1"; then
+            if [ -z "$af_plain" ] && ! git -C "$af_copy" check-ignore -q -- "$1"; then
               rmdir "$af_folder"
               return 1
             fi
@@ -210,6 +224,16 @@ enum AgentFileCopies {
         let roots = roots.map(WorkspaceCopyList.normalizedPath).filter(WorkspaceCopyList.namesOnePath)
         guard !roots.isEmpty else { return }
         let script = shellFunction + "\nprovide_agent_files \"$@\"\n"
+        var environment = ["GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0"]
+        if let notes = PlainWorkspaceNotes.folder(of: copy) {
+            do {
+                try FileManager.default.createDirectory(at: notes, withIntermediateDirectories: true)
+            } catch {
+                log.error("No notes for the agent files: \(error.localizedDescription, privacy: .private)")
+                return
+            }
+            environment["AF_STORE"] = notes.appending(path: AgentFilesRecord.folderName).path(percentEncoded: false)
+        }
         do {
             let result = try await runner.run(
                 ProcessRequest(
@@ -217,7 +241,7 @@ enum AgentFileCopies {
                     arguments: [
                         "-c", script, "sh", base.path(percentEncoded: false), copy.path(percentEncoded: false),
                     ] + roots,
-                    environment: ["GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0"],
+                    environment: environment,
                     timeout: .seconds(120)
                 )
             )

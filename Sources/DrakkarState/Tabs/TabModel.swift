@@ -304,8 +304,9 @@ package final class WorkspaceModel: Identifiable {
     /// True once a merge check saw the branch with commits its parent's branch lacked: its own work,
     /// so nothing ahead later means it was merged, even by a fast-forward.
     @ObservationIgnored private(set) var wasAhead = false
-    /// The linked workspace the copy belongs to, as its marker says; `nil` for an ordinary one.
-    package internal(set) var linkID: UUID?
+    /// The workspace of a folder of several repositories the copy is, or is a project of
+    /// (``WorkspaceGroup/id``); `nil` for any other copy.
+    package internal(set) var groupID: UUID?
     /// The workspace's block of ports, as its marker says; `nil` for the main checkout and other copies.
     package internal(set) var ports: PortBlock?
     /// Branch checked out there.
@@ -318,7 +319,7 @@ package final class WorkspaceModel: Identifiable {
     /// against the parent's branch for an agent's copy and against the main branch for an external one.
     package internal(set) var additions = 0
     package internal(set) var deletions = 0
-    /// Files changed, counted like ``additions``: the cross-link of a linked workspace's Review shows it.
+    /// Files changed, counted like ``additions``.
     package internal(set) var changedFiles = 0
     /// The agent the user stopped from the close dialog; the row says `stopped`, a shell's `shell · stopped`.
     package internal(set) var stoppedAgent: AgentKind?
@@ -434,9 +435,13 @@ package final class WorkspaceModel: Identifiable {
         if let marker = entry.marker { update(marker: marker) }
     }
 
-    /// Takes what its marker records: link, ports, ids, the branch it was made on, who asked, its origin.
+    /// Takes what its marker records: ports, ids, the branch it was made on, who asked, its origin.
     private func update(marker: DrakkarWorktreeMarker) {
-        if linkID != marker.linkID { linkID = marker.linkID }
+        // A subagent's copy of a project of such a workspace names it too, but is no project of it.
+        let group = marker.createdBy == .subagent ? nil : marker.groupID
+        if groupID != group { groupID = group }
+        // Listed before the hook wrote its marker, a project's copy in such a copy went by its project's folder.
+        if marker.createdBy == .subagent, folderName != marker.name { folderName = marker.name }
         if let block = marker.ports { update(ports: block) }
         if markerID != marker.id { markerID = marker.id }
         if markerBranch != marker.branch { markerBranch = marker.branch }

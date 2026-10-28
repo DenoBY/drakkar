@@ -9,7 +9,9 @@ import Foundation
 /// ``ProjectStore/newChildWorkspaces(parent:requests:)``; `merge_workspace` runs Review's Merge
 /// (``ReviewStore/mergeForAgent(_:deleteAfter:title:caller:)``) and `delete_workspace` its Delete
 /// (``ReviewStore/deleteForAgent(_:caller:)``); the other tools read the models and run no git. No tool
-/// pushes, and none merges or deletes but those two, which the user asks for (SEC-5).
+/// pushes, and none merges or deletes but those two, which the user asks for (SEC-5). In a folder of several
+/// repositories the workspaces are of several (``WorkspaceGroup``): `create_workspaces` takes each task's
+/// projects, `add_workspace_project` adds one, and `merge_workspace` refuses such a workspace for now.
 @MainActor  // Spelled out: a nonisolated Sendable protocol would make the class nonisolated.
 final class AgentWorkspaceBroker: MCPToolHandler {
     weak var app: AppStore?
@@ -35,11 +37,14 @@ final class AgentWorkspaceBroker: MCPToolHandler {
         if let branch = workspace.branch { place += " on branch \(branch)" }
         lines.append(place + " (folder \(WorkspaceEnvironment.path(of: workspace.path))).")
         if !workspace.isMain {
-            let own = ([workspace.path] + info.linked.map(\.worktree)).map(WorkspaceEnvironment.path(of:))
-            lines.append(
-                "Edit only files in \(own.joined(separator: ", ")); the main checkout and other workspaces are "
-                    + "read-only from here."
-            )
+            if let group = project.workspaceGroup(of: workspace) {
+                lines += Self.groupLines(of: group, in: project)
+            } else {
+                lines.append(
+                    "Edit only files in \(WorkspaceEnvironment.path(of: workspace.path)); the main checkout and other "
+                        + "workspaces are read-only from here."
+                )
+            }
             let parent = project.parentWorkspace(of: workspace) ?? project.main
             let parentBranch = parent.branch.map { " on branch \($0)" } ?? ""
             lines.append("Its parent is \(describe(parent, in: project))\(parentBranch); merges go there.")
@@ -48,18 +53,13 @@ final class AgentWorkspaceBroker: MCPToolHandler {
                     + "workspace is merged: do not copy them over by hand or ask the user to."
             )
         }
-        for member in info.linked {
-            lines.append(
-                "Linked repository \(member.projectRoot.lastPathComponent): \(WorkspaceEnvironment.path(of: member.worktree))."
-            )
-        }
         if let ports = workspace.ports {
             lines.append("Its ports are \(ports.label): PORT=\(ports.base), DRAKKAR_PORT_BASE and DRAKKAR_PORT_COUNT.")
         }
         lines += fullSetupLines(of: workspace, in: project)
-        let others = openProjects(besides: project)
-        if !others.isEmpty {
-            lines.append("Other projects open in Drakkar (for also_in): \(others.joined(separator: ", ")).")
+        // A workspace's projects are told with where it edits.
+        if workspace.isMain, Self.rootProjects(of: project) != nil {
+            lines.append(Self.projectsLine(project.repository.projects, readOnly: []))
         }
         lines.append(
             "Drakkar's tools create workspaces, each with its own agent, when the user asks to split work or hand a "
@@ -105,6 +105,8 @@ final class AgentWorkspaceBroker: MCPToolHandler {
             return await mergeWorkspace(arguments, for: info, agentID: agentID)
         case DrakkarMCPTools.deleteWorkspace:
             return await deleteWorkspace(arguments, for: info, agentID: agentID)
+        case DrakkarMCPTools.addWorkspaceProject:
+            return await addWorkspaceProject(arguments, for: info)
         default:
             return .error("Drakkar has no tool \(tool).")
         }
@@ -125,7 +127,6 @@ final class AgentWorkspaceBroker: MCPToolHandler {
         /// The name the tools give the caller's workspace, such as `login-form`; `main` for the main checkout.
         let workspaceName: String
         let environment: [String: String]
-        let linked: [WorkspaceLink.Member]
     }
 
     private func info(forAgent agentID: String) -> AgentInfo? {
@@ -134,7 +135,6 @@ final class AgentWorkspaceBroker: MCPToolHandler {
         let workspace = place.project.workspace(of: place.tab)
         let environment = place.project.workspaceEnvironment(of: place.tab)
         let name = place.project.toolName(of: workspace)
-        let linked = app.link(of: workspace)?.others(than: workspace.path) ?? []
         return AgentInfo(
             project: place.project,
             workspace: workspace,
@@ -142,8 +142,7 @@ final class AgentWorkspaceBroker: MCPToolHandler {
             pane: place.pane,
             agent: place.pane.kind,
             workspaceName: name,
-            environment: environment,
-            linked: linked
+            environment: environment
         )
     }
 
@@ -187,28 +186,18 @@ final class AgentWorkspaceBroker: MCPToolHandler {
         "No workspace \(name) in \(project.project.name); list_workspaces shows the workspaces by name."
     }
 
-    /// The names of the open projects other than `project`, which `also_in` accepts.
-    func openProjects(besides project: ProjectStore) -> [String] {
-        (app?.projects ?? []).filter { $0 !== project }.map(\.project.name)
-    }
-
     private func workspaceInfo(_ info: AgentInfo) async -> LSPAny {
         var object: [String: LSPAny] = [
             "workspace": .string(info.workspaceName),
             "project": .string(info.project.project.name),
             "project_root": .string(WorkspaceEnvironment.path(of: info.project.project.root)),
             "path": .string(WorkspaceEnvironment.path(of: info.workspace.path)),
-            "linked": .array(
-                info.linked.map { member in
-                    [
-                        "project": .string(member.projectRoot.lastPathComponent),
-                        "path": .string(WorkspaceEnvironment.path(of: member.worktree)),
-                        "base": .string(member.base),
-                    ]
-                }
-            ),
-            "projects": .array(openProjects(besides: info.project).map(LSPAny.string)),
         ]
+        if info.workspace.isMain, Self.rootProjects(of: info.project) != nil {
+            object["projects"] = .array(Self.mainProjectFacts(of: info.project))
+        } else if let group = info.project.workspaceGroup(of: info.workspace) {
+            object.merge(Self.groupFacts(of: group, in: info.project), uniquingKeysWith: { _, group in group })
+        }
         if let branch = info.workspace.branch {
             object["branch"] = .string(branch)
         }

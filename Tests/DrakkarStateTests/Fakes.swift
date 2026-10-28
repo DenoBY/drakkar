@@ -171,11 +171,27 @@ final class FakeGit: GitClient, Sendable {
         _ branch: String,
         named name: String,
         strategy: MergeStrategy,
-        stashingUncommitted: Bool,
+        uncommitted: MergeUncommitted,
         in repository: URL
     ) async throws -> MergeOutcome {
         .merged(head: "", uncommitted: .nothingToRestore)
     }
+
+    func mergeWithoutCheckout(
+        _ branch: String,
+        into target: String,
+        at tip: String,
+        strategy: MergeStrategy,
+        in repository: URL
+    ) async throws -> MergeOutcome {
+        .merged(head: "", uncommitted: .nothingToRestore)
+    }
+
+    func restoreUncommitted(_ stash: String, in repository: URL) async throws -> UncommittedRestore { .restored }
+
+    func undoMerge(into branch: String, merged: String, previous: String, in repository: URL) async throws
+        -> MergeUndo
+    { .undone }
 
     func operationInProgress(in repository: URL, status: StatusSnapshot?) async throws -> GitOperation? {
         self.repository.withLock { $0.operation }
@@ -305,6 +321,8 @@ final class FakeGit: GitClient, Sendable {
 final class FakeWorktrees: WorktreeManager, Sendable {
     let git: FakeGit
     let failNext = Mutex(false)
+    /// The error the next creation throws instead of creating, as a failing hook makes git do.
+    let nextError = Mutex<WorktreeError?>(nil)
     /// Makes listing the worktrees fail, as when git cannot run.
     let failList = Mutex(false)
     let createdOptions = Mutex<[WorkspaceOptions]>([])
@@ -369,25 +387,12 @@ final class FakeWorktrees: WorktreeManager, Sendable {
         return .cancelled(output: output)
     }
 
-    func nextFreeLinkName(in members: [LinkedMemberOptions], excluding: Set<String>) async throws -> String {
-        freeName(excluding: excluding)
-    }
-
     /// The first `ws-N` after the workspaces made so far that `excluding` does not hold.
     private func freeName(excluding: Set<String>) -> String {
         var number = git.repository.withLock { $0.workspaces.count } + 1
         while excluding.contains("ws-\(number)") { number += 1 }
         return "ws-\(number)"
     }
-
-    func createLinked(
-        _ options: LinkedWorkspaceOptions,
-        progress: (@Sendable (CopyProgress) -> Void)?
-    ) async throws(LinkedCreationError) -> CreatedLink {
-        throw LinkedCreationError(project: options.primary.project, error: .linksNeedWorkspaceRoot)
-    }
-
-    func setLinkID(_ id: UUID?, of worktree: URL) async throws {}
 
     func renameMarkerBranch(_ old: String, to branch: String, of worktree: URL) async throws {}
 
@@ -434,6 +439,11 @@ final class FakeWorktrees: WorktreeManager, Sendable {
         reports: CreationReports
     ) async throws -> CreatedWorkspace {
         let name = options.name ?? "ws-1"
+        if let error = nextError.withLock({ value in
+            defer { value = nil }; return value
+        }) {
+            throw error
+        }
         if failNext.withLock({ value in
             defer { value = false }; return value
         }) {

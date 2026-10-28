@@ -50,6 +50,8 @@ final class GitLogPanel: FlippedView {
         iconSize: LogPanelMetrics.searchIcon,
         padding: DesignTokens.Space.s8
     )
+    /// First in the bar, in a folder of several repositories only.
+    private let projectChip = FilterChip(name: "Project")
     private let branchChip = FilterChip(name: "Branch")
     private let userChip = FilterChip(name: "User")
     private let dateChip = FilterChip(name: "Date")
@@ -139,25 +141,26 @@ final class GitLogPanel: FlippedView {
         // Names that do not fit truncate; the column never scrolls sideways.
         treeScroll.tracksContentWidth = true
         tableScroll.documentView = table
-        tree.onPick = { [weak self] ref in self?.toggleBranch(ref) }
-        tree.onMenu = { [weak self] branch in self?.showMenu(of: branch) }
+        tree.onPick = { [weak self] pick in self?.toggleBranch(pick) }
+        tree.onMenu = { [weak self] branch, project in self?.showMenu(of: branch, in: project) }
         tree.onToggleGroup = { [weak self] group in
             guard let self else { return }
             self.folds[group] = !self.isOpen(group)
             self.render()
         }
-        table.onSelect = { [weak self] hash in self?.store.select(hash) }
+        table.onSelect = { [weak self] commit in self?.store.select(commit) }
         setUpFiles()
         bar.dividers = [.bottom]
         search.field.delegate = self
-        for chip in [branchChip, userChip, dateChip, pathsChip] {
+        for chip in [projectChip, branchChip, userChip, dateChip, pathsChip] {
             chip.onClick = { [weak self, weak chip] in
                 guard let self, let chip else { return }
                 self.toggle(chip)
             }
             bar.addSubview(chip)
         }
-        branchChip.onClear = { [weak self] in self?.store.filters.branch = nil }
+        projectChip.onClear = { [weak self] in self?.store.filters.projects = [] }
+        branchChip.onClear = { [weak self] in self?.pickBranch(nil, in: nil) }
         userChip.onClear = { [weak self] in self?.store.filters.author = nil }
         dateChip.onClear = { [weak self] in self?.store.filters.date = nil }
         pathsChip.onClear = { [weak self] in self?.store.filters.paths = [] }
@@ -309,8 +312,15 @@ final class GitLogPanel: FlippedView {
         if let operation { operationBar.show(operation, isBusy: isFinishingOperation) }
         operationBar.isHidden = operation == nil
         let filters = store.filters
-        tree.show(rows: treeRows(), selected: filters.branch)
-        branchChip.show(value: filters.branch, isOpen: openChip === branchChip)
+        let isMultiRepo = store.isMultiRepo
+        tree.show(
+            rows: isMultiRepo ? projectTreeRows() : treeRows(),
+            selected: filters.branch.map { BranchTree.Pick(ref: $0, project: filters.branchProject) }
+        )
+        projectChip.isHidden = !isMultiRepo
+        projectChip.show(value: Self.projectsName(filters.projects), isOpen: openChip === projectChip)
+        let branch = filters.branch.map { name in filters.branchProject.map { "\(name) · \($0)" } ?? name }
+        branchChip.show(value: branch, isOpen: openChip === branchChip)
         userChip.show(value: filters.author, isOpen: openChip === userChip)
         dateChip.show(value: filters.date.map(Self.dateName), isOpen: openChip === dateChip)
         let paths = filters.paths
@@ -321,11 +331,23 @@ final class GitLogPanel: FlippedView {
         if search.field.stringValue != filters.text { search.field.stringValue = filters.text }
         let total = store.totalCount.map { store.isTruncated ? "\($0)+" : "\($0)" } ?? "?"
         count.stringValue = filters.isActive ? "\(store.commits.count) of \(total) commits" : ""
-        table.show(commits: store.commits, graph: store.graph, remotes: store.remotes, selected: store.selectedHash)
+        table.show(
+            commits: store.commits,
+            graph: store.graph,
+            remotes: store.remotes,
+            selected: store.selected,
+            showsProject: isMultiRepo
+        )
         noMatch.isHidden = !hasCommits || !store.commits.isEmpty || store.isLoading
         noMatchText.stringValue = filters.isActive ? "No commits match these filters" : (store.error ?? "No commits")
         clearFilters.isHidden = !filters.isActive
-        let current = diff.commit?.hash == store.selectedHash ? diff.path : nil
+        let selected = store.selected
+        var current: String?
+        if let path = diff.path, let selected, diff.commit?.hash == selected.hash,
+            diff.commit?.project == selected.project
+        {
+            current = store.shownPath(of: path, in: selected)
+        }
         details.show(
             commit: store.selected,
             files: store.selectedFiles,
@@ -339,11 +361,11 @@ final class GitLogPanel: FlippedView {
         needsLayout = true
     }
 
-    /// Reads the log again when the branch, its counts or the changes move, as after a commit or a fetch.
+    /// Reads the log again when the branch, its counts or the changes of any repository move, as after a commit
+    /// or a fetch.
     private func reloadWhenGitMoved() {
-        guard let project = store.project else { return }
-        let signature =
-            "\(project.main.branch ?? "")|\(project.ahead)|\(project.behind)|\(project.uncommittedCount)|\(project.repository)"
+        guard store.project != nil else { return }
+        let signature = store.gitSignature
         if let gitSignature, gitSignature != signature {
             Task { await store.reload() }
         }
@@ -368,13 +390,82 @@ final class GitLogPanel: FlippedView {
 
     /// Local and the folder of the current branch start open, so the current branch shows.
     ///
-    /// Remote and the other folders of Local start closed; a remote's folder opens with Remote.
+    /// Remote and the other folders of Local start closed; a remote's folder opens with Remote. In a folder of
+    /// several repositories each project starts closed, its groups keyed `Project/web/Local/feature`.
     private func isOpenByDefault(_ group: String) -> Bool {
-        if group == "Local" { return true }
-        if group == "Remote" { return false }
-        guard group.hasPrefix("Local/") else { return true }
-        let folder = group.dropFirst("Local/".count) + "/"
-        return store.refs.contains { $0.kind == .local && $0.isCurrent && $0.name.hasPrefix(folder) }
+        var key = Substring(group)
+        var refs = store.refs
+        if key.hasPrefix(Self.projectGroup) {
+            let rest = key.dropFirst(Self.projectGroup.count)
+            guard let slash = rest.firstIndex(of: "/") else { return false }
+            let name = String(rest[..<slash])
+            refs = store.projects.first { $0.name == name }?.refs ?? []
+            key = rest[rest.index(after: slash)...]
+        }
+        if key == "Local" { return true }
+        if key == "Remote" { return false }
+        guard key.hasPrefix("Local/") else { return true }
+        let folder = key.dropFirst("Local/".count) + "/"
+        return refs.contains { $0.kind == .local && $0.isCurrent && $0.name.hasPrefix(folder) }
+    }
+
+    /// The start of the keys of a project's groups in the branch tree.
+    private static let projectGroup = "Project/"
+
+    /// The branch tree of a folder of several repositories: each project with its branch, opening to its
+    /// local branches and Remote.
+    private func projectTreeRows() -> [BranchTree.Row] {
+        var rows = [BranchTree.Row(title: "HEAD of each project", depth: 0, icon: nil, ref: nil)]
+        for logProject in store.projects {
+            let name = logProject.name
+            let key = Self.projectGroup + name
+            var row = BranchTree.Row(title: name, depth: 0, icon: .folder, ref: nil, group: key, isOpen: isOpen(key))
+            row.detail = logProject.refs.first { $0.kind == .local && $0.isCurrent }?.name
+            row.isProject = true
+            rows.append(row)
+            guard isOpen(key) else { continue }
+            let owner = store.store(of: name)
+            let locals = logProject.refs.filter { $0.kind == .local }
+            let parts = owner?.favouritesFirst(locals) ?? (favourites: [], others: locals)
+            rows += parts.favourites.map { branchRow($0, title: $0.name, depth: 1, project: name, owner: owner) }
+            rows += folderRows(parts.others, depth: 1, groups: key + "/Local", project: name, owner: owner)
+            let remotes = logProject.refs.filter { $0.kind == .remote }
+            guard !remotes.isEmpty else { continue }
+            let remoteKey = key + "/Remote"
+            rows.append(
+                BranchTree.Row(
+                    title: "Remote",
+                    depth: 1,
+                    icon: nil,
+                    ref: nil,
+                    group: remoteKey,
+                    isOpen: isOpen(remoteKey)
+                )
+            )
+            guard isOpen(remoteKey) else { continue }
+            let byRemote = Dictionary(grouping: remotes) {
+                GitText.remoteBranch($0.name, remotes: logProject.remotes).remote
+            }
+            for remote in byRemote.keys.sorted() {
+                let folderKey = "\(remoteKey)/\(remote)"
+                rows.append(
+                    BranchTree.Row(
+                        title: remote,
+                        depth: 2,
+                        icon: .folder,
+                        ref: nil,
+                        group: folderKey,
+                        isOpen: isOpen(folderKey)
+                    )
+                )
+                guard isOpen(folderKey) else { continue }
+                for ref in byRemote[remote] ?? [] {
+                    let title = GitText.remoteBranch(ref.name, remotes: logProject.remotes).branch
+                    rows.append(branchRow(ref, title: title, depth: 3, project: name, owner: owner))
+                }
+            }
+        }
+        return rows
     }
 
     private func treeRows() -> [BranchTree.Row] {
@@ -443,7 +534,21 @@ final class GitLogPanel: FlippedView {
     }
 
     /// Local branches grouped by the folder before their first slash: `feature/x` under `feature`.
-    private func folderRows(_ branches: [BranchRef], depth: Int) -> [BranchTree.Row] {
+    ///
+    /// - Parameters:
+    ///   - branches: The branches, in the order shown.
+    ///   - depth: The depth of the folders and of the branches outside one.
+    ///   - groups: The start of the folders' keys: `Local`, or `Project/web/Local` for a project's.
+    ///   - name: The project of a folder of several the branches are of.
+    ///   - owner: The store that keeps the project's favourites.
+    /// - Returns: The rows, the branches of open folders under them.
+    private func folderRows(
+        _ branches: [BranchRef],
+        depth: Int,
+        groups: String = "Local",
+        project name: String? = nil,
+        owner: ProjectStore? = nil
+    ) -> [BranchTree.Row] {
         var rows: [BranchTree.Row] = []
         var folders: [String: [BranchRef]] = [:]
         var order: [(name: String, leaf: BranchRef?)] = []
@@ -458,10 +563,10 @@ final class GitLogPanel: FlippedView {
         }
         for item in order {
             if let leaf = item.leaf {
-                rows.append(branchRow(leaf, title: leaf.name, depth: depth))
+                rows.append(branchRow(leaf, title: leaf.name, depth: depth, project: name, owner: owner))
                 continue
             }
-            let key = "Local/\(item.name)"
+            let key = "\(groups)/\(item.name)"
             rows.append(
                 BranchTree.Row(
                     title: item.name,
@@ -474,30 +579,56 @@ final class GitLogPanel: FlippedView {
             )
             if !isOpen(key) { continue }
             for branch in folders[item.name] ?? [] {
-                rows.append(
-                    branchRow(branch, title: String(branch.name.dropFirst(item.name.count + 1)), depth: depth + 1)
-                )
+                let title = String(branch.name.dropFirst(item.name.count + 1))
+                rows.append(branchRow(branch, title: title, depth: depth + 1, project: name, owner: owner))
             }
         }
         return rows
     }
 
-    private func branchRow(_ branch: BranchRef, title: String, depth: Int) -> BranchTree.Row {
+    private func branchRow(
+        _ branch: BranchRef,
+        title: String,
+        depth: Int,
+        project name: String? = nil,
+        owner: ProjectStore? = nil
+    ) -> BranchTree.Row {
         var row = BranchTree.Row(title: title, depth: depth, icon: .branch, ref: branch.name)
         row.branch = branch
-        row.isFavourite = project?.isFavourite(branch) ?? false
+        row.project = name
+        row.isFavourite = (owner ?? project)?.isFavourite(branch) ?? false
         return row
     }
 
-    /// The right-click menu of a branch row: Add to or Remove from favourites.
-    private func showMenu(of branch: BranchRef) {
-        guard let project, let window else { return }
-        let menu = PopupMenu([.item(GitFeature.favouriteItem(project, ref: branch))], width: Metrics.rowMenuWidth)
+    /// The right-click menu of a branch row: Add to or Remove from favourites, of its project's store.
+    private func showMenu(of branch: BranchRef, in name: String?) {
+        guard let owner = name == nil ? project : store.store(of: name), let window else { return }
+        let menu = PopupMenu([.item(GitFeature.favouriteItem(owner, ref: branch))], width: Metrics.rowMenuWidth)
         menu.show(in: window, anchor: nil, placement: .at(window.mouseLocationOutsideOfEventStream))
     }
 
-    private func toggleBranch(_ ref: String) {
-        store.filters.branch = store.filters.branch == ref ? nil : ref
+    /// Filters by the branch clicked in the tree, or clears the filter when it is the branch filtered by.
+    private func toggleBranch(_ pick: BranchTree.Pick) {
+        let filters = store.filters
+        let isPicked = filters.branch == pick.ref && filters.branchProject == pick.project
+        pickBranch(isPicked ? nil : pick.ref, in: isPicked ? nil : pick.project)
+    }
+
+    /// Sets the Branch filter in one go: a branch of one project, or in each project that has it.
+    private func pickBranch(_ ref: String?, in project: String?) {
+        var filters = store.filters
+        filters.branch = ref
+        filters.branchProject = project
+        store.filters = filters
+    }
+
+    /// The Project chip's value: none for all projects, the name of one, how many of several.
+    private static func projectsName(_ projects: Set<String>) -> String? {
+        switch projects.count {
+        case 0: nil
+        case 1: projects.first
+        default: "\(projects.count)"
+        }
     }
 
     // MARK: - Filters
@@ -525,6 +656,8 @@ final class GitLogPanel: FlippedView {
 
     private func content(for chip: FilterChip, query: String) -> PopoverContent {
         switch chip {
+        case projectChip: projectContent()
+        case branchChip where store.isMultiRepo: projectBranchContent(query)
         case branchChip: branchContent(query)
         case userChip: userContent(query)
         case dateChip: dateContent()
@@ -546,7 +679,7 @@ final class GitLogPanel: FlippedView {
                 note: nil,
                 isOn: current == nil
             ) { [weak self] in
-                self?.store.filters.branch = nil
+                self?.pickBranch(nil, in: nil)
             },
             .divider,
         ]
@@ -564,7 +697,73 @@ final class GitLogPanel: FlippedView {
                         iconColor: favourite ? Theme.Color.accentText : Theme.Color.statusRemote,
                         note: ref.isCurrent ? "HEAD" : nil,
                         isOn: current == ref.name
-                    ) { [weak self] in self?.store.filters.branch = ref.name }
+                    ) { [weak self] in self?.pickBranch(ref.name, in: nil) }
+                )
+            }
+        }
+        return PopoverContent(search: "Search branches", rows: rows)
+    }
+
+    /// The Project popover: a checkbox per project with its commits; none ticked shows them all.
+    private func projectContent() -> PopoverContent {
+        let chosen = store.filters.projects
+        let counts = store.projectCounts
+        var rows: [PopoverRow] = [
+            .tick(
+                title: "All projects",
+                icon: nil,
+                note: "\(counts.values.reduce(0, +))",
+                isOn: chosen.isEmpty
+            ) { [weak self] in self?.store.filters.projects = [] },
+            .divider,
+        ]
+        for logProject in store.projects {
+            let name = logProject.name
+            let toggle: () -> Void = { [weak self] in
+                guard let self else { return }
+                var projects = store.filters.projects
+                if projects.remove(name) == nil { projects.insert(name) }
+                store.filters.projects = projects
+            }
+            let note = "\(counts[name] ?? 0)"
+            rows.append(.tick(title: name, icon: .folder, note: note, isOn: chosen.contains(name), toggle: toggle))
+        }
+        return PopoverContent(rows: rows)
+    }
+
+    /// The Branch popover of a folder of several repositories: each project's branches and tags under its name.
+    private func projectBranchContent(_ query: String) -> PopoverContent {
+        let filters = store.filters
+        var rows: [PopoverRow] = [
+            .option(
+                title: "All branches",
+                icon: .list,
+                iconColor: Theme.Color.textMuted,
+                note: nil,
+                isOn: filters.branch == nil
+            ) { [weak self] in
+                self?.pickBranch(nil, in: nil)
+            }
+        ]
+        let kinds: [Ref.Kind] = [.local, .remote, .tag]
+        for logProject in store.projects {
+            let name = logProject.name
+            let refs = kinds.flatMap { kind in logProject.refs.filter { $0.kind == kind && matches($0.name, query) } }
+            guard !refs.isEmpty else { continue }
+            let owner = store.store(of: name)
+            rows.append(.divider)
+            rows.append(.label(name.uppercased()))
+            for ref in refs {
+                let favourite = owner?.isFavourite(ref) ?? false
+                let isOn = filters.branch == ref.name && (filters.branchProject ?? name) == name
+                rows.append(
+                    .option(
+                        title: ref.name,
+                        icon: ref.kind == .tag ? .tag : (favourite ? .star : .branch),
+                        iconColor: favourite ? Theme.Color.accentText : Theme.Color.statusRemote,
+                        note: ref.isCurrent ? "HEAD" : nil,
+                        isOn: isOn
+                    ) { [weak self] in self?.pickBranch(ref.name, in: name) }
                 )
             }
         }
@@ -795,7 +994,7 @@ final class GitLogPanel: FlippedView {
         switch scope {
         case .file(let path): (path, false)
         case .folder(let path), .unversionedFolder(let path): (path, true)
-        case .unversioned, .all: nil
+        case .unversioned, .projectUnversioned, .project, .all: nil
         }
     }
 
@@ -803,7 +1002,7 @@ final class GitLogPanel: FlippedView {
 
     private func openFile(_ path: String) {
         guard let commit = store.selected, let project = store.project else { return }
-        feature?.openDiff(project, commit: commit, path: path)
+        feature?.openDiff(project, commit: commit, path: store.repositoryPath(of: path, in: commit))
     }
 
     private func commitFirst() {
@@ -867,7 +1066,7 @@ final class GitLogPanel: FlippedView {
 
     /// Places the search, the chips and the count in the bar; returns the bar's height.
     private func layoutBar(width: CGFloat) -> CGFloat {
-        let chips = [branchChip, userChip, dateChip, pathsChip]
+        let chips = (projectChip.isHidden ? [] : [projectChip]) + [branchChip, userChip, dateChip, pathsChip]
         let frames = Self.filterBar(
             width: width,
             chips: chips.map(\.fittingWidth),
@@ -972,6 +1171,12 @@ package final class BranchTree: FlippedView, ClipWidthDocument {
         var icon: GitIcon?
         /// The ref a click filters by.
         var ref: String?
+        /// The project of a folder of several repositories the ref is of.
+        var project: String?
+        /// Text at the right end, muted: a project's current branch.
+        var detail: String?
+        /// A project of a folder of several: its name stands out.
+        var isProject = false
         /// Local, Remote or a folder in them: a click folds it.
         ///
         /// Folders are keyed `Local/feature`, `Remote/origin`.
@@ -982,13 +1187,24 @@ package final class BranchTree: FlippedView, ClipWidthDocument {
         var isFavourite = false
     }
 
-    var onPick: ((String) -> Void)?
+    /// What a click on a branch row filters by: the ref, of one project or of each that has it.
+    struct Pick: Equatable {
+        var ref: String
+        var project: String?
+
+        /// Whether `row` shows the picked ref.
+        func shows(_ row: Row) -> Bool {
+            row.ref == ref && (project == nil || row.project == project)
+        }
+    }
+
+    var onPick: ((Pick) -> Void)?
     var onToggleGroup: ((String) -> Void)?
-    /// A right click on a branch row.
-    var onMenu: ((BranchRef) -> Void)?
+    /// A right click on a branch row, with the project of the branch.
+    var onMenu: ((BranchRef, String?) -> Void)?
     private var views: [TreeRowView] = []
     private var width: CGFloat = 0
-    private var shown: (rows: [Row], selected: String?)?
+    private var shown: (rows: [Row], selected: Pick?)?
 
     /// Left edges of the chevron slot and the icon of a row at `depth` in the branch tree.
     ///
@@ -999,19 +1215,19 @@ package final class BranchTree: FlippedView, ClipWidthDocument {
         return (chevron, chevron + LogPanelMetrics.treeIcon + DesignTokens.Space.s6)
     }
 
-    func show(rows: [Row], selected: String?) {
+    func show(rows: [Row], selected: Pick?) {
         // The panel renders on every key typed in its search; the branches rarely change.
         if let shown, shown.rows == rows, shown.selected == selected { return }
         shown = (rows, selected)
         views.forEach { $0.removeFromSuperview() }
         views = rows.map { row in
-            let view = TreeRowView(row: row, isSelected: row.ref != nil && row.ref == selected)
+            let view = TreeRowView(row: row, isSelected: selected?.shows(row) == true)
             view.onClick = { [weak self] in
                 if let group = row.group { self?.onToggleGroup?(group) }
-                if let ref = row.ref { self?.onPick?(ref) }
+                if let ref = row.ref { self?.onPick?(Pick(ref: ref, project: row.project)) }
             }
             if let branch = row.branch {
-                view.onMenu = { [weak self] in self?.onMenu?(branch) }
+                view.onMenu = { [weak self] in self?.onMenu?(branch, row.project) }
             }
             addSubview(view)
             return view
@@ -1043,6 +1259,7 @@ private final class TreeRowView: ClickableSurface {
     private let chevron: IconView?
     private let icon: GitIconView?
     private let title: TextLabel
+    private let detail: TextLabel?
     /// The ⌃-click opened the menu; its mouse-up must not filter.
     private var isMenuClick = false
 
@@ -1058,13 +1275,16 @@ private final class TreeRowView: ClickableSurface {
             )
         icon = row.icon.map { GitIconView($0, color: Theme.Color.textMuted) }
         let color =
-            isSelected || (row.ref == nil && row.group == nil && row.icon == nil)
+            isSelected || row.isProject || (row.ref == nil && row.group == nil && row.icon == nil)
             ? Theme.Color.textPrimary : Theme.Color.textBody
         title = TextLabel(row.title, style: DesignTokens.Text.small, color: color)
+        if row.isProject { title.font = DesignTokens.Text.title.resized(to: DesignTokens.Text.small.size) }
+        detail = row.detail.map { TextLabel($0, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted) }
         super.init(background: isSelected ? Theme.Color.surfaceSelected : nil)
         if let chevron { addSubview(chevron) }
         if let icon { addSubview(icon) }
         addSubview(title)
+        if let detail { addSubview(detail) }
         showStar()
     }
 
@@ -1123,7 +1343,14 @@ private final class TreeRowView: ClickableSurface {
             icon.frame = NSRect(x: x, y: (bounds.height - size) / 2, width: size, height: size)
             x += size + DesignTokens.Space.s6
         }
-        place(title, x: x, height: bounds.height, width: max(0, bounds.width - x - DesignTokens.Space.s8))
+        var right = bounds.width - DesignTokens.Space.s8
+        if let detail {
+            // The name keeps half the row; the branch gives way first.
+            let width = min(detail.fittingWidth, max(0, (right - x) / 2))
+            place(detail, x: right - width, height: bounds.height, width: width)
+            right -= width + DesignTokens.Space.s6
+        }
+        place(title, x: x, height: bounds.height, width: max(0, right - x))
         removeAllToolTips()
         if row.ref != nil { addToolTip(bounds, owner: self, userData: nil) }
     }
@@ -1136,7 +1363,8 @@ extension TreeRowView: NSViewToolTipOwner {
         point: NSPoint,
         userData data: UnsafeMutableRawPointer?
     ) -> String {
-        return row.ref.map { "Show commits of \($0)" } ?? ""
+        guard let ref = row.ref else { return "" }
+        return row.project.map { "Show commits of \(ref) in \($0)" } ?? "Show commits of \(ref)"
     }
 }
 
@@ -1355,6 +1583,7 @@ private final class CommitMessageView: FlippedView, ClipWidthDocument {
             attributedString: GitFormat.text(GitText.short(commit.hash), font, Theme.Color.statusWaiting)
         )
         text.append(GitFormat.text(" \(commit.author)", font, Theme.Color.textBody))
+        if let project = commit.project { text.append(GitFormat.text(" · \(project)", font, Theme.Color.textMuted)) }
         if !commit.email.isEmpty { text.append(GitFormat.text(" <\(commit.email)>", font, Theme.Color.textMuted)) }
         let date = ("on " + GitFormat.dayAndTime(commit.date)).replacingOccurrences(of: " ", with: "\u{A0}")
         text.append(GitFormat.text(" " + date, font, Theme.Color.textMuted))

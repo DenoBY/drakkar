@@ -1,0 +1,282 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+import Testing
+
+@testable import DrakkarState
+
+/// Review and Commit of a folder of several repositories: its main checkout and its workspaces, each project
+/// read and committed by its own git.
+@MainActor
+@Suite("Review and Commit of a folder of several repositories", .serialized)
+struct MultiRepoReviewTests {
+    /// `ivroshe` without git holding `projects`, opened.
+    private func plainRoot(_ projects: [String]) async throws -> (disk: DiskWorkspaces, root: ProjectStore) {
+        let disk = try await DiskWorkspaces(repositories: projects.map { "ivroshe/\($0)" })
+        let root = await disk.open(disk.repo("ivroshe"))
+        return (disk, root)
+    }
+
+    /// Makes the workspace `feature/login` of `names`, each from `bases[name]` or its main branch.
+    private func workspace(
+        _ disk: DiskWorkspaces,
+        _ root: ProjectStore,
+        _ names: [String],
+        in folder: String = "ivroshe",
+        bases: [String: String] = [:]
+    ) async throws -> WorkspaceModel {
+        await root.newWorkspace(
+            NewWorkspaceRequest(
+                branchType: "feature",
+                branchName: "login",
+                agent: .shell,
+                projects: names.map { GroupProject(projectRoot: disk.repo("\(folder)/\($0)"), base: bases[$0]) }
+            )
+        )
+        #expect(root.workspaceError == nil)
+        for member in root.members { await member.refreshGit() }
+        await root.refreshGit()
+        return try #require(root.workspaces.first { $0.groupID != nil })
+    }
+
+    private func loaded(_ review: ReviewStore, files count: Int) async -> Bool {
+        await eventuallyOnDisk { !review.isLoading && review.files.count == count && !review.projects.isEmpty }
+    }
+
+    @Test("The same path in two projects is two files: each with its own diff, notes and project")
+    func samePathInTwoProjects() async throws {
+        let (disk, root) = try await plainRoot(["api", "web"])
+        let model = try await workspace(disk, root, ["api", "web"])
+        try disk.write("shared.txt", "api\n", in: model.path.appending(path: "api"))
+        try disk.write("shared.txt", "web\n", in: model.path.appending(path: "web"))
+        let review = disk.center.store(for: root)
+
+        review.review(model)
+
+        #expect(await loaded(review, files: 2))
+        #expect(review.files.map(\.path) == ["api/shared.txt", "web/shared.txt"])
+        #expect(review.files.map(\.projectPrefix) == ["api/", "web/"])
+        #expect(review.showsProjects)
+        #expect(review.treeProjects.map(\.name) == ["api", "web"])
+        review.select("web/shared.txt")
+        #expect(await eventuallyOnDisk { review.selection?.file.path == "web/shared.txt" })
+        let added = review.selection?.diff.hunks.flatMap(\.lines).filter { $0.kind == .added }.map(\.text)
+        #expect(added == ["web"])
+        review.addNote(path: "api/shared.txt", line: 1, onRemovedLine: false, code: "api", text: "Why api?")
+        #expect(review.notes(inFile: "api/shared.txt").count == 1)
+        #expect(review.notes(inFile: "web/shared.txt").isEmpty)
+        let rows = ReviewTree.groupedRows(review.files, projects: review.treeProjects, unversionedOpen: true)
+        #expect(
+            rows.map(\.key) == [
+                ReviewTreeRow.projectKey + "api/", "api/shared.txt", ReviewTreeRow.projectKey + "web/",
+                "web/shared.txt",
+            ]
+        )
+    }
+
+    @Test("Merge and PR count the projects with commits; before any, those with changes; before those, all")
+    func finishCount() async throws {
+        let (disk, root) = try await plainRoot(["api", "web", "docs"])
+        let model = try await workspace(disk, root, ["api", "web", "docs"])
+        let review = disk.center.store(for: root)
+        review.review(model)
+        #expect(await eventuallyOnDisk { !review.isLoading && review.projects.count == 3 })
+        #expect(review.groupFinishCount == 3)
+        #expect(root.groupRow(of: model)?.finishCount == 3)
+
+        try disk.write("shared.txt", "api\n", in: model.path.appending(path: "api"))
+        try disk.write("shared.txt", "web\n", in: model.path.appending(path: "web"))
+        for member in root.members { await member.refreshGit() }
+        review.review(model)
+        #expect(await loaded(review, files: 2))
+        #expect(review.groupFinishCount == 2)
+        #expect(root.groupRow(of: model)?.finishCount == 2)
+
+        _ = try await disk.commitAll("Change api", in: model.path.appending(path: "api"))
+        for member in root.members { await member.refreshGit() }
+        review.review(model)
+        #expect(await eventuallyOnDisk { !review.isLoading && review.projectsWithCommits.count == 1 })
+        #expect(review.groupFinishCount == 1)
+        #expect(root.groupRow(of: model)?.finishCount == 1)
+    }
+
+    @Test("Rollback and Add to git act on the file's own project")
+    func actionsByProject() async throws {
+        let (disk, root) = try await plainRoot(["api", "web"])
+        let model = try await workspace(disk, root, ["api", "web"])
+        let api = model.path.appending(path: "api")
+        let web = model.path.appending(path: "web")
+        try disk.write("shared.txt", "api\n", in: api)
+        try disk.write("shared.txt", "web\n", in: web)
+        try disk.write("new.txt", "new\n", in: web)
+        let review = disk.center.store(for: root)
+        review.review(model)
+        #expect(await loaded(review, files: 3))
+
+        await review.beginRollback(.file("web/shared.txt"))
+        guard case .rollback(let facts) = review.dialog else {
+            Issue.record("Rollback did not open")
+            return
+        }
+        #expect(facts.checked == ["web/shared.txt"])
+        #expect(facts.files.map(\.path) == ["api/shared.txt", "web/shared.txt"])
+        await review.runRollback(["web/shared.txt"], deletingAdded: false)
+        #expect(try String(contentsOf: web.appending(path: "shared.txt"), encoding: .utf8) == "one\n")
+        #expect(try String(contentsOf: api.appending(path: "shared.txt"), encoding: .utf8) == "api\n")
+
+        await review.addToGit(.projectUnversioned("web/"))
+        let status = try await disk.git("status", "--porcelain", "new.txt", in: web)
+        #expect(review.notice == nil)
+        #expect(status == "A  new.txt")
+    }
+
+    @Test("A project without changes has no row; the main checkout lists each project's changes behind its folder")
+    func projectWithoutChangesHidden() async throws {
+        let (disk, root) = try await plainRoot(["api", "docs", "web"])
+        let model = try await workspace(disk, root, ["api", "docs", "web"])
+        try disk.write("shared.txt", "changed\n", in: model.path.appending(path: "api"))
+        try disk.write("new.txt", "new\n", in: model.path.appending(path: "web"))
+        let review = disk.center.store(for: root)
+
+        review.review(model)
+
+        #expect(await loaded(review, files: 2))
+        #expect(review.treeProjects.map(\.name) == ["api", "docs", "web"])
+        let rows = ReviewTree.groupedRows(review.files, projects: review.treeProjects, unversionedOpen: false)
+        let projects = rows.compactMap { row -> String? in
+            if case .project(let project, _, _) = row { return project.name }
+            return nil
+        }
+        #expect(projects == ["api", "web"])
+        // The new file sits in web's own UNVERSIONED group, one level below the project.
+        #expect(rows.last == .unversioned(fileCount: 1, depth: 1, project: "web/"))
+        #expect(ReviewScope.projectUnversioned("web/").files(in: review.files).map(\.path) == ["web/new.txt"])
+        #expect(ReviewScope.project("api/").files(in: review.files).map(\.path) == ["api/shared.txt"])
+
+        try disk.write("shared.txt", "edited\n", in: disk.repo("ivroshe/docs"))
+        await root.members.first { $0.project.name == "docs" }?.refreshGit()
+        // Open in Review from the root's Files names the file from the root's folder.
+        review.review(root.main, file: "docs/shared.txt")
+        #expect(await loaded(review, files: 1))
+        #expect(review.files.map(\.path) == ["docs/shared.txt"])
+        #expect(review.comparison == .uncommitted)
+        #expect(await eventuallyOnDisk { review.selection?.file.path == "docs/shared.txt" })
+    }
+
+    @Test("Each project is compared with its own base, picked for its branch alone")
+    func basePerProject() async throws {
+        let (disk, root) = try await plainRoot(["api", "web"])
+        let web = disk.repo("ivroshe/web")
+        try await disk.git("switch", "--quiet", "-c", "develop", in: web)
+        try disk.write("develop.txt", "develop\n", in: web)
+        try await disk.commitAll("Develop", in: web)
+        try await disk.git("switch", "--quiet", "main", in: web)
+        try await disk.git("branch", "release", in: disk.repo("ivroshe/api"))
+        for member in root.members { await member.refreshGit() }
+        let model = try await workspace(disk, root, ["api", "web"], bases: ["web": "develop"])
+        let api = model.path.appending(path: "api")
+        try disk.write("shared.txt", "api\n", in: api)
+        try await disk.commitAll("Change api", in: api)
+        try disk.write("shared.txt", "web\n", in: model.path.appending(path: "web"))
+        let review = disk.center.store(for: root)
+
+        review.review(model)
+
+        #expect(await loaded(review, files: 2))
+        #expect(review.comparison == .sinceBase)
+        #expect(review.slice(of: "api/")?.compareBase == "main")
+        #expect(review.slice(of: "web/")?.compareBase == "develop")
+        #expect(review.slice(of: "web/")?.foundBase == ReviewBase(name: "develop", source: .workspaceBase))
+        #expect(review.treeProjects.map(\.base) == ["main", "develop"])
+        // develop.txt is in web's base, so it is no change of the workspace.
+        #expect(review.files.map(\.path) == ["api/shared.txt", "web/shared.txt"])
+        #expect(review.slice(of: "api/")?.commitsAhead == 1)
+        #expect(review.slice(of: "api/")?.facts.commits.map(\.subject) == ["Change api"])
+        #expect(review.commitsAhead == 1)
+        #expect(review.projectsAheadHint == "api: 1 ahead of main")
+
+        review.pickBase("release", inProject: "api/")
+
+        #expect(await eventuallyOnDisk { !review.isLoading && review.slice(of: "api/")?.compareBase == "release" })
+        #expect(review.slice(of: "web/")?.compareBase == "develop")
+        #expect(review.treeProjects.map(\.base) == ["release", "develop"])
+    }
+
+    @Test("Commit across projects: one message, a commit in each project with checked files")
+    func commitInEachProject() async throws {
+        let (disk, root) = try await plainRoot(["api", "docs", "web"])
+        let model = try await workspace(disk, root, ["api", "docs", "web"])
+        let api = model.path.appending(path: "api")
+        let web = model.path.appending(path: "web")
+        try disk.write("shared.txt", "api\n", in: api)
+        try disk.write("shared.txt", "web\n", in: web)
+        try disk.write("new.txt", "new\n", in: web)
+        let store = CommitStore(
+            project: root,
+            copy: model,
+            services: GitScreenServices(details: disk.client, files: SystemFileReader()),
+            allFiles: false,
+            message: "Change both"
+        )
+
+        await store.load()
+
+        #expect(store.projects.map(\.name) == ["api", "docs", "web"])
+        #expect(store.branch == "feature/login")
+        #expect(store.changes.map(\.path) == ["api/shared.txt", "web/shared.txt"])
+        #expect(store.unversioned.map(\.path) == ["web/new.txt"])
+        #expect(store.checked == ["api/shared.txt", "web/shared.txt"])
+        #expect(store.lastCommit == nil)
+        store.toggle(["web/new.txt"])
+
+        #expect(await store.commit())
+
+        #expect(store.projectCommits.map(\.project) == ["api", "web"])
+        #expect(store.projectCommits.map(\.files) == [1, 2])
+        #expect(store.projectCommits.allSatisfy { $0.hash != nil })
+        #expect(try await disk.git("log", "-1", "--format=%s", in: api) == "Change both")
+        #expect(try await disk.git("log", "-1", "--format=%s", in: web) == "Change both")
+        #expect(try await disk.git("status", "--porcelain", in: web).isEmpty)
+        #expect(try await disk.git("log", "-1", "--format=%s", in: model.path.appending(path: "docs")) == "initial")
+        // The projects' main checkouts keep their branches as they were.
+        #expect(try await disk.git("log", "-1", "--format=%s", in: disk.repo("ivroshe/api")) == "initial")
+    }
+
+    @Test("In a root that is a repository, links to its files and the projects' folders are no changes")
+    func rootLinksAreNoChanges() async throws {
+        let disk = try await DiskWorkspaces(repositories: ["shop", "shop/api", "shop/web"])
+        // The root ignores web; api is a folder it does not track.
+        try disk.write(".gitignore", "web/\n.env\n", in: disk.repo("shop"))
+        try await disk.git("add", ".gitignore", in: disk.repo("shop"))
+        try await disk.git("commit", "--quiet", "-m", "Ignore web", in: disk.repo("shop"))
+        try disk.write("notes.txt", "todo\n", in: disk.repo("shop"))
+        try disk.write(".env", "TOKEN=1\n", in: disk.repo("shop"))
+        let root = await disk.open(disk.repo("shop"))
+        let model = try await workspace(disk, root, ["api"], in: "shop")
+        // Its untracked file is its own work; what it ignores is linked.
+        #expect(!disk.exists(model.path.appending(path: "notes.txt")))
+        #expect(RootFileLinks.isLink(".env", in: model.path, root: disk.repo("shop")))
+        try disk.write("shared.txt", "api\n", in: model.path.appending(path: "api"))
+        try disk.write("readme.md", "root\n", in: model.path)
+        let review = disk.center.store(for: root)
+
+        review.review(model)
+
+        #expect(await loaded(review, files: 2))
+        // The root's own files first, as its project comes first.
+        #expect(review.files.map(\.path) == ["readme.md", "api/shared.txt"])
+        #expect(review.files.map(\.projectPrefix) == ["", "api/"])
+        #expect(review.treeProjects.map(\.name) == ["shop", "api"])
+
+        let store = CommitStore(
+            project: root,
+            copy: model,
+            services: GitScreenServices(details: disk.client, files: SystemFileReader()),
+            allFiles: false,
+            message: "Root and api"
+        )
+        await store.load()
+        #expect(store.changes.map(\.path) == ["api/shared.txt"])
+        #expect(store.unversioned.map(\.path) == ["readme.md"])
+    }
+}

@@ -116,13 +116,13 @@ struct WorkspacePortsTests {
         #expect(await manager.assignPorts(to: [path], in: repo.url, layout: layout).isEmpty)
     }
 
-    @Test("The members of a linked workspace, in links/<ws-N>/<repository>, make their repository count")
-    func linkedMembersCount() async throws {
+    @Test("A project of a workspace of a folder without git, in <root key>/<name>/<project>, counts its repository")
+    func groupMembersCount() async throws {
         let repo = try await TempRepository()
         try repo.write("README.md", "readme\n")
         try await repo.commitAll("init")
         let root = repo.sibling("root")
-        let member = root.appending(path: "links/ws-1/repo", directoryHint: .isDirectory)
+        let member = root.appending(path: "ivroshe-1a2b3c4d/ws-1/repo", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(
             at: member.deletingLastPathComponent(),
             withIntermediateDirectories: true

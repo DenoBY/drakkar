@@ -158,7 +158,7 @@ final class BranchNameField: FlippedView, DialogBody, NSTextFieldDelegate {
     private func takeSuggestion() {
         let suggestion: String? =
             switch check {
-            case .takenLocally(let free), .takenOnOrigin(let free): free
+            case .takenLocally(let free, _), .takenOnOrigin(let free, _): free
             default: nil
             }
         guard let suggestion else { return }
@@ -217,9 +217,10 @@ final class BranchNameField: FlippedView, DialogBody, NSTextFieldDelegate {
         if let check, failing, refused == nil {
             let text = RichText()
             switch check {
-            case .takenLocally(let free), .takenOnOrigin(let free):
-                let place =
+            case .takenLocally(let free, let project), .takenOnOrigin(let free, let project):
+                let kind =
                     if case .takenLocally = check { "is already a local branch" } else { "is already on origin" }
+                let place = kind + PushNameCheck.place(project)
                 text.add("Taken: ", small, Theme.Color.statusError)
                     .add(branch, mono, Theme.Color.statusError)
                     .add(" " + place, small, Theme.Color.statusError)
@@ -235,11 +236,14 @@ final class BranchNameField: FlippedView, DialogBody, NSTextFieldDelegate {
         let body = Theme.Color.textBody
         let muted = Theme.Color.textMuted
         let line = RichText()
+        // A workspace of several repositories has the branch in every project.
+        let isGroup = store?.isGroup(workspace) == true
         switch note {
         case .pullRequest(let title):
             if let title { line.add("From the session title “\(title)”. ", small, muted) }
             if branch != current {
-                line.add("Renames the local branch too: ", small, muted)
+                let renames = isGroup ? "Renames the branch in every project too: " : "Renames the local branch too: "
+                line.add(renames, small, muted)
                     .add(current, mono, body)
                     .add(" → ", small, muted)
                     .add(branch.isEmpty ? "…" : branch, mono, body)
@@ -250,9 +254,9 @@ final class BranchNameField: FlippedView, DialogBody, NSTextFieldDelegate {
                     .add(" — one name here and on origin.", small, muted)
             }
         case .push:
+            let place = isGroup ? "in every project, here and on origin" : "here and on origin"
             line.add(
-                "\(current) has no name yet. Push renames it here and on origin; the workspace keeps its name in "
-                    + "the list.",
+                "\(current) has no name yet. Push renames it \(place); the workspace keeps its name in the list.",
                 small,
                 muted
             )

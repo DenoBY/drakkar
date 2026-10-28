@@ -13,7 +13,8 @@ import Synchronization
 /// `DRAKKAR_FAKE_CLAUDE=<script standing in for claude>` and `DRAKKAR_HARNESS_STATE=<state>`:
 /// main, close, closepane (Close the pane? over a shell running `npm run dev`), closepane-live (⌘W
 /// on real shells, see `closeLivePanes`), closetab, closetab-two, closeothers (see `askToCloseTabs`), ctxrow, ctxmain, ctxtab, newtab, wsmenu, split, branch, rename, nw, nwtaken, nwname,
-/// created, exited, notfound, wserror, nogit, nogit-init, firstcommit, gitlog, gitlog-sessions,
+/// created, exited, notfound, wserror, nogit, nogit-init, firstcommit, multi, multi-nw, multi-add, multi-added,
+/// multi-branch, multi-log (a folder of several repositories, see `multiRepo(in:)`), gitlog, gitlog-sessions,
 /// gitlog-files, gitlog-nosidebar, resized, resized-files, picker, picker-search, picker-empty,
 /// picker-long, notices, tabdrag (the main checkout's claude tab dragged over a shell tab), ctxpane,
 /// movetab, moveto, dragstart, dragnew, dragtab, dragother, dropleft, dropswap, drophover, dropopened,
@@ -55,6 +56,8 @@ final class WindowHarness {
     private let manyCopies: Bool
     private let root: URL
     private let pool: TerminalPool
+    /// The Git screens of the states that show them: the root's branch menu and its Git log.
+    private let gitFeature: GitFeature?
 
     init(terminalApp: TerminalApp) {
         let environment = ProcessInfo.processInfo.environment
@@ -76,7 +79,15 @@ final class WindowHarness {
         if let width = environment["DRAKKAR_HARNESS_SIDEBAR"].flatMap(Double.init) { store.resizeSidebar(to: width) }
         welcome = WelcomeStore(app: store, finder: DemoFinder(root: root), home: root)
         pool = TerminalPool(app: terminalApp, store: store)
-        coordinator = WindowCoordinator(store: store, pool: pool, hooks: WindowHooks(), projectList: welcome)
+        let hooks = WindowHooks()
+        if state == "multi-branch" || state == "multi-log" {
+            let feature = GitFeature(services: GitScreenServices(details: DemoGitDetails(), files: SystemFileReader()))
+            feature.install(in: hooks)
+            gitFeature = feature
+        } else {
+            gitFeature = nil
+        }
+        coordinator = WindowCoordinator(store: store, pool: pool, hooks: hooks, projectList: welcome)
     }
 
     func show() {
@@ -114,6 +125,10 @@ final class WindowHarness {
             await settle()
             injectStatus(notes)
             await nogit(notes)
+            return
+        }
+        if state.hasPrefix("multi") {
+            await multiRepo(in: window)
             return
         }
         prepareWorkspaceFiles()
@@ -998,6 +1013,109 @@ final class WindowHarness {
         let file = root.appending(path: "closepane-live.txt")
         try? (report.joined(separator: "\n") + "\n").write(to: file, atomically: true, encoding: .utf8)
     }
+
+    // MARK: - A folder of several repositories
+
+    /// `ivroshe` without git, holding five repositories and three workspaces of its own (``DemoMultiRepo``):
+    /// multi (the sidebar), multi-nw (New workspace with api and web checked, web from develop), multi-add
+    /// (payments-v2's row menu with Add project › open), multi-added (infra added: the notice), multi-branch
+    /// (the branch menu with admin's submenu open: admin is on legacy-ui) and multi-log (the Git log of every
+    /// project, an api commit picked).
+    private func multiRepo(in window: WindowModel?) async {
+        DemoMultiRepo.makeFolders(in: root)
+        let ivroshe = await store.open(path(DemoMultiRepo.rootName), in: window)
+        store.select(ivroshe)
+        await settle()
+        await openMultiRepoAgents(ivroshe)
+        let payments = ivroshe.workspaces.first { $0.folderName == "payments-v2" }
+        if let tab = payments.flatMap(ivroshe.tab(for:)) { ivroshe.activate(tab) }
+        await settle()
+        // Behind the user's apps no window is in front; the menus open in the project window all the same.
+        let anyController = NSApp.windows.lazy.compactMap { $0.windowController as? ProjectWindowController }.first
+        guard let controller = coordinator.frontController ?? anyController, let nsWindow = controller.window,
+            let payments
+        else { return }
+        switch state {
+        case "multi-nw":
+            let projects = [("api", "main"), ("web", "develop")].map { name, base in
+                GroupProject(projectRoot: path("\(DemoMultiRepo.rootName)/\(name)"), base: base)
+            }
+            controller.newWorkspace(filledWith: NewWorkspaceRequest(agent: .claude, projects: projects))
+        case "multi-add":
+            views(of: WorkspacesSidebar.self, in: nsWindow.contentView)
+                .first { !$0.isHiddenOrHasHiddenAncestor }?
+                .showMenu(forWorkspace: "payments-v2")
+            await settle(0.5)
+            let item = views(of: TextLabel.self, in: nsWindow.contentView).first {
+                $0.stringValue == "Add project" && !$0.isHiddenOrHasHiddenAncestor
+            }
+            if let item {
+                let point = item.convert(NSPoint(x: item.bounds.midX, y: item.bounds.midY), to: nil)
+                click(nsWindow, at: NSPoint(x: point.x, y: nsWindow.frame.height - point.y), right: false)
+            }
+        case "multi-added":
+            await ivroshe.addProjectFromMenu(path("\(DemoMultiRepo.rootName)/infra"), to: payments)
+        case "multi-branch":
+            press(in: nsWindow) { $0.accessibilityIdentifier() == TitleBarView.branchIdentifier }
+            await settle()
+            pressMenuItem("admin", in: nsWindow)
+        case "multi-log":
+            await showRootLog(ivroshe)
+        default:
+            break
+        }
+    }
+
+    /// Presses the row `title` of the menus open in `window`, a submenu's included.
+    private func pressMenuItem(_ title: String, in window: NSWindow) {
+        let roots = ([window] + (window.childWindows ?? [])).compactMap(\.contentView)
+        let rows = roots.flatMap { views(of: NSView.self, in: $0) }.filter {
+            $0.accessibilityRole() == .menuItem && $0.accessibilityLabel() == title && !$0.isHiddenOrHasHiddenAncestor
+        }
+        _ = rows.first?.accessibilityPerformPress()
+    }
+
+    /// The Git log of the root once it read every project, the commit the draft picks selected; the agents'
+    /// notices gone, as they would cover its columns.
+    private func showRootLog(_ ivroshe: ProjectStore) async {
+        guard let gitFeature else { return }
+        ivroshe.toggleGitLog()
+        let log = gitFeature.log(of: ivroshe)
+        for _ in 0..<20 where log.commits.isEmpty {
+            await settle(0.5)
+        }
+        if let picked = log.commits.first(where: { $0.subject == DemoMultiRepo.pickedSubject }) { log.select(picked) }
+        await settle()
+    }
+
+    /// A claude in the root and in each workspace: payments-v2 works, fix-login needs you, infra-alerts is done.
+    private func openMultiRepoAgents(_ ivroshe: ProjectStore) async {
+        ivroshe.newTab(.claude)
+        for name in DemoMultiRepo.groups.map(\.name) {
+            guard let workspace = ivroshe.workspaces.first(where: { $0.folderName == name }) else { continue }
+            ivroshe.open(workspace)
+            await settle(0.4)
+        }
+        await settle()
+        // In the background meanwhile: the agents raise no notices in the window.
+        store.isActive = false
+        for tab in ivroshe.tabs {
+            guard let pane = tab.agentPane else { continue }
+            let session = pane.sessionID ?? UUID().uuidString
+            func send(_ event: HookEvent.Name, tool: String? = nil) {
+                store.handle(HookEvent(name: event, sessionID: session, agentID: pane.agentID, toolName: tool))
+            }
+            send(.sessionStart)
+            send(.userPromptSubmit)
+            switch ivroshe.workspace(of: tab).folderName {
+            case "fix-login": send(.permissionRequest, tool: "Bash: npm test")
+            case "infra-alerts": send(.stop)
+            default: break
+            }
+        }
+        store.isActive = true
+        ivroshe.markAllSeen()
+    }
 }
 
 /// Made-up services for the harness: three workspaces, their statuses and numbers.
@@ -1091,6 +1209,7 @@ private actor DemoGit: GitClient {
     }
 
     func repositoryRoot(containing folder: URL) async throws -> URL? {
+        if let repository = DemoMultiRepo.repository(containing: folder, demo: root) { return repository }
         let project = project(of: folder)
         guard project == "drakkar" || project == "backend" || project == "familiar" || initialized.contains(project)
         else {
@@ -1109,6 +1228,7 @@ private actor DemoGit: GitClient {
     func gitPath(_ path: String, in repository: URL) async throws -> URL { repository.appending(path: ".git/\(path)") }
 
     func status(in repository: URL) async throws -> StatusSnapshot {
+        if let status = DemoMultiRepo.status(of: repository, demo: root) { return status }
         let project = project(of: repository)
         if initialized.contains(project), !committed.contains(project) {
             return StatusSnapshot(branch: "main", head: nil, changes: [FileChange(path: "todo.md", kind: .untracked)])
@@ -1125,10 +1245,17 @@ private actor DemoGit: GitClient {
     }
 
     func diff(_ target: DiffTarget, paths: [String], contextLines: Int, in repository: URL) async throws -> [FileDiff] {
-        []
+        guard case .commit(let hash) = target, let files = DemoMultiRepo.files(of: hash) else { return [] }
+        return files.enumerated().map { index, path in
+            FileDiff(
+                change: FileChange(path: path, kind: .modified, additions: 12 + index * 7, deletions: index),
+                hunks: []
+            )
+        }
     }
 
     func numstat(_ target: DiffTarget, paths: [String], in repository: URL) async throws -> [DiffStat] {
+        if let stats = DemoMultiRepo.numstat(of: repository) { return stats }
         let numbers: [String: (Int, Int)] = [
             "drakkar": (128, 34), "fix-reattach": (56, 8), "ring-buffer": (62, 0), "docs-update": (12, 3),
             "notes": (214, 0),
@@ -1138,11 +1265,16 @@ private actor DemoGit: GitClient {
     }
 
     func mergeBase(_ first: String, _ second: String, in repository: URL) async throws -> String? { nil }
-    func commitCount(_ revisions: String, in repository: URL) async throws -> Int { 0 }
-    func log(_ query: LogQuery, in repository: URL) async throws -> [Commit] { [] }
+    func commitCount(_ revisions: String, in repository: URL) async throws -> Int {
+        DemoMultiRepo.commits(in: repository) ?? 0
+    }
+    func log(_ query: LogQuery, in repository: URL) async throws -> [Commit] {
+        DemoMultiRepo.log(of: repository, demo: root) ?? []
+    }
 
     func refs(in repository: URL) async throws -> [BranchRef] {
-        [
+        if let refs = DemoMultiRepo.refs(of: repository, demo: root) { return refs }
+        return [
             BranchRef(
                 name: "main",
                 fullName: "refs/heads/main",
@@ -1222,11 +1354,27 @@ private actor DemoGit: GitClient {
         _ branch: String,
         named name: String,
         strategy: MergeStrategy,
-        stashingUncommitted: Bool,
+        uncommitted: MergeUncommitted,
         in repository: URL
     ) async throws -> MergeOutcome {
         .merged(head: "", uncommitted: .nothingToRestore)
     }
+
+    func mergeWithoutCheckout(
+        _ branch: String,
+        into target: String,
+        at tip: String,
+        strategy: MergeStrategy,
+        in repository: URL
+    ) async throws -> MergeOutcome {
+        .merged(head: "", uncommitted: .nothingToRestore)
+    }
+
+    func restoreUncommitted(_ stash: String, in repository: URL) async throws -> UncommittedRestore { .restored }
+
+    func undoMerge(into branch: String, merged: String, previous: String, in repository: URL) async throws
+        -> MergeUndo
+    { .undone }
 
     func operationInProgress(in repository: URL, status: StatusSnapshot?) async throws -> GitOperation? { nil }
     func changesSinceStop(_ operation: GitOperation, in repository: URL) async throws -> [String] { [] }
@@ -1313,20 +1461,25 @@ private actor DemoWorktrees: WorktreeManager {
         return fullSetupOutcome
     }
 
-    func nextFreeLinkName(in members: [LinkedMemberOptions], excluding: Set<String>) async throws -> String {
-        var number = 4 + created.count
+    func groupLayout(for root: URL, isRepository: Bool, settings: Settings) async throws -> WorktreeLayout {
+        WorktreeLayout(root: self.root.appending(path: DemoMultiRepo.location), repoKey: root.lastPathComponent)
+    }
+
+    func nextFreeGroupName(in options: GroupWorkspaceOptions, excluding: Set<String>) async throws -> String {
+        var number = 4
         while excluding.contains("ws-\(number)") { number += 1 }
         return "ws-\(number)"
     }
 
-    func createLinked(
-        _ options: LinkedWorkspaceOptions,
-        progress: (@Sendable (CopyProgress) -> Void)?
-    ) async throws(LinkedCreationError) -> CreatedLink {
-        throw LinkedCreationError(project: options.primary.project, error: .linksNeedWorkspaceRoot)
+    func addGroupProject(
+        _ project: GroupProjectOptions,
+        to group: WorkspaceGroup,
+        ports: PortBlock?
+    ) async throws -> CreatedWorkspace {
+        let path = group.folder.appending(path: project.project.lastPathComponent, directoryHint: .isDirectory)
+        try? FileManager.default.createDirectory(at: path, withIntermediateDirectories: true)
+        return CreatedWorkspace(workspace: Workspace(name: group.name, path: path, branch: group.branch, isMain: false))
     }
-
-    func setLinkID(_ id: UUID?, of worktree: URL) async throws {}
 
     func renameMarkerBranch(_ old: String, to branch: String, of worktree: URL) async throws {}
 
@@ -1392,6 +1545,7 @@ private actor DemoWorktrees: WorktreeManager {
 
 extension DemoWorktrees: WorktreeInventory {
     func inventory(of repository: URL, legacyFolder: String, drakkarRoot: URL?) async throws -> Inventory {
+        if let entries = DemoMultiRepo.entries(of: repository, demo: root) { return Inventory(entries: entries) }
         let gone = missing
         var entries = try await workspaces(in: repository).map { workspace in
             ClassifiedWorktree(
@@ -1623,4 +1777,332 @@ nonisolated private struct DemoCommandLines: ProcessCommandLines {
     }
     func environmentValue(_ name: String, of pid: Int32) -> EnvironmentLookup { .unreadable }
     func isSessionShell(_ pid: Int32) -> Bool { false }
+}
+
+// MARK: - A folder of several repositories
+
+/// `ivroshe`: a folder without git holding five repositories, files of its own and three workspaces.
+///
+/// payments-v2 holds api, web and docs (api and web with commits), fix-login web, infra-alerts infra;
+/// admin's main checkout is on `legacy-ui`, web's has three uncommitted files.
+nonisolated private enum DemoMultiRepo {
+    static let rootName = "ivroshe"
+    static let projects = ["admin", "api", "docs", "infra", "web"]
+    static let rootFiles = ["CLAUDE.md", "docker-compose.yml", "Makefile"]
+    /// Where the workspaces' folders go, under the demo root.
+    static let location = "worktrees"
+
+    struct Group {
+        let number: Int
+        let name: String
+        let projects: [String]
+        var branch: String { "feature/\(name)" }
+        var id: UUID { UUID(uuidString: String(format: "00000000-0000-0000-0000-%012d", number)) ?? UUID() }
+    }
+
+    static let groups = [
+        Group(number: 1, name: "payments-v2", projects: ["api", "web", "docs"]),
+        Group(number: 2, name: "fix-login", projects: ["web"]),
+        Group(number: 3, name: "infra-alerts", projects: ["infra"]),
+    ]
+
+    /// Lines changed: in a main checkout by `ivroshe/<project>`, in a worktree by `<workspace>/<project>`.
+    private static let numbers: [String: (Int, Int)] = [
+        "ivroshe/web": (14, 2), "payments-v2/api": (52, 9), "payments-v2/web": (30, 3), "payments-v2/docs": (4, 0),
+        "fix-login/web": (9, 3), "infra-alerts/infra": (40, 0),
+    ]
+    private static let commitsAhead: [String: Int] = [
+        "payments-v2/api": 2, "payments-v2/web": 1, "fix-login/web": 1, "infra-alerts/infra": 1,
+    ]
+
+    /// Makes the projects' `.git` folders, the root's files and the workspaces' folders.
+    static func makeFolders(in demo: URL) {
+        let files = FileManager.default
+        let root = demo.appending(path: rootName, directoryHint: .isDirectory)
+        for project in projects {
+            try? files.createDirectory(at: root.appending(path: "\(project)/.git"), withIntermediateDirectories: true)
+        }
+        for file in rootFiles {
+            let path = root.appending(path: file).path(percentEncoded: false)
+            if !files.fileExists(atPath: path) { files.createFile(atPath: path, contents: Data()) }
+        }
+        for group in groups {
+            for project in group.projects {
+                let folder = worktree(of: project, in: group, demo: demo)
+                try? files.createDirectory(at: folder, withIntermediateDirectories: true)
+            }
+        }
+    }
+
+    static func folder(of group: Group, demo: URL) -> URL {
+        demo.appending(path: "\(location)/\(rootName)/\(group.name)", directoryHint: .isDirectory)
+    }
+
+    static func worktree(of project: String, in group: Group, demo: URL) -> URL {
+        folder(of: group, demo: demo).appending(path: project, directoryHint: .isDirectory)
+    }
+
+    /// The project of the folder `folder` is in, `nil` outside the folder's projects.
+    static func repository(containing folder: URL, demo: URL) -> URL? {
+        let depth = demo.standardizedFileURL.pathComponents.count
+        let parts = Array(folder.standardizedFileURL.pathComponents.dropFirst(depth))
+        guard parts.count >= 2, parts[0] == rootName, projects.contains(parts[1]) else { return nil }
+        return demo.appending(path: "\(rootName)/\(parts[1])", directoryHint: .isDirectory)
+    }
+
+    /// `ivroshe/web` for a main checkout, `payments-v2/web` for a worktree.
+    private static func key(_ folder: URL) -> String {
+        let path = folder.standardizedFileURL
+        return path.deletingLastPathComponent().lastPathComponent + "/" + path.lastPathComponent
+    }
+
+    static func status(of folder: URL, demo: URL) -> StatusSnapshot? {
+        if repository(containing: folder, demo: demo) != nil {
+            let project = folder.standardizedFileURL.lastPathComponent
+            let changes = project == "web" ? (0..<3).map { FileChange(path: "src/file\($0).ts", kind: .modified) } : []
+            return StatusSnapshot(
+                branch: project == "admin" ? "legacy-ui" : "main",
+                head: "a41c9e2",
+                upstream: "origin/main",
+                ahead: project == "web" ? 2 : project == "infra" ? 1 : 0,
+                changes: changes
+            )
+        }
+        let parent = folder.standardizedFileURL.deletingLastPathComponent().lastPathComponent
+        guard let group = groups.first(where: { $0.name == parent }) else { return nil }
+        return StatusSnapshot(branch: group.branch, head: "b52d0f1")
+    }
+
+    /// A commit of the Git log as the draft lists it.
+    struct LogEntry {
+        let hash: String
+        let project: String
+        let subject: String
+        let branches: [String]
+        let author: String
+        let minutesAgo: Int
+        let files: [String]
+    }
+
+    /// The commits of the Git log, newest first, as the draft lists them.
+    private static let history: [LogEntry] = [
+        LogEntry(
+            hash: "a41c2e0",
+            project: "web",
+            subject: "Refund button on the order page",
+            branches: ["feature/payments-v2"],
+            author: "claude",
+            minutesAgo: 40,
+            files: ["src/pages/Order.tsx", "src/api/refunds.ts"]
+        ),
+        LogEntry(
+            hash: "9f03b1d",
+            project: "api",
+            subject: "POST /orders/{id}/refund with partial amounts",
+            branches: ["feature/payments-v2"],
+            author: "claude",
+            minutesAgo: 48,
+            files: ["payments/refund.py", "payments/routes.py", "tests/test_refund.py"]
+        ),
+        LogEntry(
+            hash: "77e1a90",
+            project: "api",
+            subject: "Refund model and migration",
+            branches: [],
+            author: "claude",
+            minutesAgo: 62,
+            files: ["payments/models.py", "migrations/0042_refund.py"]
+        ),
+        LogEntry(
+            hash: "c2d9e44",
+            project: "infra",
+            subject: "Alert on the 5xx rate of each service",
+            branches: ["main"],
+            author: "Novak.J",
+            minutesAgo: 140,
+            files: ["alerts/http.yaml"]
+        ),
+        LogEntry(
+            hash: "5be0f12",
+            project: "web",
+            subject: "Merge develop: checkout redesign",
+            branches: ["develop"],
+            author: "Alex",
+            minutesAgo: 235,
+            files: ["src/pages/Checkout.tsx"]
+        ),
+        LogEntry(
+            hash: "e81aa07",
+            project: "api",
+            subject: "Bump fastapi to 0.115",
+            branches: ["main"],
+            author: "Novak.J",
+            minutesAgo: 330,
+            files: ["pyproject.toml"]
+        ),
+        LogEntry(
+            hash: "3c6f9d2",
+            project: "docs",
+            subject: "Payments: how refunds work",
+            branches: ["main"],
+            author: "Alex",
+            minutesAgo: 1_318,
+            files: ["payments/refunds.md"]
+        ),
+        LogEntry(
+            hash: "0aa4b7e",
+            project: "admin",
+            subject: "Orders table pages on the server",
+            branches: ["legacy-ui"],
+            author: "Alex",
+            minutesAgo: 1_395,
+            files: ["src/orders/Table.tsx"]
+        ),
+        LogEntry(
+            hash: "d93e5c1",
+            project: "web",
+            subject: "Checkout: address autocomplete",
+            branches: [],
+            author: "Alex",
+            minutesAgo: 1_550,
+            files: ["src/pages/Checkout.tsx"]
+        ),
+        LogEntry(
+            hash: "61b2f80",
+            project: "api",
+            subject: "Orders: idempotency keys",
+            branches: [],
+            author: "Novak.J",
+            minutesAgo: 1_718,
+            files: ["orders/keys.py"]
+        ),
+        LogEntry(
+            hash: "2f7a0c3",
+            project: "infra",
+            subject: "Postgres 16 on staging",
+            branches: [],
+            author: "Novak.J",
+            minutesAgo: 1_855,
+            files: ["k8s/postgres.yaml"]
+        ),
+    ]
+    /// The commit multi-log picks, as the draft does.
+    static let pickedSubject = "POST /orders/{id}/refund with partial amounts"
+
+    private static func fullHash(_ short: String) -> String {
+        short + String(repeating: "0", count: 40 - short.count)
+    }
+
+    /// The commits of a project's main checkout, each on the one before it.
+    static func log(of folder: URL, demo: URL) -> [Commit]? {
+        guard repository(containing: folder, demo: demo) != nil else { return nil }
+        let project = folder.standardizedFileURL.lastPathComponent
+        let own = history.filter { $0.project == project }
+        return own.enumerated().map { index, entry in
+            Commit(
+                hash: fullHash(entry.hash),
+                parents: index + 1 < own.count ? [fullHash(own[index + 1].hash)] : [],
+                author: entry.author,
+                email: "\(entry.author.lowercased())@ivroshe.dev",
+                date: Date(timeIntervalSinceNow: -Double(entry.minutesAgo) * 60),
+                subject: entry.subject,
+                refs: entry.branches.map { Ref(name: $0, kind: .local) }
+            )
+        }
+    }
+
+    /// The files of the commit `hash`, `nil` for any other commit.
+    static func files(of hash: String) -> [String]? {
+        history.first { fullHash($0.hash) == hash }?.files
+    }
+
+    /// The local branches of each project, the checked-out one first, as the draft has them.
+    private static let branches: [String: [String]] = [
+        "api": ["main", "release/2.3", "feature/payments-v2"],
+        "web": ["main", "develop", "feature/payments-v2", "feature/fix-login"],
+        "infra": ["main", "feature/infra-alerts"],
+        "admin": ["legacy-ui", "main"],
+        "docs": ["main", "gh-pages"],
+    ]
+
+    /// A project's branches and its `origin/main`.
+    static func refs(of folder: URL, demo: URL) -> [BranchRef]? {
+        guard repository(containing: folder, demo: demo) != nil else { return nil }
+        let project = folder.standardizedFileURL.lastPathComponent
+        let locals = (branches[project] ?? ["main"]).enumerated().map { index, name in
+            BranchRef(
+                name: name,
+                fullName: "refs/heads/\(name)",
+                kind: .local,
+                target: fullHash("b\(index)"),
+                upstream: name == "main" ? "origin/main" : nil,
+                isCurrent: index == 0,
+                date: Date(timeIntervalSinceNow: -Double(index) * 3600)
+            )
+        }
+        let remote = BranchRef(name: "origin/main", fullName: "refs/remotes/origin/main", kind: .remote, target: "a4")
+        return locals + [remote]
+    }
+
+    static func numstat(of folder: URL) -> [DiffStat]? {
+        guard let (additions, deletions) = numbers[key(folder)] else { return nil }
+        return [DiffStat(path: "x", additions: additions, deletions: deletions)]
+    }
+
+    static func commits(in folder: URL) -> Int? {
+        commitsAhead[key(folder)]
+    }
+
+    /// The main checkout of a project and its worktrees in the workspaces, with their markers.
+    static func entries(of repository: URL, demo: URL) -> [ClassifiedWorktree]? {
+        guard self.repository(containing: repository, demo: demo) != nil else { return nil }
+        let project = repository.standardizedFileURL.lastPathComponent
+        let main = ClassifiedWorktree(
+            worktree: Worktree(path: repository, head: "a41c9e2", branch: project == "admin" ? "legacy-ui" : "main"),
+            kind: .main
+        )
+        let members = groups.filter { $0.projects.contains(project) }.map { group in
+            let index = group.projects.firstIndex(of: project) ?? 0
+            let marker = DrakkarWorktreeMarker(
+                id: UUID(uuidString: String(format: "00000000-0000-0000-%04d-%012d", index + 1, group.number))
+                    ?? UUID(),
+                projectRoot: repository.path(percentEncoded: false),
+                name: group.name,
+                branch: group.branch,
+                base: "main",
+                groupID: group.id
+            )
+            let path = worktree(of: project, in: group, demo: demo)
+            return ClassifiedWorktree(
+                worktree: Worktree(path: path, head: "b52d0f1", branch: group.branch),
+                kind: .workspace,
+                parent: repository,
+                marker: marker
+            )
+        }
+        return [main] + members
+    }
+}
+
+/// What the Git log asks of git beyond ``GitClient`` in the harness: the messages of the made-up commits, and
+/// nothing else.
+nonisolated private struct DemoGitDetails: GitDetails {
+    func commitMessage(of commit: String, in repository: URL) async throws -> String { "" }
+    func branches(containing commit: String, in repository: URL) async throws -> [String] { [] }
+    func userName(in repository: URL) async throws -> String? { "Novak.J" }
+    func trackedFiles(in repository: URL) async throws -> [String] { [] }
+    func numstat(from base: String, to tip: String, in repository: URL) async throws -> [DiffStat] { [] }
+    func unpushedChangedFiles(of tip: String, in repository: URL) async throws -> [FileChange]? { [] }
+    func unpushedCommits(of tip: String, in repository: URL) async throws -> [String] { [] }
+    func changedFiles(ofCommits commits: [String], in repository: URL) async throws -> [String: CommitChanges] {
+        [:]
+    }
+    func changedFiles(over spans: [CommitSpan: [String]], in repository: URL) async throws
+        -> [CommitSpan: [FileChange]]
+    { [:] }
+    func upstream(of branch: String, in repository: URL) async throws -> UpstreamRef? { nil }
+    func remotes(in repository: URL) async throws -> [String] { ["origin"] }
+    func pushRemote(of branch: String, in repository: URL) async throws -> String? { nil }
+    func pushDefault(in repository: URL) async throws -> String? { nil }
+    func createdFrom(_ branch: String, in repository: URL) async throws -> String? { nil }
 }

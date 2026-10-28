@@ -405,15 +405,25 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
     }
 
     private func render() {
-        list.show(
-            [
-                CheckTree.Section(title: "CHANGES", files: store.changes.map(ReviewFile.init)),
+        let unversioned = CheckTree.Section(
+            title: "UNVERSIONED",
+            files: store.unversioned.map(ReviewFile.init),
+            isOpen: store.isUnversionedOpen
+        )
+        // A copy of several repositories lists each project's changes under the project, as CHANGED FILES does.
+        let changes =
+            store.projects.count > 1
+            ? store.projects.map { project in
                 CheckTree.Section(
-                    title: "UNVERSIONED",
-                    files: store.unversioned.map(ReviewFile.init),
-                    isOpen: store.isUnversionedOpen
-                ),
-            ],
+                    title: project.name,
+                    files: store.changes.filter { CopyProject.project(of: $0.path, in: store.projects) == project }
+                        .map(ReviewFile.init),
+                    project: project.prefix
+                )
+            }
+            : [CheckTree.Section(title: "CHANGES", files: store.changes.map(ReviewFile.init))]
+        list.show(
+            changes + [unversioned],
             checked: store.checked,
             selected: store.selectedPath,
             conflicted: store.resolveHints

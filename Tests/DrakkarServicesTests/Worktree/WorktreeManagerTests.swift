@@ -140,20 +140,18 @@ struct WorktreeManagerTests {
         let manager = manager
         var branch = "ws-1"
         for round in 1...8 {
-            let (old, renamed, link) = (branch, "ws-1-\(round)", UUID())
+            let (old, renamed) = (branch, "ws-1-\(round)")
             try await withThrowingTaskGroup(of: Void.self) { group in
                 group.addTask {
                     try await manager.setRequester(paneID: "pane-\(round)", sessionID: "session-\(round)", of: path)
                 }
                 group.addTask { try await manager.renameMarkerBranch(old, to: renamed, of: path) }
-                group.addTask { try await manager.setLinkID(link, of: path) }
                 try await group.waitForAll()
             }
             branch = renamed
             let marker = try #require(try await manager.markers.read(in: path))
             #expect(marker.paneID == "pane-\(round)" && marker.sessionID == "session-\(round)")
             #expect(marker.branch == renamed)
-            #expect(marker.linkID == link)
         }
     }
 

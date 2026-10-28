@@ -264,42 +264,4 @@ struct FinishGatingEndToEndTests {
         try await disk.git("merge", "--no-ff", "--quiet", "-m", "merge child", "feature/child", in: parent.path)
         #expect(await eventuallyWatched { blocks(child) == [.merged, .merged] })
     }
-
-    // MARK: - Linked workspaces
-
-    @Test("Each half of a linked workspace has its own reasons against its own base")
-    func linkedHalves() async throws {
-        let fixture = try await watched(["backend", "frontend"])
-        let (disk, backend, frontend) = (fixture.disk, fixture.projects[0], fixture.projects[1])
-        // frontend's half starts from develop, which is ahead of main.
-        try await disk.git("checkout", "--quiet", "-b", "develop", in: disk.repo("frontend"))
-        try disk.write("develop.txt", "d\n", in: disk.repo("frontend"))
-        try await disk.commitAll("develop", in: disk.repo("frontend"))
-        try await disk.git("checkout", "--quiet", "main", in: disk.repo("frontend"))
-        await backend.newWorkspace(
-            NewWorkspaceRequest(
-                branchType: "feature",
-                branchName: "login",
-                agent: .shell,
-                alsoIn: [AlsoIn(projectRoot: disk.repo("frontend"), base: "develop")]
-            )
-        )
-        await backend.refreshGit()
-        await frontend.refreshGit()
-        let back = try #require(backend.workspaces.first)
-        let front = try #require(frontend.workspaces.first)
-        #expect(disk.app.link(of: back) != nil)
-        #expect(blocks(back) == [.noCommits, .noCommits])
-        #expect(blocks(front) == [.noCommits, .noCommits])
-
-        try disk.write("api.txt", "api\n", in: back.path)
-        try await disk.commitAll("api", in: back.path)
-        try disk.write("form.txt", "form\n", in: front.path)
-        #expect(await eventuallyWatched { blocks(back) == [nil, nil] })
-        #expect(await eventuallyWatched { blocks(front) == [.commitFirst, .commitFirst] })
-
-        try await disk.commitAll("form", in: front.path)
-        #expect(await eventuallyWatched { blocks(front) == [nil, nil] })
-        #expect(blocks(back) == [nil, nil])
-    }
 }

@@ -214,6 +214,26 @@ struct MergedChildAgentFilesTests {
         #expect(try review.deleteDialog().lostAgentFiles.map(\.paths) == [[Self.skill]])
     }
 
+    @Test("A parent Undo is bringing back is not gone: a check meanwhile leaves its child's agent files its own")
+    func parentBeingRestored() async throws {
+        let fixture = try await fixture()
+        let (disk, project, child) = (fixture.disk, fixture.project, fixture.child)
+        let review = disk.center.store(for: project)
+        await review.beginDelete(fixture.parent)
+        var choice = try review.deleteDialog().defaultChoice
+        choice.confirmedLosingWork = true
+        await review.runDelete(choice: choice)
+        await settle(project)
+        guard case .deleted(_, _, _, _, let undo?) = review.notice else {
+            Issue.record("expected a deleted notice with Undo, got \(String(describing: review.notice))")
+            return
+        }
+        #expect(disk.app.trash.takeForUndo(undo.batch) != nil)
+        // The folder is on its way back: the child's files do not move to the parent's target.
+        #expect(project.agentFilesBase(of: child)?.replacing == nil)
+        disk.app.trash.finishUndo(undo.batch)
+    }
+
     /// Points the record of the child's agent files at `folder`.
     private func pointRecord(of child: WorkspaceModel, at folder: URL, in disk: DiskWorkspaces) async throws {
         let gitdir = try await disk.git("rev-parse", "--absolute-git-dir", in: child.path)

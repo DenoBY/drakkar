@@ -25,6 +25,16 @@ enum GitMetrics {
     static let smallIcon: CGFloat = 12
     /// "Updated main · your changes stay in stash …" stays until it is closed; a day stands in for that.
     static let stashNoticeLifetime: Duration = .seconds(24 * 60 * 60)
+    /// "Updating 5 projects…" stays until the update is done and closes it.
+    static let progressNoticeLifetime: Duration = .seconds(60 * 60)
+}
+
+extension ProjectStore {
+    /// The title of a git window of the project: `title` alone, with `in web` after it for one of the
+    /// repositories of a folder of several.
+    func gitTitle(_ title: String) -> String {
+        repositoryName.map { "\(title) in \($0)" } ?? title
+    }
 }
 
 /// Colours of file kinds and graph lanes.

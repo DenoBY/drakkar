@@ -20,6 +20,8 @@ package final class FilesStore {
         package var marks: [String: GitMark] = [:]
         /// The commit checked out, from git's status; `nil` before the first commit or the first status.
         package var head: String?
+        /// The commit checked out in each project of a folder of several, by the project's prefix (`web/`).
+        package var projectHeads: [String: String] = [:]
         /// The merge or rebase stopped in the copy with files git could not merge; `nil` otherwise.
         package var operation: GitOperation?
         /// Folders read from disk for Project, by path without the trailing `/`; `""` is the root.
@@ -153,9 +155,9 @@ package final class FilesStore {
         return panes.contains { $0.kind == .claude } ? AgentKind.claude.rawValue : nil
     }
 
-    /// True when the project is a git repository.
+    /// True when the project is a git repository or a folder of several: Changes and Review work.
     package var isRepository: Bool {
-        project?.repository.isGit ?? false
+        project?.repository.hasRepositories ?? false
     }
 
     /// Lists every copy not listed yet, for Open file's All copies.
@@ -348,11 +350,11 @@ package final class FilesStore {
             }
         // The disk shows first; git's colours follow.
         let reading = Task { await readFolders(folders, in: copy) }
-        let isRepository = isRepository
+        let repositories = repositories(of: copy)
         let lists = names || listings[copy]?.isLoaded != true
         let renames = renamedIn[copy]
-        async let listed = list(copy, isRepository: isRepository, again: lists)
-        async let status = status(of: copy, isRepository: isRepository)
+        async let listed = list(copy, repositories: repositories, again: lists)
+        async let status = status(of: copy, repositories: repositories)
         do {
             let files = try await listed
             let status = await status
@@ -388,6 +390,7 @@ package final class FilesStore {
         if let status {
             listing.marks = status.marks
             listing.head = status.head
+            listing.projectHeads = status.heads
             listing.operation = status.operation
         }
         listing.isLoaded = true
@@ -422,9 +425,12 @@ package final class FilesStore {
     /// What a tab's change base was read at: the copy's commit, the main checkout's for a workspace,
     /// and whether git knows the file; `nil` while a commit is unknown.
     func changeBaseCommits(of document: EditorDocument) -> ChangeBaseCommits? {
-        guard let project, let listing = listings[document.copy], let head = listing.head else { return nil }
+        guard let project, let listing = listings[document.copy] else { return nil }
+        let prefix = place(of: document.path, in: document.copy)?.repository.prefix ?? ""
+        guard let head = prefix.isEmpty ? listing.head : listing.projectHeads[prefix] else { return nil }
         let isMain = document.copy == project.main.path
-        let mainHead = isMain ? nil : listings[project.main.path]?.head
+        let mainListing = listings[project.main.path]
+        let mainHead = isMain ? nil : prefix.isEmpty ? mainListing?.head : mainListing?.projectHeads[prefix]
         guard isMain || mainHead != nil else { return nil }
         return ChangeBaseCommits(
             path: document.path,
@@ -435,9 +441,12 @@ package final class FilesStore {
     }
 
     /// Git's lists of a copy's files; `nil` without `again`, when the lists the tree has stand.
-    private func list(_ copy: URL, isRepository: Bool, again: Bool) async throws -> FileListing? {
+    private func list(_ copy: URL, repositories: [CopyRepository], again: Bool) async throws -> FileListing? {
         guard again else { return nil }
-        return try await filesServices.files.list(in: copy, isRepository: isRepository)
+        if repositories.contains(where: { !$0.prefix.isEmpty }) {
+            return try await listProjects(repositories, in: copy)
+        }
+        return try await filesServices.files.list(in: copy, isRepository: !repositories.isEmpty)
     }
 
     /// What git's status says of a copy: its files' colours, its commit and a stop with unmerged files.
@@ -445,12 +454,20 @@ package final class FilesStore {
         var marks: [String: GitMark]
         var head: String?
         var operation: GitOperation?
+        /// The commits of the projects of a folder of several, by prefix.
+        var heads: [String: String] = [:]
     }
 
     /// Git's colours of a copy's files and its commit; `nil` when its status failed, so the tree keeps
     /// the colours it had rather than losing them.
-    private func status(of copy: URL, isRepository: Bool) async -> CopyStatus? {
-        guard isRepository else { return CopyStatus(marks: [:]) }
+    private func status(of copy: URL, repositories: [CopyRepository]) async -> CopyStatus? {
+        guard !repositories.isEmpty else { return CopyStatus(marks: [:]) }
+        if repositories.contains(where: { !$0.prefix.isEmpty }) {
+            guard let status = await statusOfProjects(repositories) else { return nil }
+            var operation: GitOperation?
+            if let root = status.rootSnapshot { operation = await self.operation(of: copy, status: root) }
+            return CopyStatus(marks: status.marks, head: status.head, operation: operation, heads: status.heads)
+        }
         do {
             let snapshot = try await services.git.status(in: copy)
             return CopyStatus(
@@ -477,7 +494,7 @@ package final class FilesStore {
         }
     }
 
-    private static func marks(_ snapshot: StatusSnapshot?) -> [String: GitMark] {
+    static func marks(_ snapshot: StatusSnapshot?) -> [String: GitMark] {
         guard let snapshot else { return [:] }
         var marks: [String: GitMark] = [:]
         for change in snapshot.changes where change.kind != .deleted {

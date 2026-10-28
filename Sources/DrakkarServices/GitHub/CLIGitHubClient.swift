@@ -64,6 +64,20 @@ package struct CLIGitHubClient: GitHubClient {
         }
     }
 
+    package func pullRequestBody(_ number: Int, in repository: URL) async throws -> String {
+        let viewed = try await gh(["pr", "view", "\(number)", "--json", "body"], in: repository)
+        return try Self.decode(ViewedBody.self, from: viewed.stdout, command: "pr view").body
+    }
+
+    /// The description of a pull request as `pr view --json body` prints it.
+    private struct ViewedBody: Decodable {
+        var body: String
+    }
+
+    package func editPullRequestBody(_ number: Int, body: String, in repository: URL) async throws {
+        _ = try await gh(["pr", "edit", "\(number)", "--body-file", "-"], in: repository, input: Data(body.utf8))
+    }
+
     /// Whether a create that failed so may have opened the pull request all the same.
     ///
     /// gh was stopped, or its answer could not be read. A refusal from the API, such as one that already

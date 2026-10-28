@@ -71,8 +71,6 @@ final class WorktreeRowCache {
     var groups: [CopyGroupKey: WorktreeGroupRow] = [:]
     var copies: [URL: AgentCopyRow] = [:]
     var actions: [URL: RowActionsView] = [:]
-    /// Show where it was · Dismiss under a linked workspace whose other copy is gone.
-    var linkActions: [URL: RowActionsView] = [:]
     var external: [URL: WorkspaceRowView] = [:]
 
     /// Drops the rows the last render did not place.
@@ -80,7 +78,6 @@ final class WorktreeRowCache {
         groups = Self.pruned(groups, keeping: shown)
         copies = Self.pruned(copies, keeping: shown)
         actions = Self.pruned(actions, keeping: shown)
-        linkActions = Self.pruned(linkActions, keeping: shown)
         external = Self.pruned(external, keeping: shown)
     }
 

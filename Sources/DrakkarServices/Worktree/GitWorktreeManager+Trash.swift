@@ -127,8 +127,15 @@ extension GitWorktreeManager {
 
     package func restore(_ trashed: [TrashedWorktree]) async -> [RestoreFailure] {
         var failures: [RestoreFailure] = []
-        // Parents first: a copy that lived inside a workspace goes back into its folder.
-        for record in trashed.sorted(by: { $0.sequence > $1.sequence }) {
+        // Parents first: a copy that lived inside a workspace goes back into its folder. The fewer
+        // components, the further out; `sequence` orders only the worktrees one removal trashed, while a
+        // workspace of several repositories trashes its projects' worktrees, inside the root's, by removals
+        // of their own.
+        let depth = { (record: TrashedWorktree) in record.original.standardizedFileURL.pathComponents.count }
+        let ordered = trashed.sorted { first, second in
+            depth(first) == depth(second) ? first.sequence > second.sequence : depth(first) < depth(second)
+        }
+        for record in ordered {
             let path = Self.pathKey(record.original)
             // Putting a copy back would create its parent's folder and block the parent's own Undo.
             if failures.contains(where: { path.hasPrefix(Self.pathKey($0.record.original)) }) {

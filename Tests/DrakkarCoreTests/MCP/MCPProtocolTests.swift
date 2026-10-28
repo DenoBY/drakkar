@@ -93,23 +93,27 @@ struct MCPProtocolTests {
             tools.compactMap { $0["name"]?.stringValue }
                 == [
                     "create_workspaces", "list_workspaces", "workspace_status", "workspace_info", "merge_workspace",
-                    "delete_workspace",
+                    "delete_workspace", "add_workspace_project",
                 ]
         )
+        #expect(Set(tools.compactMap { $0["name"]?.stringValue }) == DrakkarMCPTools.names)
         for tool in tools {
             #expect(tool["description"]?.stringValue?.isEmpty == false)
             #expect(tool["inputSchema"]?["type"] == "object")
         }
     }
 
-    @Test("create_workspaces takes the branch types from Settings and also_in on each task")
+    @Test("create_workspaces takes the branch types from Settings, and projects on each task")
     func createSchema() throws {
         let tool = try #require(
             DrakkarMCPTools.definitions(branchTypes: ["feature", "hotfix"]).first { $0.name == "create_workspaces" }
         )
         let items = try #require(tool.inputSchema.value(atPath: "properties.tasks.items"))
         #expect(items.value(atPath: "properties.type.enum") == ["feature", "hotfix"])
-        #expect(items.value(atPath: "properties.also_in.type") == "string")
+        #expect(items.value(atPath: "properties.projects.type") == "array")
+        #expect(items.value(atPath: "properties.projects.items.type") == "string")
+        #expect(items.value(atPath: "properties.projects.minItems") == 1)
+        // Required only in a folder of several repositories, which the arguments check.
         #expect(items["required"] == ["task", "name", "type"])
         #expect(tool.inputSchema.value(atPath: "properties.tasks.minItems") == 1)
 
@@ -144,6 +148,22 @@ struct MCPProtocolTests {
             #"{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"delete_workspace","arguments":{}}}"#
         )
         #expect(call == .callTool(id: .number(7), name: "delete_workspace", arguments: [:]))
+    }
+
+    @Test("add_workspace_project takes a required project and an optional workspace, and is a known tool")
+    func addProjectSchema() throws {
+        let tool = try #require(
+            DrakkarMCPTools.definitions(branchTypes: []).first { $0.name == DrakkarMCPTools.addWorkspaceProject }
+        )
+        #expect(tool.description.contains("several repositories"))
+        #expect(tool.inputSchema.value(atPath: "properties.project.type") == "string")
+        #expect(tool.inputSchema.value(atPath: "properties.workspace.type") == "string")
+        #expect(tool.inputSchema["required"] == ["project"])
+        #expect(tool.inputSchema["additionalProperties"] == false)
+        let call = step(
+            #"{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"add_workspace_project","arguments":{"project":"api"}}}"#
+        )
+        #expect(call == .callTool(id: .number(9), name: "add_workspace_project", arguments: ["project": "api"]))
     }
 
     @Test("tools/call of a known tool hands over its arguments; missing arguments are an empty object")

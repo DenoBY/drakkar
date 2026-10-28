@@ -113,7 +113,7 @@ package final class FileSearch {
         defer { if current == runs { isSearching = false } }
         let lines: [GrepLine]
         do {
-            lines = try await files.search(request, in: copy, isRepository: store.isRepository, limit: Self.lineLimit)
+            lines = try await store.searchProjects(request, in: copy, limit: Self.lineLimit)
         } catch is CancellationError {
             return
         } catch {

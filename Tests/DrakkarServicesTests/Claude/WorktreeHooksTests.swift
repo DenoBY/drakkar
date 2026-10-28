@@ -59,6 +59,7 @@ struct WorktreeHooksTests {
             name: String,
             cwd: URL? = nil,
             agentWorktrees: URL? = nil,
+            group: URL? = nil,
             pane: String? = nil,
             hook: HookEndpoint? = nil
         ) async throws -> ProcessResult {
@@ -72,6 +73,9 @@ struct WorktreeHooksTests {
             var environment: [String: String] = [:]
             if let agentWorktrees {
                 environment[WorkspaceEnvironment.agentWorktrees] = plainPath(agentWorktrees)
+            }
+            if let group {
+                environment[WorkspaceEnvironment.group] = plainPath(group)
             }
             if let pane {
                 environment[ClaudeEnvironment.agentID] = pane
@@ -913,5 +917,180 @@ struct WorktreeHooksTests {
         #expect((try? String(contentsOfFile: copy + "/CLAUDE.md", encoding: .utf8)) == "committed\n")
         #expect(!Self.isLink(copy + "/CLAUDE.md"))
         #expect(await AgentFilesSync(git: CLIGitClient(runner: setup.runner)).record(of: URL(filePath: copy)) == nil)
+    }
+}
+
+// MARK: - A workspace of several repositories
+
+extension WorktreeHooksTests {
+    /// A workspace of a folder of several repositories on disk, as Drakkar makes one: `api` and `web` on
+    /// `feature/x`, each worktree's marker naming the workspace.
+    private struct Group {
+        let id = UUID()
+        let root: URL
+        let folder: URL
+        let agents: URL
+
+        func project(_ name: String) -> URL {
+            root.appending(path: name, directoryHint: .isDirectory)
+        }
+
+        func member(_ name: String) -> URL {
+            folder.appending(path: name, directoryHint: .isDirectory)
+        }
+    }
+
+    /// Makes the folder `root` holding `api` and `web`, itself a repository that ignores them or none, and its
+    /// workspace `ws-1` with both projects, a link to the root's `compose.yml` and, without git, its own
+    /// `CLAUDE.md`.
+    private static func makeGroup(_ setup: Setup, rootIsRepository: Bool) async throws -> Group {
+        let root = try setup.temp.folder(rootIsRepository ? "shop" : "ivroshe")
+        let location = try setup.temp.folder("location/key-1")
+        let group = Group(
+            root: root,
+            folder: location.appending(path: "ws-1", directoryHint: .isDirectory),
+            agents: location.appending(path: "agents/ws-1", directoryHint: .isDirectory)
+        )
+        try Data("services: {}\n".utf8).write(to: root.appending(path: "compose.yml"))
+        for name in ["api", "web"] {
+            let project = try setup.temp.folder("\(root.lastPathComponent)/\(name)")
+            try await setup.git("init", "--quiet", "--initial-branch=main", in: project)
+            try Data("\(name)\n".utf8).write(to: project.appending(path: "file.txt"))
+            try await setup.git("add", "--all", in: project)
+            try await setup.git("commit", "--quiet", "-m", "initial", in: project)
+        }
+        if rootIsRepository {
+            try Data("api/\nweb/\ncompose.yml\n".utf8).write(to: root.appending(path: ".gitignore"))
+            try await setup.git("init", "--quiet", "--initial-branch=main", in: root)
+            try await setup.git("add", ".gitignore", in: root)
+            try await setup.git("commit", "--quiet", "-m", "initial", in: root)
+            try await addMember(setup, from: root, at: group.folder, group: group)
+        } else {
+            try FileManager.default.createDirectory(at: group.folder, withIntermediateDirectories: true)
+            try Data("notes\n".utf8).write(to: group.folder.appending(path: "CLAUDE.md"))
+        }
+        for name in ["api", "web"] {
+            try await addMember(setup, from: group.project(name), at: group.member(name), group: group)
+        }
+        try FileManager.default.createSymbolicLink(
+            at: group.folder.appending(path: "compose.yml"),
+            withDestinationURL: root.appending(path: "compose.yml")
+        )
+        return group
+    }
+
+    private static func addMember(_ setup: Setup, from project: URL, at worktree: URL, group: Group) async throws {
+        try await setup.git(
+            "worktree",
+            "add",
+            "--quiet",
+            "-b",
+            "feature/x",
+            worktree.path(percentEncoded: false),
+            in: project
+        )
+        let gitdir = try await setup.git("rev-parse", "--absolute-git-dir", in: worktree)
+        let marker = DrakkarWorktreeMarker(
+            id: UUID(),
+            projectRoot: plainPath(project),
+            name: "ws-1",
+            branch: "feature/x",
+            base: "main",
+            groupID: group.id
+        )
+        try marker.encoded().write(to: URL(filePath: gitdir).appending(path: DrakkarWorktreeMarker.fileName))
+    }
+
+    @Test(
+        "A subagent in a workspace of several repositories without git gets a copy of each project, from anywhere in it"
+    )
+    func copiesEveryProject() async throws {
+        let setup = try await Setup()
+        let group = try await Self.makeGroup(setup, rootIsRepository: false)
+        try FileManager.default.createDirectory(at: group.member("web/src"), withIntermediateDirectories: true)
+        for (name, cwd) in [("agent-a1", group.folder), ("agent-a2", group.member("web/src"))] {
+            let result = try await setup.create(name: name, cwd: cwd, agentWorktrees: group.agents, group: group.folder)
+            #expect(result.succeeded, "\(result.stderrText)")
+            let path = Self.lastLine(result)
+            #expect(result.stdoutText == path + "\n")
+            #expect(path == plainPath(group.agents) + "/" + name)
+            for project in ["api", "web"] {
+                let copy = URL(filePath: path).appending(path: project)
+                #expect(try await setup.git("symbolic-ref", "--short", "HEAD", in: copy) == "drakkar/\(name)")
+                let marker = try await setup.marker(of: copy.path(percentEncoded: false))
+                #expect(marker.createdBy == .subagent)
+                #expect(marker.groupID == group.id)
+                #expect(marker.name == name)
+                #expect(marker.parent == plainPath(group.member(project)))
+                #expect(marker.parentBranch == "feature/x")
+                #expect(marker.projectRoot == plainPath(group.project(project)))
+            }
+            #expect(Self.target(path + "/compose.yml") == plainPath(group.root) + "/compose.yml")
+            #expect(Self.target(path + "/CLAUDE.md") == plainPath(group.folder) + "/CLAUDE.md")
+        }
+    }
+
+    @Test("With a root that is a repository the copy is the root's own copy, each project's inside it")
+    func copiesRootRepository() async throws {
+        let setup = try await Setup()
+        let group = try await Self.makeGroup(setup, rootIsRepository: true)
+        let result = try await setup.create(
+            name: "agent-b1",
+            cwd: group.folder,
+            agentWorktrees: group.agents,
+            group: group.folder
+        )
+        #expect(result.succeeded, "\(result.stderrText)")
+        let path = Self.lastLine(result)
+        #expect(path == plainPath(group.agents) + "/agent-b1")
+        for (copy, project, parent) in [
+            (path, group.root, group.folder), (path + "/api", group.project("api"), group.member("api")),
+        ] {
+            #expect(
+                try await setup.git("symbolic-ref", "--short", "HEAD", in: URL(filePath: copy)) == "drakkar/agent-b1"
+            )
+            let marker = try await setup.marker(of: copy)
+            #expect(marker.groupID == group.id)
+            #expect(marker.parent == plainPath(parent))
+            #expect(marker.projectRoot == plainPath(project))
+        }
+        #expect(setup.exists(path + "/web/file.txt"))
+        // Git ignores the link there, so a commit of everything leaves it out.
+        #expect(Self.target(path + "/compose.yml") == plainPath(group.root) + "/compose.yml")
+        #expect(try await setup.git("status", "--porcelain", in: URL(filePath: path)) == "")
+    }
+
+    @Test(
+        "Remove keeps the whole copy of a workspace while one project's copy has work; a clean one goes with its links"
+    )
+    func removesWholeGroupCopy() async throws {
+        let setup = try await Setup()
+        let group = try await Self.makeGroup(setup, rootIsRepository: false)
+        let path = Self.lastLine(
+            try await setup.create(
+                name: "agent-c1",
+                cwd: group.folder,
+                agentWorktrees: group.agents,
+                group: group.folder
+            )
+        )
+        let web = URL(filePath: path).appending(path: "web")
+        try Data("two\n".utf8).write(to: web.appending(path: "file.txt"))
+        try await setup.git("commit", "--quiet", "-am", "work", in: web)
+        let kept = try await setup.remove(path)
+        #expect(kept.succeeded)
+        #expect(kept.stderrText.contains("lacks"))
+        #expect(setup.exists(path + "/api/file.txt"))
+        #expect(setup.exists(path + "/web/file.txt"))
+
+        try await setup.git("merge", "--quiet", "--no-ff", "-m", "merge", "drakkar/agent-c1", in: group.member("web"))
+        let removed = try await setup.remove(path)
+        #expect(removed.succeeded, "\(removed.stderrText)")
+        #expect(!setup.exists(path))
+        for project in ["api", "web"] {
+            #expect(try await setup.git("branch", "--list", "drakkar/agent-c1", in: group.project(project)) == "")
+        }
+        #expect(setup.exists(plainPath(group.root) + "/compose.yml"))
+        #expect(setup.exists(plainPath(group.folder) + "/CLAUDE.md"))
     }
 }

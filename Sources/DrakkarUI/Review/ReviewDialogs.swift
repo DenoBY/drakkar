@@ -36,6 +36,12 @@ enum ReviewDialogs {
         case .pullRequest(let facts):
             let owner = PullRequestDialog(facts, store: store)
             return (owner.view, owner)
+        case .groupMerge(let facts):
+            let owner = GroupMergeDialog(facts, store: store)
+            return (owner.view, owner)
+        case .groupPullRequest(let facts):
+            let owner = GroupPullRequestDialog(facts, store: store)
+            return (owner.view, owner)
         }
     }
 }
@@ -77,16 +83,6 @@ private final class MergeDialog {
         self.store = store
         let wayRow = FlippedView()
         let titles: [(MergeWay, String)] = [(.mergeCommit, "Merge commit"), (.squash, "Squash"), (.rebase, "Rebase")]
-        // The other worktrees of a linked workspace stay as they are: a yellow line says what they keep.
-        let linked: [StackBody.Item] =
-            facts.linkedWarning.map { warning in
-                [
-                    .init(
-                        view: DialogParts.note(warning, color: Theme.Color.statusWaiting),
-                        gapBefore: DesignTokens.Space.s6
-                    )
-                ]
-            } ?? []
         let body = StackBody(
             [
                 .init(view: summary, gapBefore: 0),
@@ -94,7 +90,6 @@ private final class MergeDialog {
                 .init(view: wayHint, gapBefore: DesignTokens.Space.s8),
                 .init(view: message, gapBefore: 0),
                 .init(view: explanation, gapBefore: DesignTokens.Space.s12),
-            ] + linked + [
                 .init(view: checkbox, gapBefore: DesignTokens.Space.s12, height: ReviewMetrics.checkboxRow),
                 .init(view: afterHint, gapBefore: DesignTokens.Space.s2, indent: ReviewMetrics.checkboxHint),
             ]
@@ -110,6 +105,10 @@ private final class MergeDialog {
         showCommits()
         for (choice, title) in titles {
             let button = ChromeButton(title, style: .plain) { [weak self] in self?.pick(choice) }
+            if choice == .rebase, let reason = facts.into.rebaseRefusal {
+                button.isEnabled = false
+                button.toolTip = reason + "."
+            }
             ways.append(button)
             wayRow.addSubview(button)
         }
@@ -202,6 +201,9 @@ private final class MergeDialog {
         } else if facts.into.isParent {
             "Checked for conflicts first, \(facts.target) is not touched until it is clean. The merge "
                 + "happens in \(folderName(of: facts, store: store)), where its claude works."
+        } else if facts.into.checkout == .nowhere {
+            "Checked for conflicts first, \(facts.target) is not touched until it is clean. \(facts.target) is "
+                + "not checked out anywhere, so the merge is written without a folder."
         } else if facts.uncommittedInTarget > 0 {
             "Checked for conflicts first, \(facts.target) is not touched until it is clean. Your "
                 + ReviewNaming.plural(facts.uncommittedInTarget, "uncommitted change", "uncommitted changes")
@@ -304,7 +306,7 @@ private final class MergeDialog {
 }
 
 /// Lays the three way buttons out in equal thirds, the chosen one with an accent border.
-private final class WayLayout: FlippedView {
+final class WayLayout: FlippedView {
     var selected: Int? {
         didSet { needsDisplay = true }
     }

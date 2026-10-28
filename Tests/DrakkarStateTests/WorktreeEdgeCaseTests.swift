@@ -230,7 +230,9 @@ struct WorktreeEdgeCaseTests {
             return
         }
         // No Undo waits for it any more, as for an entry an earlier run left.
-        _ = disk.app.trash.takeForUndo(try #require(undo).batch)
+        let batch = try #require(undo).batch
+        _ = disk.app.trash.takeForUndo(batch)
+        disk.app.trash.finishUndo(batch)
         let later = Date().addingTimeInterval(TrashKeeper.maxAge + 1)
         await disk.app.trash.sweep(settings: disk.app.settings, projects: [repo], now: later)
         let notice = try #require(disk.app.teardownNotices.first)
@@ -659,31 +661,6 @@ struct WorktreeEdgeCaseTests {
         await review.beginDelete(try #require(project.externalWorktrees.first))
         await review.runDelete(choice: try review.deleteDialog().defaultChoice)
         #expect(!disk.exists(elsewhere))
-    }
-
-    // MARK: - Linked
-
-    @Test("A linked member's Review base is the base it was made from")
-    func linkedReviewBase() async throws {
-        let disk = try await DiskWorkspaces(repositories: ["backend", "frontend"])
-        try await disk.git("branch", "develop", in: disk.repo("frontend"))
-        await disk.app.start(launchDirectory: nil)
-        let backend = await disk.open(disk.repo("backend"))
-        let frontend = await disk.open(disk.repo("frontend"))
-        await backend.newWorkspace(
-            NewWorkspaceRequest(
-                branchType: "feature",
-                branchName: "pair",
-                agent: .shell,
-                alsoIn: [AlsoIn(projectRoot: disk.repo("frontend"), base: "develop")]
-            )
-        )
-        await frontend.refreshGit()
-        await backend.refreshGit()
-        let member = try #require(frontend.workspaces.first { $0.linkID != nil })
-        let primary = try #require(backend.workspaces.first { $0.linkID != nil })
-        #expect(disk.center.store(for: frontend).baseBranch(of: member) == "develop")
-        #expect(disk.center.store(for: backend).baseBranch(of: primary) == "main")
     }
 }
 

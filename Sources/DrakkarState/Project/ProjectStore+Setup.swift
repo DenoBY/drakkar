@@ -396,8 +396,7 @@ extension ProjectStore {
     /// True while `workspace`, listed already, still copies files or runs its first setup: a refresh lists
     /// a new worktree before its creation ends.
     func isBeingCreated(_ workspace: WorkspaceModel) -> Bool {
-        let link = app?.link(of: workspace)?.name
-        return creatingWorkspaces.contains { $0.name == workspace.folderName || $0.name == link }
+        creatingWorkspaces.contains { $0.name == workspace.folderName }
     }
 
     /// Runs a removal plan of this project's worktrees and keeps the run of each teardown that ran or was

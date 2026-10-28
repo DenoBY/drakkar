@@ -37,6 +37,8 @@ private enum TitleBarMetrics {
     static let chevron: CGFloat = 10
     /// Indent of nested rows in the branch menu.
     static let menuIndent = Scale.length(16)
+    /// The branch menu of one project of a folder of several, beside the folder's menu.
+    static let projectMenuWidth = Scale.length(300)
     /// Branches under Recent in the branch menu.
     static let recentBranches = 3
 }
@@ -127,24 +129,25 @@ package final class TitleBarView: Surface {
         let hidden = selected?.isSidebarHidden ?? false
         sidebarButton.isOn = hidden
         sidebarButton.toolTip = hidden ? "Show sidebar (⌘B)" : "Hide sidebar (⌘B)"
-        if let selected, selected.repository.isGit {
+        if let selected, selected.repository.hasRepositories {
             branchButton.isHidden = false
             branchButton.show(
-                branch: selected.mainName,
-                ahead: selected.ahead,
-                behind: selected.behind,
-                upstreamHint: UpstreamText.branchHint(
-                    selected.upstream,
-                    ahead: selected.ahead,
-                    behind: selected.behind,
-                    branch: selected.main.branch
-                ),
+                branch: selected.branchSummary,
+                ahead: selected.totalAhead,
+                behind: selected.totalBehind,
+                upstreamHint: selected.branchSummaryHint
+                    ?? UpstreamText.branchHint(
+                        selected.upstream,
+                        ahead: selected.ahead,
+                        behind: selected.behind,
+                        branch: selected.main.branch
+                    ),
                 operation: selected.inProgress
             )
         } else {
             branchButton.isHidden = true
         }
-        logButton.isHidden = !(selected?.repository.isGit ?? false)
+        logButton.isHidden = !(selected?.repository.hasRepositories ?? false)
         logButton.isOn = selected?.isGitLogOpen ?? false
         needsLayout = true
     }
@@ -514,6 +517,12 @@ package final class TitleBarView: Surface {
 
     private func showBranchMenu() {
         guard let project = model.selectedProject, let nsWindow = window else { return }
+        if project.repository.isMultiRepo {
+            showProjectsMenu(of: project, in: nsWindow)
+            return
+        }
+        // The menu's git actions run in the root folder: one that is no repository has none to offer.
+        guard project.repository.isGit else { return }
         branchButton.isOn = true
         Task { [weak self] in
             let refs = await project.branchRefs()
@@ -524,14 +533,40 @@ package final class TitleBarView: Surface {
                 return
             }
             let entries = BranchMenu.entries(for: project, refs: refs, hooks: self.hooks)
+            let menu = BranchMenu.menu(entries, width: Metrics.branchMenuWidth)
+            let anchor = self.branchButton.convert(self.branchButton.bounds, to: nil)
+            menu.show(in: nsWindow, anchor: anchor, placement: .belowTrailing) { [weak self] in
+                self?.branchButton.isOn = false
+            }
+        }
+    }
+
+    /// The branch menu of a folder of several repositories: the actions on all of them, then each project,
+    /// whose submenu is the branch menu of its repository.
+    private func showProjectsMenu(of root: ProjectStore, in nsWindow: NSWindow) {
+        branchButton.isOn = true
+        Task { [weak self] in
+            let repositories = root.rootRepositories
+            var refs: [[BranchRef]] = []
+            for repository in repositories {
+                refs.append(await repository.store.branchRefs())
+            }
+            guard let self else { return }
+            // Re-check after await: the project may have closed or another one been selected meanwhile.
+            guard self.window === nsWindow, self.model.selectedProject === root else {
+                self.branchButton.isOn = false
+                return
+            }
+            let entries = BranchMenu.rootEntries(
+                for: root,
+                projects: Array(zip(repositories, refs)),
+                hooks: self.hooks
+            )
             let menu = PopupMenu(
                 entries,
                 width: Metrics.branchMenuWidth,
-                searchPlaceholder: "Search branches and actions"
+                searchPlaceholder: "Search projects and actions"
             )
-            menu.submenuPlacement = .overlappingRight
-            // A branch's actions open on a click only: the pointer crosses many branches on its way.
-            menu.opensSubmenusOnHover = false
             let anchor = self.branchButton.convert(self.branchButton.bounds, to: nil)
             menu.show(in: nsWindow, anchor: anchor, placement: .belowTrailing) { [weak self] in
                 self?.branchButton.isOn = false
@@ -826,7 +861,115 @@ enum BranchMenu {
         )
     }
 
-    static func entries(for project: ProjectStore, refs: [BranchRef], hooks: WindowHooks) -> [MenuEntry] {
+    /// The menu of `entries`: a branch's actions to its right, opened by a click only, since the pointer
+    /// crosses many branches on its way; searchable unless it is a submenu, whose window never takes keys.
+    static func menu(_ entries: [MenuEntry], width: CGFloat, searchable: Bool = true) -> PopupMenu {
+        let menu = PopupMenu(
+            entries,
+            width: width,
+            searchPlaceholder: searchable ? "Search branches and actions" : nil
+        )
+        menu.submenuPlacement = .overlappingRight
+        menu.opensSubmenusOnHover = false
+        return menu
+    }
+
+    /// The rows of the branch menu of a folder of several repositories: Update all projects, Commit…, Push…
+    /// and New branch in all projects…, then Projects, each project with its branch and its own branch menu
+    /// in a submenu.
+    ///
+    /// - Parameters:
+    ///   - root: The folder's project.
+    ///   - projects: Each repository with its branches and tags, in the order of the list.
+    ///   - hooks: The window's actions.
+    /// - Returns: The menu's rows; Commit… commits with one message in each project of the current copy.
+    static func rootEntries(
+        for root: ProjectStore,
+        projects: [(repository: RootRepository, refs: [BranchRef])],
+        hooks: WindowHooks
+    ) -> [MenuEntry] {
+        var entries: [MenuEntry] = []
+        func action(
+            _ title: String,
+            _ icon: Icon,
+            _ key: String,
+            _ run: @escaping @MainActor @Sendable (WindowHooks, ProjectStore) -> Void
+        ) -> MenuItem {
+            MenuItem(title, icon: icon, key: key) { [weak root, weak hooks] in
+                guard let root, let hooks else { return }
+                run(hooks, root)
+            }
+        }
+        let counts = counts(ahead: root.totalAhead, behind: root.totalBehind)
+        var update = action("Update all projects", .update, "⌥⌘T") { $0.updateAllProjects?($1) }
+        update.titleCount = counts.behind
+        entries.append(.item(update))
+        // One message, a commit in each project with checked files.
+        var commit = action("Commit…", .commit, "⌘K") { hooks, root in
+            hooks.commit?(
+                root,
+                CommitRequest(copy: hooks.currentCopy(of: root), allFiles: false, message: nil) { _ in }
+            )
+        }
+        let changed = projects.filter { $0.repository.store.uncommittedCount > 0 }.map(\.repository.project.name)
+        commit.detail = changed.isEmpty ? nil : "in " + changed.joined(separator: ", ")
+        entries.append(.item(commit))
+        var push = action("Push…", .push, "⇧⌘K") { $0.pushAllProjects?($1) }
+        let pushing = projects.filter { $0.repository.store.ahead > 0 }.map(\.repository.project.name)
+        push.titleCount = counts.ahead
+        push.detail = pushing.isEmpty ? nil : "in " + pushing.joined(separator: ", ")
+        if pushing.isEmpty {
+            push.isEnabled = false
+            push.note = "up to date"
+        }
+        entries.append(.item(push))
+        entries.append(.item(action("New branch in all projects…", .plus, "⌥⌘N") { $0.newBranchInAllProjects?($1) }))
+        entries.append(.divider)
+        var group = MenuItem("Projects")
+        group.isGroup = true
+        group.isCollapsible = true
+        group.showsDisclosure = true
+        group.note = "\(projects.count)"
+        entries.append(.item(group))
+        for (repository, refs) in projects {
+            entries.append(.item(projectRow(repository, refs: refs, hooks: hooks)))
+        }
+        return entries
+    }
+
+    /// A project of a folder of several: its name, the branch it is on and what it has to push; its submenu
+    /// is the branch menu of its repository.
+    private static func projectRow(_ repository: RootRepository, refs: [BranchRef], hooks: WindowHooks) -> MenuItem {
+        let store = repository.store
+        var item = MenuItem(repository.project.name, icon: .folder)
+        item.iconColor = Theme.Color.textMuted
+        item.indent = TitleBarMetrics.menuIndent
+        item.note = store.mainName
+        item.titleCount = counts(ahead: store.ahead, behind: 0).ahead
+        item.showsMore = true
+        item.submenu = { [weak store, weak hooks] in
+            guard let store, let hooks else { return PopupMenu([], width: TitleBarMetrics.projectMenuWidth) }
+            let rows = entries(for: store, refs: refs, hooks: hooks, asProject: true)
+            return menu(rows, width: TitleBarMetrics.projectMenuWidth, searchable: false)
+        }
+        return item
+    }
+
+    /// The rows of the branch menu of one repository: its git actions, then Recent, Local and Remote.
+    ///
+    /// - Parameters:
+    ///   - project: The repository's store.
+    ///   - refs: Its branches and tags.
+    ///   - hooks: The window's actions.
+    ///   - asProject: For the submenu of a project of a folder of several: the actions name the project, carry
+    ///     no shortcut (the keys act on all projects), and Commit… and Push… are off with nothing to do.
+    /// - Returns: The menu's rows.
+    static func entries(
+        for project: ProjectStore,
+        refs: [BranchRef],
+        hooks: WindowHooks,
+        asProject: Bool = false
+    ) -> [MenuEntry] {
         var entries: [MenuEntry] = []
         // The handler gets the hooks as an argument instead of capturing a hook closure: a
         // captured non-Sendable closure fails region checking in release builds.
@@ -835,24 +978,34 @@ enum BranchMenu {
             _ icon: Icon,
             _ key: String?,
             count: TitleCount? = nil,
+            off note: String? = nil,
             _ run: @escaping @MainActor @Sendable (WindowHooks, ProjectStore) -> Void
         ) {
-            var item = MenuItem(title, icon: icon, key: key) { [weak project, weak hooks] in
+            var item = MenuItem(title, icon: icon, key: asProject ? nil : key) { [weak project, weak hooks] in
                 guard let project, let hooks else { return }
                 run(hooks, project)
             }
             item.titleCount = count
+            if let note {
+                item.isEnabled = false
+                item.note = note
+            }
             entries.append(.item(item))
         }
         let counts = counts(ahead: project.ahead, behind: project.behind)
-        action("Update project", .update, "⌥⌘T", count: counts.behind) { $0.updateProject?($1) }
-        action("Commit…", .commit, "⌘K") { hooks, project in
+        let name = asProject ? project.repositoryName : nil
+        action(name.map { "Update \($0)" } ?? "Update project", .update, "⌥⌘T", count: counts.behind) {
+            $0.updateProject?($1)
+        }
+        let nothingToCommit = asProject && project.uncommittedCount == 0
+        action("Commit…", .commit, "⌘K", off: nothingToCommit ? "nothing to commit" : nil) { hooks, project in
             hooks.commit?(
                 project,
                 CommitRequest(copy: hooks.currentCopy(of: project), allFiles: false, message: nil) { _ in }
             )
         }
-        action("Push…", .push, "⇧⌘K", count: counts.ahead) { $0.push?($1) }
+        let upToDate = asProject && project.isUpToDateWithUpstream
+        action("Push…", .push, "⇧⌘K", count: counts.ahead, off: upToDate ? "up to date" : nil) { $0.push?($1) }
         entries.append(.divider)
         action("New branch…", .plus, "⌥⌘N") { $0.newBranch?($1) }
         action("Checkout tag or revision…", .tag, nil) { $0.checkoutRevision?($1) }

@@ -152,10 +152,18 @@ extension ProjectStore {
     /// Carries the agent files of `copy` now, merged or not: "Carry now" for a squash or rebase
     /// Drakkar cannot tell from git, or to bring the base's in.
     ///
+    /// - Parameters:
+    ///   - copy: The workspace or agent copy.
+    ///   - direction: Into the base or from it.
+    ///   - byUser: False for a carry Drakkar makes after a merge, whose notice shows only what it wrote.
     /// - Returns: What the carry did; `nil` when it did not run, with a notice that says why.
     @discardableResult
-    package func carryAgentFiles(of copy: WorkspaceModel, _ direction: AgentFilesDirection) async -> AgentFilesCarry? {
-        await runAgentFiles(of: copy) { base throws(AgentFilesError) in
+    package func carryAgentFiles(
+        of copy: WorkspaceModel,
+        _ direction: AgentFilesDirection,
+        byUser: Bool = true
+    ) async -> AgentFilesCarry? {
+        await runAgentFiles(of: copy, byUser: byUser) { base throws(AgentFilesError) in
             try await services.agentFiles.carry(direction, copy: copy.path, base: base)
         }
     }
@@ -389,6 +397,7 @@ extension ProjectStore {
 
     private func runAgentFiles(
         of copy: WorkspaceModel,
+        byUser: Bool = true,
         _ body: (AgentFilesBase) async throws(AgentFilesError) -> AgentFilesCarry
     ) async -> AgentFilesCarry? {
         guard let base = agentFilesBase(of: copy) else { return nil }
@@ -397,7 +406,7 @@ extension ProjectStore {
             let edits = await uncarriedAgentFiles(of: copy)
             // Re-check after await: the copy may have been removed meanwhile.
             guard copies.contains(where: { $0 === copy }) else { return nil }
-            show(carry, of: copy, base: base, byUser: true)
+            show(carry, of: copy, base: base, byUser: byUser)
             copy.update(agentFileEdits: edits)
             // Its edits may have been all that kept a subagent's copy.
             scheduleSubagentCopyChecks(of: [copy])

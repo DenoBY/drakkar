@@ -3,7 +3,7 @@ import DrakkarServices
 import Foundation
 
 /// The agents' copies and external worktrees of the window harness's `worktrees` states: agent
-/// copies, missing folders, external worktrees and linked workspaces.
+/// copies, missing folders and external worktrees.
 nonisolated enum DemoWorktreeCopies {
     private static let claude = AgentWorktreeOwner(
         agent: AgentWorktreeConventions.claude.id,

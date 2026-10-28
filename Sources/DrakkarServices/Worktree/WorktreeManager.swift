@@ -422,9 +422,9 @@ package enum WorktreeError: Error, Sendable, Hashable {
     /// The agent copy at the URL did not get its links to the synced files: the linking script failed.
     case syncedFilesNotLinked(URL)
     case fileOperationFailed(path: String, reason: String)
-    /// The Location setting keeps workspaces inside the repository, where the members of a linked
-    /// workspace cannot sit side by side.
-    case linksNeedWorkspaceRoot
+    /// The Location setting keeps workspaces inside the repository, where the projects of a folder of
+    /// several repositories cannot sit side by side.
+    case needsWorkspaceRoot
     case git(GitError)
 }
 
@@ -553,58 +553,77 @@ package protocol WorktreeManager: Sendable {
     /// repositories' own trash.
     func trashedWorktrees(settings: Settings, projects: [URL]) async -> [TrashedWorktree]
 
-    // MARK: - Linked workspaces
+    // MARK: - Workspaces of a folder of several repositories
 
-    /// Returns the smallest `ws-N` free in every member project and among the linked workspaces'
-    /// folders, and not in `excluding`.
+    /// Returns where the workspaces of a folder of several repositories go: `<location>/<root key>/`.
     ///
     /// - Parameters:
-    ///   - members: The projects of the link.
-    ///   - excluding: Names already promised to workspaces being created, not on disk yet.
-    /// - Returns: The name, such as `ws-3`.
+    ///   - root: The folder of several repositories.
+    ///   - isRepository: True when the folder is a repository itself: its key is then its own.
+    ///   - settings: The Location setting.
+    /// - Returns: The layout; its `workspacesFolder(project:)` of the root holds the workspaces' folders.
+    /// - Throws: `WorktreeError.git` when git cannot find the root repository's common dir.
+    func groupLayout(for root: URL, isRepository: Bool, settings: Settings) async throws -> WorktreeLayout
+
+    /// Returns the smallest `ws-N` free in every project of the folder and beside the folder's workspaces,
+    /// and not in `excluding`.
+    ///
     /// - Throws: `WorktreeError.git` when git cannot list a project's worktrees or branches.
-    func nextFreeLinkName(in members: [LinkedMemberOptions], excluding: Set<String>) async throws -> String
+    func nextFreeGroupName(in options: GroupWorkspaceOptions, excluding: Set<String>) async throws -> String
 
-    /// Creates a linked workspace: a worktree per member on one new branch, side by side in
-    /// `<root>/links/<ws-N>/`, all of them or none.
+    /// Gives the folder of a workspace whose root is no repository the root's synced files and `.drakkar/`,
+    /// its own copies, as its creation does; after Undo of its Delete, which took them.
     ///
-    /// Every worktree is added first, the primary's first, each with Drakkar's marker carrying
-    /// `options.id`. When one fails, those already added are removed again with their branches,
-    /// newest first. Only then are files copied and setups run, member by member, as `create` does.
+    /// - Returns: What could not be copied.
+    func provideRootFiles(_ root: URL, into folder: URL, preferences: ProjectPreferences) async -> [FailedCopy]
+
+    /// Creates a workspace of a folder of several repositories: its folder and a worktree of each chosen
+    /// project on one new branch, all of them or none.
+    ///
+    /// The folder is `<location>/<root key>/<name>/`; a root that is a repository has its worktree there,
+    /// every other project at `<folder>/<project>`. Every worktree is added first, the root's own first, each
+    /// with Drakkar's marker carrying `options.id` and the workspace's one block of ports. When one fails,
+    /// those already added go again with their branches, newest first; one that cannot stays as an ordinary
+    /// workspace of its project. Only then are the root's files outside the projects linked into the
+    /// folder and each project copied into and set up in its own folder by its own settings; the root's
+    /// copy list, setup and teardown are its window's and do not run.
     ///
     /// - Parameters:
-    ///   - options: The link's id, name, branch and members.
-    ///   - progress: Called now and then while files are copied, with the total over all members.
-    /// - Returns: The name, the branch and each member as created, in the order of the options.
-    /// - Throws: `LinkedCreationError` naming the project that refused and what the rollback left behind.
-    func createLinked(
-        _ options: LinkedWorkspaceOptions,
-        progress: (@Sendable (CopyProgress) -> Void)?
-    ) async throws(LinkedCreationError) -> CreatedLink
-
-    /// Creates a linked workspace as `createLinked(_:progress:)` does and says when every member's
-    /// worktree is added, before anything is copied or run.
-    ///
-    /// - Parameters:
-    ///   - options: The link's id, name, branch and members.
-    ///   - progress: Called now and then while files are copied, with the total over all members.
-    ///   - added: Called once, off the main actor, with each member's workspace in the order of the
-    ///     options as soon as all of them are added; not called when the creation fails.
-    /// - Returns: The name, the branch and each member as created, in the order of the options.
-    /// - Throws: `LinkedCreationError` naming the project that refused and what the rollback left behind.
-    func createLinked(
-        _ options: LinkedWorkspaceOptions,
+    ///   - options: The id, name, branch and chosen projects.
+    ///   - progress: Called now and then while files are copied, with the total over all projects.
+    ///   - added: Called once, off the main actor, with the folder as soon as every worktree is added.
+    /// - Returns: The name, branch, folder and ports, and what each copy and setup did.
+    /// - Throws: `GroupCreationError` naming the project that refused and what the rollback left behind.
+    func createGroup(
+        _ options: GroupWorkspaceOptions,
         progress: (@Sendable (CopyProgress) -> Void)?,
-        added: (@Sendable ([Workspace]) -> Void)?
-    ) async throws(LinkedCreationError) -> CreatedLink
+        added: (@Sendable (URL) -> Void)?
+    ) async throws(GroupCreationError) -> CreatedGroup
 
-    /// Writes the link a worktree belongs to into its marker; a worktree without a marker is left alone.
+    /// Adds a project to a workspace of a folder of several repositories: a worktree at
+    /// `<folder>/<project>` on the workspace's branch, made from `project.base`, with the workspace's
+    /// ports, then the project's copy and setup.
     ///
     /// - Parameters:
-    ///   - id: The link's id, `nil` to make it an ordinary workspace.
+    ///   - project: The project, its base and its own settings.
+    ///   - group: The workspace.
+    ///   - ports: The workspace's block of ports.
+    /// - Returns: The new worktree with what its copy and setup did.
+    /// - Throws: `WorktreeError` when no worktree was added, `.branchTaken` when the project has the branch.
+    func addGroupProject(
+        _ project: GroupProjectOptions,
+        to group: WorkspaceGroup,
+        ports: PortBlock?
+    ) async throws -> CreatedWorkspace
+
+    /// Writes the workspace of several repositories a worktree is a project of into its marker; a worktree
+    /// without a marker is left alone.
+    ///
+    /// - Parameters:
+    ///   - id: The workspace's id, `nil` to make it an ordinary workspace of its project.
     ///   - worktree: The worktree folder; it must exist, since git locates the gitdir from it.
     /// - Throws: `GitError` when git cannot locate the gitdir, `WorktreeError` when the marker cannot be written.
-    func setLinkID(_ id: UUID?, of worktree: URL) async throws
+    func setGroupID(_ id: UUID?, of worktree: URL) async throws
 
     /// Writes a branch's new name into the marker of the worktree it was made for, after a rename.
     ///
@@ -628,6 +647,73 @@ package protocol WorktreeManager: Sendable {
     /// - Throws: `GitError` when git cannot locate the gitdir, `WorktreeError` when the marker cannot be written.
     func setRequester(paneID: String, sessionID: String, of worktree: URL) async throws
 
+    // MARK: - Folders of workspaces of several repositories
+
+    /// Returns the names of the entries of the folder of several repositories `root` that a workspace's
+    /// folder links to, sorted: those no project holds and, of a root that is a repository, only those git
+    /// ignores there; the others are its work, which no workspace takes.
+    ///
+    /// - Parameters:
+    ///   - root: The folder of several repositories.
+    ///   - leaving: Folders never linked: every project of the root and the workspace location.
+    /// - Returns: The entries' names, sorted.
+    /// - Throws: The error of reading `root`, `WorktreeError.git` when git cannot tell what it ignores.
+    func rootFileNames(_ root: URL, leaving: [URL]) async throws -> [String]
+
+    /// Links each entry ``rootFileNames(_:leaving:)`` names that `folder` lacks into it, by the same name;
+    /// makes `folder` first when it is gone.
+    ///
+    /// - Parameters:
+    ///   - root: The folder of several repositories.
+    ///   - folder: A workspace's folder.
+    ///   - leaving: Folders never linked: every project of the root and the workspace location.
+    /// - Returns: The names that could not be linked, with why.
+    /// - Throws: When `folder` cannot be made or the names cannot be read.
+    func linkRootFiles(_ root: URL, into folder: URL, leaving: [URL]) async throws -> [FailedCopy]
+
+    /// Removes the links to the files of `root` that ``linkRootFiles(_:into:leaving:)`` made in `folder`, and
+    /// nothing else.
+    ///
+    /// - Throws: The error of reading `folder`, or the first of removing a link; the others go all the same.
+    func unlinkRootFiles(_ root: URL, in folder: URL) async throws
+
+    /// Returns those of `paths`, relative to `folder`, that are links to the files of `root` Drakkar made: no
+    /// one's work.
+    func rootLinks(among paths: [String], in folder: URL, root: URL) async -> Set<String>
+
+    /// Returns the names in the folder of a workspace of several repositories, sorted, links to the files of
+    /// `root` left out; none when the folder is gone.
+    ///
+    /// - Throws: The error of reading `folder`.
+    func groupFolderEntries(_ folder: URL, root: URL) async throws -> [String]
+
+    /// Removes from the folder of a workspace whose root is no repository what Drakkar put there, before the
+    /// folder goes: the synced files at `roots` and the `.drakkar/` it copied, when unchanged, then its notes.
+    ///
+    /// - Parameters:
+    ///   - folder: The workspace's folder.
+    ///   - roots: The synced roots its record took; empty when they hold edits not carried, which stay.
+    /// - Throws: The first error of removing one; the others go all the same.
+    func removeOwnRootCopies(in folder: URL, roots: [String]) async throws
+
+    /// Removes the folder of a workspace whose root is no repository when nothing but Finder's file is left in
+    /// it.
+    ///
+    /// - Returns: True when the folder is gone.
+    /// - Throws: The error of reading or removing it.
+    func removeGroupFolderIfEmpty(_ folder: URL) async throws -> Bool
+
+    /// Returns the projects' copies in the folder of a subagent's copy of a workspace of several repositories:
+    /// the folder itself when it is a git work tree, then each folder on its first level that is one.
+    func groupCopyProjects(in folder: URL) async -> [URL]
+
+    /// Removes the folder of a subagent's copy of a workspace of several repositories whose projects' copies
+    /// are gone, when nothing but links is left in it.
+    ///
+    /// - Returns: False when it holds anything else, which keeps it; true when it is gone.
+    /// - Throws: The error of removing a link or the folder.
+    func removeGroupCopyFolderIfOnlyLinks(_ folder: URL) async throws -> Bool
+
     // MARK: - Ports
 
     /// Gives each workspace whose marker has no block of ports one and writes it into the marker.
@@ -644,6 +730,10 @@ package protocol WorktreeManager: Sendable {
 }
 
 extension WorktreeManager {
+    package func provideRootFiles(_ root: URL, into folder: URL, preferences: ProjectPreferences) async
+        -> [FailedCopy]
+    { [] }
+
     /// Creates the workspace and says it was added once all of it is done: for managers that add,
     /// copy and set up in one step.
     package func create(
@@ -664,16 +754,63 @@ extension WorktreeManager {
         return created
     }
 
-    /// Creates the linked workspace and says it was added once all of it is done.
-    package func createLinked(
-        _ options: LinkedWorkspaceOptions,
-        progress: (@Sendable (CopyProgress) -> Void)?,
-        added: (@Sendable ([Workspace]) -> Void)?
-    ) async throws(LinkedCreationError) -> CreatedLink {
-        let created = try await createLinked(options, progress: progress)
-        added?(created.members.map(\.workspace))
-        return created
+    /// Makes no workspace of several repositories: for managers that only make workspaces of one.
+    package func groupLayout(for root: URL, isRepository: Bool, settings: Settings) async throws -> WorktreeLayout {
+        try await layout(for: root, settings: settings)
     }
+
+    /// Names the first `ws-N`: for managers that only make workspaces of one repository.
+    package func nextFreeGroupName(in options: GroupWorkspaceOptions, excluding: Set<String>) async throws -> String {
+        "\(WorkspaceEnvironment.namePrefix)1"
+    }
+
+    /// Refuses: for managers that only make workspaces of one repository.
+    package func createGroup(
+        _ options: GroupWorkspaceOptions,
+        progress: (@Sendable (CopyProgress) -> Void)?,
+        added: (@Sendable (URL) -> Void)?
+    ) async throws(GroupCreationError) -> CreatedGroup {
+        throw GroupCreationError(project: options.root, error: .needsWorkspaceRoot)
+    }
+
+    /// Refuses: for managers that only make workspaces of one repository.
+    package func addGroupProject(
+        _ project: GroupProjectOptions,
+        to group: WorkspaceGroup,
+        ports: PortBlock?
+    ) async throws -> CreatedWorkspace {
+        throw WorktreeError.needsWorkspaceRoot
+    }
+
+    /// Keeps no group: for managers whose workspaces have no markers.
+    package func setGroupID(_ id: UUID?, of worktree: URL) async throws {}
+
+    /// Names nothing: for managers that make no workspace of several repositories.
+    package func rootFileNames(_ root: URL, leaving: [URL]) async throws -> [String] { [] }
+
+    /// Links nothing: for managers that make no workspace of several repositories.
+    package func linkRootFiles(_ root: URL, into folder: URL, leaving: [URL]) async throws -> [FailedCopy] { [] }
+
+    /// Has no links to remove: for managers that make no workspace of several repositories.
+    package func unlinkRootFiles(_ root: URL, in folder: URL) async throws {}
+
+    /// Has no links: for managers that make no workspace of several repositories.
+    package func rootLinks(among paths: [String], in folder: URL, root: URL) async -> Set<String> { [] }
+
+    /// Lists nothing: for managers that make no workspace of several repositories.
+    package func groupFolderEntries(_ folder: URL, root: URL) async throws -> [String] { [] }
+
+    /// Has no copies to remove: for managers that make no workspace of several repositories.
+    package func removeOwnRootCopies(in folder: URL, roots: [String]) async throws {}
+
+    /// Keeps the folder: for managers that make no workspace of several repositories.
+    package func removeGroupFolderIfEmpty(_ folder: URL) async throws -> Bool { false }
+
+    /// Lists no copy: for managers that make no workspace of several repositories.
+    package func groupCopyProjects(in folder: URL) async -> [URL] { [] }
+
+    /// Keeps the folder: for managers that make no workspace of several repositories.
+    package func removeGroupCopyFolderIfOnlyLinks(_ folder: URL) async throws -> Bool { false }
 
     /// Gives no ports: for managers whose workspaces have no markers.
     package func assignPorts(to worktrees: [URL], in project: URL, layout: WorktreeLayout) async -> [URL: PortBlock] {
@@ -683,10 +820,5 @@ extension WorktreeManager {
     /// Returns the smallest `ws-N` not used by a folder, a branch or a worktree.
     package func nextFreeName(in project: URL, layout: WorktreeLayout) async throws -> String {
         try await nextFreeName(in: project, layout: layout, excluding: [])
-    }
-
-    /// Returns the smallest `ws-N` free in every member project and among the linked workspaces' folders.
-    package func nextFreeLinkName(in members: [LinkedMemberOptions]) async throws -> String {
-        try await nextFreeLinkName(in: members, excluding: [])
     }
 }

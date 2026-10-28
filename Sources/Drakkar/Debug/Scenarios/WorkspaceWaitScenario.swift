@@ -36,7 +36,6 @@ enum WorkspaceWaitScenario {
             "Sources/DrakkarState/Agents/CreationCall.swift",
             "Sources/DrakkarState/Project/ProjectStore+ChildWorkspaces.swift",
             "Sources/DrakkarState/App/AppStore+Unseen.swift",
-            "Sources/DrakkarServices/Worktree/GitWorktreeManager+Links.swift",
             "Sources/Drakkar/Debug/Scenarios/AgentStatusScenario.swift",
             "Sources/Drakkar/Debug/Scenarios/MergeToolScenario.swift",
         ).adding(Scenarios.tabs, Scenarios.newWorkspace),

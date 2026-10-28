@@ -139,19 +139,90 @@ package struct StoreServices: Sendable {
     }
 }
 
-/// Whether the project folder is a git repository.
+/// Whether the project folder is a git repository, or a folder of several.
 package enum RepositoryState: Sendable, Hashable {
     /// Not checked yet.
     case unknown
-    /// A plain folder: no workspaces, review or Git log.
+    /// A plain folder with no repository on its first level: no workspaces, review or Git log.
     case plainFolder
     /// A repository; workspaces need at least one commit.
     case git(hasCommits: Bool)
+    /// A folder whose first level holds repositories, which is itself a repository or a plain folder:
+    /// one project of several.
+    case multiRepo(MultiRepoRoot)
 
-    /// True for a repository.
+    /// True when the root folder is itself a repository: git runs in it.
     package var isGit: Bool {
-        if case .git = self { return true }
+        rootHasCommits != nil
+    }
+
+    /// True for a repository or a folder of repositories: workspaces, Review and the Git log are on.
+    package var hasRepositories: Bool {
+        switch self {
+        case .git, .multiRepo: true
+        case .unknown, .plainFolder: false
+        }
+    }
+
+    /// True for a folder of several repositories: its git actions run in each of them.
+    package var isMultiRepo: Bool {
+        if case .multiRepo = self { return true }
         return false
+    }
+
+    /// Whether the root repository has a commit; `nil` when the root folder is no repository or not
+    /// checked yet.
+    package var rootHasCommits: Bool? {
+        switch self {
+        case .git(let hasCommits): hasCommits
+        case .multiRepo(let root): root.rootHasCommits
+        case .unknown, .plainFolder: nil
+        }
+    }
+
+    /// The repositories of a folder of several, the root first when it is one; empty otherwise.
+    package var projects: [RootProject] {
+        if case .multiRepo(let root) = self { return root.projects }
+        return []
+    }
+
+    /// The state once the root repository's first commit is made.
+    var withRootCommit: RepositoryState {
+        switch self {
+        case .git: return .git(hasCommits: true)
+        case .multiRepo(var root) where root.rootHasCommits != nil:
+            root.rootHasCommits = true
+            return .multiRepo(root)
+        default: return self
+        }
+    }
+}
+
+/// A folder whose first level holds git repositories.
+package struct MultiRepoRoot: Sendable, Hashable {
+    /// The repositories: the root first when it is one, then those on its first level by name.
+    package var projects: [RootProject]
+    /// Whether the root repository has a commit; `nil` when the root is a plain folder.
+    package var rootHasCommits: Bool?
+
+    package init(projects: [RootProject], rootHasCommits: Bool?) {
+        self.projects = projects
+        self.rootHasCommits = rootHasCommits
+    }
+}
+
+/// One repository of a folder of several.
+package struct RootProject: Sendable, Hashable {
+    /// The folder's name, which names the project.
+    package var name: String
+    package var path: URL
+    /// True for the root folder itself.
+    package var isRoot: Bool
+
+    package init(name: String, path: URL, isRoot: Bool) {
+        self.name = name
+        self.path = path
+        self.isRoot = isRoot
     }
 }
 
@@ -185,8 +256,9 @@ package struct NewWorkspaceRequest: Sendable, Hashable {
     package var base: String?
     /// What starts in the new tab.
     package var agent: AgentKind
-    /// Other projects that get the same workspace, making it a linked one; the form offers one.
-    package var alsoIn: [AlsoIn]
+    /// The projects of a folder of several repositories the workspace takes, each with its base; empty in
+    /// a project of one repository.
+    package var projects: [GroupProject]
     /// What the workspace is made to do, kept in its marker; the form has no field for it.
     package var task: String?
     /// The workspace this one is made from, `nil` for the main checkout; the marker keeps it.
@@ -206,7 +278,7 @@ package struct NewWorkspaceRequest: Sendable, Hashable {
         branchName: String? = nil,
         base: String? = nil,
         agent: AgentKind = .claude,
-        alsoIn: [AlsoIn] = [],
+        projects: [GroupProject] = [],
         task: String? = nil,
         parent: URL? = nil,
         parentBranch: String? = nil,
@@ -218,7 +290,7 @@ package struct NewWorkspaceRequest: Sendable, Hashable {
         self.branchName = branchName
         self.base = base
         self.agent = agent
-        self.alsoIn = alsoIn
+        self.projects = projects
         self.task = task
         self.parent = parent
         self.parentBranch = parentBranch
@@ -228,9 +300,10 @@ package struct NewWorkspaceRequest: Sendable, Hashable {
     }
 }
 
-/// Another project in a New workspace request ("Also in"): it gets a worktree on the same branch.
-package struct AlsoIn: Sendable, Hashable {
-    /// Root of the project's main checkout.
+/// A project of a folder of several repositories in a New workspace request: it gets a worktree in the
+/// workspace's folder.
+package struct GroupProject: Sendable, Hashable {
+    /// Root of the project's main checkout: the folder itself or a repository on its first level.
     package var projectRoot: URL
     /// Branch or commit its worktree starts from, `nil` for the branch of its main checkout.
     package var base: String?
@@ -311,8 +384,6 @@ package enum WorkspaceCreationFailure: Error {
     case unavailable(String)
     /// Git or the file system refused; the error card's text.
     case refused(WorkspaceCreationError)
-    /// The request names other projects: a linked workspace is made by ``ProjectStore/newWorkspace(_:)``.
-    case linked
 
     /// One sentence on what went wrong.
     @MainActor package var message: String {
@@ -322,7 +393,6 @@ package enum WorkspaceCreationFailure: Error {
         case .branchName(let problem): problem.message
         case .unavailable(let message): message
         case .refused(let error): [error.explanation, error.gitMessage].compactMap(\.self).joined(separator: " ")
-        case .linked: "A linked workspace is not made here."
         }
     }
 }
@@ -339,9 +409,30 @@ package struct WorkspaceCreationError: Sendable, Hashable {
     package var suggestedName: String
     package var agent: AgentKind
     package var request: NewWorkspaceRequest
-    /// Worktrees a failed linked workspace made and could not remove again; each stays as an
+    /// Worktrees a failed workspace of several repositories made and could not remove again; each stays as an
     /// ordinary workspace of its project ("Delete it…", "Keep it").
     package var leftBehind: [URL] = []
+    /// What git refused, which decides what the card offers: the next name, or the same one again.
+    package var cause: WorkspaceRefusalCause = .other
+
+    /// What the card calls the workspace: in a folder of several repositories the typed name, which
+    /// ``suggestedName`` follows, since the folder is `ws-N` whatever the branch; else the name tried.
+    package var shownName: String {
+        guard !request.projects.isEmpty, let typed = request.branchName.map({ BranchName.slug(from: $0) }),
+            !typed.isEmpty
+        else { return name }
+        return typed
+    }
+}
+
+/// What made git refuse a new workspace.
+package enum WorkspaceRefusalCause: Sendable, Hashable {
+    /// The name or its branch: taken, checked out in another folder, or not a usable name. Only another name
+    /// helps (`Use ws-5`).
+    case name
+    /// Anything else, such as a failing hook or a folder that could not be made: the same name may work once
+    /// it is fixed (`Try again`).
+    case other
 }
 
 /// What the close dialog asks about.

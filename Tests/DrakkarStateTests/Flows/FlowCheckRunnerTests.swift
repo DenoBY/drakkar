@@ -485,9 +485,14 @@ struct FlowCheckRunnerTests {
                 FlowToolCheck(timing: .before, tools: "ExitPlanMode", action: .command("grep -q 'Опасные действия:'"))
             )
         )
-        // A real folder: the command runs there.
+        // A real folder of its own: the command runs there. The temporary folder itself would open as a
+        // folder of every repository other tests left in it.
+        let root = FileManager.default.temporaryDirectory
+            .appending(path: "drakkar-flow-check-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
         let harness = Harness(
-            root: FileManager.default.temporaryDirectory,
+            root: root,
             flowStore: FakeFlowStore([Flow(slug: "default", name: "Default", lines: [plan])]),
             flowCommands: SystemProcessRunner(environment: TestEnvironment.inherited)
         )

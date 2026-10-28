@@ -96,23 +96,23 @@ struct ReviewCompareTests {
         #expect(fromHead?.name == "9f3c2ab")
     }
 
-    @Test("A member of a linked workspace compares with the base kept in its link")
-    func linkedBase() {
+    @Test("A project of a workspace of several repositories compares with the base it was made from")
+    func workspaceBase() {
         let base = ReviewBaseLookup(
             branch: "feature/x",
             isMain: false,
             defaultBranch: "main",
             mainBranch: "develop",
-            linkedBase: "release",
+            workspaceBase: "release",
             branches: ["main", "develop", "release"]
         ).base(remote: "origin")
-        #expect(base == ReviewBase(name: "release", source: .linkedBase))
+        #expect(base == ReviewBase(name: "release", source: .workspaceBase))
         let target = ReviewBaseLookup(
             branch: "feature/x",
             isMain: false,
             pullRequest: Self.pullRequest,
             mainBranch: "develop",
-            linkedBase: "staging",
+            workspaceBase: "staging",
             branches: ["release"]
         ).base(remote: "origin")
         #expect(target?.name == "release")

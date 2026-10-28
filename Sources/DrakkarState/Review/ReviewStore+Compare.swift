@@ -12,7 +12,7 @@ extension ReviewStore {
         return comparison == .sinceBase && compareBase == baseBranch(of: target)
     }
 
-    /// The branch a copy is measured against by default: the base kept in its linked workspace, else
+    /// The branch a copy is measured against by default: its parent's branch for a child workspace, else
     /// the main checkout's branch.
     package func baseBranch(of workspace: WorkspaceModel) -> String {
         project?.defaultBase(of: workspace) ?? mainBranch
@@ -36,8 +36,7 @@ extension ReviewStore {
             parent: await parentOfAgentCopy(workspace),
             pullRequest: pullRequestBases[Self.key(workspace)],
             defaultBranch: defaultBranch,
-            mainBranch: project.main.branch,
-            linkedBase: workspace.isMain ? nil : project.linkedBase(of: workspace),
+            mainBranch: workspace.isMain ? project.main.branch : project.mergeTarget(of: workspace).branch,
             branches: Set(refs.filter { $0.kind != .tag }.map(\.name))
         )
         return lookup.base(remote: Self.remote)
@@ -71,6 +70,7 @@ extension ReviewStore {
     /// The branches the base list offers below the found base: local ones, then origin's, without
     /// busy branches (``freeRefs(_:busy:)``), the target's own branch and the found base.
     package func baseChoices() async -> [BaseBranch] {
+        if let sole = soleProject { return await baseChoices(inProject: sole.project.prefix) }
         guard let project, let target else { return [] }
         let refs = await project.branchRefs()
         // Re-check after await: the review may have moved to another copy.

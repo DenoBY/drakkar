@@ -28,7 +28,7 @@ enum UpdateDialog {
         let update = ChromeButton("Update", style: .primary)
         update.onPress = onUpdate
         let dialog = DialogView(
-            title: "Update project",
+            title: store.project.repositoryName.map { "Update \($0)" } ?? "Update project",
             width: UpdateMetrics.width,
             body: body,
             hint: "↵ update · Esc close",

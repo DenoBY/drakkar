@@ -151,7 +151,7 @@ struct GitMergeTests {
                 "worktree-ws-1",
                 named: "worktree-ws-1",
                 strategy: .squash(message: "Feature in one"),
-                stashingUncommitted: false,
+                uncommitted: .leftInPlace,
                 in: repo.url
             )
         }
@@ -177,6 +177,153 @@ struct GitMergeTests {
         #expect(try await repo.git("stash", "list").isEmpty)
         #expect(repo.read("shared.txt", in: worktree) == "line\nfeature\ndraft\n")
         #expect(repo.read("main-only.txt", in: worktree) == nil)
+    }
+
+    private struct Merged {
+        /// The commit main had before the merge.
+        let previous: String
+        /// The commit the merge made.
+        let merged: String
+        let uncommitted: UncommittedRestore
+    }
+
+    /// Merges `worktree-ws-1` into `main` with a merge commit.
+    private func mergeWorkspace(
+        in repo: TempRepository,
+        uncommitted: MergeUncommitted = .stashed
+    ) async throws -> Merged {
+        let previous = try await repo.git("rev-parse", "HEAD")
+        let outcome = try await git.merge(
+            "worktree-ws-1",
+            named: "worktree-ws-1",
+            strategy: .mergeCommit(message: nil),
+            uncommitted: uncommitted,
+            in: repo.url
+        )
+        guard case .merged(let head, let restore) = outcome else {
+            throw GitError.commandFailed(command: "merge", status: 1, message: "expected a merge, got \(outcome)")
+        }
+        return Merged(previous: previous, merged: head, uncommitted: restore)
+    }
+
+    private func undo(_ merge: Merged, in repo: TempRepository) async throws -> MergeUndo {
+        try await git.undoMerge(into: "main", merged: merge.merged, previous: merge.previous, in: repo.url)
+    }
+
+    private func isClean(_ repo: TempRepository) async throws -> Bool {
+        try await repo.git("status", "--porcelain", "--untracked-files=all").isEmpty
+    }
+
+    @Test("Undo puts the checked-out branch back on the commit before the merge, its files with it")
+    func undoCheckedOut() async throws {
+        let (repo, _) = try await workspace()
+        let merge = try await mergeWorkspace(in: repo)
+        let undo = try await undo(merge, in: repo)
+        #expect(undo == .undone)
+        #expect(try await repo.git("rev-parse", "HEAD") == merge.previous)
+        #expect(try await repo.git("branch", "--show-current") == "main")
+        #expect(try await isClean(repo))
+        #expect(repo.read("feature.txt") == nil)
+        #expect(repo.read("shared.txt") == "line\n")
+    }
+
+    @Test("Undo moves a branch checked out nowhere back by its ref, compared with the merge")
+    func undoNotCheckedOut() async throws {
+        let (repo, _) = try await workspace()
+        let merge = try await mergeWorkspace(in: repo)
+        try await repo.git("switch", "--quiet", "-c", "elsewhere")
+        let undo = try await undo(merge, in: repo)
+        #expect(undo == .undone)
+        #expect(try await repo.git("rev-parse", "main") == merge.previous)
+        #expect(try await repo.git("rev-parse", "HEAD") == merge.merged)
+        #expect(repo.read("feature.txt") == "feature\n")
+    }
+
+    @Test("A branch that moved on after the merge stays where it is, checked out or not", arguments: [true, false])
+    func undoMoved(checkedOut: Bool) async throws {
+        let (repo, _) = try await workspace()
+        let merge = try await mergeWorkspace(in: repo)
+        try repo.write("later.txt", "later\n")
+        let later = try await repo.commitAll("after the merge")
+        if !checkedOut { try await repo.git("switch", "--quiet", "--detach") }
+        let undo = try await undo(merge, in: repo)
+        #expect(undo == .kept(.moved(head: later)))
+        #expect(try await repo.git("rev-parse", "main") == later)
+        #expect(repo.read("later.txt") == "later\n")
+    }
+
+    @Test("A merge not made right on the commit to go back to stays: the commit between them stays with it")
+    func undoNotMadeOnPrevious() async throws {
+        let (repo, _) = try await workspace()
+        let before = try await repo.git("rev-parse", "HEAD")
+        try repo.write("between.txt", "between\n")
+        let between = try await repo.commitAll("between the read and the merge")
+        let merge = try await mergeWorkspace(in: repo)
+        #expect(try await repo.git("rev-parse", "\(merge.merged)^1") == between)
+
+        let undo = try await git.undoMerge(into: "main", merged: merge.merged, previous: before, in: repo.url)
+
+        #expect(undo == .kept(.notMadeOnPrevious))
+        #expect(try await repo.git("rev-parse", "HEAD") == merge.merged)
+        #expect(repo.read("between.txt") == "between\n")
+    }
+
+    @Test("A folder with uncommitted changes keeps the merge and the changes")
+    func undoDirty() async throws {
+        let (repo, _) = try await workspace()
+        let merge = try await mergeWorkspace(in: repo)
+        try repo.write("shared.txt", "edited after the merge\n")
+        let undo = try await undo(merge, in: repo)
+        #expect(undo == .kept(.uncommittedChanges(paths: ["shared.txt"])))
+        #expect(try await repo.git("rev-parse", "HEAD") == merge.merged)
+        #expect(repo.read("shared.txt") == "edited after the merge\n")
+        #expect(repo.read("feature.txt") == "feature\n")
+    }
+
+    @Test("A branch checked out in another folder stays, that folder's files with it")
+    func undoCheckedOutElsewhere() async throws {
+        let (repo, _) = try await workspace()
+        let merge = try await mergeWorkspace(in: repo)
+        try await repo.git("switch", "--quiet", "--detach")
+        let other = repo.url.appending(path: ".worktrees/main", directoryHint: .isDirectory)
+        try await repo.git("worktree", "add", "--quiet", other.path(), "main")
+        let undo = try await undo(merge, in: repo)
+        guard case .kept(.checkedOutElsewhere(let folder)) = undo else {
+            Issue.record("Expected the branch kept for another folder, got \(undo)")
+            return
+        }
+        #expect(folder.lastPathComponent == "main")
+        #expect(try await repo.git("rev-parse", "main") == merge.merged)
+        #expect(repo.read("feature.txt", in: other) == "feature\n")
+    }
+
+    @Test(
+        "Changes set aside by the merge wait in the stash and come back later, after an undo or with the merge",
+        arguments: [true, false]
+    )
+    func setAsideUntilRestored(undoing: Bool) async throws {
+        let (repo, _) = try await workspace()
+        try repo.write("shared.txt", "uncommitted\n")
+        try repo.write("notes.txt", "untracked\n")
+        let merge = try await mergeWorkspace(in: repo, uncommitted: .stashedUntilRestored)
+        guard case .setAside(let stash) = merge.uncommitted else {
+            Issue.record("Expected the changes set aside, got \(merge.uncommitted)")
+            return
+        }
+        #expect(try await isClean(repo))
+        #expect(try await repo.git("rev-parse", "refs/stash") == stash)
+        if undoing {
+            #expect(try await undo(merge, in: repo) == .undone)
+            #expect(try await isClean(repo))
+            #expect(try await repo.git("rev-parse", "refs/stash") == stash)
+        }
+
+        #expect(try await git.restoreUncommitted(stash, in: repo.url) == .restored)
+        #expect(try await repo.git("rev-parse", "HEAD") == (undoing ? merge.previous : merge.merged))
+        #expect(repo.read("feature.txt") == (undoing ? nil : "feature\n"))
+        #expect(repo.read("shared.txt") == "uncommitted\n")
+        #expect(repo.read("notes.txt") == "untracked\n")
+        #expect(try await repo.git("stash", "list").isEmpty)
     }
 
     @Test("Merging needs a branch checked out")

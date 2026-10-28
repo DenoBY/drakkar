@@ -49,7 +49,11 @@ struct MergedWorkspace {
 
 /// A Delete waiting for the end of the turn of the agent that merged or deleted its own workspace.
 struct DeferredDelete {
-    var facts: MergeFacts
+    /// The workspace that goes.
+    var workspace: WorkspaceModel
+    /// What its Delete after a merge goes by; `nil` for a workspace of several repositories, whose Delete
+    /// reads every project again.
+    var facts: MergeFacts?
     /// The workspace's tabs at the merge: one opened since is the user's new work, which stays.
     var tabs: Set<UUID>
     /// False for a Delete by itself (`delete_workspace`), not after a merge.
@@ -151,6 +155,10 @@ extension ReviewStore {
         guard let project, canMerge(workspace) else {
             return refuse(&report, "\(workspace.name) is not a workspace: only workspaces merge.")
         }
+        // Its projects merge together through ``mergeGroupForAgent(_:deleteAfter:caller:)``.
+        if isGroup(workspace) {
+            return refuse(&report, "\(workspace.name) holds several projects: they merge together, by project.")
+        }
         if let reason = detachedParentRefusal(of: workspace, into: into) { return refuse(&report, reason) }
         if let open = openDialogName(of: workspace) {
             return refuse(&report, "\(workspace.name) is open in Review's \(open) dialog.")
@@ -231,6 +239,8 @@ extension ReviewStore {
         case .conflict(let facts) where facts.workspace === workspace: "Merge"
         case .conflicts(let facts) where facts.workspace === workspace: "Conflicts"
         case .delete(let facts) where facts.workspace === workspace: "Delete"
+        case .groupMerge(let facts) where facts.workspace === workspace: "Merge"
+        case .groupPullRequest(let facts) where facts.workspace === workspace: "Create pull requests"
         default: nil
         }
     }
@@ -290,7 +300,7 @@ extension ReviewStore {
         let wentIn = report.outcome == .alreadyMerged || report.outcome.isMerged
         if own, wentIn, report.notCarried.isEmpty {
             let tabs = project.map { Set($0.tabs(for: workspace).map(\.id)) } ?? []
-            deferredDeletes[caller] = DeferredDelete(facts: agreed, tabs: tabs)
+            deferredDeletes[caller] = DeferredDelete(workspace: workspace, facts: agreed, tabs: tabs)
             report.deletesAfterTurn = true
         }
         // An agent's workspace goes once merged and idle (``ProjectStore/scheduleMergeChecks(after:)``).
@@ -478,8 +488,12 @@ extension ReviewStore {
     /// - Parameter paneID: The pane whose turn ended (Stop).
     func runDeferredDelete(afterTurnOf paneID: String) async {
         guard let waiting = deferredDeletes.removeValue(forKey: paneID), let project else { return }
-        let workspace = waiting.facts.workspace
+        let workspace = waiting.workspace
         guard isCurrent(workspace) else { return }
+        guard let facts = waiting.facts else {
+            await runDeferredGroupDelete(waiting, paneID: paneID)
+            return
+        }
         let key = PathKey.normalized(workspace.path)
         guard !isRunning, project.finishingByUser.insert(key).inserted else {
             _ = keepAfterTurn(workspace, "It is being merged or removed right now.", merged: waiting.merged)
@@ -497,13 +511,13 @@ extension ReviewStore {
             _ = keepAfterTurn(workspace, reason, merged: waiting.merged)
             return
         }
-        _ = await deleteMerged(waiting.facts, caller: paneID, afterTurn: true, waiting: waiting)
+        _ = await deleteMerged(facts, caller: paneID, afterTurn: true, waiting: waiting)
     }
 
     /// Why a workspace waiting for its agent's turn to end stays: what the user started since the merge.
-    private func keepsAfterTurn(_ waiting: DeferredDelete, paneID: String) -> String? {
+    func keepsAfterTurn(_ waiting: DeferredDelete, paneID: String) -> String? {
         guard let project else { return nil }
-        let workspace = waiting.facts.workspace
+        let workspace = waiting.workspace
         if let open = openDialogName(of: workspace) { return "It is open in Review's \(open) dialog." }
         if hasWorkingAgent(in: workspace, besides: nil) { return "An agent in it is working." }
         let tabs = project.tabs(for: workspace)
@@ -518,7 +532,8 @@ extension ReviewStore {
 
     /// Keeps a workspace its agent merged with delete, with the notice "Merged; ws kept", or asked to
     /// delete alone, with "ws not deleted".
-    private func keepAfterTurn(_ workspace: WorkspaceModel, _ reason: String, merged: Bool) -> DeleteAfterMerge {
+    @discardableResult
+    func keepAfterTurn(_ workspace: WorkspaceModel, _ reason: String, merged: Bool) -> DeleteAfterMerge {
         notice = .failure(title: Self.keptTitle(workspace.name, merged: merged), detail: reason)
         return .kept(reason)
     }
@@ -533,10 +548,10 @@ extension ReviewStore {
     ///   - paneID: The agent's pane.
     ///   - tells: Shows "Merged; ws kept" with why.
     func dropDeferredDelete(of paneID: String, tells: Bool = true) {
-        guard let waiting = deferredDeletes.removeValue(forKey: paneID), tells, isCurrent(waiting.facts.workspace)
+        guard let waiting = deferredDeletes.removeValue(forKey: paneID), tells, isCurrent(waiting.workspace)
         else { return }
         notice = .failure(
-            title: Self.keptTitle(waiting.facts.workspace.name, merged: waiting.merged),
+            title: Self.keptTitle(waiting.workspace.name, merged: waiting.merged),
             detail: "Its claude's turn ended without finishing. Delete it from Review."
         )
     }

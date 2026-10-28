@@ -294,56 +294,6 @@ struct RowMenuEndToEndTests {
         #expect(pane.command?.command?.contains("--resume child") == true)
     }
 
-    @Test("A child living in another project: its row switches to that project, whose row click shows the menu")
-    func childElsewhere() async throws {
-        let disk = try await disk(repositories: ["backend", "frontend"])
-        let backend = await disk.open(disk.repo("backend"))
-        let frontend = await disk.open(disk.repo("frontend"))
-        await backend.newWorkspace(
-            NewWorkspaceRequest(
-                branchType: "feature",
-                branchName: "login",
-                agent: .shell,
-                alsoIn: [AlsoIn(projectRoot: disk.repo("frontend"))]
-            )
-        )
-        await backend.refreshGit()
-        await frontend.refreshGit()
-        let parent = try #require(backend.workspaces.first)
-        let results = await backend.newChildWorkspaces(
-            parent: parent,
-            requests: [ChildWorkspaceRequest(task: "UI", name: "ui", type: "feature", repos: ["frontend"])]
-        )
-        let ui = try #require(try? results.first?.get()).workspace
-        for tab in frontend.tabs(for: ui) { frontend.close(tab, answer: .stop) }
-        try disk.transcript("ui-1", in: ui.path, branch: "feature/ui", hoursAgo: 1)
-        try disk.transcript("backend-1", in: parent.path, branch: "feature/login", hoursAgo: 0.5)
-
-        disk.app.select(backend)
-        frontend.show(.review)
-        let row = try #require(disk.app.childRows(of: parent, in: backend).first { $0.workspace === ui })
-        #expect(row.isElsewhere && row.project === frontend)
-        disk.app.handRowClick(row.workspace, to: row.project)
-        #expect(disk.app.windows.first?.selectedProject === frontend)
-        #expect(frontend.mode == .workspaces)
-        #expect(disk.app.takeRowClick(in: backend) == nil)
-        let handed = try #require(disk.app.takeRowClick(in: frontend))
-        #expect(handed === ui)
-        #expect(disk.app.takeRowClick(in: frontend) == nil)
-
-        let tabs = frontend.tabs.count
-        let menu = try #require(await frontend.clickRow(handed, now: now))
-        #expect(frontend.tabs.count == tabs)
-        #expect(menu.sessions.map(\.id) == ["ui-1"])
-        #expect(menu.sessionsFilter == .branch("feature/ui"))
-        frontend.continueSession(try #require(menu.sessions.first))
-        let tab = try #require(frontend.tab(for: ui))
-        #expect(frontend.activeTab === tab)
-        let pane = try #require(tab.agentPane)
-        #expect(await eventuallyOnDisk { pane.command != nil })
-        #expect(pane.command?.command?.contains("--resume ui-1") == true)
-    }
-
     @Test("Opening, closing and relaunching start no shell and resume no session by themselves")
     func noTabByItself() async throws {
         let disk = try await disk()

@@ -22,6 +22,11 @@ extension ReviewStore {
     /// git gives such a file's diff in the combined form, which the rollback does not read.
     package var blockRollbackRefusal: String? {
         guard let target, let path = selection?.file.path else { return nil }
+        // In a folder of several repositories the file's project stops on its own.
+        if let place = CopyProject.project(of: path, in: targetProjects) {
+            let stopped = target.isMain ? project?.store(of: place)?.inProgress : nil
+            return stopped?.unmergedPaths.contains(place.path(of: path)) == true ? "Resolve the conflict first" : nil
+        }
         let stopped = target.isMain ? project?.inProgress : target.stoppedOperation
         return stopped?.unmergedPaths.contains(path) == true ? "Resolve the conflict first" : nil
     }
@@ -38,10 +43,13 @@ extension ReviewStore {
     package func rollBack(_ blocks: [ChangeBlock]) async {
         guard let workspace = target, let selection, rollsBackBlocks, blockRollbackRefusal == nil, !blocks.isEmpty,
             !isRunning,
-            let rollBackBlocks = services?.rollBackBlocks, let lines = selection.newFileLines,
-            let head = targetFacts?.status.head
+            let rollBackBlocks = services?.rollBackBlocks, let lines = selection.newFileLines
         else { return }
         let file = selection.file
+        // In a folder of several repositories the file goes back in its own project.
+        let place = CopyProject.project(of: file.path, in: targetProjects)
+        let facts = place.map { slice(of: $0.prefix)?.facts } ?? targetFacts
+        guard let head = facts?.status.head else { return }
         isRunning = true
         defer { isRunning = false }
         // The diff and the lines are read one after the other; a write in between leaves them apart.
@@ -52,9 +60,9 @@ extension ReviewStore {
         }
         do {
             let request = BlockRollbackRequest(
-                repository: workspace.path,
-                path: file.path,
-                basePath: file.oldPath ?? file.path,
+                repository: place?.folder ?? workspace.path,
+                path: place?.path(of: file.path) ?? file.path,
+                basePath: place.map { $0.path(of: file.oldPath ?? file.path) } ?? file.oldPath ?? file.path,
                 revision: head,
                 blocks: blocks,
                 expectedLines: lines,

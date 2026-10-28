@@ -61,7 +61,26 @@ package final class ReviewCoordinator {
         }
         hooks.deleteWorkspace = { [weak self] project, workspace in
             guard let store = self?.store(for: project) else { return }
+            if project.workspaceGroup(of: workspace) != nil || project.isGroupCopy(workspace) {
+                Self.beginGroupDelete(workspace, store: store, in: Self.window(of: project))
+                return
+            }
             Task { await store.beginDelete(workspace) }
+        }
+    }
+
+    /// Opens Delete of a workspace of several repositories, or of a subagent's copy of one, once its projects
+    /// are read: one dialog for all.
+    private static func beginGroupDelete(_ workspace: WorkspaceModel, store: ReviewStore, in window: NSWindow?) {
+        Task { [weak window] in
+            let isCopy = store.project?.isGroupCopy(workspace) == true
+            let facts =
+                isCopy
+                ? await store.freshGroupCopyDeleteFacts(of: workspace)
+                : await store.freshGroupDeleteFacts(of: workspace)
+            // Re-check after await: the window may have closed meanwhile.
+            guard let facts, let window else { return }
+            GroupDeleteDialog(facts, store: store).show(in: window)
         }
     }
 
@@ -76,11 +95,38 @@ package final class ReviewCoordinator {
 
     /// Pushes a workspace branch; a `ws-N` branch that is not on origin yet is named in Push branch first.
     private func push(_ workspace: WorkspaceModel, store: ReviewStore, in window: NSWindow?) {
+        if store.isGroup(workspace) {
+            pushGroup(workspace, store: store, in: window)
+            return
+        }
         let isPushed = store.target === workspace && store.targetFacts?.status.upstream != nil
         guard !isPushed, let proposal = store.proposedBranchName(for: workspace), let window else {
             Task { await store.push(workspace) }
             return
         }
+        showPushDialog(workspace, proposal: proposal, store: store, in: window)
+    }
+
+    /// Pushes every project's branch of a workspace of several repositories; a `ws-N` branch no project
+    /// pushed yet is named in Push branch first, for all of them.
+    private func pushGroup(_ workspace: WorkspaceModel, store: ReviewStore, in window: NSWindow?) {
+        Task { [weak self, weak window] in
+            let proposal = await store.groupBranchProposal(of: workspace)
+            // Re-check after await: the window may have closed meanwhile.
+            guard let self, let proposal, let window else {
+                await store.pushGroup(workspace)
+                return
+            }
+            self.showPushDialog(workspace, proposal: proposal, store: store, in: window)
+        }
+    }
+
+    private func showPushDialog(
+        _ workspace: WorkspaceModel,
+        proposal: BranchProposal,
+        store: ReviewStore,
+        in window: NSWindow
+    ) {
         let dialog = PushBranchDialog(workspace, proposal: proposal, store: store)
         dialog.onClose = { [weak self, weak dialog] in
             if self?.pushDialog === dialog { self?.pushDialog = nil }
@@ -111,10 +157,6 @@ package final class ReviewCoordinator {
             showLog: { [weak self, weak project] branch in
                 guard let project else { return }
                 self?.hooks?.showGitLog?(project, branch)
-            },
-            openReview: { [weak self] other, workspace in
-                other.app?.select(other)
-                self?.hooks?.review?(other, workspace)
             }
         )
     }
@@ -130,6 +172,10 @@ package final class ReviewCoordinator {
     /// Merge into main… / Push branch / Push and create PR…, opening upward from the split button.
     private func showEndMenu(store: ReviewStore, workspace: WorkspaceModel, anchor: NSView) {
         guard let window = anchor.window else { return }
+        if store.isGroup(workspace) {
+            showGroupEndMenu(store: store, workspace: workspace, anchor: anchor, in: window)
+            return
+        }
         let main = store.mergeTarget(of: workspace).name
         var merge = MenuItem("Merge into \(main)…", icon: .merge) {
             Task { await store.beginMerge(workspace) }
@@ -191,8 +237,51 @@ package final class ReviewCoordinator {
         }
     }
 
-    /// The window that shows `project`.
+    /// Merge N projects… / Push branch / Push and create N PRs… of a workspace of several repositories.
+    private func showGroupEndMenu(store: ReviewStore, workspace: WorkspaceModel, anchor: NSView, in window: NSWindow) {
+        let ahead = store.target === workspace ? store.projectsWithCommits : []
+        let count = store.groupFinishCount
+        let single = store.targetProjects.count == 1
+        let mergeTitle =
+            single ? "Merge into \(ahead.first?.mergeBranch ?? store.mainBranch)…" : GroupFinishTitle.merge(count)
+        var merge = MenuItem(mergeTitle, icon: .merge) { Task { await store.beginGroupMerge(workspace) } }
+        merge.note =
+            ahead.isEmpty ? "local" : ahead.map { "\($0.project.name) → \($0.mergeBranch)" }.joined(separator: " · ")
+        var push = MenuItem("Push branch", icon: .push) { [weak self, weak window] in
+            self?.pushGroup(workspace, store: store, in: window)
+        }
+        push.note = ahead.isEmpty ? "origin" : "in " + ahead.map(\.project.name).joined(separator: ", ")
+        var pullRequest = MenuItem(GroupFinishTitle.pullRequests(single ? 1 : count), icon: .pullRequest) {
+            Task { await store.beginGroupPullRequests(workspace) }
+        }
+        pullRequest.note = "GitHub"
+        if let block = store.groupMergeBlock(of: workspace) {
+            merge.isEnabled = false
+            merge.note = block.note
+            merge.hint = block.reason
+        }
+        if let block = store.groupPushBlock(of: workspace) {
+            push.isEnabled = false
+            push.note = block.note
+            push.hint = block.reason
+            pullRequest.isEnabled = false
+            pullRequest.note = block.note
+            pullRequest.hint = block.reason
+        }
+        let entries: [MenuEntry] = [.item(merge), .divider, .item(push), .item(pullRequest)]
+        let menu = PopupMenu(entries, width: ReviewMetrics.endMenuWidth)
+        let rect = anchor.convert(anchor.bounds, to: nil)
+        let height = ReviewMetrics.menuPadding * 2 + Metrics.menuRowHeight * 3 + ReviewMetrics.menuDivider
+        let top = NSPoint(x: rect.maxX - ReviewMetrics.endMenuWidth, y: rect.maxY + ReviewMetrics.endMenuGap + height)
+        if let split = anchor as? FooterSplitButton { split.more.isOn = true }
+        menu.show(in: window, anchor: nil, placement: .at(top)) {
+            (anchor as? FooterSplitButton)?.more.isOn = false
+        }
+    }
+
+    /// The window that shows `project`; a project of a folder of several shows in the folder's.
     fileprivate static func window(of project: ProjectStore) -> NSWindow? {
+        let project = project.owner ?? project
         let controllers = NSApp.windows.compactMap { $0.windowController as? ProjectWindowController }
         let holding = controllers.filter { controller in controller.model.projects.contains { $0 === project } }
         return (holding.first { $0.project === project } ?? holding.first)?.window
@@ -296,7 +385,8 @@ private final class Presenter {
 
     /// The view that takes the keyboard in a dialog: the first field, the Rollback tree; else the dialog.
     private static func focus(of owner: AnyObject?) -> NSView? {
-        (owner as? PullRequestDialog)?.firstField ?? (owner as? RollbackDialog)?.tree
+        (owner as? PullRequestDialog)?.firstField ?? (owner as? GroupPullRequestDialog)?.firstField
+            ?? (owner as? RollbackDialog)?.tree
     }
 
     private func links(_ project: ProjectStore) -> ReviewDialogs.Links {
@@ -313,12 +403,11 @@ private final class Presenter {
         let view: NoticeView
         var lifetime = Metrics.noticeLifetime
         switch notice {
-        case .pushed(let remote, let local, let path, let linkedWarning):
-            // The other worktrees of a linked workspace were not pushed: a yellow dot and what they keep.
+        case .pushed(let remote, let local, let path):
             view = NoticeView(
-                dot: linkedWarning == nil ? .done : .waiting,
+                dot: .done,
                 title: "Pushed \(remote) to origin",
-                detail: "from \(local) · upstream set" + (linkedWarning.map { " · \($0)" } ?? ""),
+                detail: "from \(local) · upstream set",
                 actionTitle: "Create PR…"
             ) { [weak store, weak project] in
                 guard let store, let workspace = project?.workspace(at: path) else { return }
@@ -366,8 +455,8 @@ private final class Presenter {
             }
         case .failure(let title, let detail):
             view = NoticeView(dot: .error, title: title, detail: detail)
-        case .keptAgentFiles, .deleted:
-            Self.showRemoval(notice, store: store, in: window)
+        case .keptAgentFiles, .deleted, .groupFinished:
+            Self.showOwn(notice, project: project, store: store, in: window)
             return
         case .rolledBack(let title, let detail):
             view = NoticeView(dot: .done, title: title, detail: detail)
@@ -383,9 +472,69 @@ private final class Presenter {
         view.show(in: window, lifetime: lifetime)
     }
 
-    /// Shows the notices of a removal: `ws-3 deleted`, or `Merged; ws-2 kept` for one a merge kept.
-    private static func showRemoval(_ notice: ReviewNotice, store: ReviewStore, in window: NSWindow) {
+    /// A line per project after a Merge, Push or pull requests of a workspace of several repositories, with
+    /// Retry for what failed and Undo of a Delete after the merge.
+    private static func groupNotice(_ report: GroupFinishReport, project: ProjectStore, store: ReviewStore)
+        -> NoticeView
+    {
+        let path = report.workspace
+        var links: [NoticeLink] = []
+        if let retry = report.retry {
+            links.append(
+                NoticeLink("Retry") { [weak store, weak project] in
+                    guard let store, let workspace = project?.workspace(at: path) else { return }
+                    Task {
+                        switch retry {
+                        case .merge: await store.beginGroupMerge(workspace)
+                        case .push(let prefixes): await store.pushGroup(workspace, only: prefixes)
+                        case .pullRequests(let prefixes, let title, let body):
+                            await store.retryGroupPullRequests(workspace, prefixes: prefixes, title: title, body: body)
+                        }
+                    }
+                }
+            )
+        }
+        for end in report.projects {
+            if case .pullRequest(let number, let url) = end.state {
+                links.append(NoticeLink("\(end.project)#\(number)") { NSWorkspace.shared.open(url) })
+            }
+        }
+        if let undo = report.undo {
+            links.append(
+                NoticeLink("Undo", toolTip: ReviewCoordinator.undoHint(undo)) { [weak store] in
+                    Task { await store?.undoDelete(undo) }
+                }
+            )
+        }
+        var lines = report.reason.map { [$0 + "."] } ?? []
+        lines += report.projects.map(\.line)
+        var footnote: String?
+        if report.deleted {
+            footnote = "Workspace deleted"
+        } else if let kept = report.kept {
+            footnote = "Workspace kept: \(kept)"
+        }
+        let failed = report.projects.contains { !$0.succeeded } || report.reason != nil
+        return NoticeView(
+            mark: .dot(failed ? .error : .done),
+            title: report.title,
+            detail: lines.joined(separator: "\n"),
+            links: links,
+            footnote: footnote,
+            detailLines: lines.count
+        )
+    }
+
+    /// Shows the notices made apart: a removal's, `ws-3 deleted` or `Merged; ws-2 kept` for one a merge kept,
+    /// and the finish of a workspace of several repositories, a line per project.
+    private static func showOwn(_ notice: ReviewNotice, project: ProjectStore, store: ReviewStore, in window: NSWindow)
+    {
         switch notice {
+        case .groupFinished(let report):
+            let view = groupNotice(report, project: project, store: store)
+            view.pausesOnHover = true
+            let lasts = report.undo != nil || !report.succeeded
+            view.show(in: window, lifetime: lasts ? ReviewMetrics.undoNoticeLifetime : Metrics.noticeLifetime)
         case .keptAgentFiles(let title, let detail, let path, let file):
             keptAgentFilesNotice(title: title, detail: detail, workspace: path, file: file, store: store)
                 .show(in: window, lifetime: Metrics.noticeLifetime)

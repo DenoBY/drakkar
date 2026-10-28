@@ -8,11 +8,10 @@ import Foundation
 import os
 
 /// Workspaces an agent created, on real throwaway repositories: children nested under their parent,
-/// linked across projects, merged and deleted.
+/// merged and deleted.
 ///
 /// Run with `DRAKKAR_HARNESS=agents`, `DRAKKAR_DEMO_ROOT=<empty folder>` and `DRAKKAR_HARNESS_STATE`:
-/// nested (three children under `login-redirect` in `backend`), linked (a parent linked with `frontend`:
-/// a pair, a child only in backend and one only in frontend; backend shown), merge (the Merge dialog of
+/// nested (three children under `login-redirect` in `backend`), merge (the Merge dialog of
 /// a child into its parent), targets (Review's target list with the children nested), delete (the Delete
 /// dialog of the parent, its children kept). claude is a stand-in script.
 @MainActor
@@ -87,19 +86,9 @@ final class AgentWorkspacesHarness {
         }
         await store.start(launchDirectory: nil)
         let backend = await store.open(root.appending(path: "backend", directoryHint: .isDirectory))
-        if state == "linked" {
-            let frontend = await store.open(
-                root.appending(path: "frontend", directoryHint: .isDirectory),
-                in: store.window(of: backend)
-            )
-            store.select(backend)
-            await settle()
-            await buildLinked(backend: backend, frontend: frontend)
-        } else {
-            store.select(backend)
-            await settle()
-            await buildNested(backend)
-        }
+        store.select(backend)
+        await settle()
+        await buildNested(backend)
     }
 
     /// `login-redirect` with three children: login-form, token-refresh, api-auth.
@@ -152,40 +141,6 @@ final class AgentWorkspacesHarness {
         } else {
             backend.open(parent)
         }
-    }
-
-    /// A parent linked with frontend: a pair, a child only in backend and one only in frontend.
-    private func buildLinked(backend: ProjectStore, frontend: ProjectStore) async {
-        await backend.newWorkspace(
-            NewWorkspaceRequest(
-                branchType: "feature",
-                branchName: "login",
-                agent: .claude,
-                alsoIn: [AlsoIn(projectRoot: frontend.project.root)]
-            )
-        )
-        await backend.refreshGit()
-        await frontend.refreshGit()
-        guard let parent = backend.workspaces.first, let half = frontend.workspaces.first else { return }
-        try? await run(Self.parentWork, extra: ["DIR": parent.path])
-        try? await run(Self.childWork, extra: ["DIR": half.path], values: ["N": "4"])
-        _ = await backend.newChildWorkspaces(
-            parent: parent,
-            requests: [ChildWorkspaceRequest(task: "Build the login form.", name: "login-form", type: "feature")]
-        )
-        await backend.newWorkspace(child("token-refresh", task: "Fix the token refresh race.", of: parent))
-        await frontend.newWorkspace(child("signup-page", task: "Add the signup page.", of: half))
-        await backend.refreshGit()
-        await frontend.refreshGit()
-        for workspace in backend.workspaces + frontend.workspaces where workspace !== parent && workspace !== half {
-            try? await run(Self.childWork, extra: ["DIR": workspace.path], values: ["N": "2"])
-        }
-        injectStatus(backend)
-        injectStatus(frontend)
-        await backend.refreshGit()
-        await frontend.refreshGit()
-        await settle()
-        backend.open(parent)
     }
 
     private func child(_ name: String, task: String, of parent: WorkspaceModel) -> NewWorkspaceRequest {

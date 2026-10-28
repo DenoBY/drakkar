@@ -1,0 +1,339 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+import Testing
+
+@testable import DrakkarState
+
+/// Drakkar's MCP tools in a folder of several repositories: `ivroshe` without git holding `api`, `web` and
+/// `docs`, its main checkout's agent making workspaces of its projects, adding to, listing and deleting them.
+@Suite("Agent tools in a folder of several repositories", .serialized, .timeLimit(.minutes(2)))
+@MainActor
+struct GroupAgentToolsTests {
+    private struct Fixture {
+        let disk: DiskWorkspaces
+        let root: ProjectStore
+        let broker: AgentWorkspaceBroker
+        /// The pane of the main checkout's agent.
+        let agent: String
+
+        func call(_ tool: String, _ arguments: [String: LSPAny] = [:], agent: String? = nil) async -> MCPToolResult {
+            await broker.call(tool: tool, arguments: arguments, agentID: agent ?? self.agent)
+        }
+    }
+
+    private func rootOnDisk() async throws -> Fixture {
+        let disk = try await DiskWorkspaces(repositories: ["ivroshe/api", "ivroshe/web", "ivroshe/docs"])
+        try disk.write("compose.yml", "services: {}\n", in: disk.repo("ivroshe"))
+        await disk.app.start(launchDirectory: nil)
+        let root = await disk.open(disk.repo("ivroshe"))
+        let pane = try #require(root.addTab(in: root.main.path, kind: .shell, start: nil).orderedPanes.first)
+        return Fixture(disk: disk, root: root, broker: AgentWorkspaceBroker(app: disk.app), agent: pane.agentID)
+    }
+
+    private func json(_ result: MCPToolResult) throws -> LSPAny {
+        let firstLine = result.text.split(separator: "\n", maxSplits: 1).first.map(String.init) ?? ""
+        return try JSONDecoder().decode(LSPAny.self, from: Data(firstLine.utf8))
+    }
+
+    private static func task(_ name: String, projects: [String], base: String? = nil) -> LSPAny {
+        var task: [String: LSPAny] = [
+            "task": .string("Do \(name)"),
+            "name": .string(name),
+            "type": "feature",
+            "projects": .array(projects.map(LSPAny.string)),
+        ]
+        if let base { task["base"] = .string(base) }
+        return .object(task)
+    }
+
+    /// Makes the workspace `name` of `projects` through the broker and waits until it is made.
+    private func group(
+        _ fixture: Fixture,
+        _ name: String,
+        projects: [String],
+        base: String? = nil,
+        agent: String? = nil
+    ) async throws -> (model: WorkspaceModel, group: WorkspaceGroup) {
+        let result = await fixture.call(
+            DrakkarMCPTools.createWorkspaces,
+            ["tasks": [Self.task(name, projects: projects, base: base)]],
+            agent: agent
+        )
+        #expect(!result.isError, "\(result.text)")
+        let entry = try #require(try json(result).arrayValue?.first)
+        #expect(entry["workspace"] == .string(name))
+        #expect(entry["branch"] == .string("feature/\(name)"))
+        #expect(await eventuallyOnDisk { fixture.root.creatingWorkspaces.isEmpty })
+        for member in fixture.root.members { await member.refreshGit() }
+        let model = try #require(fixture.root.workspaces.first { fixture.root.toolName(of: $0) == name })
+        let group = try #require(fixture.root.workspaceGroup(of: model))
+        #expect(entry["path"] == .string(WorkspaceEnvironment.path(of: group.folder)))
+        return (model, group)
+    }
+
+    @Test("create_workspaces with projects makes a workspace of those projects on one branch, its agent in the folder")
+    func createsGroup() async throws {
+        let fixture = try await rootOnDisk()
+        let (model, group) = try await group(fixture, "form", projects: ["web", "API"])
+        #expect(group.members.map(\.project.lastPathComponent) == ["api", "web"])
+        #expect(group.members.map(\.base) == ["main", "main"])
+        #expect(group.branch == "feature/form")
+        #expect(group.createdBy == .agent)
+        #expect(group.task == "Do form")
+        for member in group.members {
+            #expect(
+                try await fixture.disk.git("rev-parse", "--abbrev-ref", "HEAD", in: member.worktree) == "feature/form"
+            )
+        }
+        #expect(!fixture.disk.exists(group.folder.appending(path: "docs")))
+        #expect(model.createdBy == .agent)
+        #expect(!fixture.root.tabs(for: model).isEmpty)
+
+        let taken = await fixture.call(
+            DrakkarMCPTools.createWorkspaces,
+            ["tasks": [Self.task("form", projects: ["docs"])]]
+        )
+        #expect(taken.isError)
+        #expect(taken.text.contains("A workspace named form already exists in ivroshe"))
+        #expect(fixture.disk.app.workspaceGroups.count == 1)
+    }
+
+    @Test("In a root that is a repository the root's own is in every workspace; its branch taken refuses the name")
+    func createsInRepositoryRoot() async throws {
+        let disk = try await DiskWorkspaces(repositories: ["shop", "shop/api", "shop/web"])
+        try disk.write(".gitignore", "api/\nweb/\n", in: disk.repo("shop"))
+        try await disk.commitAll("Ignore the projects", in: disk.repo("shop"))
+        await disk.app.start(launchDirectory: nil)
+        let root = await disk.open(disk.repo("shop"))
+        let pane = try #require(root.addTab(in: root.main.path, kind: .shell, start: nil).orderedPanes.first)
+        let fixture = Fixture(disk: disk, root: root, broker: AgentWorkspaceBroker(app: disk.app), agent: pane.agentID)
+        let (_, group) = try await group(fixture, "form", projects: ["web"])
+        #expect(group.members.map(\.project.lastPathComponent) == ["shop", "web"])
+        #expect(try await disk.git("rev-parse", "--abbrev-ref", "HEAD", in: group.folder) == "feature/form")
+
+        try await disk.git("branch", "feature/cart", in: disk.repo("shop"))
+        let taken = await fixture.call(
+            DrakkarMCPTools.createWorkspaces,
+            ["tasks": [Self.task("cart", projects: ["api"])]]
+        )
+        #expect(taken.isError)
+        #expect(taken.text.contains("Branch feature/cart already exists in shop"))
+    }
+
+    @Test("add_workspace_project adds a project to a workspace on its branch; a project in it already is an error")
+    func addsProject() async throws {
+        let fixture = try await rootOnDisk()
+        let (model, _) = try await group(fixture, "form", projects: ["api"])
+        let add = await fixture.call(DrakkarMCPTools.addWorkspaceProject, ["project": "web", "workspace": "form"])
+        #expect(!add.isError, "\(add.text)")
+        let group = try #require(fixture.root.workspaceGroup(of: model))
+        let web = try #require(group.member(of: fixture.disk.repo("ivroshe/web")))
+        #expect(
+            add.text
+                == "Added web to form at \(WorkspaceEnvironment.path(of: web.worktree)), on branch feature/form from "
+                + "main. Its agent may edit it now."
+        )
+        #expect(try await fixture.disk.git("rev-parse", "--abbrev-ref", "HEAD", in: web.worktree) == "feature/form")
+
+        let again = await fixture.call(DrakkarMCPTools.addWorkspaceProject, ["project": "web", "workspace": "form"])
+        #expect(again.isError)
+        #expect(again.text.hasPrefix("web is in form already"))
+        let main = await fixture.call(DrakkarMCPTools.addWorkspaceProject, ["project": "docs"])
+        #expect(main.isError)
+        #expect(main.text.hasPrefix("`workspace` is required in the main checkout"))
+    }
+
+    @Test("A workspace's agent learns its projects and the read-only rest; list_workspaces counts each project")
+    func infoAndList() async throws {
+        let fixture = try await rootOnDisk()
+        let (model, group) = try await group(fixture, "form", projects: ["api", "web"])
+        let api = try #require(group.member(of: fixture.disk.repo("ivroshe/api")))
+        let web = try #require(group.member(of: fixture.disk.repo("ivroshe/web")))
+        try fixture.disk.write("a.txt", "a\n", in: api.worktree)
+        try await fixture.disk.commitAll("a", in: api.worktree)
+        try fixture.disk.write("wip.txt", "wip\n", in: web.worktree)
+        for member in fixture.root.members { await member.refreshGit() }
+        let pane = try #require(fixture.root.addTab(in: model.path, kind: .shell, start: nil).orderedPanes.first)
+
+        let apiPath = WorkspaceEnvironment.path(of: api.worktree)
+        let webPath = WorkspaceEnvironment.path(of: web.worktree)
+        let docs = WorkspaceEnvironment.path(of: fixture.disk.repo("ivroshe/docs"))
+        let instructions = try #require(await fixture.broker.instructions(forAgent: pane.agentID))
+        #expect(
+            instructions.contains(
+                "This workspace holds projects api in \(apiPath) and web in \(webPath), of a folder of several git "
+                    + "repositories; the other projects are read-only here, and you read them in place: docs in "
+                    + "\(docs)."
+            )
+        )
+        #expect(
+            instructions.contains(
+                "Edit only files in \(apiPath), \(webPath); the main checkout, the projects left out and other "
+                    + "workspaces are read-only from here."
+            )
+        )
+        let info = try json(await fixture.call(DrakkarMCPTools.workspaceInfo, agent: pane.agentID))
+        #expect(
+            info["projects"] == [
+                ["project": "api", "path": .string(apiPath), "base": "main", "branch": "feature/form"],
+                ["project": "web", "path": .string(webPath), "base": "main", "branch": "feature/form"],
+            ]
+        )
+        #expect(info["read_only"] == [["project": "docs", "path": .string(docs)]])
+
+        let list = try json(await fixture.call(DrakkarMCPTools.listWorkspaces))
+        let row = try #require(list.arrayValue?.first { $0["workspace"] == "form" })
+        #expect(
+            row["projects"] == [
+                ["project": "api", "branch": "feature/form", "commits_ahead": 1, "uncommitted_files": 0],
+                ["project": "web", "branch": "feature/form", "commits_ahead": 0, "uncommitted_files": 1],
+            ]
+        )
+    }
+
+    @Test("A child from @parent takes each project's branch in the parent; a project the parent lacks joins it first")
+    func childOfGroup() async throws {
+        let fixture = try await rootOnDisk()
+        let (parent, _) = try await group(fixture, "form", projects: ["api"])
+        let pane = try #require(fixture.root.addTab(in: parent.path, kind: .shell, start: nil).orderedPanes.first)
+        let (child, group) = try await group(fixture, "form-fields", projects: ["api", "web"], agent: pane.agentID)
+        #expect(group.members.map(\.base) == ["feature/form", "feature/form"])
+        #expect(PathKey.normalized(try #require(group.parent)) == PathKey.normalized(parent.path))
+        #expect(fixture.root.parentWorkspace(of: child) === parent)
+        let parentGroup = try #require(fixture.root.workspaceGroup(of: parent))
+        #expect(parentGroup.members.map(\.project.lastPathComponent) == ["api", "web"])
+    }
+
+    @Test("delete_workspace deletes every project of the workspace and answers by project; work refuses it")
+    func deletesGroup() async throws {
+        let fixture = try await rootOnDisk()
+        let (model, group) = try await group(fixture, "form", projects: ["api", "web"])
+        let agent = try #require(fixture.root.tabs(for: model).first?.agentPane)
+        fixture.disk.app.handle(HookEvent(name: .stop, sessionID: "form", agentID: agent.agentID))
+        let web = try #require(group.member(of: fixture.disk.repo("ivroshe/web")))
+        try fixture.disk.write("wip.txt", "wip\n", in: web.worktree)
+        for member in fixture.root.members { await member.refreshGit() }
+
+        let refused = await fixture.call(DrakkarMCPTools.deleteWorkspace, ["workspace": "form"])
+        #expect(refused.isError)
+        #expect(refused.text == "Not deleted: Uncommitted files in web: wip.txt.")
+        #expect(fixture.disk.exists(group.folder))
+
+        try FileManager.default.removeItem(at: web.worktree.appending(path: "wip.txt"))
+        for member in fixture.root.members { await member.refreshGit() }
+        let merge = await fixture.call(DrakkarMCPTools.mergeWorkspace, ["workspace": "form"])
+        #expect(merge.isError)
+        #expect(merge.text == "Not merged: No project has commits to merge.\nNo commits, left out: api, web.")
+
+        let deleted = await fixture.call(DrakkarMCPTools.deleteWorkspace, ["workspace": "form"])
+        #expect(!deleted.isError, "\(deleted.text)")
+        #expect(deleted.text.hasPrefix("Deleted form with its branch in each of its projects, api and web;"))
+        #expect(!fixture.disk.exists(group.folder))
+        for member in group.members { #expect(!fixture.disk.exists(member.worktree)) }
+        #expect(fixture.disk.app.workspaceGroups.isEmpty)
+        #expect(fixture.root.workspaces.isEmpty)
+    }
+
+    /// Commits `file` in the worktree of `project` in `group`, and lets every store read it.
+    private func commit(_ file: String, in project: String, of group: WorkspaceGroup, _ fixture: Fixture) async throws {
+        let member = try #require(group.member(of: fixture.disk.repo("ivroshe/\(project)")))
+        try fixture.disk.write(file, "\(file)\n", in: member.worktree)
+        try await fixture.disk.commitAll("Add \(file)", in: member.worktree)
+        for store in fixture.root.members { await store.refreshGit() }
+    }
+
+    @Test("merge_workspace merges each project with commits into its own branch and answers by project")
+    func mergesGroup() async throws {
+        let fixture = try await rootOnDisk()
+        let (model, group) = try await group(fixture, "form", projects: ["api", "web"])
+        let agent = try #require(fixture.root.tabs(for: model).first?.agentPane)
+        fixture.disk.app.handle(HookEvent(name: .stop, sessionID: "form", agentID: agent.agentID))
+        try await commit("a.txt", in: "api", of: group, fixture)
+        let api = fixture.disk.repo("ivroshe/api")
+
+        let merge = await fixture.call(DrakkarMCPTools.mergeWorkspace, ["workspace": "form", "title": "Add a"])
+
+        #expect(!merge.isError, "\(merge.text)")
+        #expect(
+            merge.text
+                == "Merged form, every project:\n- api → main · 1 commit\nNo commits, left out: web.\nDrakkar deletes "
+                + "form on its own once its agents stop working; Undo for 2 minutes."
+        )
+        #expect(fixture.disk.exists(api.appending(path: "a.txt")))
+        #expect(try await fixture.disk.git("log", "-1", "--format=%s", in: api) == "Merge feature/form: Add a")
+    }
+
+    @Test("A merged workspace of several repositories whose agent stopped is removed whole; Undo brings it back")
+    func removesMergedChildGroup() async throws {
+        let fixture = try await rootOnDisk()
+        let (model, group) = try await group(fixture, "form", projects: ["api", "web"])
+        let agent = try #require(fixture.root.tabs(for: model).first?.agentPane)
+        fixture.disk.app.handle(HookEvent(name: .userPromptSubmit, sessionID: "form", agentID: agent.agentID))
+        try await commit("a.txt", in: "api", of: group, fixture)
+        try await fixture.disk.git(
+            "merge",
+            "--no-ff",
+            "--quiet",
+            "-m",
+            "merge",
+            "feature/form",
+            in: fixture.disk.repo("ivroshe/api")
+        )
+        for store in fixture.root.members { await store.refreshGit() }
+        // Its agent still answers: nothing goes.
+        #expect(fixture.disk.exists(group.folder))
+
+        fixture.disk.app.handle(HookEvent(name: .stop, sessionID: "form", agentID: agent.agentID))
+
+        #expect(await eventuallyOnDisk { fixture.root.notice != nil })
+        #expect(!fixture.disk.exists(group.folder))
+        for member in group.members { #expect(!fixture.disk.exists(member.worktree)) }
+        #expect(fixture.disk.app.workspaceGroups.isEmpty)
+        guard case .removedMerged(let title, let undo) = fixture.root.notice else {
+            Issue.record("expected the removal notice, got \(String(describing: fixture.root.notice))")
+            return
+        }
+        #expect(title == "form merged into main · removed")
+
+        await fixture.root.undoMergedRemoval(undo)
+        #expect(fixture.disk.exists(group.folder))
+        for member in group.members { #expect(fixture.disk.exists(member.worktree)) }
+        #expect(fixture.disk.app.workspaceGroups.map(\.id) == [group.id])
+    }
+
+    @Test("A workspace's agent deletes its own workspace of several repositories once its turn ends")
+    func deletesOwnGroupAfterTurn() async throws {
+        let fixture = try await rootOnDisk()
+        let (model, group) = try await group(fixture, "form", projects: ["api"])
+        let agent = try #require(fixture.root.tabs(for: model).first?.agentPane)
+        fixture.disk.app.handle(HookEvent(name: .userPromptSubmit, sessionID: "form", agentID: agent.agentID))
+
+        let deleted = await fixture.call(DrakkarMCPTools.deleteWorkspace, agent: agent.agentID)
+
+        #expect(!deleted.isError, "\(deleted.text)")
+        #expect(deleted.text == "form is deleted with its branch in each of its projects when this turn ends.")
+        #expect(fixture.disk.exists(group.folder))
+        fixture.disk.app.handle(HookEvent(name: .stop, sessionID: "form", agentID: agent.agentID))
+        #expect(await eventuallyOnDisk { !fixture.disk.exists(group.folder) })
+        #expect(fixture.disk.app.workspaceGroups.isEmpty)
+    }
+
+    @Test("A workspace's agent merging its own workspace of several repositories with delete deletes it after its turn")
+    func mergesOwnGroupWithDelete() async throws {
+        let fixture = try await rootOnDisk()
+        let (model, group) = try await group(fixture, "form", projects: ["api", "web"])
+        let agent = try #require(fixture.root.tabs(for: model).first?.agentPane)
+        try await commit("a.txt", in: "web", of: group, fixture)
+        fixture.disk.app.handle(HookEvent(name: .userPromptSubmit, sessionID: "form", agentID: agent.agentID))
+
+        let merge = await fixture.call(DrakkarMCPTools.mergeWorkspace, ["delete": true], agent: agent.agentID)
+
+        #expect(!merge.isError, "\(merge.text)")
+        #expect(merge.text.hasSuffix("form is deleted with its branches when this turn ends."))
+        #expect(fixture.disk.exists(fixture.disk.repo("ivroshe/web").appending(path: "a.txt")))
+        #expect(fixture.disk.exists(group.folder))
+        fixture.disk.app.handle(HookEvent(name: .stop, sessionID: "form", agentID: agent.agentID))
+        #expect(await eventuallyOnDisk { !fixture.disk.exists(group.folder) })
+    }
+}

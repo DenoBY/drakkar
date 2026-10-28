@@ -19,9 +19,12 @@ package final class ReviewStore {
     /// The working copy being reviewed.
     package private(set) var target: WorkspaceModel?
     package private(set) var files: [ReviewFile] = []
-    package private(set) var isLoading = false
+    package internal(set) var isLoading = false
     /// Why the changes could not be read.
-    package private(set) var loadError: String?
+    package internal(set) var loadError: String?
+    /// What was read of each project of a target of a folder of several repositories, in the target's order;
+    /// empty for a copy of one repository.
+    package internal(set) var projects: [ReviewProjectSlice] = []
     package internal(set) var selection: ReviewSelection?
     /// The target's changed agent files (SYNCED FILES under CHANGED FILES), with what the base did to the
     /// same files; empty for the main checkout and for copies whose agent files are not synced.
@@ -57,6 +60,11 @@ package final class ReviewStore {
     ///
     /// Its parent workspace holds uncommitted changes; the footer and its menu say so before the dialog opens.
     package internal(set) var targetMergeRefusal: MergeRefusal?
+    /// What the last Merge of each workspace of several repositories put in, by ``key(_:)``: `api → main, web →
+    /// main`; the footer says it while no project has commits again.
+    var mergedGroups: [String: String] = [:]
+    /// The conflict that stopped the last Merge of each workspace of several repositories, by ``key(_:)``.
+    var groupConflicts: [String: ConflictFacts] = [:]
     /// Bases picked in the base list, by branch; they last until the project closes.
     var pickedBases: [String: String] = [:]
     /// The comparison chosen per copy, by ``key(_:)``; a copy not in it starts from
@@ -92,6 +100,10 @@ package final class ReviewStore {
     @ObservationIgnored var pullRequestTask: Task<Void, Never>?
     /// What the last pull request look-up was for, and when it started.
     @ObservationIgnored var pullRequestLookup: (of: PullRequestLookup, started: ContinuousClock.Instant)?
+    /// The last pull request look-up of each project of a copy of several repositories, by its folder.
+    @ObservationIgnored var projectPullRequestLookups:
+        [String: (of: PullRequestLookup, started: ContinuousClock.Instant)] =
+            [:]
     /// The file last selected in each copy the review left, by ``key(_:)``.
     @ObservationIgnored private var lastFiles: [String: String] = [:]
     /// A file asked for while the target stays the same; the next load selects it.
@@ -248,7 +260,7 @@ package final class ReviewStore {
 
     /// Shows the changes of `workspace` in the Review mode, switching the window to it.
     package func review(_ workspace: WorkspaceModel) {
-        guard let project, project.repository.isGit else { return }
+        guard let project, project.repository.hasRepositories else { return }
         pick(workspace)
         project.show(.review)
     }
@@ -257,7 +269,7 @@ package final class ReviewStore {
     ///
     /// A file without changes is not in the list: the review then keeps its own choice.
     package func review(_ workspace: WorkspaceModel, file: String) {
-        guard let project, project.repository.isGit else { return }
+        guard let project, project.repository.hasRepositories else { return }
         if target === workspace, files.contains(where: { $0.path == file }) || agentFiles.file(file) != nil {
             select(file)
             review(workspace)
@@ -274,7 +286,7 @@ package final class ReviewStore {
     ///
     /// Each copy keeps its notes and the file selected in it, so coming back to a copy shows that file.
     package func pick(_ workspace: WorkspaceModel) {
-        guard let project, project.repository.isGit else { return }
+        guard let project, project.repository.hasRepositories else { return }
         if target !== workspace {
             if let target, let path = pickedFile ?? selection?.file.path { lastFiles[Self.key(target)] = path }
             target = workspace
@@ -283,6 +295,7 @@ package final class ReviewStore {
             files = []
             selection = nil
             targetFacts = nil
+            projects = []
             loadError = nil
             diffs = [:]
             fileLines = [:]
@@ -301,7 +314,7 @@ package final class ReviewStore {
     ///
     /// Does nothing once a target is set.
     package func resume() {
-        guard let project, target == nil, project.repository.isGit else { return }
+        guard let project, target == nil, project.repository.hasRepositories else { return }
         let saved = project.reviewPosition
         guard let saved, let workspace = project.workspace(at: saved.target) else {
             pick(project.main)
@@ -325,8 +338,10 @@ package final class ReviewStore {
         guard let target else { return }
         loadTask?.cancel()
         isLoading = true
+        // A copy of a folder of several repositories is read a project at a time.
+        let places = project?.projects(of: target) ?? []
         loadTask = Task { [weak self] in
-            await self?.load(target)
+            if places.isEmpty { await self?.load(target) } else { await self?.loadProjects(target, places) }
         }
     }
 
@@ -334,8 +349,11 @@ package final class ReviewStore {
 
     /// The base "vs" compares the target with: the one picked in the base list, else the found one;
     /// `nil` when there is none, and the review shows only uncommitted changes.
+    ///
+    /// A copy of several repositories has one only while it holds a single project: that project's.
     package var compareBase: String? {
         guard let target else { return nil }
+        guard targetProjects.isEmpty else { return soleProject?.compareBase }
         return pickedBases[Self.branchKey(target)] ?? foundBase?.name
     }
 
@@ -348,7 +366,7 @@ package final class ReviewStore {
     /// Shows the target's uncommitted changes or everything since its base; the copy keeps the choice
     /// until the project closes.
     package func compare(_ comparison: ReviewComparison) {
-        guard let target, comparison != self.comparison, comparison == .uncommitted || compareBase != nil else {
+        guard let target, comparison != self.comparison, comparison == .uncommitted || canCompareWithBase else {
             return
         }
         comparisons[Self.key(target)] = comparison
@@ -360,6 +378,7 @@ package final class ReviewStore {
     /// the found base forgets an earlier pick.
     package func pickBase(_ base: String) {
         guard let target else { return }
+        if let sole = soleProject { return pickBase(base, inProject: sole.project.prefix) }
         let branch = Self.branchKey(target)
         pickedBases[branch] = base == foundBase?.name ? nil : base
         comparisons[Self.key(target)] = .sinceBase
@@ -368,7 +387,7 @@ package final class ReviewStore {
     }
 
     /// Drops the changes shown and reads them again for another comparison, keeping the selected file.
-    private func readAgain() {
+    func readAgain() {
         guard let target else { return }
         if let path = pickedFile ?? selection?.file.path { lastFiles[Self.key(target)] = path }
         files = []
@@ -460,15 +479,19 @@ package final class ReviewStore {
         }
     }
 
-    private func apply(_ found: [FileDiff], lines: [String: [String]], facts: CopyFacts, keptForNotes: Set<String>) {
+    /// Shows what a load read; `facts` is `nil` for a copy of several repositories, whose projects keep theirs.
+    func apply(_ found: [FileDiff], lines: [String: [String]], facts: CopyFacts?, keptForNotes: Set<String>) {
         diffs = Dictionary(found.map { ($0.change.path, $0) }, uniquingKeysWith: { first, _ in first })
         fileLines = lines
+        let projects = targetProjects
         files = ReviewTree.ordered(
             found.map { diff in
                 var file = ReviewFile(diff)
                 file.isKeptForNotes = keptForNotes.contains(file.path)
+                file.projectPrefix = CopyProject.project(of: file.path, in: projects)?.prefix ?? ""
                 return file
-            }
+            },
+            projects: treeProjects
         )
         targetFacts = facts
         loadError = nil

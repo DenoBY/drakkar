@@ -56,6 +56,14 @@ package final class CommitStore {
     /// The merge or rebase stopped halfway in the copy: the bar above the files finishes it, and the
     /// window's own Commit waits.
     package private(set) var operation: GitOperation?
+    /// The repositories of a copy of a folder of several, each committed by its own git with the one message.
+    ///
+    /// Empty for a copy of one repository. The files' paths start with the project's folder, `web/src/a.ts`.
+    package private(set) var projects: [CopyProject] = []
+    /// The projects of a copy of several with a merge or rebase stopped halfway: the commit waits for them.
+    package private(set) var stoppedProjects: [String] = []
+    /// What the last commit across projects did, a line per project with checked files.
+    package private(set) var projectCommits: [ProjectCommit] = []
 
     @ObservationIgnored private let services: GitScreenServices
     @ObservationIgnored private var lastCommitMessage = ""
@@ -90,8 +98,9 @@ package final class CommitStore {
 
     // MARK: - Derived
 
-    /// The branch the commit goes to.
-    package var branch: String { copy.isMain ? project.mainName : copy.branch ?? "HEAD" }
+    /// The branch the commit goes to; in the main checkout of a folder of several, the branch every project
+    /// is on, or how many.
+    package var branch: String { copy.isMain ? project.branchSummary : copy.branch ?? "HEAD" }
 
     /// Files in the commit, in list order.
     package var included: [GitFileEntry] {
@@ -122,8 +131,8 @@ package final class CommitStore {
 
     /// True when Commit can run: a message, and files or an amended message.
     package var canCommit: Bool {
-        phase == .ready && operation == nil && !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && (!included.isEmpty || isAmending)
+        phase == .ready && operation == nil && stoppedProjects.isEmpty
+            && !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && (!included.isEmpty || isAmending)
     }
 
     /// The files of the stopped merge or rebase not resolved yet, with the tooltip of their Resolve…:
@@ -159,9 +168,10 @@ package final class CommitStore {
     /// Reads the changes, the last commit and the first file's diff.
     package func load() async {
         let copy = copy
+        let places = project.projects(of: copy)
         var read = Snapshot()
         do {
-            read = try await snapshot(of: copy.path)
+            read = places.isEmpty ? try await snapshot(of: copy.path) : try await snapshot(of: places, in: copy)
         } catch {
             read.error = ProjectStore.message(of: error)
         }
@@ -197,7 +207,9 @@ package final class CommitStore {
         lastCommit = read.lastCommit
         lastCommitMessage = read.lastCommitMessage
         canPush = read.canPush
-        error = read.error
+        projects = places
+        stoppedProjects = read.stopped
+        error = read.error ?? Self.stoppedReason(read.stopped)
         errorOutput = []
         operation = read.operation
         pendingWorkspace = pending
@@ -227,6 +239,39 @@ package final class CommitStore {
         var canPush = false
         var error: String?
         var operation: GitOperation?
+        /// Projects of a copy of several with a merge or rebase stopped halfway.
+        var stopped: [String] = []
+    }
+
+    /// Why a commit across projects waits: `web: a merge or rebase is stopped …`; `nil` when none is.
+    static func stoppedReason(_ stopped: [String]) -> String? {
+        guard !stopped.isEmpty else { return nil }
+        return "\(stopped.joined(separator: ", ")): a merge or rebase is stopped. "
+            + "Finish it from the project's menu under Projects, then commit."
+    }
+
+    /// Reads each project of a copy of several, its paths behind its folder; a stopped merge or rebase in one
+    /// is named, not finished here.
+    private func snapshot(of places: [CopyProject], in copy: WorkspaceModel) async throws -> Snapshot {
+        let git = project.services.git
+        var read = Snapshot()
+        for place in places {
+            let status = try await project.status(of: place, in: copy, among: places)
+            let stats = try await git.numstat(.workingTree, paths: [], in: place.folder)
+            let split = Self.entries(from: status.changes, stats: stats)
+            let operation = try await git.operationInProgress(in: place.folder)
+            if operation != nil { read.stopped.append(place.name) }
+            let behind = { (entry: GitFileEntry) in
+                var entry = entry
+                entry.path = place.prefix + entry.path
+                entry.oldPath = entry.oldPath.map { place.prefix + $0 }
+                return entry
+            }
+            read.changes += Self.resolving(split.tracked, in: operation).map(behind)
+            // Counted from the copy's folder, which holds the project's under its name.
+            read.unversioned += await counted(split.untracked.map(behind), in: copy.path)
+        }
+        return read
     }
 
     private func snapshot(of root: URL) async throws -> Snapshot {
@@ -344,14 +389,22 @@ package final class CommitStore {
         if entry.kind == .untracked {
             diff = .untracked(path: path, lines: text.lines)
         } else {
-            let paths = [path] + (entry.oldPath.map { [$0] } ?? [])
+            // In a copy of several repositories the file's own project tells its diff.
+            let place = CopyProject.project(of: path, in: projects)
+            let paths = ([path] + (entry.oldPath.map { [$0] } ?? [])).map { place?.path(of: $0) ?? $0 }
             do {
                 diff = try await project.services.git.diff(
                     .workingTree,
                     paths: paths,
                     contextLines: Self.contextLines,
-                    in: root
-                ).first { $0.change.path == path }
+                    in: place?.folder ?? root
+                )
+                .map { diff in
+                    var diff = diff
+                    diff.change = place?.prefixed(diff.change) ?? diff.change
+                    return diff
+                }
+                .first { $0.change.path == path }
             } catch {
                 // The list still works; the panel shows the file without lines.
                 gitLog.error("Diff of a changed file failed: \(String(describing: error), privacy: .private)")
@@ -447,12 +500,17 @@ package final class CommitStore {
     // MARK: - Commit
 
     /// Commits the checked files; returns false and sets ``error`` when git refuses.
+    ///
+    /// In a copy of several repositories each project with checked files gets a commit with the message;
+    /// ``projectCommits`` says how each went.
     package func commit() async -> Bool {
         guard canCommit else { return false }
         phase = .committing
         error = nil
         errorOutput = []
+        projectCommits = []
         let paths = included.flatMap { [$0.path] + ($0.oldPath.map { [$0] } ?? []) }
+        guard projects.isEmpty else { return await commitInProjects(paths) }
         do {
             _ = try await project.services.git.commit(
                 message: message,
@@ -474,4 +532,66 @@ package final class CommitStore {
         phase = .ready
         return true
     }
+
+    /// Commits `paths` in each project that holds some, one after another; a project git refuses leaves the
+    /// others committed, and the window stays open with what is left.
+    ///
+    /// - Returns: True when every project committed.
+    private func commitInProjects(_ paths: [String]) async -> Bool {
+        let groups = CopyProject.split(paths, in: projects)
+        var results: [ProjectCommit] = []
+        var failures: [(project: String, error: any Error)] = []
+        for (place, paths) in groups {
+            let files = included.count { CopyProject.project(of: $0.path, in: projects)?.prefix == place.prefix }
+            do {
+                let hash = try await project.services.git.commit(
+                    message: message,
+                    paths: paths,
+                    amend: false,
+                    in: place.folder
+                )
+                results.append(ProjectCommit(project: place.name, files: files, hash: hash))
+            } catch {
+                results.append(ProjectCommit(project: place.name, files: files, hash: nil))
+                failures.append((place.name, error))
+            }
+        }
+        projectCommits = results
+        for place in groups.map(\.project) {
+            await project.store(of: place)?.refreshGit()
+        }
+        guard !failures.isEmpty else {
+            phase = .ready
+            return true
+        }
+        let committed = results.filter { $0.hash != nil }.map(\.project)
+        // What is committed leaves the list; what is not stays checked for another try.
+        await load()
+        error = Self.partialFailure(committed: committed, failures: failures)
+        if failures.count == 1, let failure = ProjectStore.longFailure(of: failures[0].error) {
+            errorOutput = failure.lines
+        }
+        return false
+    }
+
+    /// `Committed in api. Not committed in web: …`, or only the failures when nothing was committed.
+    private static func partialFailure(committed: [String], failures: [(project: String, error: any Error)]) -> String {
+        let failed = failures.map { failure in
+            let reason =
+                ProjectStore.longFailure(of: failure.error).map { "git commit exited with \($0.status)" }
+                ?? ProjectStore.message(of: failure.error)
+            return "Not committed in \(failure.project): \(reason)."
+        }
+        let done = committed.isEmpty ? [] : ["Committed in \(committed.joined(separator: ", "))."]
+        return (done + failed).joined(separator: " ")
+    }
+}
+
+/// How the commit across projects went in one project.
+package struct ProjectCommit: Sendable, Hashable {
+    package var project: String
+    /// The checked files of the project.
+    package var files: Int
+    /// The commit made, `nil` when git refused.
+    package var hash: String?
 }

@@ -35,7 +35,7 @@ enum CheckoutDialog {
         let checkout = ChromeButton("Checkout", style: .primary)
         checkout.onPress = onCheckout
         let dialog = DialogView(
-            title: "Checkout tag or revision",
+            title: store.project.gitTitle("Checkout tag or revision"),
             width: CheckoutMetrics.width,
             body: body,
             hint: "↑↓ select · ↵ checkout · Esc close",

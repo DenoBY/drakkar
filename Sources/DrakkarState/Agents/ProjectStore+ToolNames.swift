@@ -8,11 +8,9 @@ extension ProjectStore {
     /// The name Drakkar's tools give `workspace`, the only one they take for it.
     ///
     /// `main` for the main checkout; else the name the sidebar shows, the branch without its type such as
-    /// `login-form`, or the shared `ws-N` of a linked workspace made without a name, whose folder is named
-    /// after its repository.
+    /// `login-form`.
     func toolName(of workspace: WorkspaceModel) -> String {
         if workspace.isMain { return Self.mainToolName }
-        if workspace.name == workspace.folderName, let link = app?.link(of: workspace) { return link.name }
         return workspace.name
     }
 
