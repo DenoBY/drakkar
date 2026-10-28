@@ -9,5 +9,6 @@
 ///
 /// Injection queries name the embedded language in `injection.language` (a fence tag) and capture
 /// its text as `@injection.content`; `injection.combined` parses all matches of a pattern as one
-/// document.
+/// document, `injection.include-children` keeps the content's named children in it. Both take a
+/// value, `"true"`: a `#set!` with one argument fails its whole match.
 enum SyntaxQueries {}

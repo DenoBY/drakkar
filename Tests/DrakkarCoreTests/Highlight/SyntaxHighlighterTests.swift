@@ -125,6 +125,60 @@ struct SyntaxHighlighterTests {
         )
     }
 
+    @Test("Dockerfile: instructions, keys, stages, flags; RUN and its heredoc are shell, COPY's heredoc a string")
+    func dockerfile() throws {
+        let code = """
+            FROM --platform=linux/amd64 golang:1.22 AS build
+            ENV CGO=0 NAME="app"
+            RUN go build -o /out "./cmd" \\
+                && exit 0 # built
+            RUN <<EOF
+            if true; then echo; fi
+            EOF
+            COPY <<EOF /etc/motd
+            if hi
+            EOF
+            EXPOSE 8080
+
+            """
+        #expect(
+            try spans(code, "Dockerfile") == [
+                "keyword:FROM", "parameter:--platform=linux/amd64", "keyword:AS", "function:build",
+                "keyword:ENV", "keyword:CGO", "keyword:NAME", "string:\"app\"",
+                "keyword:RUN", "string:\"./cmd\"", "keyword:exit", "number:0", "comment:# built",
+                "keyword:RUN", "keyword:<<EOF", "keyword:if", "keyword:true", "keyword:then", "keyword:fi",
+                "keyword:EOF",
+                "keyword:COPY", "keyword:<<EOF", "string:if hi", "keyword:EOF",
+                "keyword:EXPOSE", "number:8080",
+            ]
+        )
+    }
+
+    @Test("Make: directives, variables, targets; recipe lines are shell, continuation lines with them")
+    func make() throws {
+        let code = """
+            CC ?= clang
+            .PHONY: all
+            all: app ## default
+            app: $(wildcard *.c)
+            \t@echo "built" $@
+            \tif [ -n "$$X" ]; then \\
+            \t  exit 1; \\
+            \tfi
+
+            include debug.mk
+
+            """
+        #expect(
+            try spans(code, "Makefile") == [
+                "keyword:CC", "keyword:.PHONY", "function:all", "comment:## default", "function:app",
+                "keyword:wildcard", "string:\"built\"", "keyword:$@",
+                "keyword:if", "string:\"$$X\"", "keyword:then", "keyword:exit", "number:1", "keyword:fi",
+                "keyword:include",
+            ]
+        )
+    }
+
     @Test("PHP: $this, magic methods, attributes, interpolation and heredoc")
     func php() throws {
         let code = """
@@ -485,6 +539,18 @@ struct SyntaxHighlighterTests {
         #expect(SyntaxLanguage.forPath(".envrc") == nil)
         #expect(SyntaxLanguage.forPath("environment") == nil)
         #expect(SyntaxLanguage.forPath("a.envelope") == nil)
+        for name in ["Dockerfile", "Dockerfile.dev", "/app/docker/Dockerfile", "api.dockerfile", "Containerfile"] {
+            #expect(SyntaxLanguage.forPath(name)?.name == "dockerfile", "\(name)")
+        }
+        #expect(SyntaxLanguage.forPath(".dockerignore") == nil)
+        for name in ["Makefile", "makefile", "GNUmakefile", "rules.mk", "build.make"] {
+            #expect(SyntaxLanguage.forPath(name)?.name == "make", "\(name)")
+        }
+        #expect(SyntaxLanguage.forPath("Makefile.PL") == nil)
+        #expect(SyntaxLanguage.forFenceTag("docker")?.name == "dockerfile")
+        #expect(SyntaxLanguage.forFenceTag("Dockerfile")?.name == "dockerfile")
+        #expect(SyntaxLanguage.forFenceTag("makefile")?.name == "make")
+        #expect(SyntaxLanguage.forFenceTag("mk")?.name == "make")
         #expect(SyntaxLanguage.forFenceTag("py")?.name == "python")
         #expect(SyntaxLanguage.forFenceTag("bash")?.name == "shell")
         #expect(SyntaxLanguage.forFenceTag("ts")?.name == "typescript")
