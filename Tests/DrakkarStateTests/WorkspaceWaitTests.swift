@@ -450,6 +450,30 @@ struct WorkspaceWaitTests {
         #expect(creator.tab.status == .waiting(agents: 0, workspaces: 1))
     }
 
+    @Test("A creator woken by its child's report ends that turn with a ring and no notice; a user prompt is told")
+    func reportWakeNotNotified() async throws {
+        let creator = try await creator()
+        creator.store.agentWakeGrace = .seconds(60)
+        let child = try await child(of: creator)
+        creator.send(.stop)
+        let wait = Task { await creator.store.waitForReports(ofAgent: creator.pane.agentID) }
+        #expect(await eventually { creator.store.reportWaits[creator.pane.id] != nil })
+        creator.send(.stop, session: "child-form", to: child)
+        let answer = try #require(await wait.value)
+        answer.settle(true)
+        creator.send(.userPromptSubmit, source: "system")
+        #expect(await eventually { creator.pane.holdingWorkspaces == 0 })
+        creator.send(.stop)
+        #expect(creator.pane.displayStatus == .done)
+        #expect(creator.project.unseenEvent(of: creator.tab) == .done)
+        let childTab = try #require(creator.project.tabs.first { $0.panes[child.id] != nil })
+        #expect(await eventually { creator.notified == [childTab.id.uuidString] })
+
+        creator.send(.userPromptSubmit, source: "user")
+        creator.send(.stop)
+        #expect(await eventually { creator.notifiedOwn == [.finished] })
+    }
+
     @Test("Children follow their creator's /clear: after a relaunch the pane that resumes the new session waits")
     func followsClear() async throws {
         let creator = try await creator()

@@ -792,6 +792,8 @@ package final class AppStore {
         }
         // Its turn goes on or another starts: the next Stop waits again.
         if event.name == .userPromptSubmit {
+            if event.isInjectedPrompt, pane.awaitedReportWake != nil { pane.wokenByReports = true }
+            if !event.isInjectedPrompt { pane.wokenByReports = false }
             endReportWait(of: pane.id)
             // Woken with the reports it was sent, or given another prompt.
             pane.awaitedReportWake = nil
@@ -892,15 +894,19 @@ package final class AppStore {
     func statusChanged(of pane: PaneModel, in tab: TabModel, of project: ProjectStore, from before: AgentStatus) {
         let after = pane.displayStatus
         var answeredWhileHeld = false
-        if pane.answersUserWhileHeld, [.done, .error].contains(pane.ownDisplayStatus) {
+        let turnEnded = [.done, .error].contains(pane.ownDisplayStatus)
+        if pane.answersUserWhileHeld, turnEnded {
             pane.answersUserWhileHeld = false
             answeredWhileHeld = after.isBusy
         }
+        // Each workspace told of its own end: the answer to their reports is not news of its own.
+        let answeredReports = pane.wokenByReports && turnEnded
+        if answeredReports { pane.wokenByReports = false }
         guard before != after || answeredWhileHeld else { return }
         noteUnseen(of: pane, in: tab, of: project, from: before)
         if after == .needsYou, settings.notifyWhenNeedsYou {
             notify(.needsYou, project: project, tab: tab, pane: pane)
-        } else if after == .done, before.isBusy, settings.notifyWhenFinished {
+        } else if after == .done, before.isBusy, !answeredReports, settings.notifyWhenFinished {
             notify(.finished, project: project, tab: tab, pane: pane)
         } else if after == .error, settings.notifyWhenFinished {
             // A failed turn is a finish too: the same switch tells about it.
