@@ -68,12 +68,20 @@ package struct RemovalChoice: Sendable, Hashable {
     package var confirmedLosingWork: Bool
     package var confirmedBusy: Bool
     package var deleteBranch: BranchChoice
+    /// What to do with the branches of the agents' copies removed with it; other worktrees inside follow
+    /// `ifMerged`.
+    package var copyBranches: BranchChoice
 
-    package init(confirmedLosingWork: Bool = false, confirmedBusy: Bool = false, deleteBranch: BranchChoice = .ifMerged)
-    {
+    package init(
+        confirmedLosingWork: Bool = false,
+        confirmedBusy: Bool = false,
+        deleteBranch: BranchChoice = .ifMerged,
+        copyBranches: BranchChoice = .ifMerged
+    ) {
         self.confirmedLosingWork = confirmedLosingWork
         self.confirmedBusy = confirmedBusy
         self.deleteBranch = deleteBranch
+        self.copyBranches = copyBranches
     }
 }
 
@@ -347,8 +355,15 @@ private struct Planned {
         worktree.worktree.isDetached ? nil : worktree.worktree.branch
     }
 
+    /// What happens to the branch: the choice for the target, for an agent's copy or `ifMerged`.
+    var branchChoice: BranchChoice {
+        if isTarget { return choice.deleteBranch }
+        if case .agent = worktree.kind { return choice.copyBranches }
+        return .ifMerged
+    }
+
     var forceDeletedBranch: String? {
-        isTarget && choice.deleteBranch == .force ? branch : nil
+        branchChoice == .force ? branch : nil
     }
 
     var lostCommits: Int {
@@ -373,12 +388,12 @@ private struct Planned {
         )
     }
 
-    /// What happens to the branch once the worktree is gone; children follow `ifMerged`.
+    /// What happens to the branch once the worktree is gone.
     var branchStep: RemovalStep? {
         guard let branch else {
             return nil
         }
-        switch isTarget ? choice.deleteBranch : .ifMerged {
+        switch branchChoice {
         case .keep:
             return nil
         case .force:

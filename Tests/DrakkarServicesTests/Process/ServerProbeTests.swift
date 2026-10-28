@@ -27,6 +27,13 @@ struct ServerProbeTests {
         kill(pid, SIGKILL)
     }
 
+    /// The commands of `commands` that listen on a port of their own under `pid`.
+    private static func listening(_ probe: SystemServerProbe, _ commands: [String: String], under pid: Int32) async
+        -> Set<String>
+    {
+        Set(await probe.activity(of: commands, under: pid).filter(\.value.listens).keys)
+    }
+
     /// A dev server: listens on the first free port of 127.0.0.1 from 18000, below the temporary ports.
     ///
     /// Tests run side by side: each takes the first port no other has bound.
@@ -53,12 +60,12 @@ struct ServerProbeTests {
         var found: Set<String> = []
         // python takes a moment to start and bind.
         for _ in 0..<100 where found.isEmpty {
-            found = await probe.servers(among: commands, under: getpid())
+            found = await Self.listening(probe, commands, under: getpid())
             if found.isEmpty { try await Task.sleep(for: .milliseconds(100)) }
         }
         #expect(found == ["srv"])
         // Not under another process: the server's shell is not under the quiet one's.
-        #expect(await probe.servers(among: commands, under: shells[1].processIdentifier).isEmpty)
+        #expect(await Self.listening(probe, commands, under: shells[1].processIdentifier).isEmpty)
     }
 
     @Test("A command does not take the shell of a longer one that holds it, nor a server for being one")
@@ -72,12 +79,12 @@ struct ServerProbeTests {
         let probe = SystemServerProbe()
         var found: Set<String> = []
         for _ in 0..<100 where found.isEmpty {
-            found = await probe.servers(among: ["tests": tests, "both": both], under: getpid())
+            found = await Self.listening(probe, ["tests": tests, "both": both], under: getpid())
             if found.isEmpty { try await Task.sleep(for: .milliseconds(100)) }
         }
         #expect(found == ["both"])
         // Alone, it still takes its own shell, the one with the fewest other words.
-        #expect(await probe.servers(among: ["tests": tests], under: getpid()).isEmpty)
+        #expect(await Self.listening(probe, ["tests": tests], under: getpid()).isEmpty)
     }
 
     @Test("Tests that listen on a port the system gave them run no server; next to a server's own port they do")
@@ -91,15 +98,33 @@ struct ServerProbeTests {
         let probe = SystemServerProbe()
         var found: Set<String> = []
         for _ in 0..<100 where found.isEmpty {
-            found = await probe.servers(among: ["tests": tests, "both": both], under: getpid())
+            found = await Self.listening(probe, ["tests": tests, "both": both], under: getpid())
             if found.isEmpty { try await Task.sleep(for: .milliseconds(100)) }
         }
         #expect(found == ["both"])
         // Its socket listens by now, on a port of the system's range.
         for _ in 0..<5 {
-            #expect(await probe.servers(among: ["tests": tests], under: getpid()).isEmpty)
+            #expect(await Self.listening(probe, ["tests": tests], under: getpid()).isEmpty)
             try await Task.sleep(for: .milliseconds(100))
         }
+    }
+
+    @Test("The processor time of a command counts its processes: one that works uses more, one that sleeps none")
+    func processorTime() async throws {
+        let busy = #"/usr/bin/python3 -c 'while True: pass'; echo busy"#
+        let quiet = "sleep 60; echo quiet"
+        let shells = try [runInBackground(busy), runInBackground(quiet)]
+        defer { for shell in shells { end(shell.processIdentifier) } }
+        let commands = ["busy": busy, "quiet": quiet]
+
+        let probe = SystemServerProbe()
+        let first = await probe.activity(of: commands, under: getpid())
+        try await Task.sleep(for: .milliseconds(500))
+        let second = await probe.activity(of: commands, under: getpid())
+        let worked = try #require(second["busy"]).processorTime - (first["busy"]?.processorTime ?? .zero)
+        #expect(worked >= .milliseconds(100))
+        #expect(try #require(second["quiet"]).processorTime < .milliseconds(100))
+        #expect(second.values.allSatisfy { !$0.listens })
     }
 
     @Test("The system's range for temporary ports is read, or the one macOS uses by default")

@@ -315,8 +315,10 @@ struct GroupAgentToolsTests {
         #expect(deleted.text == "form is deleted with its branch in each of its projects when this turn ends.")
         #expect(fixture.disk.exists(group.folder))
         fixture.disk.app.handle(HookEvent(name: .stop, sessionID: "form", agentID: agent.agentID))
-        #expect(await eventuallyOnDisk { !fixture.disk.exists(group.folder) })
-        #expect(fixture.disk.app.workspaceGroups.isEmpty)
+        // The folder goes before the record, which the Delete forgets last.
+        #expect(
+            await eventuallyOnDisk { !fixture.disk.exists(group.folder) && fixture.disk.app.workspaceGroups.isEmpty }
+        )
     }
 
     @Test("A workspace's agent merging its own workspace of several repositories with delete deletes it after its turn")

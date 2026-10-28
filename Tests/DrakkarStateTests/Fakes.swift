@@ -314,7 +314,7 @@ final class FakeGit: GitClient, Sendable {
     func renameBranch(_ name: String, to newName: String, in repository: URL) async throws {}
     func branchExists(_ name: String, in repository: URL) async throws -> Bool { false }
     func remoteBranchExists(_ name: String, remote: String, in repository: URL) async throws -> Bool { false }
-    func uniqueCommits(branch: String, in repository: URL) async throws -> Int { 0 }
+    func uniqueCommits(branches: [String], in repository: URL) async throws -> Int { 0 }
     func reflogTips(of name: String, in repository: URL) async throws -> [String] { [] }
 }
 
@@ -614,17 +614,29 @@ final class FakeOccupancy: WorktreeOccupancy, Sendable {
     }
 }
 
-/// Takes the background commands in ``serving`` for servers, under any process.
+/// Takes the background commands in ``serving`` for listening on a port of their own, under any process; those
+/// in ``working`` use a whole processor for a minute between two checks.
 final class FakeServerProbe: ServerProbe, Sendable {
-    /// The commands that serve.
+    /// The commands that listen.
     let serving = Mutex<Set<String>>([])
+    /// The commands whose processes work.
+    let working = Mutex<Set<String>>([])
     /// The pids asked about, one per check.
     let asked = Mutex<[Int32]>([])
 
-    func servers(among commands: [String: String], under pid: Int32) async -> Set<String> {
-        asked.withLock { $0.append(pid) }
+    func activity(of commands: [String: String], under pid: Int32) async -> [String: ShellActivity] {
+        let checks = asked.withLock {
+            $0.append(pid)
+            return $0.count
+        }
         let serving = serving.withLock { $0 }
-        return Set(commands.filter { serving.contains($0.value) }.keys)
+        let working = working.withLock { $0 }
+        return commands.mapValues { command in
+            ShellActivity(
+                listens: serving.contains(command),
+                processorTime: working.contains(command) ? .seconds(60 * checks) : .zero
+            )
+        }
     }
 }
 

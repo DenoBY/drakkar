@@ -157,6 +157,56 @@ struct GroupWorkspaceTests {
         #expect(disk.app.workspaceGroups.first?.branch == "feature/login")
     }
 
+    @Test(
+        "Lists read while a creation that fails later is under way make no record and hold no branch; Try again makes it"
+    )
+    func failedCreationLeavesNoRecord() async throws {
+        let (disk, root) = try await plainRoot()
+        let web = disk.repo("ivroshe/web")
+        let started = web.appending(path: ".git/started")
+        let go = web.appending(path: ".git/go")
+        let hook = web.appending(path: ".git/hooks/post-checkout")
+        try FileManager.default.createDirectory(at: hook.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let script = """
+            #!/bin/sh
+            touch '\(started.path(percentEncoded: false))'
+            while [ ! -f '\(go.path(percentEncoded: false))' ]; do sleep 0.05; done
+            exit 1
+
+            """
+        try script.write(to: hook, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o755],
+            ofItemAtPath: hook.path(percentEncoded: false)
+        )
+        let api = try #require(root.members.first { $0.project.root.lastPathComponent == "api" })
+        let webStore = try #require(root.members.first { $0.project.root.lastPathComponent == "web" })
+
+        let creating = Task { await root.newWorkspace(request(disk, ["api", "web"], in: "ivroshe")) }
+        #expect(await eventually { disk.exists(started) })
+        // api's and web's worktrees with the workspace's marker are there now; their lists are read before the
+        // rollback.
+        let reads = root.groupRecoveryReads
+        let refreshing = Task {
+            await api.refreshGit()
+            await webStore.refreshGit()
+        }
+        #expect(await eventually { root.groupRecoveryReads > reads + 1 })
+        #expect(webStore.copies.contains { $0.branch == "feature/login" })
+        FileManager.default.createFile(atPath: go.path(percentEncoded: false), contents: nil)
+        await creating.value
+        await refreshing.value
+        #expect(root.workspaceError != nil)
+        #expect(disk.app.workspaceGroups.isEmpty)
+
+        try FileManager.default.removeItem(at: hook)
+        await root.retryWorkspace()
+        #expect(root.workspaceError == nil)
+        #expect(disk.app.workspaceGroups.count == 1)
+        let group = try #require(root.workspaceGroup(of: try groupModel(in: root)))
+        #expect(group.members.map(\.project.lastPathComponent) == ["api", "web"])
+    }
+
     @Test("Add project puts a worktree of another project in the folder, on the workspace's branch")
     func addsProject() async throws {
         let (disk, root) = try await plainRoot()
@@ -216,12 +266,24 @@ struct GroupWorkspaceTests {
         let model = try groupModel(in: root)
         let group = try #require(disk.app.workspaceGroups.first)
         let docs = disk.repo("ivroshe/docs")
+        let api = try #require(group.member(of: disk.repo("ivroshe/api")))
+        // The lists the creation scheduled, read before the Add: api's names the workspace.
+        for member in root.members { await member.refreshGit() }
         let app = disk.app
+        // It goes as Delete takes it: its worktrees first, then its record. A record forgotten over worktrees
+        // that stay is a lost one, which their markers make again.
         runner.stepIn(
             before: { request, arguments in
                 arguments.starts(with: ["worktree", "add"]) && SteppingInRunner.runs(request, in: docs)
             },
-            step: { _ in await MainActor.run { app.forgetGroup(group.id) } }
+            step: { _ in
+                _ = try? await disk.git("worktree", "remove", "--force", api.worktree.path, in: api.project)
+                await MainActor.run {
+                    app.forgetGroup(group.id)
+                    // A list read now, as one scheduled after the creation lands, makes no record again.
+                    root.syncGroupModels()
+                }
+            }
         )
 
         guard case .failure(let failure) = await root.addProject(docs, to: model) else {

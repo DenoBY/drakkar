@@ -149,8 +149,10 @@ extension ProjectStore {
         for store in stores {
             for entry in store.inventory?.entries ?? [] {
                 // A worktree just removed may still be in a list read before.
+                // An Add under way decides itself whether its worktree joins the record.
                 guard let marker = entry.marker, let id = marker.groupID, marker.createdBy != .subagent,
-                    !entry.worktree.isPrunable,
+                    !unsavedGroups.contains(id), !entry.worktree.isPrunable,
+                    !addingProjects.contains(Self.addingKey(URL(filePath: marker.projectRoot), to: id)),
                     services.files.kind(of: entry.worktree.path) == .folder
                 else { continue }
                 found[id, default: []].append((entry, marker))
@@ -254,6 +256,7 @@ extension ProjectStore {
         guard let name = reservedName else { return .failure(.unavailable("No free workspace name.")) }
         options.name = name
         nameCreating(pending.id, name)
+        unsavedGroups.insert(options.id)
         do {
             let created = try await services.worktrees.createGroup(
                 options,
@@ -264,9 +267,12 @@ extension ProjectStore {
             )
             return .success(adoptGroup(created, options: options, request: request, pending: pending.id))
         } catch {
-            let kept = Set(error.leftBehind.map { PathKey.normalized($0.project) })
-            for store in members where kept.contains(PathKey.normalized(store.project.root)) {
-                store.scheduleRefresh()
+            // Its id stays unsaved: a list read before the rollback may still name a worktree of it, even once
+            // Try again made the same folder again.
+            // Each project's list is read again before the card shows: one read while the worktrees were there
+            // still holds the branch, and Try again would find it taken.
+            for project in chosen {
+                await projectStore(at: project.project.path)?.refreshGit()
             }
             return .failure(.refused(groupCreationError(error, options: options, request: request)))
         }
@@ -380,6 +386,7 @@ extension ProjectStore {
             createdBy: request.createdBy
         )
         app?.keepGroup(group)
+        unsavedGroups.remove(options.id)
         workspaceGeneration += 1
         // Nothing kept for an earlier workspace at this path belongs to this one.
         forgetEarlierWorkspace(at: folder)

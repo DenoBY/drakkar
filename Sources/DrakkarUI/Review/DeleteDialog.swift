@@ -6,7 +6,8 @@ import DrakkarState
 /// busy, the work lost with it and what happens to the branch.
 ///
 /// Nothing that loses work goes without a tick: Delete stays off until "Delete this work too" is
-/// checked, and an unmerged branch goes only with "Delete the branch too and lose N commits".
+/// checked, and an unmerged branch goes only with "Delete the branch too and lose N commits", or "Delete the
+/// branches too: the workspace's and N agent copies'" with the branches of the agents' copies inside.
 @MainActor
 final class DeleteDialog {
     let view: DialogView
@@ -73,6 +74,26 @@ final class DeleteDialog {
 
     private var offersBranchTick: Bool {
         facts.removed.branch != nil && !isBranchMerged
+    }
+
+    /// The branches of the agents' copies inside that the branch tick deletes with the target's.
+    private var copyBranches: Int {
+        facts.children.filter { child in
+            guard case .agent = child.kind else { return false }
+            return child.branch != nil
+        }.count
+    }
+
+    /// The branch tick: `noun`'s branch alone, or with the `copyBranches` of the agents' copies inside, which
+    /// go with it.
+    static func branchTickTitle(of noun: String, commits: Int, copyBranches: Int) -> String {
+        if copyBranches > 0 {
+            return "Delete the branches too: the \(noun)'s and "
+                + ReviewNaming.plural(copyBranches, "agent copy's", "agent copies'")
+        }
+        return commits > 0
+            ? "Delete the branch too and lose " + ReviewNaming.plural(commits, "commit", "commits")
+            : "Delete the branch too"
     }
 
     /// Commits the branch tick loses.
@@ -144,10 +165,7 @@ final class DeleteDialog {
         }
         if offersBranchTick, let branch = tickBranch {
             let commits = lostWithBranches
-            let title =
-                commits > 0
-                ? "Delete the branch too and lose " + ReviewNaming.plural(commits, "commit", "commits")
-                : "Delete the branch too"
+            let title = Self.branchTickTitle(of: kind.noun, commits: commits, copyBranches: copyBranches)
             let tick = Checkbox(title, note: branch, isOn: losesBranch, font: Typography.row)
             tick.onChange = { [weak self] on in
                 self?.losesBranch = on

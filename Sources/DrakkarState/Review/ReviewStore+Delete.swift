@@ -19,6 +19,12 @@ struct RemovalSnapshot {
     /// Its branch may then go with `branch -D` where Settings say "when merged". Only the target is
     /// verified so.
     var squashedAtTip = false
+    /// Commits the target's `-D` loses.
+    ///
+    /// Those of its branch and of the branches of the agents' copies inside, which go with it, on no other
+    /// branch and not on origin; counted at once, as a copy's branch holds the target's commits it was made
+    /// from.
+    var lostWithBranch = 0
 
     var hasTeardown: Bool { teardown != nil }
 
@@ -39,12 +45,13 @@ struct RemovalSnapshot {
     }
 
     /// `choice` as this removal applies it: "when merged" becomes `-D` at a verified squashed tip,
-    /// since `git branch -d` refuses a squashed branch.
+    /// since `git branch -d` refuses a squashed branch; the user's `-D` of the target takes the branches
+    /// of the agents' copies inside with it, which nothing shows once their folders are gone.
     func effective(_ choice: RemovalChoice) -> RemovalChoice {
-        guard forcesVerifiedTip(choice) else { return choice }
-        var forced = choice
-        forced.deleteBranch = .force
-        return forced
+        var applied = choice
+        if choice.deleteBranch == .force { applied.copyBranches = .force }
+        if forcesVerifiedTip(choice) { applied.deleteBranch = .force }
+        return applied
     }
 
     /// True when `choice` deletes the target's branch with `-D` only because its tip was verified merged,
@@ -135,7 +142,7 @@ struct RemovalSnapshot {
             if !added.isEmpty {
                 return "New uncommitted files in \(member.name): " + added.sorted().joined(separator: ", ")
             }
-            let losesCommits = member.branch == nil || (isTarget(member) && effective(choice).deleteBranch == .force)
+            let losesCommits = member.branch == nil || forcesBranch(of: member, effective(choice))
             if losesCommits, member.uniqueCommits > 0,
                 member.head != previous?.head || member.uniqueCommits > previous?.uniqueCommits ?? 0
             {
@@ -149,6 +156,13 @@ struct RemovalSnapshot {
             }
         }
         return nil
+    }
+
+    /// True when `choice`, as applied, deletes the branch of `member` with `-D`.
+    private func forcesBranch(of member: RemovedWorktree, _ choice: RemovalChoice) -> Bool {
+        if isTarget(member) { return choice.deleteBranch == .force }
+        if case .agent = member.kind { return choice.copyBranches == .force }
+        return false
     }
 
     /// True when both reasons are the same holder: a process by its pid, since the name read from its
@@ -336,12 +350,20 @@ struct RemovalContext {
             )
         }
         let isWorkspace = target.kind == .workspace || target.kind == .legacyWorkspace
-        return RemovalSnapshot(
+        var snapshot = RemovalSnapshot(
             worktrees: inventory.entries,
             target: target.worktree.path,
             members: members,
             teardown: isWorkspace ? await Self.readTeardown(project: root, preferences: context.preferences) : nil
         )
+        if let branch = snapshot.targetMember?.branch {
+            let copyBranches = members.compactMap { member -> String? in
+                guard case .agent = member.kind else { return nil }
+                return member.branch
+            }
+            snapshot.lostWithBranch = try await services.git.uniqueCommits(branches: [branch] + copyBranches, in: root)
+        }
+        return snapshot
     }
 
     /// `busy` with each process outside Drakkar's tabs that carries one of ``agentTokens`` marked left
@@ -395,7 +417,7 @@ struct RemovalContext {
         var unique = 0
         var merged = false
         if let branch {
-            unique = try await git.uniqueCommits(branch: branch, in: root)
+            unique = try await git.uniqueCommits(branches: [branch], in: root)
             merged = try await git.commitCount("\(base)..\(branch)", in: root) == 0
         } else if let head {
             // A detached HEAD has no branch to keep its commits; those outside main go with the folder.

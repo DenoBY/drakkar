@@ -207,6 +207,42 @@ struct TrashEndToEndTests {
         #expect(project.workspaces.isEmpty)
     }
 
+    @Test(
+        "Delete that loses the branch takes the branches of the agents' copies inside at the purge; without it they stay"
+    )
+    func purgeCopyBranchesWithLostBranch() async throws {
+        let disk = try await DiskWorkspaces()
+        let repo = disk.repo()
+        let project = await disk.open(repo)
+        let review = disk.center.store(for: project)
+        for (name, losesBranch) in [("lost", true), ("kept", false)] {
+            let workspace = try await disk.newWorkspace(in: project, type: "feature", name: name)
+            try disk.write("\(name).txt", "w\n", in: workspace.path)
+            try await disk.commitAll(name, in: workspace.path)
+            let copy = workspace.path.appending(path: ".claude/worktrees/agent-\(name)", directoryHint: .isDirectory)
+            let copyBranch = "drakkar/agent-\(name)"
+            let folder = copy.path(percentEncoded: false)
+            try await disk.git("worktree", "add", "--quiet", "-b", copyBranch, folder, in: workspace.path)
+            try disk.write("copy.txt", "c\n", in: copy)
+            try await disk.commitAll("copy of \(name)", in: copy)
+            await project.refreshGit()
+
+            await review.beginDelete(workspace)
+            // The tick counts the copy's commit with the workspace's own.
+            #expect(try review.deleteDialog().lostWithBranch == 2)
+            review.closeDialog()
+            try await delete(workspace, in: project, disk: disk) {
+                guard losesBranch else { return }
+                $0.confirmedLosingWork = true
+                $0.deleteBranch = .force
+            }
+            #expect(!disk.exists(copy))
+            await disk.app.trash.purgeWaiting()
+            #expect((try await tip("feature/\(name)", in: repo, disk: disk) == nil) == losesBranch)
+            #expect((try await tip(copyBranch, in: repo, disk: disk) == nil) == losesBranch)
+        }
+    }
+
     @Test("A merged branch main no longer holds at the purge stays: -d refuses it")
     func purgeKeepsBranchMainDropped() async throws {
         let disk = try await DiskWorkspaces()

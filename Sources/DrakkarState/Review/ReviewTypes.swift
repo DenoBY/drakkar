@@ -677,8 +677,9 @@ package struct DeleteFacts {
         return lostAgentFiles.filter { own.contains(PathKey.normalized($0.worktree)) }
     }
 
-    /// Commits `Delete the branch too` would lose: the branch's commits on no other branch and not on origin.
-    package var lostWithBranch: Int { removed.uniqueCommits }
+    /// Commits `Delete the branch too` would lose: those of the branch and of the agents' copies inside,
+    /// whose branches go with it, on no other branch and not on origin.
+    package var lostWithBranch: Int { snapshot.lostWithBranch }
 
     /// What agents of this Drakkar left running in the worktrees of its own repository, which Delete
     /// stops first without asking.
@@ -750,6 +751,9 @@ package struct ProjectRemoval {
 
     /// The repository's folder name, such as `frontend`.
     package var repository: String { projectRoot.standardizedFileURL.lastPathComponent }
+
+    /// Commits the branch tick loses in this project: those of its branch and of the agents' copies inside.
+    package var lostWithBranch: Int { snapshot.lostWithBranch }
 
     /// What agents of this Drakkar left running in its worktrees, which Delete stops first without asking.
     package var stoppedFirst: [(pid: Int32, name: String)] { snapshot.leftBehind }

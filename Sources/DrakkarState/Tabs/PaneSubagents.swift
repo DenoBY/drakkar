@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarServices
 import Foundation
 
 /// What a pane's hooks told about the background work of its agent: which subagents and other tasks run,
@@ -20,7 +21,8 @@ import Foundation
 /// A shell that serves (listens on a TCP port, such as `npm run dev`) never ends on its own: it is not
 /// waited for once found. A server binds within seconds of its start, so a shell that has not within
 /// ``AppStore/serverBindWindow`` of its first check is not checked again. It serves once it listens through
-/// ``AppStore/serverSettle``: a test run's server listens for a moment and the run goes on.
+/// ``AppStore/serverSettle`` with its processes quiet: a server waits for requests, while a test run that
+/// listens on a port of its own for a while keeps working and ends.
 struct PaneSubagents: Equatable {
     /// Subagents that started (`SubagentStart`) or asked and have not stopped, by `agent_id`.
     private(set) var running: Set<String> = []
@@ -36,8 +38,11 @@ struct PaneSubagents: Equatable {
     private(set) var owners = BackgroundTaskOwners()
     /// When each shell was first checked for a server.
     private(set) var probeStarts: [String: ContinuousClock.Instant] = [:]
-    /// When each shell that listens on a port of its own was first found to, in checks with no break.
+    /// When each shell that listens on a port of its own was first found to with its processes quiet, in
+    /// checks with no break.
     private(set) var listeningSince: [String: ContinuousClock.Instant] = [:]
+    /// The processor time the processes of each shell had used at its last check.
+    private(set) var processorTimes: [String: ProcessorReading] = [:]
     /// The subagent whose question or permission prompt is up.
     private(set) var asking: String?
     /// The pane's status under that question: what it goes back to once the question is answered.
@@ -75,6 +80,7 @@ struct PaneSubagents: Equatable {
         servers.formIntersection(list.keys)
         probeStarts = probeStarts.filter { list[$0.key] != nil }
         listeningSince = listeningSince.filter { list[$0.key] != nil }
+        processorTimes = processorTimes.filter { list[$0.key] != nil }
         owners.take(event)
     }
 
@@ -112,18 +118,34 @@ struct PaneSubagents: Equatable {
         for id in ids where probeStarts[id] == nil { probeStarts[id] = now }
     }
 
-    /// Takes a check at `now` of the shells `probed`, of which `listening` listen on a port of their own.
+    /// Takes a check at `now` of the shells `probed`, whose processes do what `activity` says.
     ///
-    /// - Returns: The shells that have listened for `settle` since the check that first found them: they serve.
-    mutating func noteListening(
-        _ listening: Set<String>,
+    /// A shell whose processes used `busyShare` of a processor or more since its last check works: it listens
+    /// from this check on, as one that did not listen before.
+    ///
+    /// - Returns: The shells that have listened quietly for `settle` since the check that first found them so:
+    ///   they serve.
+    mutating func noteActivity(
+        _ activity: [String: ShellActivity],
         among probed: some Sequence<String>,
         at now: ContinuousClock.Instant,
-        settle: Duration
+        settle: Duration,
+        busyShare: Double
     ) -> Set<String> {
-        for id in probed where !listening.contains(id) { listeningSince[id] = nil }
-        for id in listening where listeningSince[id] == nil { listeningSince[id] = now }
-        return listening.filter { id in listeningSince[id].map { now - $0 >= settle } ?? false }
+        var serving: Set<String> = []
+        for id in probed {
+            let read = activity[id]
+            let last = processorTimes[id]
+            processorTimes[id] = read.map { ProcessorReading(at: now, used: $0.processorTime) }
+            guard let read, read.listens else {
+                listeningSince[id] = nil
+                continue
+            }
+            let busy = last.map { $0.share(until: ProcessorReading(at: now, used: read.processorTime)) >= busyShare }
+            if busy == true || listeningSince[id] == nil { listeningSince[id] = now }
+            if let since = listeningSince[id], now - since >= settle { serving.insert(id) }
+        }
+        return serving
     }
 
     /// Notes that the shells `ids` serve.
@@ -140,6 +162,7 @@ struct PaneSubagents: Equatable {
         fresh.servers = servers
         fresh.probeStarts = probeStarts
         fresh.listeningSince = listeningSince
+        fresh.processorTimes = processorTimes
         return fresh
     }
 
@@ -209,6 +232,20 @@ struct PaneSubagents: Equatable {
         case .done where hasWork || wakeExpected, .waiting: .waiting(agents: workingAgents.count, tasks: taskCounts)
         default: status
         }
+    }
+}
+
+/// The processor time a shell's processes had used at a check.
+struct ProcessorReading: Equatable {
+    var at: ContinuousClock.Instant
+    var used: Duration
+
+    /// The share of one processor the processes used from this reading to `later`; zero when time did not
+    /// pass or processes that used some are gone.
+    func share(until later: ProcessorReading) -> Double {
+        let elapsed = later.at - at
+        guard elapsed > .zero, later.used > used else { return 0 }
+        return (later.used - used) / elapsed
     }
 }
 

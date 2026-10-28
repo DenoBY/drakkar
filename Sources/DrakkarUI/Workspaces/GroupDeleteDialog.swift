@@ -87,9 +87,9 @@ final class GroupDeleteDialog {
         removals.filter { $0.removed.branch != nil && !$0.removed.mergedIntoBase }
     }
 
-    /// Commits the branch tick loses, every project's together.
+    /// Commits the branch tick loses, every project's together, with those of the agents' copies inside.
     private var lostWithBranches: Int {
-        unmerged.reduce(0) { $0 + $1.removed.uniqueCommits }
+        removals.reduce(0) { $0 + $1.lostWithBranch }
     }
 
     private var choice: RemovalChoice {
