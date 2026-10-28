@@ -318,6 +318,35 @@ struct WorkspaceReportsTests {
         #expect(creator.project.unseenEvent(of: creator.tab) == .done)
     }
 
+    @Test("A child the user interrupts reports so and wakes its creator; continued, it holds it again until its result")
+    func interruptedChild() async throws {
+        let creator = try await creator()
+        creator.store.agentWakeGrace = .milliseconds(50)
+        let child = try await child(of: creator)
+        creator.send(.stop)
+        let wait = await creator.waitForReports()
+        // Esc in the child's tab: the registry makes it idle, and no Stop follows.
+        let session = try #require(child.pane.sessionID)
+        creator.store.adoptRegistry([
+            LiveSession(pid: 4321, sessionID: session, status: .idle, statusUpdatedAt: Date().addingTimeInterval(1))
+        ])
+        #expect(
+            creator.sent(await wait.value)
+                == report(
+                    "Workspace \(child.name) is not finished: the user interrupted its agent, and you get another "
+                        + "report if they continue it."
+                )
+        )
+        let entry = try #require(creator.store.workspaceReports.values.first)
+        #expect(entry.report.outcome == .interrupted)
+
+        let next = await takeUp(creator)
+        creator.send(.userPromptSubmit, session: "child-form", source: "user", to: child.pane)
+        #expect(await eventually { creator.pane.statusWord == "waiting · 1 workspace" })
+        creator.send(.stop, session: "child-form", message: "Form built.", to: child.pane)
+        #expect(creator.sent(await next.value) == report("Workspace \(child.name) finished:\nForm built."))
+    }
+
     @Test("A creator stopped mid-turn is not held by a workspace continued later; its next Stop gets the report")
     func continuedChildWithoutWake() async throws {
         let creator = try await creator()

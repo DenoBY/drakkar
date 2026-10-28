@@ -55,18 +55,18 @@ package enum DrakkarMCPTools {
                 name: listWorkspaces,
                 description: "List this workspace, its parent, its child workspaces and their siblings: branch, task, "
                     + "whether the agent is working, commits ahead, uncommitted files, setup, whether it is merged and, "
-                    + "once its agent finished or paused for its background work, its last report (result). In a "
-                    + "project of several repositories each one's projects too, with the branch, commits ahead and "
-                    + "uncommitted files of each (projects).",
+                    + "once its agent finished, paused for its background work or was interrupted, its last report "
+                    + "(result). In a project of several repositories each one's projects too, with the branch, "
+                    + "commits ahead and uncommitted files of each (projects).",
                 inputSchema: emptySchema
             ),
             MCPTool(
                 name: workspaceStatus,
                 description: "Get the status of one workspace: whether its agent is working, idle or waiting for "
                     + "input, commits, changed files, setup errors, whether it is merged and, once its agent "
-                    + "finished or paused for its background work, its last report (result). In a project of "
-                    + "several repositories its projects too, with the branch, commits ahead and changed files of "
-                    + "each (projects).",
+                    + "finished, paused for its background work or was interrupted, its last report (result). In a "
+                    + "project of several repositories its projects too, with the branch, commits ahead and changed "
+                    + "files of each (projects).",
                 inputSchema: [
                     "type": "object",
                     "properties": [

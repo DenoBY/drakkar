@@ -29,6 +29,9 @@ struct BusyChild {
     let since: Date
     /// The end of its claude's last turn that was reported while its background work went on.
     var reported: Date?
+    /// True once its claude worked in it, past its start: going idle without a turn then means the user
+    /// interrupted it.
+    var worked = false
 
     /// The end of a turn in `agents` not reported yet: the latest, `nil` when there is none.
     func newTurnEnd(of agents: [PaneModel]) -> TurnEnd? {
@@ -65,6 +68,7 @@ extension AppStore {
             present.insert(child.key)
             if child.isBusy {
                 var busy = busyChildren[child.key] ?? BusyChild(since: Date())
+                if child.agents.contains(where: { !$0.isStarting && $0.ownDisplayStatus.isBusy }) { busy.worked = true }
                 if let workspace = child.workspace, let report = interimReport(of: child, busy: &busy) {
                     workspaceReports[child.key] = WorkspaceReportEntry(
                         report: report,
@@ -123,7 +127,7 @@ extension AppStore {
     }
 
     /// The report of `child`, whose work `busy` just ended; `nil` when its claude went idle without ending a
-    /// turn, such as a restored one or one the user interrupted.
+    /// turn or working, such as a restored one.
     private func report(of child: WorkspaceHolds.ChildState, busy: BusyChild) -> WorkspaceReport? {
         if child.setupFailed, let path = child.workspace?.path,
             case .failed(let failure) = child.project.setupStatus(at: path)
@@ -141,6 +145,10 @@ extension AppStore {
         // The end of this work only, not reported yet: a claude that quit without a Stop has an older one.
         let end = busy.newTurnEnd(of: child.agents)
         let failed = child.failed || child.agents.contains { $0.ownDisplayStatus.isFailure }
+        // Esc: idle mid-work with no turn's end. Continued, it holds its agent again and reports anew.
+        if end == nil, !failed, busy.worked, child.agents.allSatisfy({ $0.ownDisplayStatus == .idle }) {
+            return WorkspaceReport(workspace: child.name, outcome: .interrupted, text: nil)
+        }
         // A paused child promised another report: its work ended without a turn, such as when its shell serves.
         guard end != nil || failed || busy.reported != nil else { return nil }
         let text = [end?.message, end?.failure.map { "Error: \($0)" }].compactMap(\.self).joined(separator: "\n\n")
