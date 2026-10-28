@@ -175,9 +175,12 @@ package final class AppStore {
     /// How long after its first check a background shell may still turn out a server: servers bind within
     /// seconds, and a long check or a watcher is not checked for ever.
     @ObservationIgnored var serverBindWindow = Duration.seconds(60)
-    /// How long a background shell listens on a port of its own before it counts as a server: a check that runs
-    /// tests listens for a moment, such as for a test of servers, and still ends.
+    /// How long a background shell listens on a port of its own, its processes quiet, before it counts as a
+    /// server: a check that runs tests listens for a moment, such as for a test of servers, and still ends.
     @ObservationIgnored package var serverSettle = Duration.seconds(10)
+    /// The share of one processor the processes of a listening background shell may use and still count as
+    /// waiting for requests: a test run that serves on a port of its own works, a server idles.
+    @ObservationIgnored package var serverBusyShare = 0.5
     /// How often the processes that keep agents' copies and external worktrees busy are checked for
     /// having exited (``ProjectStore/refreshBusy(workRead:)``).
     @ObservationIgnored var busyProcessCheckInterval = Duration.seconds(5)

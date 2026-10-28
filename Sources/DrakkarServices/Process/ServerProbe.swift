@@ -1,21 +1,35 @@
 import Darwin
 import Foundation
 
-/// Tells which background commands of an agent run servers: a server never ends on its own, so the agent
-/// does not wait for it.
+/// What the processes of a background command do at one moment.
+package struct ShellActivity: Sendable, Hashable {
+    /// True when its process, or a process it started, listens on a TCP port of its own, outside the system's
+    /// range for temporary ports.
+    package var listens: Bool
+    /// The processor time its processes have used, with that of the processes they waited for.
+    package var processorTime: Duration
+
+    package init(listens: Bool, processorTime: Duration = .zero) {
+        self.listens = listens
+        self.processorTime = processorTime
+    }
+}
+
+/// Tells what the background commands of an agent do, so the agent does not wait for a server: one never
+/// ends on its own.
 package protocol ServerProbe: Sendable {
-    /// Finds the commands of `commands` that run a server under process `pid`.
+    /// Reads what the commands of `commands` do under process `pid`.
     ///
     /// - Parameters:
     ///   - commands: Shell commands the agent runs in the background, by task id.
     ///   - pid: The agent's process, which started them.
-    /// - Returns: The ids of the commands whose process, or a process it started, listens on a TCP port of
-    ///   its own, outside the system's range for temporary ports.
-    func servers(among commands: [String: String], under pid: Int32) async -> Set<String>
+    /// - Returns: What the processes of each command do, by task id; a command with no process under `pid`
+    ///   is left out.
+    func activity(of commands: [String: String], under pid: Int32) async -> [String: ShellActivity]
 }
 
-/// ``ServerProbe`` from the kernel (`proc_listchildpids`, `KERN_PROCARGS2`, `proc_pidfdinfo`): nothing
-/// is launched, no file read.
+/// ``ServerProbe`` from the kernel (`proc_listchildpids`, `KERN_PROCARGS2`, `proc_pidfdinfo`,
+/// `proc_pid_rusage`): nothing is launched, no file read.
 ///
 /// A command runs in a topmost process under the agent's whose arguments hold its words in order. The
 /// agent starts it in a shell whose `-c` script quotes it (Claude Code runs
@@ -35,11 +49,11 @@ package struct SystemServerProbe: ServerProbe {
     }
 
     @concurrent
-    package func servers(among commands: [String: String], under pid: Int32) async -> Set<String> {
-        guard pid > 0, !commands.isEmpty else { return [] }
+    package func activity(of commands: [String: String], under pid: Int32) async -> [String: ShellActivity] {
+        guard pid > 0, !commands.isEmpty else { return [:] }
         var tree = ProcessTree(commandLines: commandLines, temporaryPorts: Self.temporaryPorts())
         var claimed: Set<Int32> = []
-        var found: Set<String> = []
+        var found: [String: ShellActivity] = [:]
         let wanted = commands.map { (id: $0.key, words: Self.words($0.value)) }.filter { !$0.words.isEmpty }
         // Longest first; by id among equals, so two tasks of one command take its processes the same way
         // every time.
@@ -48,7 +62,10 @@ package struct SystemServerProbe: ServerProbe {
             guard let runner = runners.min(by: { tree.arguments(of: $0).count < tree.arguments(of: $1).count })
             else { continue }
             claimed.insert(runner)
-            if tree.listens(under: runner) { found.insert(id) }
+            found[id] = ShellActivity(
+                listens: tree.listens(under: runner),
+                processorTime: tree.processorTime(under: runner)
+            )
         }
         return found
     }
@@ -120,6 +137,20 @@ private struct ProcessTree {
         return false
     }
 
+    /// The processor time `root` and the processes under it have used, with that of the processes they
+    /// waited for: it only grows while they run.
+    mutating func processorTime(under root: Int32) -> Duration {
+        var queue = [root]
+        var seen: Set<Int32> = [root]
+        var total = Duration.zero
+        while !queue.isEmpty {
+            let pid = queue.removeFirst()
+            total += Self.processorTime(of: pid)
+            for child in children(of: pid) where seen.insert(child).inserted { queue.append(child) }
+        }
+        return total
+    }
+
     private mutating func children(of pid: Int32) -> [Int32] {
         if let known = children[pid] { return known }
         let read = Self.readChildren(of: pid)
@@ -155,6 +186,27 @@ private struct ProcessTree {
             capacity *= 2
         }
     }
+
+    /// The processor time of `pid` and of the children it waited for; zero when it cannot be read.
+    private static func processorTime(of pid: Int32) -> Duration {
+        var usage = rusage_info_v2()
+        let read = withUnsafeMutablePointer(to: &usage) { pointer in
+            pointer.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) {
+                proc_pid_rusage(pid, RUSAGE_INFO_V2, $0)
+            }
+        }
+        guard read == 0 else { return .zero }
+        let ticks = usage.ri_user_time + usage.ri_system_time + usage.ri_child_user_time + usage.ri_child_system_time
+        let nanoseconds = ticks.multipliedFullWidth(by: UInt64(timebase.numer)).low / UInt64(timebase.denom)
+        return .nanoseconds(Int64(clamping: nanoseconds))
+    }
+
+    /// The units of the times `proc_pid_rusage` gives: Mach absolute time, not nanoseconds on Apple silicon.
+    private static let timebase: mach_timebase_info_data_t = {
+        var info = mach_timebase_info_data_t()
+        mach_timebase_info(&info)
+        return info.denom == 0 ? mach_timebase_info_data_t(numer: 1, denom: 1) : info
+    }()
 
     /// The local ports of the TCP sockets of `pid` in the LISTEN state.
     private static func listeningPorts(of pid: Int32) -> [Int] {

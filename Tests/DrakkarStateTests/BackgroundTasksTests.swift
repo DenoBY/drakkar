@@ -226,6 +226,28 @@ struct BackgroundTasksTests {
         #expect(await eventually { agent.posted == ["Finished"] })
     }
 
+    @Test("A shell that listens on a port of its own while it works, as a check whose tests serve, is waited for")
+    func busyListenerIsNoServer() async throws {
+        let agent = try await agent()
+        agent.harness.store.serverSettle = .milliseconds(300)
+        let probe = agent.harness.serverProbe
+        probe.serving.withLock { $0 = ["Scripts/check.sh"] }
+        probe.working.withLock { $0 = ["Scripts/check.sh"] }
+        agent.pane.processID = 4242
+        try agent.post(Payload.prompt())
+        try agent.post(Payload.stop("[\(Payload.shell("b1", "Scripts/check.sh"))]"))
+        #expect(await eventually { probe.asked.withLock { $0.count } >= 3 })
+        try await Task.sleep(for: .milliseconds(600))
+        #expect(agent.pane.statusWord == "waiting · 1 shell")
+        #expect(agent.pane.subagents.servers.isEmpty)
+        #expect(agent.posted.isEmpty)
+
+        // It idles, listening: a server after all.
+        probe.working.withLock { $0 = [] }
+        #expect(await eventually { agent.pane.status == .done })
+        #expect(await eventually { agent.posted == ["Finished"] })
+    }
+
     @Test("A server with a shell that is not one: waiting · 1 shell until Claude Code wakes the agent with its result")
     func serverAndShell() async throws {
         let agent = try await agent()
