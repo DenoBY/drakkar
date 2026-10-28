@@ -220,7 +220,8 @@ struct AgentFileCopiesTests {
             plan: [.remove(path, force: .none)],
             in: repo.url,
             preferences: ProjectPreferences(root: repo.url),
-            trash: TrashRequest(root: repo.sibling("root"), batch: UUID())
+            trash: TrashRequest(root: repo.sibling("root"), batch: UUID()),
+            projects: nil
         )
         #expect(result.completed)
         let record = try #require(result.trashed.first)
@@ -238,7 +239,8 @@ struct AgentFileCopiesTests {
             plan: [.remove(first, force: .none)],
             in: repo.url,
             preferences: ProjectPreferences(root: repo.url),
-            trash: nil
+            trash: nil,
+            projects: nil
         )
         #expect(plain.completed)
         #expect(!FileManager.default.fileExists(atPath: first.path(percentEncoded: false)))

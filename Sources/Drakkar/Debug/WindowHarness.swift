@@ -1452,9 +1452,19 @@ private actor DemoWorktrees: WorktreeManager {
         return "ws-\(number)"
     }
 
-    func setup(_ workspace: URL, in project: URL, preferences: ProjectPreferences) async -> SetupOutcome? { nil }
+    func setup(
+        _ workspace: URL,
+        in project: URL,
+        preferences: ProjectPreferences,
+        projects: [String]?
+    ) async -> SetupOutcome? { nil }
 
-    func fullSetup(_ workspace: URL, in project: URL, preferences: ProjectPreferences) async -> SetupOutcome? {
+    func fullSetup(
+        _ workspace: URL,
+        in project: URL,
+        preferences: ProjectPreferences,
+        projects: [String]?
+    ) async -> SetupOutcome? {
         if fullSetupHangs {
             try? await Task.sleep(for: .seconds(3600))
             return .cancelled()
@@ -1475,7 +1485,8 @@ private actor DemoWorktrees: WorktreeManager {
     func addGroupProject(
         _ project: GroupProjectOptions,
         to group: WorkspaceGroup,
-        ports: PortBlock?
+        place: Int,
+        projects: [String]
     ) async throws -> CreatedWorkspace {
         let path = group.folder.appending(path: project.project.lastPathComponent, directoryHint: .isDirectory)
         try? FileManager.default.createDirectory(at: path, withIntermediateDirectories: true)
@@ -1532,7 +1543,8 @@ private actor DemoWorktrees: WorktreeManager {
         plan steps: [RemovalStep],
         in project: URL,
         preferences: ProjectPreferences,
-        trash: TrashRequest?
+        trash: TrashRequest?,
+        projects: [String]?
     ) async -> RemovalResult {
         RemovalResult()
     }

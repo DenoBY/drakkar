@@ -66,6 +66,12 @@ package struct DrakkarWorktreeMarker: Sendable, Hashable, Codable {
     package var portBase: Int?
     /// How many ports the block holds.
     package var portCount: Int?
+    /// The first port of the block of the workspace of several repositories this worktree is a project of:
+    /// each project of the folder has its ten there, in the folder's order, and ``ports`` is this one's.
+    /// Markers written before the field have none: every project of such a workspace shares ``ports``.
+    package var groupPortBase: Int?
+    /// How many ports the block of the workspace of several repositories holds.
+    package var groupPortCount: Int?
 
     /// The marker format this version of Drakkar writes.
     package static let currentVersion = 1
@@ -90,7 +96,8 @@ package struct DrakkarWorktreeMarker: Sendable, Hashable, Codable {
         sessionID: String? = nil,
         paneID: String? = nil,
         instance: String? = nil,
-        ports: PortBlock? = nil
+        ports: PortBlock? = nil,
+        groupPorts: PortBlock? = nil
     ) {
         self.version = version
         self.id = id
@@ -111,6 +118,8 @@ package struct DrakkarWorktreeMarker: Sendable, Hashable, Codable {
         self.instance = instance
         portBase = ports?.base
         portCount = ports?.count
+        groupPortBase = groupPorts?.base
+        groupPortCount = groupPorts?.count
     }
 
     package init(from decoder: any Decoder) throws {
@@ -134,6 +143,8 @@ package struct DrakkarWorktreeMarker: Sendable, Hashable, Codable {
         instance = try container.decodeIfPresent(String.self, forKey: .instance)
         portBase = try container.decodeIfPresent(Int.self, forKey: .portBase)
         portCount = try container.decodeIfPresent(Int.self, forKey: .portCount)
+        groupPortBase = try container.decodeIfPresent(Int.self, forKey: .groupPortBase)
+        groupPortCount = try container.decodeIfPresent(Int.self, forKey: .groupPortCount)
     }
 
     /// The workspace's block of ports, `nil` until one is given.
@@ -145,6 +156,21 @@ package struct DrakkarWorktreeMarker: Sendable, Hashable, Codable {
         set {
             portBase = newValue?.base
             portCount = newValue?.count
+        }
+    }
+
+    /// The block of the workspace of several repositories this worktree is a project of: the block its
+    /// marker keeps, or the one ``ports`` every project shares in a workspace made before the field; `nil`
+    /// for any other worktree and until ports are given.
+    package var groupPorts: PortBlock? {
+        get {
+            guard groupID != nil, createdBy != .subagent else { return nil }
+            guard let groupPortBase, let groupPortCount, groupPortCount > 0 else { return ports }
+            return PortBlock(base: groupPortBase, count: groupPortCount)
+        }
+        set {
+            groupPortBase = newValue?.base
+            groupPortCount = newValue?.count
         }
     }
 

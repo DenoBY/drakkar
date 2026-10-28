@@ -228,6 +228,42 @@ struct GroupWorkspaceTests {
     }
 
     @Test(
+        "A project's setup gets the record's projects and its own ten of the workspace's block: at creation, Add and Run again"
+    )
+    func setupKnowsProjectsAndPorts() async throws {
+        let (disk, root) = try await plainRoot()
+        let prints =
+            #"printf '%s|%s|%s|%s' "$DRAKKAR_PROJECTS" "$PORT" "$DRAKKAR_GROUP_PORT_BASE" "$DRAKKAR_PORT_COUNT" > env.txt"#
+        for member in root.members { member.updatePreferences { $0.setupCommand = prints } }
+        await root.newWorkspace(request(disk, ["web", "api"], in: "ivroshe"))
+        #expect(root.workspaceError == nil)
+        let model = try groupModel(in: root)
+        let block = try #require(model.ports)
+        #expect(block.count == 30)
+        var group = try #require(disk.app.workspaceGroups.first)
+        let env = { (project: String) throws -> String? in
+            let worktree = try #require(group.member(of: disk.repo("ivroshe/\(project)"))).worktree
+            return try? String(contentsOf: worktree.appending(path: "env.txt"), encoding: .utf8)
+        }
+        // The folder's order is api, docs, web: docs keeps its ten for a later Add.
+        #expect(try env("api") == "api\nweb|\(block.base)|\(block.base)|10")
+        #expect(try env("web") == "api\nweb|\(block.base + 20)|\(block.base)|10")
+
+        guard case .success = await root.addProject(disk.repo("ivroshe/docs"), to: model) else {
+            Issue.record("expected docs to be added")
+            return
+        }
+        group = try #require(disk.app.workspaceGroups.first)
+        #expect(try env("docs") == "api\ndocs\nweb|\(block.base + 10)|\(block.base)|10")
+
+        let api = try #require(root.members.first { $0.project.name == "api" })
+        await api.refreshGit()
+        let worktree = try #require(group.member(of: disk.repo("ivroshe/api"))).worktree
+        _ = await api.runSetup(in: worktree, agent: .shell, agentRuns: false)
+        #expect(try env("api") == "api\ndocs\nweb|\(block.base)|\(block.base)|10")
+    }
+
+    @Test(
         "An edit in a project's worktree of a workspace reaches that project's store from the folder's stream",
         arguments: [false, true]
     )

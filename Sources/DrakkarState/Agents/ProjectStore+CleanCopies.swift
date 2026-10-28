@@ -470,7 +470,8 @@ extension ProjectStore {
                 mergedInto: changesOnly ? parentBranch : nil,
                 // `-d` asks the parent's branch, as the snapshot did: a workspace's HEAD, not main's.
                 branchCheckFolder: parentPath
-            )
+            ),
+            projects: nil
         )
         app.trash.keep(result.trashed, batch: batch)
         guard result.stopped else { return .removed }

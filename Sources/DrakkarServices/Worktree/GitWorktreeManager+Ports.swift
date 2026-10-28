@@ -34,14 +34,15 @@ extension GitWorktreeManager {
         }
     }
 
-    /// Returns a block of ports no workspace holds and none of whose ports is in use.
+    /// Returns a run of `count` blocks of ports in a row, as one block, that no workspace holds and none of
+    /// whose ports is in use.
     ///
     /// Taken blocks come from the markers of every worktree of `projects`, of the repositories with
     /// workspaces under the workspace root and of every repository the ledger remembers from this run.
     /// Call it inside the add gate.
     ///
     /// - Returns: The block, `nil` when none is left: the workspace is then made without ports.
-    func allocatePorts(for projects: [URL], layout: WorktreeLayout) async -> PortBlock? {
+    func allocatePorts(for projects: [URL], layout: WorktreeLayout, count: Int = 1) async -> PortBlock? {
         var commonDirs = Set<URL>()
         for project in projects {
             do {
@@ -55,7 +56,7 @@ extension GitWorktreeManager {
         }
         let known = await ports.remember(commonDirs)
         do {
-            return try await ports.allocate(taken: PortMarkers.blocks(commonDirs: known))
+            return try await ports.allocate(count, taken: PortMarkers.blocks(commonDirs: known))
         } catch {
             Self.portsLog.error("No free block of ports is left")
             return nil

@@ -25,6 +25,21 @@ extension ProjectStore {
         }
     }
 
+    /// `$DRAKKAR_PROJECTS` of the workspace of several repositories whose folder, or one of whose projects'
+    /// worktrees, is at `path`: its projects as its record names them now, in the folder's order; `nil` for
+    /// any other place.
+    func groupProjectNames(at path: URL) -> [String]? {
+        let root = owner ?? self
+        let key = PathKey.normalized(path)
+        guard
+            let group = root.workspaceGroups.first(where: { group in
+                PathKey.normalized(group.folder) == key
+                    || group.members.contains { PathKey.normalized($0.worktree) == key }
+            })
+        else { return nil }
+        return group.projectNames(in: root.repository.projects.map(\.path))
+    }
+
     /// The workspace of several repositories one of whose projects' worktrees is at `path`, as its row
     /// model; `nil` when no workspace has a project there.
     func groupWorkspace(withMemberAt path: URL) -> WorkspaceModel? {
@@ -132,7 +147,7 @@ extension ProjectStore {
         }
     }
 
-    /// The block of ports the projects' markers keep, `nil` until a member store read one.
+    /// The workspace's block of ports as the projects' markers keep it, `nil` until a member store read one.
     private func memberPorts(of group: WorkspaceGroup) -> PortBlock? {
         for member in members {
             for model in member.workspaces where model.groupID == group.id {
@@ -458,7 +473,7 @@ extension ProjectStore {
 
     /// Adds a project of this folder of several repositories to one of its workspaces, without asking: a
     /// worktree at `<folder>/<project>` on the workspace's branch, made from the project's main branch,
-    /// with the workspace's ports, then the project's copy and setup.
+    /// with its ten ports of the workspace's block, then the project's copy and setup.
     ///
     /// A notice says where the worktree came from, or what its setup did wrong.
     ///
@@ -497,7 +512,13 @@ extension ProjectStore {
         }
         let created: CreatedWorkspace
         do {
-            created = try await services.worktrees.addGroupProject(options, to: group, ports: workspace.ports)
+            let folderProjects = repository.projects.map(\.path)
+            created = try await services.worktrees.addGroupProject(
+                options,
+                to: group,
+                place: folderProjects.firstIndex { PathKey.normalized($0) == key } ?? folderProjects.count,
+                projects: WorkspaceGroup.projectNames(of: group.members.map(\.project) + [project.path], in: folderProjects)
+            )
         } catch WorktreeError.branchTaken(let branch) {
             return .failure(.branchName(.takenIn(branch: branch, repository: project.name)))
         } catch {

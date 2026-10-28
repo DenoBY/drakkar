@@ -334,7 +334,8 @@ extension ReviewStore {
                 plan: steps,
                 in: removal.projectRoot,
                 preferences: preferences,
-                trash: trash
+                trash: trash,
+                projects: group.projectNames(in: project.repository.projects.map(\.path))
             )
         }
         if removal.snapshot.members.contains(where: { store.runsCommand(at: $0.path) }) {

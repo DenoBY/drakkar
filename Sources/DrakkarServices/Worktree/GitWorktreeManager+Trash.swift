@@ -10,6 +10,16 @@ struct PlannedRemoval {
     let confirmed: Set<String>
 }
 
+/// What every step of a removal runs with.
+struct RemovalContext {
+    /// Root of the main checkout.
+    let project: URL
+    /// The project's teardown command and approvals.
+    let preferences: ProjectPreferences
+    /// `$DRAKKAR_PROJECTS` of the teardown, `nil` outside a workspace of several repositories.
+    let projects: [String]?
+}
+
 /// What a removal knows to move worktrees into the trash instead of erasing them.
 struct TrashSession {
     let request: TrashRequest

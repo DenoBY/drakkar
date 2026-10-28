@@ -418,9 +418,19 @@ final class ReviewWorktrees: WorktreeManager, Sendable {
         "ws-9"
     }
 
-    func setup(_ workspace: URL, in project: URL, preferences: ProjectPreferences) async -> SetupOutcome? { nil }
+    func setup(
+        _ workspace: URL,
+        in project: URL,
+        preferences: ProjectPreferences,
+        projects: [String]?
+    ) async -> SetupOutcome? { nil }
 
-    func fullSetup(_ workspace: URL, in project: URL, preferences: ProjectPreferences) async -> SetupOutcome? { nil }
+    func fullSetup(
+        _ workspace: URL,
+        in project: URL,
+        preferences: ProjectPreferences,
+        projects: [String]?
+    ) async -> SetupOutcome? { nil }
 
     func renameMarkerBranch(_ old: String, to branch: String, of worktree: URL) async throws {}
 
@@ -459,7 +469,8 @@ final class ReviewWorktrees: WorktreeManager, Sendable {
         plan steps: [RemovalStep],
         in project: URL,
         preferences: ProjectPreferences,
-        trash: TrashRequest?
+        trash: TrashRequest?,
+        projects: [String]?
     ) async -> RemovalResult {
         var branch = BranchChoice.keep
         for case .deleteBranch(_, let force) in steps {

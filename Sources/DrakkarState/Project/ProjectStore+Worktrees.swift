@@ -857,8 +857,9 @@ extension ProjectStore {
     /// The variables a pane in `tab` gets on top of the inherited ones.
     ///
     /// In a workspace, its name, its `ws-N` number and its block of ports, which keep databases and
-    /// servers of workspaces apart. In a workspace and the main checkout, also where the `worktree-create`
-    /// hook puts its subagents' copies; in an agent's copy, only that, as its workspace has it.
+    /// servers of workspaces apart; in the folder of a workspace of several repositories, also its folder,
+    /// its projects and where its block starts. In a workspace and the main checkout, also where the
+    /// `worktree-create` hook puts its subagents' copies; in an agent's copy, only that, as its workspace has it.
     func workspaceEnvironment(of tab: TabModel) -> [String: String] {
         guard let owner = copyOwner(of: tab.workspacePath) else { return environment(at: tab.workspacePath) }
         return environment(at: owner).filter { $0.key == WorkspaceEnvironment.agentWorktrees }
@@ -879,10 +880,14 @@ extension ProjectStore {
         } else if let workspace = workspaces.first(where: { $0.path == folder }) {
             guard workspace.isWorkspace else { return [:] }
             own = WorkspaceEnvironment.variables(for: workspace.path)
+            own.merge(WorkspaceEnvironment.variables(ports: workspace.ports)) { _, port in port }
             if let group = workspaceGroup(of: workspace) {
                 own[WorkspaceEnvironment.group] = WorkspaceEnvironment.path(of: group.folder)
+                own.merge(WorkspaceEnvironment.variables(groupPorts: workspace.ports)) { _, port in port }
+                own.merge(WorkspaceEnvironment.variables(projects: groupProjectNames(at: group.folder))) { _, names in
+                    names
+                }
             }
-            own.merge(WorkspaceEnvironment.variables(ports: workspace.ports)) { _, port in port }
             agentsName = own[WorkspaceEnvironment.workspace]
         } else {
             return [:]

@@ -10,7 +10,8 @@ package struct TrashedWorktree: Sendable, Hashable, Codable {
     /// The project's teardown as Delete readied it: the purge runs it in the trashed folder first.
     package struct Teardown: Sendable, Hashable, Codable {
         package var command: String
-        /// The variables it runs with, as the workspace had them: its name, key, index and ports.
+        /// The variables it runs with, as the workspace had them: its name, key, index, ports and, in a workspace
+        /// of several repositories, its projects.
         package var environment: [String: String]
         /// SHA-256 of the `.drakkar/` files the repository's approved command may run with, by path;
         /// `nil` for a command the user typed in Drakkar.

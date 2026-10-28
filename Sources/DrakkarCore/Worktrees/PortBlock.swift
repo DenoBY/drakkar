@@ -27,6 +27,12 @@ package struct PortBlock: Sendable, Hashable, Codable {
         base <= other.last && other.base <= last
     }
 
+    /// Returns the `index`th block of `size` ports inside this one, such as one project's ten of the block of a
+    /// workspace of several repositories.
+    package func part(_ index: Int, size: Int) -> PortBlock {
+        PortBlock(base: base + index * size, count: size)
+    }
+
     /// The block as the sidebar shows it, such as `41010–41019`.
     package var label: String {
         "\(base)–\(last)"
@@ -66,20 +72,25 @@ package struct PortBlockAllocator: Sendable, Hashable {
         }
     }
 
-    /// Returns the first block that overlaps none of `taken` and that `isFree` accepts.
+    /// Returns the first run of `count` aligned blocks in a row that overlaps none of `taken` and that
+    /// `isFree` accepts, as one block.
     ///
     /// - Parameters:
+    ///   - count: How many blocks in a row, such as one per project of a folder of several repositories.
     ///   - taken: Blocks workspaces already hold, used or not right now.
-    ///   - isFree: Whether every port of a candidate block can be bound now; asked lowest block first,
-    ///     only for blocks not taken.
-    /// - Returns: The block.
-    /// - Throws: `PortAllocationError.exhausted` when no block is left.
+    ///   - isFree: Whether every port of a candidate run can be bound now; asked lowest first, only for runs
+    ///     not taken.
+    /// - Returns: The run, `count` times ``blockSize`` ports from an aligned start.
+    /// - Throws: `PortAllocationError.exhausted` when no such run is left.
     package func allocate(
+        _ count: Int = 1,
         taken: [PortBlock],
         isFree: (PortBlock) -> Bool
     ) throws(PortAllocationError) -> PortBlock {
-        for block in blocks where !taken.contains(where: block.overlaps) && isFree(block) {
-            return block
+        let size = max(1, count) * blockSize
+        for start in blocks.map(\.base) where start + size - 1 <= range.upperBound {
+            let run = PortBlock(base: start, count: size)
+            if !taken.contains(where: run.overlaps) && isFree(run) { return run }
         }
         throw .exhausted
     }

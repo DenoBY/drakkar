@@ -50,7 +50,8 @@ struct WorktreeTrashTests {
                 plan: steps,
                 in: repo.url,
                 preferences: preferences,
-                trash: TrashRequest(root: root, batch: batch)
+                trash: TrashRequest(root: root, batch: batch),
+                projects: nil
             )
         }
 

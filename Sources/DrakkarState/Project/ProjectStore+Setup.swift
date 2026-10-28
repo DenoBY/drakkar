@@ -342,7 +342,12 @@ extension ProjectStore {
         let started = Date()
         let clock = ContinuousClock()
         let start = clock.now
-        let outcome = await services.worktrees.setup(path, in: project.root, preferences: preferences)
+        let outcome = await services.worktrees.setup(
+            path,
+            in: project.root,
+            preferences: preferences,
+            projects: groupProjectNames(at: path)
+        )
         let duration = clock.now - start
         // Re-check after await: the workspace may have been deleted meanwhile, its state with it
         // (``forgetWorkspaceState(at:)``), and another made at its path.
@@ -431,14 +436,17 @@ extension ProjectStore {
         let added = busy.subtracting(removingWorktrees)
         removingWorktrees.formUnion(added)
         var trash = trash
+        var projects: [String]?
         for case .teardown(let worktree) in steps {
             trash?.workspaceName = workspace(at: worktree).map(toolName(of:))
+            projects = groupProjectNames(at: worktree)
         }
         let result = await services.worktrees.remove(
             plan: steps,
             in: project.root,
             preferences: preferences,
-            trash: trash
+            trash: trash,
+            projects: projects
         )
         removingWorktrees.subtract(added)
         let removed = Set(

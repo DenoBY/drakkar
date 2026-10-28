@@ -104,11 +104,13 @@ package struct CreatedGroup: Sendable, Hashable {
     package var branch: String
     /// The workspace's folder, where its agent runs.
     package var folder: URL
-    /// The one block of ports every project shares, as their markers keep it; `nil` when none was free.
+    /// The workspace's block of ports, ten for each project of the folder, as the projects' markers keep it;
+    /// `nil` when none was free.
     package var ports: PortBlock?
     /// The workspace's folder, with the root's files that failed to come along; it runs no setup.
     package var root: CreatedWorkspace
-    /// Every chosen project but the root's own, with what its copy and setup did, in the order added.
+    /// Every chosen project but the root's own, with its ten ports and what its copy and setup did, in the
+    /// order added.
     package var members: [CreatedWorkspace]
 
     package init(

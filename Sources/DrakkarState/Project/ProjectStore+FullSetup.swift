@@ -165,7 +165,12 @@ extension ProjectStore {
         let started = Date()
         let clock = ContinuousClock()
         let start = clock.now
-        let outcome = await services.worktrees.fullSetup(path, in: project.root, preferences: preferences)
+        let outcome = await services.worktrees.fullSetup(
+            path,
+            in: project.root,
+            preferences: preferences,
+            projects: groupProjectNames(at: path)
+        )
         let duration = clock.now - start
         // Re-check after await: the workspace may have been deleted meanwhile, its state with it
         // (``forgetWorkspaceState(at:)``), and another made at its path.
