@@ -630,7 +630,12 @@ package final class DiffView: NSView {
             case .line(let line):
                 rowIndexByID[line.id] = index
                 maxNumber = max(maxNumber, line.oldNumber ?? 0, line.newNumber ?? 0)
-                maxColumns = max(maxColumns, DiffColumns.columns(of: line.text))
+                var columns = DiffColumns.columns(of: line.text)
+                // The note after the line scrolls with the code, so it counts towards the longest line.
+                if line.endsWithoutLineBreak {
+                    columns += Int((content.lineBreakNoteWidth / metrics.advance).rounded(.up))
+                }
+                maxColumns = max(maxColumns, columns)
                 if let number = line.newNumber {
                     lastNew = number
                     anchors.append((number, line.text))

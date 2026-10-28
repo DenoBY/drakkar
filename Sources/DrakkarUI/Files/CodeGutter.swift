@@ -124,14 +124,18 @@ final class CodeGutter: NSRulerView {
             lastBottom = y + (extra?.typographicBounds.minY ?? FilesMetrics.codeLineHeight)
             return true
         }
-        // The empty line after a final newline has no layout fragment of its own.
+        // The empty line after a final newline has no layout fragment of its own; a final line break
+        // added since the base makes it an added line.
         if lastLine >= 0, lastLine + 1 == lines.lineCount - 1, lastLine + 1 < lines.lineCount {
             draw(
                 line: lastLine + 1,
                 y: lastBottom,
                 isCaretLine: lastLine + 1 == caretLine,
-                change: nil
+                change: changed[lastLine + 2]
             )
+        } else if lastLine >= 0, lastLine == lines.lineCount - 1, changed[lines.lineCount + 1] == .removed {
+            // Lines removed below the last one, such as a dropped final line break: the mark sits under it.
+            drawRemovedTick(y: lastBottom)
         }
         // The divider goes over the caret line's band too: it marks where the text starts on every line.
         Theme.Color.borderDivider.nsColor.setFill()
@@ -167,12 +171,18 @@ final class CodeGutter: NSRulerView {
             (change == .added ? Theme.Color.statusDone : Theme.Color.statusWorking).nsColor.setFill()
             NSRect(x: barX, y: y, width: FilesMetrics.changeBarWidth, height: height).fill()
         case .removed:
-            Theme.Color.statusError.nsColor.setFill()
-            let tick = FilesMetrics.removedTick
-            // As wide as before, ending at the bar's right edge so it stays inside the gutter.
-            let width = FilesMetrics.changeBarWidth * 2
-            NSRect(x: barX + FilesMetrics.changeBarWidth - width, y: y - tick / 2, width: width, height: tick).fill()
+            drawRemovedTick(y: y)
         }
+    }
+
+    /// The red tick of removed lines on the line boundary at `y`.
+    private func drawRemovedTick(y: CGFloat) {
+        Theme.Color.statusError.nsColor.setFill()
+        let tick = FilesMetrics.removedTick
+        // As wide as before, ending at the bar's right edge so it stays inside the gutter.
+        let width = FilesMetrics.changeBarWidth * 2
+        let x = FilesMetrics.numberColumn + FilesMetrics.changeBarWidth - width
+        NSRect(x: x, y: y - tick / 2, width: width, height: tick).fill()
     }
 
     /// Change kind by one-based line.
@@ -345,12 +355,27 @@ struct SyntaxColoring {
         let span = NSRange(location: lower, length: upper - lower)
         storage.beginEditing()
         storage.addAttribute(.foregroundColor, value: Theme.Color.textTerminal.nsColor, range: span)
-        for token in new[prefix..<(new.count - suffix)] {
+        // Every token the span covers, not only the changed ones: the edited range can reach past them,
+        // and the span's plain colour would stay on the unchanged tokens it covers.
+        for token in Self.tokens(in: lower..<upper, of: new) {
             let range = NSRange(location: token.range.lowerBound, length: token.range.count)
             guard NSMaxRange(range) <= length else { continue }
             storage.addAttribute(.foregroundColor, value: token.role.color.nsColor, range: range)
         }
         storage.endEditing()
+    }
+
+    /// The tokens of `tokens`, in order and apart, that overlap `range`.
+    static func tokens(in range: Range<Int>, of tokens: [SyntaxToken]) -> ArraySlice<SyntaxToken> {
+        var low = 0
+        var high = tokens.count
+        while low < high {
+            let middle = (low + high) / 2
+            if tokens[middle].range.upperBound <= range.lowerBound { low = middle + 1 } else { high = middle }
+        }
+        var end = low
+        while end < tokens.count, tokens[end].range.lowerBound < range.upperBound { end += 1 }
+        return tokens[low..<end]
     }
 
     /// Colours the whole text again, as after loading.

@@ -40,6 +40,9 @@ package nonisolated struct DiffRowLine: Sendable, Hashable {
     package var finalMarker: FinalMarker?
     /// Colour on the change map; `nil` for unchanged lines.
     package var change: DiffChange?
+    /// True for the last line of the side that lost or lacks the final line break the other side has:
+    /// "no newline at end of file" follows its text.
+    package var endsWithoutLineBreak: Bool
 
     package init(
         kind: DiffLine.Kind,
@@ -48,7 +51,8 @@ package nonisolated struct DiffRowLine: Sendable, Hashable {
         newNumber: Int?,
         changedRanges: [Range<Int>] = [],
         finalMarker: FinalMarker? = nil,
-        change: DiffChange? = nil
+        change: DiffChange? = nil,
+        endsWithoutLineBreak: Bool = false
     ) {
         self.kind = kind
         self.text = text
@@ -57,6 +61,7 @@ package nonisolated struct DiffRowLine: Sendable, Hashable {
         self.changedRanges = changedRanges
         self.finalMarker = finalMarker
         self.change = change
+        self.endsWithoutLineBreak = endsWithoutLineBreak
     }
 
     /// The line's identity across modes: old number for removed lines, new number otherwise.
@@ -135,6 +140,13 @@ package nonisolated enum DiffRowBuilder {
             guard gapIndex < hunks.count else { break }
             let hunk = hunks[gapIndex]
             rows.append(contentsOf: lines(of: hunk, final: isFinal))
+        }
+        if let bare = document.diff.lineWithoutFinalBreak {
+            rows = rows.map { row in
+                guard var line = row.line, line.kind != .context, line.id == bare else { return row }
+                line.endsWithoutLineBreak = true
+                return .line(line)
+            }
         }
         return isFinal ? resolveCutMarkers(rows) : rows
     }

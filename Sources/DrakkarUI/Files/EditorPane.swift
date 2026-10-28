@@ -227,7 +227,9 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
         changeMap.documentHeight = codeView.frame.height
         changeMap.spans = changeMap.changes.map { change in
             let first = codeView.lineBand(at: lines.offset(line: change.lines.lowerBound - 1, column: 0))
-            let top = first?.minY ?? 0
+            // Lines removed below the last one, such as a dropped final line break, mark its bottom.
+            let isPastEnd = change.lines.lowerBound > lines.lineCount
+            let top = (isPastEnd ? first?.maxY : first?.minY) ?? 0
             guard change.kind != .removed else { return ChangeMapView.Span(change: change, top: top, bottom: top) }
             let last = codeView.lineBand(at: lines.offset(line: change.lines.upperBound - 1, column: 0))
             return ChangeMapView.Span(change: change, top: top, bottom: last?.maxY ?? top)

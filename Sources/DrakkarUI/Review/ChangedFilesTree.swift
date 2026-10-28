@@ -514,8 +514,8 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
         return true
     }
 
-    /// ⌥⌘Z: Rollback… of the current row.
-    private static func isRollbackKey(_ event: NSEvent) -> Bool {
+    /// ⌥⌘Z: Rollback… of the current row, here and in the Files tree.
+    static func isRollbackKey(_ event: NSEvent) -> Bool {
         event.modifierFlags.intersection([.command, .control, .option, .shift]) == [.command, .option]
             && event.charactersIgnoringModifiers?.lowercased() == "z"
     }

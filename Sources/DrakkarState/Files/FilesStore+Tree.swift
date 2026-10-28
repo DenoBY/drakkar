@@ -114,6 +114,19 @@ extension FilesStore {
         return marks.filter { $0.key.hasPrefix(prefix) && $0.value.isChange }.keys.min()
     }
 
+    /// What Rollback… of the file or folder `path` of the shown copy finds to take back.
+    package func rollback(of path: String, isFolder: Bool) -> TreeRollback {
+        Self.rollback(of: path, isFolder: isFolder, marks: listings[copyPath]?.marks ?? [:])
+    }
+
+    /// What Rollback… of `path` finds among git's `marks` of the copy: a folder takes every file inside it.
+    static func rollback(of path: String, isFolder: Bool, marks: [String: GitMark]) -> TreeRollback {
+        let prefix = path + "/"
+        let found = isFolder ? marks.filter { $0.key.hasPrefix(prefix) }.map(\.value) : marks[path].map { [$0] } ?? []
+        if found.contains(where: { $0 == .modified || $0 == .added || $0 == .conflicted }) { return .available }
+        return found.contains(.untracked) ? .untracked : .clean
+    }
+
     /// Answers the Delete question.
     package func answerDelete(_ confirmed: Bool) async {
         guard let request = deleteRequest else { return }

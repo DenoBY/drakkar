@@ -468,3 +468,34 @@ struct QuickOpenTests {
         )
     }
 }
+
+@Suite("Files tree Rollback")
+struct TreeRollbackTests {
+    private let marks: [String: GitMark] = [
+        "config/.env.example": .modified,
+        "src/new.py": .added,
+        "src/a/merge.py": .conflicted,
+        "notes.txt": .untracked,
+        "scratch/one.txt": .untracked,
+        "vendor/lib.php": .ignored,
+    ]
+
+    @Test("A file with uncommitted changes rolls back; untracked, ignored and clean ones have nothing to go back to")
+    func files() {
+        #expect(FilesStore.rollback(of: "config/.env.example", isFolder: false, marks: marks) == .available)
+        #expect(FilesStore.rollback(of: "src/new.py", isFolder: false, marks: marks) == .available)
+        #expect(FilesStore.rollback(of: "src/a/merge.py", isFolder: false, marks: marks) == .available)
+        #expect(FilesStore.rollback(of: "notes.txt", isFolder: false, marks: marks) == .untracked)
+        #expect(FilesStore.rollback(of: "vendor/lib.php", isFolder: false, marks: marks) == .clean)
+        #expect(FilesStore.rollback(of: "README.md", isFolder: false, marks: marks) == .clean)
+    }
+
+    @Test("A folder rolls back when a file at any depth inside it has uncommitted changes; a name alike is not inside")
+    func folders() {
+        #expect(FilesStore.rollback(of: "src", isFolder: true, marks: marks) == .available)
+        #expect(FilesStore.rollback(of: "config", isFolder: true, marks: marks) == .available)
+        #expect(FilesStore.rollback(of: "scratch", isFolder: true, marks: marks) == .untracked)
+        #expect(FilesStore.rollback(of: "vendor", isFolder: true, marks: marks) == .clean)
+        #expect(FilesStore.rollback(of: "conf", isFolder: true, marks: marks) == .clean)
+    }
+}

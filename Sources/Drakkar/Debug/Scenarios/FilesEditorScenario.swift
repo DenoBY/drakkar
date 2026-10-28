@@ -9,7 +9,8 @@ import Foundation
 /// saved with ⌘S; ⌘P opens a file by part of its name; ⇧⌘F finds a line, a click picks the match and
 /// Return opens the file on that line; a click on an empty spot of either panel keeps it open; code nested
 /// in code — a template string in JSX — is coloured by what it is; ⌘P in a project without files says what
-/// to type.
+/// to type; a dropped final line break is a removal under the last line and a note in Review's diff;
+/// Rollback… in the tree's menu takes a file back.
 enum FilesEditorScenario {
     static let notes = "notes.txt"
     static let cart = "src/cart.py"
@@ -22,6 +23,13 @@ enum FilesEditorScenario {
         cart: "from src.checkout import SHIPPING_FEE\n\n\ndef total(items):\n    return sum(items) + SHIPPING_FEE\n",
         checkout: "\"\"\"Checkout.\"\"\"\n\nSHIPPING_FEE = 5\n",
         banner: "const banner = (name) => <h1 title=\"hi\">{`Hello ${name.toUpperCase()}`}</h1>;\n",
+        dotenv: "PRODUCTION=false\nAPI_URL=https://shop.by/api/v1\n",
+    ]
+    /// A .env file, coloured line by line without a grammar.
+    static let dotenv = "config/.env.example"
+    /// Pieces of the .env file and the colour each must keep after a comment is typed and erased.
+    static let dotenvRoles: [(piece: String, role: SyntaxRole?)] = [
+        ("PRODUCTION", .keyword), ("false", .string), ("API_URL", .keyword), ("https://shop.by/api/v1", .string),
     ]
     /// JSX with a template string whose substitution is code again.
     static let banner = "src/banner.jsx"
@@ -275,7 +283,164 @@ enum FilesEditorScenario {
         }
         await s.shot("nested-highlight", of: window)
 
+        try await s.step("Press ⌘P (Open File…) for the .env file") {
+            try s.user.press("p", .command, in: window)
+        } expect: {
+            _ = try s.found(s.ui.quickOpen(in: window), "the Open file panel")
+        }
+
+        try await s.step("Type “env.example” and press Return") {
+            s.user.type("env.example\n", in: window)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(mode.active?.path, dotenv, "the open file")
+            try checkRoles(dotenvRoles, in: s.ui.editorText(in: window), s: s)
+        }
+
+        try await s.step("Type “# note”, press Return, then Backspace until the comment is gone") {
+            s.user.type("# note\n" + String(repeating: "\u{7f}", count: 7), in: window)
+        } expect: {
+            let editor = try s.ui.editorText(in: window)
+            try ScenarioCheckFailure.requireEqual(editor.string, files[dotenv], "the text")
+            try checkRoles(dotenvRoles, in: editor, s: s)
+        }
+        await s.shot("dotenv-after-comment", of: window)
+
+        try await s.step("Press ⌘↓ to the end of the file, type “# коммент”, press Backspace once") {
+            s.user.pressInFocus(String(Arrow.down), .command, in: window)
+            s.user.type("# коммент", in: window)
+            s.user.type("\u{7f}", in: window)
+        } expect: {
+            let editor = try s.ui.editorText(in: window)
+            try checkRoles(dotenvRoles + [("# коммен", .comment)], in: editor, s: s)
+        }
+
+        try await finalLineBreakAndRollback(repo: repo, window: window, project: project, s: s)
+    }
+
+    /// Drops the .env file's final line break: the gutter marks a removal under the last line, not a change of
+    /// it, and Review's diff says "no newline at end of file"; Rollback… in the tree's menu takes the file back.
+    private static func finalLineBreakAndRollback(
+        repo: URL,
+        window: NSWindow,
+        project: ProjectStore,
+        s: ScenarioContext
+    ) async throws {
+        let mode = try s.ui.files(of: project)
+        let original = try s.found(files[dotenv], "the .env text")
+        let bare = String(original.dropLast())
+        let row = "\(dotenv) · modified"
+        try await s.step("Press Backspace until the comment and the final line break are gone") {
+            s.user.type(String(repeating: "\u{7f}", count: "# коммен".count + 1), in: window)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(try s.ui.editorText(in: window).string, bare, "the text")
+            // Autosave writes it: Review and Rollback read the file on disk.
+            try ScenarioCheckFailure.requireEqual(try s.disk.read(dotenv, in: repo), bare, "\(dotenv) on disk")
+            let changes = try s.found(mode.active?.changes, "the change bars").lines
+            try ScenarioCheckFailure.requireEqual(
+                changes.map { "\($0.kind) \($0.lines)" },
+                ["removed 3...3"],
+                "one removal under line 2, line 2 itself unmarked"
+            )
+            _ = try s.ui.treeRow(row, in: window)
+        }
+        await s.shot("dotenv-no-final-newline", of: window)
+
+        try await s.step("Right-click \(dotenv) in the tree") {
+            try s.user.rightClick(try s.ui.treeRow(row, in: window))
+        } expect: {
+            _ = try s.ui.menuItem("Open in Review", in: window)
+        }
+
+        try await s.step("Click Open in Review") {
+            try s.user.press(try s.ui.menuItem("Open in Review", in: window))
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(project.mode, .review, "the mode")
+            let diff = try s.ui.diffView(in: window)
+            let shown = try s.found(diff.document, "a file in the diff")
+            try ScenarioCheckFailure.requireEqual(shown.diff.change.path, dotenv, "the file in the diff")
+            let noted = diff.rows.compactMap(\.line).filter(\.endsWithoutLineBreak)
+            try ScenarioCheckFailure.requireEqual(
+                noted.map { "\($0.kind) \($0.newNumber ?? 0)" },
+                ["added 2"],
+                "“no newline at end of file” only on the new line 2"
+            )
+        }
+        await s.shot("review-no-final-newline", of: window)
+
+        try await s.step("Press ⌘4 (Files)") {
+            try s.user.press("4", .command, in: window)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(project.mode, .files, "the mode")
+            _ = try s.ui.treeRow(row, in: window)
+        }
+
+        try await s.step("Right-click \(dotenv) in the tree") {
+            try s.user.rightClick(try s.ui.treeRow(row, in: window))
+        } expect: {
+            let item = try s.ui.menuItem("Rollback…", in: window)
+            try s.check(item.isAccessibilityEnabled(), "Rollback… enabled", got: "disabled")
+            // Right before Delete…, in the group that changes the file on disk.
+            let below = try s.ui.menuItem("Delete…", in: window).convert(NSPoint.zero, to: nil).y
+            try s.check(item.convert(NSPoint.zero, to: nil).y > below, "Rollback… above Delete…", got: "below it")
+        }
+        await s.shot("tree-rollback-menu", of: window)
+
+        try await s.step("Click Rollback…") {
+            try s.user.press(try s.ui.menuItem("Rollback…", in: window))
+        } expect: {
+            let dialog = try s.ui.requireDialog("Rollback Changes", in: window)
+            try s.ui.requireDialogFits(dialog, in: window)
+            // Every uncommitted file of the copy is listed; only this one is checked.
+            _ = try s.ui.label("1 modified", in: window, inside: dialog)
+            try s.check(
+                try s.ui.button("Rollback", in: window, inside: dialog).isEnabled,
+                "Rollback enabled",
+                got: "disabled"
+            )
+        }
+        await s.shot("tree-rollback-dialog", of: window)
+
+        try await s.step("Click Rollback") {
+            let dialog = try s.ui.requireDialog("Rollback Changes", in: window)
+            try s.user.press(try s.ui.button("Rollback", in: window, inside: dialog))
+        } expect: {
+            try s.check(s.ui.dialog("Rollback Changes", in: window) == nil, "the dialog closed", got: "still open")
+            try ScenarioCheckFailure.requireEqual(try s.disk.read(dotenv, in: repo), original, "\(dotenv) on disk")
+            let notesNow = try s.disk.read(notes, in: repo)
+            try s.check(notesNow != notesText, "\(notes), unchecked, still edited", got: "rolled back too")
+            try ScenarioCheckFailure.requireEqual(try s.ui.editorText(in: window).string, original, "the editor's text")
+            try s.check(
+                mode.active?.changes?.lines.isEmpty == true,
+                "no change bars",
+                got: "\(mode.active?.changes?.lines ?? [])"
+            )
+            _ = try s.ui.treeRow(dotenv, in: window)
+        }
+
+        try await s.step("Right-click \(dotenv) in the tree again") {
+            try s.user.rightClick(try s.ui.treeRow(dotenv, in: window))
+        } expect: {
+            let item = try s.ui.menuItem("Rollback…", in: window)
+            try s.check(!item.isAccessibilityEnabled(), "Rollback… greyed: nothing uncommitted", got: "enabled")
+        }
+
         try await openFileWithoutFiles(s: s)
+    }
+
+    /// Fails when a piece of the editor's text is not coloured as `roles` says.
+    private static func checkRoles(
+        _ roles: [(piece: String, role: SyntaxRole?)],
+        in editor: NSTextView,
+        s: ScenarioContext
+    ) throws(ScenarioCheckFailure) {
+        for (piece, role) in roles {
+            let found = try s.ui.syntaxRole(of: piece, in: editor)
+            try s.check(
+                found == role,
+                "“\(piece)” \(role.map { "\($0)" } ?? "plain")",
+                got: "\(found.map { "\($0)" } ?? "plain")"
+            )
+        }
     }
 
     /// ⌘P in a project with no files says what to type in place of the empty list.

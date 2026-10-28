@@ -10,7 +10,15 @@ nonisolated enum ChangeBase: Sendable, Hashable {
     /// Git ignores the file: there is nothing to compare with, so no count and no bars.
     case ignored
     /// The file at the compared revision; empty when the revision does not hold it.
-    case text(lines: [String], against: String)
+    ///
+    /// `endsWithLineBreak` tells whether the file's last line has a line break after it, which
+    /// ``LineChanges/lines(_:)`` leaves out.
+    case text(lines: [String], against: String, endsWithLineBreak: Bool = true)
+
+    /// The base of a file at the compared revision, read as `text`.
+    static func text(_ text: String, against: String) -> ChangeBase {
+        .text(lines: LineChanges.lines(text), against: against, endsWithLineBreak: text.hasSuffix("\n"))
+    }
 }
 
 /// Tickets for asynchronous work where only the newest run may publish its result.
@@ -53,14 +61,15 @@ nonisolated enum LineChanges {
         shouldStop: () -> Bool = { false }
     ) -> FileChangeSummary {
         let new = lines(buffer)
-        guard case .text(let old, let against) = base else {
+        guard case .text(let old, let against, let oldEndsWithBreak) = base else {
             return FileChangeSummary(additions: new.count, deletions: 0, against: FileChangeSummary.notInGit, lines: [])
         }
         var summary = FileChangeSummary(additions: 0, deletions: 0, against: against, lines: [])
         var nextOld = 0
         var nextNew = 0
+        let matches = LineDiff.matches(old, new, shouldStop: shouldStop)
         // A sentinel match past both ends closes the last run of changes.
-        for match in LineDiff.matches(old, new, shouldStop: shouldStop) + [(a: old.count, b: new.count)] {
+        for match in matches + [(a: old.count, b: new.count)] {
             let removed = match.a - nextOld
             let added = match.b - nextNew
             summary.additions += added
@@ -76,6 +85,39 @@ nonisolated enum LineChanges {
             nextOld = match.a + 1
             nextNew = match.b + 1
         }
+        guard !old.isEmpty, !new.isEmpty, oldEndsWithBreak != buffer.hasSuffix("\n") else { return summary }
+        let lastMatches = matches.last.map { $0.a == old.count - 1 && $0.b == new.count - 1 } ?? false
+        finalLineBreak(added: !oldEndsWithBreak, lastLineMatches: lastMatches, lineCount: new.count, in: &summary)
         return summary
+    }
+
+    /// Counts a final line break dropped or added as the empty line after it: the
+    /// last line itself is not changed by it.
+    ///
+    /// Dropped, the empty line is removed below the last line; added, it is a new empty line after
+    /// it, the one the editor shows past the final line break. When the end of the file changed
+    /// anyway, its last run takes the empty line in.
+    private static func finalLineBreak(
+        added: Bool,
+        lastLineMatches: Bool,
+        lineCount: Int,
+        in summary: inout FileChangeSummary
+    ) {
+        let after = lineCount + 1
+        if added { summary.additions += 1 } else { summary.deletions += 1 }
+        guard !lastLineMatches, let index = summary.lines.indices.last else {
+            summary.lines.append(LineChange(lines: after...after, kind: added ? .added : .removed))
+            return
+        }
+        // The last line is not matched, so the last run reaches the end: it covers the last line, or
+        // removes the old file's tail below it.
+        var last = summary.lines[index]
+        switch (last.kind, added) {
+        case (.removed, true): last = LineChange(lines: after...after, kind: .changed)
+        case (.removed, false): break
+        case (_, true): last.lines = last.lines.lowerBound...after
+        case (_, false): last.kind = .changed
+        }
+        summary.lines[index] = last
     }
 }

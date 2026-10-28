@@ -38,6 +38,16 @@ package nonisolated enum GitMark: Sendable, Hashable {
     }
 }
 
+/// What Rollback… of a tree row finds to take back.
+package nonisolated enum TreeRollback: Sendable, Hashable {
+    /// Uncommitted changes git can roll back.
+    case available
+    /// Only files git does not track yet: nothing to go back to.
+    case untracked
+    /// No uncommitted changes.
+    case clean
+}
+
 /// Which files the tree shows (`Project | Changes`).
 package enum TreeFilter: Sendable, Hashable {
     /// The copy's folder as it is on disk.

@@ -55,6 +55,8 @@ package final class WindowHooks {
     package var review: ((ProjectStore, WorkspaceModel) -> Void)?
     /// The Review mode on one file of a workspace's or main checkout's changes.
     package var reviewFile: ((ProjectStore, WorkspaceModel, String) -> Void)?
+    /// Rollback Changes on a copy's uncommitted changes, the files of a scope checked: Rollback… in the Files tree.
+    package var rollback: ((ProjectStore, WorkspaceModel, ReviewScope) -> Void)?
     /// Merge into main… from a workspace row.
     package var merge: ((ProjectStore, WorkspaceModel) -> Void)?
     /// Push branch from a workspace row.

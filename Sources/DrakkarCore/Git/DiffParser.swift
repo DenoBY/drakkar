@@ -80,13 +80,16 @@ private struct UnifiedDiffParser {
         )
         while index < lines.count, !counter.isDone {
             let line = lines[index]
-            if !line.hasPrefix("\\") {
+            if line.hasPrefix("\\") {
+                hunk.markLastWithoutLineBreak()
+            } else {
                 guard let diffLine = counter.next(marker: line.utf8.first, text: Self.lineText(line)) else { break }
                 hunk.lines.append(diffLine)
             }
             index += 1
         }
         if index < lines.count, lines[index].hasPrefix("\\") {
+            hunk.markLastWithoutLineBreak()
             index += 1
         }
         return hunk
@@ -194,6 +197,14 @@ extension String {
     /// Compares bytes so a combining mark after the prefix cannot hide it inside one `Character`.
     fileprivate func value(after prefix: String) -> String? {
         utf8.starts(with: prefix.utf8) ? String(Substring(utf8.dropFirst(prefix.utf8.count))) : nil
+    }
+}
+
+extension Hunk {
+    /// Marks the line before git's `\ No newline at end of file`: its side of the file ends there.
+    fileprivate mutating func markLastWithoutLineBreak() {
+        guard !lines.isEmpty else { return }
+        lines[lines.count - 1].endsWithoutLineBreak = true
     }
 }
 

@@ -8,7 +8,7 @@ package enum Icon: Sendable, CaseIterable {
     case currentBranch, currentBranchFavourite
     case pencil, reveal, copy, trash, update, tag, at, newFile, link, code, note, check, rollback
     case locate, expandAll, collapseAll, moveToNewTab, moveToTab, swap, markdownEditor, preview
-    case eye, eyeOff, lock, symlink, gear, worktree, unlock, warning, info
+    case eye, eyeOff, lock, symlink, gear, worktree, unlock, warning, info, noLineBreak
 
     /// SVG path data on the 24×24 grid.
     package var pathData: String {
@@ -95,6 +95,8 @@ package enum Icon: Sendable, CaseIterable {
         case .unlock: "M6 11h12v9H6zM9 11V8a3 3 0 0 1 5.8-1"
         case .warning: "M12 4 2.5 20h19zM12 10v4M12 17v.5"
         case .info: "M12 8v4M12 16v.5M3 12a9 9 0 1 0 18 0 9 9 0 0 0-18 0"
+        // ⏎ struck through: a line with no line break after it.
+        case .noLineBreak: "M9 10 4 15l5 5M20 4v7a4 4 0 0 1-4 4H4M3 3l18 18"
         }
     }
 

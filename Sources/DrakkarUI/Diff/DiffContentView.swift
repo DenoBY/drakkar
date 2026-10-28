@@ -227,6 +227,34 @@ final class DiffContentView: NSView {
         let prepared = lineCache[index] ?? prepare(line, index: index, picked: isPicked)
         lineCache[index] = prepared
         renderer.draw(prepared, x: columns.codeX, rowTop: top, baseline: metrics.baseline, in: context)
+        if line.endsWithoutLineBreak { drawLineBreakNote(after: prepared, top: top) }
+    }
+
+    /// "no newline at end of file" with a crossed-out ⏎ after the code, pale, inside the row: numbers and
+    /// the cursor stay on their lines.
+    private func drawLineBreakNote(after line: DiffLineRenderer.Line, top: CGFloat) {
+        let color = Theme.Color.textMuted
+        let icon = metrics.lineBreakIcon
+        let x = columns.codeX + line.width + metrics.lineBreakNoteGap
+        IconView.draw(
+            .noLineBreak,
+            color: color,
+            in: NSRect(x: x, y: top + ((metrics.rowHeight - icon) / 2).rounded(), width: icon, height: icon)
+        )
+        let note = NSAttributedString(
+            string: DiffMetrics.lineBreakNote,
+            attributes: [.font: metrics.lineBreakNoteFont, .foregroundColor: color.nsColor]
+        )
+        let height = note.size().height
+        note.draw(
+            at: NSPoint(x: x + icon + metrics.lineBreakIconGap, y: top + ((metrics.rowHeight - height) / 2).rounded())
+        )
+    }
+
+    /// Width the "no newline at end of file" note takes after a line's code, its leading space included.
+    var lineBreakNoteWidth: CGFloat {
+        let note = NSAttributedString(string: DiffMetrics.lineBreakNote, attributes: [.font: metrics.lineBreakNoteFont])
+        return metrics.lineBreakNoteGap + metrics.lineBreakIcon + metrics.lineBreakIconGap + ceil(note.size().width)
     }
 
     private func prepare(_ line: DiffRowLine, index: Int, picked: Bool) -> DiffLineRenderer.Line {

@@ -225,3 +225,35 @@ func splitLines() {
     #expect(DiffDocument.lines(of: "a\n\nb") == ["a", "", "b"])
     #expect(DiffDocument.lines(of: "").isEmpty)
 }
+
+/// `.env` with its last line `API_URL=…` and the final line break dropped (or added, `dropped: false`).
+private func finalBreakDocument(dropped: Bool) -> DiffDocument {
+    let marker = "\\ No newline at end of file"
+    let lines = [
+        "diff --git a/.env b/.env",
+        "--- a/.env",
+        "+++ b/.env",
+        "@@ -1,2 +1,2 @@",
+        " PRODUCTION=false",
+        "-API_URL=https://shop.by/api/v1",
+    ]
+    let tail = dropped ? ["+API_URL=https://shop.by/api/v1", marker] : [marker, "+API_URL=https://shop.by/api/v1"]
+    let diff = GitParser.unifiedDiff((lines + tail).joined(separator: "\n") + "\n")[0]
+    return DiffDocument(diff: diff, newFileLines: ["PRODUCTION=false", "API_URL=https://shop.by/api/v1"])
+}
+
+@Test("Only the line of the side without the final line break says so, in Changes, Whole file and Final")
+func lineWithoutFinalBreak() {
+    func noted(_ document: DiffDocument, _ mode: DiffMode) -> [String] {
+        sketch(DiffRowBuilder.rows(for: document, mode: mode).filter { $0.line?.endsWithoutLineBreak == true })
+    }
+    let dropped = finalBreakDocument(dropped: true)
+    #expect(noted(dropped, .changes) == ["+ 2"])
+    #expect(noted(dropped, .wholeFile) == ["+ 2"])
+    #expect(noted(dropped, .final) == ["+ 2"])
+    let added = finalBreakDocument(dropped: false)
+    #expect(noted(added, .changes) == ["- 2"])
+    // Final shows only the new side, which has its line break.
+    #expect(noted(added, .final).isEmpty)
+    #expect(DiffRowBuilder.rows(for: document(), mode: .changes).allSatisfy { $0.line?.endsWithoutLineBreak != true })
+}

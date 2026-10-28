@@ -171,4 +171,5 @@ private final class NoFilesActions: FilesActions {
     func findInFiles(_ project: ProjectStore, folder: String?) {}
     func review(_ project: ProjectStore, _ copy: URL, file: String?) {}
     func focusEditor(_ project: ProjectStore) {}
+    func rollback(_ project: ProjectStore, _ copy: URL, scope: ReviewScope) {}
 }

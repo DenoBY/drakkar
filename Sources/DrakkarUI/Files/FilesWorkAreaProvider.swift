@@ -13,6 +13,8 @@ protocol FilesActions: AnyObject {
     func review(_ project: ProjectStore, _ copy: URL, file: String?)
     /// Puts the caret into the editor of the active tab (Return in the tree).
     func focusEditor(_ project: ProjectStore)
+    /// Opens Rollback Changes on a copy with the files of `scope` checked, as Review's Rollback… does.
+    func rollback(_ project: ProjectStore, _ copy: URL, scope: ReviewScope)
 }
 
 extension FilesActions {
@@ -179,5 +181,10 @@ package final class FilesWorkAreaProvider: WorkAreaProvider, FilesActions {
 
     func focusEditor(_ project: ProjectStore) {
         (workAreas[project.id]?.view as? FilesWorkArea)?.focusActiveEditor()
+    }
+
+    func rollback(_ project: ProjectStore, _ copy: URL, scope: ReviewScope) {
+        guard let workspace = project.workspace(at: copy) else { return }
+        hooks?.rollback?(project, workspace, scope)
     }
 }

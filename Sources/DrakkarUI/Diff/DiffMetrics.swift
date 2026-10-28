@@ -54,6 +54,14 @@ package struct DiffMetrics {
     /// Final: space between the bar and the code.
     package let finalBarGap: CGFloat = 15
 
+    /// "no newline at end of file" after a line's code: its font, the space before it and its crossed-out ⏎.
+    package let lineBreakNoteFont = Theme.Text.Base.caption.nsFont
+    package let lineBreakNoteGap: CGFloat = 14
+    package let lineBreakIcon: CGFloat = 12
+    package let lineBreakIconGap: CGFloat = 5
+    /// The words after a line whose side ends without a final line break.
+    package static let lineBreakNote = "no newline at end of file"
+
     /// Width of the change map beside the scroll view, its left border included.
     package let changeMapWidth: CGFloat = 10
     /// Inset of change marks from the sides of the map.

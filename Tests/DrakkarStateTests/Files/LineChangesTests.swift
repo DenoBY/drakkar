@@ -39,6 +39,48 @@ struct LineChangesTests {
         #expect(untracked.isNew && untracked.additions == 3 && untracked.lines.isEmpty)
     }
 
+    @Test("A dropped final line break is a removal below the last line, which stays unmarked")
+    func droppedFinalLineBreak() {
+        let base = ChangeBase.text("PRODUCTION=false\nAPI_URL=https://shop.by/api/v1\n", against: "vs main")
+        let summary = LineChanges.summary(base, buffer: "PRODUCTION=false\nAPI_URL=https://shop.by/api/v1")
+        #expect(summary.lines == [LineChange(lines: 3...3, kind: .removed)])
+        #expect(summary.additions == 0 && summary.deletions == 1)
+
+        // The last line changed as well: its own bar says so, with no removal mark under it.
+        let edited = LineChanges.summary(base, buffer: "PRODUCTION=false\nAPI_URL=x")
+        #expect(edited.lines == [LineChange(lines: 2...2, kind: .changed)])
+        // The old file's tail removed too: one mark below the last line.
+        let cut = LineChanges.summary(.text("a\nb\n", against: "vs main"), buffer: "a")
+        #expect(cut.lines == [LineChange(lines: 2...2, kind: .removed)] && cut.deletions == 2)
+    }
+
+    @Test("An added final line break is the empty line after it, added")
+    func addedFinalLineBreak() {
+        let base = ChangeBase.text("one\ntwo", against: "uncommitted")
+        let summary = LineChanges.summary(base, buffer: "one\ntwo\n")
+        #expect(summary.lines == [LineChange(lines: 3...3, kind: .added)])
+        #expect(summary.additions == 1 && summary.deletions == 0)
+
+        let edited = LineChanges.summary(base, buffer: "one\nTWO\n")
+        #expect(edited.lines == [LineChange(lines: 2...3, kind: .changed)])
+        let cut = LineChanges.summary(base, buffer: "one\n")
+        #expect(cut.lines == [LineChange(lines: 2...2, kind: .changed)])
+    }
+
+    @Test("Edits that keep the final line break, or its lack, are counted as before")
+    func finalLineBreakKept() {
+        let kept = ChangeBase.text("one\ntwo\n", against: "uncommitted")
+        #expect(LineChanges.summary(kept, buffer: "one\ntwo\n").lines.isEmpty)
+        #expect(LineChanges.summary(kept, buffer: "one\nTWO\n").lines == [LineChange(lines: 2...2, kind: .changed)])
+        let bare = ChangeBase.text("one\ntwo", against: "uncommitted")
+        #expect(LineChanges.summary(bare, buffer: "one\ntwo").lines.isEmpty)
+        #expect(LineChanges.summary(bare, buffer: "one\ntwo\nthree").lines == [LineChange(lines: 3...3, kind: .added)])
+        // An empty file, or one the revision lacks, has no last line to compare.
+        #expect(LineChanges.summary(kept, buffer: "").lines == [LineChange(lines: 1...1, kind: .removed)])
+        let absent = LineChanges.summary(.text(lines: [], against: "uncommitted"), buffer: "a")
+        #expect(absent.lines == [LineChange(lines: 1...1, kind: .added)] && absent.additions == 1)
+    }
+
     @Test("Only the newest ticket publishes; an earlier run is stale")
     func latestWins() {
         var gate = LatestWins()

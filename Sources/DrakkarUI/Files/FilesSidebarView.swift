@@ -291,19 +291,7 @@ package final class FilesSidebarView: FlippedView {
 
     /// Arrows move through the tree, Return opens; the row menu's shortcuts act on the current row.
     private func handleKey(_ event: NSEvent) -> Bool {
-        let keymap = store.project?.app?.settings.keymap ?? [:]
-        if let fold = Keymap.foldCommand(pressedBy: event, in: keymap) {
-            perform(fold)
-            return true
-        }
-        if let command = Keymap.treeCommand(pressedBy: event, in: keymap) {
-            if let row = currentRow { perform(command, on: row) }
-            return true
-        }
-        if isFindInFiles(event, keymap: keymap), let row = currentRow, row.isFolder, let project = store.project {
-            actions.findInFiles(project, folder: row.path)
-            return true
-        }
+        if handleShortcut(event) { return true }
         let plain = event.modifierFlags.isDisjoint(with: [.command, .control, .option, .shift])
         if plain, event.specialKey == .carriageReturn || event.specialKey == .enter {
             if let row = currentRow { activate(row) }
@@ -325,6 +313,28 @@ package final class FilesSidebarView: FlippedView {
         }
         // An arrow with nothing to do stays here rather than beep.
         return true
+    }
+
+    /// The tree's shortcuts: folding, the row menu's commands, ⌥⌘Z (Rollback…) and ⇧⌘F on a folder.
+    private func handleShortcut(_ event: NSEvent) -> Bool {
+        let keymap = store.project?.app?.settings.keymap ?? [:]
+        if let fold = Keymap.foldCommand(pressedBy: event, in: keymap) {
+            perform(fold)
+            return true
+        }
+        if let command = Keymap.treeCommand(pressedBy: event, in: keymap) {
+            if let row = currentRow { perform(command, on: row) }
+            return true
+        }
+        if ChangedFilesTree.isRollbackKey(event) {
+            if let row = currentRow { rollback(row) }
+            return true
+        }
+        if isFindInFiles(event, keymap: keymap), let row = currentRow, row.isFolder, let project = store.project {
+            actions.findInFiles(project, folder: row.path)
+            return true
+        }
+        return false
     }
 
     /// Return: a file opens with the caret in it, a folder opens or closes.
@@ -476,8 +486,36 @@ package final class FilesSidebarView: FlippedView {
             .item(item(.reveal, "Reveal in Finder", .reveal, hint: nil)),
             .divider,
             .item(item(.rename, "Rename…", .pencil, hint: nil)),
-            .item(delete),
-        ]
+        ] + (rollbackItem(row).map { [.item($0)] } ?? []) + [.item(delete)]
+    }
+
+    /// Rollback… of a row, as on CHANGED FILES in Review: greyed with the reason when there is nothing
+    /// uncommitted to take back; `nil` outside git, where nothing goes back.
+    private func rollbackItem(_ row: FileTreeRow) -> MenuItem? {
+        guard store.isInRepository(row.path, in: store.copyPath) else { return nil }
+        let state = store.rollback(of: row.path, isFolder: row.isFolder)
+        var item = MenuItem("Rollback…", icon: .rollback, key: "⌥⌘Z") { [weak self] in self?.rollback(row) }
+        item.isEnabled = state == .available
+        item.hint = Self.rollbackHint(state)
+        return item
+    }
+
+    /// The tooltip of Rollback…: what it does, or why there is nothing to do.
+    static func rollbackHint(_ state: TreeRollback) -> String {
+        switch state {
+        case .available: "Undo the changes: a dialog with the files to check"
+        case .untracked: "Not in git yet: nothing to go back to. Delete… removes it."
+        case .clean: "No uncommitted changes — nothing to roll back"
+        }
+    }
+
+    /// Opens Rollback Changes on the shown copy with the row's file, or its folder's files, checked.
+    private func rollback(_ row: FileTreeRow) {
+        guard let project = store.project, store.isInRepository(row.path, in: store.copyPath),
+            store.rollback(of: row.path, isFolder: row.isFolder) == .available
+        else { return }
+        let scope: ReviewScope = row.isFolder ? .folder(row.path) : .file(row.path)
+        actions.rollback(project, store.copyPath, scope: scope)
     }
 
     private static func reference(_ row: FileTreeRow) -> String {

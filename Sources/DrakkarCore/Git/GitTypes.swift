@@ -323,13 +323,23 @@ package struct DiffLine: Sendable, Hashable {
     package var newNumber: Int?
     /// UTF-16 ranges of changed words, filled by word diff.
     package var changedRanges: [Range<Int>]
+    /// True for the last line of a side that ends without a line break (git's `\ No newline at end of file`).
+    package var endsWithoutLineBreak = false
 
-    package init(kind: Kind, text: String, oldNumber: Int?, newNumber: Int?, changedRanges: [Range<Int>] = []) {
+    package init(
+        kind: Kind,
+        text: String,
+        oldNumber: Int?,
+        newNumber: Int?,
+        changedRanges: [Range<Int>] = [],
+        endsWithoutLineBreak: Bool = false
+    ) {
         self.kind = kind
         self.text = text
         self.oldNumber = oldNumber
         self.newNumber = newNumber
         self.changedRanges = changedRanges
+        self.endsWithoutLineBreak = endsWithoutLineBreak
     }
 }
 
@@ -371,5 +381,22 @@ package struct FileDiff: Sendable, Hashable {
         self.change = change
         self.hunks = hunks
         self.unreadable = unreadable
+    }
+}
+
+extension FileDiff {
+    /// The line that says "no newline at end of file": the last line of the side without a final line break
+    /// while the other side has one; `nil` when both sides end alike.
+    ///
+    /// Without it a dropped or added final line break shows as a removed and an added line that read the same.
+    package var lineWithoutFinalBreak: DiffLineID? {
+        let lines = hunks.last?.lines ?? []
+        let old = lines.last { $0.kind != .added && $0.endsWithoutLineBreak }
+        let new = lines.last { $0.kind != .removed && $0.endsWithoutLineBreak }
+        switch (old, new) {
+        case (let old?, nil): return old.oldNumber.map(DiffLineID.old)
+        case (nil, let new?): return new.newNumber.map(DiffLineID.new)
+        default: return nil
+        }
     }
 }

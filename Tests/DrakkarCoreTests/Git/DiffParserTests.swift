@@ -93,6 +93,42 @@ struct DiffParserTests {
         #expect(deleted.lines == [DiffLine(kind: .removed, text: "feat", oldNumber: 1, newNumber: nil)])
         #expect(files[4].hunks.first?.lines.map(\.text) == ["a", "b"])
         #expect(files[5].hunks.first?.lines.map(\.text) == ["tab\there"])
+        #expect(files[4].hunks.first?.lines.map(\.endsWithoutLineBreak) == [false, true])
+        #expect(files[1].hunks.first?.lines.allSatisfy { !$0.endsWithoutLineBreak } == true)
+    }
+
+    /// `git diff` of `PRODUCTION=false\nAPI_URL=…/v1` against the same file `…` ending with a line break,
+    /// or the other way round.
+    private static func finalBreak(dropped: Bool) -> String {
+        let marker = "\\ No newline at end of file\n"
+        return "diff --git a/.env b/.env\n"
+            + "index 1111111..2222222 100644\n"
+            + "--- a/.env\n"
+            + "+++ b/.env\n"
+            + "@@ -1,2 +1,2 @@\n"
+            + " PRODUCTION=false\n"
+            + "-API_URL=https://shop.by/api/v1\n"
+            + (dropped ? "" : marker)
+            + "+API_URL=https://shop.by/api/v1\n"
+            + (dropped ? marker : "")
+    }
+
+    @Test("The final line break dropped or added is told on the side that lacks it; other changes say nothing")
+    func lineWithoutFinalBreak() throws {
+        let dropped = try #require(GitParser.unifiedDiff(Self.finalBreak(dropped: true)).first)
+        #expect(dropped.hunks.first?.lines.map(\.endsWithoutLineBreak) == [false, false, true])
+        #expect(dropped.lineWithoutFinalBreak == .new(2))
+
+        let added = try #require(GitParser.unifiedDiff(Self.finalBreak(dropped: false)).first)
+        #expect(added.hunks.first?.lines.map(\.endsWithoutLineBreak) == [false, true, false])
+        #expect(added.lineWithoutFinalBreak == .old(2))
+
+        // Both sides end without one: only the text changed.
+        let both =
+            "diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -1 +1 @@\n-x\n\\ No newline at end of file\n"
+            + "+y\n\\ No newline at end of file\n"
+        #expect(try #require(GitParser.unifiedDiff(both).first).lineWithoutFinalBreak == nil)
+        #expect(GitParser.unifiedDiff(Self.workingTree)[1].lineWithoutFinalBreak == nil)
     }
 
     @Test("Word diff marks the inserted comma and exclamation mark")

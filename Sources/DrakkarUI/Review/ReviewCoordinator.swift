@@ -43,6 +43,10 @@ package final class ReviewCoordinator {
         hooks.reviewFile = { [weak self] project, workspace, file in
             self?.store(for: project).review(workspace, file: file)
         }
+        hooks.rollback = { [weak self] project, workspace, scope in
+            guard let store = self?.store(for: project) else { return }
+            Task { await store.beginRollback(scope, in: workspace) }
+        }
         hooks.reviewMode = mode
         hooks.committed = { [weak self] project, copy in
             guard let store = self?.store(for: project), store.target === copy else { return }

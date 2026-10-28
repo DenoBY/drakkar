@@ -182,6 +182,35 @@ struct ReviewRollbackTests {
         #expect(rollbacks.first?.folder == setup.project.workspaces.first?.path)
     }
 
+    @Test("Rollback from the Files tree reads the copy's own changes, whatever Review shows, and checks the row's")
+    func fromFiles() async throws {
+        var repository = ReviewRepository()
+        repository.diffs = [modifiedDiff("daemon/conn.py"), addedDiff("daemon/session.py"), modifiedDiff("README.md")]
+        let harness = ReviewHarness(repository)
+        let (project, review) = await harness.open()
+        let workspace = try #require(project.workspaces.first { $0.folderName == "fix" })
+        #expect(review.target == nil)
+
+        await review.beginRollback(.folder("daemon"), in: workspace)
+        let facts = try #require(rollbackFacts(review))
+        #expect(facts.workspace === workspace)
+        #expect(facts.files.map(\.path) == ["daemon/conn.py", "daemon/session.py", "README.md"])
+        #expect(facts.checked == ["daemon/conn.py", "daemon/session.py"])
+        #expect(facts.revision == "HEAD" && facts.head == String("head-fix".prefix(7)))
+        review.closeDialog()
+
+        await review.beginRollback(.file("README.md"), in: project.main)
+        #expect(rollbackFacts(review)?.checked == ["README.md"])
+        await review.runRollback(["README.md"], deletingAdded: false)
+        let rollbacks = harness.git.state.withLock { $0.rollbacks }
+        #expect(rollbacks.map(\.paths) == [["README.md"]])
+        #expect(rollbacks.first?.folder == project.main.path)
+
+        // A file with nothing uncommitted opens nothing.
+        await review.beginRollback(.file("notes.txt"), in: project.main)
+        #expect(review.dialog == nil)
+    }
+
     @Test("A workspace in Uncommitted rolls its files back to HEAD")
     func workspaceUncommitted() async throws {
         let setup = try #require(await reviewed("fix"))

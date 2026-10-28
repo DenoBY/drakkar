@@ -64,7 +64,7 @@ extension ReviewStore {
     ///
     /// The files go back to HEAD whatever the review compares with.
     package func beginRollback(_ scope: ReviewScope) async {
-        guard let project, let workspace = target, !isRunning else { return }
+        guard project != nil, let workspace = target, !isRunning else { return }
         let listed = rollbackable(ReviewTree.ordered(files))
         let checked = Set(scope.files(in: listed).map(\.path))
         guard !checked.isEmpty else { return }
@@ -77,6 +77,40 @@ extension ReviewStore {
         }
         // Re-check after await: the review may show another copy, or an action may have started.
         guard target === workspace, !isRunning else { return }
+        let head = (targetFacts ?? soleProject?.facts)?.status.head
+        showRollback(listed, checked: checked, shown: shown, head: head, in: workspace)
+    }
+
+    /// Opens Rollback Changes on `workspace` from outside Review, such as the Files tree: every uncommitted
+    /// change of the copy is listed, the files of `scope` checked.
+    ///
+    /// The copy's changes are read here, whatever Review shows; the files go back to HEAD.
+    package func beginRollback(_ scope: ReviewScope, in workspace: WorkspaceModel) async {
+        guard let project, !isRunning else { return }
+        let listed: [ReviewFile]
+        let shown: [String: FileDiff]
+        let head: String?
+        do {
+            (listed, head) = try await uncommittedFiles(of: workspace)
+            shown = try await uncommittedDiffs(of: listed, in: workspace)
+        } catch {
+            notice = .failure(title: "Rollback not started", detail: ProjectStore.message(of: error))
+            return
+        }
+        let checked = Set(scope.files(in: listed).map(\.path))
+        // Re-check after await: the copy may be gone, or an action may have started.
+        guard !checked.isEmpty, !isRunning, project.workspace(at: workspace.path) === workspace else { return }
+        showRollback(listed, checked: checked, shown: shown, head: head, in: workspace)
+    }
+
+    private func showRollback(
+        _ listed: [ReviewFile],
+        checked: Set<String>,
+        shown: [String: FileDiff],
+        head: String?,
+        in workspace: WorkspaceModel
+    ) {
+        guard let project else { return }
         let status = workspace.isMain || project.tabs(for: workspace).isEmpty ? nil : project.status(of: workspace)
         show(
             .rollback(
@@ -86,12 +120,37 @@ extension ReviewStore {
                     files: listed,
                     checked: checked,
                     revision: "HEAD",
-                    head: (targetFacts ?? soleProject?.facts)?.status.head.map { String($0.prefix(7)) },
+                    head: head.map { String($0.prefix(7)) },
                     busyAgent: status?.isBusy == true ? status : nil,
                     shown: shown
                 )
             )
         )
+    }
+
+    /// The tracked files of `workspace` with uncommitted changes, in tree order, and the commit they go
+    /// back to; a copy of several repositories has one only while it holds a single project.
+    private func uncommittedFiles(of workspace: WorkspaceModel) async throws -> (files: [ReviewFile], head: String?) {
+        guard let project else { throw CancellationError() }
+        let git = project.services.git
+        let places = project.projects(of: workspace)
+        var files: [ReviewFile] = []
+        var heads: [String?] = []
+        for place in places.isEmpty ? [nil] : places.map(Optional.some) {
+            let folder = place?.folder ?? workspace.path
+            heads.append(try await git.status(in: folder).head)
+            for diff in try await git.diff(.workingTree, paths: [], contextLines: 0, in: folder) {
+                var file = ReviewFile(diff)
+                if let place {
+                    file.path = place.prefixed(diff.change).path
+                    file.oldPath = place.prefixed(diff.change).oldPath
+                    file.projectPrefix = place.prefix
+                }
+                files.append(file)
+            }
+        }
+        let tree = places.count > 1 ? places.map { ReviewTreeProject(name: $0.name, prefix: $0.prefix, base: nil) } : []
+        return (ReviewTree.ordered(files, projects: tree), heads.count == 1 ? heads[0] : nil)
     }
 
     /// The uncommitted changes of `files` by path: what a rollback to HEAD discards.

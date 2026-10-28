@@ -460,7 +460,7 @@ extension FilesStore {
         // A file the revision does not hold (or a repository without commits) is all new.
         guard let data = blob else { return .text(lines: [], against: against) }
         guard let text = try? TextFormat.decode(data).text else { return nil }
-        return .text(lines: LineChanges.lines(text), against: against)
+        return .text(text, against: against)
     }
 
     static func describe(_ error: any Error) -> String {
