@@ -142,16 +142,16 @@ struct GitListBenchmarks {
         let window = Bench.window(with: scroll, size: NSSize(width: 300, height: 900))
         tree.frame = NSRect(x: 0, y: 0, width: 300, height: 0)
         // Review shows the file the tree selected and hands the selection back, as the store does.
-        tree.onSelect = { path in tree.show(files, selected: path, unversionedOpen: true) }
-        tree.show(files, selected: files[1].path, unversionedOpen: true)
+        tree.onSelect = { path in tree.show(files, selected: path, openUnversioned: [""]) }
+        tree.show(files, selected: files[1].path, openUnversioned: [""])
         Bench.settle(window)
         Bench.measure("CHANGED FILES rows built for another selection, 1000 files", steps: 10) { index in
-            tree.show(files, selected: files[index + 2].path, unversionedOpen: true)
+            tree.show(files, selected: files[index + 2].path, openUnversioned: [""])
         }
         let clock = ContinuousClock()
         var drawing = Duration.zero
         for index in 0..<10 {
-            tree.show(files, selected: files[index + 20].path, unversionedOpen: true)
+            tree.show(files, selected: files[index + 20].path, openUnversioned: [""])
             drawing += clock.measure { Bench.settle(window) }
         }
         print("BENCH CHANGED FILES layout and drawing after a rebuild, 1000 files: mean \(drawing / 10)")

@@ -71,7 +71,7 @@ package final class ReviewFileList: Surface {
         }
     }
     /// The UNVERSIONED group was opened or closed.
-    var onUnversionedFold: ((Bool) -> Void)? {
+    var onUnversionedFold: ((String, Bool) -> Void)? {
         get { tree.onUnversionedFold }
         set { tree.onUnversionedFold = newValue }
     }
@@ -170,7 +170,7 @@ package final class ReviewFileList: Surface {
     ///   - selected: The file in the diff.
     ///   - notes: Notes per path.
     ///   - drafts: The pencil's hint of each path with a note draft.
-    ///   - unversionedOpen: True when the UNVERSIONED group shows its files.
+    ///   - openUnversioned: The UNVERSIONED groups that show their files (``ReviewTreeRow/unversionedGroup``).
     ///   - isLoading: True while the changes are read: an empty list says nothing yet.
     func show(
         _ files: [ReviewFile],
@@ -179,7 +179,7 @@ package final class ReviewFileList: Surface {
         selected: String?,
         notes: [String: Int],
         drafts: [String: String] = [:],
-        unversionedOpen: Bool,
+        openUnversioned: Set<String>,
         isLoading: Bool = false
     ) {
         noFiles.isHidden = !files.isEmpty || isLoading || shows.agentFiles
@@ -194,7 +194,7 @@ package final class ReviewFileList: Surface {
             selected: selected,
             notes: notes,
             drafts: drafts,
-            unversionedOpen: unversionedOpen
+            openUnversioned: openUnversioned
         )
         let showsFiles = !files.isEmpty || !shows.agentFiles
         if shows.files != showsFiles {
@@ -209,7 +209,7 @@ package final class ReviewFileList: Surface {
     /// them not carried and `unreadable` ones a side could not read; no files hide the section, as for the
     /// main checkout, unless the comparison itself `failed`.
     ///
-    /// Call before ``show(_:tracked:selected:notes:drafts:unversionedOpen:isLoading:)``, which hides
+    /// Call before ``show(_:projects:tracked:selected:notes:drafts:openUnversioned:isLoading:)``, which hides
     /// CHANGED FILES when only agent files changed.
     ///
     /// - Parameters:

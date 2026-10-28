@@ -61,7 +61,7 @@ struct AgentFilesListTests {
             notes: [:],
             isOpen: isOpen
         )
-        list.show(files, tracked: files.count, selected: selected, notes: [:], unversionedOpen: false)
+        list.show(files, tracked: files.count, selected: selected, notes: [:], openUnversioned: [])
         list.layoutSubtreeIfNeeded()
         return list
     }
@@ -388,7 +388,7 @@ struct AgentFilesKeyboardTests {
         list.frame = NSRect(x: 0, y: 0, width: 280, height: 600)
         window.contentView?.addSubview(list)
         list.showAgentFiles([skill], conflicts: [], selected: selected, notes: [:], isOpen: false)
-        list.show(files, tracked: files.count, selected: selected, notes: [:], unversionedOpen: false)
+        list.show(files, tracked: files.count, selected: selected, notes: [:], openUnversioned: [])
         list.layoutSubtreeIfNeeded()
         return list
     }

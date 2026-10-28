@@ -138,9 +138,9 @@ struct ChangedFilesTreeTests {
         ]
         let tree = ChangedFilesTree(frame: NSRect(x: 0, y: 0, width: 280, height: 0))
         window.contentView?.addSubview(tree)
-        tree.show(files, selected: "a.swift", unversionedOpen: true)
+        tree.show(files, selected: "a.swift", openUnversioned: [""])
         #expect(tree.subviews.count == 3)
-        tree.show(files, selected: "new/x.txt", unversionedOpen: true)
+        tree.show(files, selected: "new/x.txt", openUnversioned: [""])
         #expect(tree.subviews.count == 5)
         #expect(lit(in: tree) == ["new/x.txt · not in git"])
     }
@@ -151,11 +151,11 @@ struct ChangedFilesTreeTests {
         let tree = ChangedFilesTree(frame: NSRect(x: 0, y: 0, width: 280, height: 0))
         window.contentView?.addSubview(tree)
         var open = false
-        tree.onUnversionedFold = { isOpen in
+        tree.onUnversionedFold = { _, isOpen in
             open = isOpen
-            tree.show(files, selected: "a.swift", unversionedOpen: isOpen)
+            tree.show(files, selected: "a.swift", openUnversioned: isOpen ? [""] : [])
         }
-        tree.show(files, selected: "a.swift", unversionedOpen: false)
+        tree.show(files, selected: "a.swift", openUnversioned: [])
         #expect(tree.takeFocus())
         let group = try row("Unversioned files", in: tree)
         group.mouseDown(with: try click(1))
@@ -166,6 +166,35 @@ struct ChangedFilesTreeTests {
         reopened.mouseDown(with: try click(2))
         #expect(!open)
         #expect(lit(in: tree) == ["a.swift · modified"])
+    }
+
+    @Test("In a copy of several repositories a click opens only the UNVERSIONED group clicked")
+    func unversionedGroupsFoldApart() throws {
+        let files = ["api/", "web/"].flatMap { prefix in
+            var tracked = file(prefix + "a.swift")
+            var untracked = ReviewFile(path: prefix + "x.txt", kind: .untracked, additions: 0, deletions: 0)
+            tracked.projectPrefix = prefix
+            untracked.projectPrefix = prefix
+            return [tracked, untracked]
+        }
+        let projects = [ReviewTreeProject(name: "api", prefix: "api/"), ReviewTreeProject(name: "web", prefix: "web/")]
+        let tree = ChangedFilesTree(frame: NSRect(x: 0, y: 0, width: 280, height: 0))
+        window.contentView?.addSubview(tree)
+        var open: Set<String> = []
+        tree.onUnversionedFold = { group, isOpen in
+            if isOpen { open.insert(group) } else { open.remove(group) }
+            tree.show(files, projects: projects, selected: "api/a.swift", openUnversioned: open)
+        }
+        tree.show(files, projects: projects, selected: "api/a.swift")
+        let groups = tree.subviews.compactMap { $0 as? Surface }.filter {
+            $0.accessibilityLabel()?.hasPrefix("Unversioned files") == true
+        }
+        try #require(groups.count == 2)
+        groups[1].mouseDown(with: try click(1))
+        #expect(open == ["web/"])
+        let labels = tree.subviews.compactMap { ($0 as? Surface)?.accessibilityLabel() }
+        #expect(labels.contains { $0.hasPrefix("web/x.txt") })
+        #expect(!labels.contains { $0.hasPrefix("api/x.txt") })
     }
 
     private func click(_ count: Int) throws -> NSEvent {

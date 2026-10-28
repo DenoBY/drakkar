@@ -53,7 +53,7 @@ struct UnreadableFilesTests {
         ]
         let list = ReviewFileList()
         list.frame = NSRect(x: 0, y: 0, width: 300, height: 400)
-        list.show(files, tracked: 0, selected: nil, notes: [:], unversionedOpen: true)
+        list.show(files, tracked: 0, selected: nil, notes: [:], openUnversioned: [""])
         list.layoutSubtreeIfNeeded()
         let words = treeRows(of: list).map { row in
             row.subviews.compactMap { ($0 as? TextLabel)?.stringValue }

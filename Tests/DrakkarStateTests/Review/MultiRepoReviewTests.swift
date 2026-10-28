@@ -65,7 +65,11 @@ struct MultiRepoReviewTests {
         review.addNote(path: "api/shared.txt", line: 1, onRemovedLine: false, code: "api", text: "Why api?")
         #expect(review.notes(inFile: "api/shared.txt").count == 1)
         #expect(review.notes(inFile: "web/shared.txt").isEmpty)
-        let rows = ReviewTree.groupedRows(review.files, projects: review.treeProjects, unversionedOpen: true)
+        let rows = ReviewTree.groupedRows(
+            review.files,
+            projects: review.treeProjects,
+            openUnversioned: ["api/", "web/"]
+        )
         #expect(
             rows.map(\.key) == [
                 ReviewTreeRow.projectKey + "api/", "api/shared.txt", ReviewTreeRow.projectKey + "web/",
@@ -142,7 +146,7 @@ struct MultiRepoReviewTests {
 
         #expect(await loaded(review, files: 2))
         #expect(review.treeProjects.map(\.name) == ["api", "docs", "web"])
-        let rows = ReviewTree.groupedRows(review.files, projects: review.treeProjects, unversionedOpen: false)
+        let rows = ReviewTree.groupedRows(review.files, projects: review.treeProjects, openUnversioned: [])
         let projects = rows.compactMap { row -> String? in
             if case .project(let project, _, _) = row { return project.name }
             return nil

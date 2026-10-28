@@ -37,7 +37,7 @@ struct ReviewResizeTests {
     func fileListResizesRowsInPlace() {
         let list = ReviewFileList()
         list.frame = NSRect(x: 0, y: 0, width: 240, height: 800)
-        list.show(laravelChanges(), tracked: laravelChanges().count, selected: nil, notes: [:], unversionedOpen: false)
+        list.show(laravelChanges(), tracked: laravelChanges().count, selected: nil, notes: [:], openUnversioned: [])
         list.layoutSubtreeIfNeeded()
         let before = treeRows(of: list).map(ObjectIdentifier.init)
         #expect(before.count > 60)

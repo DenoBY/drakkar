@@ -23,7 +23,7 @@ struct UnversionedGroupTests {
 
     @Test("Untracked files go into the group, the last row; closed, it shows no files")
     func closedGroup() {
-        let rows = ReviewTree.groupedRows(files, unversionedOpen: false)
+        let rows = ReviewTree.groupedRows(files, openUnversioned: [])
         #expect(
             rows == [
                 .folder(path: "src", name: "src", depth: 0, fileCount: 1),
@@ -36,7 +36,7 @@ struct UnversionedGroupTests {
 
     @Test("Open, the group shows its own tree one level down; a folder in it has its own key")
     func openGroup() {
-        let rows = ReviewTree.groupedRows(files, unversionedOpen: true)
+        let rows = ReviewTree.groupedRows(files, openUnversioned: [""])
         let inside = Array(rows.drop { $0 != .unversioned(fileCount: 3) }.dropFirst())
         #expect(
             inside == [
@@ -95,8 +95,8 @@ struct UnversionedGroupTests {
     @Test("Without untracked files there is no group; files order tracked ones first")
     func noGroupAndOrder() {
         let tracked = files.filter { $0.kind != .untracked }
-        #expect(!ReviewTree.groupedRows(tracked, unversionedOpen: false).contains(.unversioned(fileCount: 0)))
-        #expect(ReviewTree.groupedRows(tracked, unversionedOpen: true) == ReviewTree.rows(tracked))
+        #expect(!ReviewTree.groupedRows(tracked, openUnversioned: []).contains(.unversioned(fileCount: 0)))
+        #expect(ReviewTree.groupedRows(tracked, openUnversioned: [""]) == ReviewTree.rows(tracked))
         #expect(
             ReviewTree.ordered(files).map(\.path) == [
                 "src/conn.py", "README.md", "notes/a.md", "src/new.py", "scratch.py",
@@ -106,10 +106,10 @@ struct UnversionedGroupTests {
 
     @Test("A folder key in `collapsed` closes the tracked folder or the group's, not both")
     func foldersFoldApart() {
-        let groupSrc = ReviewTree.groupedRows(files, unversionedOpen: true)
+        let groupSrc = ReviewTree.groupedRows(files, openUnversioned: [""])
             .first { $0.scope == .unversionedFolder("src") }
         let key = try? #require(groupSrc?.key)
-        let rows = ReviewTree.groupedRows(files, collapsed: [key ?? ""], unversionedOpen: true)
+        let rows = ReviewTree.groupedRows(files, collapsed: [key ?? ""], openUnversioned: [""])
         #expect(rows.contains(.file(file("src/conn.py"), depth: 1)))
         #expect(!rows.contains { $0.path == "src/new.py" })
         #expect(ReviewTree.folders(files).count == 3)
@@ -130,29 +130,29 @@ struct UnversionedGroupTests {
 
     @Test("Expand all leaves a closed group closed; Collapse all has the group to close while it is open")
     func folds() {
-        let closed = ReviewTree.groupedRows(files, unversionedOpen: false)
+        let closed = ReviewTree.groupedRows(files, openUnversioned: [])
         #expect(
-            ReviewTree.folds(closed, collapsed: [], unversionedOpen: false)
+            ReviewTree.folds(closed, collapsed: [], openUnversioned: [])
                 == TreeFolds(canExpand: false, canCollapse: true)
         )
         let all = ReviewTree.folders(files)
-        let folded = ReviewTree.groupedRows(files, collapsed: all, unversionedOpen: false)
+        let folded = ReviewTree.groupedRows(files, collapsed: all, openUnversioned: [])
         #expect(
-            ReviewTree.folds(folded, collapsed: all, unversionedOpen: false)
+            ReviewTree.folds(folded, collapsed: all, openUnversioned: [])
                 == TreeFolds(canExpand: true, canCollapse: false)
         )
-        let open = ReviewTree.groupedRows(files, collapsed: ["src"], unversionedOpen: true)
+        let open = ReviewTree.groupedRows(files, collapsed: ["src"], openUnversioned: [""])
         let onlyGroup = Set(all.filter { $0 != "src" })
-        let openFolded = ReviewTree.groupedRows(files, collapsed: all, unversionedOpen: true)
-        #expect(ReviewTree.folds(openFolded, collapsed: all, unversionedOpen: true).canCollapse)
-        #expect(ReviewTree.folds(open, collapsed: ["src"], unversionedOpen: true).canExpand)
+        let openFolded = ReviewTree.groupedRows(files, collapsed: all, openUnversioned: [""])
+        #expect(ReviewTree.folds(openFolded, collapsed: all, openUnversioned: [""]).canCollapse)
+        #expect(ReviewTree.folds(open, collapsed: ["src"], openUnversioned: [""]).canExpand)
         #expect(!onlyGroup.isEmpty)
     }
 
     @Test("← walks from a file in the group to its folder, to the group, then closes it; → opens it")
     func keys() {
-        let rows = ReviewTree.groupedRows(files, unversionedOpen: true)
-        let nodes = rows.map { $0.node(collapsed: [], unversionedOpen: true) }
+        let rows = ReviewTree.groupedRows(files, openUnversioned: [""])
+        let nodes = rows.map { $0.node(collapsed: [], openUnversioned: [""]) }
         let group = rows.firstIndex(of: .unversioned(fileCount: 3)) ?? -1
         let newFile = rows.firstIndex { $0.path == "src/new.py" } ?? -1
         let srcFolder = newFile - 1
@@ -160,11 +160,11 @@ struct UnversionedGroupTests {
         #expect(TreeNavigation.step(.left, from: srcFolder, in: nodes) == .collapse(srcFolder))
         let notes = group + 1
         #expect(TreeNavigation.step(.left, from: notes, in: nodes) == .collapse(notes))
-        let foldedNotes = rows.map { $0.node(collapsed: [rows[notes].key], unversionedOpen: true) }
+        let foldedNotes = rows.map { $0.node(collapsed: [rows[notes].key], openUnversioned: [""]) }
         #expect(TreeNavigation.step(.left, from: notes, in: foldedNotes) == .move(to: group))
         #expect(TreeNavigation.step(.left, from: group, in: nodes) == .collapse(group))
-        let closed = ReviewTree.groupedRows(files, unversionedOpen: false)
-            .map { $0.node(collapsed: [], unversionedOpen: false) }
+        let closed = ReviewTree.groupedRows(files, openUnversioned: [])
+            .map { $0.node(collapsed: [], openUnversioned: []) }
         #expect(TreeNavigation.step(.right, from: closed.count - 1, in: closed) == .expand(closed.count - 1))
     }
 
@@ -206,7 +206,7 @@ struct UnversionedReviewTests {
         repository.untracked = ["new.py"]
         let opened = await open(repository)
         let review = opened.review
-        #expect(!review.isUnversionedOpen)
+        #expect(review.openUnversioned.isEmpty)
         #expect(review.selection?.file.path == "a.py")
         #expect(review.groups.tracked.count == 2)
         #expect(review.shownFiles.map(\.path) == ["a.py", "b.py"])
@@ -214,7 +214,7 @@ struct UnversionedReviewTests {
         #expect(review.file(1, from: "b.py") == nil)
         review.select("new.py")
         #expect(await eventually { review.selection?.file.path == "new.py" })
-        #expect(review.isUnversionedOpen)
+        #expect(review.openUnversioned == [""])
         #expect(review.file(-1, from: "new.py") == "b.py")
         withExtendedLifetime(opened) {}
     }
@@ -225,12 +225,12 @@ struct UnversionedReviewTests {
         repository.untracked = ["b.py", "a.py"]
         let opened = await open(repository)
         let review = opened.review
-        #expect(!review.isUnversionedOpen)
+        #expect(review.openUnversioned.isEmpty)
         #expect(review.selection == nil)
         #expect(review.shownFiles.isEmpty)
         review.select("a.py")
         #expect(await eventually { review.selection?.file.path == "a.py" })
-        #expect(review.isUnversionedOpen)
+        #expect(review.openUnversioned == [""])
         review.reload()
         #expect(await eventually { !review.isLoading })
         #expect(review.selection?.file.path == "a.py")
@@ -248,7 +248,7 @@ struct UnversionedReviewTests {
         review.resume()
         #expect(await eventually { !review.isLoading && review.selection != nil })
         #expect(review.selection?.file.path == "a.py")
-        #expect(!review.isUnversionedOpen)
+        #expect(review.openUnversioned.isEmpty)
         withExtendedLifetime(harness) {}
     }
 
@@ -263,7 +263,7 @@ struct UnversionedReviewTests {
         review.review(workspace, file: "new.py")
         #expect(await eventually { !review.isLoading && review.selection != nil })
         #expect(review.selection?.file.path == "new.py")
-        #expect(review.isUnversionedOpen)
+        #expect(review.openUnversioned == [""])
         withExtendedLifetime(opened) {}
     }
 
@@ -281,17 +281,17 @@ struct UnversionedReviewTests {
         // The tracked file is read in a task after the load ends, so the old selection lingers until then.
         #expect(await eventually { !review.isLoading && review.selection?.file.path == "a.py" })
         #expect(review.selection?.file.path == "a.py")
-        #expect(!review.isUnversionedOpen)
+        #expect(review.openUnversioned.isEmpty)
         let workspace = try #require(project.workspaces.first)
         review.pick(workspace)
         #expect(await eventually { !review.isLoading })
-        #expect(!review.isUnversionedOpen)
+        #expect(review.openUnversioned.isEmpty)
         review.setUnversionedOpen(true)
         review.pick(project.main)
         #expect(await eventually { !review.isLoading })
-        #expect(!review.isUnversionedOpen)
+        #expect(review.openUnversioned.isEmpty)
         review.pick(workspace)
-        #expect(review.isUnversionedOpen)
+        #expect(review.openUnversioned == [""])
         withExtendedLifetime(opened) {}
     }
 }

@@ -23,7 +23,7 @@ struct TreeNavigationTests {
     // 0 app/Domains/Ai  1 Billing  2 Invoice.php  3 Plan.php  4 Providers  5 Claude.php
     // 6 AiTaskService.php  7 tests/Unit/Ai  8 AiTaskServiceTest.php  9 README.md
     private func nodes(collapsed: Set<String> = []) -> [TreeNode] {
-        ReviewTree.rows(files, collapsed: collapsed).map { $0.node(collapsed: collapsed) }
+        ReviewTree.rows(files, collapsed: collapsed).map { $0.node(collapsed: collapsed, openUnversioned: []) }
     }
 
     private func step(_ key: TreeKey, _ cursor: Int?, collapsed: Set<String> = []) -> TreeStep? {

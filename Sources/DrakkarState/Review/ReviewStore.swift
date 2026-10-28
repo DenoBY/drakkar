@@ -46,8 +46,9 @@ package final class ReviewStore {
     package internal(set) var isRunning = false
     /// "Delete local copies of added files" in the Rollback dialog, kept for the next time it opens.
     package internal(set) var deletesAddedCopies = false
-    /// The UNVERSIONED group of CHANGED FILES, open or closed per copy.
-    private var unversionedFolds = CopyFolds()
+    /// The open UNVERSIONED groups of CHANGED FILES per copy key (``ReviewTreeRow/unversionedGroup``), kept
+    /// while Drakkar runs; a group never opened starts closed.
+    private var unversionedFolds: [String: Set<String>] = [:]
     /// SYNCED FILES, open or closed per copy.
     private var agentFilesFolds = CopyFolds()
     /// What the changes shown, or being read, are compared with.
@@ -140,9 +141,7 @@ package final class ReviewStore {
         if pullRequests[key] != nil { pullRequests[key] = nil }
         // A detached copy's picked base is kept by its path.
         if pickedBases[key] != nil { pickedBases[key] = nil }
-        var folds = unversionedFolds
-        folds.forget(key)
-        if folds != unversionedFolds { unversionedFolds = folds }
+        if unversionedFolds[key] != nil { unversionedFolds[key] = nil }
         var agentFolds = agentFilesFolds
         agentFolds.forget(key)
         if agentFolds != agentFilesFolds { agentFilesFolds = agentFolds }
@@ -187,15 +186,26 @@ package final class ReviewStore {
         ReviewFileGroups(files)
     }
 
-    /// True when the target's UNVERSIONED group shows its files.
-    package var isUnversionedOpen: Bool {
-        target.map { unversionedFolds.isOpen(in: Self.key($0)) } ?? false
+    /// The target's UNVERSIONED groups that show their files (``ReviewTreeRow/unversionedGroup``).
+    package var openUnversioned: Set<String> {
+        target.flatMap { unversionedFolds[Self.key($0)] } ?? []
     }
 
-    /// Opens or closes the target's UNVERSIONED group; the copy keeps it while Drakkar runs.
-    package func setUnversionedOpen(_ isOpen: Bool) {
-        guard let target else { return }
-        unversionedFolds.set(isOpen, in: Self.key(target))
+    /// Opens or closes the target's UNVERSIONED group `group`, the prefix of its project or empty in a copy of
+    /// one repository; the copy keeps it while Drakkar runs.
+    package func setUnversionedOpen(_ isOpen: Bool, group: String = "") {
+        guard let target, openUnversioned.contains(group) != isOpen else { return }
+        let key = Self.key(target)
+        if isOpen {
+            unversionedFolds[key, default: []].insert(group)
+        } else {
+            unversionedFolds[key]?.remove(group)
+        }
+    }
+
+    /// The UNVERSIONED group the untracked `file` is in, as ``openUnversioned`` names it.
+    private func unversionedGroup(of file: ReviewFile) -> String {
+        showsProjects ? file.projectPrefix : ""
     }
 
     /// True when SYNCED FILES lists its files: opened by the user, or the target's only changes, with no
@@ -214,7 +224,8 @@ package final class ReviewStore {
 
     /// The files CHANGED FILES shows, in its order: the untracked ones only while their group is open.
     package var shownFiles: [ReviewFile] {
-        isUnversionedOpen ? files : files.filter { $0.kind != .untracked }
+        let open = openUnversioned
+        return files.filter { $0.kind != .untracked || open.contains(unversionedGroup(of: $0)) }
     }
 
     /// The file `offset` places from `path` among the shown files (next or previous file), `nil` past an end.
@@ -501,8 +512,10 @@ package final class ReviewStore {
         requestedFile = nil
         // A closed UNVERSIONED group or SYNCED FILES is opened only by a pick: a reload, a launch or a return
         // to the copy shows a tracked file, and a copy with only untracked files shows none.
-        let isOpen = isUnversionedOpen
-        let shown = { (file: ReviewFile) in file.path == requested || file.kind != .untracked || isOpen }
+        let open = openUnversioned
+        let shown = { (file: ReviewFile) in
+            file.path == requested || file.kind != .untracked || open.contains(self.unversionedGroup(of: file))
+        }
         let keep = wanted.flatMap { path in files.first { $0.path == path } }.flatMap { shown($0) ? $0 : nil }
         let agentWanted = agentFiles.file(wanted).flatMap { isAgentFilesOpen || $0.path == requested ? $0 : nil }
         let agentFirst = isAgentFilesOpen ? agentFiles.firstUnless(files.contains(where: shown)) : nil
@@ -576,7 +589,7 @@ package final class ReviewStore {
 
     private func show(_ path: String, opensGroup: Bool) {
         guard let file = files.first(where: { $0.path == path }), let diff = diffs[path], let target else { return }
-        if opensGroup, file.kind == .untracked { setUnversionedOpen(true) }
+        if opensGroup, file.kind == .untracked { setUnversionedOpen(true, group: unversionedGroup(of: file)) }
         selectTask?.cancel()
         rememberPosition(file: path)
         if let cached = fileLines[path] ?? (file.kind == .deleted ? [] : nil) {

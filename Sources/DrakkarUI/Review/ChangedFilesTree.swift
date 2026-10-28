@@ -35,8 +35,9 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
     var onResize: (() -> Void)?
     /// The rows were built again: what Expand all and Collapse all can do may have changed.
     var onFoldsChange: ((TreeFolds) -> Void)?
-    /// The UNVERSIONED group was opened or closed here; the owner keeps it and shows it back.
-    var onUnversionedFold: ((Bool) -> Void)?
+    /// An UNVERSIONED group (``ReviewTreeRow/unversionedGroup``) was opened or closed here; the owner keeps
+    /// it and shows it back.
+    var onUnversionedFold: ((String, Bool) -> Void)?
     /// ↑ on the first row or ↓ on the last: the owner may move the keyboard to the row past that edge.
     var onPastEdge: ((TreeEdge) -> Void)?
     /// `vs <base> ▾` of a project row was clicked: the project's prefix and the view to open its base list under.
@@ -76,7 +77,7 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
         var selected: String?
         var notes: [String: Int]
         var drafts: [String: String]
-        var unversionedOpen: Bool
+        var openUnversioned: Set<String>
         var conflicts: Set<String>
         var unreadable: Set<String>
     }
@@ -86,7 +87,7 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
         var projects: [ReviewTreeProject]
         var notes: [String: Int]
         var drafts: [String: String]
-        var unversionedOpen: Bool
+        var openUnversioned: Set<String>
         var conflicts: Set<String>
         var unreadable: Set<String>
         var collapsed: Set<String>
@@ -102,7 +103,7 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
     ///   - selected: The file shown next to the tree.
     ///   - notes: Notes per path.
     ///   - drafts: The hint of the pencil of each path with a note draft, such as `Unsaved note on line 19`.
-    ///   - unversionedOpen: True when the UNVERSIONED group shows its files.
+    ///   - openUnversioned: The UNVERSIONED groups that show their files (``ReviewTreeRow/unversionedGroup``).
     ///   - conflicts: Paths whose row says `conflict` in place of `+a −d`: agent files not carried.
     ///   - unreadable: Paths whose row says `can’t read` in place of `+a −d`, in a grey name: agent files
     ///     a side could not read.
@@ -113,7 +114,7 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
         selected: String?,
         notes: [String: Int] = [:],
         drafts: [String: String] = [:],
-        unversionedOpen: Bool = false,
+        openUnversioned: Set<String> = [],
         conflicts: Set<String> = [],
         unreadable: Set<String> = [],
         resetFolds: Bool = false
@@ -129,7 +130,7 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
             selected: selected,
             notes: notes,
             drafts: drafts,
-            unversionedOpen: unversionedOpen,
+            openUnversioned: openUnversioned,
             conflicts: conflicts,
             unreadable: unreadable
         )
@@ -158,7 +159,9 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
     /// Builds the rows again when what they show changed, and lights the current row.
     private func refresh() {
         guard let shown else { return }
-        if shown.unversionedOpen, built?.files != shown.files || built?.unversionedOpen != true {
+        if !shown.openUnversioned.isEmpty,
+            built?.files != shown.files || built?.openUnversioned != shown.openUnversioned
+        {
             // Only new files bring folders not seen yet.
             let picked = shown.files.first { $0.path == shown.selected && $0.kind == .untracked }
             ReviewTree.foldNewFolders(
@@ -174,7 +177,7 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
             projects: shown.projects,
             notes: shown.notes,
             drafts: shown.drafts,
-            unversionedOpen: shown.unversionedOpen,
+            openUnversioned: shown.openUnversioned,
             conflicts: shown.conflicts,
             unreadable: shown.unreadable,
             collapsed: collapsed,
@@ -195,7 +198,7 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
             shown.files,
             projects: shown.projects,
             collapsed: collapsed,
-            unversionedOpen: shown.unversionedOpen
+            openUnversioned: shown.openUnversioned
         )
         rowViews = rows.map { row in
             let view = rowView(row, shown: shown)
@@ -210,7 +213,7 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
         let grew = frame.height != height
         setFrameSize(NSSize(width: width, height: height))
         if grew { onResize?() }
-        onFoldsChange?(ReviewTree.folds(rows, collapsed: collapsed, unversionedOpen: shown.unversionedOpen))
+        onFoldsChange?(ReviewTree.folds(rows, collapsed: collapsed, openUnversioned: shown.openUnversioned))
     }
 
     private func rowView(_ row: ReviewTreeRow, shown: Shown) -> TreeRow {
@@ -229,8 +232,8 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
             folder.onToggle = { [weak self] in self?.clickToggle(key) }
             folder.onSelect = { [weak self] in self?.clickSelect(key) }
             return folder
-        case .unversioned(let fileCount, let depth, _):
-            let group = GroupRow(count: fileCount, depth: depth, open: shown.unversionedOpen)
+        case .unversioned(let fileCount, let depth, let project):
+            let group = GroupRow(count: fileCount, depth: depth, open: shown.openUnversioned.contains(project ?? ""))
             group.onToggle = { [weak self] in self?.toggle(key) }
             return group
         case .project(let project, let additions, let deletions):
@@ -294,8 +297,8 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
 
     /// Opens or closes the folder or the group keyed `key`.
     private func toggle(_ key: String) {
-        if rows.first(where: { $0.key == key })?.isUnversionedGroup == true {
-            setUnversionedOpen(!(shown?.unversionedOpen ?? false))
+        if let group = rows.first(where: { $0.key == key })?.unversionedGroup {
+            setUnversionedOpen(shown?.openUnversioned.contains(group) != true, group: group)
         } else if collapsed.contains(key) {
             collapsed.remove(key)
         } else {
@@ -305,10 +308,14 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
     }
 
     /// Shows the group open or closed at once and tells the owner, which shows the same back.
-    private func setUnversionedOpen(_ isOpen: Bool) {
-        guard shown?.unversionedOpen != isOpen else { return }
-        shown?.unversionedOpen = isOpen
-        onUnversionedFold?(isOpen)
+    private func setUnversionedOpen(_ isOpen: Bool, group: String) {
+        guard let shown, shown.openUnversioned.contains(group) != isOpen else { return }
+        if isOpen {
+            self.shown?.openUnversioned.insert(group)
+        } else {
+            self.shown?.openUnversioned.remove(group)
+        }
+        onUnversionedFold?(group, isOpen)
     }
 
     /// Opens every folder; the UNVERSIONED group stays as it is.
@@ -318,13 +325,13 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
         refresh()
     }
 
-    /// Closes every folder and the UNVERSIONED group.
+    /// Closes every folder and the UNVERSIONED groups.
     func collapseAll() {
         guard let shown else { return }
         let folders = ReviewTree.folders(shown.files, projects: shown.projects)
-        guard collapsed != folders || shown.unversionedOpen else { return }
+        guard collapsed != folders || !shown.openUnversioned.isEmpty else { return }
         collapsed = folders
-        setUnversionedOpen(false)
+        for group in shown.openUnversioned { setUnversionedOpen(false, group: group) }
         refresh()
     }
 
@@ -456,8 +463,8 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
             return
         }
         let index = rows.firstIndex { $0.key == currentKey }
-        let open = shown?.unversionedOpen ?? false
-        let nodes = rows.map { $0.node(collapsed: collapsed, unversionedOpen: open) }
+        let open = shown?.openUnversioned ?? []
+        let nodes = rows.map { $0.node(collapsed: collapsed, openUnversioned: open) }
         // A key with nothing to do stays here: passed on, an arrow would reach the diff or beep.
         switch TreeNavigation.step(key, from: index, in: nodes) {
         case .move(let target):
