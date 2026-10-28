@@ -30,7 +30,18 @@ package final class IncrementalHighlighter {
             return 0..<string.length
         }
         let new = SourceText(string)
-        guard let old = source, let tree else { return parseAll(new) }
+        guard let old = source else { return parseAll(new) }
+        if case .lines(let painter) = language.colouring {
+            guard let edit = Self.edit(from: old, to: new, tree: nil) else { return new.length..<new.length }
+            // Each line colours on its own: only the lines the edit touched change.
+            let window = new.lineStart(at: edit.start)..<new.lineEnd(at: edit.newEnd)
+            var canvas = RoleCanvas(window: window)
+            SyntaxLayer.paintLines(painter, in: 0..<new.length, source: new, canvas: &canvas)
+            tokens = Self.splice(canvas.tokens(), into: tokens, edit: edit, window: window)
+            source = new
+            return window
+        }
+        guard let tree else { return parseAll(new) }
         guard let edit = Self.edit(from: old, to: new, tree: tree) else { return new.length..<new.length }
         tree.edit(edit.input)
         guard let newTree = parser.parse(tree: tree, readBlock: { offset, _ in new.read(byteOffset: offset) }) else {
@@ -58,8 +69,11 @@ package final class IncrementalHighlighter {
         source = new
         tree = SyntaxLayer.parse(new, language: language, ranges: nil, parser: parser)
         tokens = []
-        if let tree {
-            var canvas = RoleCanvas(window: 0..<new.length)
+        var canvas = RoleCanvas(window: 0..<new.length)
+        if case .lines(let painter) = language.colouring {
+            SyntaxLayer.paintLines(painter, in: 0..<new.length, source: new, canvas: &canvas)
+            tokens = canvas.tokens()
+        } else if let tree {
             SyntaxLayer.paint(tree, language: language, source: new, canvas: &canvas, depth: 0)
             tokens = canvas.tokens()
         }

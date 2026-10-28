@@ -27,7 +27,7 @@ import TreeSitterTypeScript
 import TreeSitterYAML
 
 /// A language Drakkar colours: its tree-sitter grammar and the queries that map its syntax onto
-/// ``SyntaxRole``s.
+/// ``SyntaxRole``s, or a painter of its lines.
 package struct SyntaxLanguage: Sendable, Hashable {
     package let name: String
     /// File name suffixes, lower-case, `.blade.php` style compounds allowed.
@@ -36,7 +36,12 @@ package struct SyntaxLanguage: Sendable, Hashable {
     let namePrefixes: [String]
     /// Info strings of fenced code blocks that mean this language besides its name: `py`, `sh`.
     let fenceAliases: [String]
-    let grammar: Grammar
+    let colouring: Colouring
+
+    /// The grammar of a language coloured by a parse; `nil` for one coloured line by line.
+    var grammar: Grammar? {
+        if case .grammar(let grammar) = colouring { grammar } else { nil }
+    }
 
     package static func == (lhs: SyntaxLanguage, rhs: SyntaxLanguage) -> Bool {
         lhs.name == rhs.name
@@ -70,6 +75,18 @@ package struct SyntaxLanguage: Sendable, Hashable {
         lua, sql, json, yaml, toml, html, css, markdown,
     ]
 }
+
+/// How a language is coloured.
+enum Colouring: Sendable {
+    /// By a tree-sitter parse and the queries over it.
+    case grammar(Grammar)
+    /// Each line on its own, without a parse: for a format whose lines a grammar would split wrongly,
+    /// as bash splits a `.env` value at `|`.
+    case lines(LinePainter)
+}
+
+/// Paints one line, given as its units without the line break and indexed as in the whole text.
+typealias LinePainter = @Sendable (_ line: ArraySlice<UInt16>, _ canvas: inout RoleCanvas) -> Void
 
 /// A tree-sitter grammar with the queries that colour it, compiled on first use.
 final class Grammar: Sendable {
@@ -176,7 +193,15 @@ extension SyntaxLanguage {
         self.extensions = extensions
         fenceAliases = aliases
         namePrefixes = prefixes
-        self.grammar = Grammar(grammar, highlights: highlights, injections: injections)
+        colouring = .grammar(Grammar(grammar, highlights: highlights, injections: injections))
+    }
+
+    private init(_ name: String, _ extensions: [String], prefixes: [String] = [], lines: @escaping LinePainter) {
+        self.name = name
+        self.extensions = extensions
+        fenceAliases = []
+        namePrefixes = prefixes
+        colouring = .lines(lines)
     }
 
     static let python = SyntaxLanguage(
@@ -281,13 +306,7 @@ extension SyntaxLanguage {
         grammar: tree_sitter_bash(),
         highlights: SyntaxQueries.shell
     )
-    static let dotenv = SyntaxLanguage(
-        "dotenv",
-        [".env"],
-        prefixes: [".env."],
-        grammar: tree_sitter_bash(),
-        highlights: SyntaxQueries.dotenv
-    )
+    static let dotenv = SyntaxLanguage("dotenv", [".env"], prefixes: [".env."], lines: DotenvLine.paint)
     static let lua = SyntaxLanguage(
         "lua",
         [".lua"],

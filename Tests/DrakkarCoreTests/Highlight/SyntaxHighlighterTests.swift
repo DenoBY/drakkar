@@ -21,8 +21,9 @@ struct SyntaxHighlighterTests {
     @Test("Every language's queries compile against its grammar")
     func queriesCompile() throws {
         for language in SyntaxLanguage.all + [.markdownInline] {
-            try language.grammar.compile()
-            #expect(language.grammar.queries != nil, "\(language.name)")
+            guard let grammar = language.grammar else { continue }
+            try grammar.compile()
+            #expect(grammar.queries != nil, "\(language.name)")
         }
     }
 
@@ -335,13 +336,65 @@ struct SyntaxHighlighterTests {
                 "comment:# db", "keyword:PRODUCTION", "string:false", "keyword:API_URL", "string:https://host/api/v1",
                 "keyword:PORT", "string:8080", "keyword:DB_URL", "string:\"pg://", "keyword:${DB_HOST}",
                 "string:/app\"", "keyword:CACHE", "keyword:$HOME", "string:/cache", "keyword:EMPTY", "keyword:export",
-                "keyword:MODE", "string:'prod'", "keyword:NAME", "string:Drakkar", "string:app", "comment:# shown",
+                "keyword:MODE", "string:'prod'", "keyword:NAME", "string:Drakkar app # shown",
             ]
         )
         #expect(
             try spans(code, "env.sh") == [
                 "comment:# db", "number:8080", "string:\"pg://", "string:/app\"", "keyword:export", "string:'prod'",
                 "comment:# shown",
+            ]
+        )
+    }
+
+    @Test("A .env value is one string to the end of its line, whatever a shell would make of it")
+    func dotenvWholeValue() throws {
+        let code = """
+            WALLET_TOKEN=1|ED4IJWDoJGY44nmJJbY3KA5gx8hqSgCtYs3h3sD8
+            AND=a&b
+            SEMI=a;b
+            REDIRECT=<in >out
+            SUB=(x) `y`
+            HASH=x # not a comment
+              # indented comment
+            QUOTED="a | b # c"
+            SINGLE='$HOME stays text'
+            REF=pre${VAR}post$OTHER\\$NOT
+            SPACED = a b
+            export LIST=1 2
+            export ONLY
+            EMPTY=
+            """
+        #expect(
+            try spans(code, ".env") == [
+                "keyword:WALLET_TOKEN", "string:1|ED4IJWDoJGY44nmJJbY3KA5gx8hqSgCtYs3h3sD8",
+                "keyword:AND", "string:a&b", "keyword:SEMI", "string:a;b", "keyword:REDIRECT", "string:<in >out",
+                "keyword:SUB", "string:(x) `y`", "keyword:HASH", "string:x # not a comment",
+                "comment:# indented comment", "keyword:QUOTED", "string:\"a | b # c\"",
+                "keyword:SINGLE", "string:'$HOME stays text'",
+                "keyword:REF", "string:pre", "keyword:${VAR}", "string:post", "keyword:$OTHER", "string:\\$NOT",
+                "keyword:SPACED", "string:a b", "keyword:export", "keyword:LIST", "string:1 2",
+                "keyword:export", "keyword:ONLY", "keyword:EMPTY",
+            ]
+        )
+    }
+
+    @Test("A .env file with CRLF line ends: the carriage return is not part of a value or a comment")
+    func dotenvCRLF() throws {
+        let code = "A=1|2\r\nB=x y\r\n# c\r\nC=\r\n"
+        #expect(
+            try spans(code, ".env") == [
+                "keyword:A", "string:1|2", "keyword:B", "string:x y", "comment:# c", "keyword:C",
+            ]
+        )
+    }
+
+    @Test("A dotenv fence in Markdown colours its lines as a .env file")
+    func dotenvFence() throws {
+        let code = "```dotenv\nA=1|2 # x\n```\n"
+        #expect(
+            try spans(code, "README.md") == [
+                "comment:```dotenv", "keyword:A", "string:1|2 # x", "comment:```",
             ]
         )
     }

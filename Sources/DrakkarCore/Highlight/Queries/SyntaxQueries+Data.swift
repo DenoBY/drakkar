@@ -26,18 +26,4 @@ extension SyntaxQueries {
         (comment) @comment
         (string) @string
         """#
-
-    // A .env line is `KEY=value` read by the bash grammar: the whole value is a string however the
-    // shell would split it — unquoted, quoted, a number, or words after a space — and a `$VAR` or
-    // `${VAR}` in it is a keyword, as the key it names.
-    static let dotenv = #"""
-        "export" @keyword
-        (variable_assignment name: (variable_name) @keyword)
-        (declaration_command (variable_name) @keyword)
-        (variable_assignment value: (_) @string)
-        (command (variable_assignment) name: (command_name) @string)
-        (command (variable_assignment) argument: (_) @string)
-        [(simple_expansion) (expansion)] @keyword
-        (comment) @comment
-        """#
 }
