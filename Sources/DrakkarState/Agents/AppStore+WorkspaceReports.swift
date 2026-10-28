@@ -54,7 +54,7 @@ extension AppStore {
     /// Its work ended when it held its agent, or would if that agent's pane were open, and holds no more; a
     /// child that waits for the user still holds. A child whose claude ended its turn but waits for its
     /// background work reports that turn and still holds: the work wakes its claude, and the agent waits for
-    /// the report of the next turn.
+    /// the report of the next turn. Only its first such pause in one work wakes the agent.
     ///
     /// - Parameters:
     ///   - children: Every child an agent created.
@@ -69,12 +69,14 @@ extension AppStore {
             if child.isBusy {
                 var busy = busyChildren[child.key] ?? BusyChild(since: Date())
                 if child.agents.contains(where: { !$0.isStarting && $0.ownDisplayStatus.isBusy }) { busy.worked = true }
+                let paused = busy.reported != nil
                 if let workspace = child.workspace, let report = interimReport(of: child, busy: &busy) {
-                    workspaceReports[child.key] = WorkspaceReportEntry(
-                        report: report,
-                        workspace: workspace,
-                        date: Date()
-                    )
+                    var entry = WorkspaceReportEntry(report: report, workspace: workspace, date: Date())
+                    // One pause of this work wakes its agent: the next ones, such as each result of its background
+                    // work handed back, only update its `result`. One not given yet, or on its way, goes out with
+                    // the latest text, and is pending again if it never does.
+                    if paused, let delivery = workspaceReports[child.key]?.delivery { entry.delivery = delivery }
+                    workspaceReports[child.key] = entry
                 }
                 busyChildren[child.key] = busy
                 continue

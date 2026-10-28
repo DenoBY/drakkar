@@ -166,11 +166,60 @@ struct WorkspaceReportsTests {
         let answer = await creator.store.waitForReports(ofAgent: creator.pane.agentID)
         #expect(creator.sent(answer) == paused(child, "Waiting for the build."))
         let next = await takeUp(creator)
-        // Paused again after its wake: each turn it ends so is reported once.
+        // Paused again after its wake: its result says so, but only the first pause of this work wakes the creator.
         creator.send(.userPromptSubmit, session: "child-form", source: "system", to: child.pane)
         creator.send(.stop, session: "child-form", message: "Build is slow.", shells: ["b1": "make"], to: child.pane)
-        #expect(creator.sent(await next.value) == paused(child, "Build is slow."))
+        #expect(await eventually { creator.store.workspaceReports.values.first?.report.text == "Build is slow." })
+        #expect(creator.store.reportWaits[creator.pane.id] != nil)
         #expect(creator.pane.holdingWorkspaces == 1)
+        creator.send(.userPromptSubmit, session: "child-form", source: "system", to: child.pane)
+        creator.send(.stop, session: "child-form", message: "Built.", shells: [:], to: child.pane)
+        #expect(creator.sent(await next.value) == report("Workspace \(child.name) finished:\nBuilt."))
+    }
+
+    @Test("A pause while the first one's answer is on its way goes out at the next Stop if that one never does")
+    func pauseWhileFirstSending() async throws {
+        let creator = try await creator()
+        creator.store.agentWakeGrace = .seconds(60)
+        let child = try await child(of: creator)
+        creator.send(.stop)
+        let wait = await creator.waitForReports()
+        creator.send(.stop, session: "child-form", message: "Waiting for a.", shells: ["a": "test a"], to: child.pane)
+        let answer = try #require(await wait.value)
+        creator.send(.userPromptSubmit, session: "child-form", source: "system", to: child.pane)
+        creator.send(.stop, session: "child-form", message: "Waiting for b.", shells: ["b": "test b"], to: child.pane)
+        #expect(await eventually { creator.store.workspaceReports.values.first?.report.text == "Waiting for b." })
+        answer.settle(false)
+
+        #expect(await eventually { creator.store.workspaceReports.values.first?.delivery == .pending })
+        creator.send(.stop)
+        let again = await creator.store.waitForReports(ofAgent: creator.pane.agentID)
+        #expect(creator.sent(again) == paused(child, "Waiting for b."))
+    }
+
+    @Test("A child woken twice by each of its three background tasks wakes its creator twice: first pause and end")
+    func pausesWakeOnce() async throws {
+        let creator = try await creator()
+        creator.store.agentWakeGrace = .seconds(60)
+        let child = try await child(of: creator)
+        creator.send(.stop)
+        var wait = await creator.waitForReports()
+        var wakes: [String] = []
+        // Claude Code hands each task's result back twice, a hand-back and a task notification: a turn for each.
+        let turns: [[String: String]] = [
+            ["a": "test a", "b": "test b", "c": "test c"],
+            ["b": "test b", "c": "test c"], ["b": "test b", "c": "test c"], ["c": "test c"], ["c": "test c"], [:],
+        ]
+        for (index, shells) in turns.enumerated() {
+            if index > 0 { creator.send(.userPromptSubmit, session: "child-form", source: "system", to: child.pane) }
+            creator.send(.stop, session: "child-form", message: "Turn \(index).", shells: shells, to: child.pane)
+            #expect(await eventually { creator.store.workspaceReports.values.first?.report.text == "Turn \(index)." })
+            // Answered, the wait is gone: the creator is woken and its next Stop waits again.
+            guard creator.store.reportWaits[creator.pane.id] == nil else { continue }
+            wakes.append(creator.sent(await wait.value) ?? "")
+            if !shells.isEmpty { wait = await takeUp(creator) }
+        }
+        #expect(wakes == [paused(child, "Turn 0."), report("Workspace \(child.name) finished:\nTurn 5.")])
     }
 
     @Test("A paused child whose claude exits without another turn releases its creator with an error")
