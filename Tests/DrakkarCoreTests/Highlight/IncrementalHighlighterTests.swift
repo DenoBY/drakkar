@@ -68,6 +68,15 @@ struct IncrementalHighlighterTests {
         )
     }
 
+    @Test(".env: edits recolour the lines they touch, joined and split lines included")
+    func dotenv() throws {
+        try check(
+            ".env",
+            "A=1\nB=x|y\n# c\nD=2\n",
+            [("x|y", "x|y z"), ("A=1", "A=1 $B"), ("# c", "C=${D}"), ("\nB", "B"), ("=2", "=2\n#"), ("A", "export A")]
+        )
+    }
+
     @Test("A local edit recolours only around it")
     func localEdit() throws {
         let language = try #require(SyntaxLanguage.forPath("a.go"))

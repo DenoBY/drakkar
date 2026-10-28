@@ -1,7 +1,8 @@
 import Foundation
 import SwiftTreeSitter
 
-/// Colours code by parsing it with the tree-sitter grammar of a ``SyntaxLanguage``.
+/// Colours code by parsing it with the tree-sitter grammar of a ``SyntaxLanguage``, or line by line
+/// for a language without one.
 ///
 /// Embedded languages — code in Markdown fences, `<script>` in HTML, HTML around PHP — are parsed
 /// with their own grammars and coloured over the host.
@@ -14,9 +15,13 @@ package enum SyntaxHighlighter {
         let string = text as NSString
         guard string.length <= maximumLength else { return [] }
         let source = SourceText(string)
+        var canvas = RoleCanvas(window: 0..<source.length)
+        if case .lines(let painter) = language.colouring {
+            SyntaxLayer.paintLines(painter, in: 0..<source.length, source: source, canvas: &canvas)
+            return canvas.tokens()
+        }
         let parser = Parser()
         guard let tree = SyntaxLayer.parse(source, language: language, ranges: nil, parser: parser) else { return [] }
-        var canvas = RoleCanvas(window: 0..<source.length)
         SyntaxLayer.paint(tree, language: language, source: source, canvas: &canvas, depth: 0)
         return canvas.tokens()
     }
@@ -207,7 +212,7 @@ enum SyntaxLayer {
     static func parse(_ source: SourceText, language: SyntaxLanguage, ranges: [TSRange]?, parser: Parser)
         -> MutableTree?
     {
-        guard (try? parser.setLanguage(language.grammar.language)) != nil else { return nil }
+        guard let grammar = language.grammar, (try? parser.setLanguage(grammar.language)) != nil else { return nil }
         // A parser that never had ranges reads the whole text; only injections hand some in.
         if let ranges { parser.includedRanges = ranges }
         return parser.parse(tree: nil as Tree?) { offset, _ in source.read(byteOffset: offset) }
@@ -223,11 +228,18 @@ enum SyntaxLayer {
         canvas: inout RoleCanvas,
         depth: Int
     ) {
-        guard let queries = language.grammar.queries, let root = tree.rootNode else { return }
+        guard let queries = language.grammar?.queries, let root = tree.rootNode else { return }
         paintHighlights(queries, root: root, tree: tree, source: source, canvas: &canvas)
         guard depth < maximumDepth else { return }
         let parser = Parser()
         for injection in injections(queries, root: root, tree: tree, source: source, window: canvas.window) {
+            if case .lines(let painter) = injection.language.colouring {
+                for range in injection.ranges {
+                    let units = Int(range.bytes.lowerBound / 2)..<Int(range.bytes.upperBound / 2)
+                    paintLines(painter, in: units, source: source, canvas: &canvas)
+                }
+                continue
+            }
             guard let child = parse(source, language: injection.language, ranges: injection.ranges, parser: parser)
             else { continue }
             paint(child, language: injection.language, source: source, canvas: &canvas, depth: depth + 1)
@@ -241,7 +253,7 @@ enum SyntaxLayer {
     static func expand(_ window: Range<Int>, tree: MutableTree, language: SyntaxLanguage, source: SourceText)
         -> Range<Int>
     {
-        guard let queries = language.grammar.queries, queries.injections != nil, let root = tree.rootNode else {
+        guard let queries = language.grammar?.queries, queries.injections != nil, let root = tree.rootNode else {
             return window
         }
         if queries.combinesInjections { return 0..<source.length }
@@ -254,6 +266,18 @@ enum SyntaxLayer {
             }
         }
         return lower..<upper
+    }
+
+    /// Paints the lines of `range` that touch the canvas window, each whole, with `painter`.
+    static func paintLines(_ painter: LinePainter, in range: Range<Int>, source: SourceText, canvas: inout RoleCanvas) {
+        let upper = min(range.upperBound, canvas.window.upperBound)
+        var start = max(range.lowerBound, source.lineStart(at: max(range.lowerBound, canvas.window.lowerBound)))
+        while start < upper {
+            var end = start
+            while end < range.upperBound, source.units[end] != 0x0A { end += 1 }
+            painter(source.units[start..<end], &canvas)
+            start = end + 1
+        }
     }
 
     private static func paintHighlights(
