@@ -150,7 +150,7 @@ extension ProjectStore {
             for entry in store.inventory?.entries ?? [] {
                 // A worktree just removed may still be in a list read before.
                 guard let marker = entry.marker, let id = marker.groupID, marker.createdBy != .subagent,
-                    !entry.worktree.isPrunable,
+                    !unsavedGroups.contains(id), !entry.worktree.isPrunable,
                     services.files.kind(of: entry.worktree.path) == .folder
                 else { continue }
                 found[id, default: []].append((entry, marker))
@@ -254,6 +254,7 @@ extension ProjectStore {
         guard let name = reservedName else { return .failure(.unavailable("No free workspace name.")) }
         options.name = name
         nameCreating(pending.id, name)
+        unsavedGroups.insert(options.id)
         do {
             let created = try await services.worktrees.createGroup(
                 options,
@@ -264,6 +265,8 @@ extension ProjectStore {
             )
             return .success(adoptGroup(created, options: options, request: request, pending: pending.id))
         } catch {
+            // Its id stays unsaved: a list read before the rollback may still name a worktree of it, even once
+            // Try again made the same folder again.
             let kept = Set(error.leftBehind.map { PathKey.normalized($0.project) })
             for store in members where kept.contains(PathKey.normalized(store.project.root)) {
                 store.scheduleRefresh()
@@ -380,6 +383,7 @@ extension ProjectStore {
             createdBy: request.createdBy
         )
         app?.keepGroup(group)
+        unsavedGroups.remove(options.id)
         workspaceGeneration += 1
         // Nothing kept for an earlier workspace at this path belongs to this one.
         forgetEarlierWorkspace(at: folder)

@@ -157,6 +157,45 @@ struct GroupWorkspaceTests {
         #expect(disk.app.workspaceGroups.first?.branch == "feature/login")
     }
 
+    @Test("A project's list read while a creation that fails later is under way makes no record; Try again's has all")
+    func failedCreationLeavesNoRecord() async throws {
+        let (disk, root) = try await plainRoot()
+        let web = disk.repo("ivroshe/web")
+        let started = web.appending(path: ".git/started")
+        let go = web.appending(path: ".git/go")
+        let hook = web.appending(path: ".git/hooks/post-checkout")
+        try FileManager.default.createDirectory(at: hook.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let script = """
+            #!/bin/sh
+            touch '\(started.path(percentEncoded: false))'
+            while [ ! -f '\(go.path(percentEncoded: false))' ]; do sleep 0.05; done
+            exit 1
+
+            """
+        try script.write(to: hook, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: hook.path(percentEncoded: false))
+        let api = try #require(root.members.first { $0.project.root.lastPathComponent == "api" })
+
+        let creating = Task { await root.newWorkspace(request(disk, ["api", "web"], in: "ivroshe")) }
+        #expect(await eventually { disk.exists(started) })
+        // api's worktree with the workspace's marker is there now; its list is read before the rollback.
+        let reads = root.groupRecoveryReads
+        let refreshing = Task { await api.refreshGit() }
+        #expect(await eventually { root.groupRecoveryReads > reads })
+        FileManager.default.createFile(atPath: go.path(percentEncoded: false), contents: nil)
+        await creating.value
+        await refreshing.value
+        #expect(root.workspaceError != nil)
+        #expect(disk.app.workspaceGroups.isEmpty)
+
+        try FileManager.default.removeItem(at: hook)
+        await root.retryWorkspace()
+        #expect(root.workspaceError == nil)
+        #expect(disk.app.workspaceGroups.count == 1)
+        let group = try #require(root.workspaceGroup(of: try groupModel(in: root)))
+        #expect(group.members.map(\.project.lastPathComponent) == ["api", "web"])
+    }
+
     @Test("Add project puts a worktree of another project in the folder, on the workspace's branch")
     func addsProject() async throws {
         let (disk, root) = try await plainRoot()
