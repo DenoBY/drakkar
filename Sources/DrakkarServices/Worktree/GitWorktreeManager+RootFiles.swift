@@ -4,20 +4,28 @@ import Foundation
 /// The folders of the workspaces of a folder of several repositories on disk: the links to the root's files,
 /// Drakkar's own copies in a folder without git and the folders of subagents' copies.
 extension GitWorktreeManager {
-    package func rootFileNames(_ root: URL, leaving: [URL]) async throws -> [String] {
+    package func rootFileNames(_ root: URL, leaving: [URL], preferences: ProjectPreferences) async throws -> [String] {
         let names = try RootFileLinks.linkedNames(root: root, leaving: leaving)
         var info = stat()
         guard !names.isEmpty, lstat(root.appending(path: ".git").path(percentEncoded: false), &info) == 0 else {
-            return names
+            let settings = ProjectWorkspaceSettings.read(project: root, preferences: preferences)
+            let taken = PlainRootCopies(settings: settings, root: root, entries: names).taken
+            return names.filter { !taken.contains($0) }
         }
         // A file the root's repository does not ignore is its work, or in the workspace's worktree already.
         let ignored = try await copier.ignored(names, in: root)
         return names.filter { ignored.contains($0) || ignored.contains($0 + "/") }
     }
 
-    package func linkRootFiles(_ root: URL, into folder: URL, leaving: [URL]) async throws -> [FailedCopy] {
+    package func linkRootFiles(
+        _ root: URL,
+        into folder: URL,
+        leaving: [URL],
+        preferences: ProjectPreferences
+    ) async throws -> [FailedCopy] {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        return RootFileLinks.link(try await rootFileNames(root, leaving: leaving), of: root, into: folder)
+        let names = try await rootFileNames(root, leaving: leaving, preferences: preferences)
+        return RootFileLinks.link(names, of: root, into: folder)
     }
 
     package func unlinkRootFiles(_ root: URL, in folder: URL) async throws {
@@ -37,7 +45,21 @@ extension GitWorktreeManager {
             .sorted()
     }
 
+    package func unchangedRootCopies(in folder: URL) async -> [String] {
+        await Self.unchangedCopies(in: folder)
+    }
+
+    @concurrent
+    private static func unchangedCopies(in folder: URL) async -> [String] {
+        PlainRootCopies.unchanged(in: folder)
+    }
+
     package func removeOwnRootCopies(in folder: URL, roots: [String]) async throws {
+        try await Self.removeOwnCopies(in: folder, roots: roots)
+    }
+
+    @concurrent
+    private static func removeOwnCopies(in folder: URL, roots: [String]) async throws {
         try PlainWorkspaceNotes.removeOwnCopies(in: folder, roots: roots)
     }
 

@@ -299,18 +299,57 @@ package struct GitWorktreeManager: WorktreeManager {
         return created
     }
 
-    /// Gives the root's synced files their own copy with a snapshot, as a workspace's are
-    /// (``AgentFileCopies``), and the root's `.drakkar/`: through a link the agent and setup would write
-    /// into the root itself.
-    package func provideRootFiles(_ root: URL, into folder: URL, preferences: ProjectPreferences) async
-        -> [FailedCopy]
-    {
+    /// Gives the folder the entries the root's copy list copies, cloned, with their fingerprints noted, the
+    /// root's synced files their own copy with a snapshot, as a workspace's are (``AgentFileCopies``), and the
+    /// root's `.drakkar/`: through a link the agent and setup would write into the root itself.
+    package func provideRootFiles(
+        _ root: URL,
+        into folder: URL,
+        leaving: [URL],
+        preferences: ProjectPreferences
+    ) async -> [FailedCopy] {
         let settings = ProjectWorkspaceSettings.read(project: root, preferences: preferences)
-        await AgentFileCopies.provide(from: root, into: folder, roots: settings.syncedRoots, runner: runner)
-        if case .failed(let failures) = await copyDrakkarFolder(from: root, to: folder, for: .setup) {
-            return failures
+        var failures: [FailedCopy] = []
+        var copies = PlainRootCopies(synced: settings.syncedRoots)
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            // A root repository's copy list is its window's: only its agent files come along.
+            if PlainWorkspaceNotes.folder(of: root) != nil {
+                let entries = try RootFileLinks.linkedNames(root: root, leaving: leaving)
+                copies = PlainRootCopies(settings: settings, root: root, entries: entries)
+            }
+        } catch {
+            return [FailedCopy(path: root.path(percentEncoded: false), reason: error.localizedDescription)]
         }
-        return []
+        failures += copies.refused.map { FailedCopy(path: $0, reason: PlainRootCopies.nestedReason) }
+        // Only what is not there yet is copied and noted: an entry left from before may hold edits.
+        let fresh = copies.copied.filter { name in
+            var info = stat()
+            return lstat(folder.appending(path: name).path(percentEncoded: false), &info) != 0
+        }
+        let copied = await copier.copy(
+            paths: fresh + copies.copiedInside,
+            from: root,
+            to: folder,
+            progress: nil
+        )
+        failures += copied.failures
+        do {
+            try await Self.noteCopies(fresh, in: folder)
+        } catch {
+            // Unnoted, the copies count as edited: Delete leaves them in the folder.
+            failures.append(FailedCopy(path: PlainWorkspaceNotes.name, reason: error.localizedDescription))
+        }
+        await AgentFileCopies.provide(from: root, into: folder, roots: copies.synced, runner: runner)
+        if case .failed(let more) = await copyDrakkarFolder(from: root, to: folder, for: .setup) {
+            failures += more
+        }
+        return failures
+    }
+
+    @concurrent
+    private static func noteCopies(_ names: [String], in folder: URL) async throws {
+        try PlainRootCopies.note(names, in: folder)
     }
 
     /// Gives the worktree of a root that is a repository its agent files and the `.drakkar/` its checkout

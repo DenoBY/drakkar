@@ -439,6 +439,92 @@ struct GroupWorkspaceTests {
         #expect(try groupModel(in: root).groupID == group.id)
     }
 
+    /// `ivroshe` without git that copies `.idea/` into its workspaces and syncs `notes/`, with a workspace of
+    /// `api` and `web`.
+    private func rootWithCopies() async throws -> (disk: DiskWorkspaces, root: ProjectStore) {
+        let (disk, root) = try await plainRoot()
+        let folder = disk.repo("ivroshe")
+        try disk.write(".idea/workspace.xml", "<project/>\n", in: folder)
+        try disk.write("notes/todo.md", "todo\n", in: folder)
+        root.updatePreferences { entry in
+            entry.copyPaths = [".idea/"]
+            entry.syncPaths = ["notes"]
+        }
+        await root.newWorkspace(request(disk, ["api", "web"], in: "ivroshe"))
+        #expect(root.workspaceError == nil)
+        for member in root.members { await member.refreshGit() }
+        return (disk, root)
+    }
+
+    /// Returns true when `name` in `folder` is there and no link.
+    private static func isOwnEntry(_ name: String, in folder: URL) -> Bool {
+        var info = stat()
+        return lstat(folder.appending(path: name).path(percentEncoded: false), &info) == 0
+            && (info.st_mode & S_IFMT) != S_IFLNK
+    }
+
+    @Test("A root without git gives its workspace its own .idea and notes; Delete takes them, Undo brings them back")
+    func copiesRootFilesWithUndo() async throws {
+        let (disk, root) = try await rootWithCopies()
+        let group = try #require(disk.app.workspaceGroups.first)
+        for name in [".idea", "notes"] {
+            #expect(Self.isOwnEntry(name, in: group.folder), "\(name) is not a copy of its own")
+        }
+        #expect(RootFileLinks.isLink("compose.yml", in: group.folder, root: disk.repo("ivroshe")))
+        let review = disk.center.store(for: root)
+        let facts = try #require(try await review.groupDeleteFacts(of: try groupModel(in: root)))
+        #expect(facts.keptFiles.isEmpty)
+        await review.runGroupDelete(facts, choice: facts.defaultChoice)
+        #expect(!disk.exists(group.folder))
+        #expect(disk.exists(disk.repo("ivroshe").appending(path: ".idea/workspace.xml")))
+        #expect(disk.exists(disk.repo("ivroshe").appending(path: "notes/todo.md")))
+
+        guard case .deleted(_, _, _, _, let undo?) = review.notice else {
+            Issue.record("expected a Delete notice with Undo, got \(String(describing: review.notice))")
+            return
+        }
+        await review.undoDelete(undo)
+        for name in [".idea", "notes"] {
+            #expect(Self.isOwnEntry(name, in: group.folder), "\(name) is not a copy of its own after Undo")
+        }
+        #expect(RootFileLinks.isLink("compose.yml", in: group.folder, root: disk.repo("ivroshe")))
+        #expect(await disk.removals.unchangedRootCopies(in: group.folder) == [".idea"])
+    }
+
+    @Test("An edited copy of the root's file keeps the folder: Delete names and leaves it, the agent's Delete refuses")
+    func editedRootCopyStays() async throws {
+        let (disk, root) = try await rootWithCopies()
+        let group = try #require(disk.app.workspaceGroups.first)
+        let edited = group.folder.appending(path: ".idea/workspace.xml")
+        try Data("<project edited/>\n".utf8).write(to: edited)
+        let model = try groupModel(in: root)
+        let review = disk.center.store(for: root)
+
+        let refused = await review.deleteGroupForAgent(model, caller: "another-pane")
+        #expect(
+            refused.outcome
+                == .refused("Files no project holds are in its folder: .idea. Ask the user to delete it from Review.")
+        )
+        #expect(disk.app.workspaceGroups.first?.id == group.id)
+
+        let facts = try #require(try await review.groupDeleteFacts(of: model))
+        #expect(facts.keptFiles == [".idea"])
+        await review.runGroupDelete(facts, choice: facts.defaultChoice)
+        #expect(try String(contentsOf: edited, encoding: .utf8) == "<project edited/>\n")
+        #expect(!disk.exists(group.folder.appending(path: "notes")))
+        #expect(!disk.exists(group.folder.appending(path: "api")))
+        guard case .deleted(let title, let detail, _, _, _)? = review.notice else {
+            Issue.record("expected a Delete notice, got \(String(describing: review.notice))")
+            return
+        }
+        #expect(title == "Deleted \(model.name); its folder stays")
+        #expect(detail == "Not deleted: .idea")
+        #expect(
+            try String(contentsOf: disk.repo("ivroshe").appending(path: ".idea/workspace.xml"), encoding: .utf8)
+                == "<project/>\n"
+        )
+    }
+
     @Test("Delete measures each project against its base: one merged into a base not checked out goes at its tip")
     func deleteMeasuresAgainstBase() async throws {
         let (disk, root) = try await plainRoot()

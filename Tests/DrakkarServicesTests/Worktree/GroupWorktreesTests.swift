@@ -52,10 +52,12 @@ struct GroupWorktreesTests {
         bases: [String: String] = [:],
         rootSetup: String? = nil,
         rootCopy: [String]? = nil,
+        rootSync: [String]? = nil,
         setup: String? = nil
     ) async throws -> GroupWorkspaceOptions {
         var rootPreferences = ProjectPreferences(root: root.url, setupCommand: rootSetup)
         rootPreferences.copyPaths = rootCopy
+        rootPreferences.syncPaths = rootSync
         var projects: [GroupProjectOptions] = []
         for name in names {
             let project = name.isEmpty ? root.url : root.project(name)
@@ -319,7 +321,12 @@ struct GroupWorktreesTests {
         let folder = root.location.appending(path: "ivroshe/ws-9", directoryHint: .isDirectory)
         let leaving = ["api", "web", "docs"].map(root.project) + [root.location]
 
-        let failed = try await manager.linkRootFiles(root.url, into: folder, leaving: leaving)
+        let failed = try await manager.linkRootFiles(
+            root.url,
+            into: folder,
+            leaving: leaving,
+            preferences: ProjectPreferences(root: root.url)
+        )
 
         #expect(failed.isEmpty)
         #expect(RootFileLinks.isLink("compose.yml", in: folder, root: root.url))
@@ -485,6 +492,77 @@ struct GroupWorktreesTests {
         #expect(environment[WorkspaceEnvironment.port] == String(block.base + 20))
         #expect(environment[WorkspaceEnvironment.groupPortBase] == String(block.base))
         #expect(environment[WorkspaceEnvironment.portCount] == "10")
+    }
+
+    /// Returns true when `name` in `folder` is a folder or file of its own, not a link.
+    private func isOwnEntry(_ name: String, in folder: URL) -> Bool {
+        var info = stat()
+        return lstat(folder.appending(path: name).path(percentEncoded: false), &info) == 0
+            && (info.st_mode & S_IFMT) != S_IFLNK
+    }
+
+    @Test(
+        "A root without git gives the folder its own copy of what its copy list matches and of its synced lines, not links; a line below the first level is refused"
+    )
+    func copiesAndSyncsRootFiles() async throws {
+        let root = try await root()
+        try root.folder.write(".idea/workspace.xml", "<project/>\n")
+        try root.folder.write(".env", "TOKEN=1\n")
+        try root.folder.write("notes/todo.md", "todo\n")
+        try root.folder.write("config/app.yml", "app: 1\n")
+        try root.folder.write("config/local.yml", "local: 1\n")
+        let options = try await options(
+            root,
+            projects: ["api"],
+            rootCopy: [".idea/", ".env*", "config/local.yml", ".claude/settings.local.json"],
+            rootSync: ["notes"]
+        )
+        let created = try await manager.createGroup(options, progress: nil, added: nil)
+        let folder = created.folder
+        for name in [".idea", ".env", "notes"] {
+            #expect(isOwnEntry(name, in: folder), "\(name) is a link")
+        }
+        #expect(try String(contentsOf: folder.appending(path: ".idea/workspace.xml"), encoding: .utf8) == "<project/>\n")
+        #expect(try String(contentsOf: folder.appending(path: "notes/todo.md"), encoding: .utf8) == "todo\n")
+        #expect(RootFileLinks.isLink("compose.yml", in: folder, root: root.url))
+        // The rest of config/ would be missing beside a copy of one of its files: the folder stays a link.
+        #expect(RootFileLinks.isLink("config", in: folder, root: root.url))
+        #expect(created.root.failedCopies == [FailedCopy(path: "config/local.yml", reason: PlainRootCopies.nestedReason)])
+        #expect(await AgentFilesSync(git: TempRepository.client).record(of: folder)?.roots.contains("notes") == true)
+        #expect(try await manager.rootFileNames(root.url, leaving: options.allProjects + [root.location], preferences: options.rootPreferences) == ["compose.yml", "config"])
+    }
+
+    @Test(
+        "Copies of the root's files go with the folder while they are as copied; an edited one stays and is not taken again"
+    )
+    func removesUnchangedRootCopies() async throws {
+        let root = try await root()
+        try root.folder.write(".idea/workspace.xml", "<project/>\n")
+        try root.folder.write(".env", "TOKEN=1\n")
+        let options = try await options(root, projects: ["api"], rootCopy: [".idea/", ".env"])
+        let created = try await manager.createGroup(options, progress: nil, added: nil)
+        let folder = created.folder
+        #expect(await manager.unchangedRootCopies(in: folder) == [".env", ".idea"])
+        try root.folder.write(".idea/workspace.xml", "<project edited/>\n", in: folder)
+        #expect(await manager.unchangedRootCopies(in: folder) == [".env"])
+
+        try await manager.removeOwnRootCopies(in: folder, roots: [])
+        #expect(!root.folder.exists(".env", in: folder))
+        #expect(!root.folder.exists(PlainWorkspaceNotes.name, in: folder))
+        #expect(try String(contentsOf: folder.appending(path: ".idea/workspace.xml"), encoding: .utf8) == "<project edited/>\n")
+        #expect(try String(contentsOf: root.url.appending(path: ".idea/workspace.xml"), encoding: .utf8) == "<project/>\n")
+
+        // As after Undo: the edited copy is left as it is and never counts as Drakkar's.
+        let failed = await manager.provideRootFiles(
+            root.url,
+            into: folder,
+            leaving: options.allProjects + [root.location],
+            preferences: options.rootPreferences
+        )
+        #expect(failed.isEmpty)
+        #expect(isOwnEntry(".env", in: folder))
+        #expect(try String(contentsOf: folder.appending(path: ".idea/workspace.xml"), encoding: .utf8) == "<project edited/>\n")
+        #expect(await manager.unchangedRootCopies(in: folder) == [".env"])
     }
 
     @Test("A root without git gives the folder its own CLAUDE.md and .claude; Carry takes their edits back to the root")

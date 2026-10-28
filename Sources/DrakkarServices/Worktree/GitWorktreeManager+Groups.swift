@@ -78,13 +78,21 @@ extension GitWorktreeManager {
         }
         let rootKey = WorktreeGroupPath.key(options.root)
         var root = CreatedWorkspace(workspace: workspace(folder), ports: added.ports)
-        // The root's copy list, setup and teardown are its window's, never a workspace's: they would run in
-        // the folder every project shares. Only its agent files and `.drakkar/` come along.
+        let leaving = options.allProjects + [location]
+        // Before the links: what the folder takes as its own must not land in a link to the root.
         if options.projects.contains(where: { WorktreeGroupPath.key($0.project) == rootKey }) {
-            // Before the links: they must not land in a link to the root.
+            // The root repository's copy list, setup and teardown are its window's, never a workspace's: they
+            // would run in the folder every project shares. Only its agent files and `.drakkar/` come along.
             root.failedCopies += await provideOwnRootFiles(
                 options.root,
                 into: folder,
+                preferences: options.rootPreferences
+            )
+        } else {
+            root.failedCopies += await provideRootFiles(
+                options.root,
+                into: folder,
+                leaving: leaving,
                 preferences: options.rootPreferences
             )
         }
@@ -92,18 +100,12 @@ extension GitWorktreeManager {
             root.failedCopies += try await linkRootFiles(
                 options.root,
                 into: folder,
-                leaving: options.allProjects + [location]
+                leaving: leaving,
+                preferences: options.rootPreferences
             )
         } catch {
             root.failedCopies.append(
                 FailedCopy(path: options.root.path(percentEncoded: false), reason: error.localizedDescription)
-            )
-        }
-        if !options.projects.contains(where: { WorktreeGroupPath.key($0.project) == rootKey }) {
-            root.failedCopies += await provideRootFiles(
-                options.root,
-                into: folder,
-                preferences: options.rootPreferences
             )
         }
         var members: [CreatedWorkspace] = []

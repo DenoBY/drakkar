@@ -157,7 +157,8 @@ enum WorktreeGroupPath {
 /// The files of a folder of several repositories that no project holds, linked into each workspace's folder.
 ///
 /// The agent reads them where it runs; an edit through a link reaches the root, which is why the edit
-/// guard refuses it. The agent files and `.drakkar/` are not linked: each workspace takes its own copy.
+/// guard refuses it. The agent files and `.drakkar/` are not linked, nor what the copy list of a root without
+/// git takes (``PlainRootCopies``): each workspace takes its own copy.
 package enum RootFileLinks {
     /// Names never linked: git's folder, Finder's file, the agents' files and Drakkar's folder.
     static var ownNames: Set<String> {
@@ -314,7 +315,8 @@ package enum PlainWorkspaceNotes {
     }
 
     /// Removes from the folder of a workspace without git what Drakkar put there, before the folder goes: the
-    /// synced files at `roots` and the `.drakkar/` it copied, when unchanged, then the notes.
+    /// synced files at `roots`, the copied entries of the root (``PlainRootCopies``) and the `.drakkar/` it
+    /// copied, each when unchanged, then the notes.
     ///
     /// - Parameters:
     ///   - workspace: The workspace's folder.
@@ -323,7 +325,7 @@ package enum PlainWorkspaceNotes {
     static func removeOwnCopies(in workspace: URL, roots: [String]) throws {
         guard let notes = folder(of: workspace) else { return }
         let files = FileManager.default
-        var paths = roots.map { workspace.appending(path: $0) }
+        var paths = (roots + PlainRootCopies.unchanged(in: workspace)).map { workspace.appending(path: $0) }
         let copied = notes.appending(path: GitWorktreeManager.copiedFolderFile)
         if let data = files.contents(atPath: copied.path(percentEncoded: false)),
             let recorded = try? JSONDecoder().decode([String: String].self, from: data),

@@ -443,7 +443,8 @@ package enum WorktreeHooks {
         }
 
         # Links into the copy at $path what the links of $source lead to, the root's files, where git does not
-        # see the link; and from a folder without git its agent files, so their edits land in the workspace.
+        # see the link; and from a folder without git its own files, such as the agent files and its copies of
+        # the root's, so their edits land in the workspace. The projects' worktrees get copies of their own.
         group_links() {
           for gl_entry in "$source"/* "$source"/.[!.]* "$source"/..?*; do
             [ -L "$gl_entry" ] || continue
@@ -455,10 +456,15 @@ package enum WorktreeHooks {
             fi
           done
           [ ! -e "$source/.git" ] || return 0
-          for gl_name in \#(presets); do
-            [ -e "$source/$gl_name" ] && [ ! -L "$source/$gl_name" ] || continue
+          for gl_entry in "$source"/* "$source"/.[!.]* "$source"/..?*; do
+            gl_name=${gl_entry##*/}
+            [ -e "$gl_entry" ] && [ ! -L "$gl_entry" ] || continue
+            [ ! -e "$gl_entry/.git" ] && [ ! -L "$gl_entry/.git" ] || continue
+            case $gl_name in
+              .DS_Store | '\#(DrakkarFolder.name)' | '\#(PlainWorkspaceNotes.name)') continue ;;
+            esac
             [ ! -e "$path/$gl_name" ] && [ ! -L "$path/$gl_name" ] || continue
-            ln -s "$source/$gl_name" "$path/$gl_name"
+            ln -s "$gl_entry" "$path/$gl_name"
           done
         }
 

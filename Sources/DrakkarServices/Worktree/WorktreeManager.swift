@@ -592,11 +592,26 @@ package protocol WorktreeManager: Sendable {
     /// - Throws: `WorktreeError.git` when git cannot list a project's worktrees or branches.
     func nextFreeGroupName(in options: GroupWorkspaceOptions, excluding: Set<String>) async throws -> String
 
-    /// Gives the folder of a workspace whose root is no repository the root's synced files and `.drakkar/`,
-    /// its own copies, as its creation does; after Undo of its Delete, which took them.
+    /// Gives the folder of a workspace whose root is no repository its own copies of the root's files, as its
+    /// creation does before it links the rest; after Undo of its Delete, which took them.
     ///
+    /// The entries on the root's first level its copy list copies are cloned, those not in the folder yet, with
+    /// their fingerprints in the folder's notes; its synced files get their own copy with a snapshot, which
+    /// Merge carries back; `.drakkar/` comes as the root's. A line naming a path below the first level of an
+    /// entry the folder links is not taken and comes back as a failure.
+    ///
+    /// - Parameters:
+    ///   - root: The folder of several repositories.
+    ///   - folder: The workspace's folder.
+    ///   - leaving: Folders never copied: every project of the root and the workspace location.
+    ///   - preferences: The root's own, for its copy list.
     /// - Returns: What could not be copied.
-    func provideRootFiles(_ root: URL, into folder: URL, preferences: ProjectPreferences) async -> [FailedCopy]
+    func provideRootFiles(
+        _ root: URL,
+        into folder: URL,
+        leaving: [URL],
+        preferences: ProjectPreferences
+    ) async -> [FailedCopy]
 
     /// Creates a workspace of a folder of several repositories: its folder and a worktree of each chosen
     /// project on one new branch, all of them or none.
@@ -606,9 +621,11 @@ package protocol WorktreeManager: Sendable {
     /// with Drakkar's marker carrying `options.id`, the workspace's block of ports (ten in a row for each
     /// project of the folder, chosen or not) and the project's ten by its place in the folder. When one fails,
     /// those already added go again with their branches, newest first; one that cannot stays as an ordinary
-    /// workspace of its project. Only then are the root's files outside the projects linked into the
-    /// folder and each project copied into and set up in its own folder by its own settings; the root's
-    /// copy list, setup and teardown are its window's and do not run.
+    /// workspace of its project. Only then does the folder get its own copies of the root's files (a root
+    /// without git: what its copy list takes, ``provideRootFiles(_:into:leaving:preferences:)``; a root that
+    /// is a repository: its agent files), the rest of the root's files outside the projects linked, and each
+    /// project copied into and set up in its own folder by its own settings. The root's setup and teardown
+    /// are its window's and do not run, nor does the copy list of a root that is a repository.
     ///
     /// - Parameters:
     ///   - options: The id, name, branch and chosen projects.
@@ -681,29 +698,37 @@ package protocol WorktreeManager: Sendable {
     // MARK: - Folders of workspaces of several repositories
 
     /// Returns the names of the entries of the folder of several repositories `root` that a workspace's
-    /// folder links to, sorted: those no project holds and, of a root that is a repository, only those git
-    /// ignores there; the others are its work, which no workspace takes.
+    /// folder links to, sorted: those no project holds; of a root that is a repository, only those git
+    /// ignores there, the others are its work, which no workspace takes; of a root without git, those its copy
+    /// list does not take (``provideRootFiles(_:into:leaving:preferences:)``).
     ///
     /// - Parameters:
     ///   - root: The folder of several repositories.
     ///   - leaving: Folders never linked: every project of the root and the workspace location.
+    ///   - preferences: The root's own, for the copy list of a root without git.
     /// - Returns: The entries' names, sorted.
     /// - Throws: The error of reading `root`, `WorktreeError.git` when git cannot tell what it ignores.
-    func rootFileNames(_ root: URL, leaving: [URL]) async throws -> [String]
+    func rootFileNames(_ root: URL, leaving: [URL], preferences: ProjectPreferences) async throws -> [String]
 
-    /// Links each entry ``rootFileNames(_:leaving:)`` names that `folder` lacks into it, by the same name;
-    /// makes `folder` first when it is gone.
+    /// Links each entry ``rootFileNames(_:leaving:preferences:)`` names that `folder` lacks into it, by the same
+    /// name; makes `folder` first when it is gone.
     ///
     /// - Parameters:
     ///   - root: The folder of several repositories.
     ///   - folder: A workspace's folder.
     ///   - leaving: Folders never linked: every project of the root and the workspace location.
+    ///   - preferences: The root's own, for the copy list of a root without git.
     /// - Returns: The names that could not be linked, with why.
     /// - Throws: When `folder` cannot be made or the names cannot be read.
-    func linkRootFiles(_ root: URL, into folder: URL, leaving: [URL]) async throws -> [FailedCopy]
+    func linkRootFiles(
+        _ root: URL,
+        into folder: URL,
+        leaving: [URL],
+        preferences: ProjectPreferences
+    ) async throws -> [FailedCopy]
 
-    /// Removes the links to the files of `root` that ``linkRootFiles(_:into:leaving:)`` made in `folder`, and
-    /// nothing else.
+    /// Removes the links to the files of `root` that ``linkRootFiles(_:into:leaving:preferences:)`` made in
+    /// `folder`, and nothing else.
     ///
     /// - Throws: The error of reading `folder`, or the first of removing a link; the others go all the same.
     func unlinkRootFiles(_ root: URL, in folder: URL) async throws
@@ -718,8 +743,13 @@ package protocol WorktreeManager: Sendable {
     /// - Throws: The error of reading `folder`.
     func groupFolderEntries(_ folder: URL, root: URL) async throws -> [String]
 
+    /// Returns the names of the entries of its root that the folder of a workspace whose root is no repository
+    /// took as copies and still holds as they were copied; an edited one is someone's work.
+    func unchangedRootCopies(in folder: URL) async -> [String]
+
     /// Removes from the folder of a workspace whose root is no repository what Drakkar put there, before the
-    /// folder goes: the synced files at `roots` and the `.drakkar/` it copied, when unchanged, then its notes.
+    /// folder goes: the synced files at `roots`, the root's entries it copied and the `.drakkar/` it copied,
+    /// each when unchanged, then its notes.
     ///
     /// - Parameters:
     ///   - folder: The workspace's folder.
@@ -761,9 +791,12 @@ package protocol WorktreeManager: Sendable {
 }
 
 extension WorktreeManager {
-    package func provideRootFiles(_ root: URL, into folder: URL, preferences: ProjectPreferences) async
-        -> [FailedCopy]
-    { [] }
+    package func provideRootFiles(
+        _ root: URL,
+        into folder: URL,
+        leaving: [URL],
+        preferences: ProjectPreferences
+    ) async -> [FailedCopy] { [] }
 
     /// Creates the workspace and says it was added once all of it is done: for managers that add,
     /// copy and set up in one step.
@@ -818,10 +851,17 @@ extension WorktreeManager {
     package func setGroupID(_ id: UUID?, of worktree: URL) async throws {}
 
     /// Names nothing: for managers that make no workspace of several repositories.
-    package func rootFileNames(_ root: URL, leaving: [URL]) async throws -> [String] { [] }
+    package func rootFileNames(_ root: URL, leaving: [URL], preferences: ProjectPreferences) async throws
+        -> [String]
+    { [] }
 
     /// Links nothing: for managers that make no workspace of several repositories.
-    package func linkRootFiles(_ root: URL, into folder: URL, leaving: [URL]) async throws -> [FailedCopy] { [] }
+    package func linkRootFiles(
+        _ root: URL,
+        into folder: URL,
+        leaving: [URL],
+        preferences: ProjectPreferences
+    ) async throws -> [FailedCopy] { [] }
 
     /// Has no links to remove: for managers that make no workspace of several repositories.
     package func unlinkRootFiles(_ root: URL, in folder: URL) async throws {}
@@ -831,6 +871,9 @@ extension WorktreeManager {
 
     /// Lists nothing: for managers that make no workspace of several repositories.
     package func groupFolderEntries(_ folder: URL, root: URL) async throws -> [String] { [] }
+
+    /// Has no copies: for managers that make no workspace of several repositories.
+    package func unchangedRootCopies(in folder: URL) async -> [String] { [] }
 
     /// Has no copies to remove: for managers that make no workspace of several repositories.
     package func removeOwnRootCopies(in folder: URL, roots: [String]) async throws {}

@@ -179,7 +179,11 @@ extension ProjectStore {
         if !repository.isGit {
             let leaving = repository.projects.map(\.path) + (layout?.root.map { [$0] } ?? [])
             do {
-                files = try await services.worktrees.rootFileNames(project.root, leaving: leaving)
+                files = try await services.worktrees.rootFileNames(
+                    project.root,
+                    leaving: leaving,
+                    preferences: app?.preferences(for: project.root) ?? ProjectPreferences(root: project.root)
+                )
             } catch {
                 Self.log.error("Reading the root's files failed: \(String(describing: error), privacy: .private)")
             }

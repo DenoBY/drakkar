@@ -138,12 +138,26 @@ final class RemovalSpy: WorktreeManager {
         try await inner.setRequester(paneID: paneID, sessionID: sessionID, of: worktree)
     }
 
-    func rootFileNames(_ root: URL, leaving: [URL]) async throws -> [String] {
-        try await inner.rootFileNames(root, leaving: leaving)
+    func rootFileNames(_ root: URL, leaving: [URL], preferences: ProjectPreferences) async throws -> [String] {
+        try await inner.rootFileNames(root, leaving: leaving, preferences: preferences)
     }
 
-    func linkRootFiles(_ root: URL, into folder: URL, leaving: [URL]) async throws -> [FailedCopy] {
-        try await inner.linkRootFiles(root, into: folder, leaving: leaving)
+    func linkRootFiles(
+        _ root: URL,
+        into folder: URL,
+        leaving: [URL],
+        preferences: ProjectPreferences
+    ) async throws -> [FailedCopy] {
+        try await inner.linkRootFiles(root, into: folder, leaving: leaving, preferences: preferences)
+    }
+
+    func provideRootFiles(
+        _ root: URL,
+        into folder: URL,
+        leaving: [URL],
+        preferences: ProjectPreferences
+    ) async -> [FailedCopy] {
+        await inner.provideRootFiles(root, into: folder, leaving: leaving, preferences: preferences)
     }
 
     func unlinkRootFiles(_ root: URL, in folder: URL) async throws {
@@ -156,6 +170,10 @@ final class RemovalSpy: WorktreeManager {
 
     func groupFolderEntries(_ folder: URL, root: URL) async throws -> [String] {
         try await inner.groupFolderEntries(folder, root: root)
+    }
+
+    func unchangedRootCopies(in folder: URL) async -> [String] {
+        await inner.unchangedRootCopies(in: folder)
     }
 
     func removeOwnRootCopies(in folder: URL, roots: [String]) async throws {

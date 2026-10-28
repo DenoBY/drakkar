@@ -49,8 +49,29 @@ struct WorkspaceCopier: Sendable {
             let reason = (error as? WorktreeError).map(String.init(describing:)) ?? error.localizedDescription
             return Result(failures: [FailedCopy(path: patterns.joined(separator: ", "), reason: reason)])
         }
+        let kept = await withoutSynced(paths, roots: synced, in: project)
+        return await copy(paths: kept, from: project, to: workspace, progress: progress)
+    }
+
+    /// Copies `paths` of `project` into `workspace` as they are, as ``copy(_:from:to:synced:progress:)`` copies
+    /// what its patterns match: a path the workspace has, or has under a link, is left alone, and a folder that
+    /// is a repository of its own is not copied.
+    ///
+    /// - Parameters:
+    ///   - paths: Paths relative to `project`; a folder may end with `/`.
+    ///   - project: The folder they are copied from.
+    ///   - workspace: The folder they are copied into.
+    ///   - progress: Called at most every 100 ms and once at the end.
+    /// - Returns: What was copied and what failed; cancellation stops the copy early.
+    @concurrent
+    func copy(
+        paths: [String],
+        from project: URL,
+        to workspace: URL,
+        progress: (@Sendable (CopyProgress) -> Void)?
+    ) async -> Result {
         let tally = CopyTally(root: project, report: progress)
-        for path in await withoutSynced(paths, roots: synced, in: project) {
+        for path in paths {
             if Task.isCancelled {
                 break
             }
