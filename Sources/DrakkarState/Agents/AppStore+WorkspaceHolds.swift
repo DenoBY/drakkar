@@ -225,6 +225,7 @@ struct WorkspaceHolds {
         if own == .idle, pane.idleSettle != nil { return true }
         guard own == .done else { return own.isBusy }
         // Its last workspace let it go just now: the reports wake it, or the count releases it first.
+        guard pane.wakesForReports else { return false }
         return !holding(pane.id).isEmpty || pane.holdingWorkspaces > 0 || pane.awaitedReportWake != nil
     }
 
@@ -269,34 +270,46 @@ extension AppStore {
         for project in projects {
             for tab in project.tabs {
                 for pane in tab.orderedPanes {
-                    let count = agents[pane.id]?.count ?? 0
-                    let names = agents[pane.id]?.names ?? []
+                    let agent = agents[pane.id]
+                    let count = agent?.count ?? 0
+                    let names = agent?.names ?? []
                     if pane.holdingNames != names { pane.holdingNames = names }
-                    pane.heldInWait.formUnion(agents[pane.id]?.holding ?? [])
-                    let childFailed = !pane.heldInWait.isDisjoint(with: (agents[pane.id]?.failed ?? []).union(failed))
+                    pane.heldInWait.formUnion(agent?.holding ?? [])
                     guard pane.holdingWorkspaces != count else { continue }
-                    // Its last workspaces' reports are about to wake it: it waits until the wake turns it
-                    // working, or until it ends without one. A failure among them ends the woken turn in error.
-                    if count == 0, pane.awaitedReportWake != nil {
-                        if childFailed { pane.childFailedInTurn = true }
+                    guard count == 0 else {
+                        pane.reportWakeLapsed = false
+                        pane.holdingWorkspaces = count
                         continue
                     }
-                    let before = pane.displayStatus
-                    pane.holdingWorkspaces = count
-                    guard count == 0 else { continue }
-                    pane.heldInWait = []
-                    guard before.isWaiting else { continue }
-                    if childFailed { pane.childFailedInTurn = true }
-                    guard pane.displayStatus == .done else { continue }
-                    let turnFailed = endTurn(of: pane)
-                    pane.lastActivity = Date()
-                    noteUnseen(of: pane, in: tab, of: project, from: before)
-                    // An agent's child that stopped waiting may be merged into its parent already.
-                    project.scheduleMergeChecks(after: [project.workspace(of: tab)])
-                    endDeferredDelete(of: pane, in: project, turnFailed: turnFailed)
+                    let childFailed = !pane.heldInWait.isDisjoint(with: (agent?.failed ?? []).union(failed))
+                    release(pane, in: tab, of: project, childFailed: childFailed)
                 }
             }
         }
+    }
+
+    /// Lets the agent in `pane` go, in `tab` of `project`: no workspace it created holds it any more; `childFailed`
+    /// when one that held it in this wait ended in failure.
+    private func release(_ pane: PaneModel, in tab: TabModel, of project: ProjectStore, childFailed: Bool) {
+        // Its last workspaces' reports are about to wake it: it waits until the wake turns it working, or until
+        // it ends without one. A failure among them ends the woken turn in error.
+        if pane.awaitedReportWake != nil {
+            if childFailed { pane.childFailedInTurn = true }
+            return
+        }
+        let before = pane.displayStatus
+        pane.reportWakeLapsed = false
+        pane.holdingWorkspaces = 0
+        pane.heldInWait = []
+        guard before.isWaiting else { return }
+        if childFailed { pane.childFailedInTurn = true }
+        guard pane.displayStatus == .done else { return }
+        let turnFailed = endTurn(of: pane)
+        pane.lastActivity = Date()
+        noteUnseen(of: pane, in: tab, of: project, from: before)
+        // An agent's child that stopped waiting may be merged into its parent already.
+        project.scheduleMergeChecks(after: [project.workspace(of: tab)])
+        endDeferredDelete(of: pane, in: project, turnFailed: turnFailed)
     }
 
     /// Ends the turn of the agent in `pane`, done just now, in error instead when a workspace that held it

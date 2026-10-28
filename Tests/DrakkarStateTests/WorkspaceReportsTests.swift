@@ -272,8 +272,78 @@ struct WorkspaceReportsTests {
             creator.sent(await wait.value)
                 == report("Workspace \(child.name) finished:\nForm built.\n\nAll 12 tests pass.")
         )
-        // Delivered: the next Stop, with nothing holding the creator, is answered at once with nothing.
-        #expect(creator.sent(await creator.store.waitForReports(ofAgent: creator.pane.agentID)) == nil)
+        // Delivered: the next Stop waits on, with nothing to answer, while the workspace lives.
+        creator.send(.userPromptSubmit, source: "system")
+        creator.send(.stop)
+        let next = await creator.waitForReports()
+        #expect(creator.pane.displayStatus == .done)
+        creator.send(.userPromptSubmit, source: "user")
+        #expect(creator.sent(await next.value) == nil)
+    }
+
+    @Test("A workspace the user continues after its creator was let go holds it again and wakes it with its report")
+    func continuedChildWakesCreator() async throws {
+        let creator = try await creator()
+        creator.store.agentWakeGrace = .seconds(60)
+        let child = try await child(of: creator)
+        creator.send(.stop)
+        let wait = await creator.waitForReports()
+        creator.send(.stop, session: "child-form", message: "Which colour?", to: child.pane)
+        #expect(creator.sent(await wait.value) == report("Workspace \(child.name) finished:\nWhich colour?"))
+        let next = await takeUp(creator)
+        #expect(await eventually { creator.pane.displayStatus == .done })
+
+        // The user answers the child: it works again and holds its creator, whose hook still waits.
+        creator.send(.userPromptSubmit, session: "child-form", source: "user", to: child.pane)
+        #expect(await eventually { creator.pane.statusWord == "waiting · 1 workspace" })
+        creator.send(.stop, session: "child-form", message: "Blue it is.", to: child.pane)
+        #expect(creator.sent(await next.value) == report("Workspace \(child.name) finished:\nBlue it is."))
+        #expect(creator.pane.displayStatus == .waiting(agents: 0, workspaces: 1))
+    }
+
+    @Test("A creator whose hook's wait ends while a workspace holds it waits on, and that release ends its turn")
+    func waitEndsWhileHeld() async throws {
+        let creator = try await creator()
+        let child = try await child(of: creator)
+        creator.send(.stop)
+        let wait = await creator.waitForReports()
+        // The hook's time is up, or its connection drops.
+        wait.cancel()
+        #expect(await wait.value == nil)
+        #expect(await eventually { creator.store.reportWaits.isEmpty })
+        #expect(creator.pane.displayStatus == .waiting(agents: 0, workspaces: 1))
+
+        creator.send(.stop, session: "child-form", message: "Form built.", to: child.pane)
+        #expect(await eventually { creator.pane.displayStatus == .done })
+        #expect(creator.project.unseenEvent(of: creator.tab) == .done)
+    }
+
+    @Test("A creator stopped mid-turn is not held by a workspace continued later; its next Stop gets the report")
+    func continuedChildWithoutWake() async throws {
+        let creator = try await creator()
+        let child = try await child(of: creator)
+        creator.send(.stop, session: "child-form", message: "Which colour?", to: child.pane)
+        #expect(await eventually { creator.pane.holdingWorkspaces == 0 })
+        // Esc: the registry makes the creator idle mid-turn, with no Stop and so no hook waiting.
+        let session = try #require(creator.pane.sessionID)
+        creator.store.adoptRegistry([
+            LiveSession(pid: 4321, sessionID: session, status: .idle, statusUpdatedAt: Date().addingTimeInterval(1))
+        ])
+        #expect(creator.pane.displayStatus == .idle)
+
+        creator.send(.userPromptSubmit, session: "child-form", source: "user", to: child.pane)
+        #expect(await eventually { creator.pane.holdingWorkspaces == 1 })
+        #expect(creator.pane.displayStatus == .idle)
+        creator.send(.stop, session: "child-form", message: "Blue it is.", to: child.pane)
+        #expect(await eventually { creator.pane.holdingWorkspaces == 0 })
+
+        creator.send(.userPromptSubmit, source: "user")
+        creator.send(.stop)
+        // A workspace's newer report takes the place of the one its creator never got.
+        #expect(
+            creator.sent(await creator.store.waitForReports(ofAgent: creator.pane.agentID))
+                == report("Workspace \(child.name) finished:\nBlue it is.")
+        )
     }
 
     @Test("A child's SessionStart before its prompt keeps the creator's wait, which then gets the report")
@@ -496,7 +566,9 @@ struct WorkspaceReportsTests {
                     "Workspace \(search.name) finished:\nSearch works.\n\nWorkspace \(form.name) finished:\nForm built."
                 )
         )
-        #expect(creator.sent(await creator.store.waitForReports(ofAgent: creator.pane.agentID)) == nil)
+        let next = await takeUp(creator)
+        creator.send(.userPromptSubmit, source: "user")
+        #expect(creator.sent(await next.value) == nil)
     }
 
     @Test("The creator's next prompt ends its wait with nothing; the report waits for the next Stop")
@@ -622,7 +694,9 @@ struct WorkspaceReportsTests {
         )
         #expect(list.text.contains(#""result":{"outcome":"done","report":"Form built."}"#), "\(list.text)")
         creator.send(.stop)
-        #expect(creator.sent(await creator.store.waitForReports(ofAgent: creator.pane.agentID)) == nil)
+        let wait = await creator.waitForReports()
+        creator.send(.userPromptSubmit, source: "user")
+        #expect(creator.sent(await wait.value) == nil)
     }
 
     @Test("A child whose session ends before its prompt reports nothing; one whose tab is closed, its stop")

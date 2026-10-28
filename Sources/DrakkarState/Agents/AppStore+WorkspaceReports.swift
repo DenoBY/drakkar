@@ -152,21 +152,27 @@ extension AppStore {
 
     /// Waits for reports of the workspaces the agent in the pane `agentID` created, for its `Stop` hook.
     ///
-    /// Answers at once with the reports not given to it yet, or with nothing when no workspace holds it;
-    /// else once a report is in, no workspace holds it, its next turn starts or its pane closes. A new wait
-    /// of the same agent ends the one before with nothing, so they never pile up.
+    /// Answers at once with the reports not given to it yet, or with nothing when it has no workspace; else
+    /// once a report is in, its last workspace is gone, its next turn starts or its pane closes, up to the
+    /// hook's time limit. A workspace that holds it no more stays awaited: the user may continue it. A new
+    /// wait of the same agent ends the one before with nothing, so they never pile up.
     ///
     /// - Returns: The answer that wakes the agent; `nil` for none.
     func waitForReports(ofAgent agentID: String) async -> WorkspaceReportAnswer? {
         guard let pane = place(ofAgent: agentID)?.pane, pane.kind == .claude else { return nil }
         endReportWait(of: pane.id)
         if let answer = answerReports(for: pane) { return answer }
-        guard pane.holdingWorkspaces > 0 else { return nil }
+        // A workspace the user continues later holds the agent again: its report still wakes it.
+        guard WorkspaceHolds.read(in: projects).agents[pane.id] != nil else {
+            pane.reportWakeOpen = false
+            return nil
+        }
         let paneID = pane.id
         let id = UUID()
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
                 reportWaits[paneID] = ReportWait(id: id, continuation: continuation)
+                pane.reportWakeOpen = true
             }
         } onCancel: {
             Task { @MainActor [weak self] in self?.endReportWait(of: paneID, id: id) }
@@ -182,10 +188,16 @@ extension AppStore {
     func endReportWait(of paneID: UUID, id: UUID? = nil) {
         guard let wait = reportWaits[paneID], id == nil || wait.id == id else { return }
         reportWaits[paneID] = nil
+        if let pane = openAgents.first(where: { $0.id == paneID }) {
+            // Its workspaces still hold it, as when the hook's time is up: it waits until they let it go, and
+            // that release ends its turn.
+            if pane.holdingWorkspaces > 0 { pane.reportWakeLapsed = true }
+            pane.reportWakeOpen = false
+        }
         wait.continuation.resume(returning: nil)
     }
 
-    /// Answers each wait whose agent has reports, and ends those whose agent no workspace holds or whose
+    /// Answers each wait whose agent has reports, and ends those whose agent has no workspace left or whose
     /// pane is gone.
     private func serveReportWaits(holds: [UUID: WorkspaceHolds.Agent]) {
         guard !reportWaits.isEmpty else { return }
@@ -198,7 +210,7 @@ extension AppStore {
             if let answer = answerReports(for: pane, among: agents) {
                 reportWaits[paneID] = nil
                 wait.continuation.resume(returning: answer)
-            } else if (holds[paneID]?.count ?? 0) == 0 {
+            } else if holds[paneID] == nil {
                 endReportWait(of: paneID)
             }
         }
@@ -243,6 +255,8 @@ extension AppStore {
         let id = UUID()
         for key in keys { workspaceReports[key]?.delivery = .sending(id: id) }
         pane.awaitedReportWake = id
+        // The answer ends the wait: the wake, or the next `Stop`, opens another.
+        pane.reportWakeOpen = false
         let paneID = pane.id
         return WorkspaceReportAnswer(text: text) { [weak self] sent in
             Task { @MainActor in self?.settleReports(id, sent: sent, of: paneID) }
@@ -272,6 +286,7 @@ extension AppStore {
     /// Stops waiting for the wake `id` of the agent in the pane `paneID`, unless a later answer replaced it.
     private func endAwaitedWake(_ id: UUID, of paneID: UUID) {
         guard let pane = openAgents.first(where: { $0.id == paneID }), pane.awaitedReportWake == id else { return }
+        pane.reportWakeLapsed = true
         pane.awaitedReportWake = nil
     }
 

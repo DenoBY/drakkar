@@ -765,18 +765,7 @@ package final class AppStore {
         // A hook that comes after the process ended, such as a permission request it never waited
         // for, must not cover "exited".
         if pane.exit == nil, pane.admit(event) { pane.apply(event) }
-        let newTurn = event.name == .sessionEnd || (event.name == .userPromptSubmit && !event.isInjectedPrompt)
-        if event.subagentID == nil, newTurn {
-            // Another turn: what failed in the last one is not its news.
-            pane.childFailedInTurn = false
-            pane.answersUserWhileHeld = event.name == .userPromptSubmit && pane.holdingWorkspaces > 0
-        }
-        // Its turn goes on or another starts: the next Stop waits again.
-        if event.subagentID == nil, event.name == .userPromptSubmit {
-            endReportWait(of: pane.id)
-            // Woken with the reports it was sent, or given another prompt.
-            pane.awaitedReportWake = nil
-        }
+        if event.subagentID == nil { followTurn(event, of: pane) }
         let turnFailed = before.isBusy && endTurn(of: pane)
         if let sessionBefore, pane.sessionID != sessionBefore { followSession(of: pane, from: sessionBefore) }
         // An agent's child that stopped working may be merged into its parent already.
@@ -788,6 +777,31 @@ package final class AppStore {
         statusChanged(of: pane, in: tab, of: project, from: before)
         if pane.status == .waiting(agents: 0), statusBefore != pane.status { awaitWake(of: pane) }
         if event.name == .sessionStart, pane.startsWithPrompt { awaitPrompt(of: pane) }
+    }
+
+    /// Keeps what the reports of the workspaces the agent in `pane` created know of its turn, after its own
+    /// `event`.
+    private func followTurn(_ event: HookEvent, of pane: PaneModel) {
+        if event.name == .sessionEnd || (event.name == .userPromptSubmit && !event.isInjectedPrompt) {
+            // Another turn: what failed in the last one is not its news.
+            pane.childFailedInTurn = false
+            pane.answersUserWhileHeld = event.name == .userPromptSubmit && pane.holdingWorkspaces > 0
+        }
+        // Its turn goes on or another starts: the next Stop waits again.
+        if event.name == .userPromptSubmit {
+            endReportWait(of: pane.id)
+            // Woken with the reports it was sent, or given another prompt.
+            pane.awaitedReportWake = nil
+        }
+        guard pane.exit == nil else { return }
+        pane.reportWakeLapsed = false
+        switch event.name {
+        // Its async `Stop` hook asks for the reports next, unless they are on their way already.
+        case .stop: pane.reportWakeOpen = pane.awaitedReportWake == nil
+        // `/clear` ends the session but not the hook that waits.
+        case .userPromptSubmit, .stopFailure, .sessionEnd: pane.reportWakeOpen = reportWaits[pane.id] != nil
+        default: break
+        }
     }
 
     /// Ends the start of an agent launched with its prompt when the prompt is not submitted within

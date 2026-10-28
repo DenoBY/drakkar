@@ -178,6 +178,13 @@ package final class PaneModel: Identifiable {
     /// The answer that sent the agent's `Stop` hook reports of its workspaces, while the agent is not woken
     /// with them yet: their release keeps it waiting meanwhile instead of done (``AppStore/watchWorkspaceHolds()``).
     package internal(set) var awaitedReportWake: UUID?
+    /// True while the agent's `Stop` hook waits for reports of the workspaces it created, or is about to after
+    /// its `Stop`: only then can their reports wake it, and only then, or while ``awaitedReportWake``, do they
+    /// hold it.
+    package internal(set) var reportWakeOpen = false
+    /// Set when the wake ``awaitedReportWake`` waited for did not come, until the release it held back or the
+    /// agent's next event: it waits until then, and that release ends its turn.
+    @ObservationIgnored var reportWakeLapsed = false
     /// Set when the user prompts the agent while workspaces it created hold it, until that turn ends: its
     /// answer is news though they still hold it, unlike the turns their reports wake it for.
     @ObservationIgnored var answersUserWhileHeld = false
@@ -196,8 +203,16 @@ package final class PaneModel: Identifiable {
 
     /// Status for dots and rollups: an agent whose terminal was refused is an error, a starting one
     /// counts as working, one whose turn is over waits for the workspaces it created that still work.
+    ///
+    /// Workspaces hold only an agent their reports can wake: one stopped mid-turn or relaunched since its last
+    /// `Stop` gets them at the end of its next turn instead.
     package var displayStatus: AgentStatus {
-        ownDisplayStatus.holding(workspaces: holdingWorkspaces)
+        ownDisplayStatus.holding(workspaces: wakesForReports ? holdingWorkspaces : 0)
+    }
+
+    /// True when reports of the workspaces the agent created can wake it, or are on their way to.
+    var wakesForReports: Bool {
+        reportWakeOpen || awaitedReportWake != nil || reportWakeLapsed
     }
 
     /// ``displayStatus`` before the workspaces the agent created hold it.
