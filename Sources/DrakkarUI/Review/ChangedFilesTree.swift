@@ -231,8 +231,7 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
             return folder
         case .unversioned(let fileCount, let depth, _):
             let group = GroupRow(count: fileCount, depth: depth, open: shown.unversionedOpen)
-            group.onToggle = { [weak self] in self?.clickToggle(key) }
-            group.onSelect = { [weak self] in self?.clickSelect(key) }
+            group.onToggle = { [weak self] in self?.toggle(key) }
             return group
         case .project(let project, let additions, let deletions):
             let inside = row.scope.files(in: shown.files)
@@ -664,7 +663,6 @@ private final class FolderRow: TreeRow {
 /// how many files are in it.
 private final class GroupRow: TreeRow {
     var onToggle: (() -> Void)?
-    var onSelect: (() -> Void)?
     private let chevron: IconView
     private let title = DialogParts.caps("UNVERSIONED")
     private let count: TextLabel
@@ -713,11 +711,9 @@ private final class GroupRow: TreeRow {
             rightMouseDown(with: event)
             return
         }
-        // As a folder row: a click selects, the chevron or a double click toggles.
-        let x = convert(event.locationInWindow, from: nil).x
-        let start = rowStart(depth)
-        let onChevron = x >= start - DesignTokens.Space.s6 && x <= start + ReviewMetrics.chevron + DesignTokens.Space.s6
-        if event.clickCount >= 2 || onChevron { onToggle?() } else { onSelect?() }
+        // Not a row to select: a click anywhere opens or closes the group; the second click of a double
+        // click does nothing, or the group would fold back.
+        if event.clickCount == 1 { onToggle?() }
     }
 }
 

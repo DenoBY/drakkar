@@ -144,4 +144,43 @@ struct ChangedFilesTreeTests {
         #expect(tree.subviews.count == 5)
         #expect(lit(in: tree) == ["new/x.txt · not in git"])
     }
+
+    @Test("A click on UNVERSIONED opens or closes it and lights nothing; a double click opens it once")
+    func unversionedClickOnlyFolds() throws {
+        let files = [file("a.swift"), ReviewFile(path: "x.txt", kind: .untracked, additions: 0, deletions: 0)]
+        let tree = ChangedFilesTree(frame: NSRect(x: 0, y: 0, width: 280, height: 0))
+        window.contentView?.addSubview(tree)
+        var open = false
+        tree.onUnversionedFold = { isOpen in
+            open = isOpen
+            tree.show(files, selected: "a.swift", unversionedOpen: isOpen)
+        }
+        tree.show(files, selected: "a.swift", unversionedOpen: false)
+        #expect(tree.takeFocus())
+        let group = try row("Unversioned files", in: tree)
+        group.mouseDown(with: try click(1))
+        #expect(open)
+        #expect(lit(in: tree) == ["a.swift · modified"])
+        let reopened = try row("Unversioned files", in: tree)
+        reopened.mouseDown(with: try click(1))
+        reopened.mouseDown(with: try click(2))
+        #expect(!open)
+        #expect(lit(in: tree) == ["a.swift · modified"])
+    }
+
+    private func click(_ count: Int) throws -> NSEvent {
+        try #require(
+            NSEvent.mouseEvent(
+                with: .leftMouseDown,
+                location: NSPoint(x: 200, y: 5),
+                modifierFlags: [],
+                timestamp: 0,
+                windowNumber: window.windowNumber,
+                context: nil,
+                eventNumber: 0,
+                clickCount: count,
+                pressure: 1
+            )
+        )
+    }
 }
