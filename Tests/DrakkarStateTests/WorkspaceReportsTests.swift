@@ -188,10 +188,10 @@ struct WorkspaceReportsTests {
         #expect(
             creator.sent(await next.value) == report("Workspace \(child.name) ended in error, with no final message.")
         )
-        // Woken with the error, it waits for nothing more.
+        // Woken with the error, it waits for nothing more: its turn ends in error.
         creator.send(.userPromptSubmit, source: "system")
         creator.send(.stop)
-        #expect(await eventually { creator.pane.displayStatus == .done })
+        #expect(await eventually { creator.pane.displayStatus == .error })
     }
 
     @Test("A paused child whose tab is closed releases its creator with its stop")
@@ -459,6 +459,23 @@ struct WorkspaceReportsTests {
         )
         let entry = try #require(creator.store.workspaceReports.values.first)
         #expect(entry.report.outcome == .error)
+    }
+
+    @Test("A creator woken by the report of its child that ended in error ends that turn in error")
+    func failureWakeEndsInError() async throws {
+        let creator = try await creator()
+        creator.store.agentWakeGrace = .seconds(60)
+        let child = try await child(of: creator)
+        creator.send(.stop)
+        let wait = await creator.waitForReports()
+        creator.send(.stopFailure, session: "child-form", message: "Half done.", error: "rate_limit", to: child.pane)
+        #expect(creator.sent(await wait.value) != nil)
+
+        creator.send(.userPromptSubmit, source: "system")
+        #expect(await eventually { creator.pane.holdingWorkspaces == 0 })
+        #expect(creator.pane.displayStatus == .working)
+        creator.send(.stop)
+        #expect(creator.pane.displayStatus == .error)
     }
 
     @Test("Reports that came while the creator worked go out together at its Stop, oldest first, once")

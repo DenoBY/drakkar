@@ -251,8 +251,8 @@ extension AppStore {
             Task { @MainActor in self?.watchWorkspaceHolds() }
         }
         // Reports first: one on its way to an agent keeps the release below from making it done.
-        takeReports(of: reading.children, holds: reading.agents)
-        take(reading.agents)
+        let failed = takeReports(of: reading.children, holds: reading.agents)
+        take(reading.agents, failed: failed)
     }
 
     /// Gives each pane its count; an agent no child holds any more is done, or an error when a child that
@@ -260,7 +260,12 @@ extension AppStore {
     /// notice: each child told of its own end.
     ///
     /// An agent that still waits for its own background work then keeps the failure for the end of its turn.
-    private func take(_ agents: [UUID: WorkspaceHolds.Agent]) {
+    ///
+    /// - Parameters:
+    ///   - agents: Each agent's children by its pane's id, as just counted.
+    ///   - failed: The keys of the children whose claude just ended its work in failure: an exit, unlike an
+    ///     error, does not tell a failure from a quit after the work was done.
+    private func take(_ agents: [UUID: WorkspaceHolds.Agent], failed: Set<String>) {
         for project in projects {
             for tab in project.tabs {
                 for pane in tab.orderedPanes {
@@ -268,17 +273,20 @@ extension AppStore {
                     let names = agents[pane.id]?.names ?? []
                     if pane.holdingNames != names { pane.holdingNames = names }
                     pane.heldInWait.formUnion(agents[pane.id]?.holding ?? [])
+                    let childFailed = !pane.heldInWait.isDisjoint(with: (agents[pane.id]?.failed ?? []).union(failed))
                     guard pane.holdingWorkspaces != count else { continue }
                     // Its last workspaces' reports are about to wake it: it waits until the wake turns it
-                    // working, or until it ends without one.
-                    if count == 0, pane.awaitedReportWake != nil { continue }
+                    // working, or until it ends without one. A failure among them ends the woken turn in error.
+                    if count == 0, pane.awaitedReportWake != nil {
+                        if childFailed { pane.childFailedInTurn = true }
+                        continue
+                    }
                     let before = pane.displayStatus
                     pane.holdingWorkspaces = count
                     guard count == 0 else { continue }
-                    let held = pane.heldInWait
                     pane.heldInWait = []
                     guard before.isWaiting else { continue }
-                    if !held.isDisjoint(with: agents[pane.id]?.failed ?? []) { pane.childFailedInTurn = true }
+                    if childFailed { pane.childFailedInTurn = true }
                     guard pane.displayStatus == .done else { continue }
                     let turnFailed = endTurn(of: pane)
                     pane.lastActivity = Date()

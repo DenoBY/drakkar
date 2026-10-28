@@ -56,8 +56,11 @@ extension AppStore {
     /// - Parameters:
     ///   - children: Every child an agent created.
     ///   - holds: Each agent's children by its pane's id, as just counted.
-    func takeReports(of children: [WorkspaceHolds.ChildState], holds: [UUID: WorkspaceHolds.Agent]) {
+    /// - Returns: The keys of the children whose claude just ended its work in failure, an exit included.
+    @discardableResult
+    func takeReports(of children: [WorkspaceHolds.ChildState], holds: [UUID: WorkspaceHolds.Agent]) -> Set<String> {
         var present: Set<String> = []
+        var failed: Set<String> = []
         for child in children {
             present.insert(child.key)
             if child.isBusy {
@@ -81,10 +84,12 @@ extension AppStore {
                 continue
             }
             workspaceReports[child.key] = WorkspaceReportEntry(report: report, workspace: workspace, date: Date())
+            if report.outcome == .error, !child.agents.isEmpty { failed.insert(child.key) }
         }
         busyChildren = busyChildren.filter { present.contains($0.key) }
         workspaceReports = keptReports(present: present)
         serveReportWaits(holds: holds)
+        return failed
     }
 
     /// The reports of the children in `present`, and those not given yet of children gone since, such as one
