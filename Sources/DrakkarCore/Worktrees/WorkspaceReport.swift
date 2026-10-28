@@ -10,6 +10,8 @@ package struct WorkspaceReport: Sendable, Hashable {
         case waiting
         /// Its agent ended in error, or exited.
         case error
+        /// The user interrupted its agent mid-work; continued, it reports again.
+        case interrupted
         /// Its setup failed, so its agent never ran.
         case setupFailed = "setup_failed"
     }
@@ -43,9 +45,14 @@ package struct WorkspaceReport: Sendable, Hashable {
                 "Workspace \(workspace) is not finished: its agent ended its turn but waits for its background work,"
                     + " and you get another report when it finishes"
             case .error: "Workspace \(workspace) ended in error"
+            case .interrupted:
+                "Workspace \(workspace) is not finished: the user interrupted its agent, and you get another report if"
+                    + " they continue it"
             case .setupFailed: "Workspace \(workspace)'s setup failed; its agent did not run"
             }
-        guard let text else { return heading + (outcome == .waiting ? "." : ", with no final message.") }
+        guard let text else {
+            return heading + ([.waiting, .interrupted].contains(outcome) ? "." : ", with no final message.")
+        }
         return heading + ":\n" + text
     }
 

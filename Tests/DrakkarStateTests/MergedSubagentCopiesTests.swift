@@ -71,6 +71,23 @@ extension SubagentCopiesTests {
         #expect(try await !branchExists(fixture, "drakkar/agent-m2"))
     }
 
+    @Test("A stopped copy whose cherry-picked file its parent's branch changed again is merged and goes")
+    func cherryPickedThenChangedGoes() async throws {
+        let fixture = try await fixture()
+        let repo = fixture.disk.repo()
+        try fixture.disk.write("other.txt", "main\n", in: repo)
+        try await fixture.disk.commitAll("main work", in: repo)
+        let path = try await stoppedCopyWithCommit(fixture, id: "m6")
+
+        try await fixture.disk.git("cherry-pick", "drakkar/agent-m6", in: repo)
+        try fixture.disk.write("feature.txt", "done\nand more\n", in: repo)
+        try await fixture.disk.commitAll("more on the picked file", in: repo)
+        try await refreshAfterMove(of: "main", fixture)
+        #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: path)) })
+        #expect(await settled(fixture))
+        #expect(try await !branchExists(fixture, "drakkar/agent-m6"))
+    }
+
     @Test("A workspace's stopped copy goes once the workspace's branch takes its commit, by the refresh of that ref")
     func mergedIntoWorkspaceGoes() async throws {
         let fixture = try await fixture()

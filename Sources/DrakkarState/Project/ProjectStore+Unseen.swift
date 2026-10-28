@@ -104,6 +104,7 @@ extension ProjectStore {
 
     /// Takes the ring off `tab`: the user sees it, or it closed.
     func markSeen(_ tab: TabModel) {
+        for pane in tab.orderedPanes { pane.answeredSinceSeen = false }
         // Observers wake on every write, even one that changes nothing.
         if unseen.event(ofTab: tab.id) != nil { unseen.clear(tab: tab.id) }
     }

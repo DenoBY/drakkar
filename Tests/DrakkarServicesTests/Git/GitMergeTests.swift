@@ -326,6 +326,36 @@ struct GitMergeTests {
         #expect(try await repo.git("stash", "list").isEmpty)
     }
 
+    @Test("A cherry-picked commit is held by its patch though the target changed its file again; one not picked is not")
+    func cherryPickChangedAgain() async throws {
+        let (repo, _) = try await workspace()
+        // Main moves first, so the pick is a new commit.
+        try repo.write("other.txt", "main\n")
+        try await repo.commitAll("main work")
+        #expect(try await !git.holds("main", "worktree-ws-1", in: repo.url))
+
+        try await repo.git("cherry-pick", "worktree-ws-1")
+        try repo.write("feature.txt", "feature\nmore\n")
+        try await repo.commitAll("more on the picked file")
+        #expect(try await !git.checkMerge("worktree-ws-1", into: "main", in: repo.url).isClean)
+        #expect(try await git.holds("main", "worktree-ws-1", in: repo.url))
+    }
+
+    @Test("A pick whose conflict kept the branch's side is held; one resolved with both sides is not")
+    func cherryPickConflict() async throws {
+        let (repo, _) = try await workspace(changing: "shared.txt", to: "theirs\n")
+        try repo.write("shared.txt", "ours\n")
+        try await repo.commitAll("ours")
+        await #expect(throws: GitError.self) { try await repo.git("cherry-pick", "worktree-ws-1") }
+        try repo.write("shared.txt", "ours\ntheirs\n")
+        try await repo.commitAll("pick with both sides")
+        #expect(try await !git.holds("main", "worktree-ws-1", in: repo.url))
+
+        try repo.write("shared.txt", "theirs\n")
+        try await repo.commitAll("keep the branch's side")
+        #expect(try await git.holds("main", "worktree-ws-1", in: repo.url))
+    }
+
     @Test("Merging needs a branch checked out")
     func detached() async throws {
         let (repo, _) = try await workspace()

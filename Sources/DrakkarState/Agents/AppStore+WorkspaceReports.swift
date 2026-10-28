@@ -29,6 +29,9 @@ struct BusyChild {
     let since: Date
     /// The end of its claude's last turn that was reported while its background work went on.
     var reported: Date?
+    /// True once its claude worked in it, past its start: going idle without a turn then means the user
+    /// interrupted it.
+    var worked = false
 
     /// The end of a turn in `agents` not reported yet: the latest, `nil` when there is none.
     func newTurnEnd(of agents: [PaneModel]) -> TurnEnd? {
@@ -51,23 +54,29 @@ extension AppStore {
     /// Its work ended when it held its agent, or would if that agent's pane were open, and holds no more; a
     /// child that waits for the user still holds. A child whose claude ended its turn but waits for its
     /// background work reports that turn and still holds: the work wakes its claude, and the agent waits for
-    /// the report of the next turn.
+    /// the report of the next turn. Only its first such pause in one work wakes the agent.
     ///
     /// - Parameters:
     ///   - children: Every child an agent created.
     ///   - holds: Each agent's children by its pane's id, as just counted.
-    func takeReports(of children: [WorkspaceHolds.ChildState], holds: [UUID: WorkspaceHolds.Agent]) {
+    /// - Returns: The keys of the children whose claude just ended its work in failure, an exit included.
+    @discardableResult
+    func takeReports(of children: [WorkspaceHolds.ChildState], holds: [UUID: WorkspaceHolds.Agent]) -> Set<String> {
         var present: Set<String> = []
+        var failed: Set<String> = []
         for child in children {
             present.insert(child.key)
             if child.isBusy {
                 var busy = busyChildren[child.key] ?? BusyChild(since: Date())
+                if child.agents.contains(where: { !$0.isStarting && $0.ownDisplayStatus.isBusy }) { busy.worked = true }
+                let paused = busy.reported != nil
                 if let workspace = child.workspace, let report = interimReport(of: child, busy: &busy) {
-                    workspaceReports[child.key] = WorkspaceReportEntry(
-                        report: report,
-                        workspace: workspace,
-                        date: Date()
-                    )
+                    var entry = WorkspaceReportEntry(report: report, workspace: workspace, date: Date())
+                    // One pause of this work wakes its agent: the next ones, such as each result of its background
+                    // work handed back, only update its `result`. One not given yet, or on its way, goes out with
+                    // the latest text, and is pending again if it never does.
+                    if paused, let delivery = workspaceReports[child.key]?.delivery { entry.delivery = delivery }
+                    workspaceReports[child.key] = entry
                 }
                 busyChildren[child.key] = busy
                 continue
@@ -81,10 +90,12 @@ extension AppStore {
                 continue
             }
             workspaceReports[child.key] = WorkspaceReportEntry(report: report, workspace: workspace, date: Date())
+            if report.outcome == .error, !child.agents.isEmpty { failed.insert(child.key) }
         }
         busyChildren = busyChildren.filter { present.contains($0.key) }
         workspaceReports = keptReports(present: present)
         serveReportWaits(holds: holds)
+        return failed
     }
 
     /// The reports of the children in `present`, and those not given yet of children gone since, such as one
@@ -118,7 +129,7 @@ extension AppStore {
     }
 
     /// The report of `child`, whose work `busy` just ended; `nil` when its claude went idle without ending a
-    /// turn, such as a restored one or one the user interrupted.
+    /// turn or working, such as a restored one.
     private func report(of child: WorkspaceHolds.ChildState, busy: BusyChild) -> WorkspaceReport? {
         if child.setupFailed, let path = child.workspace?.path,
             case .failed(let failure) = child.project.setupStatus(at: path)
@@ -136,6 +147,10 @@ extension AppStore {
         // The end of this work only, not reported yet: a claude that quit without a Stop has an older one.
         let end = busy.newTurnEnd(of: child.agents)
         let failed = child.failed || child.agents.contains { $0.ownDisplayStatus.isFailure }
+        // Esc: idle mid-work with no turn's end. Continued, it holds its agent again and reports anew.
+        if end == nil, !failed, busy.worked, child.agents.allSatisfy({ $0.ownDisplayStatus == .idle }) {
+            return WorkspaceReport(workspace: child.name, outcome: .interrupted, text: nil)
+        }
         // A paused child promised another report: its work ended without a turn, such as when its shell serves.
         guard end != nil || failed || busy.reported != nil else { return nil }
         let text = [end?.message, end?.failure.map { "Error: \($0)" }].compactMap(\.self).joined(separator: "\n\n")
@@ -147,21 +162,27 @@ extension AppStore {
 
     /// Waits for reports of the workspaces the agent in the pane `agentID` created, for its `Stop` hook.
     ///
-    /// Answers at once with the reports not given to it yet, or with nothing when no workspace holds it;
-    /// else once a report is in, no workspace holds it, its next turn starts or its pane closes. A new wait
-    /// of the same agent ends the one before with nothing, so they never pile up.
+    /// Answers at once with the reports not given to it yet, or with nothing when it has no workspace; else
+    /// once a report is in, its last workspace is gone, its next turn starts or its pane closes, up to the
+    /// hook's time limit. A workspace that holds it no more stays awaited: the user may continue it. A new
+    /// wait of the same agent ends the one before with nothing, so they never pile up.
     ///
     /// - Returns: The answer that wakes the agent; `nil` for none.
     func waitForReports(ofAgent agentID: String) async -> WorkspaceReportAnswer? {
         guard let pane = place(ofAgent: agentID)?.pane, pane.kind == .claude else { return nil }
         endReportWait(of: pane.id)
         if let answer = answerReports(for: pane) { return answer }
-        guard pane.holdingWorkspaces > 0 else { return nil }
+        // A workspace the user continues later holds the agent again: its report still wakes it.
+        guard WorkspaceHolds.read(in: projects).agents[pane.id] != nil else {
+            pane.reportWakeOpen = false
+            return nil
+        }
         let paneID = pane.id
         let id = UUID()
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
                 reportWaits[paneID] = ReportWait(id: id, continuation: continuation)
+                pane.reportWakeOpen = true
             }
         } onCancel: {
             Task { @MainActor [weak self] in self?.endReportWait(of: paneID, id: id) }
@@ -177,10 +198,16 @@ extension AppStore {
     func endReportWait(of paneID: UUID, id: UUID? = nil) {
         guard let wait = reportWaits[paneID], id == nil || wait.id == id else { return }
         reportWaits[paneID] = nil
+        if let pane = openAgents.first(where: { $0.id == paneID }) {
+            // Its workspaces still hold it, as when the hook's time is up: it waits until they let it go, and
+            // that release ends its turn.
+            if pane.holdingWorkspaces > 0 { pane.reportWakeLapsed = true }
+            pane.reportWakeOpen = false
+        }
         wait.continuation.resume(returning: nil)
     }
 
-    /// Answers each wait whose agent has reports, and ends those whose agent no workspace holds or whose
+    /// Answers each wait whose agent has reports, and ends those whose agent has no workspace left or whose
     /// pane is gone.
     private func serveReportWaits(holds: [UUID: WorkspaceHolds.Agent]) {
         guard !reportWaits.isEmpty else { return }
@@ -193,7 +220,7 @@ extension AppStore {
             if let answer = answerReports(for: pane, among: agents) {
                 reportWaits[paneID] = nil
                 wait.continuation.resume(returning: answer)
-            } else if (holds[paneID]?.count ?? 0) == 0 {
+            } else if holds[paneID] == nil {
                 endReportWait(of: paneID)
             }
         }
@@ -238,6 +265,8 @@ extension AppStore {
         let id = UUID()
         for key in keys { workspaceReports[key]?.delivery = .sending(id: id) }
         pane.awaitedReportWake = id
+        // The answer ends the wait: the wake, or the next `Stop`, opens another.
+        pane.reportWakeOpen = false
         let paneID = pane.id
         return WorkspaceReportAnswer(text: text) { [weak self] sent in
             Task { @MainActor in self?.settleReports(id, sent: sent, of: paneID) }
@@ -267,6 +296,7 @@ extension AppStore {
     /// Stops waiting for the wake `id` of the agent in the pane `paneID`, unless a later answer replaced it.
     private func endAwaitedWake(_ id: UUID, of paneID: UUID) {
         guard let pane = openAgents.first(where: { $0.id == paneID }), pane.awaitedReportWake == id else { return }
+        pane.reportWakeLapsed = true
         pane.awaitedReportWake = nil
     }
 

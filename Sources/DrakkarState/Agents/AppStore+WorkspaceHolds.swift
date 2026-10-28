@@ -225,6 +225,7 @@ struct WorkspaceHolds {
         if own == .idle, pane.idleSettle != nil { return true }
         guard own == .done else { return own.isBusy }
         // Its last workspace let it go just now: the reports wake it, or the count releases it first.
+        guard pane.wakesForReports else { return false }
         return !holding(pane.id).isEmpty || pane.holdingWorkspaces > 0 || pane.awaitedReportWake != nil
     }
 
@@ -251,8 +252,8 @@ extension AppStore {
             Task { @MainActor in self?.watchWorkspaceHolds() }
         }
         // Reports first: one on its way to an agent keeps the release below from making it done.
-        takeReports(of: reading.children, holds: reading.agents)
-        take(reading.agents)
+        let failed = takeReports(of: reading.children, holds: reading.agents)
+        take(reading.agents, failed: failed)
     }
 
     /// Gives each pane its count; an agent no child holds any more is done, or an error when a child that
@@ -260,35 +261,65 @@ extension AppStore {
     /// notice: each child told of its own end.
     ///
     /// An agent that still waits for its own background work then keeps the failure for the end of its turn.
-    private func take(_ agents: [UUID: WorkspaceHolds.Agent]) {
+    ///
+    /// - Parameters:
+    ///   - agents: Each agent's children by its pane's id, as just counted.
+    ///   - failed: The keys of the children whose claude just ended its work in failure: an exit, unlike an
+    ///     error, does not tell a failure from a quit after the work was done.
+    private func take(_ agents: [UUID: WorkspaceHolds.Agent], failed: Set<String>) {
         for project in projects {
             for tab in project.tabs {
                 for pane in tab.orderedPanes {
-                    let count = agents[pane.id]?.count ?? 0
-                    let names = agents[pane.id]?.names ?? []
+                    let agent = agents[pane.id]
+                    let count = agent?.count ?? 0
+                    let names = agent?.names ?? []
                     if pane.holdingNames != names { pane.holdingNames = names }
-                    pane.heldInWait.formUnion(agents[pane.id]?.holding ?? [])
+                    pane.heldInWait.formUnion(agent?.holding ?? [])
                     guard pane.holdingWorkspaces != count else { continue }
-                    // Its last workspaces' reports are about to wake it: it waits until the wake turns it
-                    // working, or until it ends without one.
-                    if count == 0, pane.awaitedReportWake != nil { continue }
-                    let before = pane.displayStatus
-                    pane.holdingWorkspaces = count
-                    guard count == 0 else { continue }
-                    let held = pane.heldInWait
-                    pane.heldInWait = []
-                    guard before.isWaiting else { continue }
-                    if !held.isDisjoint(with: agents[pane.id]?.failed ?? []) { pane.childFailedInTurn = true }
-                    guard pane.displayStatus == .done else { continue }
-                    let turnFailed = endTurn(of: pane)
-                    pane.lastActivity = Date()
-                    noteUnseen(of: pane, in: tab, of: project, from: before)
-                    // An agent's child that stopped waiting may be merged into its parent already.
-                    project.scheduleMergeChecks(after: [project.workspace(of: tab)])
-                    endDeferredDelete(of: pane, in: project, turnFailed: turnFailed)
+                    guard count == 0 else {
+                        if pane.holdingWorkspaces == 0 { dropFalseDone(of: pane, in: tab, of: project) }
+                        pane.reportWakeLapsed = false
+                        pane.holdingWorkspaces = count
+                        continue
+                    }
+                    let childFailed = !pane.heldInWait.isDisjoint(with: (agent?.failed ?? []).union(failed))
+                    release(pane, in: tab, of: project, childFailed: childFailed)
                 }
             }
         }
+    }
+
+    /// Takes off the done ring of the agent in `pane`, held again just now, if it wrote nothing since `tab` was seen.
+    ///
+    /// Only the end of a wait rang then, such as a workspace done for a moment while its background work handed
+    /// back a result. A ring over an answer stays.
+    private func dropFalseDone(of pane: PaneModel, in tab: TabModel, of project: ProjectStore) {
+        guard !pane.answeredSinceSeen, pane.wakesForReports, project.unseenEvent(of: tab) == .done else { return }
+        project.forgetUnseen(of: tab, from: pane)
+    }
+
+    /// Lets the agent in `pane` go, in `tab` of `project`: no workspace it created holds it any more; `childFailed`
+    /// when one that held it in this wait ended in failure.
+    private func release(_ pane: PaneModel, in tab: TabModel, of project: ProjectStore, childFailed: Bool) {
+        // Its last workspaces' reports are about to wake it: it waits until the wake turns it working, or until
+        // it ends without one. A failure among them ends the woken turn in error.
+        if pane.awaitedReportWake != nil {
+            if childFailed { pane.childFailedInTurn = true }
+            return
+        }
+        let before = pane.displayStatus
+        pane.reportWakeLapsed = false
+        pane.holdingWorkspaces = 0
+        pane.heldInWait = []
+        guard before.isWaiting else { return }
+        if childFailed { pane.childFailedInTurn = true }
+        guard pane.displayStatus == .done else { return }
+        let turnFailed = endTurn(of: pane)
+        pane.lastActivity = Date()
+        noteUnseen(of: pane, in: tab, of: project, from: before)
+        // An agent's child that stopped waiting may be merged into its parent already.
+        project.scheduleMergeChecks(after: [project.workspace(of: tab)])
+        endDeferredDelete(of: pane, in: project, turnFailed: turnFailed)
     }
 
     /// Ends the turn of the agent in `pane`, done just now, in error instead when a workspace that held it

@@ -604,6 +604,7 @@ extension ProjectStore {
         pane.exit = PaneExit(code: code, date: Date())
         pane.lastActivity = pane.exit?.date
         pane.isStarting = false
+        pane.reportWakeOpen = false
         // The code is often the one of the `login` wrapper, not of claude, so 0 does not mean a clean exit.
         pane.status = .exited(code: code)
         if let tab = tab(of: pane) { app?.statusChanged(of: pane, in: tab, of: self, from: before) }

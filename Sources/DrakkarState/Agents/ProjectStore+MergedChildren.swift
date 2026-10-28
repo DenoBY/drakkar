@@ -155,14 +155,12 @@ extension ProjectStore {
             let status = try await git.status(in: workspace.path).excluding(nested: inside)
             guard let head = status.head, workspaces.contains(where: { $0 === workspace }) else { return nil }
             workspace.update(uncommitted: status.changes.count)
+            // Asked again at the commit read now: the branch may have moved since, such as by a commit that made
+            // the own work above.
+            let held = try await self.hold(of: head, in: target.branch)
+            guard held.holdsAll, workspaces.contains(where: { $0 === workspace }) else { return nil }
             var mergeCommit = head
-            if hold != .inHistory {
-                // Asked again at the commit read now: the branch may have moved since.
-                guard case .changes(_, let targetTip) = try await self.hold(of: head, in: target.branch),
-                    workspaces.contains(where: { $0 === workspace })
-                else { return nil }
-                mergeCommit = targetTip
-            }
+            if case .changes(_, let targetTip) = held { mergeCommit = targetTip }
             let merged = MergedWorktree(
                 store: self,
                 workspace: workspace,

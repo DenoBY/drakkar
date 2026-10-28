@@ -17,6 +17,8 @@ import Foundation
 /// notice of its own; its next `Stop` gets the error report at once, and `workspace_status` shows it as
 /// `result`. A child whose claude ends its turn while its check runs in the background wakes the creator with
 /// that turn's message at once and still holds it: the creator's next `Stop` waits again, for its final report.
+/// A child done for a moment while its background agents hand back their results holds the creator again: the
+/// ring of that release goes, unless the creator answered out of the user's sight; its dot says waiting.
 ///
 /// The stand-in claude makes the call itself (`mcp <tool> <arguments>` in `Scripts/fake-claude.sh`) and
 /// runs Drakkar's `Stop` command hook (`stop`); its agents' events are sent as the hook server hands them
@@ -31,6 +33,7 @@ enum WorkspaceWaitScenario {
             "Sources/DrakkarServices/Claude/HookSettings.swift",
             "Sources/DrakkarServices/Claude/HookServer.swift",
             "Sources/DrakkarUI/Dialogs/ProjectDialogs.swift",
+            "Sources/DrakkarUI/Components/StatusDot.swift",
             "Scripts/fake-claude.sh",
             "Sources/DrakkarState/Agents/AgentWorkspaceBroker+Create.swift",
             "Sources/DrakkarState/Agents/CreationCall.swift",
@@ -53,7 +56,9 @@ enum WorkspaceWaitScenario {
             + "workspace_status shows the report as result; cart's claude ends its next turn while check.sh runs in "
             + "the background — the creator's hook wakes it at once with Workspace cart is not finished and that "
             + "message, its next Stop hook waits again with waiting · 1 workspace, and cart's final turn wakes it "
-            + "with Workspace cart finished"
+            + "with Workspace cart finished; cart's claude stops for a moment while its background agents hand back "
+            + "results — the creator, done with a ring, waits again with no ring once cart is woken, its dot blue; "
+            + "its answer the user has not seen keeps the ring around the waiting dot when cart holds it again"
     ) { s in
         let repo = try await s.prepare("Make the repository shop on main") {
             try await s.disk.makeGitRepository("shop")
@@ -272,6 +277,113 @@ enum WorkspaceWaitScenario {
             try s.check(screen.contains(#""result":{"outcome":"error""#), "cart's report as result", got: screen)
         }
         try await pausedChild(cartAgent, creator: creator, in: window, s: s)
+        try await heldAgain(creator, child: cartAgent, of: project, window: window, s: s)
+    }
+
+    /// Has cart hold the creator again after it let it go: a moment of done while cart's background agents
+    /// hand back their results leaves no ring on the waiting creator, an answer the user has not seen keeps
+    /// its ring; the creator's dot says waiting either way.
+    @MainActor
+    private static func heldAgain(
+        _ creator: PaneModel,
+        child: PaneModel,
+        of project: ProjectStore,
+        window: NSWindow,
+        s: ScenarioContext
+    ) async throws {
+        let tab = try s.found(project.tab(of: creator), "the creator's tab")
+        let childTab = try s.found(project.tab(of: child), "cart's tab")
+        try await s.prepare(
+            "Claude Code wakes claude with cart's final report; it ends that turn as the user looks at its tab "
+                + "(UserPromptSubmit, Stop)"
+        ) {
+            AgentStatusScenario.look(at: project, s: s)
+            send(.userPromptSubmit, from: creator, prompt: wakePrompt, s: s)
+            send(.stop, from: creator, s: s)
+        }
+        try await s.step("Click cart's tab in the tab strip") {
+            try s.user.press(try AgentStatusScenario.stripTab(childTab, of: project, in: window, s: s))
+        } expect: {
+            try s.check(project.activeTab === childTab, "cart's tab in front", got: "another tab")
+            try ScenarioCheckFailure.requireEqual(creator.displayStatus, AgentStatus.done, "the creator's status")
+        }
+        try await s.prepare(
+            "The user gives cart's claude a task; it starts two background agents and stops; a1 finishes, Claude "
+                + "Code wakes it and it stops with a2 missing from its list for a moment (UserPromptSubmit, "
+                + "SubagentStart ×2, Stop, SubagentStop, UserPromptSubmit, Stop)"
+        ) {
+            send(.userPromptSubmit, from: child, s: s)
+            send(.subagentStart, from: child, subagent: "a1", s: s)
+            send(.subagentStart, from: child, subagent: "a2", s: s)
+            send(.stop, from: child, running: ["a1", "a2"], s: s)
+            send(.subagentStop, from: child, subagent: "a1", running: ["a1", "a2"], s: s)
+            send(.userPromptSubmit, from: child, prompt: "<task-notification>\n<task-id>a1</task-id>", s: s)
+            send(.stop, from: child, running: [], message: "a1 is done.", s: s)
+        }
+        try await s.step("Look at the creator's tab") {
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(creator.displayStatus, AgentStatus.done, "the creator's status")
+            try ScenarioCheckFailure.requireEqual(project.unseenEvent(of: tab), AgentStatus.done, "the creator's event")
+        }
+        try await s.prepare("a2 hands back its result: Claude Code wakes cart's claude (UserPromptSubmit)") {
+            send(.userPromptSubmit, from: child, prompt: "<task-notification>\n<task-id>a2</task-id>", s: s)
+        }
+        let waiting = AgentStatus.waiting(agents: 0, workspaces: 1)
+        try await s.step("Look at the creator's tab: it waits again, with no ring") {
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(creator.displayStatus, waiting, "the creator's status")
+            let unseen = project.unseenEvent(of: tab)
+            try s.check(unseen == nil, "no ring on the creator's tab", got: "\(String(describing: unseen))")
+            try requireDot(of: tab, (waiting.dotStyle, nil), in: project, window: window, s: s)
+        }
+        await s.shot("held-again-no-ring", of: window)
+
+        try await s.prepare(
+            "The user asks the waiting claude a question and it answers out of sight; cart's claude finishes "
+                + "(UserPromptSubmit, Stop, Stop)"
+        ) {
+            send(.userPromptSubmit, from: creator, s: s)
+            send(.stop, from: creator, s: s)
+            send(.stop, from: child, running: [], message: "Cart and a2's part done.", s: s)
+        }
+        try await s.step("Look at the creator's tab") {
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(creator.displayStatus, AgentStatus.done, "the creator's status")
+            try ScenarioCheckFailure.requireEqual(project.unseenEvent(of: tab), AgentStatus.done, "the creator's event")
+        }
+        try await s.prepare("The user gives cart's claude another task (UserPromptSubmit)") {
+            send(.userPromptSubmit, from: child, s: s)
+        }
+        try await s.step("Look at the creator's tab: it waits again, ringed for the answer the user has not seen") {
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(creator.displayStatus, waiting, "the creator's status")
+            try requireDot(of: tab, (waiting.dotStyle, .done), in: project, window: window, s: s)
+            _ = try s.ui.label("waiting · 1 workspace", in: window)
+        }
+        await s.shot("held-again-ringed", of: window)
+    }
+
+    /// Fails unless the dot of `tab` in the strip is `look.style`, ringed with `look.ring` or with none for
+    /// `nil`, and a dot that looks the same stands in the sidebar too.
+    @MainActor
+    private static func requireDot(
+        of tab: TabModel,
+        _ look: (style: DotStyle, ring: DotStyle?),
+        in project: ProjectStore,
+        window: NSWindow,
+        s: ScenarioContext
+    ) throws {
+        let button = try AgentStatusScenario.stripTab(tab, of: project, in: window, s: s)
+        let dot = try s.found(
+            UIProbe.subtree(button).compactMap { $0 as? StatusDotView }.first,
+            "a status dot on the creator's tab"
+        )
+        try ScenarioCheckFailure.requireEqual(dot.style, look.style, "the dot of the creator's tab")
+        try ScenarioCheckFailure.requireEqual(dot.unseenRing, look.ring, "the ring of the creator's tab")
+        let alike = s.ui.views(in: window).compactMap { $0 as? StatusDotView }.filter {
+            $0 !== dot && $0.style == look.style && $0.unseenRing == look.ring && !$0.isHiddenOrHasHiddenAncestor
+        }
+        try s.check(!alike.isEmpty, "the creator's dot in the sidebar too", got: "none")
     }
 
     /// Has the child's claude pause for its check in the background: the creator is woken with that turn's
@@ -414,13 +526,15 @@ enum WorkspaceWaitScenario {
     private static let wakePrompt =
         "<task-notification>\n<summary>Stop hook feedback</summary>\n</task-notification>"
 
-    /// Sends the hook event `name` from the claude of `pane`, as the hook server hands it over: on
-    /// `session`, the pane's own unless given, with the `source`, `reason`, `error`, last message, prompt and
-    /// running background shells (commands by id) Claude Code gives.
+    /// Sends the hook event `name` from the claude of `pane`, or from its subagent `subagent`, as the hook server
+    /// hands it over: on `session`, the pane's own unless given, with the `source`, `reason`, `error`, last
+    /// message, prompt, running background agents and shells (commands by id) Claude Code gives.
     @MainActor
     private static func send(
         _ name: HookEvent.Name,
         from pane: PaneModel,
+        subagent: String? = nil,
+        running: Set<String>? = nil,
         session: String? = nil,
         source: String? = nil,
         reason: String? = nil,
@@ -435,13 +549,14 @@ enum WorkspaceWaitScenario {
                 name: name,
                 sessionID: session ?? pane.sessionID ?? "session",
                 agentID: pane.agentID,
+                subagentID: subagent,
                 error: error,
                 source: source,
                 reason: reason,
                 prompt: prompt,
                 lastAssistantMessage: message,
-                backgroundAgents: shells.map { _ in [] },
-                backgroundTasks: shells?.mapValues { _ in .shell },
+                backgroundAgents: running ?? shells.map { _ in [] },
+                backgroundTasks: shells?.mapValues { _ in .shell } ?? running.map { _ in [:] },
                 backgroundCommands: shells
             )
         )
