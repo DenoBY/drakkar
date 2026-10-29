@@ -66,8 +66,8 @@ struct CodeMenuContext {
 
 /// The editor's text view: TextKit 2, mono code on 22-point lines, the Darcula colours.
 ///
-/// It draws the caret line band, search matches and diagnostic squiggles itself; syntax
-/// colours are attributes of the text storage.
+/// It draws the caret line band, indent guides and the right margin, search matches and
+/// diagnostic squiggles itself; syntax colours are attributes of the text storage.
 final class CodeTextView: NSTextView, EditorMenuCommands {
     /// Keys the completion list handles while it is open.
     enum CompletionKey {
@@ -94,8 +94,14 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
     var squiggles: [(range: NSRange, color: NSColor)] = [] {
         didSet { needsDisplay = true }
     }
-    /// Indentation inserted by ⇥ and kept by ↵.
-    var indentUnit = "    "
+    /// Indentation inserted by ⇥ and kept by ↵, and the step of the indent guides.
+    var indentUnit = "    " {
+        didSet { if drawsGuides, indentUnit != oldValue { needsDisplay = true } }
+    }
+    /// Draws indent guides and the right margin: a file's code has them, other text does not.
+    var drawsGuides = false {
+        didSet { needsDisplay = true }
+    }
     /// Width of the longest line with its padding: the view is never narrower.
     var widestLineWidth: CGFloat = 0
     /// Paints under the text, over the background and the caret line band, in the dirty rectangle given:
@@ -286,6 +292,10 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
             band.fill()
         }
         underlay?(rect)
+        if drawsGuides {
+            drawIndentGuides(in: rect)
+            drawRightMargin(in: rect)
+        }
         Theme.Color.searchMatch.nsColor.setFill()
         for match in Self.ranges(matches, meeting: characterRange(in: rect)) where match != currentMatch {
             rects(for: match).forEach(fillMatch)
@@ -294,6 +304,68 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
             Theme.Color.searchMatchCurrent.nsColor.setFill()
             rects(for: currentMatch).forEach(fillMatch)
         }
+    }
+
+    /// Draws the indent guides of the lines in `rect`, each a point wide through the middle of its column.
+    private func drawIndentGuides(in rect: NSRect) {
+        let text = string as NSString
+        let shown = characterRange(in: rect)
+        var lines: [NSRange] = []
+        var end = shown.location
+        text.enumerateSubstrings(in: shown, options: [.byLines, .substringNotRequired]) { _, line, enclosing, _ in
+            lines.append(line)
+            end = NSMaxRange(enclosing)
+        }
+        guard let first = lines.first else { return }
+        // A blank line at either end takes its guides from the lines beyond the rectangle.
+        let indents =
+            [indent(around: first.location, backwards: true)] + lines.map { indent(of: $0, in: text) }
+            + [indent(around: end, backwards: false)]
+        let unit = indentUnit == "\t" ? FilesMetrics.tabColumns : indentUnit.count
+        let columns = CodeGuides.columns(indents: indents, unit: unit).dropFirst().dropLast()
+        let columnWidth = Self.columnWidth
+        let originX = textContainerOrigin.x
+        Theme.Color.editorIndentGuide.nsColor.setFill()
+        for (line, guides) in zip(lines, columns) where !guides.isEmpty {
+            guard let band = lineBand(at: line.location), band.intersects(rect) else { continue }
+            for guide in guides {
+                let x = (originX + (CGFloat(guide) + 0.5) * columnWidth).rounded(.down)
+                NSRect(x: x, y: band.minY, width: 1, height: band.height).intersection(rect).fill()
+            }
+        }
+    }
+
+    /// Columns of a line's indentation, `nil` for a blank line.
+    private func indent(of line: NSRange, in text: NSString) -> Int? {
+        CodeGuides.indent(
+            of: (line.location..<NSMaxRange(line)).lazy.map { text.character(at: $0) },
+            tabColumns: FilesMetrics.tabColumns
+        )
+    }
+
+    /// The indentation of the nearest non-blank line before `offset` or from it on, `nil` when there is none.
+    private func indent(around offset: Int, backwards: Bool) -> Int? {
+        let text = string as NSString
+        let range = backwards ? NSRange(0..<offset) : NSRange(offset..<text.length)
+        var options: NSString.EnumerationOptions = [.byLines, .substringNotRequired]
+        if backwards { options.insert(.reverse) }
+        var found: Int?
+        text.enumerateSubstrings(in: range, options: options) { _, line, _, stop in
+            if let width = self.indent(of: line, in: text) {
+                found = width
+                stop.pointee = true
+            }
+        }
+        return found
+    }
+
+    /// Draws the right margin just after its column, the full height of `rect`.
+    private func drawRightMargin(in rect: NSRect) {
+        let x = (textContainerOrigin.x + CGFloat(CodeGuides.rightMarginColumn) * Self.columnWidth).rounded(.down)
+        let margin = NSRect(x: x, y: rect.minY, width: 1, height: rect.height).intersection(bounds)
+        guard !margin.isEmpty else { return }
+        Theme.Color.editorRightMargin.nsColor.setFill()
+        margin.fill()
     }
 
     /// A match is a rounded pill inset from the line box and a point wider than the glyphs,
@@ -478,6 +550,8 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
     override func didChangeText() {
         super.didChangeText()
         updateSelectionCaret()
+        // A blank line's guides follow the lines around it: an edit changes lines it did not touch.
+        if drawsGuides { needsDisplay = true }
     }
 
     override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {

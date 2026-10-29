@@ -70,6 +70,7 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
         super.init(frame: .zero)
         codeView.delegate = self
         codeView.commands = self
+        codeView.drawsGuides = true
         codeView.indentUnit = document.format.indentUnit
         [scroll, changeMap].forEach(addSubview)
         changeMap.onClick = { [weak self] y, change in self?.mapClicked(y: y, change: change) }
