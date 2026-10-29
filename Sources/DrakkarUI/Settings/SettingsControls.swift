@@ -77,7 +77,8 @@ extension View {
     /// The shadow of a menu or a dropdown list, as the menus of the other windows cast it.
     func settingsMenuShadow() -> some View {
         let shadow = DesignTokens.Shadow.menu
-        return self.shadow(color: shadow.color.color, radius: shadow.radius, y: shadow.y)
+        // One shadow for the whole list: without the group each row's fill and text cast their own.
+        return compositingGroup().shadow(color: shadow.color.color, radius: shadow.radius, y: shadow.y)
     }
 }
 
