@@ -122,12 +122,7 @@ struct SettingsMenu: View {
         } label: {
             HStack(spacing: DesignTokens.Space.s8) {
                 if let ticked = item.isTicked {
-                    SettingsIcon(data: SettingsMenuMetrics.tick)
-                        .icon(
-                            size: SettingsMetrics.selectTick,
-                            color: ticked ? Theme.Color.accentText.color : .clear,
-                            lineWidth: Icon.chevronDown.strokeWidth
-                        )
+                    SettingsTick(isOn: ticked).frame(width: SettingsMetrics.selectTick)
                 }
                 if leadingSlot {
                     leading(item).frame(width: SettingsMenuMetrics.slot)
@@ -182,7 +177,7 @@ struct SettingsMenu: View {
     /// The ✓ of the current item, else its icon, else nothing.
     @ViewBuilder private func leading(_ item: SettingsMenuItem) -> some View {
         if item.isCurrent {
-            Text("✓").font(fonts.small).foregroundStyle(Theme.Color.textBody.color)
+            SettingsTick(isOn: true)
         } else if let icon = item.icon {
             SettingsIcon(data: icon).icon(size: SettingsMenuMetrics.icon, color: iconColor(item).color)
         } else {
@@ -222,8 +217,6 @@ private enum SettingsMenuMetrics {
     static let twoLineInset = Scale.length(5)
     static let noteGap = Scale.length(1)
     static let noteSize = Scale.font(11.5)
-    /// The tick of the chosen item, as in ``SettingsSelect``.
-    static let tick = "m5 12 5 5 9-10"
 }
 
 extension View {
@@ -244,5 +237,16 @@ extension View {
                     .offset(y: opensUp ? -(height + gap) : height + gap)
             }
         }
+    }
+}
+
+/// The ✓ of the current item, the same in every menu and list of Settings and Workspace settings;
+/// off, it keeps its room so the labels stay in one column.
+struct SettingsTick: View {
+    var isOn: Bool
+    @Environment(\.settingsFonts) private var fonts
+
+    var body: some View {
+        Text("✓").font(fonts.small).foregroundStyle(isOn ? Theme.Color.textBody.color : .clear)
     }
 }

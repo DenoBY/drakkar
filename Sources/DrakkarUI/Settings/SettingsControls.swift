@@ -433,6 +433,7 @@ struct SettingsSelect: View {
         .overlay(alignment: listAlignsTrailing ? .topTrailing : .topLeading) {
             if isOpen {
                 list.offset(y: height + DesignTokens.Space.s4)
+                    .closesOnEscape { isOpen = false }
             }
         }
     }
@@ -449,12 +450,7 @@ struct SettingsSelect: View {
                             pick(option.id)
                         } label: {
                             HStack(spacing: DesignTokens.Space.s8) {
-                                SettingsIcon(data: "m5 12 5 5 9-10")
-                                    .icon(
-                                        size: SettingsMetrics.selectTick,
-                                        color: isOn ? tickColor.color : .clear,
-                                        lineWidth: Icon.chevronDown.strokeWidth
-                                    )
+                                SettingsTick(isOn: isOn).frame(width: SettingsMetrics.selectTick)
                                 VStack(alignment: .leading, spacing: SettingsMetrics.menuDetailGap) {
                                     Text(option.label).font(labelFont)
                                         .fontWeight(isOn && ticksCurrent ? .semibold : nil)
@@ -558,10 +554,6 @@ struct SettingsSelect: View {
 
     private var noteFont: Font {
         captionNotes ? fonts.font(DesignTokens.Text.caption) : fonts.monoSmall
-    }
-
-    private var tickColor: RGBA {
-        ticksCurrent ? Theme.Color.textBody : Theme.Color.accentText
     }
 
     /// The height of a row; one whose detail `wraps` grows from this, the height of one line of it.

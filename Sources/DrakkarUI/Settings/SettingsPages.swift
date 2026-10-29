@@ -41,6 +41,7 @@ struct SettingsRootView: View {
             }
             .background(Theme.Color.surfaceChrome.color)
             .onTapGesture { model.openMenu = nil }
+            .closesOnEscape(when: model.openMenu != nil) { model.openMenu = nil }
         }
         .environment(
             \.settingsFonts,
