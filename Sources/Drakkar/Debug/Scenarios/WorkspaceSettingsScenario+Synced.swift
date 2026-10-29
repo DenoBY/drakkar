@@ -6,7 +6,8 @@ import DrakkarUI
 import Foundation
 
 /// Synced lines of the copy list: the presets a project keeps out of git, a folder switched to synced,
-/// a preset removed and added back from SUGGESTED, and a synced folder's edit carried back on Merge.
+/// a preset removed and added back from SUGGESTED, a synced folder's edit carried back on Merge, and lines git
+/// sees with Ignore on this Mac.
 extension WorkspaceSettingsScenario {
     static let notes = "docs/notes.md"
     static let notesText = "# Notes\n- Ask before you migrate.\n"
@@ -194,7 +195,151 @@ extension WorkspaceSettingsScenario {
         await s.shot("synced-merged", of: window)
     }
 
+    /// A synced line of the user's own git sees says `Visible to git: new workspaces don’t get it`, one claude
+    /// saved says `Waits for you: git sees it`, each with the link Ignore on this Mac; the user's link puts it
+    /// in `.git/info/exclude` and its warning goes, the other's stays.
+    static func visibleToGitRows(
+        project: ProjectStore,
+        repo: URL,
+        workspace: WorkspaceModel,
+        window: NSWindow,
+        s: ScenarioContext
+    ) async throws {
+        let ownFile = "todo.txt"
+        let agentFile = "agent.env"
+        let ownWarning = "Visible to git: new workspaces don’t get it"
+        let agentWarning = "Waits for you: git sees it"
+        let pane = try s.found(project.tab(for: workspace)?.agentPane, "the workspace's claude pane")
+        try await s.prepare(
+            "shop has \(ownFile) and \(agentFile), neither ignored nor tracked; the user syncs \(ownFile) (Add file or "
+                + "folder's open panel is beyond a scenario)"
+        ) {
+            try s.disk.write("- ship it\n", to: ownFile, in: repo)
+            try s.disk.write("TOKEN=shop\n", to: agentFile, in: repo)
+            let shown = project.workspaceSettings()
+            let saved = project.saveWorkspaceSettings(
+                setup: shown.setup,
+                teardown: shown.teardown,
+                copy: shown.copy,
+                sync: shown.sync + [ownFile],
+                removedPresets: shown.removedPresets,
+                shown: shown
+            )
+            try s.check(saved, "the copy list saved", got: "refused")
+        }
+        try await s.prepare("The workspace's claude saves the copy list with \(agentFile) synced") {
+            let settings = project.workspaceSettings()
+            let copy: [Any] =
+                settings.copy + (settings.sync + [agentFile]).map { ["path": $0, "mode": CopyMode.sync.rawValue] }
+            let reply = try await callTool(
+                WorkspaceSettingsMCPTools.saveWorkspaceSettings,
+                ["copy": copy],
+                as: pane,
+                s: s
+            )
+            try s.check(
+                reply.contains(#"{\"path\":\"\#(agentFile)\",\"reason\":\"Waits for the user's Allow"#),
+                "\(agentFile) waiting in the reply",
+                got: reply
+            )
+        }
+
+        // Merge left Review in front; New workspace and its ▾ are in Workspaces.
+        try await s.step("Press ⌘1 (Workspaces)") {
+            try s.user.press("1", .command, in: window)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
+            let more = s.ui.views(in: window).compactMap { $0 as? ChromeButton }.first {
+                $0.toolTip == "Shell or options"
+            }
+            _ = try s.found(more, "the ▾ of New workspace")
+        }
+        try await openSheet(window: window, s: s) {
+            for path in [ownFile, agentFile] { try requireMode(.sync, of: try copyRow(path, in: window, s: s), path) }
+            try ScenarioCheckFailure.requireEqual(try warning(under: ownFile, in: window, s: s), ownWarning, ownFile)
+            try ScenarioCheckFailure.requireEqual(
+                try warning(under: agentFile, in: window, s: s),
+                agentWarning,
+                agentFile
+            )
+        }
+        await s.shot("visible-to-git", of: window)
+
+        try await s.step("Click Ignore on this Mac under \(ownFile)") {
+            try s.user.press(try ignoreLink(under: ownFile, in: window, s: s))
+        } expect: {
+            let exclude = try s.disk.read(".git/info/exclude", in: repo)
+            try s.check(
+                exclude.split(separator: "\n").contains("/\(ownFile)"),
+                "/\(ownFile) in .git/info/exclude",
+                got: exclude
+            )
+            try s.check(!s.ui.showsText(ownWarning, in: window), "no warning under \(ownFile)", got: "still there")
+            try requireMode(.sync, of: try copyRow(ownFile, in: window, s: s), ownFile)
+            try ScenarioCheckFailure.requireEqual(
+                try warning(under: agentFile, in: window, s: s),
+                agentWarning,
+                agentFile
+            )
+            try ScenarioCheckFailure.requireEqual(
+                project.workspaceSettings().pendingSync,
+                [agentFile],
+                "the waiting lines"
+            )
+        }
+
+        try await s.step("Click Done") {
+            try s.user.press(try s.ui.accessibleButton("Done", in: window))
+        } expect: {
+            try s.check(!s.ui.showsText("Only you see these settings.", in: window), "the sheet closed", got: "open")
+        }
+    }
+
     // MARK: - Helpers
+
+    /// The warning under the copy line `path`: the first text after its ×.
+    private static func warning(under path: String, in window: NSWindow, s: ScenarioContext) throws -> String {
+        let (elements, index) = try afterRow(path, in: window, s: s)
+        guard let next = elements[index...].first(where: { $0.role == .staticText }),
+            next.name.hasPrefix("Visible to git") || next.name.hasPrefix("Waits for you")
+        else {
+            throw ScenarioCheckFailure(expected: "a warning under \(path)", actual: s.ui.buttonSummary(in: window))
+        }
+        return next.name
+    }
+
+    /// Ignore on this Mac right after the warning under the copy line `path`.
+    private static func ignoreLink(under path: String, in window: NSWindow, s: ScenarioContext) throws
+        -> AccessibleElement
+    {
+        let warning = try warning(under: path, in: window, s: s)
+        let (elements, index) = try afterRow(path, in: window, s: s)
+        let start = try s.found(
+            elements[index...].firstIndex { $0.role == .staticText && $0.name == warning },
+            "the warning under \(path)"
+        )
+        let link = elements[(start + 1)...].first { $0.role == .button }
+        guard let link, link.reads("Ignore on this Mac") else {
+            throw ScenarioCheckFailure(
+                expected: "Ignore on this Mac after the warning under \(path)",
+                actual: link?.description ?? "no button"
+            )
+        }
+        return link
+    }
+
+    /// The accessibility tree of `window` and the index right after the × of the copy line `path`.
+    private static func afterRow(_ path: String, in window: NSWindow, s: ScenarioContext) throws
+        -> ([AccessibleElement], Int)
+    {
+        let elements = s.ui.accessibleElements(in: window)
+        let remove = try copyRow(path, in: window, s: s).remove
+        let index = try s.found(
+            elements.firstIndex { $0.object === remove.object },
+            "the × of \(path)"
+        )
+        return (elements, index + 1)
+    }
 
     /// Opens Workspace settings from ▾ next to New workspace, then checks `sheet` on it.
     private static func openSheet(

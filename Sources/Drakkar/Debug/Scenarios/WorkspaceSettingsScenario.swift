@@ -15,7 +15,8 @@ import Foundation
 /// and is kept out again on the way back.
 /// Then the synced lines (`WorkspaceSettingsScenario+Synced.swift`): the presets git ignores show synced
 /// with `claude`, `docs/` switched to synced is kept, a removed preset comes back from SUGGESTED, and a
-/// workspace's edit in `docs/` is carried into main on Merge.
+/// workspace's edit in `docs/` is carried into main on Merge; Ignore on this Mac under a line of the user's that git
+/// sees keeps it out of git, while the line claude saved still waits for you.
 ///
 /// The agent's save goes as claude sends it: `tools/call` of `save_workspace_settings` to the app's MCP
 /// server, with the token and pane id of the workspace's claude pane.
@@ -56,7 +57,9 @@ enum WorkspaceSettingsScenario {
             + "This Mac keeps it out again; CLAUDE.md and .claude/ git ignores show sync with claude, docs/ "
             + "switched to sync stays so in state.json, × on CLAUDE.md and Done remember it removed, SUGGESTED "
             + "in Add file or folder brings it back as sync; a workspace's docs/ edit is carried to main on Merge "
-            + "with Synced files updated: 1"
+            + "with Synced files updated: 1; todo.txt the user syncs says Visible to git, agent.env claude syncs says "
+            + "Waits for you: git sees it, the link Ignore on this Mac under todo.txt puts it in .git/info/exclude "
+            + "and its warning goes"
     ) { s in
         let repo = try await s.prepare("Make shop that ignores vendor/, with a vendor/ of its own") {
             let repo = try await s.disk.makeGitRepository("shop")
@@ -132,6 +135,7 @@ enum WorkspaceSettingsScenario {
         try await syncedRows(project: project, repo: repo, window: window, s: s)
         try await syncedPresets(window: window, s: s)
         try await syncedMerge(project: project, repo: repo, window: window, s: s)
+        try await visibleToGitRows(project: project, repo: repo, workspace: workspace, window: window, s: s)
     }
 
     /// Esc with the caret in the Setup editor closes the sheet as Cancel does: the typed line is not kept.
@@ -485,7 +489,7 @@ enum WorkspaceSettingsScenario {
     /// with the pane's token and id from its environment.
     ///
     /// - Returns: The server's reply as text.
-    private static func callTool(
+    static func callTool(
         _ tool: String,
         _ arguments: [String: Any],
         as pane: PaneModel,

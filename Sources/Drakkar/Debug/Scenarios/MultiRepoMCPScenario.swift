@@ -10,7 +10,9 @@ import Foundation
 /// project with commits into its own branch or none of them, and once merged it goes by itself.
 ///
 /// On the way (`MultiRepoMCPScenario+Settings.swift`) the folder's claude saves api's setup with `project`,
-/// tries it with `try_workspace_setup`, and the workspace's claude runs it with `run_workspace_setup`.
+/// tries it with `try_workspace_setup`, and the workspace's claude runs it with `run_workspace_setup`; after
+/// the merge it saves a setup and a synced `.env` git sees for api and web, and Allow all on the folder's item
+/// of Workspace settings allows both.
 ///
 /// The stand-in claude makes each call itself (`mcp <tool> <arguments>` in `Scripts/fake-claude.sh`) with
 /// its pane's address, token and agent id, so the whole path runs: HookServer, the broker, the folder's store.
@@ -44,6 +46,12 @@ enum MultiRepoMCPScenario {
             "Sources/Drakkar/Debug/Scenarios/MultiRepoScenario.swift",
             "Sources/Drakkar/Debug/Scenarios/MultiRepoMCPScenario+Settings.swift",
             "Sources/DrakkarState/Agents/WorkspaceSettingsToolBroker.swift",
+            "Sources/DrakkarState/Project/ProjectStore+WorkspaceFile.swift",
+            "Sources/DrakkarServices/Worktree/WorkspaceFileTools.swift",
+            "Sources/DrakkarUI/WorkspaceSettings/FolderWaitingList.swift",
+            "Sources/DrakkarUI/WorkspaceSettings/WorkspaceSettingsSelection.swift",
+            "Sources/DrakkarUI/WorkspaceSettings/WorkspaceSettingsSheet.swift",
+            "Sources/DrakkarUI/Settings/SettingsAllowBox.swift",
             "Sources/DrakkarState/Agents/AppStore+WorkspaceNotices.swift",
             "Sources/DrakkarState/Agents/WorkspaceSettingsToolBroker+Run.swift",
             "Sources/DrakkarState/Agents/WorkspaceSettingsToolBroker+Try.swift",
@@ -59,8 +67,11 @@ enum MultiRepoMCPScenario {
             + "allow it, try_workspace_setup runs it in setup-trial-1 and deletes that; run_workspace_setup from "
             + "\(name)'s claude runs it in api's folder of \(name); "
             + "merge_workspace stops on a conflict in web with nothing merged and names web, then merges api and web "
-            + "each into its own main under the agent's title; delete_workspace from the folder's claude waits for "
-            + "that agent; once it stops, the merged \(name) goes in every project by itself"
+            + "each into its own main under the agent's title; the folder's claude saves a setup and a synced "
+            + ".env git sees for api and for web, answered waiting, the folder's item of Workspace settings shows "
+            + "2 projects wait for you with a box for each and waits in the list, Allow all allows both setups, "
+            + "puts /.env in each .git/info/exclude and the marks go back to setup; delete_workspace from the "
+            + "folder's claude waits for that agent; once it stops, the merged \(name) goes in every project by itself"
     ) { s in
         let root = try await s.prepare("Make ivroshe without git, holding api, web and infra") {
             var made: [URL] = []
@@ -204,6 +215,7 @@ enum MultiRepoMCPScenario {
 
         try await settingsTools(project: project, workspace: workspace, main: main, window: window, s: s)
         try await merge(root: root, project: project, workspace: workspace, window: window, s: s)
+        try await allowAll(root: root, project: project, main: main, window: window, s: s)
 
         let group = try s.found(project.workspaceGroup(of: workspace), "the record of \(name)")
         let call = "mcp \(DrakkarMCPTools.deleteWorkspace) {\"workspace\":\"\(name)\"}\n"
