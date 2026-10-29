@@ -193,7 +193,7 @@ struct GitBranchDeleteTests {
 
         let tracking = try #require(try await git.tracking(of: "x", in: repo.url))
         #expect(tracking == BranchTracking(remote: "origin", merge: "refs/heads/x"))
-        try await git.deleteBranch("x", force: true, in: repo.url)
+        try await git.deleteBranch("x", at: tip, in: repo.url)
         try await git.deleteRemoteBranch("x", remote: "origin", in: repo.url)
         #expect(await setup.onOrigin("refs/heads/x") == nil)
         #expect(try await !git.remoteBranchExists("x", remote: "origin", in: repo.url))
@@ -205,6 +205,38 @@ struct GitBranchDeleteTests {
         #expect(try await repo.git("branch", "--show-current") == "main")
         #expect(try await git.tracking(of: "x", in: repo.url) == tracking)
         #expect(try await repo.git("for-each-ref", "--format=%(upstream)", "refs/heads/x") == "refs/remotes/origin/x")
+    }
+
+    @Test("A branch moved off the commit it was seen at, or checked out in a worktree, stays")
+    func deleteAtTipRefusals() async throws {
+        let setup = try await Pushed()
+        let repo = setup.repo
+        try await repo.git("branch", "x")
+        try await repo.git("config", "branch.x.remote", "origin")
+        try await repo.git("config", "branch.x.merge", "refs/heads/x")
+        let moved = try await setup.commit("moved")
+        try await repo.git("branch", "-f", "x", moved)
+        await #expect(throws: GitError.self) {
+            try await git.deleteBranch("x", at: setup.base, in: repo.url)
+        }
+        #expect(try await repo.git("rev-parse", "x") == moved)
+        #expect(try await git.tracking(of: "x", in: repo.url) != nil)
+
+        try await git.deleteBranch("x", at: moved, in: repo.url)
+        #expect(try await !git.branchExists("x", in: repo.url))
+        #expect(try await git.tracking(of: "x", in: repo.url) == nil)
+
+        try await repo.git("branch", "held")
+        let folder = repo.url.appending(path: ".worktrees/held", directoryHint: .isDirectory)
+        try await repo.git("worktree", "add", "--quiet", folder.path(), "held")
+        await #expect(throws: GitError.self) {
+            try await git.deleteBranch("held", at: moved, in: repo.url)
+        }
+        #expect(try await git.branchExists("held", in: repo.url))
+        #expect(try await git.branchExists("main", in: repo.url))
+        await #expect(throws: GitError.self) {
+            try await git.deleteBranch("main", at: moved, in: repo.url)
+        }
     }
 
     @Test("A remote branch already gone counts as deleted; a refusal of the remote is thrown")

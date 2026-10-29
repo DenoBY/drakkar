@@ -120,6 +120,16 @@ package protocol GitClient: Sendable {
     /// Deletes a local branch; `force` also deletes it when it is not merged.
     func deleteBranch(_ name: String, force: Bool, in repository: URL) async throws
 
+    /// Deletes the local branch `name`, merged or not, only while it points at `tip`, its config with it.
+    ///
+    /// - Parameters:
+    ///   - name: The branch, a short name.
+    ///   - tip: The commit the branch was seen at: a branch moved off it stays.
+    ///   - repository: Any worktree of the repository.
+    /// - Throws: `GitError.checkedOutElsewhere` when a worktree has `name` checked out; git's error when the
+    ///   branch moved off `tip` or is gone.
+    func deleteBranch(_ name: String, at tip: String, in repository: URL) async throws
+
     /// Renames a local branch (`git branch -m`).
     func renameBranch(_ name: String, to newName: String, in repository: URL) async throws
 

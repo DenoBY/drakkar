@@ -47,8 +47,9 @@ extension GitLogStore {
         return lost
     }
 
-    /// Deletes the branches of `plan`, which the user agreed to, after reading the branches again: one merged
-    /// then is kept if it now needs a question. A branch git refuses is reported and the others still go.
+    /// Deletes the branches of `plan`, which the user agreed to, after reading the branches again: one that moved
+    /// since, or was merged then and now needs a question, is kept. A branch git refuses is reported and the
+    /// others still go.
     ///
     /// - Parameter plan: The plan the menu or the question showed.
     /// - Returns: What went, stayed and failed, with the Undo of the local branches; `nil` while another
@@ -70,7 +71,8 @@ extension GitLogStore {
                     try await git.deleteRemoteBranch(remote.branch, remote: remote.remote, in: folder)
                 } else {
                     let branch = try await undoRecord(of: item, in: owner, folder: folder)
-                    try await git.deleteBranch(item.ref.name, force: true, in: folder)
+                    // At the commit the plan showed, which Undo puts it back on.
+                    try await git.deleteBranch(item.ref.name, at: item.ref.target, in: folder)
                     restorable.append(branch)
                 }
                 result.deleted.append(item)
@@ -102,8 +104,12 @@ extension GitLogStore {
                 if let tracking = branch.tracking {
                     try await git.setTracking(tracking, of: branch.name, in: folder)
                 }
-                // The reload after the deletion took the star off the branch that was gone.
-                if branch.isFavourite { owner.restoreFavourite(branch.key.ref) }
+                // The reload after the deletion took the star off the branch that was gone. A reload in flight
+                // read the refs before the branch came back and would take it off again.
+                if branch.isFavourite {
+                    dropReloadsInFlight()
+                    owner.restoreFavourite(branch.key.ref)
+                }
                 result.restored.append(branch)
             } catch {
                 result.failureLines.append("\(branch.name): \(ProjectStore.message(of: error))")

@@ -157,6 +157,10 @@ final class FakeGit: GitClient, Sendable {
         while holdsBranchDeletion.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(10)) }
         self.repository.withLock { $0.branches.removeAll { $0 == name } }
     }
+    func deleteBranch(_ name: String, at tip: String, in repository: URL) async throws {
+        try await deleteBranch(name, force: true, in: repository)
+    }
+    func setTracking(_ tracking: BranchTracking, of name: String, in repository: URL) async throws {}
     func fetch(in repository: URL) async throws {}
     func cloneWithoutCheckout(_ url: String, into folder: URL) async throws {}
     func treeSize(in repository: URL, stoppingPast limit: GitTreeSize) async throws -> GitTreeSize {
@@ -167,6 +171,7 @@ final class FakeGit: GitClient, Sendable {
         .nothingToRestore
     }
     func push(_ request: PushRequest, in repository: URL) async throws {}
+    func deleteRemoteBranch(_ name: String, remote: String, in repository: URL) async throws {}
 
     func checkMerge(_ branch: String, into target: String, in repository: URL) async throws -> MergeTreeResult {
         MergeTreeResult(tree: nil, conflictedPaths: [])

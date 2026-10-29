@@ -25,6 +25,9 @@ package enum BranchKeptReason: Sendable, Hashable {
     case unknownRemote
     /// A local branch that was merged when Delete was chosen and is not any more, so it would go without asking.
     case noLongerMerged
+    /// A branch that points at another commit than when Delete was chosen: it may hold commits nobody was told
+    /// about.
+    case moved
 
     /// The reason for people: `current branch`.
     package var text: String {
@@ -33,6 +36,7 @@ package enum BranchKeptReason: Sendable, Hashable {
         case .checkedOut: "checked out in a worktree"
         case .unknownRemote: "unknown remote"
         case .noLongerMerged: "no longer merged"
+        case .moved: "moved since"
         }
     }
 }
@@ -168,18 +172,23 @@ package struct BranchDeletionPlan: Sendable, Hashable {
     }
 
     /// The plan to carry out, which the user agreed to, now that `fresh` was read again just before deleting:
-    /// only what this plan let go goes, and a branch it let go without a question that now needs one is kept.
+    /// only what this plan let go goes, at the commit it showed; a branch that moved since, or that it let go
+    /// without a question and now needs one, is kept.
     func confirmed(by fresh: Self) -> Self {
-        let going = Set(self.going.map(\.key))
+        let seen = Dictionary(going.map { ($0.key, $0.ref.target) }) { first, _ in first }
         let asked = Set((unmerged + remote).map(\.key))
+        let unmoved = { (item: Item) in seen[item.key] == item.ref.target }
+        let moved = fresh.going.filter { seen[$0.key] != nil && !unmoved($0) }
         var plan = fresh
-        plan.merged = fresh.merged.filter { going.contains($0.key) }
-        plan.unmerged = fresh.unmerged.filter { asked.contains($0.key) }
-        plan.remote = fresh.remote.filter { asked.contains($0.key) }
-        let noLongerMerged = fresh.unmerged.filter { going.contains($0.key) && !asked.contains($0.key) }
-        plan.kept =
-            kept + fresh.kept.filter { going.contains($0.key) }
+        plan.merged = fresh.merged.filter(unmoved)
+        plan.unmerged = fresh.unmerged.filter { asked.contains($0.key) && unmoved($0) }
+        plan.remote = fresh.remote.filter { asked.contains($0.key) && unmoved($0) }
+        let noLongerMerged = fresh.unmerged.filter { !asked.contains($0.key) && unmoved($0) }
+        let stays: [Kept] = fresh.kept.filter { seen[$0.key] != nil }
+        let late: [Kept] =
+            moved.map { Kept(key: $0.key, ref: $0.ref, reason: .moved) }
             + noLongerMerged.map { Kept(key: $0.key, ref: $0.ref, reason: .noLongerMerged) }
+        plan.kept = kept + stays + late
         return plan
     }
 }

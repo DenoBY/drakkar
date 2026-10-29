@@ -182,6 +182,11 @@ package final class GitLogStore {
         applyText()
     }
 
+    /// Drops the reloads under way: what they read is not applied. The caller reloads after its change.
+    func dropReloadsInFlight() {
+        generation += 1
+    }
+
     /// Reads the refs and the commits of a project of one repository; a plain folder has none.
     private func reloadRepository(of project: ProjectStore, generation current: Int) async {
         guard project.repository.isGit else {

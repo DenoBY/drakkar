@@ -162,17 +162,44 @@ struct GitBranchDeletionTests {
     func noLongerMerged() async throws {
         let fixture = try await fixture()
         let (disk, repo, log) = (fixture.disk, fixture.repo, fixture.log)
-        let plan = log.deletionPlan(for: [Self.local("feature/worktree-fix")])
+        // Merged into HEAD only: its branch on origin is not its upstream.
+        let plan = log.deletionPlan(for: [Self.local("worktree-wf_01b6360a")])
         #expect(!plan.asks)
-        try await disk.git("switch", "--quiet", "feature/worktree-fix", in: repo)
-        try disk.write("late.txt", "late\n", in: repo)
-        try await disk.commitAll("late", in: repo)
-        try await disk.git("switch", "--quiet", "main", in: repo)
+        try await disk.git("switch", "--quiet", "--orphan", "lone", in: repo)
+        try disk.write("lone.txt", "lone\n", in: repo)
+        try await disk.commitAll("lone", in: repo)
 
         let result = try #require(await log.deleteBranches(plan))
         #expect(result.deleted.isEmpty)
-        #expect(result.keptLine == "Kept: feature/worktree-fix — no longer merged")
-        #expect(try await disk.git("branch", "--list", "feature/worktree-fix", in: repo).contains("worktree-fix"))
+        #expect(result.keptLine == "Kept: worktree-wf_01b6360a — no longer merged")
+        #expect(try await disk.git("branch", "--list", "worktree-wf_01b6360a", in: repo).contains("wf_01b6360a"))
+        withExtendedLifetime(disk) {}
+    }
+
+    @Test("A branch that moved since Delete was chosen is kept, merged or not; the others still go")
+    func movedSince() async throws {
+        let fixture = try await fixture()
+        let (disk, repo, log) = (fixture.disk, fixture.repo, fixture.log)
+        let plan = log.deletionPlan(for: [
+            Self.local("feature/worktree-fix"), Self.local("worktree-wf_255ad05c"), Self.local("worktree-wf_01b6360a"),
+        ])
+        #expect(plan.merged.count == 2)
+        #expect(plan.unmerged.count == 1)
+        try disk.write("main.txt", "main\n", in: repo)
+        let main = try await disk.commitAll("main moves", in: repo)
+        try await disk.git("branch", "--force", "feature/worktree-fix", "main", in: repo)
+        try await disk.git("switch", "--quiet", "worktree-wf_255ad05c", in: repo)
+        try disk.write("late.txt", "late\n", in: repo)
+        let late = try await disk.commitAll("late", in: repo)
+        try await disk.git("switch", "--quiet", "main", in: repo)
+
+        let result = try #require(await log.deleteBranches(plan))
+        #expect(result.deleted.map(\.ref.name) == ["worktree-wf_01b6360a"])
+        #expect(result.failures.isEmpty)
+        #expect(result.keptLine == "Kept: feature/worktree-fix — moved since, worktree-wf_255ad05c — moved since")
+        #expect(try await disk.git("rev-parse", "feature/worktree-fix", in: repo) == main)
+        #expect(try await disk.git("rev-parse", "worktree-wf_255ad05c", in: repo) == late)
+        #expect(result.undo?.branches.map(\.name) == ["worktree-wf_01b6360a"])
         withExtendedLifetime(disk) {}
     }
 

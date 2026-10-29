@@ -13,14 +13,8 @@ extension GitClient {
     /// No upstream: clients without a config, such as test fakes, track nothing.
     package func tracking(of name: String, in repository: URL) async throws -> BranchTracking? { nil }
 
-    /// Writes nothing: clients without a config, such as test fakes, track nothing.
-    package func setTracking(_ tracking: BranchTracking, of name: String, in repository: URL) async throws {}
-
     /// Nothing unpushed: clients without remotes, such as test fakes, have nowhere to push.
     package func unpushedHeadCommits(in repository: URL) async -> Set<String> { [] }
-
-    /// Deletes nothing: clients without remotes, such as test fakes, have no branch there.
-    package func deleteRemoteBranch(_ name: String, remote: String, in repository: URL) async throws {}
 }
 
 extension CLIGitClient {
