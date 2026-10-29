@@ -96,6 +96,18 @@ import Testing
         #expect(spans == ["docMarkup:<b>", "docMarkup:</b>", "docTag:@link", "docTag:@param", "docTagValue:id"])
     }
 
+    @Test("Java: Javadoc in a /** */ comment, in the comment's italic")
+    func javaJavadoc() throws {
+        let code = "/**\n * @param id the user id\n */\nclass A {}\n"
+        let spans = try spans(code, "A.java")
+        #expect(
+            spans == [
+                "docComment:/**\n * ", "docTag:@param", "docComment: ", "docTagValue.italic:id",
+                "docComment: the user id\n */", "keyword:class",
+            ]
+        )
+    }
+
     @Test("TODO and FIXME in any comment, from the word to the end of the line or the comment")
     func todo() throws {
         #expect(

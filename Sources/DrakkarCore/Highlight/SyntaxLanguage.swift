@@ -288,7 +288,8 @@ extension SyntaxLanguage {
         "java",
         [".java"],
         grammar: tree_sitter_java(),
-        highlights: SyntaxQueries.java
+        highlights: SyntaxQueries.java,
+        injections: SyntaxQueries.javaInjections
     )
     static let kotlin = SyntaxLanguage(
         "kotlin",

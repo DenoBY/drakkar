@@ -49,9 +49,17 @@ extension SyntaxQueries {
         (string_interpolation) @plain
         """#
 
+    /// Javadoc in `/** */` comments.
+    static let javaInjections = #"""
+        ((block_comment) @injection.content
+          (#match? @injection.content "^/\\*\\*[^/]")
+          (#set! injection.language "javadoc"))
+        """#
+
     /// Colours for Kotlin: KDoc, annotations, properties, constants in italic,
-    /// escapes as keywords; calls keep the text's colour. A local or top-level `val` is no property here.
+    /// escapes as keywords; calls keep the text's colour.
     ///
+    /// A local or top-level `val` is no property here.
     /// The grammar keeps a string's escapes inside its text, so only a character's escape is coloured.
     static let kotlin = #"""
         (this_expression) @self
