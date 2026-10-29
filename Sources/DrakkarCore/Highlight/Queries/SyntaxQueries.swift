@@ -9,8 +9,9 @@
 /// over outer ones, role and style; inside a doc comment the inner node keeps the comment's style
 /// as well as its own. Of two captures of one node the earlier pattern wins.
 ///
-/// Injection queries name the embedded language in `injection.language` (a fence tag) and capture
-/// its text as `@injection.content`; `injection.combined` parses all matches of a pattern as one
-/// document, `injection.include-children` keeps the content's named children in it. Both take a
-/// value, `"true"`: a `#set!` with one argument fails its whole match.
+/// Injection queries name the embedded language in `injection.language` (a fence tag or a language
+/// only injections use) and capture its text as `@injection.content`; `injection.include-children`
+/// keeps the content's named children in it. It takes a value, `"true"`: a `#set!` with one argument
+/// fails its whole match. A language's combined injections are a query of their own, each pattern's
+/// matches parsed as one document: it is read over the whole tree, the others only near an edit.
 enum SyntaxQueries {}

@@ -1,6 +1,6 @@
 extension SyntaxQueries {
     /// Variables and fields as variables, constants and static members italic, calls as functions,
-    /// `;` `,` and escapes as keywords.
+    /// `;` `,` and escapes as keywords, `/** */` as a doc comment.
     static let php = #"""
         ((variable_name) @self (#eq? @self "$this"))
         ([
@@ -53,6 +53,7 @@ extension SyntaxQueries {
         (primary_expression/name) @variable.italic
 
         [(integer) (float)] @number
+        ((comment) @doc-comment (#match? @doc-comment "^/\\*\\*[^/]"))
         (comment) @comment
         [(string) (encapsed_string) (heredoc) (nowdoc)] @string
         (encapsed_string (string_content) @string)
@@ -62,9 +63,14 @@ extension SyntaxQueries {
         """#
 
     /// The HTML around `<?php … ?>`, parsed as one document.
+    static let phpHTML = #"""
+        ((text) @injection.content (#set! injection.language "html"))
+        """#
+
+    /// PHPDoc in `/** */` comments.
     static let phpInjections = #"""
-        ((text) @injection.content
-          (#set! injection.language "html")
-          (#set! injection.combined "true"))
+        ((comment) @injection.content
+          (#match? @injection.content "^/\\*\\*[^/]")
+          (#set! injection.language "phpdoc"))
         """#
 }

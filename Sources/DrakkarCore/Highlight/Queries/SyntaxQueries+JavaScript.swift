@@ -96,4 +96,11 @@ extension SyntaxQueries {
         (jsx_attribute (property_identifier) @markup-attr)
         (jsx_text) @plain
         """#
+
+    /// The doc comment of JavaScript and TypeScript, `/** */`, parsed as JSDoc.
+    static let javascriptInjections = #"""
+        ((comment) @injection.content
+          (#match? @injection.content "^/\\*\\*[^/]")
+          (#set! injection.language "jsdoc"))
+        """#
 }

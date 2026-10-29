@@ -12,6 +12,9 @@ package final class IncrementalHighlighter {
     private let parser = Parser()
     private var tree: MutableTree?
     private var source: SourceText?
+    private let injections = InjectionCache()
+    /// Whether the text has a combined injection, the HTML around PHP: then every edit repaints it all.
+    private var hasCombined = true
 
     package init(language: SyntaxLanguage) {
         self.language = language
@@ -37,6 +40,7 @@ package final class IncrementalHighlighter {
             let window = new.lineStart(at: edit.start)..<new.lineEnd(at: edit.newEnd)
             var canvas = RoleCanvas(window: window)
             SyntaxLayer.paintLines(painter, in: 0..<new.length, source: new, canvas: &canvas)
+            SyntaxLayer.paintTodos(source: new, canvas: &canvas)
             tokens = Self.splice(canvas.tokens(), into: tokens, edit: edit, window: window)
             source = new
             return window
@@ -56,9 +60,26 @@ package final class IncrementalHighlighter {
         // Whole lines: the changed ranges stop at the last token that changed, while a node that changed
         // around it — a paragraph turned heading — also takes the line break after it.
         let lines = new.lineStart(at: lower)..<new.lineEnd(at: min(upper, new.length))
-        let window = SyntaxLayer.expand(lines, tree: newTree, language: language, source: new)
+        let (window, combined) = SyntaxLayer.expand(
+            lines,
+            tree: newTree,
+            language: language,
+            source: new,
+            combinedBefore: hasCombined
+        )
+        hasCombined = !combined.isEmpty
         var canvas = RoleCanvas(window: window)
-        SyntaxLayer.paint(newTree, language: language, source: new, canvas: &canvas, depth: 0)
+        // A combined injection repaints the whole text: embedded code the edit left alone keeps its colours.
+        SyntaxLayer.paint(
+            newTree,
+            language: language,
+            source: new,
+            canvas: &canvas,
+            depth: 0,
+            cache: combined.isEmpty ? nil : injections,
+            combined: combined
+        )
+        if !combined.isEmpty { injections.sweep() }
         tokens = Self.splice(canvas.tokens(), into: tokens, edit: edit, window: window)
         self.tree = newTree
         source = new
@@ -67,14 +88,17 @@ package final class IncrementalHighlighter {
 
     private func parseAll(_ new: SourceText) -> Range<Int> {
         source = new
+        hasCombined = true
         tree = SyntaxLayer.parse(new, language: language, ranges: nil, parser: parser)
         tokens = []
         var canvas = RoleCanvas(window: 0..<new.length)
         if case .lines(let painter) = language.colouring {
             SyntaxLayer.paintLines(painter, in: 0..<new.length, source: new, canvas: &canvas)
+            SyntaxLayer.paintTodos(source: new, canvas: &canvas)
             tokens = canvas.tokens()
         } else if let tree {
-            SyntaxLayer.paint(tree, language: language, source: new, canvas: &canvas, depth: 0)
+            SyntaxLayer.paint(tree, language: language, source: new, canvas: &canvas, depth: 0, cache: injections)
+            injections.sweep()
             tokens = canvas.tokens()
         }
         return 0..<new.length
