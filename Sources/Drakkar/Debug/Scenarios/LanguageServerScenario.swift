@@ -24,7 +24,7 @@ import Foundation
 /// message on it, and the first `name` with a hint without a tag, which the editor does not show. The same
 /// script, named `intelephense`, serves PHP: it lists the constants and functions of a class and finds the
 /// other places that write a name, so the project never uses `LOCK_NOWAIT`, `oldLock` and `dispatch`;
-/// `oldLock` is deprecated.
+/// `oldLock` is deprecated, and a `private const` is unused from `private` to `;`, as intelephense marks it.
 enum LanguageServerScenario {
     static let file = "app.py"
     static let source = "import os\ndef greet(name, unused):\n    return name\n\n\ngreet(os.getcwdu())\n"
@@ -117,6 +117,8 @@ enum LanguageServerScenario {
     static let unusedVariable = "Symbol '$unused' is declared but not used."
     static let unusedConstant = "Constant 'LOCK_NOWAIT' is never used in the project"
     static let oldLockMessages = "'oldLock' is deprecated.\nMethod 'oldLock' is never used in the project"
+    static let privateConstant = "private const LOCK_SECRET = 3;"
+    static let unusedPrivate = "Symbol 'LOCK_SECRET' is declared but not used."
 
     static let scenario = Scenario(
         block: .files,
@@ -140,6 +142,7 @@ enum LanguageServerScenario {
             "Sources/DrakkarState/Files/FilesStore+Usage.swift",
             "Sources/DrakkarCore/LSP/ProjectUsage.swift",
             "Sources/DrakkarCore/LSP/MemberSyntax.swift",
+            "Sources/DrakkarCore/LSP/DeclarationNames.swift",
             "Sources/DrakkarCore/LSP/DocumentSymbols.swift",
             "Sources/DrakkarServices/LSP/LanguageServer.swift",
             "Sources/DrakkarState/Files/FilesStore+Navigation.swift",
@@ -362,6 +365,43 @@ enum LanguageServerScenario {
             let editor = try s.ui.editorText(in: window)
             try ScenarioCheckFailure.requireEqual(editor.toolTip, nil, "the tooltip")
         }
+
+        // The server marks the whole declaration; the editor fades only the name it declares.
+        try await s.step("Press Return to go into the editor") {
+            s.user.type("\n", in: window)
+        } expect: {
+            let editor = try s.ui.editorText(in: window)
+            try s.check(
+                window.firstResponder === editor,
+                "the editor focused",
+                got: "\(s.ui.focus(in: window)) focused"
+            )
+        }
+
+        try await s.step("Go to the end of “LOCK_NOWAIT = 0;” and type a private constant nothing uses") {
+            s.user.pressInFocus(String(Arrow.up), .command, in: window)
+            for _ in 0..<7 { s.user.pressInFocus(String(Arrow.down), [], in: window) }
+            s.user.pressInFocus(String(Arrow.right), .command, in: window)
+            s.user.type("\n" + privateConstant, in: window)
+        } expect: {
+            let editor = try s.ui.editorText(in: window)
+            try s.check(
+                editor.string.contains("    " + privateConstant + "\n"),
+                "the new line",
+                got: editor.string
+            )
+            try requireFaded("LOCK_SECRET", in: editor, s: s)
+            try requireFaded("private const ", false, in: editor, s: s)
+            try requireFaded(" = 3;", after: "LOCK_SECRET", false, in: editor, s: s)
+        }
+        await s.shot("unused-private", of: window)
+
+        try await s.step("Point at “LOCK_SECRET”") {
+            try hover(over: "LOCK_SECRET", in: window, s: s)
+        } expect: {
+            let editor = try s.ui.editorText(in: window)
+            try ScenarioCheckFailure.requireEqual(editor.toolTip, unusedPrivate, "the tooltip")
+        }
     }
 
     /// Requires an indent guide at column 4 of a line in the method's body and none at column 0, and the
@@ -427,14 +467,20 @@ enum LanguageServerScenario {
         try requireStruck("getcwdu", in: editor, s: s)
     }
 
+    /// Requires the first `piece` struck through without a squiggle, as deprecated code short of an error is.
     private static func requireStruck(_ piece: String, in editor: NSTextView, s: ScenarioContext)
         throws(ScenarioCheckFailure)
     {
         let range = (editor.string as NSString).range(of: piece)
         try s.check(
-            editor.struckRanges == [range],
+            Set(editor.struckRanges) == [range],
             "“\(piece)” struck through at \(range)",
             got: "\(editor.struckRanges)"
+        )
+        try s.check(
+            !editor.squiggledRanges.contains { NSIntersectionRange($0, range).length > 0 },
+            "no squiggle under “\(piece)”",
+            got: "\(editor.squiggledRanges)"
         )
     }
 
@@ -533,9 +579,16 @@ enum LanguageServerScenario {
                                   'message': "Symbol '%s' is declared but not used." % unused})
             for place in spans(text, r'\bgetcwdu\b'):
                 found.append({'range': place, 'severity': 2, 'tags': [2], 'message': "'getcwdu' is deprecated."})
-                found.append({'range': place, 'severity': 3, 'message': 'Use os.getcwd() instead.'})
+                found.append({'range': place, 'severity': 3, 'tags': [2], 'message': 'Use os.getcwd() instead.'})
             for place in spans(text, r'\boldLock\b'):
                 found.append({'range': place, 'severity': 4, 'tags': [2], 'message': "'oldLock' is deprecated."})
+            for row, line in enumerate(text.split('\n')):
+                declared = re.search(r'private const (\w+) = [^;]*;', line)
+                if declared:
+                    place = {'start': {'line': row, 'character': declared.start()},
+                             'end': {'line': row, 'character': declared.end()}}
+                    found.append({'range': place, 'severity': 4, 'tags': [1],
+                                  'message': "Symbol '%s' is declared but not used." % declared.group(1)})
             for place in list(spans(text, r'\bname\b'))[:1]:
                 found.append({'range': place, 'severity': 4, 'message': 'A hint without a tag.'})
             send({'method': 'textDocument/publishDiagnostics',

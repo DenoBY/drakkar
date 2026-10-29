@@ -1039,6 +1039,11 @@ package extension NSTextView {
     var struckRanges: [NSRange] {
         (self as? CodeTextView)?.marks.filter(\.isDeprecated).map(\.range) ?? []
     }
+
+    /// The text ranges the code view draws a squiggle under, for the scenarios.
+    var squiggledRanges: [NSRange] {
+        (self as? CodeTextView)?.marks.filter { $0.squiggle != nil }.map(\.range) ?? []
+    }
 }
 
 extension NSRect {

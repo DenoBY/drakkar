@@ -444,10 +444,17 @@ package actor LanguageServer: LanguageServerSession {
             }
             handleProgress(progress)
         case "textDocument/publishDiagnostics":
-            guard let params = try? notification.params?.decode(PublishDiagnosticsParams.self),
+            guard var params = try? notification.params?.decode(PublishDiagnosticsParams.self),
                 let document = documents[params.uri],
                 !params.isStale(sent: document.version)
             else { return }
+            // Parsed here, off the main actor: the grammar reads the whole file.
+            params.diagnostics = DeclarationNames.narrowingUnused(
+                params.diagnostics,
+                text: document.text,
+                path: params.uri.path ?? "",
+                encoding: serverCapabilities.positionEncoding
+            )
             report(.diagnostics(key, params, text: document.text))
         case let method where method == spec.busyNotification:
             serverSaysIndexing = true

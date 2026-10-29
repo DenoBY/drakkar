@@ -34,13 +34,17 @@ struct UnusedMembersTests {
         )
     }
 
-    private func openReady(_ declarations: [MemberDeclaration], used: Set<String>) async -> (FilesStore, EditorDocument) {
+    private func openReady(_ declarations: [MemberDeclaration], used: Set<String>) async -> (FilesStore, EditorDocument)
+    {
         let project = await harness.open()
         project.allowLanguageServers()
         servers.declarations.withLock { $0 = declarations }
         servers.usedNames.withLock { $0 = used }
         let servers = servers
-        let store = FilesStore(project: project, services: FilesServices(files: files, languageServers: { _ in servers }))
+        let store = FilesStore(
+            project: project,
+            services: FilesServices(files: files, languageServers: { _ in servers })
+        )
         files.put(project.main.path.appending(path: "a.py"), Self.text)
         let document = store.open("a.py", in: project.main.path)
         #expect(await eventually { document.languageStatus == .ready("pyright") })
@@ -49,7 +53,9 @@ struct UnusedMembersTests {
 
     private var asked: [String] { servers.current?.referenceRequests.withLock { $0 } ?? [] }
 
-    @Test("Members on screen nothing uses are marked once the server answers; used, excluded and off-screen ones are not")
+    @Test(
+        "Members on screen nothing uses are marked once the server answers; used, excluded and off-screen ones are not"
+    )
     func marksUnused() async {
         let (store, document) = await openReady(
             [
@@ -88,6 +94,26 @@ struct UnusedMembersTests {
         #expect(await eventually { asked.count == 3 })
     }
 
+    @Test("An edit that takes away a member's last use in the file fades it after the pause, before any save")
+    func editTakesUseAway() async {
+        harness.settings.current.withLock { $0.autosave = false }
+        let (store, document) = await openReady([Self.constant("LIMIT", line: 1)], used: ["LIMIT"])
+        store.editorShows(document, lines: 0...20)
+        #expect(await eventually { asked.count == 1 })
+        try? await Task.sleep(for: .milliseconds(100))
+        #expect(document.unusedMembers.isEmpty)
+
+        servers.current?.used.withLock { $0 = [] }
+        store.edited(document, text: Self.text + "\n")
+        #expect(await eventually { asked.count == 2 })
+        #expect(
+            await eventually {
+                document.unusedMembers.map(\.message) == ["Constant 'LIMIT' is never used in the project"]
+            }
+        )
+        #expect(document.isDirty)
+    }
+
     @Test("Code changed on disk asks again; a change in .git or to a file of another kind does not")
     func diskChange() async {
         let (store, document) = await openReady([Self.constant("LIMIT", line: 1)], used: [])
@@ -114,6 +140,62 @@ struct UnusedMembersTests {
         #expect(await eventually { asked.count == 2 })
         try? await Task.sleep(for: .milliseconds(100))
         #expect(document.unusedMembers.isEmpty)
+    }
+
+    @Test("sourcekit-lsp without an index finds no references even inside the file: its Swift file marks nothing")
+    func swiftWithoutIndex() throws {
+        // The file and the symbols as sourcekit-lsp listed them in a probe, where every member had no references.
+        let text = """
+            public protocol Locker { func lock() }
+
+            open class Base { open func hook() {} }
+
+            public final class JobUtils: Base, Locker {
+                public static let lockInfinite = -1
+                public static let lockNowait = 0
+                public override init() {}
+                public func lock() {}
+                public override func hook() { _ = JobUtils.lockInfinite }
+                public func unusedMethod() {}
+            }
+            """
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
+        func symbol(_ name: String, _ kind: SymbolKind, line: Int, children: [DocumentSymbol] = []) -> DocumentSymbol {
+            let word = name.prefix { $0 != "(" }
+            let column =
+                lines[line].range(of: word).map {
+                    lines[line].utf16.distance(from: lines[line].startIndex, to: $0.lowerBound)
+                } ?? 0
+            let range = LSPRange(
+                start: LSPPosition(line: line, character: column),
+                end: LSPPosition(line: line, character: column + word.utf16.count)
+            )
+            return DocumentSymbol(name: name, kind: kind, range: range, selectionRange: range, children: children)
+        }
+        let symbols = [
+            symbol("Locker", .interface, line: 0, children: [symbol("lock()", .method, line: 0)]),
+            symbol("Base", .class, line: 2, children: [symbol("hook()", .method, line: 2)]),
+            symbol(
+                "JobUtils",
+                .class,
+                line: 4,
+                children: [
+                    symbol("lockInfinite", .property, line: 5),
+                    symbol("lockNowait", .property, line: 6),
+                    symbol("init()", .constructor, line: 7),
+                    symbol("lock()", .method, line: 8),
+                    symbol("hook()", .method, line: 9),
+                    symbol("unusedMethod()", .method, line: 10),
+                ]
+            ),
+        ]
+        let language = try #require(SyntaxLanguage.forPath("A.swift"))
+        let found = ProjectUsage.declarations(in: symbols, text: text, language: language, encoding: .utf16)
+        let checked = found.filter { $0.verdict == .check }
+        #expect(checked.map(\.name) == ["hook", "lockInfinite", "lockNowait", "lock", "unusedMethod"])
+        #expect(checked.filter(\.isNamedElsewhere).map(\.name) == ["hook", "lockInfinite", "lock"])
+        let usage = Dictionary(checked.map { ($0.key, false) }) { first, _ in first }
+        #expect(FilesStore.unusedMembers(found, usage: usage).isEmpty)
     }
 
     @Test(

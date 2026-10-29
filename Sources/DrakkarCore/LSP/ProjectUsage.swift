@@ -9,6 +9,8 @@ package struct MemberDeclaration: Sendable, Hashable {
         case property
         /// A function of a module, outside any type.
         case function
+        /// A global variable, as C has.
+        case variable
     }
 
     /// Whether the declaration is asked about.
@@ -72,9 +74,17 @@ package struct MemberDeclaration: Sendable, Hashable {
         "\(kind)\u{0}\(container ?? "")\u{0}\(name)"
     }
 
-    /// The name without the sigil a language writes it with, as other code mentions it: `timeout` for `$timeout`.
+    /// The name as other code mentions it, without the sigil or the table a language writes it with.
+    ///
+    /// `timeout` for `$timeout`, `run` for Lua's `M.run` and `M:run`.
     package var bareName: String {
-        name.hasPrefix("$") ? String(name.dropFirst()) : name
+        Self.bare(name)
+    }
+
+    static func bare(_ name: String) -> String {
+        let name = name.hasPrefix("$") ? Substring(name.dropFirst()) : Substring(name)
+        guard name.first?.isLetter == true || name.first == "_" else { return String(name) }
+        return name.split { $0 == "." || $0 == ":" }.last.map(String.init) ?? String(name)
     }
 
     /// The tooltip over it while nothing in the project uses it.
@@ -85,6 +95,7 @@ package struct MemberDeclaration: Sendable, Hashable {
             case .method: "Method"
             case .property: "Property"
             case .function: "Function"
+            case .variable: "Variable"
             }
         return "\(noun) '\(name)' is never used in the project"
     }
@@ -122,6 +133,7 @@ package enum ProjectUsage {
     ///   - text: The document.
     ///   - language: Its language; one without a ``MemberSyntax`` has no declarations.
     ///   - encoding: How the server counts characters.
+    /// - Returns: The declarations, each with its verdict.
     package static func declarations(
         in symbols: [DocumentSymbol],
         text: String,
@@ -213,19 +225,28 @@ package enum ProjectUsage {
             let range = utf16Range(from: start, to: end, in: file),
             let nameNode = file.root.descendant(in: byteRange(range)),
             let name = file.source.text(in: range)?.trimmingCharacters(in: .whitespaces), !name.isEmpty,
-            let node = ancestor(of: nameNode, in: syntax.declarations)
+            // A type's own name, or a field of a C struct, is no member's: the walk stops at the type.
+            let node = ancestor(of: nameNode, in: syntax.declarations.union(syntax.types)),
+            node.nodeType.map(syntax.declarations.contains) == true,
+            !isBetween(nameNode, and: node, oneOf: syntax.definedElsewhere)
         else { return nil }
         // The grammar knows a member of a type even where the server lists it outside one, as a
         // method of an `impl` block.
         let typeNode = ancestor(of: node, in: syntax.types, levels: 12)
-        guard let kind = kind(of: symbol, inType: type != nil || typeNode != nil, syntax: syntax) else { return nil }
         var outer = node
         while let parent = outer.parent, let type = parent.nodeType, syntax.wrappers.contains(type) {
             outer = parent
         }
         let head = NSRange(location: outer.range.location, length: max(0, range.location - outer.range.location))
         let words = leaves(of: outer, in: head, source: file.source)
-        guard isVisible(name: name, words: words, syntax: syntax) else { return nil }
+        let site = Site(node: node, outer: outer, head: head, words: words, typeNode: typeNode)
+        let place = Place(
+            inType: type != nil || typeNode != nil,
+            isField: isBetween(nameNode, and: node, oneOf: syntax.fieldAccess)
+        )
+        guard let kind = kind(of: symbol, at: place, words: words, syntax: syntax),
+            isVisible(name: name, site: site, file: file)
+        else { return nil }
         let typeName = typeNode?.child(byFieldName: "name").flatMap { file.source.text(in: $0.range) }
         var declaration = MemberDeclaration(
             name: name,
@@ -235,8 +256,7 @@ package enum ProjectUsage {
             container: type?.name ?? typeName,
             verdict: .check
         )
-        let site = Site(node: node, outer: outer, head: head, words: words, typeNode: typeNode)
-        declaration.verdict = verdict(symbol, name: name, site: site, type: type, syntax: syntax)
+        declaration.verdict = verdict(symbol, declaration: declaration, site: site, type: type, file: file)
         // A property or a constant can override the parent's too, as a model's `$fillable` does.
         let inherits = typeNode.map { hasSupertypes($0, syntax: syntax) } ?? false
         declaration.mayOverride = inherits || (kind == .method && syntax.implicitInterfaces)
@@ -249,49 +269,76 @@ package enum ProjectUsage {
         .constant, .method, .constructor, .property, .field, .variable, .function,
     ]
 
-    private static func kind(of symbol: DocumentSymbol, inType: Bool, syntax: MemberSyntax) -> MemberDeclaration.Kind? {
-        let kind: MemberDeclaration.Kind
+    /// Where a declaration stands: in a type, or as a field of a table.
+    private struct Place {
+        let inType: Bool
+        let isField: Bool
+    }
+
+    private static func kind(of symbol: DocumentSymbol, at place: Place, words: [String], syntax: MemberSyntax)
+        -> MemberDeclaration.Kind?
+    {
+        var kind: MemberDeclaration.Kind
         switch symbol.kind {
         case .constant: kind = .constant
         case .method: kind = .method
         case .constructor: kind = .method
         case .property, .field: kind = .property
-        case .variable where inType && syntax.typeVariablesAreMembers: kind = .property
-        case .function: kind = inType ? .method : .function
+        case .variable where place.inType && syntax.typeVariablesAreMembers: kind = .property
+        case .variable where !place.inType: kind = place.isField ? .property : .variable
+        case .function: kind = place.inType ? .method : .function
         default: return nil
         }
-        if inType { return kind }
+        if kind == .property || kind == .variable, words.contains(where: syntax.constantWords.contains) {
+            kind = .constant
+        }
+        if place.inType { return kind }
         // Outside a type only what the language exports as a module's own counts.
         return syntax.moduleMembers.contains(kind) ? kind : nil
     }
 
     private static func verdict(
         _ symbol: DocumentSymbol,
-        name: String,
+        declaration: MemberDeclaration,
         site: Site,
         type: DocumentSymbol?,
-        syntax: MemberSyntax
+        file: ParsedFile
     ) -> MemberDeclaration.Verdict {
+        let syntax = file.syntax
+        let name = declaration.name
         let node = site.node
         let words = site.words
         let nodeType = node.nodeType ?? ""
-        if symbol.kind == .constructor || syntax.constructors.contains(nodeType) || name.hasPrefix("~")
+        let isConstructor =
+            symbol.kind == .constructor || syntax.constructors.contains(nodeType) || name.hasPrefix("~")
             || name == "constructor"
+            || (declaration.kind == .method
+                && (syntax.constructorNames.contains(name) || name == declaration.container))
+        if isConstructor { return .excluded(.constructor) }
+        if isSpecial(declaration.bareName)
+            || (declaration.kind == .function && syntax.runtimeNames.contains(name))
         {
-            return .excluded(.constructor)
+            return .excluded(.specialName)
         }
-        if name.hasPrefix("__") || name.hasPrefix("$__") { return .excluded(.specialName) }
         if hasAttribute(site.outer, in: site.head, syntax: syntax) { return .excluded(.annotated) }
-        if words.contains("override") || isInTraitImplementation(node, syntax: syntax) {
+        if words.contains("override") || isInTraitImplementation(node, syntax: syntax)
+            || hasMarker(node, of: syntax.overrideMarkers, saying: "override", source: file.source)
+        {
             return .excluded(.overrides)
         }
-        if words.contains("abstract") || type?.kind == .interface
+        if words.contains(where: syntax.contractWords.contains) || type?.kind == .interface
             || site.typeNode.flatMap(\.nodeType).map(syntax.contracts.contains) == true
             || ancestor(of: node, in: syntax.contracts) != nil
         {
             return .excluded(.contract)
         }
         return .check
+    }
+
+    /// Whether the language calls `name` by itself: an `__x` name, or an operator, which code calls
+    /// by its sign, as `==` and C++'s `operator==`.
+    private static func isSpecial(_ name: String) -> Bool {
+        name.hasPrefix("__") || name.contains { !($0.isLetter || $0.isNumber || "_$?!".contains($0)) }
     }
 
     /// Whether `symbol`, found across the project by the declaration's name, is a member of the
@@ -405,8 +452,14 @@ package enum ProjectUsage {
         return names
     }
 
-    private static func isVisible(name: String, words: [String], syntax: MemberSyntax) -> Bool {
+    private static func isVisible(name: String, site: Site, file: ParsedFile) -> Bool {
+        let syntax = file.syntax
+        let words = site.words
         if name.hasPrefix("#") { return false }
+        if site.typeNode == nil {
+            if words.contains(where: syntax.fileWords.contains) { return false }
+            if isInFileScope(site.node, syntax: syntax) { return false }
+        }
         switch syntax.visibility {
         case .always:
             return true
@@ -417,13 +470,121 @@ package enum ProjectUsage {
         case .exported:
             let bare = name.split(separator: ".").last.map(String.init) ?? name
             return bare.first?.isUppercase == true
+        case .sections(let sections):
+            return isVisible(name: name, site: site, sections: sections, source: file.source)
         }
+    }
+
+    /// Whether the section a member stands in, or a call naming it, leaves it visible.
+    private static func isVisible(name: String, site: Site, sections: MemberSyntax.Sections, source: SourceText)
+        -> Bool
+    {
+        if site.words.contains(where: sections.hidden.contains) { return false }
+        if isHiddenByCall(MemberDeclaration.bare(name), site: site, sections: sections, source: source) {
+            return false
+        }
+        guard let typeNode = site.typeNode,
+            sections.members.isEmpty || site.node.nodeType.map(sections.members.contains) == true
+        else { return true }
+        if let word = section(before: site.outer, sections: sections, source: source) {
+            return sections.shown.contains(word)
+        }
+        return typeNode.nodeType.map(sections.hiddenByDefault.contains) != true
+    }
+
+    /// The word of the closest section opened before `node` in its type's body, if any.
+    private static func section(before node: Node, sections: MemberSyntax.Sections, source: SourceText) -> String? {
+        var sibling = node.previousNamedSibling
+        while let current = sibling {
+            if let type = current.nodeType, sections.markers.contains(type),
+                let text = source.text(in: current.range)?.trimmingCharacters(in: CharacterSet(charactersIn: ": \t\n")),
+                sections.shown.contains(text) || sections.hidden.contains(text)
+            {
+                return text
+            }
+            sibling = current.previousNamedSibling
+        }
+        return nil
+    }
+
+    /// Whether a call in the declaration's body, as Ruby's `private :run`, hides `name`.
+    private static func isHiddenByCall(
+        _ name: String,
+        site: Site,
+        sections: MemberSyntax.Sections,
+        source: SourceText
+    ) -> Bool {
+        guard !sections.hidingCalls.isEmpty, let body = site.outer.parent else { return false }
+        for call in namedChildren(of: body) {
+            guard let type = call.nodeType, sections.hidingCalls.contains(type),
+                let method = call.child(byFieldName: "method").flatMap({ source.text(in: $0.range) }),
+                sections.hidingCallNames.contains(method),
+                let arguments = call.child(byFieldName: "arguments")
+            else { continue }
+            for argument in namedChildren(of: arguments) {
+                guard let text = source.text(in: argument.range) else { continue }
+                let named = text.trimmingCharacters(in: CharacterSet(charactersIn: ":\"'"))
+                if named == name { return true }
+            }
+        }
+        return false
+    }
+
+    /// Whether the declaration is in a scope without a name that keeps it to the file.
+    private static func isInFileScope(_ node: Node, syntax: MemberSyntax) -> Bool {
+        var current = node.parent
+        while let scope = current {
+            if let type = scope.nodeType, syntax.fileScopes.contains(type), scope.child(byFieldName: "name") == nil {
+                return true
+            }
+            current = scope.parent
+        }
+        return false
+    }
+
+    private static func namedChildren(of node: Node) -> [Node] {
+        (0..<node.namedChildCount).compactMap { node.namedChild(at: $0) }
+    }
+
+    /// Whether a node from `name` up to `declaration`, both included, is of one of `types`.
+    private static func isBetween(_ name: Node, and declaration: Node, oneOf types: Set<String>) -> Bool {
+        guard !types.isEmpty else { return false }
+        var current: Node? = name
+        while let node = current {
+            if let type = node.nodeType, types.contains(type) { return true }
+            if node.range == declaration.range, node.nodeType == declaration.nodeType { return false }
+            current = node.parent
+        }
+        return false
+    }
+
+    /// Whether a node of one of `types` saying `word` is in the declaration outside its body, as C++'s
+    /// `override` after the parameters.
+    private static func hasMarker(_ node: Node, of types: Set<String>, saying word: String, source: SourceText)
+        -> Bool
+    {
+        guard !types.isEmpty else { return false }
+        var found = false
+        func walk(_ node: Node) {
+            guard !found, let type = node.nodeType, !type.contains("compound_statement") else { return }
+            if types.contains(type), source.text(in: node.range)?.contains(word) == true {
+                found = true
+                return
+            }
+            namedChildren(of: node).forEach(walk)
+        }
+        walk(node)
+        return found
     }
 
     // MARK: - Positions
 
-    private static func utf16Range(from start: BufferPosition, to end: BufferPosition, in file: ParsedFile) -> NSRange? {
-        guard file.lineStarts.indices.contains(start.line), file.lineStarts.indices.contains(end.line) else { return nil }
+    private static func utf16Range(from start: BufferPosition, to end: BufferPosition, in file: ParsedFile)
+        -> NSRange?
+    {
+        guard file.lineStarts.indices.contains(start.line), file.lineStarts.indices.contains(end.line) else {
+            return nil
+        }
         let lower = file.lineStarts[start.line] + start.column
         let upper = file.lineStarts[end.line] + end.column
         return upper > lower ? NSRange(location: lower, length: upper - lower) : nil

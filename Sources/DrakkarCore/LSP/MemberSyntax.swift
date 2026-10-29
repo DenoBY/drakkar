@@ -1,10 +1,9 @@
 import Foundation
 
-/// How a language's grammar writes the members ``ProjectUsage`` checks: the node types of
-/// declarations, types, supertypes, attributes and contracts, and what makes a member visible
-/// outside its file.
+/// How a language's grammar writes the members ``ProjectUsage`` checks.
 ///
-/// Only the grammar's own vocabulary is here, never a framework's.
+/// The node types of declarations, types, supertypes, attributes and contracts, and what makes a
+/// member visible outside its file. Only the grammar's own vocabulary is here, never a framework's.
 struct MemberSyntax: Sendable {
     /// What makes a member visible to the rest of the project.
     enum Visibility: Sendable {
@@ -16,6 +15,24 @@ struct MemberSyntax: Sendable {
         case whenMarked(Set<String>)
         /// Names that start with a capital letter.
         case exported
+        /// The section of the type a member stands in, as C++'s `public:` and Ruby's `private`.
+        case sections(Sections)
+    }
+
+    /// How sections of a type's body set the visibility of the members after them.
+    struct Sections: Sendable {
+        /// Nodes that open a section; their text is the section's word.
+        var markers: Set<String>
+        var shown: Set<String>
+        var hidden: Set<String>
+        /// Types whose members are hidden before any section, as a C++ `class`.
+        var hiddenByDefault: Set<String> = []
+        /// Declarations the sections apply to; empty for every one.
+        var members: Set<String> = []
+        /// Calls that hide the members they name, as Ruby's `private :run`.
+        var hidingCalls: Set<String> = []
+        /// The names of those calls.
+        var hidingCallNames: Set<String> = []
     }
 
     /// Nodes that declare a member; the walk up from a symbol's name stops at the first.
@@ -30,11 +47,29 @@ struct MemberSyntax: Sendable {
     var attributes: Set<String> = []
     /// Types whose members others implement: interfaces, protocols, traits.
     var contracts: Set<String> = []
+    /// Words before the name that leave a member for others to implement.
+    var contractWords: Set<String> = ["abstract"]
+    /// Nodes after the name that say the member overrides one, with the word `override`.
+    var overrideMarkers: Set<String> = []
     /// Declarations of constructors and destructors the server may list as methods.
     var constructors: Set<String> = []
+    /// Names of methods the language calls to build an object, as Ruby's `initialize`.
+    var constructorNames: Set<String> = []
+    /// Names of functions the language's runtime calls by itself, as C's `main`.
+    var runtimeNames: Set<String> = []
     /// Blocks that implement a trait for a type when they have a `trait` field.
     var traitImplementations: Set<String> = []
     var visibility: Visibility
+    /// Words before the name that keep a declaration outside any type to its file, as C's `static`.
+    var fileWords: Set<String> = []
+    /// Scopes that keep their declarations to the file when they have no name, as an anonymous namespace.
+    var fileScopes: Set<String> = []
+    /// Nodes around a name that define a member declared elsewhere, as C++'s `Job::run`.
+    var definedElsewhere: Set<String> = []
+    /// Words before the name that make a variable or a property a constant.
+    var constantWords: Set<String> = []
+    /// Nodes around a name that make it a field of a table, as Lua's `M.run`.
+    var fieldAccess: Set<String> = []
     /// Kinds checked outside any type.
     var moduleMembers: Set<MemberDeclaration.Kind> = []
     /// True when the server lists a type's fields as variables, as pyright does.
@@ -43,22 +78,19 @@ struct MemberSyntax: Sendable {
     var implicitInterfaces = false
 
     static func of(_ language: SyntaxLanguage) -> MemberSyntax? {
-        switch language.name {
-        case "php": php
-        case "python": python
-        case "go": go
-        case "javascript", "typescript", "tsx": script
-        case "rust": rust
-        case "java": java
-        case "kotlin": kotlin
-        case "csharp": csharp
-        case "swift": swift
-        default: nil
-        }
+        byLanguage[language.name]
     }
 
+    private static let byLanguage: [String: MemberSyntax] = [
+        "php": php, "python": python, "go": go, "javascript": script, "typescript": script, "tsx": script,
+        "rust": rust, "java": java, "kotlin": kotlin, "csharp": csharp, "swift": swift, "c": c, "cpp": cpp,
+        "ruby": ruby, "lua": lua,
+    ]
+
     static let php = MemberSyntax(
-        declarations: ["method_declaration", "const_declaration", "property_declaration", "property_promotion_parameter"],
+        declarations: [
+            "method_declaration", "const_declaration", "property_declaration", "property_promotion_parameter",
+        ],
         types: ["class_declaration", "interface_declaration", "trait_declaration", "enum_declaration"],
         heritage: ["base_clause", "class_interface_clause"],
         attributes: ["attribute_list"],
@@ -153,5 +185,71 @@ struct MemberSyntax: Sendable {
         contracts: ["protocol_declaration"],
         constructors: ["init_declaration", "deinit_declaration"],
         visibility: .unlessMarked(["private", "fileprivate"])
+    )
+
+    /// Functions and global variables; a struct's fields are not members of an API.
+    static let c = MemberSyntax(
+        declarations: ["function_definition", "declaration"],
+        types: ["struct_specifier", "union_specifier", "enum_specifier"],
+        runtimeNames: ["main"],
+        visibility: .always,
+        fileWords: ["static"],
+        constantWords: ["const"],
+        moduleMembers: [.function, .variable, .constant]
+    )
+
+    /// Members of the public and protected sections, free functions and global constants.
+    static let cpp = MemberSyntax(
+        declarations: ["function_definition", "declaration", "field_declaration"],
+        wrappers: ["template_declaration"],
+        types: ["class_specifier", "struct_specifier", "union_specifier"],
+        heritage: ["base_class_clause"],
+        attributes: ["attribute_declaration"],
+        contractWords: ["virtual"],
+        overrideMarkers: ["virtual_specifier"],
+        runtimeNames: ["main"],
+        visibility: .sections(
+            Sections(
+                markers: ["access_specifier"],
+                shown: ["public", "protected"],
+                hidden: ["private"],
+                hiddenByDefault: ["class_specifier"]
+            )
+        ),
+        fileWords: ["static"],
+        fileScopes: ["namespace_definition"],
+        definedElsewhere: ["qualified_identifier"],
+        constantWords: ["const", "constexpr"],
+        moduleMembers: [.function, .constant]
+    )
+
+    /// Methods before `private` or `protected` and not named by `private :x`, and constants.
+    static let ruby = MemberSyntax(
+        declarations: ["method", "singleton_method", "assignment"],
+        wrappers: ["argument_list", "call"],
+        types: ["class", "module", "singleton_class"],
+        heritage: ["superclass"],
+        constructorNames: ["initialize"],
+        visibility: .sections(
+            Sections(
+                markers: ["identifier"],
+                shown: ["public"],
+                hidden: ["private", "protected"],
+                members: ["method"],
+                hidingCalls: ["call"],
+                hidingCallNames: ["private", "protected", "private_constant", "private_class_method"]
+            )
+        ),
+        moduleMembers: [.constant]
+    )
+
+    /// Global functions and the fields of tables, as a module's `function M.run`; `local` ones are not.
+    static let lua = MemberSyntax(
+        declarations: ["function_declaration", "assignment_statement"],
+        wrappers: ["variable_declaration"],
+        types: [],
+        visibility: .unlessMarked(["local"]),
+        fieldAccess: ["dot_index_expression", "method_index_expression"],
+        moduleMembers: [.function, .method, .property, .constant]
     )
 }

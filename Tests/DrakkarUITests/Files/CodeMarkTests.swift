@@ -68,7 +68,7 @@ struct CodeMarkTests {
             && abs(one.blueComponent - other.blueComponent) <= tolerance
     }
 
-    @Test("A hint has no squiggle; its tags fade or strike its text")
+    @Test("A hint has no squiggle, nor deprecated code short of an error; tags fade or strike the text")
     func fromDiagnostic() {
         let lines = LineIndex("$unused = 1;\n")
         let hint = EditorDiagnostic(
@@ -86,8 +86,17 @@ struct CodeMarkTests {
         warning.severity = .warning
         warning.tags = [.deprecated]
         let struck = CodeMark(warning, in: lines)
-        #expect(struck.squiggle == Theme.Color.statusWaiting.nsColor)
+        #expect(struck.squiggle == nil)
         #expect(struck.isDeprecated && !struck.isUnnecessary)
+        warning.severity = .information
+        #expect(CodeMark(warning, in: lines).squiggle == nil)
+        warning.severity = .error
+        let error = CodeMark(warning, in: lines)
+        #expect(error.squiggle == Theme.Color.statusError.nsColor)
+        #expect(error.isDeprecated)
+        warning.tags = []
+        warning.severity = .warning
+        #expect(CodeMark(warning, in: lines).squiggle == Theme.Color.statusWaiting.nsColor)
     }
 
     @Test("The tooltip lists the messages of every mark on the character, one a line")

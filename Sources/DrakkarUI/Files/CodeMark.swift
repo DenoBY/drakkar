@@ -23,19 +23,23 @@ struct CodeMark: Equatable {
     }
 
     /// The mark of `diagnostic`, placed by the lines of the text the view shows.
+    ///
+    /// Deprecated code is only struck through: a squiggle under every call of an old
+    /// API would read as a problem to fix now. An error keeps its squiggle, deprecated or not.
     init(_ diagnostic: EditorDiagnostic, in lines: LineIndex) {
+        let isDeprecated = diagnostic.tags.contains(.deprecated)
         let squiggle: RGBA? =
             switch diagnostic.severity {
             case .error: Theme.Color.statusError
-            case .warning: Theme.Color.statusWaiting
-            case .information: Theme.Color.statusWorking
-            case .hint: nil
+            case .warning where !isDeprecated: Theme.Color.statusWaiting
+            case .information where !isDeprecated: Theme.Color.statusWorking
+            case .warning, .information, .hint: nil
             }
         self.init(
             range: EditorPane.squiggleRange(from: diagnostic.start, to: diagnostic.end, in: lines),
             squiggle: squiggle?.nsColor,
             isUnnecessary: diagnostic.tags.contains(.unnecessary),
-            isDeprecated: diagnostic.tags.contains(.deprecated),
+            isDeprecated: isDeprecated,
             message: diagnostic.message
         )
     }
