@@ -108,20 +108,25 @@ struct TrySetupToolTests {
     func stillRunning() async throws {
         let fixture = try await fixture()
         fixture.tools.workspaceSettings.setupAnswerLimit = .milliseconds(300)
-        setUp(fixture.project, setup: "sleep 1; echo slow")
+        setUp(fixture.project, setup: "sleep 3; echo slow")
 
         let first = await fixture.trial()
         #expect(!first.isError)
         #expect(first.text.hasPrefix("The trial still runs after 0 s: call try_workspace_setup again"))
         // The trial's marker says what it is; it is still being made while its setup runs.
         #expect(fixture.project.creatingWorkspaces.count == 1)
-        let trial = try #require(try await fixture.disk.listedWorktrees(in: fixture.disk.repo()).last)
-        let gitdir = try await fixture.disk.git("rev-parse", "--absolute-git-dir", in: URL(filePath: trial))
-        let marker = try #require(
-            DrakkarWorktreeMarker.decode(
-                try Data(contentsOf: URL(filePath: gitdir).appending(path: DrakkarWorktreeMarker.fileName))
-            )
-        )
+        // Under load the answer may come before the worktree and its marker are on disk.
+        var data: Data?
+        for _ in 0..<500 where data == nil {
+            let listed = try await fixture.disk.listedWorktrees(in: fixture.disk.repo())
+            if listed.count > 1, let trial = listed.last {
+                let gitdir = try await fixture.disk.git("rev-parse", "--absolute-git-dir", in: URL(filePath: trial))
+                data = try? Data(contentsOf: URL(filePath: gitdir).appending(path: DrakkarWorktreeMarker.fileName))
+            }
+            if data == nil { try await Task.sleep(for: .milliseconds(10)) }
+        }
+        let markerData = try #require(data)
+        let marker = try #require(DrakkarWorktreeMarker.decode(markerData))
         #expect(marker.isSetupTrial && marker.createdBy == .user && marker.paneID == nil)
 
         fixture.tools.workspaceSettings.setupAnswerLimit = .seconds(60)
