@@ -138,7 +138,7 @@ import Testing
         )
     }
 
-    @Test("Kotlin: shebang, KDoc, annotations, properties, constants in italic; locals and calls keep the text's colour")
+    @Test("Kotlin: shebang, KDoc, annotations, properties, constants in italic; locals and calls plain")
     func kotlin() throws {
         let code = """
             #!/usr/bin/env kotlin

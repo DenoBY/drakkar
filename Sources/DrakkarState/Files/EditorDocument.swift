@@ -149,8 +149,9 @@ package final class EditorDocument: Identifiable {
         if moved != semanticTokens { semanticTokens = moved }
     }
 
-    /// Moves the unused members' marks with a change of the text, until the next look; the ones it
-    /// cut into go. The answers go too: the change may have added or removed a use.
+    /// Moves the unused members' marks with a change of the text, until the next look.
+    ///
+    /// The marks the change cut into go. The answers go too: the change may have added or removed a use.
     func moveUnusedMembers(to text: String) {
         usage = [:]
         guard !unusedMembers.isEmpty else { return }

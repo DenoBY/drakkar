@@ -4,7 +4,9 @@ import DrakkarState
 import DrakkarUI
 import Foundation
 
-/// A language server in Files: a Python file opened, the yellow bar asks before the project's servers run; Start starts it, the status
+/// A language server in Files: its colours, marks, messages and definitions over tree-sitter's.
+///
+/// A Python file opened, the yellow bar asks before the project's servers run; Start starts it, the status
 /// bar names it, its colours lie over tree-sitter's, an unused parameter is faded and a deprecated call struck
 /// through, the pointer over either shows the server's messages, Go to definition from the editor's menu moves
 /// the caret to what the server answers, and typing keeps the server's colours and marks where the edit did not
@@ -85,16 +87,32 @@ enum LanguageServerScenario {
         }
 
         """#
-    /// Pieces of the PHP class, the text before each that finds it, and the colour and style it must have.
-    static let phpLooks: [(piece: String, after: String, role: SyntaxRole?, style: SyntaxStyle)] = [
-        ("<?php", "", .keyword, []), ("namespace", "", .keyword, []), (";", "Helpers", .keyword, []),
-        ("Resolves", "", .docComment, .italic), ("@param", "", .docTag, [.bold, .italic, .underline]),
-        ("Shop|string", "@param ", .text, .italic), ("$shopOrType", "string ", .variable, .italic),
-        ("T", "@template ", .docTemplate, .italic), ("#[", "", .metadata, []),
-        ("serviceClass", "function ", .function, []), ("$unused", "", .variable, []), (";", "$unused = 1", .keyword, []),
-        ("is_string", "", .function, []), ("TYPE_SHOPIFY", "", .variable, .italic),
-        ("serviceClass", "self::", .function, .italic), ("shop", "new $class(", .namedArgument, []),
-        ("$this", "", .selfReference, []),
+    /// A piece of the PHP class, the text before it that finds it, and the colour and style it must have.
+    struct PHPLook {
+        let piece: String
+        let after: String
+        let role: SyntaxRole?
+        let style: SyntaxStyle
+
+        init(_ piece: String, _ after: String, _ role: SyntaxRole?, _ style: SyntaxStyle) {
+            self.piece = piece
+            self.after = after
+            self.role = role
+            self.style = style
+        }
+    }
+
+    static let phpLooks: [PHPLook] = [
+        PHPLook("<?php", "", .keyword, []), PHPLook("namespace", "", .keyword, []),
+        PHPLook(";", "Helpers", .keyword, []),
+        PHPLook("Resolves", "", .docComment, .italic), PHPLook("@param", "", .docTag, [.bold, .italic, .underline]),
+        PHPLook("Shop|string", "@param ", .text, .italic), PHPLook("$shopOrType", "string ", .variable, .italic),
+        PHPLook("T", "@template ", .docTemplate, .italic), PHPLook("#[", "", .metadata, []),
+        PHPLook("serviceClass", "function ", .function, []), PHPLook("$unused", "", .variable, []),
+        PHPLook(";", "$unused = 1", .keyword, []),
+        PHPLook("is_string", "", .function, []), PHPLook("TYPE_SHOPIFY", "", .variable, .italic),
+        PHPLook("serviceClass", "self::", .function, .italic), PHPLook("shop", "new $class(", .namedArgument, []),
+        PHPLook("$this", "", .selfReference, []),
     ]
     static let unusedVariable = "Symbol '$unused' is declared but not used."
     static let unusedConstant = "Constant 'LOCK_NOWAIT' is never used in the project"
@@ -295,7 +313,8 @@ enum LanguageServerScenario {
             try ScenarioCheckFailure.requireEqual(active.path, phpFile, "the open file")
             try ScenarioCheckFailure.requireEqual(active.languageStatus, .ready("intelephense"), "the server's state")
             let editor = try s.ui.editorText(in: window)
-            for (piece, after, role, style) in phpLooks {
+            for expected in phpLooks {
+                let (piece, after, role, style) = (expected.piece, expected.after, expected.role, expected.style)
                 let look = try s.ui.syntaxLook(of: piece, after: after, in: editor)
                 try s.check(
                     look.role == role && look.style == style,
@@ -380,7 +399,9 @@ enum LanguageServerScenario {
         try s.check(place.location != NSNotFound, "“\(context + word)” in the editor", got: editor.string)
         let range = NSRange(location: place.location + (context as NSString).length, length: (word as NSString).length)
         let faint = Theme.Color.textFaint.nsColor
-        let fadedOffsets = (range.location..<NSMaxRange(range)).filter { s.ui.renderedColor(at: $0, in: editor) == faint }
+        let fadedOffsets = (range.location..<NSMaxRange(range)).filter {
+            s.ui.renderedColor(at: $0, in: editor) == faint
+        }
         try s.check(
             fadedOffsets.count == (faded ? range.length : 0),
             "“\(word)” at \(range.location) \(faded ? "faded" : "not faded")",
@@ -418,7 +439,8 @@ enum LanguageServerScenario {
     }
 
     /// Moves the mouse over the middle of the first `piece` of the editor's text.
-    private static func hover(over piece: String, in window: NSWindow, s: ScenarioContext) throws(ScenarioCheckFailure) {
+    private static func hover(over piece: String, in window: NSWindow, s: ScenarioContext) throws(ScenarioCheckFailure)
+    {
         let editor = try s.ui.editorText(in: window)
         let frame = try FilesWideLineScenario.frame(of: piece, in: editor)
         try s.user.hover(at: editor.convert(NSPoint(x: frame.midX, y: frame.midY), to: nil), in: window)

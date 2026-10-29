@@ -795,15 +795,18 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
 
     /// Tells the owner what is under the mouse, with ⌘ as `flags` have it, and shows the messages
     /// of the marks there.
-    /// - Parameter windowPoint: The mouse in window coordinates; `nil` reads where it is now.
+    /// - Parameters:
+    ///   - flags: The modifier keys, read for ⌘.
+    ///   - windowPoint: The mouse in window coordinates; `nil` reads where it is now.
     private func reportHover(flags: NSEvent.ModifierFlags, at windowPoint: NSPoint? = nil) {
         let offset = character(underMouseAt: windowPoint)
         updateToolTip(at: offset)
         commands?.codeViewHover(at: offset, isCommandDown: Self.isCommandOnly(flags))
     }
 
-    /// The character under the mouse; `nil` while the mouse is off the text.
+    /// Finds the character under the mouse.
     /// - Parameter windowPoint: The mouse in window coordinates; `nil` reads where it is now.
+    /// - Returns: The character's offset; `nil` while the mouse is off the text.
     private func character(underMouseAt windowPoint: NSPoint? = nil) -> Int? {
         guard isMouseOverText, let window else { return nil }
         return character(under: convert(windowPoint ?? window.mouseLocationOutsideOfEventStream, from: nil))

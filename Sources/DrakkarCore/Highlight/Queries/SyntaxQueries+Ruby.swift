@@ -1,6 +1,8 @@
 extension SyntaxQueries {
-    /// Colours for Ruby: instance, class and global variables, constants in italic,
-    /// escapes as keywords. Without scopes a name in capitals stands for a constant, a class name does not.
+    /// Colours for Ruby.
+    ///
+    /// Instance, class and global variables, constants in italic, escapes as keywords. Without scopes a name
+    /// in capitals stands for a constant, a class name does not.
     static let ruby = #"""
         (self) @self
 

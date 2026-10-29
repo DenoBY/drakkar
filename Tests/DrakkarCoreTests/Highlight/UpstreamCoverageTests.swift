@@ -33,12 +33,15 @@ struct UpstreamCoverageTests {
             }
             let stale = plain.filter { entry in !found.contains { Self.entry(entry, matches: $0) } }
             if !stale.isEmpty {
-                Issue.record("\(name): deliberatelyPlain entries no gap needs:\n\(stale.sorted().joined(separator: "\n"))")
+                Issue.record(
+                    "\(name): deliberatelyPlain entries no gap needs:\n\(stale.sorted().joined(separator: "\n"))"
+                )
             }
         }
     }
 
     /// Languages compared: those of files coloured by a grammar, and the injected ones with an upstream query.
+    ///
     /// PHPDoc has none upstream, and the doc comments' HTML is HTML's grammar with tags only.
     private static let checked: [String] =
         SyntaxLanguage.all.filter { $0.grammar != nil }.map(\.name) + ["markdown_inline", "jsdoc", "javadoc"]
@@ -88,12 +91,14 @@ struct UpstreamCoverageTests {
         "javadoc": ["tree-sitter-javadoc/queries/highlights.scm"],
     ]
 
-    /// What Darcula leaves plain where the upstream query colours it, by language: `kind @capture`, an anonymous
-    /// kind in quotes, `*` for any kind. Each entry says why; a gap that is not here fails the test, and so does
+    /// What Darcula leaves plain where the upstream query colours it, by language.
+    ///
+    /// An entry is `kind @capture`, an anonymous kind in quotes, `*` for any kind. Each entry says why; a gap that is not here fails the test, and so does
     /// an entry no gap needs any more.
     static let deliberatelyPlain: [String: [String]] = [
         "python": operators + [
-            #""{" @punctuation.special"#, #""}" @punctuation.special"#,  // f-string braces go with the plain code in them
+            // f-string braces go with the plain code in them.
+            #""{" @punctuation.special"#, #""}" @punctuation.special"#,
             "interpolation @embedded",  // the code of an f-string is plain code
             "identifier @variable",  // variables and calls are plain outside PHP and JavaScript
         ],
@@ -110,12 +115,12 @@ struct UpstreamCoverageTests {
         ],
         "javascript": operators + brackets + javascript + [
             // A destructured parameter is a local variable.
-            "shorthand_property_identifier_pattern @variable.parameter",
+            "shorthand_property_identifier_pattern @variable.parameter"
         ],
         "typescript": operators + brackets + javascript + [
             // A type's name is plain; a type parameter's use, `name: T`, is not told from a type's
             // without scopes: `#eq?` between two captures always holds in SwiftTreeSitter.
-            "type_identifier @type",
+            "type_identifier @type"
         ],
         "tsx": operators + brackets + javascript + ["type_identifier @type"],  // as in TypeScript
         "go": operators + [
@@ -126,7 +131,8 @@ struct UpstreamCoverageTests {
             "type_identifier @type",  // a type's own name where it is declared; its references are coloured
         ],
         "rust": operators + brackets + [
-            #""." @punctuation.delimiter"#, #"":" @punctuation.delimiter"#, #""::" @punctuation.delimiter"#,  // only ; ,
+            // Only `;` and `,` are coloured.
+            #""." @punctuation.delimiter"#, #"":" @punctuation.delimiter"#, #""::" @punctuation.delimiter"#,
             #""!" @function.macro"#, "identifier @function.macro",  // a macro call is plain, `println!` too
             "field_identifier @property",  // method calls are plain
             "identifier @function",  // calls are plain
@@ -268,44 +274,65 @@ struct UpstreamCoverageTests {
         for token in SyntaxHighlighter.tokens(in: text, language: language) {
             for index in token.range { painted[index] = true }
         }
-        try collectGaps(tree, language: language, grammar: grammar, source: source, painted: painted, into: &gaps)
+        let painting = Painting(source: source, painted: painted)
+        try collectGaps(tree, language: language, grammar: grammar, painting: painting, into: &gaps)
+    }
+
+    /// A fixture's text and which of its characters our highlighter colours.
+    private struct Painting {
+        let source: SourceText
+        let painted: [Bool]
+    }
+
+    /// The node an upstream pattern paints, by the earliest pattern that captures it.
+    private struct Winner {
+        let pattern: Int
+        let node: Node
+        let capture: String
     }
 
     private func collectGaps(
         _ tree: MutableTree,
         language: SyntaxLanguage,
         grammar: Grammar,
-        source: SourceText,
-        painted: [Bool],
+        painting: Painting,
         into gaps: inout [String: Set<String>]
     ) throws {
+        let source = painting.source
         let root = try #require(tree.rootNode)
         #expect(!root.hasError, "\(language.name): the fixture does not parse whole")
         gaps[language.name, default: []].formUnion(
-            try upstreamGaps(root: root, tree: tree, language: language, grammar: grammar, source: source, painted: painted)
+            try upstreamGaps(root: root, tree: tree, language: language, grammar: grammar, painting: painting)
         )
         guard let queries = grammar.queries else { return }
         let window = 0..<source.length
         for injection in SyntaxLayer.injections(queries, root: root, tree: tree, source: source, window: window)
-        where SyntaxLanguage.injectedOnly.contains(injection.language) && Self.upstream[injection.language.name] != nil {
+        where SyntaxLanguage.injectedOnly.contains(injection.language) && Self.upstream[injection.language.name] != nil
+        {
             let parser = Parser()
             guard let inner = injection.language.grammar,
-                let child = SyntaxLayer.parse(source, language: injection.language, ranges: injection.ranges, parser: parser)
+                let child = SyntaxLayer.parse(
+                    source,
+                    language: injection.language,
+                    ranges: injection.ranges,
+                    parser: parser
+                )
             else { continue }
-            try collectGaps(child, language: injection.language, grammar: inner, source: source, painted: painted, into: &gaps)
+            try collectGaps(child, language: injection.language, grammar: inner, painting: painting, into: &gaps)
         }
     }
 
-    /// The nodes the upstream query paints and `painted` leaves wholly plain, as `kind @capture`. Of the
-    /// captures of one node the earliest pattern's counts, the one tree-sitter's highlighter would paint.
+    /// Finds the nodes the upstream query paints and `painting` leaves wholly plain, as `kind @capture`.
+    ///
+    /// Of the captures of one node the earliest pattern's counts, the one tree-sitter's highlighter would paint.
     private func upstreamGaps(
         root: Node,
         tree: MutableTree,
         language: SyntaxLanguage,
         grammar: Grammar,
-        source: SourceText,
-        painted: [Bool]
+        painting: Painting
     ) throws -> Set<String> {
+        let source = painting.source
         guard let files = Self.upstream[language.name] else { return [] }
         var text = ""
         for file in files {
@@ -318,20 +345,22 @@ struct UpstreamCoverageTests {
         }
         let query = try Query(language: grammar.language, data: Data(text.utf8))
         let context = Predicate.Context(textProvider: { range, _ in source.text(in: range) })
-        var winners: [UInt: (pattern: Int, node: Node, capture: String)] = [:]
+        var winners: [UInt: Winner] = [:]
         let cursor = query.execute(node: root, in: tree)
         while let match = cursor.next() {
             guard match.predicates.isEmpty || match.allowed(in: context) else { continue }
             for capture in match.captures {
                 guard let name = capture.name, !name.hasPrefix("_"), !Self.notPaints.contains(name) else { continue }
                 if let winner = winners[capture.node.id], winner.pattern <= match.patternIndex { continue }
-                winners[capture.node.id] = (match.patternIndex, capture.node, name)
+                winners[capture.node.id] = Winner(pattern: match.patternIndex, node: capture.node, capture: name)
             }
         }
         var gaps: Set<String> = []
         for winner in winners.values {
             let range = winner.node.range
-            guard winner.capture != "none", range.length > 0, !painted[range.location..<NSMaxRange(range)].contains(true) else { continue }
+            guard winner.capture != "none", range.length > 0,
+                !painting.painted[range.location..<NSMaxRange(range)].contains(true)
+            else { continue }
             let type = winner.node.nodeType ?? "?"
             let kind = winner.node.isNamed ? type : "\"\(type)\""
             gaps.insert("\(kind) @\(winner.capture)")
