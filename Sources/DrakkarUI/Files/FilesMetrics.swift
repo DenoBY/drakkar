@@ -85,6 +85,8 @@ enum FilesMetrics {
     static let changeBarWidth: CGFloat = 3
     static let gutterDivider: CGFloat = 1
     static let codePadding: CGFloat = DesignTokens.Space.Base.s10
+    /// Columns between tab stops.
+    static let tabColumns = 4
     /// The gutter's whole width, and where the code starts; the comparison's columns use the same.
     static let gutterWidth: CGFloat = numberColumn + changeBarWidth + gutterDivider
     static let codeOrigin: CGFloat = gutterWidth + codePadding

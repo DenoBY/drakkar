@@ -96,6 +96,8 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
     }
     /// Indentation inserted by ⇥ and kept by ↵.
     var indentUnit = "    "
+    /// Width of the longest line with its padding: the view is never narrower.
+    var widestLineWidth: CGFloat = 0
     /// Paints under the text, over the background and the caret line band, in the dirty rectangle given:
     /// the strips of the Merge… editor's result.
     var underlay: ((NSRect) -> Void)?
@@ -184,14 +186,18 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
         if let flagsMonitor { NSEvent.removeMonitor(flagsMonitor) }
     }
 
+    /// Width of one column of the monospaced code font.
+    static var columnWidth: CGFloat {
+        ("0" as NSString).size(withAttributes: [.font: FilesFonts.code]).width
+    }
+
     /// Plain code: font, colour, the 22-point line; `CodeLayoutFragment` centres the glyphs in it.
     static var baseAttributes: [NSAttributedString.Key: Any] {
         let font = FilesFonts.code
         let paragraph = NSMutableParagraphStyle()
         paragraph.minimumLineHeight = FilesMetrics.codeLineHeight
         paragraph.maximumLineHeight = FilesMetrics.codeLineHeight
-        let advance = ("0" as NSString).size(withAttributes: [.font: font]).width
-        paragraph.defaultTabInterval = advance * 4
+        paragraph.defaultTabInterval = columnWidth * CGFloat(FilesMetrics.tabColumns)
         paragraph.tabStops = []
         return [
             .font: font,
@@ -712,6 +718,12 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
         else { return false }
         (definitionLink == nil ? NSCursor.iBeam : NSCursor.pointingHand).set()
         return true
+    }
+
+    // AppKit sizes the view to the clip view and TextKit 2 to the lines it has laid out, which leave out
+    // a long line further down.
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(NSSize(width: max(newSize.width, widestLineWidth), height: newSize.height))
     }
 
     override func scrollWheel(with event: NSEvent) {

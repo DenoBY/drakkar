@@ -26,6 +26,7 @@ enum Scenarios {
         ("flow-sets", FlowSetsScenario.scenario),
         ("second-launch", SecondLaunchScenario.scenario),
         ("files-editor", FilesEditorScenario.scenario),
+        ("files-wide-line", FilesWideLineScenario.scenario),
         ("sessions", SessionsScenario.scenario),
         ("settings", SettingsScenario.scenario),
         ("agent-copies", AgentCopiesScenario.scenario),

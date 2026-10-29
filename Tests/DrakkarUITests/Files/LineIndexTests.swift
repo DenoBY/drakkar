@@ -19,4 +19,12 @@ struct LineIndexTests {
         #expect(index.offset(line: 9, column: 0) == 8)
         #expect(index.position(of: 5) == BufferPosition(line: 1, column: 2))
     }
+
+    @Test("The widest line counts a tab to the next stop and a surrogate pair as one column")
+    func widestColumns() {
+        #expect(index.widestColumns == 3)
+        #expect(LineIndex("a\tb\n").widestColumns == 5)
+        #expect(LineIndex("😀😀\nab").widestColumns == 2)
+        #expect(LineIndex("").widestColumns == 0)
+    }
 }

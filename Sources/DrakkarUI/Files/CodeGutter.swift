@@ -7,6 +7,8 @@ struct LineIndex {
     /// UTF-16 offset where each line starts; the first is 0.
     private(set) var starts: [Int] = [0]
     private(set) var length = 0
+    /// Columns of the longest line: a tab runs to the next stop, a surrogate pair is one column.
+    private(set) var widestColumns = 0
 
     init(_ text: String = "") {
         rebuild(text)
@@ -15,12 +17,26 @@ struct LineIndex {
     mutating func rebuild(_ text: String) {
         var starts = [0]
         var offset = 0
+        var column = 0
+        var widest = 0
         for unit in text.utf16 {
             offset += 1
-            if unit == 0x0A { starts.append(offset) }
+            switch unit {
+            case 0x0A:
+                starts.append(offset)
+                widest = max(widest, column)
+                column = 0
+            case 0x09:
+                column += FilesMetrics.tabColumns - column % FilesMetrics.tabColumns
+            case 0xDC00...0xDFFF:
+                break
+            default:
+                column += 1
+            }
         }
         self.starts = starts
         length = offset
+        widestColumns = max(widest, column)
     }
 
     var lineCount: Int { starts.count }
