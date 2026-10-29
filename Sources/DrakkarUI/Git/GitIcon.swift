@@ -4,6 +4,7 @@ import DrakkarCore
 /// Icons of the Git screens that the shared ``Icon`` set does not have, as SVG paths on a 24-point grid.
 enum GitIcon: CaseIterable {
     case chevronLeft, chevronRight, user, clock, calendar, list, check, folder, file, branch, star, tag, commit, copy
+    case currentBranch, currentBranchFavourite
 
     /// SVG path data on the 24×24 grid.
     var pathData: String {
@@ -22,6 +23,8 @@ enum GitIcon: CaseIterable {
         case .tag: "M20 12l-8 8-9-9V3h8zM7.5 7.5h.01"
         case .commit: Icon.commit.pathData
         case .copy: "M9 9h11v11H9zM5 15V6a2 2 0 0 1 2-2h9"
+        case .currentBranch: Icon.currentBranch.pathData
+        case .currentBranchFavourite: Icon.currentBranchFavourite.pathData
         }
     }
 

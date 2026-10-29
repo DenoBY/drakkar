@@ -1414,16 +1414,25 @@ private final class TreeRowView: ClickableSurface {
         fatalError("init(coder:) is not supported")
     }
 
+    /// The icon of a branch as the branch menu marks it: the tag of the current branch, a filled star
+    /// of a favourite, both together, else the branch in the remote purple.
     private func showStar() {
         guard let icon, let branch = row.branch else { return }
-        if row.isFavourite {
+        icon.fill = nil
+        icon.color = Theme.Color.accentText
+        switch (row.isFavourite, branch.isCurrent) {
+        case (true, true):
+            // Solid, as the shared icon set draws it.
+            icon.icon = .currentBranchFavourite
+            icon.fill = Theme.Color.accentText
+        case (true, false):
             icon.icon = .star
-            icon.color = Theme.Color.accentText
-            icon.fill = branch.isCurrent ? Theme.Color.accentText : nil
-        } else {
+            icon.fill = Theme.Color.accentText
+        case (false, true):
+            icon.icon = .currentBranch
+        case (false, false):
             icon.icon = row.icon ?? .branch
-            icon.color = Theme.Color.textMuted
-            icon.fill = nil
+            icon.color = Theme.Color.statusRemote
         }
     }
 
