@@ -1,5 +1,5 @@
-/// How Drakkar wants a project's workspaces set up: the request of Ask claude to set up, and the rules
-/// the `workspace_setup_guide` tool gives an agent before it saves settings.
+/// How Drakkar wants a project's workspaces set up: the requests of Ask claude to set up and Ask claude to
+/// fix, and the rules the `workspace_setup_guide` tool gives an agent before it saves settings.
 package enum WorkspaceSetupGuide {
     /// Returns the rules `workspace_setup_guide` gives: ``rules``, and in a folder of several repositories
     /// ``folderRules`` after them.
@@ -43,6 +43,40 @@ package enum WorkspaceSetupGuide {
             saving: "Save each project's with Drakkar's \(WorkspaceSettingsMCPTools.saveWorkspaceSettings) tool "
                 + "with its name in \"project\""
         ) + "\n" + rules + "\n\n" + folderRules
+    }
+
+    /// Returns the request of Ask claude to fix: the first paragraph, before each failed project's output and
+    /// current settings.
+    ///
+    /// - Parameters:
+    ///   - workspace: The workspace's name as the tools give it.
+    ///   - projects: The projects whose setup failed there, each with its exit status if it exited.
+    ///   - folderOfSeveral: True for a workspace of a folder of several repositories, whose projects the
+    ///     tools take by name.
+    /// - Returns: The request.
+    package static func fixRequest(
+        workspace: String,
+        projects: [(name: String, code: Int32?)],
+        folderOfSeveral: Bool
+    ) -> String {
+        let names = WorkspaceTaskArguments.list(projects.map(\.name))
+        let code = projects.count == 1 ? projects[0].code.map { " (code \($0))" } ?? "" : ""
+        let one = projects.count == 1
+        let save = WorkspaceSettingsMCPTools.saveWorkspaceSettings
+        let run = WorkspaceSettingsMCPTools.runWorkspaceSetup
+        let saving =
+            folderOfSeveral
+            ? "Change \(one ? "its" : "each one's") settings with Drakkar's \(save) tool with "
+                + (one ? "\"project\": \"\(projects[0].name)\"" : "its name in \"project\"")
+            : "Change its settings with Drakkar's \(save) tool"
+        return "Setup of \(names) failed in \(workspace)\(code). Fix \(one ? "it: its" : "them: their") output and "
+            + "settings are below.\n"
+            + "\(saving), not by writing a file; read \(WorkspaceSettingsMCPTools.workspaceSetupGuide) first. Drakkar "
+            + "runs changed commands only after the user allows them: tell the user, wait for the Allow, then run the "
+            + "setup again with \(run) with \"workspace\": \"\(workspace)\""
+            + (folderOfSeveral ? " (\"project\" runs one project's)" : "")
+            + ", and repeat until it passes. Once it passes, Drakkar starts \(workspace)'s agent if it waits for the "
+            + "setup; leave its task to it."
     }
 
     /// What to set up and with which tool: the first paragraph of a request.

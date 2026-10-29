@@ -129,6 +129,35 @@ struct SetupStopTests {
         #expect(project.tabs(for: workspace).count == 1)
     }
 
+    @Test("Ask claude to fix is for a failed setup only: it hands over the workspace, the code, the output and settings")
+    func fixOnlyFailed() async throws {
+        let harness = Harness()
+        let project = await harness.open()
+        project.updatePreferences { $0.setupCommand = "npm run dev" }
+        harness.worktrees.setupRunsUntilStopped.withLock { $0 = ("npm run dev", "ready on :3000\n") }
+        let creation = Task { await project.newWorkspace(agent: .claude) }
+        #expect(await eventually { project.creatingWorkspaces.first?.setupCommand != nil })
+        project.stopSetup(ofCreating: try #require(project.creatingWorkspaces.first?.id))
+        await creation.value
+        let workspace = try #require(project.workspaces.first)
+        #expect(project.setupFix(at: workspace.path) == nil)
+
+        harness.worktrees.setupRunsUntilStopped.withLock { $0 = nil }
+        harness.worktrees.setupResult.withLock {
+            $0 = .finished(ProcessResult(status: 127, stdout: Data(), stderr: Data("npm: not found\n".utf8)))
+        }
+        await project.runFailedSetupAgain(in: workspace.path)
+        let fix = try #require(project.setupFix(at: workspace.path))
+        #expect(fix.workspace == project.toolName(of: workspace))
+        #expect(!fix.folderOfSeveral)
+        #expect(fix.projects.map(\.name) == [project.project.name])
+        #expect(fix.projects.first?.code == 127)
+        #expect(fix.projects.first?.output == "npm: not found")
+        #expect(fix.projects.first?.settings?.setup == "npm run dev")
+        // The agent still waits in the shell: the fix runs in a tab of its own.
+        #expect(project.tab(for: workspace)?.orderedPanes.map(\.kind) == [.shell])
+    }
+
     @Test("Stop setup with none running does nothing")
     func nothingRunning() async throws {
         let harness = Harness()

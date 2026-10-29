@@ -218,6 +218,9 @@ struct GroupAgentToolsTests {
         try setUp(["api"], fixture, command: "echo broken >&2; exit 3")
         let (model, group) = try await group(fixture, "form", projects: ["api", "web"])
         let tools = DrakkarTools(app: fixture.disk.app)
+        // Its agent waits behind the Setup failed strip.
+        #expect(fixture.root.agentStage(of: model) == .setupFailed)
+        #expect(fixture.root.tab(for: model)?.orderedPanes.map(\.kind) == [.shell])
 
         let result = await tools.call(
             tool: WorkspaceSettingsMCPTools.runWorkspaceSetup,
@@ -242,6 +245,9 @@ struct GroupAgentToolsTests {
         )
         #expect(!again.isError, "\(again.text)")
         #expect(fixture.root.groupSetup(at: model.path) == nil)
+        // The run that passed from the main checkout, as Ask claude to fix makes it, starts the waiting agent.
+        #expect(fixture.root.setupStatus(at: model.path) == nil)
+        #expect(fixture.root.tab(for: model)?.orderedPanes.map(\.kind) == [.claude])
     }
 
     @Test("add_workspace_project tells how the added project's setup went and whose setup ran before it")

@@ -307,4 +307,54 @@ struct SetupAssistantPromptTests {
         #expect(tab.workspacePath == root.main.path)
         #expect(backend.tabs.isEmpty)
     }
+
+    @Test("Ask claude to fix names the project, workspace and code, then its output and settings")
+    func fixOneProject() {
+        let fix = SetupFix(
+            workspace: "auth",
+            folderOfSeveral: false,
+            projects: [
+                SetupFix.Project(
+                    name: "shop",
+                    code: 1,
+                    output: "SQLSTATE[HY000] [1049] Unknown database 'app_auth'",
+                    settings: Self.settings(setup: "php artisan migrate", copy: [".env"])
+                )
+            ]
+        )
+        let prompt = SetupAssistant.prompt(fixing: fix)
+        #expect(prompt.hasPrefix("Setup of shop failed in auth (code 1). Fix it: its output and settings are below.\n"))
+        #expect(prompt.contains("Change its settings with Drakkar's save_workspace_settings tool, not by writing a file"))
+        #expect(prompt.contains("read workspace_setup_guide first"))
+        #expect(prompt.contains("wait for the Allow, then run the setup again with run_workspace_setup with \"workspace\": \"auth\","))
+        #expect(!prompt.contains("\"project\""))
+        #expect(prompt.contains("Output of shop's setup:\nSQLSTATE[HY000] [1049] Unknown database 'app_auth'"))
+        #expect(
+            prompt.hasSuffix(
+                #"Current settings of shop: {"copy":[".env"],"full_setup":null,"setup":"php artisan migrate","teardown":null}"#
+            )
+        )
+    }
+
+    @Test("Ask claude to fix in a workspace of several saves each failed project by name and lists each one's output")
+    func fixFolderProjects() {
+        let one = SetupFix(
+            workspace: "auth",
+            folderOfSeveral: true,
+            projects: [SetupFix.Project(name: "xyz-backend", code: 1, output: "boom", settings: nil)]
+        )
+        let prompt = SetupAssistant.prompt(fixing: one)
+        #expect(prompt.hasPrefix("Setup of xyz-backend failed in auth (code 1). Fix it:"))
+        #expect(prompt.contains("save_workspace_settings tool with \"project\": \"xyz-backend\", not by writing a file"))
+        #expect(prompt.contains("run_workspace_setup with \"workspace\": \"auth\" (\"project\" runs one project's)"))
+        #expect(prompt.hasSuffix("Current settings of xyz-backend: not read yet"))
+
+        var two = one
+        two.projects.append(SetupFix.Project(name: "admin", code: 2, output: "", settings: nil))
+        let both = SetupAssistant.prompt(fixing: two)
+        #expect(both.hasPrefix("Setup of xyz-backend and admin failed in auth. Fix them: their output and settings are below.\n"))
+        #expect(both.contains("Change each one's settings with Drakkar's save_workspace_settings tool with its name in \"project\""))
+        #expect(both.contains("Output of xyz-backend's setup:\nboom"))
+        #expect(both.contains("Output of admin's setup:\n(it printed nothing)"))
+    }
 }

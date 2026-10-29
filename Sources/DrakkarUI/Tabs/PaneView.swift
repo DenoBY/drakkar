@@ -251,7 +251,13 @@ package final class PaneView: Surface {
             },
             editSettings: { [weak self] in
                 guard let self, let project = self.project else { return }
-                self.hooks.openWorkspaceSettings?(project)
+                // In a workspace of several repositories, the first project whose setup failed.
+                var failed: String?
+                if let path = path(), case .failed(let failure) = project.setupStatus(at: path) {
+                    failed = failure.projects.first
+                }
+                let shown = failed.flatMap { name in project.members.first { $0.project.name == name } }
+                self.hooks.openWorkspaceSettings?(shown ?? project)
             },
             showOutput: { [weak self] failure, command in
                 guard let self, let window = self.window, let project = self.project, let path = path() else { return }
@@ -265,6 +271,10 @@ package final class PaneView: Surface {
             askClaude: { [weak self] in
                 guard let project = self?.project else { return }
                 SetupAssistant.ask(in: project)
+            },
+            askToFix: { [weak self] in
+                guard let project = self?.project, let path = path() else { return }
+                SetupAssistant.askToFix(in: project, workspace: path)
             },
             dontShowAgain: { [weak self] in self?.project?.dismissSharedDatabaseWarning() }
         )

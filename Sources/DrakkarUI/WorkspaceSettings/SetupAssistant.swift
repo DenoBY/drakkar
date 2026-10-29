@@ -3,7 +3,8 @@ import DrakkarCore
 import DrakkarState
 import Foundation
 
-/// Ask claude to set up: a new claude tab in the main checkout that starts with the request sent.
+/// Ask claude to set up and Ask claude to fix: a new claude tab in the main checkout that starts with the
+/// request sent.
 @MainActor
 enum SetupAssistant {
     /// The request claude starts with, ending with the settings the project has now.
@@ -60,6 +61,22 @@ enum SetupAssistant {
             + "\n\nProjects of \(folder) by place, with their current settings:\n" + lines.joined(separator: "\n")
     }
 
+    /// The request of Ask claude to fix: what failed and where, then each failed project's output and the
+    /// settings it has now.
+    static func prompt(fixing fix: SetupFix) -> String {
+        let request = WorkspaceSetupGuide.fixRequest(
+            workspace: fix.workspace,
+            projects: fix.projects.map { ($0.name, $0.code) },
+            folderOfSeveral: fix.folderOfSeveral
+        )
+        let parts = fix.projects.map { project in
+            let output = project.output.isEmpty ? "(it printed nothing)" : project.output
+            let settings = project.settings.map(settingsJSON) ?? "not read yet"
+            return "Output of \(project.name)'s setup:\n\(output)\n\nCurrent settings of \(project.name): \(settings)"
+        }
+        return ([request] + parts).joined(separator: "\n\n")
+    }
+
     /// The folder's projects in its order, the root first when it is one: a project's ten ports follow the
     /// others' by this place.
     private static func places(in root: ProjectStore) -> [String] {
@@ -91,5 +108,13 @@ enum SetupAssistant {
     static func ask(in project: ProjectStore) {
         let window = project.owner ?? project
         window.startSetupAssistant(prompt: prompt(for: project))
+    }
+
+    /// Ask claude to fix on the Setup failed strip of the workspace at `path`: a new tab in the main checkout
+    /// of `project`, the folder's for a workspace of several repositories, so the workspace's own pane stays
+    /// its agent's.
+    static func askToFix(in project: ProjectStore, workspace path: URL) {
+        guard let fix = project.setupFix(at: path) else { return }
+        project.startSetupAssistant(prompt: prompt(fixing: fix))
     }
 }

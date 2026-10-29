@@ -374,7 +374,8 @@ extension ProjectStore {
         switch setupStatus(at: workspace.path) {
         case .failed: return .setupFailed
         case .stopped: return .setupStopped
-        default: return .agentStarted
+        // In a workspace of several repositories the setups' coordinator knows of a failed project.
+        default: return groupSetup(at: workspace.path)?.phase == .failed ? .setupFailed : .agentStarted
         }
     }
 

@@ -51,6 +51,9 @@ package struct SetupFailure: Sendable, Hashable {
     package var shellPaneID: UUID?
     /// True while Run again runs the setup, or the full setup.
     package var isRunning = false
+    /// The projects of a workspace of several repositories whose setup failed or was stopped, in the folder's
+    /// order; empty in a workspace of one.
+    package var projects: [String] = []
 }
 
 extension ProjectStore {
@@ -235,13 +238,16 @@ extension ProjectStore {
         }
     }
 
-    private func failSetup(
+    /// Shows the Setup failed strip, or Setup stopped with `stopped`, at `path`: under the running agent with
+    /// `agentRuns`, else under a shell that waits in the agent's place.
+    func failSetup(
         code: Int32?,
         output: String,
         in path: URL,
         agent: AgentKind,
         agentRuns: Bool,
-        stopped: Bool = false
+        stopped: Bool = false,
+        projects: [String] = []
     ) {
         var shellPaneID = currentFailure(at: path)?.shellPaneID
         if !agentRuns, shellPane(shellPaneID) == nil {
@@ -257,13 +263,14 @@ extension ProjectStore {
             output: output,
             agent: agent,
             agentRuns: agentRuns,
-            shellPaneID: shellPaneID
+            shellPaneID: shellPaneID,
+            projects: projects
         )
         setSetupStatus(stopped ? .stopped(failure) : .failed(failure), at: path)
     }
 
     /// The setup a Setup failed or Setup stopped strip shows.
-    private func currentFailure(at path: URL) -> SetupFailure? {
+    func currentFailure(at path: URL) -> SetupFailure? {
         switch setupStatus(at: path) {
         case .failed(let failure), .stopped(let failure): failure
         default: nil
@@ -271,7 +278,7 @@ extension ProjectStore {
     }
 
     /// Shows `failure` running again on the strip the workspace has, Setup failed or Setup stopped.
-    private func markRunningAgain(_ failure: SetupFailure, at path: URL) {
+    func markRunningAgain(_ failure: SetupFailure, at path: URL) {
         var failure = failure
         failure.isRunning = true
         if case .stopped = setupStatus(at: path) {
@@ -288,7 +295,7 @@ extension ProjectStore {
     }
 
     /// Starts the agent in the shell pane that waited for it, or in a new tab.
-    private func startAgent(at path: URL, agent: AgentKind, replacing shellPaneID: UUID?) {
+    func startAgent(at path: URL, agent: AgentKind, replacing shellPaneID: UUID?) {
         if agent == .claude, let pane = shellPane(shellPaneID), let tab = tab(of: pane) {
             let task = agentTasks.removeValue(forKey: PathKey.normalized(path))
             // A task kept for an earlier workspace at this path is not this one's.
@@ -520,7 +527,8 @@ extension ProjectStore {
 
     /// Run again on the Setup failed and Setup stopped strips: the same commands, then the agent when
     /// they pass; on the Full setup failed and Full setup stopped strips, the full setup
-    /// (``runFullSetup(in:)``).
+    /// (``runFullSetup(in:)``). In a workspace of several repositories, the setups of the projects the strip
+    /// names, through ``runGroupSetup(at:projects:waiter:)``.
     package func runFailedSetupAgain(in path: URL) async {
         switch setupStatus(at: path) {
         case .fullSetupFailed, .fullSetupStopped:
@@ -528,6 +536,14 @@ extension ProjectStore {
             return
         default:
             break
+        }
+        if let model = workspace(at: path), let group = workspaceGroup(of: model) {
+            guard let failure = currentFailure(at: path), !failure.isRunning else { return }
+            let targets = await groupSetupTargets(of: group, only: Set(failure.projects))
+            // Re-check after await: a second press, or the agent, may have started them meanwhile.
+            guard currentFailure(at: path)?.isRunning == false, !targets.isEmpty else { return }
+            _ = await runGroupSetup(at: path, projects: targets)?.value
+            return
         }
         guard let failure = currentFailure(at: path), !runsCommand(at: path), markSetupRunning(at: path) else {
             return
@@ -577,9 +593,14 @@ extension ProjectStore {
 
     /// Start claude anyway on the Setup failed and Setup stopped strips: the agent starts in the folder
     /// as it is.
+    ///
+    /// In a workspace of several repositories its failed projects are dropped too; the agent's instructions
+    /// name them from the run log.
     package func startAgentDespiteSetup(in path: URL) {
         guard let failure = currentFailure(at: path), !failure.isRunning else { return }
         setSetupStatus(nil, at: path)
+        let key = PathKey.normalized(path)
+        if groupSetups[key]?.phase == .failed { groupSetups[key] = nil }
         guard !failure.agentRuns else { return }
         startAgent(at: path, agent: failure.agent, replacing: failure.shellPaneID)
     }

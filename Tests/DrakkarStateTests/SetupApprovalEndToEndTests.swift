@@ -448,7 +448,6 @@ struct SetupApprovalEndToEndTests {
         return project
     }
 
-    /// Writes `.drakkar/workspace.json` with the commands and the scripts next to it in the main checkout.
     // MARK: - A folder of several repositories
 
     /// `ivroshe` without git holding `api`, `web` and `docs`: api and web set up from their own
@@ -559,6 +558,7 @@ struct SetupApprovalEndToEndTests {
         #expect(root.tabs(for: second).count == 1)
     }
 
+    /// Writes `.drakkar/workspace.json` with the commands and the scripts next to it in the main checkout.
     private func configure(
         _ disk: DiskWorkspaces,
         setup: String,

@@ -28,8 +28,6 @@ package struct GroupSetupApproval: Sendable, Hashable {
     package var agent: AgentKind
     /// The projects asked about, in the folder's order.
     package var projects: [GroupSetupQuestionProject]
-    /// What went wrong while the workspace was made, for the notice once its setups ended.
-    var problems: [String] = []
 }
 
 extension ProjectStore {
@@ -40,26 +38,21 @@ extension ProjectStore {
     /// for those whose commands the user did not type and neither approved nor skipped, then starts its
     /// agent.
     ///
-    /// The projects run one after another in the folder's order through ``runGroupSetup(at:projects:)``;
-    /// while the question waits, the workspace's ``groupSetup(at:)`` waits for approval. A project whose
-    /// commands the user skipped runs nothing. A trial asks nothing: it runs only what the user allowed.
+    /// The projects run one after another in the folder's order through
+    /// ``runGroupSetup(at:projects:waiter:)``; while the question waits, the workspace's ``groupSetup(at:)``
+    /// waits for approval. A project whose commands the user skipped runs nothing. A failed setup holds the
+    /// agent behind the Setup failed strip. A trial asks nothing: it runs only what the user allowed.
     ///
     /// - Parameters:
-    ///   - model: The workspace's row.
-    ///   - group: Its record.
+    ///   - model: The workspace's row; one without a record of its projects sets up nothing.
     ///   - request: What the workspace was made for: its agent and whether it is a trial.
-    ///   - problems: What went wrong while it was made, for the notice once its setups ended.
-    func setUpNewGroup(
-        _ model: WorkspaceModel,
-        group: WorkspaceGroup,
-        request: NewWorkspaceRequest,
-        problems: [String]
-    ) async {
+    func setUpNewGroup(_ model: WorkspaceModel, request: NewWorkspaceRequest) async {
+        guard let group = workspaceGroup(of: model) else { return }
         let projects = groupSetupProjects(of: group)
         let asked = request.setupTrial ? [] : projects.compactMap { question(for: $0.project, of: $0.store) }
         guard asked.isEmpty else {
             groupSetupApprovals.append(
-                GroupSetupApproval(workspace: model.path, agent: request.agent, projects: asked, problems: problems)
+                GroupSetupApproval(workspace: model.path, agent: request.agent, projects: asked)
             )
             groupSetups[PathKey.normalized(model.path)] = GroupSetupState(
                 phase: .waitingForApproval,
@@ -68,12 +61,7 @@ extension ProjectStore {
             )
             return
         }
-        await runNewGroupSetup(
-            at: model.path,
-            agent: request.agent,
-            startsAgent: !request.setupTrial,
-            problems: problems
-        )
+        await runNewGroupSetup(at: model.path, agent: request.agent, startsAgent: !request.setupTrial)
     }
 
     /// Answers the first "Run this setup?" of a workspace of several repositories with Run: approves the
@@ -139,12 +127,7 @@ extension ProjectStore {
         await withTaskGroup(of: Void.self) { tasks in
             for question in [answered] + settled {
                 tasks.addTask { [self] in
-                    await runNewGroupSetup(
-                        at: question.workspace,
-                        agent: question.agent,
-                        startsAgent: true,
-                        problems: question.problems
-                    )
+                    await runNewGroupSetup(at: question.workspace, agent: question.agent, startsAgent: true)
                 }
             }
         }
@@ -176,58 +159,32 @@ extension ProjectStore {
     }
 
     /// Runs the setup of each project of the workspace at `folder` that may run without asking, then starts
-    /// its agent and shows what went wrong.
+    /// its agent with `startsAgent`.
     ///
-    /// A failed setup does not hold the agent: the notice names it.
-    private func runNewGroupSetup(at folder: URL, agent: AgentKind, startsAgent: Bool, problems: [String]) async {
+    /// A failed setup holds the agent: the Setup failed strip names the projects
+    /// (``runGroupSetup(at:projects:waiter:)``).
+    private func runNewGroupSetup(at folder: URL, agent: AgentKind, startsAgent: Bool) async {
         let key = PathKey.normalized(folder)
         guard let model = workspace(at: folder), let group = workspaceGroup(of: model) else {
             groupSetups[key] = nil
             return
         }
-        var targets: [GroupSetupTarget] = []
-        for (project, store) in groupSetupProjects(of: group) {
-            let settings = store.workspaceSettings()
-            guard settings.setup != nil, settings.runsWithoutAsking, let member = group.member(of: project.path)
-            else { continue }
-            // Its store learns of the new worktree from git: a setup runs only in a listed workspace.
-            if store.workspace(at: member.worktree) == nil { await store.refreshGit() }
-            targets.append(GroupSetupTarget(name: project.name, store: store, worktree: member.worktree))
-        }
+        // While the projects' stores read the new worktrees the row reads as setting up, so its creator does
+        // not take it, without an agent yet, for one whose agent stopped.
+        runningSetups[key] = ""
+        let targets = await groupSetupTargets(of: group)
+        if workspaces.contains(where: { $0 === model }) { runningSetups[key] = nil }
         // Re-check after await: the workspace may have gone meanwhile.
         guard workspaces.contains(where: { $0 === model }), !removingWorktrees.contains(key) else { return }
-        var runs: [GroupSetupRun] = []
-        if targets.isEmpty {
-            groupSetups[key] = nil
-        } else if let started = runGroupSetup(at: folder, projects: targets) {
-            runs = await started.value
-            // Re-check after await: the workspace may have been deleted while its setups ran.
-            guard workspaces.contains(where: { $0 === model }) else { return }
+        let waiter: GroupSetupWaiter = startsAgent ? .agent(agent, runs: false) : .nobody
+        if !targets.isEmpty, let started = runGroupSetup(at: folder, projects: targets, waiter: waiter) {
+            _ = await started.value
+            return
         }
-        let failed = runs.compactMap { entry in
-            entry.run.flatMap(Self.setupProblem(of:)).map { "\(entry.project): \($0)" }
-        }
-        if !failed.isEmpty {
-            notice = .failure(
-                title: "\(model.name) created with problems",
-                detail: (problems + failed).joined(separator: " · ")
-            )
-        }
+        groupSetups[key] = nil
         guard startsAgent else { return }
-        // The folder runs no setup of its own: the root's is its window's, the projects' ran in their folders.
+        // The folder runs no setup of its own: the root's is its window's, the projects' run in their folders.
         finishSetup(nil, run: nil, in: folder, agent: agent, agentRuns: false)
-    }
-
-    /// What went wrong with a project's setup run after its workspace was made, `nil` when it passed.
-    static func setupProblem(of run: WorkspaceCommandRun) -> String? {
-        switch run.result {
-        case .succeeded: nil
-        case .failed(let status): "its setup exited with code \(status)"
-        case .couldNotStart(let reason): "its setup did not start: \(reason)"
-        case .cancelled: "its setup was stopped"
-        case .keptChanges(let path): "its setup did not run: \(path) was changed there"
-        case .notApproved: "its setup waits for Allow, so it did not run"
-        }
     }
 
     /// True when a new workspace of several repositories with the projects of `request` would ask "Run this

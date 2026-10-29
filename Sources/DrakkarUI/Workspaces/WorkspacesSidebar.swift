@@ -442,8 +442,11 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             content.noteColor = Theme.Color.statusWaiting
         }
         switch project.setupStatus(at: workspace.path) {
-        case .failed:
-            content.note = "setup failed"
+        // Running again it reads "setting up · …".
+        case .failed(let failure) where !failure.isRunning:
+            // A workspace of several repositories names the projects that failed: `setup failed · api`.
+            let projects = failure.projects.joined(separator: ", ")
+            content.note = projects.isEmpty ? "setup failed" : "setup failed · \(projects)"
             content.noteColor = Theme.Color.statusError
         // The user's own stop, not an error; running again it reads "setting up · …".
         case .stopped(let stop) where !stop.isRunning:

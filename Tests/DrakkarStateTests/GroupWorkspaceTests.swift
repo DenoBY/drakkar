@@ -263,26 +263,103 @@ struct GroupWorkspaceTests {
         #expect(try env("api") == "api\ndocs\nweb|\(block.base)|\(block.base)|10")
     }
 
-    @Test("A project's failed setup does not stop the next one; the notice names it and the agent starts all the same")
-    func failedSetupStillStartsAgent() async throws {
+    @Test(
+        "A project's failed setup does not stop the next one; the agent waits behind Setup failed naming it, no notice"
+    )
+    func failedSetupHoldsAgent() async throws {
         let (disk, root) = try await plainRoot()
         let api = try #require(root.members.first { $0.project.name == "api" })
         let web = try #require(root.members.first { $0.project.name == "web" })
-        api.updatePreferences { $0.setupCommand = "exit 3" }
+        api.updatePreferences { $0.setupCommand = "echo no database >&2; exit 3" }
         web.updatePreferences { $0.setupCommand = "echo ran > ran.txt" }
-        await root.newWorkspace(request(disk, ["api", "web"], in: "ivroshe"))
+        var asked = request(disk, ["api", "web"], in: "ivroshe")
+        asked.agent = .claude
+        await root.newWorkspace(asked)
         let model = try groupModel(in: root)
         let group = try #require(disk.app.workspaceGroups.first)
         let worktree = try #require(group.member(of: disk.repo("ivroshe/web"))).worktree
         #expect(disk.exists(worktree.appending(path: "ran.txt")))
+        #expect(root.groupSetup(at: model.path)?.phase == .failed)
         #expect(root.groupSetup(at: model.path)?.failures.map(\.project) == ["api"])
-        guard case .failure(let title, let detail) = root.notice else {
-            Issue.record("expected the notice of a workspace created with problems")
+        guard case .failed(let failure) = root.setupStatus(at: model.path) else {
+            Issue.record("expected Setup failed, got \(String(describing: root.setupStatus(at: model.path)))")
             return
         }
-        #expect(title == "\(model.name) created with problems")
-        #expect(detail == "api: its setup exited with code 3")
-        #expect(root.tabs(for: model).count == 1)
+        #expect(failure.projects == ["api"])
+        #expect(failure.code == 3)
+        #expect(!failure.agentRuns)
+        #expect(failure.output == "no database")
+        #expect(root.notice == nil)
+        #expect(root.agentStage(of: model) == .setupFailed)
+        let tab = try #require(root.tab(for: model))
+        #expect(tab.orderedPanes.map(\.kind) == [.shell])
+        #expect(root.setupStrip(in: tab)?.pane.id == failure.shellPaneID)
+
+        // Run again runs only the project that failed; once it passes the strip goes and the agent starts.
+        api.updatePreferences { $0.setupCommand = "echo fixed > fixed.txt" }
+        try FileManager.default.removeItem(at: worktree.appending(path: "ran.txt"))
+        await root.runFailedSetupAgain(in: model.path)
+        let apiWorktree = try #require(group.member(of: disk.repo("ivroshe/api"))).worktree
+        #expect(disk.exists(apiWorktree.appending(path: "fixed.txt")))
+        #expect(!disk.exists(worktree.appending(path: "ran.txt")))
+        #expect(root.setupStatus(at: model.path) == nil)
+        #expect(root.groupSetup(at: model.path) == nil)
+        #expect(tab.orderedPanes.map(\.kind) == [.claude])
+    }
+
+    @Test("Several failed projects: the strip names them all, a code only when they share it; a pass of one leaves the other")
+    func severalFailedProjects() async throws {
+        let (disk, root) = try await plainRoot()
+        let api = try #require(root.members.first { $0.project.name == "api" })
+        let web = try #require(root.members.first { $0.project.name == "web" })
+        api.updatePreferences { $0.setupCommand = "echo api broke; exit 3" }
+        web.updatePreferences { $0.setupCommand = "echo web broke; exit 4" }
+        await root.newWorkspace(request(disk, ["api", "web"], in: "ivroshe"))
+        let model = try groupModel(in: root)
+        guard case .failed(let failure) = root.setupStatus(at: model.path) else {
+            Issue.record("expected Setup failed")
+            return
+        }
+        #expect(failure.projects == ["api", "web"])
+        #expect(failure.code == nil)
+        #expect(failure.output == "api:\napi broke\n\nweb:\nweb broke")
+
+        // api alone runs and passes: web still fails, and the strip names it alone.
+        api.updatePreferences { $0.setupCommand = "true" }
+        let group = try #require(root.workspaceGroup(of: model))
+        let targets = await root.groupSetupTargets(of: group, only: ["api"])
+        _ = await root.runGroupSetup(at: model.path, projects: targets)?.value
+        #expect(root.groupSetup(at: model.path)?.failures.map(\.project) == ["web"])
+        guard case .failed(let left) = root.setupStatus(at: model.path) else {
+            Issue.record("expected Setup failed for web")
+            return
+        }
+        #expect(left.projects == ["web"])
+        #expect(left.code == 4)
+        #expect(!left.agentRuns)
+        #expect(root.tab(for: model)?.orderedPanes.map(\.kind) == [.shell])
+    }
+
+    @Test("Start claude anyway starts the agent and drops the failed projects; its instructions name them")
+    func startAnyway() async throws {
+        let (disk, root) = try await plainRoot()
+        let api = try #require(root.members.first { $0.project.name == "api" })
+        let web = try #require(root.members.first { $0.project.name == "web" })
+        api.updatePreferences { $0.setupCommand = "exit 1" }
+        web.updatePreferences { $0.setupCommand = "true" }
+        var asked = request(disk, ["api", "web"], in: "ivroshe")
+        asked.agent = .claude
+        await root.newWorkspace(asked)
+        let model = try groupModel(in: root)
+        root.startAgentDespiteSetup(in: model.path)
+        #expect(root.setupStatus(at: model.path) == nil)
+        #expect(root.groupSetup(at: model.path) == nil)
+        #expect(root.agentStage(of: model) == .agentStarted)
+        #expect(root.tab(for: model)?.orderedPanes.map(\.kind) == [.claude])
+        #expect(
+            AgentWorkspaceBroker.failedSetupLines(of: model, in: root)
+                == ["Setup of api failed — it can't be run in this workspace."]
+        )
     }
 
     @Test(

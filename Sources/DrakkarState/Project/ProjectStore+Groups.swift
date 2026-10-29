@@ -229,7 +229,7 @@ extension ProjectStore {
     ///
     /// Once the worktrees are there, the projects' setups run one after another, then the agent starts; when
     /// a project's commands need the user's answer first, one "Run this setup?" for all of them waits in
-    /// ``groupSetupApprovals`` and this returns (``setUpNewGroup(_:group:request:problems:)``).
+    /// ``groupSetupApprovals`` and this returns (``setUpNewGroup(_:request:)``).
     ///
     /// A root that is a repository is always in it: its worktree is the folder. The name is the next `ws-N`
     /// free in every project; the branch must be free in every chosen one. The projects left out are read
@@ -283,14 +283,12 @@ extension ProjectStore {
                 },
                 added: Self.hop(onAdded)
             )
-            let (model, problems) = adoptGroup(created, options: options, request: request, pending: pending.id)
+            let model = adoptGroup(created, options: options, request: request, pending: pending.id)
             // Listed now: the projects' stores list a worktree only once its name is no longer held, and its
             // setup runs only in a listed one.
             releaseWorkspaceName(name)
             reservedName = nil
-            if let group = workspaceGroup(of: model) {
-                await setUpNewGroup(model, group: group, request: request, problems: problems)
-            }
+            await setUpNewGroup(model, request: request)
             return .success(model)
         } catch {
             // Its id stays unsaved: a list read before the rollback may still name a worktree of it, even once
@@ -386,15 +384,16 @@ extension ProjectStore {
         return nil
     }
 
-    /// Keeps the record and lists the workspace, its agent's task held until its setups ran.
+    /// Keeps the record and lists the workspace, its agent's task held until its setups ran, and shows what
+    /// went wrong with its copies.
     ///
-    /// - Returns: The workspace's row and what went wrong with its copies, shown already.
+    /// - Returns: The workspace's row.
     private func adoptGroup(
         _ created: CreatedGroup,
         options: GroupWorkspaceOptions,
         request: NewWorkspaceRequest,
         pending: PendingWorkspace.ID
-    ) -> (model: WorkspaceModel, problems: [String]) {
+    ) -> WorkspaceModel {
         let folder = created.folder.resolvingSymlinksInPath()
         let group = WorkspaceGroup(
             id: options.id,
@@ -427,19 +426,18 @@ extension ProjectStore {
         model.groupID = group.id
         followRequesterSession(of: model)
         creatingWorkspaces.removeAll { $0.id == pending }
-        let problems = reportProblems(of: created)
+        reportProblems(of: created)
         // A trial starts no agent: its runs answer `try_workspace_setup`.
         if !request.setupTrial { holdTask(of: request, for: model) }
         for member in members { member.scheduleRefresh() }
         scheduleRefresh()
         syncGroupModels()
-        return (model, problems)
+        return model
     }
 
-    /// Shows what the copies of a new workspace of several repositories did wrong.
-    ///
-    /// - Returns: The problems shown, for the notice once the projects' setups ran.
-    private func reportProblems(of created: CreatedGroup) -> [String] {
+    /// Shows what the copies of a new workspace of several repositories did wrong; its projects' setups,
+    /// which run after, show on its Setup failed strip.
+    private func reportProblems(of created: CreatedGroup) {
         var problems: [String] = []
         if !created.root.failedCopies.isEmpty {
             problems.append("not copied: " + created.root.failedCopies.map(\.path).joined(separator: ", "))
@@ -449,9 +447,8 @@ extension ProjectStore {
                 problems.append("\(member.workspace.path.lastPathComponent): \(problem)")
             }
         }
-        guard !problems.isEmpty else { return [] }
+        guard !problems.isEmpty else { return }
         notice = .failure(title: "\(created.name) created with problems", detail: problems.joined(separator: " · "))
-        return problems
     }
 
     /// Turns a failed creation into the card: who refused, what was removed again, what stays.
