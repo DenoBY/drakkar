@@ -62,7 +62,7 @@ let grammarTargets: [Target] = grammars.map { grammar in
     return .target(
         name: grammar.module,
         path: treeSitter + grammar.repository,
-        // Only the parser and its scanner: C files in src/ folders, such as tree-sitter-comment's, come in by #include.
+        // Only the parser and its scanner: other C files in src/, such as YAML's schema.*.c, come in by #include.
         sources: [folder + "src/parser.c"]
             + (FileManager.default.fileExists(atPath: scanner) ? [folder + "src/scanner.c"] : []),
         publicHeadersPath: folder + "include",

@@ -29,6 +29,10 @@ final class FakeSession: LanguageServerSession, Sendable {
     let used = Mutex<Set<String>>([])
     /// The names references were asked for, in order.
     let referenceRequests = Mutex<[String]>([])
+    /// What `textDocument/implementation` answers; `nil` for a server without it.
+    let implementationAnswer = Mutex<[LSPLocation]?>(nil)
+    /// What `workspace/symbol` answers; `nil` for a server without it.
+    let symbolAnswer = Mutex<[WorkspaceSymbol]?>(nil)
 
     init(key: LanguageServerKey, serial: Int, coloursDocuments: Bool = false) {
         self.key = key
@@ -102,8 +106,12 @@ final class FakeSession: LanguageServerSession, Sendable {
         let place = LSPRange(start: LSPPosition(line: 0, character: 0), end: LSPPosition(line: 0, character: 1))
         return [LSPLocation(uri: DocumentURI(path: "/other.py"), range: place)]
     }
-    func implementations(path: String, at position: BufferPosition) async throws -> [LSPLocation]? { nil }
-    func workspaceSymbols(matching query: String) async throws -> [WorkspaceSymbol]? { nil }
+    func implementations(path: String, at position: BufferPosition) async throws -> [LSPLocation]? {
+        implementationAnswer.withLock { $0 }
+    }
+    func workspaceSymbols(matching query: String) async throws -> [WorkspaceSymbol]? {
+        symbolAnswer.withLock { $0 }
+    }
     func stop() async { alive.withLock { $0 = false } }
 
     /// Lets the held colour requests answer.

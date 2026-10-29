@@ -88,6 +88,22 @@ struct UnusedMembersTests {
         #expect(await eventually { asked.count == 3 })
     }
 
+    @Test("Code changed on disk asks again; a change in .git or to a file of another kind does not")
+    func diskChange() async {
+        let (store, document) = await openReady([Self.constant("LIMIT", line: 1)], used: [])
+        store.editorShows(document, lines: 0...20)
+        #expect(await eventually { document.unusedMembers.count == 1 })
+        store.projectFilesChanged([
+            FileEvent(path: "/p/.git/index.py", flags: .modified),
+            FileEvent(path: "/p/build/a.o", flags: .created),
+            FileEvent(path: "/p/b.py", flags: [.created, .isDirectory]),
+        ])
+        try? await Task.sleep(for: FilesStore.scrollUsageDelay * 2)
+        #expect(asked.count == 1)
+        store.projectFilesChanged([FileEvent(path: "/p/b.py", flags: .modified)])
+        #expect(await eventually { asked.count == 2 })
+    }
+
     @Test("A server that finds no uses of a name the file writes again marks nothing: it has not read the project")
     func blindServer() async {
         let (store, document) = await openReady(
@@ -98,6 +114,35 @@ struct UnusedMembersTests {
         #expect(await eventually { asked.count == 2 })
         try? await Task.sleep(for: .milliseconds(100))
         #expect(document.unusedMembers.isEmpty)
+    }
+
+    @Test(
+        "A method an implementation search finds nothing under is kept while a parent type has one of its name, faded once none has",
+        arguments: [("Base", false), ("Job", true)]
+    )
+    func overrideFoundByName(container: String, faded: Bool) async {
+        let run = MemberDeclaration(
+            name: "run",
+            kind: .method,
+            start: BufferPosition(line: 1, column: 4),
+            end: BufferPosition(line: 1, column: 7),
+            container: "Job",
+            verdict: .check,
+            mayOverride: true
+        )
+        let (store, document) = await openReady([run], used: [])
+        servers.current?.implementationAnswer.withLock { $0 = [] }
+        servers.current?.symbolAnswer.withLock {
+            $0 = [WorkspaceSymbol(name: "run", kind: .method, containerName: container)]
+        }
+        store.editorShows(document, lines: 0...20)
+        #expect(await eventually { asked == ["run"] })
+        if faded {
+            #expect(await eventually { document.unusedMembers.count == 1 })
+        } else {
+            try? await Task.sleep(for: .milliseconds(100))
+            #expect(document.unusedMembers.isEmpty)
+        }
     }
 
     @Test("Revoke takes the marks away")

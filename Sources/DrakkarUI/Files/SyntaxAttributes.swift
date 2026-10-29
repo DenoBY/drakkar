@@ -3,24 +3,13 @@ import DrakkarCore
 
 /// Text attributes of syntax tokens: the colour of a token's role and its style over the text's own font.
 enum SyntaxAttributes {
-    /// Fonts already worked out, by the font they came from and the style.
-    private static var styled: [Key: NSFont] = [:]
-
-    private struct Key: Hashable {
-        let font: NSFont
-        let style: SyntaxStyle
-    }
-
     /// Returns `font` in the bold and italic of `style` at its own size, upright and regular for neither.
     static func font(_ font: NSFont, in style: SyntaxStyle) -> NSFont {
-        let key = Key(font: font, style: style.intersection([.bold, .italic]))
-        if let known = styled[key] { return known }
         let fonts = NSFontManager.shared
         var result = fonts.convert(font, toNotHaveTrait: .boldFontMask)
         result = fonts.convert(result, toNotHaveTrait: .italicFontMask)
-        if key.style.contains(.bold) { result = fonts.convert(result, toHaveTrait: .boldFontMask) }
-        if key.style.contains(.italic) { result = fonts.convert(result, toHaveTrait: .italicFontMask) }
-        styled[key] = result
+        if style.contains(.bold) { result = fonts.convert(result, toHaveTrait: .boldFontMask) }
+        if style.contains(.italic) { result = fonts.convert(result, toHaveTrait: .italicFontMask) }
         return result
     }
 

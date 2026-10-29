@@ -75,12 +75,16 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
         [scroll, changeMap].forEach(addSubview)
         changeMap.onClick = { [weak self] y, change in self?.mapClicked(y: y, change: change) }
         codeView.postsFrameChangedNotifications = true
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(codeViewResized),
-            name: NSView.frameDidChangeNotification,
-            object: codeView
-        )
+        scroll.contentView.postsFrameChangedNotifications = true
+        // The clip view too: a taller pane shows more lines of a text view that is taller still.
+        for resized in [codeView, scroll.contentView] as [NSView] {
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(codeViewResized),
+                name: NSView.frameDidChangeNotification,
+                object: resized
+            )
+        }
         loop = ObservationLoop { [weak self] in self?.render() }
         NotificationCenter.default.addObserver(
             self,
@@ -159,6 +163,7 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
         loaded = true
         document.replacementLoaded(replacement)
         renderPreview(after: nil)
+        reportVisibleLines()
     }
 
     private func show(_ reveal: TextReveal) {
@@ -223,6 +228,7 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
 
     @objc private func codeViewResized() {
         updateChangeMap()
+        reportVisibleLines()
     }
 
     /// Places the change marks by the layout of the changed lines, so they follow the code.
@@ -268,7 +274,6 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
         changeMap.frame = NSRect(x: max(0, source - mapWidth), y: 0, width: mapWidth, height: bounds.height)
         fitCodeView()
         updateChangeMap()
-        reportVisibleLines()
     }
 
     /// Sizes the text view to the visible text area: never narrower or shorter, and no wider than

@@ -63,7 +63,7 @@ for spec in "$@"; do
     if [ -f "$file" ]; then cp "$file" "$DEST/$folder/src/"; fi
   done
   cp "$src"/tree_sitter/*.h "$DEST/$folder/src/tree_sitter/"
-  # Folders the scanner includes from, such as tree-sitter-comment's tree_sitter_comment/.
+  # Folders the scanner includes from, besides tree_sitter/.
   for dir in "$src"/*/; do
     case $(basename "$dir") in tree_sitter) continue ;; esac
     if [ -d "$dir" ]; then cp -R "${dir%/}" "$DEST/$folder/src/"; fi

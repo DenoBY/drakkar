@@ -27,6 +27,23 @@ extension FilesStore {
         }
     }
 
+    /// Forgets every answer and asks again after code changed on disk: an agent's edit may add or
+    /// remove a use anywhere.
+    ///
+    /// Only files of a language whose members are checked count: a build's output or a change in
+    /// `.git` asks nothing again.
+    func projectFilesChanged(_ events: [FileEvent]) {
+        guard tabs.contains(where: { $0.server != nil }) else { return }
+        let code = events.contains { event in
+            if event.flags.contains(.mustRescan) { return true }
+            guard !event.flags.contains(.isDirectory), !event.path.split(separator: "/").contains(".git"),
+                let language = SyntaxLanguage.forPath(event.path)
+            else { return false }
+            return ProjectUsage.supports(language)
+        }
+        if code { projectFileSaved() }
+    }
+
     /// Forgets every answer of the project's files after a save, which may add or remove a use
     /// anywhere, and asks again.
     func projectFileSaved() {
@@ -90,18 +107,24 @@ extension FilesStore {
     {
         if try await !server.session.references(path: path, at: declaration.start).isEmpty { return true }
         guard declaration.mayOverride else { return false }
+        // Implementations reach down the hierarchy, not up to what the member overrides, so a
+        // member of the same name in another type is asked about too; one neither answer can tell
+        // about is not faded on a guess.
+        var asked = false
         if declaration.kind == .method,
             let related = try await server.session.implementations(path: path, at: declaration.start)
         {
+            asked = true
             let uri = DocumentURI(path: path)
-            return related.contains { $0.uri != uri || $0.range.start.line != declaration.start.line }
+            if related.contains(where: { $0.uri != uri || $0.range.start.line != declaration.start.line }) {
+                return true
+            }
         }
-        // A server that cannot tell what a member overrides: one named as a member of another type
-        // may override it, and is not faded on a guess.
-        guard let symbols = try await server.session.workspaceSymbols(matching: declaration.bareName) else {
-            return true
+        if let symbols = try await server.session.workspaceSymbols(matching: declaration.bareName) {
+            asked = true
+            if symbols.contains(where: { ProjectUsage.mayBeOverridden(by: declaration, symbol: $0) }) { return true }
         }
-        return symbols.contains { ProjectUsage.mayBeOverridden(by: declaration, symbol: $0) }
+        return !asked
     }
 
     /// The marks of the declarations the server found no uses of.
