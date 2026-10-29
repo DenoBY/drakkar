@@ -17,10 +17,10 @@ extension SyntaxQueries {
           "enum" "extends" "final" "finally" "fn" "for" "foreach" "function" "global" "goto" "if" "implements"
           "include" "include_once" "instanceof" "insteadof" "interface" "list" "match" "namespace" "new" "or"
           "print" "private" "protected" "public" "readonly" "require" "require_once" "return" "static" "switch"
-          "throw" "trait" "try" "unset" "use" "while" "xor" "yield"
+          "throw" "trait" "try" "unset" "use" "while" "xor" "yield" "yield from" "exit"
         ] @keyword
         [(php_tag) (php_end_tag) (boolean) (null) (primitive_type) (relative_scope) (cast_type)] @keyword
-        ((name) @keyword (#any-of? @keyword "isset" "empty" "exit" "die" "var" "self" "parent"))
+        ((name) @keyword (#any-of? @keyword "isset" "empty" "exit" "die" "var" "self" "parent" "static"))
         (class_constant_access_expression (name) @keyword (#eq? @keyword "class"))
         [";" ","] @keyword
         (dynamic_variable_name "$" @keyword)

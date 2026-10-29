@@ -83,6 +83,8 @@ extension SyntaxQueries {
         (public_field_definition "static" name: [(property_identifier) (private_property_identifier)] @variable.italic)
         (public_field_definition name: [(property_identifier) (private_property_identifier)] @variable)
         (property_signature name: (property_identifier) @variable)
+        (enum_body name: (property_identifier) @variable.italic)
+        (enum_assignment name: (property_identifier) @variable.italic)
         """#
 
     /// Tags and attributes in the colours of markup.
