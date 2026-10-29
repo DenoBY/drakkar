@@ -130,9 +130,13 @@ extension WorkspaceSettingsForm {
             : "Stop syncing \(row.title): new workspaces won't get it unless it's in git"
     }
 
-    /// Under a synced line git neither tracks nor ignores.
-    static let visibleToGitWarning = "Visible to git: new workspaces don’t get it"
-    /// The button beside ``visibleToGitWarning``.
+    /// Under a synced line git neither tracks nor ignores: one an agent saved waits for the user, the user's
+    /// own does not reach new workspaces.
+    static func visibleToGitWarning(awaitsAllow: Bool) -> String {
+        awaitsAllow ? "Waits for you: git sees it" : "Visible to git: new workspaces don’t get it"
+    }
+
+    /// The link after ``visibleToGitWarning(awaitsAllow:)``.
     static let ignoreTitle = "Ignore on this Mac"
     /// The tooltip of Ignore on this Mac.
     static let ignoreHint = "Adds it to .git/info/exclude on this Mac; nothing is committed"
@@ -197,7 +201,8 @@ extension CopyRow {
             preset: preset,
             meta: preset == nil ? WorkspaceSettingsForm.matchText(match) : "",
             canSync: disk.canSync(path),
-            isVisibleToGit: mode == .sync && disk.facts.isVisibleToGit(path)
+            isVisibleToGit: mode == .sync && disk.facts.isVisibleToGit(path),
+            awaitsAllow: mode == .sync && disk.facts.awaitsAllow(path)
         )
     }
 }

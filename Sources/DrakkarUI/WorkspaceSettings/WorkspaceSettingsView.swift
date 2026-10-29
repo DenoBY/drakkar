@@ -43,13 +43,10 @@ enum WorkspaceSettingsMetrics {
         trailing: Scale.length(8)
     )
     static let copyClose: CGFloat = 11
-    /// The warning under a synced line git sees: `padding: 0 8px 7px 10px`, a 13-point icon, Ignore on
-    /// this Mac 22 tall with `padding: 0 9px`.
+    /// The warning under a synced line git sees: `padding: 0 8px 7px 10px`, a 13-point icon.
     static let visibleBottom = Scale.length(7)
     static let visibleIcon: CGFloat = 13
     static let visibleCaptionSize = Scale.font(11.5)
-    static let ignoreHeight = Scale.length(22)
-    static let ignorePadding = Scale.length(9)
     /// `copy | sync` of a copy line: segments 18 tall, `padding: 0 7px`.
     static let modeHeight = Scale.length(18)
     static let modePadding = Scale.length(7)
@@ -657,35 +654,26 @@ struct WorkspaceSettingsView: View {
         }
     }
 
-    /// `⚠ Visible to git: new workspaces don't get it` and Ignore on this Mac under a synced line.
+    /// `⚠ Waits for you: git sees it · Ignore on this Mac` under a synced line an agent saved,
+    /// `⚠ Visible to git: new workspaces don't get it · Ignore on this Mac` under the user's own; a link, not
+    /// a button, so nothing stands out of the row's columns.
     private func visibleToGitLine(_ row: WorkspaceCopyRow) -> some View {
         let font = fonts.font(DesignTokens.Text.caption, size: WorkspaceSettingsMetrics.visibleCaptionSize)
-        return HStack(spacing: DesignTokens.Space.s8) {
-            HStack(spacing: DesignTokens.Space.s6) {
-                SettingsIcon(data: Icon.warning.pathData)
-                    .icon(size: WorkspaceSettingsMetrics.visibleIcon, color: Theme.Color.statusWaiting.color)
-                Text(WorkspaceSettingsForm.visibleToGitWarning)
-                    .foregroundStyle(Theme.Color.statusWaiting.color)
-                    .lineLimit(1)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            Button {
+        let form = form
+        return HStack(spacing: DesignTokens.Space.s6) {
+            SettingsIcon(data: Icon.warning.pathData)
+                .icon(size: WorkspaceSettingsMetrics.visibleIcon, color: Theme.Color.statusWaiting.color)
+            Text(WorkspaceSettingsForm.visibleToGitWarning(awaitsAllow: row.awaitsAllow))
+                .foregroundStyle(Theme.Color.statusWaiting.color)
+                .lineLimit(1)
+            Text("·").foregroundStyle(Theme.Color.textMuted.color)
+            SettingsLink(title: WorkspaceSettingsForm.ignoreTitle, font: font, hovers: true) {
                 form.ignoreOnThisMac(row)
-            } label: {
-                Text(WorkspaceSettingsForm.ignoreTitle)
-                    .foregroundStyle(Theme.Color.textPrimary.color)
-                    .lineLimit(1)
-                    .fixedSize()
-                    .padding(.horizontal, WorkspaceSettingsMetrics.ignorePadding)
-                    .frame(height: WorkspaceSettingsMetrics.ignoreHeight)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
-                            .strokeBorder(Theme.Color.borderControl.color)
-                    )
-                    .contentShape(Rectangle())
             }
-            .settingsButtonStyle()
+            .lineLimit(1)
+            .fixedSize()
             .help(WorkspaceSettingsForm.ignoreHint)
+            Spacer(minLength: 0)
         }
         .font(font)
         .padding(.leading, WorkspaceSettingsMetrics.copyRowInsets.leading)

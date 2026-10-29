@@ -151,8 +151,28 @@ struct WorkspaceSettingsCopyListTests {
         facts.visibleToGit = []
         let ignored = try #require(Self.rows([], facts: facts).first { $0.title == "CLAUDE.local.md" })
         #expect(!ignored.isVisibleToGit && ignored.canSync)
-        #expect(WorkspaceSettingsForm.visibleToGitWarning == "Visible to git: new workspaces don\u{2019}t get it")
+        #expect(
+            WorkspaceSettingsForm.visibleToGitWarning(awaitsAllow: false)
+                == "Visible to git: new workspaces don\u{2019}t get it"
+        )
+        #expect(WorkspaceSettingsForm.ignoreTitle == "Ignore on this Mac")
         #expect(WorkspaceSettingsForm.ignoreHint == "Adds it to .git/info/exclude on this Mac; nothing is committed")
+    }
+
+    @Test("A synced line an agent saved while git sees it waits for the user; the user's own line does not")
+    func awaitsAllow() throws {
+        var facts = Self.presets
+        facts.visibleToGit = ["notes", ".env"]
+        facts.awaitingAllow = [".env"]
+        let rows = Self.rows([Self.synced("notes"), Self.synced(".env"), Self.copied("Vendor/")], facts: facts)
+        let env = try #require(rows.first { $0.title == ".env" })
+        let notes = try #require(rows.first { $0.title == "notes/" })
+        #expect(env.isVisibleToGit && env.awaitsAllow)
+        #expect(notes.isVisibleToGit && !notes.awaitsAllow)
+        #expect(WorkspaceSettingsForm.visibleToGitWarning(awaitsAllow: true) == "Waits for you: git sees it")
+        // Copied, a marked line waits for nothing.
+        let copied = Self.rows([Self.copied(".env")], facts: facts)
+        #expect(copied.first { $0.title == ".env" }?.awaitsAllow == false)
     }
 
     @Test("Switching a mode: a folder keeps its / when copied again; an implicit preset becomes a line")

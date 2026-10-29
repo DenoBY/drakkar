@@ -594,14 +594,22 @@ struct SettingsButton: View {
 /// A text action in the accent colour.
 struct SettingsLink: View {
     var title: String
+    /// The font of the line it ends; `nil` for the small one.
+    var font: Font?
+    /// True to light up in `accent-text-hover` under the pointer, as a link in a line of text.
+    var hovers = false
     var action: () -> Void
     @Environment(\.settingsFonts) private var fonts
+    @State private var hovering = false
 
     var body: some View {
         Button(action: action) {
-            Text(title).font(fonts.small).foregroundStyle(Theme.Color.accentText.color)
+            Text(title)
+                .font(font ?? fonts.small)
+                .foregroundStyle((hovers && hovering ? Theme.Color.accentTextHover : Theme.Color.accentText).color)
         }
         .settingsButtonStyle()
+        .onHover { hovering = $0 }
     }
 }
 

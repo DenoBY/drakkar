@@ -28,6 +28,8 @@ struct WorkspaceCopyRow: Identifiable, Hashable {
     /// True for a synced line the main checkout has and git neither tracks nor ignores: new workspaces do
     /// not get it, and the row offers Ignore on this Mac.
     var isVisibleToGit = false
+    /// True for a line ``isVisibleToGit`` an agent saved: it waits for the user's Allow.
+    var awaitsAllow = false
 
     var id: String { "\(kind.rawValue):\(pattern)" }
 
