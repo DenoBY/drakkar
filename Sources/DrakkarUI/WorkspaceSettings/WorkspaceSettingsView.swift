@@ -402,18 +402,17 @@ struct WorkspaceSettingsView: View {
 
     /// The box with all the commands that wait for Allow, over the first field it is about.
     ///
-    /// One Allow for all of them, as "Run this setup?" asks about all. Off while a command is edited: Done
-    /// makes the edited one the user's own, and Allow would approve what is no longer shown.
+    /// One Allow for all of them, as "Run this setup?" asks about all. A command the user edited shows
+    /// their text with `Your edit: Allow saves it`: Allow applies what the box shows.
     @ViewBuilder
     private func allowBox(over command: PendingWorkspaceCommands.Command) -> some View {
         if let pending, WorkspaceSettingsForm.allowBoxField(pending) == command {
-            let edited = form.areCommandsEdited
+            let edited = form.editedWaitingCommands
             SettingsAllowBox(
-                head: WorkspaceSettingsForm.allowHead(pending),
-                canAllow: !edited,
+                head: WorkspaceSettingsForm.allowHead(pending, edited: Set(edited.keys)),
                 allow: form.allowCommands
             ) {
-                ForEach(WorkspaceSettingsForm.allowCommands(pending), id: \.command) { command in
+                ForEach(WorkspaceSettingsForm.allowCommands(pending, edited: edited), id: \.command) { command in
                     Text(command.label)
                         .font(fonts.font(DesignTokens.Text.caption))
                         .foregroundStyle(Theme.Color.textMuted.color)
@@ -428,10 +427,7 @@ struct WorkspaceSettingsView: View {
                     } else {
                         AllowBoxCaption(text: WorkspaceSettingsForm.clearedCommandText)
                     }
-                }
-                if edited {
-                    AllowBoxCaption(text: WorkspaceSettingsForm.editedCommandsNote)
-                        .padding(.top, DesignTokens.Space.s4)
+                    if command.isEdited { AllowBoxCaption(text: WorkspaceSettingsForm.yourEditCaption) }
                 }
             }
         }

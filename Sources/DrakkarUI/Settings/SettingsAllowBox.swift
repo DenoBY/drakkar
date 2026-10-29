@@ -11,18 +11,17 @@ enum AllowBoxMetrics {
     )
     static let gap = Scale.length(3)
     static let buttonPadding = Scale.length(14)
-    /// The muted lines under the head: a command's label, when it runs, why Allow is off.
+    /// The muted lines under the head: a command's label, when it runs, whose edit it is.
     static let captionSize = Scale.font(11.5)
 }
 
 /// The yellow box of something an agent changed that waits for Allow: the head saying what changed, all
-/// it runs under it, and Allow on the right, grey and off when `canAllow` is false.
+/// it runs under it, and Allow on the right, which applies what the box shows.
 ///
 /// Several boxes in a row, each with its own Allow beside one Allow all, have secondary buttons.
 struct SettingsAllowBox<Head: View, Content: View>: View {
     var allowTitle = "Allow"
     var isPrimary = true
-    var canAllow = true
     var allow: () -> Void
     @ViewBuilder var head: Head
     @ViewBuilder var content: Content
@@ -34,7 +33,7 @@ struct SettingsAllowBox<Head: View, Content: View>: View {
                 content
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            AllowButton(title: allowTitle, isPrimary: isPrimary, isEnabled: canAllow, action: allow)
+            AllowButton(title: allowTitle, isPrimary: isPrimary, action: allow)
         }
         .padding(AllowBoxMetrics.insets)
         .background(RoundedRectangle(cornerRadius: DesignTokens.Radius.md).fill(Theme.Color.promptFill.color))
@@ -44,8 +43,8 @@ struct SettingsAllowBox<Head: View, Content: View>: View {
 
 extension SettingsAllowBox where Head == AllowBoxHead {
     /// The box whose head says what changed.
-    init(head: String, canAllow: Bool = true, allow: @escaping () -> Void, @ViewBuilder content: () -> Content) {
-        self.init(canAllow: canAllow, allow: allow, head: { AllowBoxHead(text: head) }, content: content)
+    init(head: String, allow: @escaping () -> Void, @ViewBuilder content: () -> Content) {
+        self.init(allow: allow, head: { AllowBoxHead(text: head) }, content: content)
     }
 }
 
@@ -63,12 +62,10 @@ struct AllowBoxHead: View {
     }
 }
 
-/// Allow and its kin beside what waits: primary on the accent, or secondary in a control border; off, the
-/// primary is on `fill-disabled` with `text-muted` and the secondary in `text-disabled`.
+/// Allow and its kin beside what waits: primary on the accent, or secondary in a control border.
 struct AllowButton: View {
     var title: String
     var isPrimary = true
-    var isEnabled = true
     var action: () -> Void
     @Environment(\.settingsFonts) private var fonts
 
@@ -77,14 +74,14 @@ struct AllowButton: View {
             Text(title)
                 .font(fonts.field)
                 .fontWeight(isPrimary ? .semibold : .regular)
-                .foregroundStyle(textColor.color)
+                .foregroundStyle((isPrimary ? Theme.Color.backdrop : Theme.Color.textPrimary).color)
                 .lineLimit(1)
                 .fixedSize()
                 .padding(.horizontal, AllowBoxMetrics.buttonPadding)
                 .frame(height: DesignTokens.Size.control)
                 .background(
                     RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
-                        .fill(isPrimary ? (isEnabled ? Theme.Color.accent : Theme.Color.fillDisabled).color : .clear)
+                        .fill(isPrimary ? Theme.Color.accent.color : .clear)
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
@@ -92,22 +89,12 @@ struct AllowButton: View {
                 )
                 .contentShape(Rectangle())
         }
-        .settingsButtonStyle(enabled: isEnabled)
-        .disabled(!isEnabled)
+        .settingsButtonStyle()
         .accessibilityLabel(title)
-    }
-
-    private var textColor: RGBA {
-        switch (isPrimary, isEnabled) {
-        case (true, true): Theme.Color.backdrop
-        case (true, false): Theme.Color.textMuted
-        case (false, true): Theme.Color.textPrimary
-        case (false, false): Theme.Color.textDisabled
-        }
     }
 }
 
-/// A muted line of the Allow box: a command's label, when it runs, why Allow is off.
+/// A muted line of the Allow box: a command's label, when it runs, whose edit it is.
 struct AllowBoxCaption: View {
     var text: String
     @Environment(\.settingsFonts) private var fonts

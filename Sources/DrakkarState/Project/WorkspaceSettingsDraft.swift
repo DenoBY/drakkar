@@ -96,10 +96,61 @@ package struct WorkspaceSettingsDraft: Sendable, Hashable {
     }
 
     /// True when setup, full setup or teardown differs from the settings last read: Done makes the edited
-    /// one the user's own, so Allow would approve commands no longer shown.
+    /// one the user's own.
     package var areCommandsEdited: Bool {
         setup != (snapshot.setup ?? "") || fullSetup != (snapshot.fullSetup ?? "")
             || teardown != (snapshot.teardown ?? "")
+    }
+
+    /// The text of each command waiting for Allow that the user changed, by command: what the Allow box
+    /// shows and saves in place of the waiting one.
+    ///
+    /// A change of blanks around the text is none, as for Done; none while the repository's file took over.
+    package var editedWaitingCommands: [PendingWorkspaceCommands.Command: String] {
+        guard let pending = snapshot.pending, !isOverridden else { return [:] }
+        var edited: [PendingWorkspaceCommands.Command: String] = [:]
+        for command in pending.waiting {
+            let text = self[command]
+            let shown = command.pick(setup: snapshot.setup, teardown: snapshot.teardown, fullSetup: snapshot.fullSetup)
+            if WorkspaceConfig.normalizedCommand(text) != WorkspaceConfig.normalizedCommand(shown) {
+                edited[command] = text
+            }
+        }
+        return edited
+    }
+
+    /// Takes the settings read after Allow saved `saved`, the edits it was given.
+    ///
+    /// They are no longer edits, so Done does not save them again and Cancel keeps them. A field typed over
+    /// since keeps its new text.
+    package mutating func allowSaved(
+        _ saved: [PendingWorkspaceCommands.Command: String],
+        fresh: WorkspaceSettingsSnapshot
+    ) {
+        let kept = saved.filter { command, text in
+            self[command] == text
+                && WorkspaceConfig.normalizedCommand(text)
+                    == WorkspaceConfig.normalizedCommand(
+                        command.pick(setup: fresh.setup, teardown: fresh.teardown, fullSetup: fresh.fullSetup)
+                    )
+        }
+        diskChanged(to: fresh)
+        guard fileTookOver == nil else { return }
+        for command in kept.keys {
+            self[command] = command.pick(setup: fresh.setup, teardown: fresh.teardown, fullSetup: fresh.fullSetup) ?? ""
+        }
+    }
+
+    /// The field of `command`.
+    private subscript(command: PendingWorkspaceCommands.Command) -> String {
+        get { command.pick(setup: setup, teardown: teardown, fullSetup: fullSetup) }
+        set {
+            switch command {
+            case .setup: setup = newValue
+            case .teardown: teardown = newValue
+            case .fullSetup: fullSetup = newValue
+            }
+        }
     }
 
     /// Takes the settings read again after a change on disk.

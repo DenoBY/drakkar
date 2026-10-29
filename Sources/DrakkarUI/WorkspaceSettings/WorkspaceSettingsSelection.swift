@@ -160,19 +160,14 @@ final class WorkspaceSettingsSelection {
 
     // MARK: - What waits
 
-    /// The projects that wait for the user, in the order of the list, for the folder's boxes.
+    /// The projects that wait for the user, in the order of the list, for the folder's boxes; each with the
+    /// edits of its waiting commands its item holds, which its box shows and its Allow saves.
     var waitingProjects: [WaitingProject] {
         choices.indices.compactMap { index in
             guard let waits = waits[index] else { return nil }
-            let edited = waits.commands != nil && forms[index]?.areCommandsEdited == true
-            return WaitingProject(index: index, name: choices[index].name, waits: waits, isEdited: edited)
+            let edited = waits.commands == nil ? [:] : forms[index]?.editedWaitingCommands ?? [:]
+            return WaitingProject(index: index, name: choices[index].name, waits: waits, edited: edited)
         }
-    }
-
-    /// True when Allow all can run: more than one project waits and none has its commands edited.
-    var canAllowAll: Bool {
-        let projects = waitingProjects
-        return projects.count > 1 && projects.allSatisfy(\.canAllow)
     }
 
     /// Reads again what the project at `index` waits for: its commands, and its synced lines git still sees.
@@ -193,30 +188,30 @@ final class WorkspaceSettingsSelection {
         self.waits[index] = waits.isEmpty ? nil : waits
     }
 
-    /// Allow of a project's box: its commands and synced lines, exactly as the box shows them; off while its
-    /// commands are edited.
+    /// Allow of a project's box: its commands and synced lines, exactly as the box shows them.
     func allow(_ project: WaitingProject) {
-        guard project.canAllow else { return }
-        Task { await allowNow(project) }
+        Task { await allowNow([project]) }
     }
 
-    /// Allow all: each project in turn with what its box shows.
-    ///
-    /// One that fails keeps its box and its notice, the others stay allowed. Off while the commands of any
-    /// are edited.
+    /// Allow all: each project in turn with what its box shows; one that fails keeps its box and its notice,
+    /// the others stay allowed.
     func allowAll() {
-        guard canAllowAll else { return }
         let projects = waitingProjects
-        Task {
-            for project in projects { await allowNow(project) }
-        }
+        Task { await allowNow(projects) }
     }
 
-    private func allowNow(_ project: WaitingProject) async {
-        guard choices.indices.contains(project.index) else { return }
-        let store = choices[project.index].store
-        await store.allowWaitingSettings(commands: project.waits.commands?.commands, sync: project.waits.sync)
-        await readWaits(of: project.index)
+    /// Allows `projects` in turn, each through its form when its item was shown, so the edits Allow saves
+    /// stop being edits there.
+    func allowNow(_ projects: [WaitingProject]) async {
+        for project in projects where choices.indices.contains(project.index) {
+            let commands = project.waits.commands?.commands
+            if let form = forms[project.index] {
+                await form.allow(commands: commands, sync: project.waits.sync)
+            } else {
+                await choices[project.index].store.allowWaitingSettings(commands: commands, sync: project.waits.sync)
+            }
+            await readWaits(of: project.index)
+        }
     }
 
     /// Reads the form of the entry at `index` again after its settings changed on disk, when it was shown.
@@ -241,10 +236,7 @@ struct WaitingProject: Hashable {
     var index: Int
     var name: String
     var waits: ProjectWaits
-    /// True while its commands are edited in its item.
-    var isEdited: Bool
-
-    /// True when its Allow can run: not while its commands are edited, which would approve what is no longer
-    /// shown, as Allow in its item.
-    var canAllow: Bool { !isEdited }
+    /// The text of each waiting command the user edited in its item without Done: the box shows it, and
+    /// Allow saves it as theirs.
+    var edited: [PendingWorkspaceCommands.Command: String] = [:]
 }

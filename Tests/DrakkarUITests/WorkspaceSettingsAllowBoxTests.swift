@@ -81,6 +81,31 @@ struct WorkspaceSettingsAllowBoxTests {
         #expect(
             WorkspaceSettingsForm.allowCommands(cleared) == [AllowCommand(command: .setup, label: "Setup", text: nil)]
         )
-        #expect(WorkspaceSettingsForm.editedCommandsNote == "You edited the commands: Done saves yours")
+    }
+
+    @Test("A command the user edited shows their text with Your edit, and the head names only the agent's left")
+    func editedCommands() throws {
+        let all = try pending([.setup: .agent(.claude), .fullSetup: .agent(.claude), .teardown: .agent(.claude)])
+        #expect(
+            WorkspaceSettingsForm.allowHead(all, edited: [.setup])
+                == "The agent changed the full setup and teardown. They run only after you allow them:"
+        )
+        #expect(
+            WorkspaceSettingsForm.allowHead(all, edited: [.setup, .teardown])
+                == "The agent changed the full setup. It runs only after you allow it:"
+        )
+        // With every command edited the head still says what the agent changed.
+        #expect(
+            WorkspaceSettingsForm.allowHead(all, edited: [.setup, .fullSetup, .teardown])
+                == "The agent changed the setup, full setup and teardown. They run only after you allow them:"
+        )
+        #expect(
+            WorkspaceSettingsForm.allowCommands(all, edited: [.setup: "make up --build", .teardown: " "]) == [
+                AllowCommand(command: .setup, label: "Setup", text: "make up --build", isEdited: true),
+                AllowCommand(command: .fullSetup, label: "Full setup", text: "make full"),
+                AllowCommand(command: .teardown, label: "Teardown", text: nil, isEdited: true),
+            ]
+        )
+        #expect(WorkspaceSettingsForm.yourEditCaption == "Your edit: Allow saves it")
     }
 }

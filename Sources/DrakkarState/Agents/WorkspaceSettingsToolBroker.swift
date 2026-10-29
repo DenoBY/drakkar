@@ -60,6 +60,13 @@ final class WorkspaceSettingsToolBroker {
         let note: String
     }
 
+    /// `.drakkar/workspace.json` as read before the save: what it holds, and its bytes, which the write
+    /// expects to find still.
+    private struct ReadFile {
+        let config: WorkspaceConfig
+        let bytes: Data
+    }
+
     /// The agent's synced lines as the main checkout's git sees them.
     private struct SyncedLines {
         /// The lines saved, in the agent's order: those git ignores and those that wait for Allow.
@@ -195,8 +202,7 @@ final class WorkspaceSettingsToolBroker {
                 saved = try await saveToFile(
                     arguments,
                     waiting: synced.waiting,
-                    config: config,
-                    bytes: bytes,
+                    file: ReadFile(config: config, bytes: bytes),
                     app: app,
                     for: caller
                 )
@@ -301,16 +307,18 @@ final class WorkspaceSettingsToolBroker {
         return Saved(undo: .preferences(previous: previous, written: written), note: note)
     }
 
-    /// Changes `.drakkar/workspace.json`, only while it holds `bytes`; each changed command is named as
-    /// the agent's in the preferences until the user allows them, and so is each synced line in `waiting`.
+    /// Changes `.drakkar/workspace.json`, only while it holds the bytes of `file`; each changed command is
+    /// named as the agent's in the preferences until the user allows them, and so is each synced line in
+    /// `waiting`.
     private func saveToFile(
         _ arguments: WorkspaceSettingsArguments,
         waiting: [String],
-        config: WorkspaceConfig,
-        bytes: Data,
+        file: ReadFile,
         app: AppStore,
         for caller: Caller
     ) async throws -> Saved {
+        let config = file.config
+        let bytes = file.bytes
         // A command the file already has, newline aside, stays as written: its approval still holds.
         let setup = Self.change(arguments.setup, of: config.setup)
         let teardown = Self.change(arguments.teardown, of: config.teardown)

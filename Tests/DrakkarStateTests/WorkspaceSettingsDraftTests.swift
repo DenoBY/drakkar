@@ -105,7 +105,7 @@ struct WorkspaceSettingsDraftTests {
         #expect(draft.isEdited)
     }
 
-    @Test("An edit of the copy list leaves the commands unedited, so Allow stays possible")
+    @Test("An edit of the copy list leaves the commands unedited")
     func copyEditKeepsCommands() {
         var draft = WorkspaceSettingsDraft(Self.drakkar())
         draft.addRow("vendor/", mode: .copy)
@@ -162,5 +162,48 @@ struct WorkspaceSettingsDraftTests {
         #expect(draft.teardown == "npm run down")
         let unchanged = draft.diskChanged(to: other)
         #expect(!unchanged)
+    }
+
+    @Test("The edits of waiting commands are what the Allow box shows; once Allow saved them they are no edits")
+    func allowSavesEdits() {
+        var shown = Self.drakkar(setup: "make up")
+        shown.teardown = "make down"
+        shown.pending = WorkspaceCommandsAwaitingAllow(
+            by: .agent(.claude),
+            commands: WorkspaceCommands(setup: "make up", teardown: "make down"),
+            waiting: [.setup]
+        )
+        var draft = WorkspaceSettingsDraft(shown)
+        draft.setup = "make up \n"
+        // Blanks around the text change nothing, and the teardown does not wait.
+        draft.teardown = "make mine-down"
+        #expect(draft.editedWaitingCommands.isEmpty)
+        draft.setup = "make up --build\n"
+        draft.addRow("vendor/", mode: .copy)
+        #expect(draft.editedWaitingCommands == [.setup: "make up --build\n"])
+
+        var fresh = Self.drakkar(setup: "make up --build")
+        fresh.teardown = "make down"
+        draft.allowSaved([.setup: "make up --build\n"], fresh: fresh)
+        #expect(draft.setup == "make up --build" && draft.editedWaitingCommands.isEmpty)
+        // The edits Allow did not save stay edits for Done.
+        #expect(draft.teardown == "make mine-down" && draft.copy == [".env", "vendor/"] && draft.isEdited)
+        draft.teardown = "make down"
+        draft.removeRow("vendor/")
+        #expect(!draft.isEdited)
+    }
+
+    @Test("A field typed over while Allow ran keeps the new text and stays an edit")
+    func allowSavedKeepsNewTyping() {
+        var shown = Self.drakkar(setup: "make up")
+        shown.pending = WorkspaceCommandsAwaitingAllow(
+            by: .agent(.claude),
+            commands: WorkspaceCommands(setup: "make up", teardown: nil),
+            waiting: [.setup]
+        )
+        var draft = WorkspaceSettingsDraft(shown)
+        draft.setup = "make newer"
+        draft.allowSaved([.setup: "make new"], fresh: Self.drakkar(setup: "make new"))
+        #expect(draft.setup == "make newer" && draft.areCommandsEdited)
     }
 }

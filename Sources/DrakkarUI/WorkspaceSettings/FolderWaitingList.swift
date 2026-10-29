@@ -5,8 +5,9 @@ import SwiftUI
 /// What the projects of a folder of several repositories wait for, on the folder's item: `2 projects wait
 /// for you`, then each project's Allow box, then the note about synced files with Allow all.
 ///
-/// A box names the project as a link to its item, its commands as its own box shows them, then `Sync` with
-/// its synced lines git sees. With one project its Allow is the primary button and there is no Allow all.
+/// A box names the project as a link to its item, its commands as its own box shows them, the user's edits
+/// made there with `Your edit: Allow saves it`, then `Sync` with its synced lines git sees. With one project
+/// its Allow is the primary button and there is no Allow all.
 struct FolderWaitingList: View {
     var selection: WorkspaceSettingsSelection
     @Environment(\.settingsFonts) private var fonts
@@ -24,11 +25,7 @@ struct FolderWaitingList: View {
                 AllowBoxCaption(text: WorkspaceSettingsForm.waitingNote)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if many {
-                    AllowButton(
-                        title: WorkspaceSettingsForm.allowAllTitle,
-                        isEnabled: selection.canAllowAll,
-                        action: selection.allowAll
-                    )
+                    AllowButton(title: WorkspaceSettingsForm.allowAllTitle, action: selection.allowAll)
                 }
             }
             .padding(.top, DesignTokens.Space.s8)
@@ -40,20 +37,21 @@ struct FolderWaitingList: View {
         return SettingsAllowBox(
             allowTitle: WorkspaceSettingsForm.waitingAllowTitle(project.waits),
             isPrimary: isPrimary,
-            canAllow: project.canAllow,
             allow: { selection.allow(project) },
             head: {
                 SettingsLink(title: project.name, font: fonts.mono, hovers: true) { selection.select(project.index) }
             },
             content: {
                 if let commands = project.waits.commands {
-                    ForEach(WorkspaceSettingsForm.allowCommands(commands), id: \.command) { command in
+                    let shown = WorkspaceSettingsForm.allowCommands(commands, edited: project.edited)
+                    ForEach(shown, id: \.command) { command in
                         if let text = command.text {
                             label(command.label)
                             line(text)
                         } else {
                             label(WorkspaceSettingsForm.removedCommandLine(command.label))
                         }
+                        if command.isEdited { AllowBoxCaption(text: WorkspaceSettingsForm.yourEditCaption) }
                     }
                 }
                 if !project.waits.sync.isEmpty {

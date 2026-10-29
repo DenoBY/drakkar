@@ -144,7 +144,6 @@ struct WorkspaceSettingsSelectionTests {
         selection.show(docs, of: 0)
         #expect(selection.waitingProjects.map(\.name) == ["xyz-backend", "xyz-admin"])
         #expect(selection.waitingProjects.map(\.waits) == [backend, docs])
-        #expect(selection.waitingProjects.map(\.canAllow) == [true, true])
         #expect(
             selection.waitingProjects.map { WorkspaceSettingsForm.waitingAllowTitle($0.waits) } == [
                 "Allow", "Ignore on this Mac",
@@ -158,25 +157,48 @@ struct WorkspaceSettingsSelectionTests {
         #expect(WorkspaceSettingsForm.allowAllTitle == "Allow all")
     }
 
-    @Test("While a waiting project's commands are edited in its item its Allow and Allow all are off")
-    func editedCommands() throws {
+    @Test("A box shows the edits of its project's item; Allow all saves them and approves the rest as shown")
+    func editedCommands() async throws {
         let fixture = try fixture()
         defer { fixture.remove() }
+        let app = AppStore(services: fixture.folder.services)
+        for bench in fixture.benches { bench.store.app = app }
+        fixture.backend.updatePreferences { entry in
+            entry.pendingCommands = PendingWorkspaceCommands(
+                by: .agent(.claude),
+                setup: "make up",
+                teardown: "make down"
+            )
+        }
+        fixture.admin.updatePreferences { entry in
+            entry.pendingCommands = PendingWorkspaceCommands(by: .agent(.claude), setup: "npm ci", teardown: nil)
+        }
         let selection = fixture.selection(showing: fixture.folder)
-        selection.show(ProjectWaits(commands: try Self.agentSetup("make up")), of: 1)
-        selection.show(ProjectWaits(commands: try Self.agentSetup("npm ci")), of: 2)
-        #expect(selection.canAllowAll)
         selection.select(1)
         selection.form.setup = "make up --build"
         selection.select(0)
-        #expect(selection.waitingProjects.map(\.canAllow) == [false, true])
-        #expect(!selection.canAllowAll)
-        // A project with only synced lines has no commands to edit: its Ignore on this Mac stays on.
-        selection.show(ProjectWaits(sync: [".env"]), of: 1)
-        #expect(selection.waitingProjects.map(\.canAllow) == [true, true])
-        #expect(selection.canAllowAll)
-        // One project alone has no Allow all.
-        selection.show(ProjectWaits(), of: 2)
-        #expect(!selection.canAllowAll)
+        await selection.readWaits(of: 1)
+        await selection.readWaits(of: 2)
+        let waiting = selection.waitingProjects
+        #expect(waiting.map(\.edited) == [[.setup: "make up --build"], [:]])
+        let backendBox = try #require(waiting.first?.waits.commands)
+        #expect(
+            WorkspaceSettingsForm.allowCommands(backendBox, edited: waiting[0].edited).map(\.isEdited) == [true, false]
+        )
+
+        await selection.allowNow(waiting)
+        let backend = app.preferences(for: fixture.backend.project.root)
+        #expect(backend.setupCommand == "make up --build" && backend.teardownCommand == "make down")
+        #expect(backend.pendingCommands == nil && fixture.backend.workspaceSettings().isApproved)
+        let admin = app.preferences(for: fixture.admin.project.root)
+        #expect(admin.setupCommand == "npm ci" && admin.pendingCommands == nil)
+        #expect(fixture.admin.workspaceSettings().isApproved)
+        #expect(selection.waitingProjects.isEmpty)
+
+        // Allow saved the edit: Done saves nothing again, and Cancel, which saves nothing, keeps it.
+        let revision = fixture.backend.workspaceConfigRevision
+        #expect(selection.save())
+        #expect(fixture.backend.workspaceConfigRevision == revision)
+        #expect(app.preferences(for: fixture.backend.project.root).setupCommand == "make up --build")
     }
 }

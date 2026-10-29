@@ -162,7 +162,8 @@ extension MultiRepoMCPScenario {
 
     /// The folder's claude saves a setup and a synced `.env` git sees for api and for web, each answered as
     /// waiting; the folder's item of Workspace settings shows a box for each and marks both `waits` in the
-    /// list, and Allow all allows both setups and keeps both `.env` out of git on this Mac.
+    /// list. api's Setup edited in its item without Done shows in its box as the user's edit, and Allow all
+    /// saves it, allows web's setup and keeps both `.env` out of git on this Mac.
     static func allowAll(root: URL, project: ProjectStore, main: PaneModel, window: NSWindow, s: ScenarioContext)
         async throws
     {
@@ -251,13 +252,16 @@ extension MultiRepoMCPScenario {
             try WorkspaceSettingsScenario.requireSheet(head, in: window, s: s)
         }
 
+        let edited = try await editSetup(of: "api", agentSetup: setups["api"] ?? "", head: head, window: window, s: s)
+        let allowed = setups.merging(["api": edited]) { _, mine in mine }
+
         try await s.step("Click Allow all") {
             try s.user.press(try s.ui.accessibleButton("Allow all", in: window))
         } expect: {
             for name in waitingProjects {
                 let settings = try member(name, of: project, s: s).workspaceSettings()
                 try s.check(settings.pending == nil, "\(name)'s setup allowed", got: "still waiting")
-                try ScenarioCheckFailure.requireEqual(settings.setup, setups[name], "\(name)'s setup")
+                try ScenarioCheckFailure.requireEqual(settings.setup, allowed[name], "\(name)'s setup")
                 try ScenarioCheckFailure.requireEqual(settings.pendingSync, [], "\(name)'s waiting lines")
                 let exclude = try s.disk.read(".git/info/exclude", in: root.appending(path: name))
                 try s.check(
@@ -287,7 +291,72 @@ extension MultiRepoMCPScenario {
             try s.user.press(try s.ui.accessibleButton("Done", in: window))
         } expect: {
             try s.check(!s.ui.showsText("Workspace settings", in: window), "the sheet closed", got: "open")
+            let settings = try member("api", of: project, s: s).workspaceSettings()
+            try ScenarioCheckFailure.requireEqual(settings.setup, edited, "api's setup Allow all saved")
         }
+    }
+
+    /// Opens the item of `name` from its box, types into its Setup without Done and goes back to the folder's
+    /// item, whose box shows the text typed with `Your edit: Allow saves it` in place of the agent's.
+    ///
+    /// - Returns: The Setup as typed.
+    private static func editSetup(
+        of name: String,
+        agentSetup: String,
+        head: String,
+        window: NSWindow,
+        s: ScenarioContext
+    ) async throws -> String {
+        // The setup field shows the agent's waiting setup; the box over it shows the same text, not editable.
+        func setupEditor() throws -> NSTextView {
+            let editors = s.ui.accessibleElements(in: window).compactMap { $0.object as? NSTextView }
+            return try s.found(
+                editors.first { $0.window === window && $0.isEditable },
+                "the Setup field of \(name)",
+                got: "\(editors.count) text views"
+            )
+        }
+        try await s.step("Click \(name) in its box") {
+            try s.user.press(try s.found(s.ui.accessibleButtons(name, in: window).last, "the link of \(name)"))
+        } expect: {
+            try s.check(!s.ui.showsText(head, in: window), "\(name)'s item", got: "the folder's")
+            let text = try setupEditor().string
+            try ScenarioCheckFailure.requireEqual(text, agentSetup, "\(name)'s Setup field")
+        }
+        try await s.step("Click the Setup field") {
+            try s.user.focus(try setupEditor())
+        } expect: {
+            let editor = try setupEditor()
+            try s.check(window.firstResponder === editor, "the Setup field focused", got: s.ui.focus(in: window))
+        }
+        var edited = ""
+        try await s.step("Type && echo edited") {
+            s.user.type(" && echo edited", in: window)
+        } expect: {
+            edited = try setupEditor().string
+            try s.check(edited.contains("echo edited"), "the edit in the Setup field", got: edited)
+        }
+        try await s.step("Click the project list in the title") {
+            try s.user.press(try s.ui.accessibleButton("Project", in: window))
+        } expect: {
+            _ = try folderEntry(in: window, s: s)
+        }
+        try await s.step("Click \(folderName)") {
+            try s.user.press(try folderEntry(in: window, s: s))
+        } expect: {
+            try WorkspaceSettingsScenario.requireSheet(head, in: window, s: s)
+            let box = try s.found(
+                try waitingBoxes(after: head, in: window, s: s).first { $0.project == name },
+                "the box of \(name)"
+            )
+            for text in [edited, "Your edit: Allow saves it"] {
+                try s.check(box.texts.contains(text), "“\(text)” in the box", got: box.texts.joined(separator: " | "))
+            }
+            try s.check(!box.texts.contains(agentSetup), "the agent's setup no longer shown", got: agentSetup)
+            try s.check(try s.ui.accessibleButton("Allow all", in: window).isEnabled, "Allow all on", got: "off")
+        }
+        await s.shot("folder-waits-edit", of: window)
+        return edited
     }
 
     /// A box on the folder's item as the accessibility tree reads it: the project its link names, its texts

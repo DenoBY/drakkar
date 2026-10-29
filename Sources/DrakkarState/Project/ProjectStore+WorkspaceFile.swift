@@ -299,20 +299,27 @@ extension ProjectStore {
         return workspaceSettings().pendingSync.filter(visible.contains)
     }
 
-    /// Allow of a project's box: approves its commands waiting for Allow and keeps its synced lines that
+    /// Allow of a project's box: applies its commands waiting for Allow and keeps its synced lines that
     /// wait out of git on this Mac (``ignoreOnThisMac(_:)``), each exactly as the box showed them.
     ///
-    /// A synced line that waits now but was not shown, such as one an agent saved since, stays waiting.
+    /// A command the user edited and did not save yet is saved as theirs, the others are approved
+    /// (``allowWorkspaceCommands(shown:edited:)``). A synced line that waits now but was not shown, such as
+    /// one an agent saved since, stays waiting.
     ///
     /// - Parameters:
     ///   - commands: ``WorkspaceSettingsSnapshot/pending`` as the box showed it; `nil` when it showed none.
+    ///   - edited: The text the box showed in place of each waiting command the user edited.
     ///   - sync: The paths the box showed as waiting (``syncAwaitingAllow()``).
     /// - Returns: False when the commands changed since they were shown, nothing done then, or a path
     ///   could not be written to `info/exclude`, with a notice.
     @discardableResult
-    package func allowWaitingSettings(commands: WorkspaceCommands?, sync: [String]) async -> Bool {
+    package func allowWaitingSettings(
+        commands: WorkspaceCommands?,
+        edited: [PendingWorkspaceCommands.Command: String] = [:],
+        sync: [String]
+    ) async -> Bool {
         if let commands {
-            guard await allowWorkspaceCommands(shown: commands) else { return false }
+            guard await allowWorkspaceCommands(shown: commands, edited: edited) else { return false }
         }
         guard !sync.isEmpty else { return true }
         let waiting = Set(await syncAwaitingAllow())
