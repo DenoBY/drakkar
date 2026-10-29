@@ -100,10 +100,8 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
             updateToolTip()
         }
     }
-    /// Indentation inserted by ⇥ and kept by ↵, and the step of the indent guides.
-    var indentUnit = "    " {
-        didSet { if drawsGuides, indentUnit != oldValue { needsDisplay = true } }
-    }
+    /// Indentation inserted by ⇥ and kept by ↵.
+    var indentUnit = "    "
     /// Draws indent guides and the right margin: a file's code has them, other text does not.
     var drawsGuides = false {
         didSet { needsDisplay = true }
@@ -333,8 +331,8 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
         let indents =
             [indent(around: first.location, backwards: true)] + lines.map { indent(of: $0, in: text) }
             + [indent(around: end, backwards: false)]
-        let unit = indentUnit == "\t" ? FilesMetrics.tabColumns : indentUnit.count
-        let columns = CodeGuides.columns(indents: indents, unit: unit).dropFirst().dropLast()
+        let openers = CodeGuides.openers(indentsAbove: indentsAbove(first.location))
+        let columns = CodeGuides.columns(indents: indents, openers: openers).dropFirst().dropLast()
         let columnWidth = Self.columnWidth
         let originX = textContainerOrigin.x
         Theme.Color.editorIndentGuide.nsColor.setFill()
@@ -354,6 +352,23 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
             tabColumns: FilesMetrics.tabColumns
         )
     }
+
+    /// Indentation of the lines before `offset`, nearest first, up to one at column 0 or
+    /// ``guideLookBack`` lines: a block opened further up loses its guide on screen.
+    private func indentsAbove(_ offset: Int) -> [Int?] {
+        let text = string as NSString
+        var indents: [Int?] = []
+        let options: NSString.EnumerationOptions = [.byLines, .substringNotRequired, .reverse]
+        text.enumerateSubstrings(in: NSRange(0..<offset), options: options) { _, line, _, stop in
+            let width = self.indent(of: line, in: text)
+            indents.append(width)
+            if width == 0 || indents.count >= Self.guideLookBack { stop.pointee = true }
+        }
+        return indents
+    }
+
+    /// How many lines above the screen are read for the blocks it is in.
+    private static let guideLookBack = 5000
 
     /// The indentation of the nearest non-blank line before `offset` or from it on, `nil` when there is none.
     private func indent(around offset: Int, backwards: Bool) -> Int? {
