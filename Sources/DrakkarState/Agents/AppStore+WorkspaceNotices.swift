@@ -158,15 +158,32 @@ extension AppStore {
     }
 
     /// Shows `notice` in its window; an older notice of an agent's save in the same project goes, as
-    /// its Undo would find the settings changed since.
+    /// its Undo would find the settings changed since, and so does its "aren’t set up": the save set it up.
     func showWorkspaceNotice(_ notice: WorkspaceNotice) {
         if case .agentSaved = notice.kind {
             workspaceNotices.removeAll { old in
-                guard case .agentSaved = old.kind else { return false }
-                return PathKey.normalized(old.project) == PathKey.normalized(notice.project)
+                switch old.kind {
+                case .agentSaved, .notSetUp: PathKey.normalized(old.project) == PathKey.normalized(notice.project)
+                case .undoFailed: false
+                }
             }
         }
         workspaceNotices.append(notice)
+    }
+
+    /// Takes away the "aren’t set up" notice of the project `entry` is about once `entry` sets it up:
+    /// Done in Workspace settings, Nothing to set up, or an agent's save on this Mac.
+    func dropNotSetUpNotice(of entry: ProjectPreferences) {
+        let key = PathKey.normalized(entry.root)
+        let isNotice = { (notice: WorkspaceNotice) in
+            guard case .notSetUp = notice.kind else { return false }
+            return PathKey.normalized(notice.project) == key
+        }
+        // Reads the disk: only while such a notice is up.
+        guard workspaceNotices.contains(where: isNotice),
+            ProjectWorkspaceSettings.isSetUp(project: entry.root, preferences: entry)
+        else { return }
+        workspaceNotices.removeAll(where: isNotice)
     }
 
     /// Shows "Workspaces of … aren’t set up" after `agent` made workspaces in `project` never set up.

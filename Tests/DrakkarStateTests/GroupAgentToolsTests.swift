@@ -348,6 +348,44 @@ struct GroupAgentToolsTests {
         #expect(await eventuallyOnDisk { fixture.root.creatingWorkspaces.isEmpty })
     }
 
+    @Test(
+        "A project's aren’t set up notice in the folder's window goes once that project is set up: by the agent's save with project, or Nothing to set up"
+    )
+    func notSetUpNoticeGoesOnceSetUp() async throws {
+        let fixture = try await rootOnDisk()
+        let app = fixture.disk.app
+        let created = await fixture.call(
+            DrakkarMCPTools.createWorkspaces,
+            ["tasks": [Self.task("form", projects: ["api", "web"])]]
+        )
+        #expect(!created.isError, "\(created.text)")
+        #expect(await eventuallyOnDisk { fixture.root.creatingWorkspaces.isEmpty })
+        let titles = { app.workspaceNotices.map(\.title) }
+        #expect(titles() == ["Workspaces of api aren’t set up", "Workspaces of web aren’t set up"])
+        #expect(app.workspaceNotices.allSatisfy { $0.windowID == app.window(of: fixture.root)?.id })
+
+        let saved = await DrakkarTools(app: app).call(
+            tool: WorkspaceSettingsMCPTools.saveWorkspaceSettings,
+            arguments: ["project": "api", "setup": "npm ci"],
+            agentID: fixture.agent
+        )
+        #expect(!saved.isError, "\(saved.text)")
+        #expect(titles() == ["Workspaces of web aren’t set up", "Workspaces set up · api"])
+
+        let web = try #require(fixture.root.members.first { $0.project.name == "web" })
+        web.markWorkspaceSetupAnswered()
+        #expect(titles() == ["Workspaces set up · api"])
+    }
+
+    @Test("A notice from the main checkout of a folder without git names the folder once")
+    func folderNoticeTitle() async throws {
+        let fixture = try await rootOnDisk()
+        let tab = try #require(fixture.root.mainTabs.first)
+        #expect(fixture.root.noticeTitle(of: tab) == "ivroshe")
+        fixture.root.rename(tab, to: "Refunds")
+        #expect(fixture.root.noticeTitle(of: tab) == "ivroshe · Refunds")
+    }
+
     @Test("A workspace's agent learns its projects and the read-only rest; list_workspaces counts each project")
     func infoAndList() async throws {
         let fixture = try await rootOnDisk()

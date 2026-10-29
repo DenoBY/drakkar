@@ -1282,6 +1282,7 @@ package final class AppStore {
         preferences.removeAll { PathKey.normalized($0.root) == key }
         if !entry.isEmpty { preferences.append(entry) }
         scheduleSave()
+        dropNotSetUpNotice(of: entry)
     }
 
     private func save() async {

@@ -11,6 +11,8 @@ import Foundation
 extension MultiRepoMCPScenario {
     /// The head of the box over a setup the agent saved.
     private static let agentChangedSetup = "The agent changed the setup. It runs only after you allow it:"
+    /// The notice create_workspaces left for api, never set up then.
+    private static let apiNotSetUp = "Workspaces of api aren’t set up"
 
     static func settingsTools(
         project: ProjectStore,
@@ -40,6 +42,19 @@ extension MultiRepoMCPScenario {
             let pending = try s.found(api.workspaceSettings().pending, "api's commands waiting for Allow")
             try ScenarioCheckFailure.requireEqual(pending.commands.setup, setup, "api's waiting setup")
             _ = try showOfSavedNotice(in: window, s: s)
+            // The save set api up: its notice from create_workspaces goes, web's may stay.
+            try s.check(
+                s.ui.labels(apiNotSetUp, in: window).isEmpty
+                    && !s.app.store.workspaceNotices.contains { $0.title == apiNotSetUp },
+                "no “\(apiNotSetUp)”",
+                got: "still shown"
+            )
+            // The folder's main checkout has no branch: its notices name the folder once.
+            try s.check(
+                s.ui.labels("ivroshe · ivroshe", in: window).isEmpty,
+                "no notice titled ivroshe · ivroshe",
+                got: "shown"
+            )
         }
         await s.shot("saved-for-api", of: window)
 

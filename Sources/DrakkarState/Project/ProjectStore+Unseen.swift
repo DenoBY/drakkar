@@ -129,10 +129,12 @@ extension ProjectStore {
     ///
     /// The tab is named only by a name of its own or its session's title, else it would repeat the
     /// copy; several unnamed tabs of the main checkout go by their place among its tabs:
-    /// `backend · main · tab 2`.
+    /// `backend · main · tab 2`. The main checkout of a folder without git has no branch and goes by the
+    /// project alone, `ivroshe · tab 2`, not by its name twice.
     package func noticeTitle(of tab: TabModel) -> String {
         let workspace = workspace(of: tab)
-        var parts = [project.name, workspace.isMain ? mainName : workspace.name]
+        var parts = [project.name]
+        if !workspace.isMain || repository.isGit { parts.append(workspace.isMain ? mainName : workspace.name) }
         let own = [tab.customTitle, tab.agentPane?.sessionTitle].compactMap(\.self).first { !$0.isEmpty }
         if let own {
             parts.append(own)

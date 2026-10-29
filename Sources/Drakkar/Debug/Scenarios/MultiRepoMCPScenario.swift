@@ -44,6 +44,7 @@ enum MultiRepoMCPScenario {
             "Sources/Drakkar/Debug/Scenarios/MultiRepoScenario.swift",
             "Sources/Drakkar/Debug/Scenarios/MultiRepoMCPScenario+Settings.swift",
             "Sources/DrakkarState/Agents/WorkspaceSettingsToolBroker.swift",
+            "Sources/DrakkarState/Agents/AppStore+WorkspaceNotices.swift",
             "Sources/DrakkarState/Agents/WorkspaceSettingsToolBroker+Run.swift",
             "Sources/DrakkarState/Agents/WorkspaceSettingsToolBroker+Try.swift",
             "Sources/DrakkarState/Project/ProjectStore+GroupSetup.swift",
@@ -53,7 +54,8 @@ enum MultiRepoMCPScenario {
             "claude in a folder of api, web and infra: create_workspaces naming a project the folder lacks is "
             + "refused with the projects listed, with projects api and web makes \(name) of their worktrees; its "
             + "claude reads both and infra read-only in workspace_info, add_workspace_project infra adds it; "
-            + "the folder's claude saves api's setup with save_workspace_settings and project, Show and Allow "
+            + "the folder's claude saves api's setup with save_workspace_settings and project, which takes away api's "
+            + "aren't set up notice, Show and Allow "
             + "allow it, try_workspace_setup runs it in setup-trial-1 and deletes that; run_workspace_setup from "
             + "\(name)'s claude runs it in api's folder of \(name); "
             + "merge_workspace stops on a conflict in web with nothing merged and names web, then merges api and web "
@@ -137,6 +139,12 @@ enum MultiRepoMCPScenario {
                 )
             }
             try s.check(project.tab(for: workspace)?.agentPane != nil, "an agent of \(name)", got: "none")
+            let notSetUp = s.app.store.workspaceNotices.map(\.title)
+            try s.check(
+                notSetUp.contains("Workspaces of api aren’t set up"),
+                "the notice that api isn't set up",
+                got: "\(notSetUp)"
+            )
             made = workspace
         }
         let workspace = try s.found(made, "the workspace \(name)")
