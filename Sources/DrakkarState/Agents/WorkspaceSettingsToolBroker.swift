@@ -58,6 +58,9 @@ final class WorkspaceSettingsToolBroker {
     private struct Saved {
         let undo: WorkspaceSettingsUndo?
         let note: String
+        /// The agent's synced lines that wait for the user's Allow after the save: not a line that was the
+        /// user's own synced line before it, which the save keeps unmarked.
+        let waiting: [String]
     }
 
     /// `.drakkar/workspace.json` as read before the save: what it holds, and its bytes, which the write
@@ -219,9 +222,9 @@ final class WorkspaceSettingsToolBroker {
         let note = [saved.note, folderNote].compactMap(\.self).joined(separator: " ")
         var json: [String: LSPAny] = ["note": .string(note)]
         if !dropped.isEmpty { json["dropped"] = .array(dropped.map(LSPAny.string)) }
-        if !synced.waiting.isEmpty {
+        if !saved.waiting.isEmpty {
             json["waiting"] = .array(
-                synced.waiting.map { path in
+                saved.waiting.map { path in
                     .object(["path": .string(path), "reason": .string(Self.waitingReason(path))])
                 }
             )
@@ -241,8 +244,8 @@ final class WorkspaceSettingsToolBroker {
 
     /// Saves in the preferences: each command the agent changed waits in
     /// ``ProjectPreferences/pendingCommands``, beside the user's own, which stay as they are; the copy
-    /// list replaces the user's, presets it does not name aside, and the synced lines in `waiting` wait in
-    /// ``ProjectPreferences/pendingSyncPaths``.
+    /// list replaces the user's, presets it does not name aside, and the synced lines in `waiting`, but those
+    /// already the user's own, wait in ``ProjectPreferences/pendingSyncPaths``.
     private func saveOnThisMac(
         _ arguments: WorkspaceSettingsArguments,
         waiting: [String],
@@ -299,17 +302,18 @@ final class WorkspaceSettingsToolBroker {
         caller.project.updatePreferences { $0 = after }
         let previous = WorkspaceSettingsFields(before)
         let written = WorkspaceSettingsFields(after)
-        guard previous != written else { return Saved(undo: nil, note: Self.unchanged) }
+        let marked = waiting.filter(after.pendingSyncPaths.contains)
+        guard previous != written else { return Saved(undo: nil, note: Self.unchanged, waiting: marked) }
         // Without the project file a repository's copy list is `.worktreeinclude`'s: `copyPaths` waits behind it.
         let note =
             caller.project.workspaceSettings().copyFromRepository
             ? Self.savedBesideWorktreeInclude : Self.savedOnThisMac
-        return Saved(undo: .preferences(previous: previous, written: written), note: note)
+        return Saved(undo: .preferences(previous: previous, written: written), note: note, waiting: marked)
     }
 
     /// Changes `.drakkar/workspace.json`, only while it holds the bytes of `file`; each changed command is
     /// named as the agent's in the preferences until the user allows them, and so is each synced line in
-    /// `waiting`.
+    /// `waiting` that was not already the user's own.
     private func saveToFile(
         _ arguments: WorkspaceSettingsArguments,
         waiting: [String],
@@ -345,7 +349,8 @@ final class WorkspaceSettingsToolBroker {
         if setup == .unchanged, teardown == .unchanged, fullSetup == .unchanged, copy == .unchanged,
             sync == .unchanged, removed == .unchanged
         {
-            return Saved(undo: nil, note: Self.unchanged)
+            let marks = app.preferences(for: caller.root).pendingSyncPaths
+            return Saved(undo: nil, note: Self.unchanged, waiting: waiting.filter(marks.contains))
         }
         let written = try await WorkspaceFiles.replaceConfig(
             setup: setup,
@@ -392,7 +397,8 @@ final class WorkspaceSettingsToolBroker {
                 pendingSyncBefore: kept.pendingSyncPaths,
                 pendingSyncWritten: pendingSyncWritten
             ),
-            note: Self.savedToFile
+            note: Self.savedToFile,
+            waiting: waiting.filter(pendingSyncWritten.contains)
         )
     }
 

@@ -214,9 +214,11 @@ final class WorkspaceSettingsSelection {
         }
     }
 
-    /// Reads the form of the entry at `index` again after its settings changed on disk, when it was shown.
+    /// Reads the form of the entry at `index` again after its settings changed on disk, when it was shown
+    /// before and is not on screen: the sheet reads the form on screen again itself.
     func diskChanged(of index: Int) {
-        forms[index]?.diskChanged()
+        guard let shown = forms[index], shown !== form else { return }
+        shown.diskChanged()
     }
 }
 

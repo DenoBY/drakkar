@@ -304,6 +304,57 @@ struct WorkspaceSettingsToolTests {
         }
     }
 
+    @Test("A synced line of the user's own git sees stays saved and is not named as waiting, here and in the file")
+    func ownSyncedLineNotWaiting() async throws {
+        for config in [nil, "{\n  \"sync\": [\"own.md\"]\n}\n"] {
+            let root = try projectFolder(config: config)
+            try await git(["init", "-q"], in: root)
+            for path in [".env", "own.md"] { try write(path, "text\n", in: root) }
+            let fixture = try await fixture(root: root)
+            if config == nil { fixture.project.updatePreferences { $0.syncPaths = ["own.md"] } }
+            let sync = { (path: String) -> LSPAny in ["path": .string(path), "mode": "sync"] }
+            let result = await fixture.save(["copy": [sync("own.md"), sync(".env")]])
+            #expect(!result.isError, "\(result.text)")
+            let waits =
+                "Waits for the user's Allow in Workspace settings: then .env goes to .git/info/exclude on this Mac "
+                + "and syncs."
+            #expect(try json(result)["waiting"] == [["path": ".env", "reason": .string(waits)]])
+            #expect(fixture.project.workspaceSettings().sync == ["own.md", ".env"])
+            #expect(fixture.preferences.pendingSyncPaths == [".env"])
+
+            let again = await fixture.save(["copy": [sync("own.md")]])
+            #expect(!again.isError, "\(again.text)")
+            #expect(try json(again)["waiting"] == nil)
+        }
+    }
+
+    @Test("Undo after Ignore on this Mac on the agent's synced line puts the rest back, on this Mac and in the file")
+    func undoAfterIgnore() async throws {
+        let original = "{\n  \"copy\": [\"vendor/\"]\n}\n"
+        for config in [nil, original] {
+            let root = try projectFolder(config: config)
+            try await git(["init", "-q"], in: root)
+            try write(".env", "text\n", in: root)
+            let fixture = try await fixture(root: root)
+            _ = await fixture.save(["setup": "npm ci", "copy": [["path": ".env", "mode": "sync"]]])
+            #expect(fixture.preferences.pendingSyncPaths == [".env"])
+            #expect(await fixture.project.ignoreOnThisMac(".env"))
+            #expect(fixture.preferences.pendingSyncPaths.isEmpty)
+
+            await fixture.app.undoWorkspaceSettings(try #require(fixture.app.workspaceNotices.first))
+            #expect(fixture.app.workspaceNotices.isEmpty)
+            let saved = fixture.preferences
+            #expect(saved.pendingCommands == nil && saved.pendingSyncPaths.isEmpty)
+            #expect(fixture.project.workspaceSettings().sync.isEmpty)
+            if let config {
+                let file = root.appending(path: WorkspaceConfig.relativePath)
+                #expect(try Data(contentsOf: file) == Data(config.utf8))
+            } else {
+                #expect(saved.syncPaths?.isEmpty != false && saved.setupCommand == nil)
+            }
+        }
+    }
+
     @Test("Presets the agent leaves out keep their mode or removal; one it names takes the mode it gives")
     func presetsKeepMode() async throws {
         let root = try projectFolder()

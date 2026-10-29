@@ -254,8 +254,17 @@ extension AppStore {
         switch change.undo {
         case .preferences(let previous, let written):
             var entry = preferences(for: root)
-            guard WorkspaceSettingsFields(entry) == written else { throw WorkspaceFilesError.changedMeanwhile }
+            // The user's Ignore on this Mac takes a mark off meanwhile: not a change Undo refuses over.
+            var now = WorkspaceSettingsFields(entry)
+            now.pendingSyncPaths = written.pendingSyncPaths
+            guard now == written else { throw WorkspaceFilesError.changedMeanwhile }
+            let marks = Self.syncMarksUndone(
+                entry.pendingSyncPaths,
+                before: previous.pendingSyncPaths,
+                written: written.pendingSyncPaths
+            )
             previous.apply(to: &entry)
+            entry.pendingSyncPaths = marks
             remember(entry)
         case .file(let previous, let written, let pendingBefore, let pendingWritten, let syncBefore, let syncWritten):
             try await WorkspaceFiles.restoreConfig(previous, in: root, expecting: written)
@@ -263,7 +272,11 @@ extension AppStore {
             let kept = preferences(for: root)
             var entry = kept
             if entry.pendingCommands == pendingWritten { entry.pendingCommands = pendingBefore }
-            if entry.pendingSyncPaths == syncWritten { entry.pendingSyncPaths = syncBefore }
+            entry.pendingSyncPaths = Self.syncMarksUndone(
+                entry.pendingSyncPaths,
+                before: syncBefore,
+                written: syncWritten
+            )
             if entry != kept { remember(entry) }
         }
         workspaceSettingsChanges.removeAll { $0.id == id }
@@ -271,6 +284,12 @@ extension AppStore {
             project.setupCommand = preferences(for: root).setupCommand
             project.workspaceConfigRevision += 1
         }
+    }
+
+    /// The marks of synced paths waiting for Allow after Undo of an agent's save: those before it while the
+    /// marks are still as the save left them, else the marks now, which the user's Allow or Ignore changed.
+    private static func syncMarksUndone(_ marks: [String], before: [String], written: [String]) -> [String] {
+        marks == written ? before : marks
     }
 
     private static let workspaceNoticeLog = Logger(subsystem: "dev.drakkar", category: "worktree")

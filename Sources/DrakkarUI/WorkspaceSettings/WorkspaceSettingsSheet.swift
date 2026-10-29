@@ -66,7 +66,8 @@ final class WorkspaceSettingsSheet {
             form.diskChanged()
         }
         // Every project of the folder: Allow on the folder's item, an edit in a project's item and an agent's
-        // save change what the folder's boxes show and the forms shown before.
+        // save change what the folder's boxes show and the forms shown before; the one on screen is read again
+        // above.
         let selection = selection
         waitLoops = selection.choices.indices.map { index in
             ObservationLoop {
