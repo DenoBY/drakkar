@@ -150,7 +150,9 @@ struct TrySetupToolTests {
         #expect(unknown.text == "shop is not a project of ivroshe: its projects are api, docs and web.")
     }
 
-    @Test("A trial of one project running, a call for another gets its outcome with a line that its project was not tried")
+    @Test(
+        "A trial of one project running, a call for another gets its outcome with a line that its project was not tried"
+    )
     func otherProjectNotTried() async throws {
         let fixture = try await fixture(folder: true)
         fixture.tools.workspaceSettings.setupAnswerLimit = .milliseconds(300)

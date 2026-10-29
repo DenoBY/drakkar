@@ -321,10 +321,9 @@ extension ProjectStore {
     /// Runs the project's setup in a workspace and finishes as a new workspace would.
     ///
     /// The run is kept in ``setupTasks`` until it ends, for ``stopSetup(at:)``; cancelling the caller
-    /// stops it too.
+    /// stops it too. `asksApproval` is false for a project of a workspace of several repositories, whose
+    /// folder asks "Run this setup?" (``finishSetup(_:run:in:agent:agentRuns:asksApproval:)``).
     ///
-    /// - Parameter asksApproval: False for a project of a workspace of several repositories, whose folder
-    ///   asks "Run this setup?" (``finishSetup(_:run:in:agent:agentRuns:asksApproval:)``).
     /// - Returns: The run, `nil` when the project has no setup or the workspace went meanwhile.
     @discardableResult
     func runSetup(in path: URL, agent: AgentKind, agentRuns: Bool, asksApproval: Bool = true) async

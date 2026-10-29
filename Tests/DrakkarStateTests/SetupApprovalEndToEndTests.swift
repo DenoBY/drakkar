@@ -572,7 +572,8 @@ struct SetupApprovalEndToEndTests {
         // A script of api's .drakkar/ changes once its setup was picked: the approval no longer holds.
         try disk.write(".drakkar/seed.sh", "echo seed\n", in: disk.repo("ivroshe/api"))
 
-        let runs = await root.runGroupSetup(at: model.path, projects: targets, waiter: .agent(.shell, runs: false))?.value
+        let runs = await root.runGroupSetup(at: model.path, projects: targets, waiter: .agent(.shell, runs: false))?
+            .value
         #expect(runs?.map { $0.run?.result } == [.notApproved, .succeeded])
         let api = try #require(root.members.first { $0.project.name == "api" })
         #expect(api.setupApprovals.isEmpty)

@@ -267,10 +267,10 @@ extension WorkspaceSettingsToolBroker {
         let message: String
     }
 
-    /// Why `caller` may not touch workspaces' setups: it runs in an agent's copy or another worktree, not in
-    /// the main checkout or a listed workspace; `nil` when it may.
+    /// Why `caller` may not do `action`, such as `run a workspace's setup`, to workspaces' setups.
     ///
-    /// - Parameter action: What it may not do, `run a workspace's setup`.
+    /// It runs in an agent's copy or another worktree, not in the main checkout or a listed workspace;
+    /// `nil` when it may.
     static func unlisted(_ caller: Caller, cannot action: String) -> Refusal? {
         let project = caller.place
         let own = project.workspace(of: caller.tab)

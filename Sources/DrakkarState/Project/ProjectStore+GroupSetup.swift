@@ -205,8 +205,9 @@ extension ProjectStore {
         return run
     }
 
-    /// Ends the setups of `targets`, none of which ran, as setups that could not start: a project's store
-    /// refuses a worktree it does not list (``markSetupRunning(at:)``). They fail as any setup does, on the
+    /// Ends the setups of `targets`, none of which ran, as setups that could not start.
+    ///
+    /// A project's store refuses a worktree it does not list (``markSetupRunning(at:)``). They fail as any setup does, on the
     /// strip and in each project's run log, which a trial answers from.
     func failGroupSetupStart(of targets: [GroupSetupTarget], at folder: URL, waiter: GroupSetupWaiter) {
         let key = PathKey.normalized(folder)
@@ -285,8 +286,9 @@ extension ProjectStore {
         )
     }
 
-    /// Asks the folder's "Run this setup?" for the projects of `runs` whose commands turned out to need
-    /// approval; the answer runs them. A trial asks nothing: it runs only what the user allowed.
+    /// Asks the folder's "Run this setup?" for the projects of `runs` whose commands turned out to need approval.
+    ///
+    /// The answer runs them. A trial asks nothing: it runs only what the user allowed.
     ///
     /// - Returns: True when a question waits for the answer.
     private func askForNotApproved(in runs: [GroupSetupRun], at folder: URL, waiter: GroupSetupWaiter) -> Bool {
